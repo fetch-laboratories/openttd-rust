@@ -1,11 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Public authentication endpoints under prescribed entropy (#736).
+//! Public authentication endpoints under prescribed entropy.
 //!
-//! Moved from `tools/migration/auth-comparison.cpp` with `tools/auth-comparison.py`. The probe
-//! built one endpoint program against the pinned original's `network_crypto.cpp` and against the
-//! fork's adapters, ran each of 18 cases as a server and a client process, and compared the
-//! transcripts of three pairings with the original's own. The original's results are frozen in
-//! `endpoints-oracle.txt` (`python3 tools/oracle-capture.py auth_endpoints`), one section per case.
+//! `endpoints-oracle.txt` holds the pinned original's results, one section per case: `python3
+//! tools/oracle-capture.py auth_endpoints` builds the endpoint program of the probe
+//! `tools/migration/auth-comparison.cpp` against the original's `network_crypto.cpp` at its
+//! pinned commit, and its driver `tools/auth-comparison.py` runs each of 18 cases as a server
+//! and a client process.
 //!
 //! This test regenerates the driver's commands and replays each case in the same three pairings
 //! (candidate client, candidate server, both candidates). A candidate endpoint is the probe's
@@ -16,7 +16,14 @@
 //! the original's.
 //!
 //! Not observed here: the C++ adapter classes in `src/network/network_crypto.cpp` and the native
-//! `Packet` facade, which the probe's candidate called and this test does not.
+//! `Packet` facade, which the probe's candidate calls and this test does not.
+//!
+//! Each candidate endpoint is a boxed [`Endpoint`] the test owns and drops. The production
+//! entries receive its tables, handlers and stream, and its callbacks receive the endpoint
+//! itself as their provider, key handler or client shell, live for the call; `ACTIVE` names
+//! the endpoint whose command runs. No reference into an endpoint is held across a production
+//! call.
+#![deny(unsafe_code)]
 use super::*;
 use crate::network_config::COMPAT_MTU;
 use std::fmt::Write as _;
@@ -273,12 +280,18 @@ struct Endpoint {
 }
 
 /// The endpoint whose command runs; `RandomBytesWithFallback` has no context argument.
-/// Process-wide, as the probe's globals were; the test runs alone in its isolated process.
+/// Process-wide, as the probe's globals are; the test runs alone in its isolated process.
 static ACTIVE: AtomicPtr<Endpoint> = AtomicPtr::new(null_mut());
 
 /// The probe's `RandomBytesWithFallback`.
+#[allow(
+    unsafe_code,
+    reason = "reads the running endpoint and writes the entropy buffer"
+)]
 extern "C" fn random_bytes(data: *mut u8, size: usize) {
     let endpoint = ACTIVE.load(Ordering::Relaxed);
+    // SAFETY: The module's contract: `ACTIVE` is the running endpoint, and `data` holds `size`
+    // bytes.
     unsafe {
         for i in 0..size {
             let value =
@@ -289,11 +302,17 @@ extern "C" fn random_bytes(data: *mut u8, size: usize) {
     }
 }
 /// `PasswordProvider::GetPassword`.
+#[allow(
+    unsafe_code,
+    reason = "reads the provider's endpoint and writes the size slot"
+)]
 extern "C" fn server_password(
     provider: *const NetworkAuthenticationPasswordProvider,
     size: *mut usize,
 ) -> *const u8 {
     let endpoint = provider.cast::<Endpoint>().cast_mut();
+    // SAFETY: The module's contract: the provider is the live endpoint; `size` is the caller's
+    // slot.
     unsafe {
         (*endpoint).password_reads += 1;
         size.write((*endpoint).server_password.len());
@@ -301,30 +320,43 @@ extern "C" fn server_password(
     }
 }
 /// `AuthorizedKeys::CanBeUsed`.
+#[allow(unsafe_code, reason = "reads the key handler's endpoint")]
 extern "C" fn authorized_available(
     handler: *const NetworkAuthenticationAuthorizedKeyHandler,
 ) -> u8 {
     let endpoint = handler.cast::<Endpoint>().cast_mut();
+    // SAFETY: The module's contract: the handler is the live endpoint.
     unsafe {
         (*endpoint).authorized_checks += 1;
         u8::from(!(*endpoint).authorized_key.is_empty())
     }
 }
 /// `AuthorizedKeys::IsAllowed`.
+#[allow(
+    unsafe_code,
+    reason = "reads the key handler's endpoint and the peer key"
+)]
 extern "C" fn allowed(
     handler: *const NetworkAuthenticationAuthorizedKeyHandler,
     peer: *const u8,
     size: usize,
 ) -> u8 {
     let endpoint = handler.cast::<Endpoint>().cast_mut();
+    // SAFETY: The module's contract: the handler is the live endpoint, and `peer` holds `size`
+    // bytes.
     unsafe {
         (*endpoint).allowed_checks += 1;
         u8::from(bytes(peer, size) == (*endpoint).authorized_key.as_slice())
     }
 }
 /// `PasswordRequest::AskUserForPassword`, `Reply` and the reentrant `SendResponse`.
+#[allow(
+    unsafe_code,
+    reason = "replies through the client shell's endpoint and its handler"
+)]
 extern "C" fn ask_password(shell: *mut RustAuthenticationClientHandler) {
     let endpoint = shell.cast::<Endpoint>();
+    // SAFETY: The module's contract: the shell is the live endpoint, whose client handler is live.
     unsafe {
         (*endpoint).asks += 1;
         (*endpoint).password.clone_from(&(*endpoint).reply);
@@ -340,11 +372,16 @@ extern "C" fn ask_password(shell: *mut RustAuthenticationClientHandler) {
     }
 }
 /// `NetworkAuthenticationPasswordRequestHandler::password`, read by the client handler.
+#[allow(
+    unsafe_code,
+    reason = "reads the client shell's endpoint and writes the size slot"
+)]
 extern "C" fn client_password(
     shell: *const RustAuthenticationClientHandler,
     size: *mut usize,
 ) -> *const u8 {
     let endpoint = shell.cast::<Endpoint>();
+    // SAFETY: The module's contract: the shell is the live endpoint; `size` is the caller's slot.
     unsafe {
         size.write((*endpoint).password.len());
         (*endpoint).password.as_ptr()
@@ -352,11 +389,15 @@ extern "C" fn client_password(
 }
 
 /// `Packet(&socket_handler, PacketType{})`.
+#[allow(unsafe_code, reason = "builds a packet over the test packet table")]
 fn outgoing() -> packet::State {
+    // SAFETY: A fresh packet over the process-lifetime test table.
     unsafe { packet::new_outgoing(null_mut(), packet::test_services(), check, 0, COMPAT_MTU) }
 }
 /// The probe's `Wire`: prepare the packet and transfer it out.
+#[allow(unsafe_code, reason = "sends a live packet's bytes")]
 fn send(packet: &mut packet::State) -> String {
+    // SAFETY: `packet` is live, and its data holds the `amount` bytes from `position`.
     unsafe {
         packet::prepare_to_send(packet, packet::test_services(), check);
         let amount = packet.transfer_amount(usize::MAX);
@@ -366,10 +407,12 @@ fn send(packet: &mut packet::State) -> String {
     }
 }
 /// The probe's `Read`: transfer the wire in, prepare it and read its type.
+#[allow(unsafe_code, reason = "fills a received packet's buffer")]
 fn receive(text: &str) -> packet::State {
     let wire = unhex(text);
     let socket = NonNull::dangling().as_ptr();
     let mut packet = packet::State::new_receive(COMPAT_MTU, wire.len(), socket, check);
+    // SAFETY: The packet's buffer holds the wire's bytes; the test table lives for the process.
     unsafe {
         let amount = packet.transfer_amount(usize::MAX);
         std::ptr::copy_nonoverlapping(
@@ -420,7 +463,9 @@ impl Endpoint {
         })
     }
     /// `stream.reset(); server.reset(); client.reset();`
+    #[allow(unsafe_code, reason = "destroys the endpoint's handlers and stream")]
     fn reset(&mut self) {
+        // SAFETY: Each owner came from its constructor and is destroyed once.
         unsafe {
             if !self.stream.is_null() {
                 openttd_rust_auth_stream_destroy(self.stream);
@@ -443,13 +488,19 @@ impl Endpoint {
         }
     }
     /// One command line of the probe's `main`, with its printed result.
+    #[allow(
+        unsafe_code,
+        reason = "runs a command on this endpoint through its pointer"
+    )]
     fn call(self: &mut Box<Self>, line: &str) -> String {
         let endpoint: *mut Self = &raw mut **self;
         ACTIVE.store(endpoint, Ordering::Relaxed);
+        // SAFETY: `endpoint` is this live endpoint, which `run` reaches only through the pointer.
         let result = unsafe { Self::run(endpoint, line) };
         // `DebugPrint`, through the Rust debug table bound to net level 9.
         for (category, level, message) in crate::debug::tests::take() {
             let line: &[u8] = &[format!("{category}:{level}:").as_bytes(), &message].concat();
+            // SAFETY: As above; no reference into the endpoint is live.
             unsafe {
                 (*endpoint).logs += 1;
                 (*endpoint).last_log = line.to_vec();
@@ -461,8 +512,13 @@ impl Endpoint {
     /// The probe's `server` and `client` commands: reset, then create the handler.
     /// # Safety
     /// As `run`.
+    #[allow(
+        unsafe_code,
+        reason = "the command's contract and the endpoint's fields"
+    )]
     unsafe fn start(this: *mut Self, server: bool, [a, b, c, d]: [&str; 4]) -> String {
         let number = |text: &str| text.parse::<u16>().expect("number");
+        // SAFETY: As `run`.
         unsafe {
             (*this).reset();
             (*this).random_sizes.clear();
@@ -509,7 +565,12 @@ impl Endpoint {
     /// The probe's `encrypt` and `decrypt` commands on the current stream.
     /// # Safety
     /// As `run`.
+    #[allow(
+        unsafe_code,
+        reason = "the command's contract and the endpoint's stream"
+    )]
     unsafe fn crypt(this: *mut Self, encrypt: bool, a: &str, b: &str) -> String {
+        // SAFETY: As `run`; the stream is live.
         unsafe {
             let mut message = unhex(a);
             let mut mac = [0; X25519_MAC_SIZE];
@@ -536,10 +597,15 @@ impl Endpoint {
     }
     /// # Safety
     /// `this` is the active endpoint; no reference into it is held across a production call.
+    #[allow(
+        unsafe_code,
+        reason = "the command's contract and the production entries it calls"
+    )]
     unsafe fn run(this: *mut Self, line: &str) -> String {
         let mut words = line.split(' ');
         let command = words.next().unwrap();
         let [a, b, c, d] = std::array::from_fn(|_| words.next().unwrap_or(""));
+        // SAFETY: The caller's contract.
         unsafe {
             match command {
                 "server" | "client" => Self::start(this, command == "server", [a, b, c, d]),

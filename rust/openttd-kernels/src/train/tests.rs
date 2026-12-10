@@ -6,6 +6,7 @@
  */
 
 //! Unit tests of the train bodies against expectations read from `train_cmd.cpp`.
+#![deny(unsafe_code)]
 
 /// `Train::From`'s type assertion holds the handle constructor: a road vehicle fails it once,
 /// a train passes it and its handle carries the record's train owner.
@@ -23,6 +24,10 @@ mod handle_tests {
     }
 
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "stores the train owner to the test's fresh record"
+    )]
     fn from_vehicle_asserts_the_vehicle_type_and_carries_the_train_owner() {
         if crate::services_assert::isolate_test_check(
             "train::tests::handle_tests::from_vehicle_asserts_the_vehicle_type_and_carries_the_train_owner",
@@ -31,7 +36,7 @@ mod handle_tests {
             return;
         }
         let record = |kind| {
-            VehicleRef::of(crate::vehicle_base::openttd_rust_vehicle_record_new(
+            VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 kind,
             ))
@@ -54,14 +59,17 @@ mod handle_tests {
 #[cfg(test)]
 mod bodies {
     use super::super::*;
+    use crate::command_type::{DoCommandFlag, DoCommandFlags};
+    use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{NewsFlag, NewsFlags, NewsReference, NewsStyle};
     use crate::script_event::ScriptEventType;
+    use crate::strings_type::StringID;
     use crate::test_tables::{GROUND_VEHICLE, SHARED, TRAIN_LEAVES, VEHICLE};
     use std::cell::Cell;
 
-    const VEHICLE_ID: u32 = 17;
-    const LOCAL: u8 = 3;
+    const VEHICLE_ID: VehicleID = VehicleID(17);
+    const LOCAL: CompanyID = CompanyID(3);
     const TILE: TileIndex = TileIndex(100);
     const STATION: StationID = StationID(55);
     const REACHED: i32 = 43;
@@ -72,8 +80,8 @@ mod bodies {
         static ARRIVAL: Cell<*const (Vec<Effect>, Handle)> = const { Cell::new(std::ptr::null()) };
     }
 
-    unsafe extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
-        VEHICLE_ID
+    extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+        VEHICLE_ID.0
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
@@ -86,7 +94,7 @@ mod bodies {
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
     extern "C" fn local_company() -> u8 {
-        LOCAL
+        LOCAL.0
     }
     extern "C" fn no_assertion(_: bool) {}
     extern "C" fn not_reached() {
@@ -115,9 +123,12 @@ mod bodies {
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
 
-    /// Run the named test's body in a child with `case` in `CHILD`, requiring `code`.
+    /// The environment variable that holds a child's case.
+    const CHILD: &str = "OPENTTD_TRAIN_BODY_CHILD";
+
+    /// Run the named test's body in a child with `case` in `CHILD`, requiring `code`; in the
+    /// child, return its case.
     fn in_child(name: &str, case: &str, code: i32) -> Option<String> {
-        const CHILD: &str = "OPENTTD_TRAIN_BODY_CHILD";
         if let Some(case) = std::env::var_os(CHILD) {
             return Some(case.into_string().unwrap());
         }
@@ -141,8 +152,9 @@ mod bodies {
         shared: &'static Services,
     }
     impl Fixture {
+        #[allow(unsafe_code, reason = "stores to the fixture's fresh record")]
         fn new(
-            owner: u8,
+            owner: Owner,
             subtype: u8,
             shared: &Services,
             vehicle: &crate::vehicle::VehicleServices,
@@ -190,7 +202,7 @@ mod bodies {
                 })),
                 ..TRAIN_LEAVES
             }));
-            let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            let record = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 VehicleType::VEH_TRAIN,
             );
@@ -214,7 +226,7 @@ mod bodies {
                 (*record).ground =
                     Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
                 (*record).first = record;
-                (*record).owner = crate::company_type::CompanyID(owner);
+                (*record).owner = owner;
                 (*record).tile = TILE;
                 (*record).subtype = subtype;
                 (*record).orders = orders;
@@ -234,9 +246,10 @@ mod bodies {
             Game::new(self.leaves, self.shared)
         }
     }
-    /// `GVSF_FRONT` and `GVSF_ENGINE`.
-    const FRONT_ENGINE: u8 = (1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0)
-        | (1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ENGINE.0);
+    /// A front engine's subtype: `SetFrontEngine` and `SetEngine`.
+    fn front_engine() -> u8 {
+        crate::ground_vehicle::set_engine(crate::ground_vehicle::set_front_engine(0))
+    }
 
     /// `Train::ConsistChanged` asserts `IsFrontEngine() || IsFreeWagon()` before it reads
     /// the consist: a wagon in a chain fails it, and the child ends at that assertion.
@@ -255,6 +268,7 @@ mod bodies {
     /// `PFE_GL_TRAINS` for a front engine only: here a stopped one, whose two
     /// `TrainLocoHandler` calls return at the stop test. A wagon opens none.
     #[test]
+    #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn tick_times_a_front_engine_after_its_tick_count() {
         use crate::framerate_type::{
             PerformanceElement as E,
@@ -269,7 +283,7 @@ mod bodies {
             let v = crate::vehicle::VehicleRef::of(RECORD.get());
             i64::from(v.tick_counter()) * 1_000 + i64::from(v.current_order_time())
         }
-        let f = Fixture::new(LOCAL, FRONT_ENGINE, &SHARED, &VEHICLE);
+        let f = Fixture::new(LOCAL, front_engine(), &SHARED, &VEHICLE);
         // SAFETY: The fixture's fresh record; the consist lives for the test.
         unsafe {
             (*f.record).consist = crate::orders::openttd_rust_consist_new();
@@ -296,6 +310,7 @@ mod bodies {
     /// `Train::UpdateSpeed` switches on the acceleration model with `default: NOT_REACHED()`:
     /// a model other than `AM_ORIGINAL` and `AM_REALISTIC` takes the native unreachable path.
     #[test]
+    #[allow(unsafe_code, reason = "binds the native assertion policy in the child")]
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
         static MODEL: u8 = 2;
         if in_child(
@@ -313,7 +328,7 @@ mod bodies {
         }));
         let f = Fixture::new(
             LOCAL,
-            FRONT_ENGINE,
+            front_engine(),
             &Services {
                 settings,
                 not_reached,
@@ -331,6 +346,10 @@ mod bodies {
     /// order to stop at this station whose stop location is the out-of-range `End` takes the
     /// native unreachable path, after the platform lengths.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "stores the order to the fixture's record and binds the native assertion policy"
+    )]
     fn get_train_stop_location_of_an_unknown_stop_location_takes_the_native_unreachable_path() {
         if in_child(
             "train::tests::bodies::get_train_stop_location_of_an_unknown_stop_location_takes_the_native_unreachable_path",
@@ -343,7 +362,7 @@ mod bodies {
         }
         let f = Fixture::new(
             LOCAL,
-            FRONT_ENGINE,
+            front_engine(),
             &Services {
                 station_catchment,
                 not_reached,
@@ -364,13 +383,13 @@ mod bodies {
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
-        vehicle: VEHICLE_ID,
+        vehicle: VEHICLE_ID.0,
         other_vehicle: 0,
         tile: 0,
         crash_reason: CrashReason(0),
         victims: 0,
         button: 0,
-        station: 55,
+        station: STATION.0,
         subsidy: 0,
         industry: 0,
         engine: 0,
@@ -399,6 +418,7 @@ mod bodies {
     }
     /// `v->BeginLoading()` follows the news, the events and the view window: its first
     /// service ends the child after checking them and the train's fields.
+    #[allow(unsafe_code, reason = "reads the arrival the test set")]
     extern "C" fn arrival_visits() -> *const crate::vehicle::visits::Services {
         // SAFETY: The test set the expectation before the call.
         let (expected, train) = unsafe { &*ARRIVAL.get() };
@@ -407,7 +427,7 @@ mod bodies {
             && windows
                 == [crate::window_func::testing::Effect::SetWindowDirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber(VEHICLE_ID as i32),
+                    WindowNumber(VEHICLE_ID.0 as i32),
                 )]
             && train.force_proceed() == TrainForceProceeding::TFP_NONE
             && train.vehicle().last_station_visited() == STATION
@@ -423,19 +443,29 @@ mod bodies {
     /// gets no news or event.
     #[test]
     fn train_enter_station_reports_a_first_arrival_before_loading() {
-        let Some(case) = std::env::var_os("OPENTTD_TRAIN_BODY_CHILD") else {
-            for case in ["3 0", "4 0", "3 4", "3 6"] {
-                in_child_case(case);
+        let mut child = None;
+        for case in ["3 0", "4 0", "3 4", "3 6"] {
+            child = in_child(
+                "train::tests::bodies::train_enter_station_reports_a_first_arrival_before_loading",
+                case,
+                REACHED,
+            );
+            if child.is_some() {
+                break;
             }
+        }
+        let Some(case) = child else {
             return;
         };
-        let case = case.into_string().unwrap();
         let (owner, had) = case.split_once(' ').unwrap();
-        let (owner, had): (u8, u8) = (owner.parse().unwrap(), had.parse().unwrap());
+        let (owner, had) = (
+            CompanyID(owner.parse().unwrap()),
+            had.parse::<u8>().unwrap(),
+        );
         HAD.set(had);
         let f = Fixture::new(
             owner,
-            FRONT_ENGINE,
+            front_engine(),
             &Services {
                 local_company,
                 station_catchment,
@@ -463,12 +493,12 @@ mod bodies {
                     },
                     style: NewsStyle::Thin,
                     flags: NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]),
-                    ref1: NewsReference::Vehicle(VehicleID(VEHICLE_ID)),
+                    ref1: NewsReference::Vehicle(VEHICLE_ID),
                     ref2: NewsReference::Station(STATION),
                     data: None,
                     advice_type: AdviceType::Invalid,
                 },
-                Effect::AiNewEvent(owner, FIRST_VEHICLE),
+                Effect::AiNewEvent(owner.0, FIRST_VEHICLE),
                 Effect::GameNewEvent(FIRST_VEHICLE),
             ]
         } else {
@@ -478,19 +508,6 @@ mod bodies {
         take();
         crate::window_func::testing::take();
         f.game().train_enter_station(f.train(), STATION);
-    }
-    /// Spawn one case of [`train_enter_station_reports_a_first_arrival_before_loading`].
-    fn in_child_case(case: &str) {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "train::tests::bodies::train_enter_station_reports_a_first_arrival_before_loading",
-            ])
-            .env("OPENTTD_TRAIN_BODY_CHILD", case)
-            .env(crate::services_assert::ISOLATED_CHILD, "1")
-            .status()
-            .unwrap();
-        assert_eq!(status.code(), Some(REACHED), "case {case}");
     }
 
     extern "C" fn base_crash(_: VehicleRef, flooded: bool) -> u32 {
@@ -502,14 +519,16 @@ mod bodies {
         static PBS: Cell<*const crate::pbs::PbsServices> = const { Cell::new(std::ptr::null()) };
         /// Each `TryReserveRailTrack` call's tile and track, with the effects recorded
         /// before it.
-        static RESERVED: std::cell::RefCell<Vec<(u32, u8, Vec<Effect>)>> =
+        static RESERVED: std::cell::RefCell<Vec<(TileIndex, Track, Vec<Effect>)>> =
             const { std::cell::RefCell::new(Vec::new()) };
     }
     extern "C" fn pbs_services(_: *const Services) -> *const crate::pbs::PbsServices {
         PBS.with(Cell::get)
     }
     extern "C" fn try_track(tile: u32, track: u8) -> bool {
-        RESERVED.with(|r| r.borrow_mut().push((tile, track, take())));
+        RESERVED.with(|r| {
+            r.borrow_mut().push((TileIndex(tile), Track(track), take()));
+        });
         true
     }
     extern "C" fn hidden() -> bool {
@@ -522,12 +541,13 @@ mod bodies {
     /// under the consist: the part on a plain rail tile's `TRACK_X` reserves that track,
     /// after the events.
     #[test]
+    #[allow(unsafe_code, reason = "stores to the fixture's map")]
     fn train_crashed_reports_the_crash_once_and_re_reserves_the_track() {
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
             base_crash,
             ..GROUND_VEHICLE
         }));
-        for owner in [LOCAL, LOCAL + 1] {
+        for owner in [LOCAL, CompanyID(LOCAL.0 + 1)] {
             let mut f = Fixture::new(
                 owner,
                 0,
@@ -566,9 +586,10 @@ mod bodies {
             // v->owner)`, field by field.
             let crashed = ScriptEvent {
                 r#type: ScriptEventType::ET_VEHICLE_CRASHED,
-                vehicle: VEHICLE_ID,
+                vehicle: VEHICLE_ID.0,
                 other_vehicle: 0,
                 tile: TILE.0,
+                // `CRASH_TRAIN`, pinned here: the body supplies `CrashReason::CRASH_TRAIN`.
                 crash_reason: CrashReason(0),
                 victims: 4,
                 button: 0,
@@ -580,7 +601,7 @@ mod bodies {
                 unique_id: 0,
                 page: 0,
                 element: 0,
-                company: owner,
+                company: owner.0,
                 other_company: 0,
                 value: 0,
                 text: std::ptr::null(),
@@ -589,10 +610,10 @@ mod bodies {
             assert_eq!(
                 RESERVED.with(std::cell::RefCell::take),
                 vec![(
-                    TILE.0,
-                    Track::TRACK_X.0,
+                    TILE,
+                    Track::TRACK_X,
                     vec![
-                        Effect::AiNewEvent(owner, crashed),
+                        Effect::AiNewEvent(owner.0, crashed),
                         Effect::GameNewEvent(crashed)
                     ]
                 )]
@@ -606,7 +627,7 @@ mod bodies {
             assert_eq!(f.game().train_crashed(f.train()), 0);
             assert_eq!(
                 RESERVED.with(std::cell::RefCell::take),
-                vec![(TILE.0, Track::TRACK_X.0, Vec::new())]
+                vec![(TILE, Track::TRACK_X, Vec::new())]
             );
             assert_eq!(take(), Vec::new());
         }
@@ -627,9 +648,9 @@ mod bodies {
             /// `ModifyStationRatingAround`'s station table read.
             Rating,
             /// `SndPlayVehicleFx(SND_13_TRAIN_COLLISION, v)`.
-            Sound(*mut crate::vehicle_base::VehicleRecord, u16),
+            Sound(*mut crate::vehicle_base::VehicleRecord, SoundID),
             /// `SetTunnelBridgeReservation(tile, true)`.
-            Wormhole(u32),
+            Wormhole(TileIndex),
         }
         thread_local! {
             static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
@@ -669,11 +690,11 @@ mod bodies {
             TABLE.with(|t| std::ptr::from_ref(*t))
         }
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
-            call(Call::Sound(v.0.as_ptr().cast(), sound));
+            call(Call::Sound(v.0.as_ptr().cast(), SoundID(sound)));
         }
         extern "C" fn set_wormhole(tile: u32, reserved: bool) {
             assert!(reserved);
-            call(Call::Wormhole(tile));
+            call(Call::Wormhole(TileIndex(tile)));
         }
 
         /// Tile (5, 5): plain rail with `TRACK_BIT_X`.
@@ -683,6 +704,7 @@ mod bodies {
         const OTHER_END: TileIndex = TileIndex(8 + 10 * 16);
 
         /// The fixture's train and the tables of the collision bodies.
+        #[allow(unsafe_code, reason = "stores to the fixture's map")]
         fn fixture() -> Fixture {
             let mut f = Fixture::new(
                 LOCAL,
@@ -725,9 +747,12 @@ mod bodies {
                 let tile = |t: TileIndex| &mut *f.base.add(t.0 as usize);
                 tile(RAIL).kind = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
                 tile(RAIL).m5 = TrackBits::TRACK_BIT_X.0;
-                for (t, dir) in [(TUNNEL, 1), (OTHER_END, 3)] {
+                for (t, dir) in [
+                    (TUNNEL, DiagDirection::DIAGDIR_SE),
+                    (OTHER_END, DiagDirection::DIAGDIR_NW),
+                ] {
                     tile(t).kind = crate::tile_type::TileType::MP_TUNNELBRIDGE.0 << 4;
-                    tile(t).m5 = dir;
+                    tile(t).m5 = dir.0;
                 }
             }
             f
@@ -735,6 +760,7 @@ mod bodies {
 
         /// A train part of the fixture's owner on `tile` at (`x`, `y`), eight units long,
         /// on `track`, inserted into the tile index.
+        #[allow(unsafe_code, reason = "stores to the test's records")]
         fn part(
             f: &Fixture,
             record: *mut crate::vehicle_base::VehicleRecord,
@@ -750,7 +776,7 @@ mod bodies {
                     (*record).ground =
                         Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
                     (*record).first = record;
-                    (*record).owner = crate::company_type::CompanyID(LOCAL);
+                    (*record).owner = LOCAL;
                     (*record).direction = crate::direction_type::Direction::DIR_NE;
                 }
                 (*record).tile = tile;
@@ -766,7 +792,7 @@ mod bodies {
         fn new_part(f: &Fixture, tile: TileIndex, x: i32, y: i32, track: TrackBits) -> Handle {
             part(
                 f,
-                crate::vehicle_base::openttd_rust_vehicle_record_new(
+                crate::vehicle_base::VehicleRecord::new(
                     std::ptr::null_mut(),
                     VehicleType::VEH_TRAIN,
                 ),
@@ -838,7 +864,8 @@ mod bodies {
                     Call::Rating,
                     Call::Sound(
                         v.record.cast(),
-                        SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).0
+                        // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
+                        SoundID(17)
                     )
                 ]
             );
@@ -875,18 +902,19 @@ mod bodies {
                 calls,
                 [
                     Call::Crash(v.record.cast()),
-                    Call::Wormhole(TUNNEL.0),
+                    Call::Wormhole(TUNNEL),
                     Call::Crash(entrance.record.cast()),
-                    Call::Wormhole(TUNNEL.0),
+                    Call::Wormhole(TUNNEL),
                     // The second collision: `TrainCrashed(v)` crashes nothing but
                     // re-reserves `v`'s wormhole.
-                    Call::Wormhole(TUNNEL.0),
+                    Call::Wormhole(TUNNEL),
                     Call::Crash(other.record.cast()),
-                    Call::Wormhole(OTHER_END.0),
+                    Call::Wormhole(OTHER_END),
                     Call::Rating,
                     Call::Sound(
                         v.record.cast(),
-                        SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).0
+                        // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
+                        SoundID(17)
                     ),
                 ]
             );
@@ -912,15 +940,16 @@ mod bodies {
         #[derive(Clone, Copy, Debug, PartialEq)]
         enum Cost {
             /// `CommandCost(msg)`, or `CMD_ERROR` with `INVALID_STRING_ID`.
-            Error(u32),
+            Error(StringID),
             /// A successful zero cost.
             Zero,
             /// `CheckOwnership`'s owner and tile parameters for its error message.
-            OwnedBy(u8, u32),
+            OwnedBy(Owner, TileIndex),
             /// `CheckOwnership`'s error owner.
-            ErrorOwner(u8),
+            ErrorOwner(Owner),
         }
-        const CMD_ERROR: Cost = Cost::Error(crate::strings_type::INVALID_STRING_ID);
+        /// `CMD_ERROR`: `INVALID_STRING_ID`, pinned, as `cmd_error` passes the named constant.
+        const CMD_ERROR: Cost = Cost::Error(StringID(0xFFFF));
         thread_local! {
             static COSTS: RefCell<Vec<Cost>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<bool> = const { Cell::new(false) };
@@ -934,7 +963,7 @@ mod bodies {
         }
         extern "C" fn error(_: *mut crate::services::CommandCost, msg: u32) {
             FAILED.set(true);
-            cost(Cost::Error(msg));
+            cost(Cost::Error(StringID(msg)));
         }
         extern "C" fn zero(_: *mut crate::services::CommandCost) {
             FAILED.set(false);
@@ -948,17 +977,17 @@ mod bodies {
             owner: Owner,
             tile: TileIndex,
         ) {
-            cost(Cost::OwnedBy(owner.0, tile.0));
+            cost(Cost::OwnedBy(owner, tile));
         }
         extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
-            cost(Cost::ErrorOwner(owner.0));
+            cost(Cost::ErrorOwner(owner));
         }
         extern "C" fn current_company() -> u8 {
-            LOCAL
+            LOCAL.0
         }
         /// `Train::GetIfValid`: the fixture's train for its index, otherwise null.
         extern "C" fn train_if_valid(index: u32) -> *mut () {
-            if index == VEHICLE_ID {
+            if index == VEHICLE_ID.0 {
                 TRAIN.get().cast()
             } else {
                 std::ptr::null_mut()
@@ -981,7 +1010,8 @@ mod bodies {
             common: &'static crate::vehicle_transactions::CommonServices,
         }
         impl Command {
-            fn new(owner: u8, subtype: u8) -> Self {
+            #[allow(unsafe_code, reason = "stores the consist to the fixture's record")]
+            fn new(owner: Owner, subtype: u8) -> Self {
                 static MODEL: u8 = crate::vehicle_type::AccelerationModel::AM_REALISTIC.0;
                 let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
                     train_acceleration_model: &raw const MODEL,
@@ -1011,17 +1041,11 @@ mod bodies {
                 TRAIN.set(f.record);
                 // SAFETY: The fixture's record; `ResetDepotUnbunching` writes its consist.
                 unsafe {
-                    (*f.record).consist = Box::leak(Box::new(crate::orders::Consist {
-                        current_order_time: 0,
-                        lateness_counter: 0,
-                        timetable_start: 0,
-                        depot_unbunching_last_departure: 1,
-                        depot_unbunching_next_departure: 2,
-                        round_trip_time: 3,
-                        cur_real_order_index: 0,
-                        cur_implicit_order_index: 0,
-                        vehicle_flags: 0,
-                    }));
+                    let consist = crate::orders::openttd_rust_consist_new();
+                    (*f.record).consist = consist;
+                    (*consist).depot_unbunching_last_departure = 1;
+                    (*consist).depot_unbunching_next_departure = 2;
+                    (*consist).round_trip_time = 3;
                 }
                 let costs = Box::leak(Box::new(crate::services::CommandCostServices {
                     zero,
@@ -1079,54 +1103,52 @@ mod bodies {
                 crate::window_func::testing::take();
                 Self { f, rail, common }
             }
-            fn context(&self, execute: bool) -> CommandContext<'static> {
+            fn context(&self, flags: DoCommandFlags) -> CommandContext<'static> {
                 CommandContext {
                     rail: self.rail,
                     common: self.common,
                     out: std::ptr::dangling_mut(),
-                    flags: if execute {
-                        crate::command_type::DoCommandFlags::from_element(
-                            crate::command_type::DoCommandFlag::Execute,
-                        )
-                    } else {
-                        crate::command_type::DoCommandFlags(0)
-                    },
+                    flags,
                 }
             }
-            fn reverse(&self, veh_id: u32, reverse_single_veh: bool, execute: bool) -> Vec<Cost> {
+            fn reverse(
+                &self,
+                veh_id: VehicleID,
+                reverse_single_veh: bool,
+                flags: DoCommandFlags,
+            ) -> Vec<Cost> {
                 self.f.game().cmd_reverse_train_direction(
-                    &self.context(execute),
+                    &self.context(flags),
                     CmdReverseTrainDirection {
-                        veh_id: VehicleID(veh_id),
+                        veh_id,
                         reverse_single_veh,
                     },
                 );
                 COSTS.with(RefCell::take)
             }
-            fn force(&self, veh_id: u32, execute: bool) -> Vec<Cost> {
-                self.f.game().cmd_force_train_proceed(
-                    &self.context(execute),
-                    CmdForceTrainProceed {
-                        veh_id: VehicleID(veh_id),
-                    },
-                );
+            fn force(&self, veh_id: VehicleID, flags: DoCommandFlags) -> Vec<Cost> {
+                self.f
+                    .game()
+                    .cmd_force_train_proceed(&self.context(flags), CmdForceTrainProceed { veh_id });
                 COSTS.with(RefCell::take)
             }
             fn train(&self) -> Handle {
                 self.f.train()
             }
             /// Make the fixture's tile a rail depot and its train stand in it.
+            #[allow(unsafe_code, reason = "stores to the fixture's map")]
             fn in_depot(&self) {
                 // SAFETY: The fixture's map; no reference into it is live. `MP_RAILWAY` with
                 // `RAIL_TILE_DEPOT` in m5 bits 6..7.
                 unsafe {
                     let tile = &mut *self.f.base.add(TILE.0 as usize);
                     tile.kind = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
-                    tile.m5 = 0xC0;
+                    tile.m5 = crate::rail_map::RailTileType::Depot.0 << 6;
                 }
                 self.train().set_track(TrackBits::TRACK_BIT_DEPOT);
                 self.train().vehicle().set_cur_speed(0);
             }
+            #[allow(unsafe_code, reason = "reads the fixture's consist")]
             fn consist(&self) -> (u64, u64, i32) {
                 // SAFETY: The consist this fixture set.
                 unsafe {
@@ -1145,11 +1167,18 @@ mod bodies {
         extern "C" fn company_table() -> *const crate::company::Services {
             COMPANY.with(Cell::get)
         }
-        const MULTIHEADED: u8 =
-            1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.0;
-        const FREE_WAGON: u8 =
-            1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.0;
-        const WAGON: u8 = 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_WAGON.0;
+        /// The executed command's flags.
+        fn execute() -> DoCommandFlags {
+            DoCommandFlags::from_element(DoCommandFlag::Execute)
+        }
+        /// A wagon's subtype: `SetWagon`, which has no port, is `SetBit(subtype, GVSF_WAGON)`.
+        fn wagon() -> u8 {
+            let mut subtype = 0;
+            crate::bitmath_func::set_bit8(
+                &mut subtype,
+                crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_WAGON.0,
+            )
+        }
 
         /// `if (v == nullptr) return CMD_ERROR;` then `CheckOwnership(v->owner)`: another
         /// company's train fails with `STR_ERROR_OWNED_BY`, whose owner and tile parameters
@@ -1158,22 +1187,27 @@ mod bodies {
         /// `CMD_ERROR` and no ownership check.
         #[test]
         fn lookup_and_ownership_fail_in_the_original_order() {
-            let c = Command::new(LOCAL, FRONT_ENGINE);
-            assert_eq!(c.reverse(VEHICLE_ID + 1, false, true), [CMD_ERROR]);
-            assert_eq!(c.force(VEHICLE_ID + 1, true), [CMD_ERROR]);
+            let c = Command::new(LOCAL, front_engine());
+            assert_eq!(
+                c.reverse(VehicleID(VEHICLE_ID.0 + 1), false, execute()),
+                [CMD_ERROR]
+            );
+            assert_eq!(c.force(VehicleID(VEHICLE_ID.0 + 1), execute()), [CMD_ERROR]);
 
-            let other = LOCAL + 1;
+            // The original's string ID, pinned: the ownership check passes the named constant.
+            assert_eq!(STR_ERROR_OWNED_BY, StringID(0xF61));
+            let other = CompanyID(LOCAL.0 + 1);
             let owned_by = [
-                Cost::Error(STR_ERROR_OWNED_BY.0),
-                Cost::OwnedBy(other, 0),
+                Cost::Error(STR_ERROR_OWNED_BY),
+                Cost::OwnedBy(other, TileIndex(0)),
                 Cost::ErrorOwner(other),
             ];
-            let c = Command::new(other, FRONT_ENGINE);
-            assert_eq!(c.reverse(VEHICLE_ID, false, true), owned_by);
-            assert_eq!(c.reverse(VEHICLE_ID, true, true), owned_by);
-            assert_eq!(c.force(VEHICLE_ID, true), owned_by);
-            let c = Command::new(other, WAGON);
-            assert_eq!(c.force(VEHICLE_ID, true), [CMD_ERROR]);
+            let c = Command::new(other, front_engine());
+            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), owned_by);
+            assert_eq!(c.reverse(VEHICLE_ID, true, execute()), owned_by);
+            assert_eq!(c.force(VEHICLE_ID, execute()), owned_by);
+            let c = Command::new(other, wagon());
+            assert_eq!(c.force(VEHICLE_ID, execute()), [CMD_ERROR]);
             assert_eq!(crate::window_func::testing::take(), []);
         }
 
@@ -1183,10 +1217,13 @@ mod bodies {
         /// moving flips `Reversing`, then resets the unbunching data.
         #[test]
         fn reverse_whole_train_checks_the_front_engine_and_changes_state_only_on_execute() {
-            let c = Command::new(LOCAL, WAGON);
-            assert_eq!(c.reverse(VEHICLE_ID, false, true), [Cost::Zero, CMD_ERROR]);
+            let c = Command::new(LOCAL, wagon());
+            assert_eq!(
+                c.reverse(VEHICLE_ID, false, execute()),
+                [Cost::Zero, CMD_ERROR]
+            );
             for broken in [false, true] {
-                let c = Command::new(LOCAL, FRONT_ENGINE);
+                let c = Command::new(LOCAL, front_engine());
                 if broken {
                     c.train().vehicle().set_breakdown_ctr(1);
                 } else {
@@ -1194,20 +1231,26 @@ mod bodies {
                         .vehicle()
                         .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Crashed));
                 }
-                assert_eq!(c.reverse(VEHICLE_ID, false, true), [Cost::Zero, CMD_ERROR]);
+                assert_eq!(
+                    c.reverse(VEHICLE_ID, false, execute()),
+                    [Cost::Zero, CMD_ERROR]
+                );
             }
 
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            let c = Command::new(LOCAL, front_engine());
             c.train()
                 .set_force_proceed(TrainForceProceeding::TFP_SIGNAL);
             c.train().vehicle().set_cur_speed(10);
-            assert_eq!(c.reverse(VEHICLE_ID, false, false), [Cost::Zero]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, false, DoCommandFlags::EMPTY),
+                [Cost::Zero]
+            );
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_SIGNAL);
             assert!(!c.train().flags().test(VehicleRailFlag::Reversing));
             assert_eq!(c.consist(), (1, 2, 3));
             assert_eq!(crate::window_func::testing::take(), []);
 
-            assert_eq!(c.reverse(VEHICLE_ID, false, true), [Cost::Zero]);
+            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
             assert!(c.train().flags().test(VehicleRailFlag::Reversing));
             assert_eq!(c.consist(), (0, 0, 0));
@@ -1215,7 +1258,7 @@ mod bodies {
                 crate::window_func::testing::take(),
                 [Window::SetWindowDirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber(VEHICLE_ID as i32)
+                    WindowNumber(VEHICLE_ID.0 as i32)
                 )]
             );
         }
@@ -1229,41 +1272,59 @@ mod bodies {
         /// query succeeds without a change.
         #[test]
         fn reverse_single_unit_returns_the_two_strings_and_passes_a_free_wagon_in_its_depot() {
-            let c = Command::new(LOCAL, FRONT_ENGINE | MULTIHEADED);
+            // The original's string IDs, pinned: the body passes the named constants.
             assert_eq!(
-                c.reverse(VEHICLE_ID, true, true),
+                STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
+                StringID(0xFE1)
+            );
+            assert_eq!(
+                STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT,
+                StringID(0xFDE)
+            );
+            let c = Command::new(
+                LOCAL,
+                crate::ground_vehicle::set_multiheaded(front_engine()),
+            );
+            assert_eq!(
+                c.reverse(VEHICLE_ID, true, execute()),
                 [
                     Cost::Zero,
-                    Cost::Error(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS.0)
+                    Cost::Error(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS)
                 ]
             );
             let depot = [
                 Cost::Zero,
-                Cost::Error(STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.0),
+                Cost::Error(STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT),
             ];
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            let c = Command::new(LOCAL, front_engine());
             c.in_depot();
-            assert_eq!(c.reverse(VEHICLE_ID, true, true), depot);
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            assert_eq!(c.reverse(VEHICLE_ID, true, execute()), depot);
+            let c = Command::new(LOCAL, front_engine());
             c.train()
                 .vehicle()
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Stopped));
-            assert_eq!(c.reverse(VEHICLE_ID, true, true), depot);
+            assert_eq!(c.reverse(VEHICLE_ID, true, execute()), depot);
             // Stopped in its depot: the query succeeds without a change.
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            let c = Command::new(LOCAL, front_engine());
             c.in_depot();
             c.train()
                 .vehicle()
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Stopped));
-            assert_eq!(c.reverse(VEHICLE_ID, true, false), [Cost::Zero]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, true, DoCommandFlags::EMPTY),
+                [Cost::Zero]
+            );
             assert!(!c.train().flags().test(VehicleRailFlag::Flipped));
 
-            let c = Command::new(LOCAL, FREE_WAGON);
+            let c = Command::new(LOCAL, crate::ground_vehicle::set_free_wagon(0));
             c.in_depot();
             c.train()
                 .vehicle()
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Crashed));
-            assert_eq!(c.reverse(VEHICLE_ID, true, false), [Cost::Zero]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, true, DoCommandFlags::EMPTY),
+                [Cost::Zero]
+            );
             assert!(!c.train().flags().test(VehicleRailFlag::Flipped));
             assert_eq!(crate::window_func::testing::take(), []);
         }
@@ -1274,36 +1335,36 @@ mod bodies {
         /// executed command stores it, dirties the view and resets the unbunching data.
         #[test]
         fn force_proceed_stores_the_next_force_proceeding_only_on_execute() {
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            let c = Command::new(LOCAL, front_engine());
             c.train().set_track(TrackBits::TRACK_BIT_X);
-            assert_eq!(c.force(VEHICLE_ID, false), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, DoCommandFlags::EMPTY), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
             assert_eq!(c.consist(), (1, 2, 3));
             assert_eq!(crate::window_func::testing::take(), []);
-            assert_eq!(c.force(VEHICLE_ID, true), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_SIGNAL);
             assert_eq!(c.consist(), (0, 0, 0));
             assert_eq!(
                 crate::window_func::testing::take(),
                 [Window::SetWindowDirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber(VEHICLE_ID as i32)
+                    WindowNumber(VEHICLE_ID.0 as i32)
                 )]
             );
             // Passing a signal already: the order is cancelled.
-            assert_eq!(c.force(VEHICLE_ID, true), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
 
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            let c = Command::new(LOCAL, front_engine());
             c.in_depot();
-            assert_eq!(c.force(VEHICLE_ID, true), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_STUCK);
 
-            let c = Command::new(LOCAL, FRONT_ENGINE);
+            let c = Command::new(LOCAL, front_engine());
             c.train().set_track(TrackBits::TRACK_BIT_X);
             c.train()
                 .set_flags(c.train().flags().set(VehicleRailFlag::Stuck));
-            assert_eq!(c.force(VEHICLE_ID, true), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_STUCK);
         }
         thread_local! {
@@ -1317,6 +1378,10 @@ mod bodies {
         /// `Vehicle::IsStoppedInDepot` asserts `this == this->First()`: the second part of
         /// a chain fails it once, and the head passes it.
         #[test]
+        #[allow(
+            unsafe_code,
+            reason = "links the test's second record behind the fixture's"
+        )]
         fn is_stopped_in_depot_asserts_the_head_of_the_chain() {
             if crate::services_assert::isolate_test_check(
                 "train::tests::bodies::commands::is_stopped_in_depot_asserts_the_head_of_the_chain",
@@ -1324,8 +1389,8 @@ mod bodies {
             ) {
                 return;
             }
-            let c = Command::new(LOCAL, FRONT_ENGINE);
-            let second = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            let c = Command::new(LOCAL, front_engine());
+            let second = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 VehicleType::VEH_TRAIN,
             );

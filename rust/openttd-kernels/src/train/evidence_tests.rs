@@ -1,17 +1,17 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Variable-length curve limits and reversal swaps the stock-engine scenarios cannot reach
-//! (#736, #946).
+//! Variable-length curve limits and reversal swaps the stock-engine scenarios cannot reach.
 //!
-//! Moved from `tools/migration/train-edge-comparison.cpp`, which ran the pinned original's
-//! `Train::GetCurveSpeedLimit` and `ReverseTrainSwapVeh` and these production entries over
-//! the same random consists and compared them. The original's results are frozen in
-//! `edge-oracle.txt` (`python3 tools/oracle-capture.py train_edge`), whose header gives the
-//! line format. This test regenerates the probe's 20,000 trials from its generator, builds
-//! the 16 vehicle records the probe linked, and calls:
+//! `edge-oracle.txt` holds the pinned original's `Train::GetCurveSpeedLimit` and
+//! `ReverseTrainSwapVeh` over the random consists of the probe
+//! `tools/migration/train-edge-comparison.cpp`, which `python3 tools/oracle-capture.py
+//! train_edge` builds at its pinned commit and runs; its header gives the line format. This test regenerates the
+//! probe's 20,000 trials from its generator, builds the 16 vehicle records the probe links,
+//! and calls:
 //!
 //! - `get_curve_speed_limit`, the crate function `settings_table.rs` calls, for the curve
-//!   limit. The probe called the export it replaced, which had no other caller.
-//! - The export `openttd_rust_train_reverse_swap`, as the probe did, for the reversal.
+//!   limit.
+//! - The export `openttd_rust_train_reverse_swap`, which the native caller links, for the
+//!   reversal.
 //!
 //! The live services are the probe's and no more: the curve advantage, the viewport, the
 //! virtual tile, the vehicle records' tile links and map width, the acceleration model, a 256
@@ -22,6 +22,7 @@
 //! the expected entry tiles are decoded from the expected line. As in the probe, the map is
 //! plain rail on the next expected entry tile only and clear elsewhere: an entry on any other
 //! tile skips the vehicle resolution and changes the recorded events.
+#![deny(unsafe_code)]
 use super::{Handle, Leaves, get_curve_speed_limit, openttd_rust_train_reverse_swap};
 use crate::game_state::GameState;
 use crate::ground_vehicle::GroundState;
@@ -36,7 +37,7 @@ use crate::track_type::TrackBits;
 use crate::train_state::{State, openttd_rust_train_state_destroy, openttd_rust_train_state_new};
 use crate::vehicle::occupancy::openttd_rust_occupancy_update;
 use crate::vehicle::{OpenTTDVehicle, VehicleRef, VehicleServices};
-use crate::vehicle_base::{openttd_rust_vehicle_record_delete, openttd_rust_vehicle_record_new};
+use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
 use crate::vehicle_type::VehicleType;
 use std::fmt::Write as _;
 use std::ptr::{self, null_mut};
@@ -45,7 +46,7 @@ const ORACLE: &str = include_str!("edge-oracle.txt");
 const TRIALS: usize = 20_000;
 const VEHICLES: usize = 16;
 /// `MP_RAILWAY` in the tile type bits.
-const RAILWAY: u8 = 1 << 4;
+const RAILWAY: u8 = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
 const MAP_LOG_X: u32 = 8;
 const MAP_SIZE: usize = 1 << (2 * MAP_LOG_X);
 
@@ -120,7 +121,7 @@ struct World {
     entries: Vec<TileIndex>,
     next_entry: usize,
 }
-/// Process-wide, as the probe's globals were; the test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
 static WORLD: GameState<World> = GameState::new(World {
     records: [null_mut(); VEHICLES],
     indexed: [false; VEHICLES],
@@ -133,6 +134,10 @@ static WORLD: GameState<World> = GameState::new(World {
 /// `_settings_game.vehicle.train_acceleration_model`, read through the settings catalog.
 static MODEL: GameState<u8> = GameState::new(0);
 /// No production entry is called while the world is borrowed.
+#[allow(
+    unsafe_code,
+    reason = "borrows the process-wide world under the test lock"
+)]
 fn with<R>(f: impl FnOnce(&mut World) -> R) -> R {
     // SAFETY: Serialized by the test lock; the borrow ends with `f`.
     f(unsafe { &mut *WORLD.get() })
@@ -154,6 +159,7 @@ fn observe_positions(w: &mut World) {
         w.indexed[i] = indexed;
     }
 }
+#[allow(unsafe_code, reason = "stores a tile type to the fixture's map")]
 fn set_kind(tile: TileIndex, kind: u8) {
     with(|w| {
         // SAFETY: The map allocation holds MAP_SIZE tiles; one field-sized store.
@@ -191,11 +197,8 @@ extern "C" fn resolve(v: VehicleRef) -> MovementVehicle {
     if let Some(tile) = next {
         set_kind(tile, RAILWAY);
     }
-    let record = v.0.as_ptr();
-    // SAFETY: The fixture record is live and links its train state.
-    let owner = unsafe { (*record).train };
     MovementVehicle {
-        train: Handle { record, owner },
+        train: Handle::from_record(v.0.as_ptr()),
         road: null_mut(),
         kind: VehicleType::VEH_TRAIN,
     }
@@ -215,10 +218,10 @@ struct Fixture {
     settings: *mut SettingAddresses,
 }
 impl Fixture {
+    #[allow(unsafe_code, reason = "links the fixture's movement and shared tables")]
     fn new() -> Self {
-        let records = std::array::from_fn(|_| {
-            openttd_rust_vehicle_record_new(null_mut(), VehicleType::VEH_TRAIN)
-        });
+        let records =
+            std::array::from_fn(|_| VehicleRecord::new(null_mut(), VehicleType::VEH_TRAIN));
         let grounds = std::array::from_fn(|_| Box::into_raw(Box::new(GroundState::default())));
         let states = std::array::from_fn(|_| openttd_rust_train_state_new());
         let base: Box<[BaseTileLayout]> = (0..MAP_SIZE)
@@ -296,6 +299,10 @@ impl Fixture {
     }
 
     /// Write the trial's vehicles into the records, linked as the probe's `Sync` links them.
+    #[allow(
+        unsafe_code,
+        reason = "writes the trial's vehicles into the fixture's records"
+    )]
     fn sync(&self, t: &Trial) {
         for i in 0..VEHICLES {
             let [track, direction, x_pos, y_pos, z_pos, tile, flags, status] = t.before[i];
@@ -316,7 +323,8 @@ impl Fixture {
                 v.z_pos = z_pos as i32;
                 v.direction = crate::direction_type::Direction(direction as u8);
                 v.vehstatus = crate::vehicle_base::VehStates(status as u8);
-                v.subtype = ((i % 2) << 2) as u8;
+                // Every second vehicle is a wagon.
+                v.subtype = ((i % 2) << GroundVehicleSubtypeFlags::GVSF_WAGON.0) as u8;
                 let ground = &mut *self.grounds[i];
                 ground.cache.cached_veh_length = t.lengths[i] as u8;
                 ground.flags = flags as u16;
@@ -329,6 +337,7 @@ impl Fixture {
     }
 
     /// The candidate's fields of every vehicle after the call.
+    #[allow(unsafe_code, reason = "reads the fixture's records")]
     fn fields(&self) -> [Fields; VEHICLES] {
         std::array::from_fn(|i| {
             // SAFETY: The fixture owns these allocations; no reference to them is live.
@@ -356,6 +365,7 @@ impl Fixture {
     }
 }
 impl Drop for Fixture {
+    #[allow(unsafe_code, reason = "releases the fixture's allocations")]
     fn drop(&mut self) {
         with(|w| {
             w.records = [null_mut(); VEHICLES];
@@ -365,7 +375,7 @@ impl Drop for Fixture {
         // vehicles left the tile index after the last trial.
         unsafe {
             for i in 0..VEHICLES {
-                openttd_rust_vehicle_record_delete(self.records[i]);
+                VehicleRecord::delete(self.records[i]);
                 drop(Box::from_raw(self.grounds[i]));
                 openttd_rust_train_state_destroy(self.states[i]);
             }
@@ -436,6 +446,10 @@ fn swap_line(events: &[(u8, usize)], after: &[Fields; VEHICLES], t: &Trial) -> S
 type Cases = Vec<(String, String)>;
 
 /// Run every trial in order: the curve limits and the swap lines.
+#[allow(
+    unsafe_code,
+    reason = "writes the process-wide model setting and runs the entries over the fixture"
+)]
 fn run() -> (Cases, Cases) {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let sections = oracle::parse(ORACLE);

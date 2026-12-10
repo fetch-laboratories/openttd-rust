@@ -1,8 +1,10 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Replaces the native movement-table comparison. The oracle is transcribed from
-//! `OpenTTD` 15.3 (14ec60f248547d4d062a1160f0fc26d742319888), `table/roadveh_movement.h`.
+//! The road vehicle movement and stop tables against the original's. The oracle is
+//! transcribed from `OpenTTD` 15.3 (14ec60f248547d4d062a1160f0fc26d742319888),
+//! `table/roadveh_movement.h`.
 //! Each line is tram, state, then every original (x, y) byte pair in frame order.
 //! It covers the tram/articulated table gap without claiming controller coverage.
+#![deny(unsafe_code)]
 
 #[test]
 fn original_movement_and_stop_tables() {
@@ -64,6 +66,7 @@ fn tram_reversal_switches() {
 #[cfg(test)]
 mod controller {
     use super::super::*;
+    use crate::company_type::CompanyID;
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle};
     use crate::script_event::ScriptEventType;
@@ -77,7 +80,7 @@ mod controller {
 
     thread_local! {
         static BUS: Cell<bool> = const { Cell::new(true) };
-        static ROADTYPE: Cell<u8> = const { Cell::new(0) };
+        static ROADTYPE: Cell<RoadType> = const { Cell::new(RoadType::ROADTYPE_ROAD) };
         static HAD: Cell<u8> = const { Cell::new(0) };
         /// The `had_vehicle_of_type` field accesses since the last reset.
         static ACCESSES: Cell<u32> = const { Cell::new(0) };
@@ -86,7 +89,7 @@ mod controller {
         static VICTIMS: Cell<u32> = const { Cell::new(0) };
         static EXPECTED: Cell<*const Vec<Effect>> = const { Cell::new(std::ptr::null()) };
     }
-    const VEHICLE_ID: u32 = 17;
+    const VEHICLE_ID: VehicleID = VehicleID(17);
     const STATION: StationID = StationID(55);
     /// The arrival's `Station *`, never dereferenced by the controller.
     const STATION_HANDLE: StationHandle = StationHandle {
@@ -101,6 +104,7 @@ mod controller {
     /// The airport services table holding [`station_id`], installed until dropped.
     struct StationIndexReader(*const crate::newgrf_airport::Services);
     impl StationIndexReader {
+        #[allow(unsafe_code, reason = "swaps the process-wide airport table")]
         fn install() -> Self {
             // SAFETY: Serialized by the game-state test lock the caller holds; restored on drop.
             let table = Box::leak(Box::new(crate::newgrf_airport::Services::with_station_id(
@@ -110,24 +114,25 @@ mod controller {
         }
     }
     impl Drop for StationIndexReader {
+        #[allow(unsafe_code, reason = "restores the process-wide airport table")]
         fn drop(&mut self) {
             // SAFETY: As `install`; the lock is still held.
             unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(self.0) };
         }
     }
-    const LOCAL: u8 = 3;
+    const LOCAL: CompanyID = CompanyID(3);
     const TILE: TileIndex = TileIndex(100);
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field,
     /// independent of its constructor.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
-        vehicle: VEHICLE_ID,
+        vehicle: VEHICLE_ID.0,
         other_vehicle: 0,
         tile: 0,
         crash_reason: CrashReason(0),
         victims: 0,
         button: 0,
-        station: 55,
+        station: STATION.0,
         subsidy: 0,
         industry: 0,
         engine: 0,
@@ -149,15 +154,16 @@ mod controller {
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
+        #[allow(unsafe_code, reason = "replaces the process-wide road and tram masks")]
         fn new() -> Self {
             let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
             // SAFETY: Process-wide masks, serialized by the lock and restored on drop.
             let saved = unsafe {
                 (
                     crate::type_registry::openttd_rust_road_mask()
-                        .replace(1 << RoadType::ROADTYPE_ROAD.0),
+                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_ROAD).0),
                     crate::type_registry::openttd_rust_tram_mask()
-                        .replace(1 << RoadType::ROADTYPE_TRAM.0),
+                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_TRAM).0),
                 )
             };
             Self {
@@ -167,6 +173,7 @@ mod controller {
         }
     }
     impl Drop for DefaultRoadTypes {
+        #[allow(unsafe_code, reason = "restores the process-wide road and tram masks")]
         fn drop(&mut self) {
             // SAFETY: The lock is still held.
             unsafe {
@@ -176,18 +183,18 @@ mod controller {
         }
     }
 
-    unsafe extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
-        VEHICLE_ID
+    extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+        VEHICLE_ID.0
     }
     /// Serviced on day 0 with no interval: due from day 1, since the zero interval has passed.
-    unsafe extern "C" fn service_interval(_: *mut crate::vehicle::OpenTTDVehicle) -> u16 {
+    extern "C" fn service_interval(_: *mut crate::vehicle::OpenTTDVehicle) -> u16 {
         0
     }
-    unsafe extern "C" fn last_service(_: *mut crate::vehicle::OpenTTDVehicle) -> i32 {
+    extern "C" fn last_service(_: *mut crate::vehicle::OpenTTDVehicle) -> i32 {
         0
     }
-    unsafe extern "C" fn roadtype(_: *mut crate::vehicle::OpenTTDVehicle) -> RoadType {
-        RoadType(ROADTYPE.get())
+    extern "C" fn roadtype(_: *mut crate::vehicle::OpenTTDVehicle) -> RoadType {
+        ROADTYPE.get()
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
@@ -221,7 +228,7 @@ mod controller {
         STOPS.with(std::ptr::from_ref)
     }
     extern "C" fn local_company() -> u8 {
-        LOCAL
+        LOCAL.0
     }
     /// `&st->had_vehicle_of_type` of the arrival's station, at each access: the read,
     /// then on a first arrival the store, both before any news or event.
@@ -243,7 +250,8 @@ mod controller {
         leaves: &'static Leaves,
     }
     impl Fixture {
-        fn new(owner: u8, shared: &crate::services::Services) -> Self {
+        #[allow(unsafe_code, reason = "stores to the fixture's fresh record")]
+        fn new(owner: Owner, shared: &crate::services::Services) -> Self {
             let vehicle = Box::leak(Box::new(crate::vehicle::VehicleServices {
                 newgrf,
                 ..VEHICLE
@@ -263,7 +271,7 @@ mod controller {
                 vehicle,
                 ..ROAD_LEAVES
             }));
-            let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
+            let record = crate::vehicle_base::VehicleRecord::new(
                 std::ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_ROAD,
             );
@@ -274,10 +282,9 @@ mod controller {
                 (*record).ground =
                     Box::leak(Box::new(crate::ground_vehicle::GroundState::default()));
                 (*record).first = record.cast();
-                (*record).owner = crate::company_type::CompanyID(owner);
+                (*record).owner = owner;
                 (*record).tile = TILE;
-                (*record).subtype =
-                    1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0;
+                (*record).subtype = crate::ground_vehicle::set_front_engine(0);
             }
             Self {
                 record,
@@ -288,15 +295,17 @@ mod controller {
         fn part(&mut self) -> Part {
             Part::new(VehicleRef::of(self.record.cast()), &raw mut *self.state)
         }
+        #[allow(unsafe_code, reason = "builds the entry's game over the leaked tables")]
         fn game(&self) -> Game<'static> {
             // SAFETY: The leaked tables outlive the test.
             unsafe { Game::new(self.leaves) }
         }
     }
     impl Drop for Fixture {
+        #[allow(unsafe_code, reason = "releases the fixture's record")]
         fn drop(&mut self) {
-            // SAFETY: The record came from `openttd_rust_vehicle_record_new`.
-            unsafe { crate::vehicle_base::openttd_rust_vehicle_record_delete(self.record) };
+            // SAFETY: The record came from `VehicleRecord::new`.
+            unsafe { crate::vehicle_base::VehicleRecord::delete(self.record) };
         }
     }
 
@@ -307,28 +316,29 @@ mod controller {
     /// already had a vehicle of the type gets nothing.
     #[test]
     fn road_veh_arrives_at_marks_the_station_then_reports_the_first_arrival() {
+        // The native road type IDs, pinned here: `ROADTYPE_ROAD` 0 and `ROADTYPE_TRAM` 1.
         let cases = [
             (
                 true,
-                0,
+                RoadType(0),
                 StationHadVehicleOfType::HVOT_BUS,
                 STR_NEWS_FIRST_BUS_ARRIVAL,
             ),
             (
                 true,
-                1,
+                RoadType(1),
                 StationHadVehicleOfType::HVOT_BUS,
                 STR_NEWS_FIRST_PASSENGER_TRAM_ARRIVAL,
             ),
             (
                 false,
-                0,
+                RoadType(0),
                 StationHadVehicleOfType::HVOT_TRUCK,
                 STR_NEWS_FIRST_TRUCK_ARRIVAL,
             ),
             (
                 false,
-                1,
+                RoadType(1),
                 StationHadVehicleOfType::HVOT_TRUCK,
                 STR_NEWS_FIRST_CARGO_TRAM_ARRIVAL,
             ),
@@ -339,13 +349,13 @@ mod controller {
         for (bus, road_type, bit, headline) in cases {
             ROADTYPE.set(road_type);
             BUS.set(bus);
-            for owner in [LOCAL, LOCAL + 1] {
+            for owner in [LOCAL, CompanyID(LOCAL.0 + 1)] {
                 let mut f = Fixture::new(owner, &SHARED);
                 HAD.set(0);
                 ACCESSES.set(0);
                 INDEX_READS.set(0);
                 f.game().road_veh_arrives_at(f.part(), STATION_HANDLE);
-                assert_eq!(HAD.get(), bit.0, "bus {bus}, road type {road_type}");
+                assert_eq!(HAD.get(), bit.0, "bus {bus}, road type {road_type:?}");
                 assert_eq!(ACCESSES.get(), 2, "a read and a store on the first arrival");
                 assert_eq!(
                     INDEX_READS.get(),
@@ -362,18 +372,18 @@ mod controller {
                         },
                         style: NewsStyle::Thin,
                         flags: NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]),
-                        ref1: NewsReference::Vehicle(VehicleID(VEHICLE_ID)),
+                        ref1: NewsReference::Vehicle(VEHICLE_ID),
                         ref2: NewsReference::Station(STATION),
                         data: None,
                         advice_type: AdviceType::Invalid,
                     },
-                    Effect::AiNewEvent(owner, FIRST_VEHICLE),
+                    Effect::AiNewEvent(owner.0, FIRST_VEHICLE),
                     Effect::GameNewEvent(FIRST_VEHICLE),
                 ];
                 assert_eq!(
                     take(),
                     expected,
-                    "bus {bus}, road type {road_type}, owner {owner}"
+                    "bus {bus}, road type {road_type:?}, owner {owner:?}"
                 );
 
                 // Visited before: no store, news or event.
@@ -392,9 +402,16 @@ mod controller {
         assert!(!flooded);
         VICTIMS.get()
     }
+    /// The command that runs the named test alone in a child, with `case` in `var`.
+    fn child(name: &str, var: &str, case: &str) -> std::process::Command {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--exact", name]).env(var, case);
+        command
+    }
     const RATING_REACHED: i32 = 43;
     /// `ModifyStationRatingAround` follows the news: its first service ends the child,
     /// after checking the effects recorded so far.
+    #[allow(unsafe_code, reason = "reads the expected effects the test set")]
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         // SAFETY: The test set the expected effects before the call.
         let expected = unsafe { &*EXPECTED.get() };
@@ -417,18 +434,17 @@ mod controller {
         const CHILD: &str = "OPENTTD_ROAD_CRASH_CHILD";
         let Some(case) = std::env::var_os(CHILD) else {
             for case in ["0 3", "0 4", "4 3", "4 4"] {
-                let status = std::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", NAME])
-                    .env(CHILD, case)
-                    .status()
-                    .unwrap();
+                let status = child(NAME, CHILD, case).status().unwrap();
                 assert_eq!(status.code(), Some(RATING_REACHED), "case {case}");
             }
             return;
         };
         let case = case.into_string().unwrap();
         let (base_victims, owner) = case.split_once(' ').unwrap();
-        let (base_victims, owner) = (base_victims.parse().unwrap(), owner.parse().unwrap());
+        let (base_victims, owner) = (
+            base_victims.parse().unwrap(),
+            CompanyID(owner.parse().unwrap()),
+        );
         VICTIMS.set(base_victims);
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
             base_crash,
@@ -452,9 +468,10 @@ mod controller {
         // victims, v->owner)`, field by field, independent of its constructor.
         let crashed = ScriptEvent {
             r#type: ScriptEventType::ET_VEHICLE_CRASHED,
-            vehicle: VEHICLE_ID,
+            vehicle: VEHICLE_ID.0,
             other_vehicle: 0,
             tile: TILE.0,
+            // `CRASH_RV_LEVEL_CROSSING`, pinned here: the body supplies the named constant.
             crash_reason: CrashReason(1),
             victims,
             button: 0,
@@ -466,7 +483,7 @@ mod controller {
             unique_id: 0,
             page: 0,
             element: 0,
-            company: owner,
+            company: owner.0,
             other_company: 0,
             value: 0,
             text: std::ptr::null(),
@@ -481,7 +498,7 @@ mod controller {
             )
         };
         let expected = Box::leak(Box::new(vec![
-            Effect::AiNewEvent(owner, crashed),
+            Effect::AiNewEvent(owner.0, crashed),
             Effect::GameNewEvent(crashed),
             Effect::News {
                 headline,
@@ -515,14 +532,13 @@ mod controller {
     /// path ends the process, so the call runs in a child whose `NOT_REACHED` service
     /// exits with a code the parent checks.
     #[test]
+    #[allow(unsafe_code, reason = "binds the native assertion policy in the child")]
     fn update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path() {
         const NAME: &str = "road::tests::controller::update_speed_of_an_unknown_acceleration_model_takes_the_native_unreachable_path";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_SPEED_CHILD";
         static MODEL: u8 = 2;
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
+            let status = child(NAME, CHILD, "1")
                 .env(crate::services_assert::ISOLATED_CHILD, "1")
                 .status()
                 .unwrap();
@@ -558,15 +574,12 @@ mod controller {
     /// assertion handler, which ends the child here, gets the failed condition before
     /// any `NewGRF` cache or length is touched.
     #[test]
+    #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine() {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .status()
-                .unwrap();
+            let status = child(NAME, CHILD, "1").status().unwrap();
             assert_eq!(status.code(), Some(ASSERTION_EXIT));
             return;
         }
@@ -600,15 +613,12 @@ mod controller {
     /// handler, which ends the child here, gets the failed condition instead of a Rust
     /// panic on the null link.
     #[test]
+    #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler";
         const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_FIRST_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAME])
-                .env(CHILD, "1")
-                .status()
-                .unwrap();
+            let status = child(NAME, CHILD, "1").status().unwrap();
             assert_eq!(status.code(), Some(ASSERTION_EXIT));
             return;
         }
@@ -688,6 +698,7 @@ mod controller {
     /// The opaque native shells of the vehicle and the bay's `RoadStop`.
     static SHELL: u8 = 0;
     static STOP_SHELL: u8 = 0;
+    #[allow(unsafe_code, reason = "reads the bay the test set")]
     fn bay() -> &'static Bay {
         // SAFETY: Set for the test's duration, before any entry.
         unsafe { &*BAY.get() }
@@ -785,11 +796,12 @@ mod controller {
     extern "C" fn last_loading_tick(_: VehicleRef) -> u64 {
         0
     }
-    unsafe extern "C" fn vehicle_index(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn vehicle_index(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
         7
     }
     /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and
     /// window invalidation.
+    #[allow(unsafe_code, reason = "reads the bay's road stop owner")]
     extern "C" fn mark_tiles(_: *mut crate::station::BaseStation, cargo_change: bool) {
         assert!(cargo_change);
         // SAFETY: The bay's live road stop owner; one byte read.
@@ -817,6 +829,10 @@ mod controller {
     /// `BeginLoading` runs with the entrance free. The controller returns before the bay
     /// tile marks the entrance busy again.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "swaps the process-wide tables and builds, reads and releases the bay's owners"
+    )]
     fn scheduled_bay_arrival_frees_the_entrance_before_loading_begins() {
         /* The ground vehicle flag accessors check the vehicle type through the
          * process-wide native policy, bound in a child process. */
@@ -899,7 +915,7 @@ mod controller {
                     r#type: OrderType::OT_GOTO_STATION.0,
                     flags: 0,
                     dest: STATION.0,
-                    refit_cargo: 254,
+                    refit_cargo: crate::cargo_type::CARGO_NO_REFIT,
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: u16::MAX,
@@ -1014,7 +1030,7 @@ mod controller {
         f.state.fields.state = RVSB_IN_ROAD_STOP;
         f.state.fields.frame = 20;
         BUS.set(true);
-        ROADTYPE.set(RoadType::ROADTYPE_ROAD.0);
+        ROADTYPE.set(RoadType::ROADTYPE_ROAD);
         HAD.set(StationHadVehicleOfType::HVOT_BUS.0);
         LOADING_STATUS.set(None);
         take();
@@ -1042,7 +1058,7 @@ mod controller {
                 [
                     Effect::SetWindowDirty(
                         WindowClass::WC_ROADVEH_LIST,
-                        WindowNumber(LOCAL.into())
+                        WindowNumber(LOCAL.0.into())
                     ),
                     Effect::SetWindowWidgetDirty(
                         WindowClass::WC_VEHICLE_VIEW,
@@ -1050,7 +1066,10 @@ mod controller {
                         crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
                     ),
                     Effect::SetWindowDirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber(7)),
-                    Effect::SetWindowDirty(WindowClass::WC_STATION_VIEW, WindowNumber(55)),
+                    Effect::SetWindowDirty(
+                        WindowClass::WC_STATION_VIEW,
+                        WindowNumber(STATION.0.into())
+                    ),
                 ]
             );
         }
@@ -1076,10 +1095,10 @@ mod controller {
                 "PrepareUnload queued the vehicle at the station"
             );
             assert_eq!(
-                crate::station_service::openttd_rust_station_queue_value(
-                    crate::station_service::openttd_rust_station_queue_first(bay_owners.station)
+                crate::station_service::loading_vehicles_value(
+                    crate::station_service::loading_vehicles_begin(bay_owners.station)
                 ),
-                shell()
+                shell().cast()
             );
         }
         assert_eq!(take(), Vec::new());
@@ -1103,7 +1122,7 @@ mod controller {
         static SERVICE_MAP: Cell<*const crate::map_func::BaseTileLayout> =
             const { Cell::new(std::ptr::null()) };
         /// The depot tile the search is expected to report.
-        static SERVICE_DEPOT: Cell<u32> = const { Cell::new(0) };
+        static SERVICE_DEPOT: Cell<TileIndex> = const { Cell::new(TileIndex(0)) };
         /// The road speed reads of the search's followed tiles since the last reset.
         static FOLLOWED: Cell<u32> = const { Cell::new(0) };
         /// The orders marked dirty by the service handler since the last reset.
@@ -1122,6 +1141,7 @@ mod controller {
         static SERVICE_ORDERS: Cell<*mut crate::orders::VehicleOrders> =
             const { Cell::new(std::ptr::null_mut()) };
     }
+    #[allow(unsafe_code, reason = "reads the test's fixture map")]
     extern "C" fn service_tile_type(tile: u32) -> u8 {
         // SAFETY: The test's live 4096-tile map; `tile` is on it.
         unsafe { (*SERVICE_MAP.get().add(tile as usize)).kind >> 4 }
@@ -1130,7 +1150,7 @@ mod controller {
         true
     }
     extern "C" fn service_depot_index(tile: u32) -> u16 {
-        assert_eq!(tile, SERVICE_DEPOT.get());
+        assert_eq!(tile, SERVICE_DEPOT.get().0);
         55
     }
     extern "C" fn service_road_kind(_: VehicleRef) -> crate::road_type::RoadTramType {
@@ -1186,13 +1206,10 @@ mod controller {
         let order = v.current_order();
         assert_eq!(order.kind(), OrderType::OT_GOTO_DEPOT);
         assert_eq!(order.destination().0, 55);
-        // SAFETY: The test's live ground owner of `v`.
-        let flags = unsafe { (*(*v.0.as_ptr()).ground).flags };
-        assert_ne!(
-            flags
-                & (1 << crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0),
-            0
-        );
+        assert!(crate::bitmath_func::has_bit(
+            v.ground_vehicle_flags(),
+            crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0
+        ));
         DEPOT_ORDERS.set(DEPOT_ORDERS.get() + 1);
     }
 
@@ -1205,6 +1222,10 @@ mod controller {
     /// road tile (cost 200) before following it, where an unlimited search follows on
     /// to the depot: the road speed of each followed tile counts the follows.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "stores to the fixture's record and releases its order owner"
+    )]
     fn service_search_orders_the_depot_only_within_the_configured_penalty() {
         /* The ground vehicle accessors check the vehicle type through the process-wide
          * native policy, and the search takes the process-wide YAPF scratch: run in a
@@ -1216,7 +1237,7 @@ mod controller {
             return;
         }
         let _types = DefaultRoadTypes::new();
-        const VEHICLE_TILE: u32 = 32 + 32 * 64;
+        const VEHICLE_TILE: TileIndex = TileIndex(32 + 32 * 64);
         let road = |kind: &mut crate::map_func::BaseTileLayout, m5: u8| {
             kind.kind = crate::tile_type::TileType::MP_ROAD.0 << 4;
             kind.m5 = m5;
@@ -1241,8 +1262,8 @@ mod controller {
                 m8: 0,
             })
             .collect();
-        road(&mut base[VEHICLE_TILE as usize], crate::road_type::ROAD_X);
-        road(&mut base[VEHICLE_TILE as usize - 1], depot);
+        road(&mut base[VEHICLE_TILE.0 as usize], crate::road_type::ROAD_X);
+        road(&mut base[VEHICLE_TILE.0 as usize - 1], depot);
         let install = |base: &[crate::map_func::BaseTileLayout]| {
             SERVICE_MAP.set(base.as_ptr());
             crate::map_func::fixture::set(
@@ -1291,7 +1312,7 @@ mod controller {
                 ..SHARED
             }));
         movement.shared = shared;
-        let mut f = Fixture::new(0, shared);
+        let mut f = Fixture::new(CompanyID(0), shared);
         let commands = Box::leak(Box::new(crate::services::CommandServices {
             company: service_company,
             ..crate::test_tables::COMMANDS
@@ -1339,20 +1360,10 @@ mod controller {
         unsafe {
             (*f.record).orders = orders;
             (*f.record).shell = shell().cast();
-            (*f.record).consist = Box::leak(Box::new(crate::orders::Consist {
-                current_order_time: 0,
-                lateness_counter: 0,
-                timetable_start: 0,
-                depot_unbunching_last_departure: 0,
-                depot_unbunching_next_departure: 0,
-                round_trip_time: 0,
-                cur_real_order_index: 0,
-                cur_implicit_order_index: 0,
-                vehicle_flags: 0,
-            }));
+            (*f.record).consist = crate::orders::openttd_rust_consist_new();
         }
         BUS.set(true);
-        ROADTYPE.set(RoadType::ROADTYPE_ROAD.0);
+        ROADTYPE.set(RoadType::ROADTYPE_ROAD);
 
         /* A stopped vehicle with no order heading north-east, due for service. */
         let day = |f: &mut Fixture, penalty: u32| {
@@ -1362,7 +1373,7 @@ mod controller {
             // SAFETY: The fixture's live record and owners.
             unsafe {
                 let r = &mut *f.record;
-                r.tile = TileIndex(VEHICLE_TILE);
+                r.tile = VEHICLE_TILE;
                 r.dest_tile = TileIndex(42);
                 r.cur_speed = 0;
                 (*r.ground).flags = 0;
@@ -1380,29 +1391,41 @@ mod controller {
             let part = f.part();
             f.game().check_if_road_veh_needs_service(part);
             // SAFETY: The fixture's live record.
-            unsafe { (*f.record).dest_tile.0 }
+            unsafe { (*f.record).dest_tile }
         };
 
         /* The depot one tile on costs 100. */
-        SERVICE_DEPOT.set(VEHICLE_TILE - 1);
-        assert_eq!(day(&mut f, 99), 42, "a penalty below the depot's cost");
+        SERVICE_DEPOT.set(TileIndex(VEHICLE_TILE.0 - 1));
+        assert_eq!(
+            day(&mut f, 99),
+            TileIndex(42),
+            "a penalty below the depot's cost"
+        );
         assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (0, 0));
-        assert_eq!(day(&mut f, 100), VEHICLE_TILE - 1, "a penalty covering it");
+        assert_eq!(
+            day(&mut f, 100),
+            TileIndex(VEHICLE_TILE.0 - 1),
+            "a penalty covering it"
+        );
         assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (1, 0));
 
         /* The depot three tiles on costs 300. */
         road(
-            &mut base[VEHICLE_TILE as usize - 1],
+            &mut base[VEHICLE_TILE.0 as usize - 1],
             crate::road_type::ROAD_X,
         );
         road(
-            &mut base[VEHICLE_TILE as usize - 2],
+            &mut base[VEHICLE_TILE.0 as usize - 2],
             crate::road_type::ROAD_X,
         );
-        road(&mut base[VEHICLE_TILE as usize - 3], depot);
+        road(&mut base[VEHICLE_TILE.0 as usize - 3], depot);
         install(&base);
-        SERVICE_DEPOT.set(VEHICLE_TILE - 3);
-        assert_eq!(day(&mut f, 150), 42, "the search stops at its limit");
+        SERVICE_DEPOT.set(TileIndex(VEHICLE_TILE.0 - 3));
+        assert_eq!(
+            day(&mut f, 150),
+            TileIndex(42),
+            "the search stops at its limit"
+        );
         assert_eq!(
             (DEPOT_ORDERS.get(), FOLLOWED.get()),
             (0, 1),
@@ -1412,8 +1435,8 @@ mod controller {
         let part = f.part();
         let unlimited = f.game().find_closest_road_depot(part, 0);
         assert_eq!(
-            (unlimited.tile.0, unlimited.best_length),
-            (VEHICLE_TILE - 3, 300),
+            (unlimited.tile, unlimited.best_length),
+            (TileIndex(VEHICLE_TILE.0 - 3), 300),
             "an unlimited search reaches the depot"
         );
         assert!(
