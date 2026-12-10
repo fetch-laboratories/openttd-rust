@@ -672,10 +672,6 @@ fn after_load_pause() {
         observe([8, 1, 0]);
     }
 }
-/// No pause, a link graph pause and a normal pause.
-const UNPAUSED: PauseModes = PauseModes(0);
-const LINK_GRAPH: PauseModes = PauseModes::from_element(PauseMode::LinkGraph);
-const NORMAL: PauseModes = PauseModes::from_element(PauseMode::Normal);
 
 /// Install the fixture's pools and services, with a two-day `recalc_interval`.
 fn install() -> &'static Services {
@@ -836,8 +832,8 @@ fn observe_dates() {
 )]
 fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     import(&[], &[]);
-    pause_frame(UNPAUSED);
-    pause_frame(LINK_GRAPH);
+    pause_frame(PauseModes::default());
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
     after_load_pause();
     let small = new_graph(0, 1, 10);
     let large = new_graph(1, 2, 11);
@@ -864,20 +860,20 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     set_due(second, true);
     import(&[small], &[first, second]);
     // Only the front job, which is not due, is observed; its completion is not read.
-    pause_frame(UNPAUSED);
-    pause_frame(LINK_GRAPH);
+    pause_frame(PauseModes::default());
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
     after_load_pause();
     tick(1, 21, false);
     capture();
     set_due(first, true);
     set_completed(first, false);
-    pause_frame(UNPAUSED);
-    pause_frame(LINK_GRAPH);
+    pause_frame(PauseModes::default());
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
     after_load_pause();
-    pause_frame(NORMAL);
+    pause_frame(PauseModes::from_element(PauseMode::Normal));
     set_completed(first, true);
-    pause_frame(LINK_GRAPH);
-    pause_frame(UNPAUSED);
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
+    pause_frame(PauseModes::default());
     tick(1, 21, true);
     capture();
     // Destruction recycles graph ID 1 and queues it twice.

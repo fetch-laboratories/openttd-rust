@@ -94,8 +94,8 @@ fn shell() -> *mut c_void {
     clippy::cast_possible_truncation,
     reason = "the fixture's gfx is its tile index"
 )]
-fn spec_token(tile: u32) -> *const c_void {
-    get_industry_tile_spec(IndustryGfx(tile as u16))
+fn spec_token(tile: TileIndex) -> *const c_void {
+    get_industry_tile_spec(IndustryGfx(tile.0 as u16))
         .cast_const()
         .cast()
 }
@@ -159,7 +159,7 @@ extern "C" fn set_random_bits(tile: u32, bits: u8) {
 }
 extern "C" fn animation_spec(tile: u32) -> AnimationSpec {
     AnimationSpec {
-        spec: spec_token(tile),
+        spec: spec_token(TileIndex(tile)),
         triggers: with(|w| w.spec_triggers[tile as usize]),
     }
 }

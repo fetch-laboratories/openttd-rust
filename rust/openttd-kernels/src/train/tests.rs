@@ -1171,9 +1171,9 @@ mod bodies {
             COMPANY.with(Cell::get)
         }
         /// The executed command's flags.
-        const EXEC: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Execute);
-        /// The query's flags.
-        const QUERY: DoCommandFlags = DoCommandFlags::EMPTY;
+        fn execute() -> DoCommandFlags {
+            DoCommandFlags::from_element(DoCommandFlag::Execute)
+        }
         /// A wagon's subtype: `SetWagon`, which has no port, is `SetBit(subtype, GVSF_WAGON)`.
         fn wagon() -> u8 {
             let mut subtype = 0;
@@ -1192,10 +1192,10 @@ mod bodies {
         fn lookup_and_ownership_fail_in_the_original_order() {
             let c = Command::new(LOCAL, front_engine());
             assert_eq!(
-                c.reverse(VehicleID(VEHICLE_ID.0 + 1), false, EXEC),
+                c.reverse(VehicleID(VEHICLE_ID.0 + 1), false, execute()),
                 [CMD_ERROR]
             );
-            assert_eq!(c.force(VehicleID(VEHICLE_ID.0 + 1), EXEC), [CMD_ERROR]);
+            assert_eq!(c.force(VehicleID(VEHICLE_ID.0 + 1), execute()), [CMD_ERROR]);
 
             let other = CompanyID(LOCAL.0 + 1);
             let owned_by = [
@@ -1204,11 +1204,11 @@ mod bodies {
                 Cost::ErrorOwner(other),
             ];
             let c = Command::new(other, front_engine());
-            assert_eq!(c.reverse(VEHICLE_ID, false, EXEC), owned_by);
-            assert_eq!(c.reverse(VEHICLE_ID, true, EXEC), owned_by);
-            assert_eq!(c.force(VEHICLE_ID, EXEC), owned_by);
+            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), owned_by);
+            assert_eq!(c.reverse(VEHICLE_ID, true, execute()), owned_by);
+            assert_eq!(c.force(VEHICLE_ID, execute()), owned_by);
             let c = Command::new(other, wagon());
-            assert_eq!(c.force(VEHICLE_ID, EXEC), [CMD_ERROR]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [CMD_ERROR]);
             assert_eq!(crate::window_func::testing::take(), []);
         }
 
@@ -1219,7 +1219,10 @@ mod bodies {
         #[test]
         fn reverse_whole_train_checks_the_front_engine_and_changes_state_only_on_execute() {
             let c = Command::new(LOCAL, wagon());
-            assert_eq!(c.reverse(VEHICLE_ID, false, EXEC), [Cost::Zero, CMD_ERROR]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, false, execute()),
+                [Cost::Zero, CMD_ERROR]
+            );
             for broken in [false, true] {
                 let c = Command::new(LOCAL, front_engine());
                 if broken {
@@ -1229,20 +1232,26 @@ mod bodies {
                         .vehicle()
                         .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Crashed));
                 }
-                assert_eq!(c.reverse(VEHICLE_ID, false, EXEC), [Cost::Zero, CMD_ERROR]);
+                assert_eq!(
+                    c.reverse(VEHICLE_ID, false, execute()),
+                    [Cost::Zero, CMD_ERROR]
+                );
             }
 
             let c = Command::new(LOCAL, front_engine());
             c.train()
                 .set_force_proceed(TrainForceProceeding::TFP_SIGNAL);
             c.train().vehicle().set_cur_speed(10);
-            assert_eq!(c.reverse(VEHICLE_ID, false, QUERY), [Cost::Zero]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, false, DoCommandFlags::EMPTY),
+                [Cost::Zero]
+            );
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_SIGNAL);
             assert!(!c.train().flags().test(VehicleRailFlag::Reversing));
             assert_eq!(c.consist(), (1, 2, 3));
             assert_eq!(crate::window_func::testing::take(), []);
 
-            assert_eq!(c.reverse(VEHICLE_ID, false, EXEC), [Cost::Zero]);
+            assert_eq!(c.reverse(VEHICLE_ID, false, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
             assert!(c.train().flags().test(VehicleRailFlag::Reversing));
             assert_eq!(c.consist(), (0, 0, 0));
@@ -1269,7 +1278,7 @@ mod bodies {
                 crate::ground_vehicle::set_multiheaded(front_engine()),
             );
             assert_eq!(
-                c.reverse(VEHICLE_ID, true, EXEC),
+                c.reverse(VEHICLE_ID, true, execute()),
                 [
                     Cost::Zero,
                     Cost::Error(STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS)
@@ -1281,19 +1290,22 @@ mod bodies {
             ];
             let c = Command::new(LOCAL, front_engine());
             c.in_depot();
-            assert_eq!(c.reverse(VEHICLE_ID, true, EXEC), depot);
+            assert_eq!(c.reverse(VEHICLE_ID, true, execute()), depot);
             let c = Command::new(LOCAL, front_engine());
             c.train()
                 .vehicle()
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Stopped));
-            assert_eq!(c.reverse(VEHICLE_ID, true, EXEC), depot);
+            assert_eq!(c.reverse(VEHICLE_ID, true, execute()), depot);
             // Stopped in its depot: the query succeeds without a change.
             let c = Command::new(LOCAL, front_engine());
             c.in_depot();
             c.train()
                 .vehicle()
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Stopped));
-            assert_eq!(c.reverse(VEHICLE_ID, true, QUERY), [Cost::Zero]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, true, DoCommandFlags::EMPTY),
+                [Cost::Zero]
+            );
             assert!(!c.train().flags().test(VehicleRailFlag::Flipped));
 
             let c = Command::new(LOCAL, crate::ground_vehicle::set_free_wagon(0));
@@ -1301,7 +1313,10 @@ mod bodies {
             c.train()
                 .vehicle()
                 .set_vehstatus(c.train().vehicle().vehstatus().set(VehState::Crashed));
-            assert_eq!(c.reverse(VEHICLE_ID, true, QUERY), [Cost::Zero]);
+            assert_eq!(
+                c.reverse(VEHICLE_ID, true, DoCommandFlags::EMPTY),
+                [Cost::Zero]
+            );
             assert!(!c.train().flags().test(VehicleRailFlag::Flipped));
             assert_eq!(crate::window_func::testing::take(), []);
         }
@@ -1314,11 +1329,11 @@ mod bodies {
         fn force_proceed_stores_the_next_force_proceeding_only_on_execute() {
             let c = Command::new(LOCAL, front_engine());
             c.train().set_track(TrackBits::TRACK_BIT_X);
-            assert_eq!(c.force(VEHICLE_ID, QUERY), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, DoCommandFlags::EMPTY), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
             assert_eq!(c.consist(), (1, 2, 3));
             assert_eq!(crate::window_func::testing::take(), []);
-            assert_eq!(c.force(VEHICLE_ID, EXEC), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_SIGNAL);
             assert_eq!(c.consist(), (0, 0, 0));
             assert_eq!(
@@ -1329,19 +1344,19 @@ mod bodies {
                 )]
             );
             // Passing a signal already: the order is cancelled.
-            assert_eq!(c.force(VEHICLE_ID, EXEC), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_NONE);
 
             let c = Command::new(LOCAL, front_engine());
             c.in_depot();
-            assert_eq!(c.force(VEHICLE_ID, EXEC), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_STUCK);
 
             let c = Command::new(LOCAL, front_engine());
             c.train().set_track(TrackBits::TRACK_BIT_X);
             c.train()
                 .set_flags(c.train().flags().set(VehicleRailFlag::Stuck));
-            assert_eq!(c.force(VEHICLE_ID, EXEC), [Cost::Zero]);
+            assert_eq!(c.force(VEHICLE_ID, execute()), [Cost::Zero]);
             assert_eq!(c.train().force_proceed(), TrainForceProceeding::TFP_STUCK);
         }
         thread_local! {
