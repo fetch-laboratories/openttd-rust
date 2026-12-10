@@ -178,6 +178,12 @@ pub fn int_sqrt(mut num: u32) -> u32 {
 ///
 /// The template's integer type is given as its `width`, 8, 16, 32 or 64, and signedness;
 /// values travel as their bit patterns.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "SoftClamp's promotion of narrow operands to int and the narrowing of its result"
+)]
 pub fn soft_clamp(value: u64, min: u64, max: u64, width: u8, is_signed: bool) -> u64 {
     let narrow_mask = mask(width);
     let min_bits = min & narrow_mask;
@@ -194,17 +200,10 @@ pub fn soft_clamp(value: u64, min: u64, max: u64, width: u8, is_signed: bool) ->
     if low > high {
         if is_signed && width < 32 {
             // U(min) and signed max both promote to int. This subtraction is
-            // NOT a narrow unsigned subtraction, even when min was negative. The int
-            // difference is positive, so it is exact in 64-bit wrapping arithmetic over max
-            // sign-extended; the int result narrows to the type's low bits, which min's
-            // bits give for min.
-            let high_bits = if high < 0 {
-                max_bits | !narrow_mask
-            } else {
-                max_bits
-            };
-            let distance = min_bits.wrapping_sub(high_bits);
-            return min_bits.wrapping_sub(distance / 2) & narrow_mask;
+            // NOT a narrow unsigned subtraction, even when min was negative.
+            let distance = min_bits as i32 - high as i32;
+            // The int result narrows to the type.
+            return u64::from((low as i32 - distance / 2) as u32) & narrow_mask;
         }
         let distance = min_bits.wrapping_sub(max_bits) & narrow_mask;
         return min_bits.wrapping_sub(distance / 2) & narrow_mask;
