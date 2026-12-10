@@ -194,13 +194,10 @@ impl<'a> Founding<'a> {
         tile: TileIndex,
         check_surrounding: bool,
     ) -> Option<crate::strings_type::StringID> {
+        let world = crate::map_func::World::new(self.shared);
         w::hit(w::TOWN_PLACEMENT);
         // Check if too close to the edge of map.
-        if self
-            .map()
-            .distance_from_edge(tile, crate::map_func::World::new(self.shared).size_y())
-            < 12
-        {
+        if self.map().distance_from_edge(tile, world.size_y()) < 12 {
             return Some(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
         }
         // Check distance to all other towns.
@@ -208,7 +205,6 @@ impl<'a> Founding<'a> {
             return Some(STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN);
         }
         // Can only build on clear flat areas, possibly with trees.
-        let world = crate::map_func::World::new(self.shared);
         let tile_type = world.kind(tile);
         if (tile_type != TileType::MP_CLEAR && tile_type != TileType::MP_TREES)
             || !observed!((self.s.flat)(tile))
@@ -247,10 +243,7 @@ impl<'a> Founding<'a> {
                 {
                     counter += 1;
                 }
-                spiral = spiral.advance(
-                    self.map().size_x(),
-                    crate::map_func::World::new(self.shared).size_y(),
-                );
+                spiral = spiral.advance(self.map().size_x(), world.size_y());
             }
             if counter < VALID_TILE_GOAL {
                 return Some(STR_ERROR_SITE_UNSUITABLE);
@@ -268,19 +261,19 @@ impl<'a> Founding<'a> {
         tile: TileIndex,
         layout: TownLayout,
     ) -> TileIndex {
+        let world = crate::map_func::World::new(self.shared);
         w::hit(w::TOWN_COAST);
         let mut coast = self.spiral(tile, 40);
         while !coast.is_end() {
             let at = self.map().tile_xy(coast.x, coast.y);
             // Find nearest land tile.
-            if crate::map_func::World::new(self.shared).is_tile_type(at, TileType::MP_CLEAR) {
+            if world.is_tile_type(at, TileType::MP_CLEAR) {
                 let mut furthest = TileIndex::INVALID;
                 let mut max_dist = 0;
                 let mut test = self.spiral(at, 10);
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
-                    if crate::map_func::World::new(self.shared)
-                        .is_tile_type(tile, TileType::MP_CLEAR)
+                    if world.is_tile_type(tile, TileType::MP_CLEAR)
                         && observed!((self.s.flat)(tile))
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
@@ -291,17 +284,11 @@ impl<'a> Founding<'a> {
                             max_dist = dist;
                         }
                     }
-                    test = test.advance(
-                        self.map().size_x(),
-                        crate::map_func::World::new(self.shared).size_y(),
-                    );
+                    test = test.advance(self.map().size_x(), world.size_y());
                 }
                 return furthest;
             }
-            coast = coast.advance(
-                self.map().size_x(),
-                crate::map_func::World::new(self.shared).size_y(),
-            );
+            coast = coast.advance(self.map().size_x(), world.size_y());
         }
         // If we get here just give up.
         TileIndex::INVALID
@@ -444,6 +431,7 @@ impl<'a> Founding<'a> {
         city: bool,
         layout: TownLayout,
     ) -> Option<TownRef> {
+        let world = crate::map_func::World::new(self.shared);
         // These are the preconditions for CMD_DELETE_TOWN
         observed!((self.s.assert_random_context)());
         if !observed!((self.s.can_allocate)()) {
@@ -452,16 +440,11 @@ impl<'a> Founding<'a> {
         loop {
             // Generate a tile index not too close from the edge
             let random = self.random();
-            let mut tile = self.align_tile_to_grid(
-                self.map()
-                    .random_tile_seed(crate::map_func::World::new(self.shared).size_y(), random),
-                layout,
-            );
+            let mut tile = self
+                .align_tile_to_grid(self.map().random_tile_seed(world.size_y(), random), layout);
             // If we tried to place the town on water, find a suitable land tile nearby.
             // Otherwise, evaluate the land tile.
-            let valid = if crate::map_func::World::new(self.shared)
-                .is_tile_type(tile, TileType::MP_WATER)
-            {
+            let valid = if world.is_tile_type(tile, TileType::MP_WATER) {
                 tile = self.find_nearest_good_coastal_town_spot(tile, layout);
                 tile != TileIndex::INVALID
             } else {
