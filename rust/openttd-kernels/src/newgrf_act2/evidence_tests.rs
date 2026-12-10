@@ -21,11 +21,20 @@ use crate::strings_type::StringID;
 use crate::test_tables::{SHARED, unreachable1, unreachable2};
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// A test's `DeterministicSpriteGroup`: the members Action 2 builds.
+/// A test's `DeterministicSpriteGroup`: the members Action 2 builds, each in its own
+/// allocation, so that a leaf's borrow of one leaves the addresses of the others valid, as the
+/// members of the C++ group are.
 struct Deterministic {
-    adjusts: Vec<DeterministicSpriteGroupAdjust>,
-    ranges: Vec<DeterministicSpriteGroupRange>,
-    default_result: DeterministicSpriteGroupResult,
+    adjusts: *mut Vec<DeterministicSpriteGroupAdjust>,
+    ranges: *mut Vec<DeterministicSpriteGroupRange>,
+    default_result: *mut DeterministicSpriteGroupResult,
+}
+impl Drop for Deterministic {
+    fn drop(&mut self) {
+        free(self.adjusts);
+        free(self.ranges);
+        free(self.default_result);
+    }
 }
 /// A test's `TileLayoutSpriteGroup`, which is its own `dts`.
 struct LayoutNode {
@@ -34,22 +43,50 @@ struct LayoutNode {
     ground: [u32; 2],
     consistent_max_offset: u32,
 }
-/// A group of the test's pool; its address is the group's.
+/// A group of the test's pool, owned through the raw pointer its allocation returned, which is
+/// the group's address and from which every leaf's pointer derives.
 enum Node {
-    Callback(Box<u16>),
-    Deterministic(Box<Deterministic>),
-    Layout(Box<LayoutNode>),
-    Production(Box<TestProductionGroup>),
+    Callback(*mut u16),
+    Deterministic(*mut Deterministic),
+    Layout(*mut LayoutNode),
+    Production(*mut TestProductionGroup),
 }
 impl Node {
     fn address(&self) -> *const SpriteGroup {
-        match self {
-            Node::Callback(node) => ptr::from_ref(&**node).cast(),
-            Node::Deterministic(node) => ptr::from_ref(&**node).cast(),
-            Node::Layout(node) => ptr::from_ref(&**node).cast(),
-            Node::Production(node) => ptr::from_ref(&**node).cast(),
+        match *self {
+            Node::Callback(node) => node.cast_const().cast(),
+            Node::Deterministic(node) => node.cast_const().cast(),
+            Node::Layout(node) => node.cast_const().cast(),
+            Node::Production(node) => node.cast_const().cast(),
         }
     }
+}
+impl Drop for Node {
+    fn drop(&mut self) {
+        match *self {
+            Node::Callback(node) => free(node),
+            Node::Deterministic(node) => free(node),
+            Node::Layout(node) => free(node),
+            Node::Production(node) => free(node),
+        }
+    }
+}
+/// A new allocation of the pool, owned by its raw pointer.
+fn alloc<T>(value: T) -> *mut T {
+    Box::into_raw(Box::new(value))
+}
+/// Free an allocation [`alloc`] made.
+#[allow(unsafe_code, reason = "the pool's own allocations")]
+fn free<T>(allocation: *mut T) {
+    // SAFETY: `allocation` came from `alloc` and is freed once, by its owner's drop.
+    drop(unsafe { Box::from_raw(allocation) });
+}
+/// The value of an allocation [`alloc`] made, borrowed for one leaf call or assertion.
+#[allow(unsafe_code, reason = "the pool's own allocations")]
+fn place<'a, T>(allocation: *mut T) -> &'a mut T {
+    // SAFETY: Each test holds GLOBAL_LOCK; the allocation lives until the pool is cleared, and
+    // no other borrow of it is live while this one is.
+    unsafe { &mut *allocation }
 }
 struct World {
     nodes: Vec<Node>,
@@ -93,33 +130,39 @@ fn push(node: Node) -> *const SpriteGroup {
     world().nodes.push(node);
     group
 }
-fn deterministic_of(group: *const SpriteGroup) -> &'static mut Deterministic {
-    match &mut world().nodes[index(group)] {
-        Node::Deterministic(node) => node,
+fn deterministic_of(group: *const SpriteGroup) -> &'static Deterministic {
+    match world().nodes[index(group)] {
+        Node::Deterministic(node) => place(node),
         _ => panic!("group is not deterministic"),
     }
 }
+fn adjusts_of(group: *const SpriteGroup) -> &'static mut Vec<DeterministicSpriteGroupAdjust> {
+    place(deterministic_of(group).adjusts)
+}
+fn ranges_of(group: *const SpriteGroup) -> &'static mut Vec<DeterministicSpriteGroupRange> {
+    place(deterministic_of(group).ranges)
+}
 fn layout_of(group: *const SpriteGroup) -> &'static mut LayoutNode {
-    match &mut world().nodes[index(group)] {
-        Node::Layout(node) => node,
+    match world().nodes[index(group)] {
+        Node::Layout(node) => place(node),
         _ => panic!("group is not a layout"),
     }
 }
 fn callback_of(group: *const SpriteGroup) -> u16 {
-    match &world().nodes[index(group)] {
-        Node::Callback(value) => **value,
+    match world().nodes[index(group)] {
+        Node::Callback(value) => *place(value),
         _ => panic!("group is not a callback result"),
     }
 }
 fn production_of(group: *const SpriteGroup) -> &'static TestProductionGroup {
-    match &world().nodes[index(group)] {
-        Node::Production(node) => node,
+    match world().nodes[index(group)] {
+        Node::Production(node) => place(node),
         _ => panic!("group is not a production"),
     }
 }
 
 extern "C" fn callback_result_sprite_group_new(value: u16) -> *const SpriteGroup {
-    push(Node::Callback(Box::new(value)))
+    push(Node::Callback(alloc(value)))
 }
 extern "C" fn index_of(group: *const SpriteGroup) -> u32 {
     u32::try_from(index(group)).unwrap()
@@ -130,19 +173,19 @@ extern "C" fn get(index: u32) -> *const SpriteGroup {
 extern "C" fn set_nfo_line(_: *const SpriteGroup, _: u32) {}
 extern "C" fn set_byte(_: *const SpriteGroup, _: u8) {}
 extern "C" fn deterministic_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Deterministic(Box::new(Deterministic {
-        adjusts: Vec::new(),
-        ranges: Vec::new(),
-        default_result: DeterministicSpriteGroupResult {
+    push(Node::Deterministic(alloc(Deterministic {
+        adjusts: alloc(Vec::new()),
+        ranges: alloc(Vec::new()),
+        default_result: alloc(DeterministicSpriteGroupResult {
             calculated_result: false,
             group: ptr::null(),
-        },
+        }),
     })))
 }
 extern "C" fn deterministic_adjusts_emplace_back(
     group: *const SpriteGroup,
 ) -> *mut DeterministicSpriteGroupAdjust {
-    let adjusts = &mut deterministic_of(group).adjusts;
+    let adjusts = adjusts_of(group);
     adjusts.push(DeterministicSpriteGroupAdjust {
         operation: DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD,
         r#type: DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE,
@@ -159,7 +202,7 @@ extern "C" fn deterministic_adjusts_emplace_back(
 extern "C" fn deterministic_ranges_emplace_back(
     group: *const SpriteGroup,
 ) -> *mut DeterministicSpriteGroupRange {
-    let ranges = &mut deterministic_of(group).ranges;
+    let ranges = ranges_of(group);
     ranges.push(DeterministicSpriteGroupRange {
         result: DeterministicSpriteGroupResult {
             calculated_result: false,
@@ -172,7 +215,7 @@ extern "C" fn deterministic_ranges_emplace_back(
 }
 extern "C" fn deterministic_set_error_group(_: *const SpriteGroup, _: *const SpriteGroup) {}
 extern "C" fn tile_layout_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Layout(Box::new(LayoutNode {
+    push(Node::Layout(alloc(LayoutNode {
         sequence: 0,
         ground: [0; 2],
         consistent_max_offset: 0,
@@ -201,7 +244,7 @@ extern "C" fn pal_sprite_storage(image: *mut PalSpriteID) -> PalSpriteStorage {
     }
 }
 extern "C" fn industry_production_sprite_group_new() -> *const SpriteGroup {
-    push(Node::Production(Box::new(TestProductionGroup {
+    push(Node::Production(alloc(TestProductionGroup {
         version: 0,
         num_input: 0,
         subtract_input: [0; crate::industry_type::INDUSTRY_NUM_INPUTS],
@@ -222,14 +265,14 @@ extern "C" fn adjusts(
     group: *const SpriteGroup,
     size: *mut usize,
 ) -> *const DeterministicSpriteGroupAdjust {
-    let adjusts = &deterministic_of(group).adjusts;
+    let adjusts = adjusts_of(group);
     // SAFETY: The caller passes a writable size.
     unsafe { size.write(adjusts.len()) };
     adjusts.as_ptr()
 }
 /// `&DeterministicSpriteGroup::default_result` of a test group.
 extern "C" fn default_result(group: *const SpriteGroup) -> *const DeterministicSpriteGroupResult {
-    &raw const deterministic_of(group).default_result
+    deterministic_of(group).default_result
 }
 /// The sprite-group table over the test's groups.
 const COMMON: newgrf_spritegroup::Services = construction_table(adjusts, default_result);
@@ -390,9 +433,8 @@ fn partial_reads_publication_and_interner() {
             .0
     );
     let published = slot(200);
-    let first_group = deterministic_of(published);
-    assert_eq!(first_group.ranges.len(), 1);
-    let first_callback = first_group.ranges[0].result.group;
+    assert_eq!(ranges_of(published).len(), 1);
+    let first_callback = ranges_of(published)[0].result.group;
     assert_eq!(callback_of(first_callback), 3);
 
     // A truncated group allocates its node and interned callback, yet never publishes.
@@ -402,10 +444,10 @@ fn partial_reads_publication_and_interner() {
     assert_eq!(left, 0);
     assert_eq!(slot(200), published);
     assert_eq!(count(), before + 2);
-    let partial = deterministic_of(handle(before));
-    assert_eq!(partial.adjusts.len(), 1);
-    assert_eq!(partial.adjusts[0].and_mask, 255);
-    assert!(partial.ranges.is_empty());
+    let partial = handle(before);
+    assert_eq!(adjusts_of(partial).len(), 1);
+    assert_eq!(adjusts_of(partial)[0].and_mask, 255);
+    assert!(ranges_of(partial).is_empty());
     assert_eq!(callback_of(handle(before + 1)), 4);
 
     // A repeated callback result is interned, within one load.
@@ -414,10 +456,7 @@ fn partial_reads_publication_and_interner() {
         f.parse(&[1, 201, 0x81, 0x0C, 0, 255, 1, 3, 128, 0, 255, 255, 127])
             .0
     );
-    assert_eq!(
-        deterministic_of(slot(201)).ranges[0].result.group,
-        first_callback
-    );
+    assert_eq!(ranges_of(slot(201))[0].result.group, first_callback);
     assert_eq!(count(), before + 1);
 
     // The final reset forgets the interned results.
@@ -439,19 +478,13 @@ fn partial_reads_publication_and_interner() {
         f.parse(&[1, 203, 0x81, 0x0C, 0, 255, 1, 3, 255, 0, 255, 255, 127])
             .0
     );
-    assert_eq!(
-        callback_of(deterministic_of(slot(203)).ranges[0].result.group),
-        3
-    );
+    assert_eq!(callback_of(ranges_of(slot(203))[0].result.group), 3);
     VERSION.store(8, Ordering::SeqCst);
     assert!(
         f.parse(&[1, 204, 0x81, 0x0C, 0, 255, 1, 3, 255, 0, 255, 255, 127])
             .0
     );
-    assert_eq!(
-        callback_of(deterministic_of(slot(204)).ranges[0].result.group),
-        0x7F03
-    );
+    assert_eq!(callback_of(ranges_of(slot(204))[0].result.group), 0x7F03);
 
     // A layout truncated inside its ground sprite stays allocated and unpublished.
     let before = count();
@@ -536,10 +569,10 @@ fn callback_interner_crosses_serialized_threads() {
         .unwrap()
     };
     assert!(parse(251));
-    let first = deterministic_of(slot(251)).ranges[0].result.group;
+    let first = ranges_of(slot(251))[0].result.group;
     let before = count();
     assert!(parse(252));
-    let second = deterministic_of(slot(252)).ranges[0].result.group;
+    let second = ranges_of(slot(252))[0].result.group;
     assert_eq!(first, second);
     assert_eq!(count(), before + 1);
 }
