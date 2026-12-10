@@ -180,7 +180,8 @@ fn update_consists(s: &Services) {
         if v.vehicle_type() != VehicleType::VEH_TRAIN {
             continue;
         }
-        let t = crate::train::Handle::from_vehicle(v);
+        // `Train::Iterate()` yields the record as a `Train *`, with no `Train::From` assertion.
+        let t = crate::train::Handle::from_record(v.0.as_ptr());
         /* Update the consist of all trains so the maximum speed is set correctly. */
         if t.is_front_engine() || t.is_free_wagon() {
             hit(witness::SETTINGS_CONSISTS);
@@ -360,7 +361,8 @@ fn train_acceleration_model_changed(s: &Services) {
         if v.vehicle_type() != VehicleType::VEH_TRAIN {
             continue;
         }
-        let t = crate::train::Handle::from_vehicle(v);
+        // `Train::Iterate()` yields the record as a `Train *`, with no `Train::From` assertion.
+        let t = crate::train::Handle::from_record(v.0.as_ptr());
         if t.is_front_engine() {
             hit(witness::SETTINGS_TRAIN_ACCELERATION);
             t.set_cached_max_curve_speed(crate::train::get_curve_speed_limit(
