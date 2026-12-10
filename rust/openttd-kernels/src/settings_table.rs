@@ -105,7 +105,7 @@ pub struct Services {
     pub newgame_timekeeping_units: *mut TimekeepingUnits,
 
     /// `sd->AsIntSetting()->ChangeValue(&Company::Get(company)->settings, value)`.
-    pub change_company_setting: extern "C" fn(*const SettingDesc, CompanyID, i32),
+    pub change_company_setting: extern "C" fn(*const SettingDesc, u8, i32),
     /// `sd->AsIntSetting()->ChangeValue(&GetGameSettings(), value)`.
     pub change_game_setting: extern "C" fn(*const SettingDesc, i32),
     /// `GetCompanySettingFromName(name)`.
@@ -845,7 +845,8 @@ pub(crate) fn cmd_change_company_setting(
 
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
-        (s.change_company_setting)(sd, CompanyID((s.shared.current_company)()), value);
+        let current_company = CompanyID((s.shared.current_company)());
+        (s.change_company_setting)(sd, current_company.0, value);
     }
 }
 
