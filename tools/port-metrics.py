@@ -508,7 +508,7 @@ def growth_inventory(head: str) -> dict[str, dict[str, int]]:
     identities = boundary_identities(head)
     evidence = evidence_cpp(head)
     glue: dict[str, set[int]] = {}
-    source_metrics(BASELINE, head, glue_lines=glue, renames=False)
+    source_metrics(BASELINE, head, glue_lines=glue)
     result = {
         "tools_cpp": {
             row["path"]: row["lines"]
@@ -542,12 +542,13 @@ def source_metrics(
     all_lines: bool = False,
     areas: dict[str, AreaMetrics] | None = None,
     retired_lines: dict[str, set[int]] | None = None,
-    renames: bool = True,
 ) -> Metrics:
     """Raw diff counts; optionally collect compiled added and retired lines.
 
-    `renames` as in changes(): False for every comparison against the pin.
+    A comparison against the pin pairs no renames (changes()); a PR's own
+    step does, so a true rename there keeps its lines.
     """
+    renames = base != BASELINE
     result: Metrics = {
         "rust": 0,
         "tooling": 0,
@@ -793,15 +794,11 @@ def metrics(
     result = source_metrics(base, head, all_lines=all_lines)
     before_glue: dict[str, set[int]] = {}
     after_glue: dict[str, set[int]] = {}
-    before = source_metrics(
-        BASELINE, base, before_glue, all_lines=all_lines, renames=False
-    )
+    before = source_metrics(BASELINE, base, before_glue, all_lines=all_lines)
     areas: dict[str, AreaMetrics] = {
         name: dict(original=0, retired=0, glue=0) for name in AREAS
     }
-    after = source_metrics(
-        BASELINE, head, after_glue, all_lines, areas, retired_lines, renames=False
-    )
+    after = source_metrics(BASELINE, head, after_glue, all_lines, areas, retired_lines)
     generated_before = generated_glue(base, all_lines)
     generated_after = generated_glue(head, all_lines)
     after["glue"] += generated_after

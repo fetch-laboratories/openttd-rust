@@ -58,6 +58,37 @@ class Command:
     after: str = ""
 
 
+@dataclass
+class Level:
+    """The commands read so far at one level: the whole text or one substitution."""
+
+    commands: list[Command] = field(default_factory=lambda: [Command()])
+    word: list[str] | None = None
+
+    def part(self) -> list[str]:
+        """The word being read, begun if none is."""
+        if self.word is None:
+            self.word = []
+        return self.word
+
+    def finish_word(self) -> None:
+        if self.word is not None:
+            self.commands[-1].words.append("".join(self.word))
+        self.word = None
+
+    def finish_command(self, operator: str) -> None:
+        self.finish_word()
+        self.commands.append(Command(after=operator))
+
+    def done(self) -> list[Command]:
+        self.finish_word()
+        return [command for command in self.commands if command.words]
+
+
+# Two characters that redirect (`&>file`, `2>&1`, `<&3`) and are no operator.
+REDIRECTIONS = ("&>", ">&", "<&")
+
+
 class Scanner:
     def __init__(self, text: str) -> None:
         self.text = text
@@ -67,54 +98,42 @@ class Scanner:
         j = self.i + n
         return self.text[j] if j < len(self.text) else ""
 
+    def operator(self) -> str | None:
+        """The unquoted operator at the cursor, a newline and `)` included."""
+        if self.peek() in "\n)":
+            return self.peek()
+        if self.text.startswith(REDIRECTIONS, self.i):
+            return None
+        return next((o for o in OPERATORS if self.text.startswith(o, self.i)), None)
+
     def commands(self, end: str = "") -> list[Command]:
         """Read commands until `end` (`)` or a backtick) or the end of the text."""
-        result = [Command()]
-        word: list[str] | None = None
-
-        def finish_word() -> None:
-            nonlocal word
-            if word is not None:
-                result[-1].words.append("".join(word))
-            word = None
-
-        def finish_command(operator: str) -> None:
-            finish_word()
-            result.append(Command(after=operator))
-
+        level = Level()
         while self.i < len(self.text):
-            c = self.peek()
-            if end and c == end:
+            if end and self.peek() == end:
                 self.i += 1
-                finish_word()
-                return [command for command in result if command.words]
-            if c in " \t":
-                finish_word()
-                self.i += 1
-            elif c == "\n":
-                finish_command("\n")
-                self.i += 1
-            elif c == "#" and word is None:
-                while self.i < len(self.text) and self.peek() != "\n":
-                    self.i += 1
-            elif c == ")":
-                finish_command(")")
-                self.i += 1
-            elif self.text.startswith(("&>", ">&", "<&"), self.i):
-                # A redirection (`&>file`, `2>&1`), not an operator.
-                word = ([] if word is None else word) + [self.text[self.i : self.i + 2]]
-                self.i += 2
-            elif self.text.startswith(OPERATORS, self.i):
-                operator = next(o for o in OPERATORS if self.text.startswith(o, self.i))
-                finish_command(operator)
-                self.i += len(operator)
-            else:
-                word = [] if word is None else word
-                self.word_part(word, result[-1])
+                return level.done()
+            self.step(level)
         if end:
             raise Unreadable(f"unterminated {end}")
-        finish_word()
-        return [command for command in result if command.words]
+        return level.done()
+
+    def step(self, level: Level) -> None:
+        """Read a blank, a comment, an operator or one part of a word."""
+        if self.peek() in " \t":
+            level.finish_word()
+            self.i += 1
+        elif self.peek() == "#" and level.word is None:
+            close = self.text.find("\n", self.i)
+            self.i = len(self.text) if close < 0 else close
+        elif (operator := self.operator()) is not None:
+            level.finish_command(operator)
+            self.i += len(operator)
+        else:
+            self.word_part(level.part(), level.commands[-1])
+
+    def substituting(self) -> bool:
+        return self.peek() == "`" or self.text.startswith("$(", self.i)
 
     def substitution(self, command: Command) -> str:
         """Read a `$(...)` or backtick substitution at the cursor into `command`."""
@@ -127,11 +146,10 @@ class Scanner:
         return "$(...)"
 
     def word_part(self, word: list[str], command: Command) -> None:
-        """Read one quoted string, escape, substitution or plain character."""
+        """Read one quoted string, escape, substitution, redirection or character."""
         c = self.peek()
         if c == "\\":
-            if self.peek(1) != "\n":
-                word.append(self.peek(1))
+            word.append("" if self.peek(1) == "\n" else self.peek(1))
             self.i += 2
         elif c == "'":
             close = self.text.find("'", self.i + 1)
@@ -141,26 +159,28 @@ class Scanner:
             self.i = close + 1
         elif c == '"':
             self.i += 1
-            while True:
-                if self.i >= len(self.text):
-                    raise Unreadable('unterminated "')
-                c = self.peek()
-                if c == '"':
-                    self.i += 1
-                    return
-                if c == "\\" and self.peek(1) in '$`"\\\n':
-                    word.append(self.peek(1))
-                    self.i += 2
-                elif c == "`" or (c == "$" and self.peek(1) == "("):
-                    word.append(self.substitution(command))
-                else:
-                    word.append(c)
-                    self.i += 1
-        elif c == "`" or (c == "$" and self.peek(1) == "("):
+            self.double_quoted(word, command)
+        elif self.substituting():
             word.append(self.substitution(command))
         else:
-            word.append(c)
-            self.i += 1
+            size = 2 if self.text.startswith(REDIRECTIONS, self.i) else 1
+            word.append(self.text[self.i : self.i + size])
+            self.i += size
+
+    def double_quoted(self, word: list[str], command: Command) -> None:
+        """Read a double-quoted string's body and its closing quote."""
+        while self.peek() != '"':
+            if self.i >= len(self.text):
+                raise Unreadable('unterminated "')
+            if self.peek() == "\\" and self.peek(1) in '$`"\\\n':
+                word.append(self.peek(1))
+                self.i += 2
+            elif self.substituting():
+                word.append(self.substitution(command))
+            else:
+                word.append(self.peek())
+                self.i += 1
+        self.i += 1
 
 
 def command_word(words: list[str]) -> tuple[str, bool]:

@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2358,7 +2358,7 @@ class PostedReport:
     void: bool
 
 
-def posted_reports(comments: list[dict[str, Any]]) -> list[PostedReport]:
+def posted_reports(comments: Sequence[Mapping[str, Any]]) -> list[PostedReport]:
     """The PR's attributed review reports with a disposition, earliest first."""
     found = []
     for comment in comments:
