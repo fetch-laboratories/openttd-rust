@@ -561,7 +561,8 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
     while let Some((id, shell, v)) = unsafe { vehicle_base::next_vehicle(&pool, index) } {
         index = id.index() + 1;
         // `v->index`, which the pool stores each vehicle at, so the walk's `id`; only the two
-        // assertions read it. `v` is the slot's shell, the iterator's `Vehicle::Get(index)`.
+        // assertions read it. `v` is the slot's record and `shell` its native shell, the
+        // iterator's `Vehicle::Get(index)`.
         let vehicle_index = id;
         if COUNTED {
             crate::witness::hit(crate::witness::VEHICLE_OUTER_VISITS);

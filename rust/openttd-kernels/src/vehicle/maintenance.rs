@@ -16,7 +16,7 @@
 //! for the whole entry, and no value is carried across a call that can reenter Rust (sound,
 //! effect creation, dirtying, windows and news).
 
-use super::{VehicleRef, VehicleServices, VehicleType};
+use super::{VehicleRef, VehicleServices};
 use crate::autoreplace_func::{engine_has_replacement_for_company, engine_replacement_for_company};
 use crate::bitmath_func::{gb, has_at_most_one_bit, has_bit64};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
@@ -44,6 +44,7 @@ use crate::timer_game_common::{calendar_date, economy_date};
 use crate::timer_game_economy::EconomyTime;
 use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_func::VEHICLE_PROFIT_MIN_AGE;
+use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, newgrf_vehicle, services};
@@ -385,7 +386,10 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             pending_replace = true;
             let engine = crate::vehicle::EngineRef::of(svc!(C, capabilities.engine, new_engine.0));
             let cost = crate::engine_capabilities::get_cost(capabilities, engine);
-            crate::overflowsafe_type::add_i64(&mut needed_money, cost.saturating_mul(2));
+            // `2 * Engine::Get(new_engine)->GetCost()`: the cost's `operator*=` by 2.
+            let mut doubled = cost;
+            crate::overflowsafe_type::mul_i64(&mut doubled, 2);
+            crate::overflowsafe_type::add_i64(&mut needed_money, doubled);
             branch!(C, VEHICLE_MAINT_REPLACE);
             if needed_money
                 > get_available_money(
@@ -1107,6 +1111,8 @@ mod tests {
         static PRICE: Cell<Price> = const {
             Cell::new(Price { factor: crate::newgrf_callbacks::CALLBACK_FAILED, then: || {} })
         };
+        /// Each `breakdown_chance` store, in order.
+        static CHANCE_STORES: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     // The maintenance table's member slots.
@@ -1126,6 +1132,7 @@ mod tests {
         set(|n| n.breakdown_delay = value);
     }
     extern "C" fn set_breakdown_chance(_: VehicleRef, value: u8) {
+        CHANCE_STORES.with_borrow_mut(|stores| stores.push(value));
         set(|n| n.breakdown_chance = value);
     }
     extern "C" fn set_reliability_spd_dec(_: VehicleRef, value: u16) {
@@ -1484,10 +1491,8 @@ mod tests {
             let engine = Box::into_raw(engine);
             newgrf_vehicle::give_test_group(engine);
             ENGINE.set(engine);
-            let record = crate::vehicle_base::openttd_rust_vehicle_record_new(
-                ptr::null_mut(),
-                VehicleType::VEH_ROAD,
-            );
+            let record =
+                crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
             // SAFETY: The fresh record this fixture owns.
             unsafe {
                 (*record).engine_type = OLD;
@@ -1551,7 +1556,7 @@ mod tests {
             // SAFETY: Allocated by `new`; nothing refers to them any more.
             unsafe {
                 drop(Box::from_raw((*self.record).consist));
-                crate::vehicle_base::openttd_rust_vehicle_record_delete(self.record);
+                crate::vehicle_base::VehicleRecord::delete(self.record);
                 drop(Box::from_raw(self.engine));
             }
         }
@@ -1951,16 +1956,14 @@ mod tests {
             |_| owner(|o| o.rule = None),
         );
         // A previous part.
-        let previous = crate::vehicle_base::openttd_rust_vehicle_record_new(
-            ptr::null_mut(),
-            VehicleType::VEH_ROAD,
-        );
+        let previous =
+            crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), VehicleType::VEH_ROAD);
         // SAFETY: Both records live through this check.
         unsafe {
             (*f.record).previous = previous;
             assert_eq!(age(0), []);
             (*f.record).previous = ptr::null_mut();
-            crate::vehicle_base::openttd_rust_vehicle_record_delete(previous);
+            crate::vehicle_base::VehicleRecord::delete(previous);
         }
     }
 
@@ -1974,8 +1977,9 @@ mod tests {
         unsafe {
             (*f.engine).reliability = 0x9876;
         };
-        for (breakdowns, chance) in [(2, 3), (1, 0)] {
+        for (breakdowns, stores) in [(2, &[3][..]), (1, &[3, 0][..])] {
             settings(|s| store(s.vehicle_breakdowns, breakdowns));
+            CHANCE_STORES.with_borrow_mut(Vec::clear);
             set(|n| {
                 n.breakdown_chance = 12;
                 n.breakdowns_since_last_service = 9;
@@ -1989,9 +1993,31 @@ mod tests {
                     n.breakdowns_since_last_service,
                     n.reliability
                 ),
-                (chance, 0, 0x9876)
+                (*stores.last().unwrap(), 0, 0x9876)
             );
+            // The quartered chance is stored first, then cleared on reduced breakdowns.
+            assert_eq!(CHANCE_STORES.with_borrow(Vec::clone), stores);
             assert_eq!(crate::window_func::testing::take(), [details()]);
         }
+    }
+}
+
+/// `OverflowSafeInt::operator*=`, which autorenew's doubled cost uses.
+#[cfg(test)]
+mod overflow_tests {
+    /// `OverflowSafeInt64::operator*=` keeps an in-range product and saturates toward the
+    /// result's sign past the range, for a positive and a negative factor.
+    #[test]
+    fn overflow_safe_multiplication_saturates_toward_the_sign_of_the_product() {
+        let product = |value: i64, factor: i32| {
+            let mut value = value;
+            crate::overflowsafe_type::mul_i64(&mut value, factor);
+            value
+        };
+        assert_eq!(product(-21, 2), -42);
+        assert_eq!(product(i64::MAX / 2 + 1, 2), i64::MAX);
+        assert_eq!(product(i64::MIN / 2 - 1, 2), i64::MIN);
+        assert_eq!(product(i64::MAX / 2 + 1, -2), i64::MIN);
+        assert_eq!(product(i64::MIN / 2 - 1, -2), i64::MAX);
     }
 }

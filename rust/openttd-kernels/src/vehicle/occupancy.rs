@@ -90,7 +90,7 @@ pub(crate) fn update_position(v: VehicleRef, map: Map) {
 /// selects: null to remove the vehicle, or its tile's bucket.
 #[allow(unsafe_code)]
 #[inline]
-fn update_vehicle_tile_hash(v: VehicleRef, new_hash: *mut *mut VehicleRecord) {
+pub(crate) fn update_vehicle_tile_hash(v: VehicleRef, new_hash: *mut *mut VehicleRecord) {
     let old_hash = v.hash_tile_current();
     if old_hash == new_hash {
         crate::witness::hit(crate::witness::OCCUPANCY_SAME);
@@ -685,11 +685,9 @@ mod index_tests {
         assert!(a.hash_tile_next().is_null());
         assert!(a.hash_tile_prev().is_null());
         assert!(a.hash_tile_current().is_null());
-        // SAFETY: The fixture's shared table and live records throughout.
-        unsafe {
-            openttd_rust_occupancy_update(f.shared, a, false);
-            openttd_rust_occupancy_update(f.shared, b, false);
-        }
+        let map = f.shared.map();
+        update_position(a, map);
+        update_position(b, map);
         // A vehicle at the tile's highest pixel blocks the ground; one above it does not.
         assert_eq!(f.ground(), Some(VehicleType::VEH_ROAD));
         a.set_z_pos(MAX_PIXEL_Z + 1);
@@ -698,10 +696,8 @@ mod index_tests {
         // The later insertion heads the bucket.
         assert_eq!(b.hash_tile_next(), a.0.as_ptr());
         assert_eq!(a.hash_tile_prev(), b.hash_tile_next_address());
-        // Removal reads no map size (it has no shared table) and leaves the original's stale
-        // successor.
-        // SAFETY: As above.
-        unsafe { openttd_rust_occupancy_update(ptr::null(), b, true) };
+        // Removal leaves the original's stale successor.
+        update_vehicle_tile_hash(b, ptr::null_mut());
         assert!(b.hash_tile_current().is_null());
         assert_eq!(b.hash_tile_next(), a.0.as_ptr());
         // Reset clears current positions only, keeping stale links. Each slot holds a shell

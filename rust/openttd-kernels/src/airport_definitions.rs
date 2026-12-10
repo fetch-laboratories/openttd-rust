@@ -287,10 +287,15 @@ pub(crate) unsafe fn airport_change_info(
 
                 0x0D => (s.airport_ttdp_type)(r#as, buf.read_byte()?),
 
+                // `Clamp(buf.ReadByte(), 1, MAX_CATCHMENT)`, whose result lies in `uint8_t`.
                 0x0E => (s.airport_catchment)(
                     r#as,
-                    buf.read_byte()?
-                        .clamp(1, crate::station_type::MAX_CATCHMENT),
+                    crate::math::clamp(
+                        i32::from(buf.read_byte()?),
+                        1,
+                        i32::from(crate::station_type::MAX_CATCHMENT),
+                        crate::services_assert::native_check,
+                    ) as u8,
                 ),
 
                 0x0F => (s.airport_noise)(r#as, buf.read_byte()?),

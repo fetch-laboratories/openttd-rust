@@ -1390,9 +1390,8 @@ pub(crate) fn cmd_add_vehicle_group(
     let mut list: Vec<VehicleRef> = Vec::new();
     if veh_id == VehicleID::INVALID && vli.valid() {
         // `GenerateVehicleSortList(&list, vli)`, which empties the new list first.
-        // SAFETY: The selection table's live records; the walk ends with the call.
         let generated =
-            { crate::vehicle_transactions::generate_list(w.selection(), vli, |v| list.push(v)) };
+            crate::vehicle_transactions::generate_list(w.selection(), vli, |v| list.push(v));
         if !generated || list.is_empty() {
             cmd_error(cost);
             return GroupID::INVALID;

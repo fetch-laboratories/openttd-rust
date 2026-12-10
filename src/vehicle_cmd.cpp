@@ -65,14 +65,6 @@
 /* Synchronous native storage/presentation leaves only. No Rust borrow crosses
  * these calls; allocation or formatting failures terminate in noexcept leaves. */
 static uint16_t VehicleTransactionClampInterval(int32_t interval, bool percent) noexcept { return GetServiceIntervalClamped(interval, percent); }
-static void VehicleTransactionSetInterval(void *shell, uint16_t interval, bool custom, bool percent) noexcept
-{
-	Vehicle *v = static_cast<Vehicle *>(shell);
-	v->SetServiceInterval(interval);
-	v->SetServiceIntervalIsCustom(custom);
-	RustVehicleSetServiceIntervalIsPercent(v, percent);
-	RustVehicleDetailsDirty(RustVehicle(v));
-}
 const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noexcept
 {
 	static const OpenTTDVehicleTransactionServices services{
@@ -84,15 +76,9 @@ const OpenTTDVehicleTransactionServices &GetRustVehicleTransactionServices() noe
 		.clear_name = RustVehicleClearName,
 		.set_name = RustVehicleSetName,
 		.interval_clamp = VehicleTransactionClampInterval,
-		.set_interval = VehicleTransactionSetInterval,
 		.max_name = MAX_LENGTH_VEHICLE_NAME_CHARS,
 	};
 	return services;
-}
-static OpenTTDAircraftStartState VehicleTransactionAircraftStart(void *shell) noexcept
-{
-	const Aircraft *v = Aircraft::From(static_cast<Vehicle *>(shell));
-	return {.state = v->state, .flags = v->flags};
 }
 const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept
 {
@@ -101,9 +87,7 @@ const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept
 		.transactions = &FleetTransactionServices(),
 		.vehicles = &GetRustVehicleServices(),
 		.orders = &GetRustOrdersLeaves(),
-		.aircraft_start = VehicleTransactionAircraftStart,
 		.value = RustOpaqueVehicleRead<int64_t, RustVehicleValue>,
-		.valid_cargo = OpenTTDIsValidCargo,
 	};
 	return services;
 }
@@ -118,7 +102,6 @@ const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept
 	static const OpenTTDVehicleMassServices services{
 		.common = &GetRustVehicleCommonServices(), .selection = &GetRustVehicleSelectionServices(),
 		.send = VehicleTransactionSend,
-		.service = DepotCommandFlags(DepotCommandFlag::Service).base(), .mass_send = DepotCommandFlags(DepotCommandFlag::MassSend).base(), .dont_cancel = DepotCommandFlags(DepotCommandFlag::DontCancel).base(), .invalid_client = INVALID_CLIENT_ID,
 	};
 	return services;
 }
@@ -388,9 +371,8 @@ CommandCost CmdChangeServiceInt(DoCommandFlags flags, VehicleID veh_id, uint16_t
 #include "abi-visit-OpenTTDVehicleTransactionServices.hpp"
 #include "abi-visit-OpenTTDVehicleCommonServices.hpp"
 #include "abi-visit-OpenTTDVehicleMassServices.hpp"
-#include "abi-visit-OpenTTDVehicleRefitServices.hpp"
 #include "abi-visit-OpenTTDVehicleBuildServices.hpp"
 #include "abi-visit-OpenTTDVehicleCloneServices.hpp"
 #include "abi-visit-OpenTTDVehicleArticulatedServices.hpp"
 #include "abi-visit-OpenTTDVehicleConstructServices.hpp"
-bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleCommonServices()) && AbiServicesComplete(GetRustVehicleRefitServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }
+bool CheckAbi_vehicle_cmd() { return AbiServicesComplete(GetRustVehicleTransactionServices()) && AbiServicesComplete(GetRustVehicleCommonServices()) && AbiServicesComplete(GetVehicleMassServices()) && AbiServicesComplete(GetRustVehicleBuildServices()) && AbiServicesComplete(GetRustVehicleCloneServices()) && AbiServicesComplete(GetRustVehicleArticulatedServices()) && AbiServicesComplete(GetVehicleConstructServices()); }

@@ -7,7 +7,9 @@
 
 //! `vehicle_base.h`: the vehicle state and subtype vocabulary, the movement
 //! distances, the shared `VehicleRecord` with `Vehicle::SetNext`, and the
-//! `Vehicle` members read through `VehicleRef`. `services.cpp` asserts every value.
+//! `Vehicle` members read through `VehicleRef`. The native build asserts the
+//! values it shares: the `GroundVehicleSubtypeFlags` bits in `services.cpp`, the `VehStates`
+//! masks in `vehicle_services.cpp` and the two movement distances in `rail_cmd.cpp`.
 //!
 //! A record lives from its shell's construction until after the base destructor.
 //! Both languages access its fields in place under the game-state mutex. Every
@@ -753,16 +755,11 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::IsFrontEngine`: is the vehicle a front engine?
     pub(crate) fn is_front_engine(self) -> bool {
-        is_ground_vehicle(self.vehicle_type())
-            && has_bit(self.subtype(), GroundVehicleSubtypeFlags::GVSF_FRONT.0)
+        is_front_engine(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::IsArticulatedPart`: is the vehicle an articulated part of an engine?
     pub(crate) fn is_articulated_part(self) -> bool {
-        is_ground_vehicle(self.vehicle_type())
-            && has_bit(
-                self.subtype(),
-                GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.0,
-            )
+        is_articulated_part(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::HasArticulatedPart`: does the engine have an articulated part?
     pub(crate) fn has_articulated_part(self) -> bool {
@@ -814,30 +811,6 @@ impl crate::vehicle::VehicleRef {
             && part.is_articulated_part()
         {
             v = part.previous();
-        }
-
-        v
-    }
-    /// `Train::GetNextUnit`: get the next real (non-articulated part and non rear
-    /// part of dualheaded engine) vehicle in the consist; this record is a train.
-    pub(crate) fn next_unit(self) -> Option<Self> {
-        let mut v = self.next_vehicle();
-        if let Some(u) = v
-            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
-        {
-            v = u.next_vehicle();
-        }
-
-        v
-    }
-    /// `Train::GetPrevUnit`: get the previous real (non-articulated part and non
-    /// rear part of dualheaded engine) vehicle in the consist; this record is a train.
-    pub(crate) fn previous_unit(self) -> Option<Self> {
-        let mut v = self.previous_vehicle();
-        if let Some(u) = v
-            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
-        {
-            v = u.previous_vehicle();
         }
 
         v
@@ -934,7 +907,18 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn ground(self) -> *mut crate::ground_vehicle::GroundState {
         read_field!(self.0.as_ptr(), ground)
     }
-    /// The ground vehicle cache of a live train or road vehicle.
+    /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
+    /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
+    pub(crate) fn get_ground_vehicle_cache(self) -> *mut crate::ground_vehicle::GroundCache {
+        crate::services_assert::assert_with(|| self.is_ground_vehicle());
+        if self.vehicle_type() == VehicleType::VEH_TRAIN {
+            crate::train::Handle::assert_from(|| self.vehicle_type());
+        } else {
+            crate::services_assert::assert_with(|| self.vehicle_type() == VehicleType::VEH_ROAD);
+        }
+        self.ground_cache()
+    }
+    /// `GroundVehicle::gcache` of a live train or road vehicle, the member itself.
     pub(crate) fn ground_cache(self) -> *mut crate::ground_vehicle::GroundCache {
         let ground = self.ground();
         // SAFETY: Ground shells bind a live owner before controller entries.
@@ -972,20 +956,6 @@ impl crate::vehicle::VehicleRef {
     /// The aircraft owner link; the record is a live aircraft.
     pub(crate) fn aircraft_state(self) -> *mut crate::aircraft::AircraftState {
         read_field!(self.0.as_ptr(), aircraft)
-    }
-    /// `Train::other_multiheaded_part`; the record is a live train.
-    pub(crate) fn other_multiheaded_part(self) -> Option<Self> {
-        let train = read_field!(self.0.as_ptr(), train);
-        std::ptr::NonNull::new(read_field!(train, other_multiheaded_part)).map(Self)
-    }
-    /// `Train::SetOtherMultiheadedPart`; both records are live trains.
-    pub(crate) fn set_other_multiheaded_part(self, part: Option<Self>) {
-        let train = read_field!(self.0.as_ptr(), train);
-        write_field!(
-            train,
-            other_multiheaded_part,
-            part.map_or(std::ptr::null_mut(), |v| v.0.as_ptr())
-        );
     }
 
     /// `Vehicle::current_order`: the current order (+ status, like: loading),
@@ -1349,6 +1319,18 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn service_interval_is_percent(self) -> bool {
         self.vehicle_flags()
             .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+    }
+    /// `Vehicle::SetServiceIntervalIsCustom`: set or clear the custom flag in place.
+    #[inline]
+    pub(crate) fn set_service_interval_is_custom(self, on: bool) {
+        let consist = crate::orders::consist(self);
+        let flags = consist.vehicle_flags();
+        // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
+        consist.set_vehicle_flags(if on {
+            flags.set(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+        } else {
+            flags.reset(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+        });
     }
     /// `Vehicle::SetServiceIntervalIsPercent`: set or clear the percent flag in place.
     #[inline]
@@ -1722,7 +1704,7 @@ mod record_tests {
                 "{kind:?} subtype {subtype}"
             );
             // SAFETY: The test's own record, deleted once.
-            unsafe { openttd_rust_vehicle_record_delete(record) };
+            unsafe { VehicleRecord::delete(record) };
         }
     }
 
@@ -1878,7 +1860,7 @@ mod record_tests {
     #[test]
     fn count_vehicles_in_chain_counts_from_the_given_vehicle_to_the_end() {
         let records: Vec<_> = (0..4)
-            .map(|_| openttd_rust_vehicle_record_new(std::ptr::null_mut(), VehicleType::VEH_TRAIN))
+            .map(|_| VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN))
             .collect();
         for pair in records.windows(2) {
             // SAFETY: The test's fresh records.
@@ -1892,7 +1874,7 @@ mod record_tests {
         }
         for record in records {
             // SAFETY: Each record came from `openttd_rust_vehicle_record_new`.
-            unsafe { openttd_rust_vehicle_record_delete(record) };
+            unsafe { VehicleRecord::delete(record) };
         }
     }
 }

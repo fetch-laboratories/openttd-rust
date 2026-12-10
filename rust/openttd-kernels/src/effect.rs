@@ -689,7 +689,10 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
             spritenum = 5;
             v.set_spritenum(t, spritenum);
             if t.shared.settings().ambient() {
-                snd_play_vehicle_fx(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL, v, t);
+                t.vehicles.snd_play_vehicle_fx(
+                    SoundID::from(SoundFx::SND_2F_BUBBLE_GENERATOR_FAIL),
+                    v.record,
+                );
             }
         }
         anim_state = 0;
@@ -698,7 +701,10 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     if b.y == 4 && b.x == 2 {
         anim_state += 1;
         if t.shared.settings().ambient() {
-            snd_play_vehicle_fx(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS, v, t);
+            t.vehicles.snd_play_vehicle_fx(
+                SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS),
+                v.record,
+            );
         }
 
         let world = crate::map_func::World::new(t.shared);
@@ -725,11 +731,6 @@ fn bubble_tick(v: EffectVehicle, t: &Tables) -> bool {
     v.update_position_and_viewport(t);
 
     true
-}
-
-/// `SndPlayVehicleFx(sound, v)`.
-fn snd_play_vehicle_fx(sound: SoundFx, v: EffectVehicle, t: &Tables) {
-    (t.vehicles.play_sound)(v.record, SoundID::from(sound).0);
 }
 
 /// `EffectProcs`: the init and tick procedures of one effect vehicle type. The original's

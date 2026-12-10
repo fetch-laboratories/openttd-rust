@@ -26,7 +26,6 @@ struct OpenTTDVehicleTransactionServices {
 	void (*clear_name)(void *) noexcept OPENTTD_SERVICE_DEFAULT(clear_name);
 	void (*set_name)(void *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(set_name);
 	uint16_t (*interval_clamp)(int32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(interval_clamp);
-	void (*set_interval)(void *, uint16_t, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_interval);
 	size_t max_name;
 };
 struct OpenTTDVehicleSelectionServices {
@@ -40,23 +39,18 @@ struct OpenTTDVehicleSelectionServices {
 	void (*list_push)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(list_push);
 };
 struct OpenTTDOrdersLeaves;
-struct OpenTTDAircraftStartState { uint8_t state, flags; };
 struct OpenTTDVehicleCommonServices {
 	const OpenTTDVehicleTransactionServices *base;
 	const OpenTTDFleetTransactionServices *transactions;
 	const OpenTTDVehicleServices *vehicles;
 	const OpenTTDOrdersLeaves *orders;
-	OpenTTDAircraftStartState (*aircraft_start)(void *) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_start);
 	int64_t (*value)(void *) noexcept OPENTTD_SERVICE_DEFAULT(value);
-	bool (*valid_cargo)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(valid_cargo);
 };
 struct OpenTTDVehicleListId { uint8_t kind, vehicle_type, company; uint32_t index; bool valid; };
 struct OpenTTDVehicleMassServices {
 	const OpenTTDVehicleCommonServices *common;
 	const OpenTTDVehicleSelectionServices *selection;
 	void (*send)(OpenTTDCommandCost *, void *, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(send);
-	uint8_t service, mass_send, dont_cancel;
-	uint32_t invalid_client;
 };
 const OpenTTDVehicleCommonServices &GetRustVehicleCommonServices() noexcept;
 const OpenTTDVehicleMassServices &GetVehicleMassServices() noexcept;

@@ -19,7 +19,6 @@ enum RoadType : uint8_t;
 #include "ship_control_ffi.h"
 #include "cargo_storage_ffi.h"
 struct OpenTTDVehicleRefitCapacity { uint32_t total; uint16_t mail; uint32_t cargo[64]; };
-struct OpenTTDRefitCargoKind { uint8_t cargo, subtype; };
 struct OpenTTDVehicleRefitServices {
 	const OpenTTDVehicleCommonServices *common;
 	const OpenTTDVehicleSelectionServices *selection;
@@ -30,26 +29,17 @@ struct OpenTTDVehicleRefitServices {
 	const OpenTTDShipLeaves *ship;
 	const OpenTTDGroundServices *road_ground;
 	const OpenTTDEngineCapabilitiesServices *capabilities;
-	OpenTTDRefitCargoKind (*cargo_kind)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_kind);
-	void (*set_cargo_kind)(OpenTTDVehicle *, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_cargo_kind);
-	void (*invalidate_chain)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(invalidate_chain);
-	OpenTTDAircraftVehicle (*aircraft_handle)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_handle);
 };
 struct OpenTTDVehicleArticulatedServices {
+	void (*build_year)(void *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(build_year);
 	const OpenTTDVehicleRefitServices *refit;
-	void *(*prepare_previous)(void *) noexcept OPENTTD_SERVICE_DEFAULT(prepare_previous);
 	void *(*new_train)() noexcept OPENTTD_SERVICE_DEFAULT(new_train);
 	void *(*new_road)() noexcept OPENTTD_SERVICE_DEFAULT(new_road);
-	void (*road_length)(void *) noexcept OPENTTD_SERVICE_DEFAULT(road_length);
 	void (*copy_roadtype)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(copy_roadtype);
-	void (*set_part)(void *, uint8_t, uint8_t, uint16_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_part);
 	void (*mark_train)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_train);
 	void (*mark_road)(void *) noexcept OPENTTD_SERVICE_DEFAULT(mark_road);
-	void (*copy_common)(void *, void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(copy_common);
 	void (*random_bits)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(random_bits);
 	void (*flip_image)(void *) noexcept OPENTTD_SERVICE_DEFAULT(flip_image);
-	bool (*has_articulated)(void *) noexcept OPENTTD_SERVICE_DEFAULT(has_articulated);
-	void *(*next_articulated)(void *) noexcept OPENTTD_SERVICE_DEFAULT(next_articulated);
 };
 const OpenTTDVehicleArticulatedServices &GetRustVehicleArticulatedServices() noexcept;
 struct OpenTTDVehicleBuildResult { uint32_t id; OpenTTDVehicleRefitCapacity capacity; };
@@ -63,8 +53,6 @@ struct OpenTTDVehicleConstructServices {
 	void (*aircraft_place)(void *, void *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_place);
 	void (*aircraft_properties)(void *, void *, uint8_t, uint16_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(aircraft_properties);
 	void (*rotor)(void *, void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(rotor);
-	void (*road_capacity)(void *, void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(road_capacity);
-	void (*engine_common)(void *, uint16_t, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(engine_common);
 	void (*service_dates)(void *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(service_dates);
 	void (*build_stamp)(void *) noexcept OPENTTD_SERVICE_DEFAULT(build_stamp);
 	void (*service_flags)(void *, bool, bool) noexcept OPENTTD_SERVICE_DEFAULT(service_flags);
@@ -92,16 +80,11 @@ struct OpenTTDVehicleBuildServices {
 	const OpenTTDRailConstructionServices *rail;
 	void *(*new_ship)() noexcept OPENTTD_SERVICE_DEFAULT(new_ship);
 	void (*set_purchase)(void *, uint16_t, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_purchase);
-	bool (*is_engine)(void *) noexcept OPENTTD_SERVICE_DEFAULT(is_engine);
 	void (*presentation)(void *, VehicleType) noexcept OPENTTD_SERVICE_DEFAULT(presentation);
 	void (*use_unit)(void *) noexcept OPENTTD_SERVICE_DEFAULT(use_unit);
 };
 struct OpenTTDVehicleCloneServices {
 	const OpenTTDVehicleBuildServices *build;
-	void *(*next_vehicle)(void *) noexcept OPENTTD_SERVICE_DEFAULT(next_vehicle);
-	bool (*has_articulated)(void *) noexcept OPENTTD_SERVICE_DEFAULT(has_articulated);
-	void *(*next_articulated)(void *) noexcept OPENTTD_SERVICE_DEFAULT(next_articulated);
-	void (*copy_service)(void *, void *) noexcept OPENTTD_SERVICE_DEFAULT(copy_service);
 	long (*parse_suffix)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(parse_suffix);
 };
 const OpenTTDVehicleCloneServices &GetRustVehicleCloneServices() noexcept;

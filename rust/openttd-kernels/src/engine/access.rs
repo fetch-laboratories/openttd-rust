@@ -28,7 +28,8 @@ use crate::road_type::RoadType;
 use crate::sound_type::SoundID;
 use crate::strings_type::StringID;
 use crate::timer_game_calendar::{CalendarDate, CalendarYear};
-use crate::vehicle::{EngineRef, VehicleType};
+use crate::vehicle::EngineRef;
+use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
 
 #[allow(unsafe_code)] // Field-sized loads and field addresses of the live record.

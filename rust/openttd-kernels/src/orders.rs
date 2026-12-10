@@ -27,7 +27,7 @@ use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
-use crate::ground_vehicle::GVF_SUPPRESS_IMPLICIT_ORDERS;
+use crate::ground_vehicle::GroundVehicleFlags;
 use crate::group_type::GroupID;
 use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
@@ -2069,7 +2069,11 @@ fn is_ground_vehicle(v: VehicleRef) -> bool {
 /// `SetBit` or `ClrBit` of `GVF_SUPPRESS_IMPLICIT_ORDERS` in `v->GetGroundVehicleFlags()`.
 fn assign_suppress_implicit_orders(v: VehicleRef, suppress: bool) {
     let mut gv_flags = v.ground_vehicle_flags();
-    assign_bit16(&mut gv_flags, GVF_SUPPRESS_IMPLICIT_ORDERS, suppress);
+    assign_bit16(
+        &mut gv_flags,
+        GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+        suppress,
+    );
     v.set_ground_vehicle_flags(gv_flags);
 }
 
@@ -2326,8 +2330,7 @@ pub(crate) fn leave_unbunching_depot(v: VehicleRef, s: &Leaves) {
 /// waiting for unbunching. True if the vehicle must continue waiting, or false if it may try
 /// to leave the depot.
 pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
-    // `this->orders` is resolved once for the two tests; `PreviousOrderIsUnbunching` resolves
-    // it in its own body.
+    // `this->orders` is resolved once for the two tests and `PreviousOrderIsUnbunching`.
     let list = order_list(v, s);
     /* Don't bother if there are no vehicles sharing orders. */
     if !list.is_some_and(OrderListRef::is_shared) {
@@ -2489,9 +2492,12 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
     let c = consist(v);
     if is_ground_vehicle(v) {
         let mut gv_flags = v.ground_vehicle_flags();
-        if has_bit(gv_flags, GVF_SUPPRESS_IMPLICIT_ORDERS) {
+        if has_bit(gv_flags, GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0) {
             /* Do not delete orders, only skip them */
-            crate::bitmath_func::clr_bit16(&mut gv_flags, GVF_SUPPRESS_IMPLICIT_ORDERS);
+            crate::bitmath_func::clr_bit16(
+                &mut gv_flags,
+                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+            );
             v.set_ground_vehicle_flags(gv_flags);
             c.set_cur_implicit_order_index(c.cur_real_order_index());
             invalidate_vehicle_order(v, 0, s);
@@ -2572,8 +2578,10 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                     || in_list.destination().to_station_id() != v.last_station_visited()
             }))
         {
-            let suppress_implicit_orders =
-                has_bit(v.ground_vehicle_flags(), GVF_SUPPRESS_IMPLICIT_ORDERS);
+            let suppress_implicit_orders = has_bit(
+                v.ground_vehicle_flags(),
+                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+            );
             /* Do not create consecutive duplicates of implicit orders */
             let prev_order = if c.cur_implicit_order_index().0 > 0 {
                 order_in(list, VehicleOrderID(c.cur_implicit_order_index().0 - 1))
@@ -2690,11 +2698,6 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
     }
 }
 
-/// `Station::Get(st)`, as the shared table's base-station lookup returns it.
-fn station_get(st: StationID, s: &Leaves) -> *mut crate::station::BaseStation {
-    (s.shared().base_station)(st.0)
-}
-
 /// `GetVehicleCannotUseStationReason(v, st)`: get reason string why this station can't be
 /// used by the given vehicle. Returns the string explaining why the vehicle cannot use the
 /// station.
@@ -2745,10 +2748,13 @@ pub(crate) fn get_location(
     match order.kind() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {
             if airport && v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                return TileIndex((s.station_commands().airport_tile)(station_get(
-                    order.destination().to_station_id(),
-                    s,
-                )));
+                return TileIndex((s.station_commands().airport_tile)(
+                    crate::station_base::station_get(
+                        order.destination().to_station_id(),
+                        crate::newgrf_airport::runtime(),
+                    )
+                    .cast(),
+                ));
             }
             crate::base_station_base::xy((s.shared().base_station)(order.destination().0))
         }
@@ -3808,7 +3814,9 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
 /// `ship_station` accessor.
 #[allow(unsafe_code)]
 fn ship_station_tile(st: StationID, s: &Leaves) -> TileIndex {
-    let area = (s.station_commands().ship_station_area)(station_get(st, s));
+    let area = (s.station_commands().ship_station_area)(
+        crate::station_base::station_get(st, crate::newgrf_airport::runtime()).cast(),
+    );
     read_field!(area, tile)
 }
 

@@ -24,7 +24,6 @@ use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
-use crate::vehicle_base::{is_articulated_part, is_front_engine};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
@@ -107,10 +106,10 @@ impl Ctx {
         gv::is_engine(self.subtype(v))
     }
     fn is_front(self, v: R) -> bool {
-        is_front_engine(true, self.subtype(v))
+        Self::vref(v).is_front_engine()
     }
     fn is_articulated(self, v: R) -> bool {
-        is_articulated_part(true, self.subtype(v))
+        Self::vref(v).is_articulated_part()
     }
     fn is_multiheaded(self, v: R) -> bool {
         gv::is_multiheaded(self.subtype(v))
@@ -298,14 +297,12 @@ unsafe fn cmd_build_rail_wagon(
         (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
         Ctx::vref(v).set_group_id(x.g, crate::group_type::GroupID::DEFAULT_GROUP);
         x.reverse_on_build(v);
-        unsafe { super::articulated::add_articulated_parts(a, Ctx::sh(v)) };
-        unsafe {
-            a.position(Ctx::sh(v));
-        }
+        unsafe { super::articulated::add_articulated_parts(a, Ctx::vref(v)) };
+        a.position(Ctx::vref(v));
         let first = x.first(v);
         x.consist_changed(first);
         x.update_group(x.first(v));
-        unsafe { super::articulated::check_consistency_of_articulated_vehicle(a, Ctx::sh(v)) };
+        unsafe { super::articulated::check_consistency_of_articulated_vehicle(a, Ctx::vref(v)) };
         /* Try to connect the vehicle to one of free chains of wagons. */
         for vehicle in get_free_wagons_in_depot(x, tile) {
             if vehicle == x.id(v) {
@@ -382,9 +379,7 @@ fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
     x.set_subtype(u, gv::set_multiheaded);
     x.set_next(v, u);
     x.reverse_on_build(u);
-    unsafe {
-        a.position(Ctx::sh(u));
-    }
+    a.position(Ctx::vref(u));
     /* Now we need to link the front and rear engines together */
     Ctx::vref(v).set_other_multiheaded_part(Some(Ctx::vref(u)));
     Ctx::vref(u).set_other_multiheaded_part(Some(Ctx::vref(v)));
@@ -456,18 +451,16 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         x.set_subtype(v, gv::set_front_engine);
         x.set_subtype(v, gv::set_engine);
         x.reverse_on_build(v);
-        unsafe {
-            a.position(Ctx::sh(v));
-        }
+        a.position(Ctx::vref(v));
         if kind == RailVehicleTypes::RAILVEH_MULTIHEAD {
             crate::witness::hit(crate::witness::VT_RAIL_MULTIHEAD);
             add_rear_engine_to_multiheaded_train(x, v);
         } else {
-            unsafe { super::articulated::add_articulated_parts(a, Ctx::sh(v)) };
+            unsafe { super::articulated::add_articulated_parts(a, Ctx::vref(v)) };
         }
         x.consist_changed(v);
         x.update_group(v);
-        unsafe { super::articulated::check_consistency_of_articulated_vehicle(a, Ctx::sh(v)) };
+        unsafe { super::articulated::check_consistency_of_articulated_vehicle(a, Ctx::vref(v)) };
     }
     (x.t.cost.zero)(out);
     Ctx::sh(v)

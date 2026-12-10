@@ -1,35 +1,26 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Articulated allocation, assembly and purchase-list consistency control.
 #![allow(clippy::many_single_char_names)]
-use super::refit;
-use crate::cargo_type::CargoType;
+use super::{refit, vehicle_ref};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Services {
+    pub build_year: extern "C" fn(*mut (), i32),
     pub refit: &'static refit::Services,
-    pub prepare_previous: extern "C" fn(*mut ()) -> *mut (),
     pub new_train: extern "C" fn() -> *mut (),
     pub new_road: extern "C" fn() -> *mut (),
-    pub road_length: extern "C" fn(*mut ()),
     pub copy_roadtype: extern "C" fn(*mut (), *mut ()),
-    pub set_part: extern "C" fn(*mut (), u8, u8, u16, bool),
     pub mark_train: extern "C" fn(*mut ()),
     pub mark_road: extern "C" fn(*mut ()),
-    pub copy_common: extern "C" fn(*mut (), *mut (), u16),
     pub random_bits: extern "C" fn(*mut (), u16),
     pub flip_image: extern "C" fn(*mut ()),
-    pub has_articulated: extern "C" fn(*mut ()) -> bool,
-    pub next_articulated: extern "C" fn(*mut ()) -> *mut (),
 }
 impl Services {
-    /// Caller retains the live native shell through this synchronous update.
-    pub(crate) unsafe fn position(&self, v: *mut ()) {
-        unsafe {
-            crate::vehicle::occupancy::update_position(
-                super::vehicle_ref(v, self.refit.common.vehicles),
-                self.refit.common.base.shared.map(),
-            );
-        }
+    /// `Vehicle::UpdatePosition` of a live vehicle.
+    pub(crate) fn position(&self, v: VehicleRef) {
+        crate::vehicle::occupancy::update_position(v, self.refit.common.base.shared.map());
     }
 }
 /// `AddArticulatedParts`: add the remaining articulated parts to a newly built
@@ -39,136 +30,142 @@ impl Services {
 /// A live head and immutable native specification/pool services. Every short
 /// train/road owner access ends before allocation, callback or position work.
 #[allow(clippy::too_many_lines)]
-pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
+pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
     let r = s.refit;
     let c = r.common;
-    let g = c.base.groups;
-    let kind = crate::fleet::record(g, first).vehicle_type();
-    if !crate::engine_capabilities::get(
-        r.capabilities,
-        crate::fleet::record(g, first).engine_type(),
-    )
-    .info()
-    .callback_mask()
-    .test(crate::newgrf_callbacks::VehicleCallbackMask::ArticEngine)
+    let kind = first.vehicle_type();
+    if !crate::engine_capabilities::get(r.capabilities, first.engine_type())
+        .info()
+        .callback_mask()
+        .test(crate::newgrf_callbacks::VehicleCallbackMask::ArticEngine)
     {
         return;
     }
-    let mut previous = first;
+    let mut v = first;
     for index in 1..crate::engine_capabilities::MAX_ARTICULATED_PARTS {
-        let mut flip = false;
-        let engine = crate::engine_capabilities::get_next_articulated_part(
+        let mut flip_image = false;
+        let engine_type = crate::engine_capabilities::get_next_articulated_part(
             r.capabilities,
             index,
-            crate::fleet::record(g, first).engine_type(),
-            Some(unsafe { super::vehicle_ref(first, c.vehicles) }),
-            Some(&mut flip),
+            first.engine_type(),
+            Some(first),
+            Some(&mut flip_image),
         );
-        if engine == crate::engine_type::EngineID::INVALID {
+        if engine_type == crate::engine_type::EngineID::INVALID {
             return;
         }
         /* In the (very rare) case the GRF reported wrong number of articulated parts
          * and we run out of available vehicles, bail out. */
-        if !(s.refit.common.vehicles.can_allocate)(1) {
+        if !(c.vehicles.can_allocate)(1) {
             return;
         }
         crate::witness::hit(crate::witness::VT_ARTICULATED);
-        // Sets the previous part's cached first engine: needs to be set before first callback.
-        let cache = (s.prepare_previous)(previous);
-        let e_artic = crate::engine_capabilities::get(r.capabilities, engine);
-        let v = match kind {
+        let gcache = v.get_ground_vehicle_cache();
+        crate::raw_field::write_field!(gcache, first_engine, v.engine_type().0); // Needs to be set before first callback
+        let e_artic = crate::engine_capabilities::get(r.capabilities, engine_type);
+        match kind {
             VehicleType::VEH_TRAIN => {
-                let v = (s.new_train)();
-                // SAFETY: New and previous shells are live through assembly.
-                unsafe {
-                    c.vehicles.set_next_shell(previous.cast(), v.cast());
-                    (*(c.vehicles.record_from_shell)(v.cast())).subtype = 0;
+                let front = crate::train::Handle::from_vehicle(first);
+                let shell = (s.new_train)();
+                let t = unsafe { vehicle_ref(shell, c.vehicles) };
+                // SAFETY: New and previous records are live through assembly.
+                unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
+                v = t;
+                v.set_subtype(0);
+                // `Train *t = new Train()`: the new part is a train, so no cast is made.
+                let t = crate::train::Handle::from_record(v.0.as_ptr());
+                t.set_track(front.track());
+                t.set_railtypes(front.railtypes());
+                (c.vehicles.write_spritenum)(v, e_artic.rail_veh_info().image_index());
+                if crate::engine_capabilities::can_carry_cargo(e_artic) {
+                    v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
+                    // Callback 36 is called when the consist is finished
+                    v.set_cargo_cap(u16::from(e_artic.rail_veh_info().capacity()));
+                } else {
+                    // Needed for livery selection
+                    v.set_cargo_type(c.vehicles, first.cargo_type(c.vehicles.newgrf()));
+                    v.set_cargo_cap(0);
                 }
-                let front = crate::train::Handle::from_vehicle(unsafe {
-                    super::vehicle_ref(first, r.common.vehicles)
-                });
-                let train = crate::train::Handle::from_vehicle(unsafe {
-                    super::vehicle_ref(v, r.common.vehicles)
-                });
-                train.set_track(front.track());
-                train.set_railtypes(front.railtypes());
-                v
+                v.set_refit_cap(0);
+                (s.mark_train)(v.shell().cast());
             }
             VehicleType::VEH_ROAD => {
-                let v = (s.new_road)();
-                // SAFETY: New and previous shells are live through assembly.
-                unsafe {
-                    c.vehicles.set_next_shell(previous.cast(), v.cast());
-                    (*(c.vehicles.record_from_shell)(v.cast())).subtype = 0;
+                // `RoadVehicle::From(first)`'s type assertion.
+                crate::services_assert::assert_with(|| {
+                    first.vehicle_type() == VehicleType::VEH_ROAD
+                });
+                let shell = (s.new_road)();
+                let t = unsafe { vehicle_ref(shell, c.vehicles) };
+                // SAFETY: New and previous records are live through assembly.
+                unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
+                v = t;
+                v.set_subtype(0);
+                // Callback is called when the consist is finished
+                crate::raw_field::write_field!(
+                    gcache,
+                    cached_veh_length,
+                    crate::vehicle_type::VEHICLE_LENGTH as u8
+                );
+                unsafe { crate::road::set_state(v.road(), crate::roadveh::RVSB_IN_DEPOT) };
+                (s.copy_roadtype)(v.shell().cast(), first.shell().cast());
+                (c.vehicles.write_spritenum)(v, e_artic.road_veh_info().image_index());
+                if crate::engine_capabilities::can_carry_cargo(e_artic) {
+                    v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
+                    crate::services_assert::assert_with(|| {
+                        is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf()))
+                    });
+                    // Callback 36 is called when the consist is finished
+                    v.set_cargo_cap(u16::from(e_artic.road_veh_info().capacity()));
+                } else {
+                    // Needed for livery selection
+                    v.set_cargo_type(c.vehicles, first.cargo_type(c.vehicles.newgrf()));
+                    v.set_cargo_cap(0);
                 }
-                // Callback is called when the consist is finished.
-                (s.road_length)(cache);
-                unsafe {
-                    crate::road::set_state(
-                        super::vehicle_ref(v, r.common.vehicles).road(),
-                        crate::roadveh::RVSB_IN_DEPOT,
-                    );
-                };
-                (s.copy_roadtype)(v, first);
-                v
+                v.set_refit_cap(0);
+                (s.mark_road)(v.shell().cast());
             }
             _ => {
                 (c.base.shared.not_reached)();
                 std::process::abort()
             }
-        };
-        let image = match kind {
-            VehicleType::VEH_TRAIN => e_artic.rail_veh_info().image_index(),
-            _ => e_artic.road_veh_info().image_index(),
-        };
-        let can_carry = crate::engine_capabilities::can_carry_cargo(e_artic);
-        let capacity = if can_carry {
-            u16::from(match kind {
-                VehicleType::VEH_TRAIN => e_artic.rail_veh_info().capacity(),
-                _ => e_artic.road_veh_info().capacity(),
-            })
-        } else {
-            0
-        };
-        let cargo = if can_carry {
-            e_artic.get_default_cargo_type().0
-        } else {
-            unsafe { super::vehicle_ref(first, c.vehicles) }
-                .cargo_type(c.vehicles.newgrf())
-                .0
-        };
-        // The road-only assertion remains in its native field-store leaf. The cargo
-        // capacity callback (36) is called when the consist is finished; without
-        // cargo the part takes the front's cargo type, needed for livery selection.
-        (s.set_part)(
-            v,
-            image,
-            cargo,
-            capacity,
-            kind == VehicleType::VEH_ROAD && can_carry,
-        );
-        if kind == VehicleType::VEH_TRAIN {
-            (s.mark_train)(v);
-        } else {
-            (s.mark_road)(v);
         }
         /* get common values from first engine */
-        (s.copy_common)(v, first, engine.0);
-        (s.random_bits)(v, c.base.shared.random() as u16);
-        if flip {
-            (s.flip_image)(v);
+        let vehicles = c.vehicles;
+        let newgrf = vehicles.newgrf();
+        v.set_direction(first.direction());
+        v.set_owner(first.owner());
+        v.set_tile(first.tile());
+        v.set_x_pos(first.x_pos());
+        v.set_y_pos(first.y_pos());
+        v.set_z_pos(first.z_pos());
+        v.set_date_of_last_service(vehicles, first.date_of_last_service(newgrf));
+        v.set_date_of_last_service_newgrf(vehicles, first.date_of_last_service_newgrf(newgrf));
+        (s.build_year)(v.shell().cast(), first.build_year(newgrf).0);
+        v.set_vehstatus(
+            first
+                .vehstatus()
+                .reset(crate::vehicle_base::VehState::Stopped),
+        );
+
+        v.set_cargo_subtype(vehicles, 0);
+        (vehicles.set_max_age)(v, crate::timer_game_calendar::CalendarTime::MIN_DATE.0);
+        v.set_engine_type(engine_type);
+        // SAFETY: The native maintenance table lives for the program.
+        v.set_value(unsafe { &*vehicles.maintenance }, 0);
+        (vehicles.write_sprite_seq)(v, crate::sprites::SPR_IMG_QUERY);
+        (s.random_bits)(v.shell().cast(), c.base.shared.random() as u16);
+        if flip_image {
+            (s.flip_image)(v.shell().cast());
         }
-        if crate::fleet::record(g, v).vehicle_type() == VehicleType::VEH_TRAIN {
+        if v.vehicle_type() == VehicleType::VEH_TRAIN {
             let prob = crate::newgrf_vehicle::test_vehicle_build_probability(
-                r.common.vehicles.newgrf(),
-                Some(unsafe { super::vehicle_ref(v, c.vehicles) }),
-                crate::fleet::record(g, v).engine_type(),
+                c.vehicles.newgrf(),
+                Some(v),
+                v.engine_type(),
                 crate::newgrf_vehicle::BuildProbabilityType::Reversed,
             );
             if let Some(prob) = prob {
-                let train = crate::train::Handle::from_vehicle(unsafe {
-                    super::vehicle_ref(v, r.common.vehicles)
-                });
+                let train = crate::train::Handle::from_vehicle(v);
                 train.set_flags(if prob {
                     train.flags().set(crate::train::VehicleRailFlag::Flipped)
                 } else {
@@ -176,10 +173,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
                 });
             }
         }
-        unsafe {
-            s.position(v);
-        }
-        previous = v;
+        s.position(v);
     }
 }
 /// `CheckConsistencyOfArticulatedVehicle`: checks whether the specs of
@@ -189,33 +183,29 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
 ///
 /// # Safety
 /// A live freshly built articulated chain; callbacks keep its shells alive.
-pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut v: *mut ()) {
+pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: VehicleRef) {
     let r = s.refit;
     let c = r.common;
-    let e = r.vehicle_engine(
-        unsafe { super::vehicle_ref(v, r.common.vehicles) }
-            .0
-            .as_ptr(),
-    );
+    let engine = (c.vehicles.engine)(v);
     let (purchase_union, purchase_intersection) =
         crate::engine_capabilities::get_articulated_refit_masks(
             r.capabilities,
-            crate::fleet::record(c.base.groups, v).engine_type(),
+            v.engine_type(),
             true,
         );
     let (purchase_union, purchase_intersection) = (purchase_union.0, purchase_intersection.0);
     let purchase_capacity = crate::engine_capabilities::get_capacity_of_articulated_parts(
         r.capabilities,
-        crate::fleet::record(c.base.groups, v).engine_type(),
+        v.engine_type(),
     );
     let mut real_union = 0;
     let mut real_intersection = crate::cargo_type::CargoTypes::ALL_CARGOTYPES.0;
     let mut real_cargo = 0_u64;
-    loop {
-        let record = crate::fleet::record(c.base.groups, v);
+    let mut part = Some(v);
+    while let Some(v) = part {
         let mask = crate::engine_capabilities::get_available_vehicle_cargo_types(
             r.capabilities,
-            record.engine_type(),
+            v.engine_type(),
             true,
         )
         .0;
@@ -223,19 +213,17 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
         if mask != 0 {
             real_intersection &= mask;
         }
-        let cargo = record.cargo_type(c.vehicles.newgrf()).0;
-        crate::services_assert::assert_with(|| cargo < CargoType::NUM_CARGO.0);
-        if record.cargo_cap() > 0 {
-            crate::bitmath_func::set_bit64(&mut real_cargo, cargo);
+        crate::services_assert::assert_with(|| {
+            v.cargo_type(c.vehicles.newgrf()) < CargoType::NUM_CARGO
+        });
+        if v.cargo_cap() > 0 {
+            crate::bitmath_func::set_bit64(&mut real_cargo, v.cargo_type(c.vehicles.newgrf()).0);
         }
-        v = if (s.has_articulated)(v) {
-            (s.next_articulated)(v)
+        part = if v.has_articulated_part() {
+            v.get_next_articulated_part()
         } else {
-            std::ptr::null_mut()
+            None
         };
-        if v.is_null() {
-            break;
-        }
     }
     /* Check whether the vehicle carries more cargoes than expected */
     let mut more = false;
@@ -248,10 +236,10 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
             break;
         }
     }
+    /* show a warning once for each GRF after each game load */
     if real_union != purchase_union || real_intersection != purchase_intersection || more {
-        /* show a warning once for each GRF after each game load */
         (c.vehicles.show_newgrf_vehicle_error)(
-            crate::engine_capabilities::index(r.capabilities, e).0,
+            crate::engine_capabilities::index(r.capabilities, engine).0,
             crate::table::strings::STR_NEWGRF_BUGGY.0,
             crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO.0,
             crate::newgrf_config::GRFBug::VehRefit,
@@ -263,9 +251,8 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
-        refit, prepare_previous,
-        new_train, new_road, road_length, copy_roadtype, set_part, mark_train,
-        mark_road, copy_common, random_bits, flip_image,
-        has_articulated, next_articulated,
+        build_year, refit,
+        new_train, new_road, copy_roadtype, mark_train,
+        mark_road, random_bits, flip_image,
     };
 }

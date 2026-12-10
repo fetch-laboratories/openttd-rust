@@ -25,6 +25,7 @@ use crate::direction_func::{change_dir, reverse_dir};
 use crate::direction_type::DirDiff;
 use crate::effect::create_effect_vehicle_rel;
 use crate::effectvehicle_func::EffectVehicleType;
+use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineClass, VisualEffect};
 use crate::map_func::World;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
@@ -37,8 +38,9 @@ use crate::services::Services;
 use crate::services_assert::{assert_with, not_reached};
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_POWERED_WAGON};
 use crate::train::{Handle as Train, VehicleRailFlag};
-use crate::vehicle::{RailVehicleTypes, VEHICLE_LENGTH, VehicleRef, VehicleServices};
+use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::{VehState, VehStates, VisualEffectSpawnModel};
+use crate::vehicle_type::VEHICLE_LENGTH;
 use crate::vehicle_type::VehicleType;
 use std::mem::MaybeUninit;
 
@@ -223,16 +225,14 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
             // `RoadVehicle::From(v)` asserts the type.
             assert_with(|| v.vehicle_type() == VehicleType::VEH_ROAD);
             let cached_veh_length = v.cached_veh_length();
-            l_center = (-(u32::from(VEHICLE_LENGTH).wrapping_sub(u32::from(cached_veh_length))
-                as i32)
-                / 2) as i8;
+            l_center =
+                (-(VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) as i32) / 2) as i8;
         }
     } else {
         /* For trains: Compute offset from vehicle position to sprite position */
         if v.vehicle_type() == VehicleType::VEH_TRAIN {
             let cached_veh_length = Train::from_vehicle(v).vehicle().cached_veh_length();
-            l_center =
-                (u32::from(VEHICLE_LENGTH).wrapping_sub(u32::from(cached_veh_length)) / 2) as i8;
+            l_center = (VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) / 2) as i8;
         }
     }
 
@@ -391,9 +391,8 @@ fn spawn_visual_effect(v: VehicleRef, mut effect_offset: i32, evt: EffectVehicle
      * correction factor. */
     if v.vehicle_type() == VehicleType::VEH_TRAIN {
         let cached_veh_length = Train::from_vehicle(v).vehicle().cached_veh_length();
-        effect_offset = effect_offset.wrapping_add(
-            (u32::from(VEHICLE_LENGTH).wrapping_sub(u32::from(cached_veh_length)) / 2) as i32,
-        );
+        effect_offset = effect_offset
+            .wrapping_add((VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) / 2) as i32);
     }
 
     let mut x =

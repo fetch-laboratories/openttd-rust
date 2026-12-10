@@ -9,11 +9,6 @@
 #include "services_road.h"
 #include "services_cargo.h"
 
-static OpenTTDRefitCargoKind VehicleRefitCargoKind(OpenTTDVehicle *handle) noexcept
-{
-	const Vehicle *v = VehicleOf(handle);
-	return {.cargo = RustVehicleCargoType(handle), .subtype = RustVehicleCargoSubtype(v)};
-}
 const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 {
 	static const OpenTTDVehicleRefitServices services{
@@ -26,10 +21,6 @@ const OpenTTDVehicleRefitServices &GetRustVehicleRefitServices() noexcept
 		.ship = &GetRustShipServices(),
 		.road_ground = &_rust_ground_services,
 		.capabilities = &GetRustEngineCapabilitiesServices(),
-		.cargo_kind = VehicleRefitCargoKind,
-		.set_cargo_kind = RustVehicleSetCargoKind,
-		.invalidate_chain = RustVehicleInvalidateChain,
-		.aircraft_handle = GetRustAircraftVehicle,
 	};
 	return services;
 }

@@ -15,8 +15,7 @@
 //! - a table reference names the matching table of this file or its module's `TEST_TABLE`,
 //!   so `&'static` chains are valid;
 //! - a nested table literal follows the same rules;
-//! - a scalar or pointer is zero, `false` or null. A test that reads one should set it;
-//!   `train_reservation`'s rollback test still inherits `PBS.assertions`.
+//! - a scalar or pointer is zero, `false` or null. A test that reads one sets it.
 //!
 //! Ten modules define their own `TEST_TABLE`. Nine keep it beside their tables' private
 //! fields: `crate::engine_capabilities`, `crate::town::resolver`, `crate::cargo_registry`,
@@ -148,7 +147,6 @@ pub(crate) const VEHICLE: crate::vehicle::VehicleServices = crate::vehicle::Vehi
     set_colourmap: unreachable2,
     set_max_age: unreachable2,
     show_newgrf_vehicle_error: unreachable5,
-    start_stop_dirty: unreachable1,
     update_delta: unreachable1,
     visits: unreachable0,
     write_breakdowns: unreachable2,
@@ -765,7 +763,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     fta_position: unreachable1,
     hangar_exit: unreachable3,
     helipads: unreachable1,
-    landing_rating: unreachable2,
     mass: ptr::null(),
     moving: unreachable2,
     next_aircraft: unreachable1,
@@ -778,7 +775,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     shared: ptr::null(),
     station: unreachable1,
     station_owner: unreachable1,
-    subtract_cost: unreachable2,
     terminal_count: unreachable2,
     truncate_cargo: unreachable1,
     update_rotor_image: unreachable1,
@@ -798,7 +794,6 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
     road_type_speed: unreachable1,
     road_kind: unreachable1,
     resolve: unreachable1,
-    depot_invalidate: unreachable1,
     native_assert: unreachable1,
     objects: ptr::null(),
     town: ptr::null(),
@@ -1888,7 +1883,6 @@ pub(crate) const STATION_WORLD: crate::station_service::World = crate::station_s
     town_statue: unreachable1,
     rating_cheat: unreachable0,
     available: unreachable2,
-    cargo_valid: unreachable1,
     passenger_cargo: unreachable1,
     packet_available: unreachable0,
     rating_redraw: unreachable2,
@@ -1955,7 +1949,6 @@ pub(crate) const VEHICLE_TRANSACTION: crate::vehicle_transactions::TransactionSe
         clear_name: unreachable1,
         set_name: unreachable2,
         interval_clamp: unreachable2,
-        set_interval: unreachable4,
         max_name: 0,
     };
 
@@ -1966,9 +1959,7 @@ pub(crate) const VEHICLE_COMMON: crate::vehicle_transactions::CommonServices =
         transactions: &FLEET_TRANSACTIONS,
         vehicles: &VEHICLE,
         orders: &ORDERS,
-        aircraft_start: unreachable1,
         value: unreachable1,
-        valid_cargo: unreachable1,
     };
 
 /// `crate::vehicle_transactions::SelectionServices` with every callback unreachable.
@@ -2001,10 +1992,6 @@ pub(crate) const REFIT: crate::vehicle_transactions::refit::Services =
         ship: &SHIP_LEAVES,
         road_ground: &ROAD_GROUND,
         capabilities: &crate::engine_capabilities::TEST_TABLE,
-        cargo_kind: unreachable1,
-        set_cargo_kind: unreachable3,
-        invalidate_chain: unreachable1,
-        aircraft_handle: unreachable1,
     };
 
 /// `crate::vehicle::visits::Services` with every callback unreachable.

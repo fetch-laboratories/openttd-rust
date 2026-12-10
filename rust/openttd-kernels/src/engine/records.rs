@@ -129,7 +129,7 @@ impl Default for RailVehicleInfo {
     fn default() -> Self {
         Self {
             image_index: 0,
-            railveh_type: crate::vehicle::RailVehicleTypes::RAILVEH_WAGON.0,
+            railveh_type: crate::engine_type::RailVehicleTypes::RAILVEH_WAGON.0,
             cost_factor: 0,
             railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
             intended_railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,

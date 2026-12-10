@@ -3052,10 +3052,15 @@ mod evidence_tests {
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
     }
     extern "C" fn set_colourmap(_: crate::vehicle::VehicleRef, _: crate::gfx_type::PaletteID) {}
-    extern "C" fn set_interval(shell: *mut (), interval: u16, custom: bool, percent: bool) {
+    /// `Vehicle::SetServiceInterval`, traced with the current company at the store.
+    unsafe extern "C" fn set_service_interval(
+        v: *mut crate::vehicle_base::VehicleRecord,
+        interval: u16,
+    ) {
+        // SAFETY: A live record of the fixture's pool.
+        let id = unsafe { vehicle_id(v) };
         trace(format!(
-            "interval {} {interval} {custom} {percent} current {}",
-            shell_index(shell),
+            "interval {id} {interval} current {}",
             CURRENT.get()
         ));
     }
@@ -3162,7 +3167,6 @@ mod evidence_tests {
             commands,
             cost: &POST_COSTS,
             groups,
-            set_interval,
             ..crate::test_tables::VEHICLE_TRANSACTION
         });
         TAKEOVER_SETTINGS.set(leak(crate::settings_table::Services {
@@ -3186,9 +3190,14 @@ mod evidence_tests {
         s
     }
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
-        const TABLE: crate::newgrf_vehicle::Services =
-            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
-        std::ptr::from_ref(&TABLE)
+        thread_local! {
+            static TABLE: &'static crate::newgrf_vehicle::Services = {
+                let mut table = crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
+                table.set_service_interval = set_service_interval;
+                Box::leak(Box::new(table))
+            };
+        }
+        TABLE.with(|t| std::ptr::from_ref(*t))
     }
     /// A road vehicle front engine of `owner`, with a custom service interval or not.
     fn road_vehicle(owner: CompanyID, custom: bool) {
@@ -3218,6 +3227,77 @@ mod evidence_tests {
         });
     }
 
+    /// `CmdChangeServiceInt` back to the default on a vehicle whose interval is custom and in
+    /// percent: the execution stores the company's default interval, clears the custom flag,
+    /// takes the company's percent setting (off for company 1) and only then marks the details
+    /// window, at which both flags read their new values.
+    #[test]
+    fn change_service_int_to_default_clears_both_flags_before_the_details_window() {
+        fn flags_at_details(effect: &crate::window_func::testing::Effect) {
+            if let crate::window_func::testing::Effect::SetWindowDirty(
+                crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
+                _,
+            ) = effect
+            {
+                SHELLS.with_borrow(|shells| {
+                    let v =
+                        crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+                    trace(format!(
+                        "details custom {} percent {}",
+                        v.service_interval_is_custom(),
+                        v.service_interval_is_percent()
+                    ));
+                });
+            }
+        }
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let world = World::new();
+        GROUP.set(std::ptr::null_mut());
+        road_vehicle(CompanyID(1), true);
+        SHELLS.with_borrow(|shells| {
+            let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
+            v.set_service_interval_is_percent(true);
+        });
+        let _ = takeover_services();
+        // SAFETY: `takeover_services` set the process-lifetime table.
+        let transactions = unsafe { &*TAKEOVER_SETTINGS.get() }.transactions;
+        CURRENT.set(1);
+        crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(flags_at_details));
+        let mut result = SUCCESS;
+        // SAFETY: The test's live tables and result storage.
+        unsafe {
+            crate::vehicle_transactions::cmd_change_service_int(
+                transactions,
+                (&raw mut result).cast(),
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                ),
+                crate::vehicle_transactions::CmdChangeServiceInt {
+                    veh_id: crate::vehicle_type::VehicleID(0),
+                    serv_int: 0,
+                    is_custom: false,
+                    is_percent: false,
+                },
+            );
+        }
+        crate::window_func::testing::observe(None);
+        assert_eq!(result.error, 0);
+        let calls: Vec<String> = traced()
+            .into_iter()
+            .filter(|t| t.starts_with("interval") || t.starts_with("details"))
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                "interval 0 201 current 1",
+                "details custom false percent false"
+            ]
+        );
+        SHELLS.with_borrow_mut(Vec::clear);
+        drop(world);
+    }
+
     /// `ChangeOwnershipOfCompanyItems` on a takeover (`economy.cpp:447-453`): each vehicle of
     /// the old owner whose interval is not custom runs the nested `CMD_CHANGE_SERVICE_INT`
     /// with the old owner as the current company, executed, not custom, and gets the buyer's
@@ -3232,7 +3312,20 @@ mod evidence_tests {
         road_vehicle(CompanyID(2), false);
         road_vehicle(CompanyID(1), false);
         let s = takeover_services();
+        crate::window_func::testing::take();
         change_ownership_of_company_items(s, &ownership(), CompanyID(1), CompanyID(0));
+        let details: Vec<_> = crate::window_func::testing::take()
+            .into_iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    crate::window_func::testing::Effect::SetWindowDirty(
+                        crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
+                        _
+                    )
+                )
+            })
+            .collect();
         let intervals: Vec<String> = traced()
             .into_iter()
             .filter(|t| t.starts_with("interval") || t.starts_with("current"))
@@ -3250,12 +3343,32 @@ mod evidence_tests {
                 "current 0",
                 "current 1",
                 "current 1",
-                "interval 0 200 false true current 1",
+                "interval 0 200 current 1",
                 "current 1",
                 "current 1",
-                "interval 3 200 false true current 1",
+                "interval 3 200 current 1",
             ]
         );
+        // Each execution then stores the flags, not custom and the company's percent, and
+        // marks the vehicle's details window dirty.
+        assert_eq!(
+            details,
+            [0, 3].map(|v| crate::window_func::testing::Effect::SetWindowDirty(
+                crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
+                crate::window_type::WindowNumber(v)
+            ))
+        );
+        SHELLS.with_borrow(|shells| {
+            for (i, (custom, percent)) in
+                [(false, true), (true, false), (false, false), (false, true)]
+                    .into_iter()
+                    .enumerate()
+            {
+                let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[i].0).unwrap());
+                assert_eq!(v.service_interval_is_custom(), custom, "vehicle {i}");
+                assert_eq!(v.service_interval_is_percent(), percent, "vehicle {i}");
+            }
+        });
         SHELLS.with_borrow(|shells| {
             for (i, owner) in [0, 0, 2, 0].into_iter().enumerate() {
                 assert_eq!(

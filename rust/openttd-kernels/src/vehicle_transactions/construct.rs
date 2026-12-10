@@ -6,12 +6,14 @@
 use super::{articulated, build, vehicle_ref};
 use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
 use crate::airport::HANGAR;
+use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
 use crate::engine_type::AircraftSubTypeBits;
 use crate::services::CommandCost;
 use crate::station::Station;
+use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleType;
@@ -31,8 +33,6 @@ pub struct Services {
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
     pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
     pub rotor: extern "C" fn(*mut (), *mut (), *mut ()),
-    pub road_capacity: extern "C" fn(*mut (), *mut (), u16),
-    pub engine_common: extern "C" fn(*mut (), u16, u16, u16),
     pub service_dates: extern "C" fn(*mut (), u16),
     pub build_stamp: extern "C" fn(*mut ()),
     pub service_flags: extern "C" fn(*mut (), bool, bool),
@@ -80,78 +80,72 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     crate::witness::hit(crate::witness::VT_ROAD);
     let company = CompanyID((b.shared.current_company)());
     // The native allocation clears gcache.first_engine: needs to be set before first callback.
-    let v = (k.new_road)(tile);
-    unsafe {
-        crate::road::set_state(
-            super::vehicle_ref(v, r.common.vehicles).road(),
-            crate::roadveh::RVSB_IN_DEPOT,
-        );
-    };
+    let shell = (k.new_road)(tile);
+    let v = unsafe { vehicle_ref(shell, r.common.vehicles) };
+    unsafe { crate::road::set_state(v.road(), crate::roadveh::RVSB_IN_DEPOT) };
     let engine = e;
-    (a.set_part)(
-        v,
-        engine.road_veh_info().image_index(),
-        engine.get_default_cargo_type().0,
-        u16::from(engine.road_veh_info().capacity()),
-        true,
-    );
-    (k.engine_common)(
-        v,
-        crate::engine_capabilities::index(r.capabilities, engine).0,
-        engine.reliability(),
+    (r.common.vehicles.write_spritenum)(v, engine.road_veh_info().image_index());
+    v.set_cargo_type(r.common.vehicles, engine.get_default_cargo_type());
+    crate::services_assert::assert_with(|| {
+        is_valid_cargo_type(v.cargo_type(r.common.vehicles.newgrf()))
+    });
+    v.set_cargo_cap(u16::from(engine.road_veh_info().capacity()));
+    v.set_refit_cap(0);
+    v.set_last_station_visited(StationID::INVALID);
+    v.set_last_loading_station(r.common.vehicles.visits(), StationID::INVALID);
+    v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
+    v.set_reliability(r.common.vehicles, engine.reliability());
+    v.set_reliability_spd_dec(
+        unsafe { &*r.common.vehicles.maintenance },
         engine.reliability_spd_dec(),
     );
     (r.common.vehicles.set_max_age)(
-        unsafe { vehicle_ref(v, r.common.vehicles) },
+        v,
         crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    (k.service_dates)(v, b.interval_default(company, VehicleType::VEH_ROAD) as u16);
-    (k.build_stamp)(v);
-    (a.random_bits)(v, b.shared.random() as u16);
-    (k.road_front)(v, rt, powered_roadtypes.0);
+    (k.service_dates)(
+        shell,
+        b.interval_default(company, VehicleType::VEH_ROAD) as u16,
+    );
+    (k.build_stamp)(shell);
+    (a.random_bits)(shell, b.shared.random() as u16);
+    (k.road_front)(shell, rt, powered_roadtypes.0);
     (k.service_flags)(
-        v,
+        shell,
         engine
             .flags()
             .test(crate::engine_type::EngineFlag::ExclusivePreview),
         b.interval_is_percent(company),
     );
     unsafe { articulated::add_articulated_parts(a, v) };
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     /* Call various callbacks after the whole consist has been constructed */
-    (r.invalidate_chain)(
-        unsafe { super::vehicle_ref(v, r.common.vehicles) }
-            .0
-            .as_ptr(),
-    );
-    let mut u = v;
-    while !u.is_null() {
-        let part = unsafe { super::vehicle_ref(u, r.common.vehicles) };
+    let mut part = Some(v);
+    while let Some(u) = part {
         let capacity = crate::engine_capabilities::determine_capacity(
             r.capabilities,
-            r.vehicle_engine(part.0.as_ptr()),
-            Some(part),
+            r.vehicle_engine(u.0.as_ptr()),
+            Some(u),
             None,
         );
-        (k.road_capacity)(v, u, capacity as u16);
-        u = unsafe { super::refit::next(r, u) };
+        u.set_cargo_cap(capacity as u16);
+        u.set_refit_cap(0);
+        crate::newgrf_vehicle::invalidate_newgrf_cache(v);
+        crate::newgrf_vehicle::invalidate_newgrf_cache(u);
+        part = u.next();
     }
     unsafe {
-        crate::road::road_veh_update_cache(r.road, vehicle_ref(v, r.common.vehicles), false);
+        crate::road::road_veh_update_cache(r.road, v, false);
     }
     /* Initialize cached values for realistic acceleration. */
     if r.common.base.shared.settings().roadveh_acceleration_model()
         != crate::vehicle_type::AccelerationModel::AM_ORIGINAL
     {
-        crate::ground_vehicle::cargo_changed(
-            r.road_ground.physics,
-            unsafe { vehicle_ref(v, r.common.vehicles) }.first(),
-        );
+        crate::ground_vehicle::cargo_changed(r.road_ground.physics, v.first());
     }
-    unsafe {
-        a.position(v);
-    }
+    a.position(v);
     unsafe { articulated::check_consistency_of_articulated_vehicle(a, v) };
-    v
+    shell
 }
 
 /// Arguments of `CmdBuildAircraft`.
@@ -203,152 +197,106 @@ pub(crate) unsafe fn cmd_build_aircraft(
     }
     crate::witness::hit(crate::witness::VT_AIRCRAFT);
     let company = CompanyID((b.shared.current_company)());
-    let v = (k.new_aircraft)(); // aircraft
-    let u = (k.new_aircraft)(); // shadow
-    (k.aircraft_place)(v, u, tile);
+    let v_shell = (k.new_aircraft)(); // aircraft
+    let u_shell = (k.new_aircraft)(); // shadow
+    let v = unsafe { vehicle_ref(v_shell, c.vehicles) };
+    let u = unsafe { vehicle_ref(u_shell, c.vehicles) };
+    (k.aircraft_place)(v_shell, u_shell, tile);
     let engine = crate::vehicle::EngineRef::of(e);
-    (a.set_part)(
-        v,
-        engine.aircraft_veh_info().image_index(),
-        engine.get_default_cargo_type().0,
-        engine.aircraft_veh_info().passenger_capacity(),
-        true,
-    );
-    crate::vehicle::VehicleRef::of(
-        unsafe { super::vehicle_ref(u, r.common.vehicles) }
-            .0
-            .as_ptr(),
-    )
-    .set_refit_cap(0);
+    let avi = engine.aircraft_veh_info();
+    (c.vehicles.write_spritenum)(v, avi.image_index());
+    v.set_cargo_cap(avi.passenger_capacity());
+    v.set_refit_cap(0);
+    u.set_refit_cap(0);
+    v.set_cargo_type(c.vehicles, engine.get_default_cargo_type());
+    crate::services_assert::assert_with(|| is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf())));
     let mail =
-        crate::cargo_registry::get_cargo_type_by_label(crate::cargo_type::CargoLabel::CT_MAIL).0;
-    if (c.valid_cargo)(mail) {
-        unsafe { super::vehicle_ref(u, r.common.vehicles) }
-            .set_cargo_type(r.common.vehicles, crate::cargo_type::CargoType(mail));
-        crate::vehicle::VehicleRef::of(
-            unsafe { super::vehicle_ref(u, r.common.vehicles) }
-                .0
-                .as_ptr(),
-        )
-        .set_cargo_cap(u16::from(engine.aircraft_veh_info().mail_capacity()));
+        crate::cargo_registry::get_cargo_type_by_label(crate::cargo_type::CargoLabel::CT_MAIL);
+    if is_valid_cargo_type(mail) {
+        u.set_cargo_type(c.vehicles, mail);
+        u.set_cargo_cap(u16::from(avi.mail_capacity()));
     }
-    (b.clear_name)(v);
-    (k.engine_common)(
-        v,
-        crate::engine_capabilities::index(r.capabilities, engine).0,
-        engine.reliability(),
-        engine.reliability_spd_dec(),
-    );
-    (r.common.vehicles.set_max_age)(
-        unsafe { vehicle_ref(v, r.common.vehicles) },
-        crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
-    );
-    let subtype = if engine.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0 {
+    (b.clear_name)(v_shell);
+    v.set_last_station_visited(StationID::INVALID);
+    v.set_last_loading_station(c.vehicles.visits(), StationID::INVALID);
+    v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
+    let subtype = if avi.subtype() & AircraftSubTypeBits::AIR_CTOL.0 != 0 {
         AIR_AIRCRAFT
     } else {
         AIR_HELICOPTER
     };
     (k.aircraft_properties)(
-        v,
-        u,
-        engine.aircraft_veh_info().acceleration(),
+        v_shell,
+        u_shell,
+        avi.acceleration(),
         crate::engine_capabilities::index(r.capabilities, engine).0,
         subtype,
     );
-    unsafe { c.vehicles.set_next_shell(v.cast(), u.cast()) };
-    let hv = (r.aircraft_handle)(
-        unsafe { super::vehicle_ref(v, r.common.vehicles) }
-            .0
-            .as_ptr(),
+    (c.vehicles.update_delta)(v);
+    (c.vehicles.update_delta)(u);
+    v.set_reliability(c.vehicles, engine.reliability());
+    v.set_reliability_spd_dec(
+        unsafe { &*c.vehicles.maintenance },
+        engine.reliability_spd_dec(),
     );
-    let hu = (r.aircraft_handle)(
-        unsafe { super::vehicle_ref(u, r.common.vehicles) }
-            .0
-            .as_ptr(),
+    (c.vehicles.set_max_age)(
+        v,
+        crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).0,
     );
-    (r.common.vehicles.update_delta)(crate::vehicle::VehicleRef::of(hv.handle));
-    (r.common.vehicles.update_delta)(crate::vehicle::VehicleRef::of(hu.handle));
+    let hv = crate::aircraft::Vehicle::of(v, v.index(c.vehicles.newgrf()));
     let pos =
         crate::airport::get_vehicle_pos_on_build(TileIndex(tile), crate::newgrf_airport::runtime());
-    let target = crate::map_func::World::new(b.shared)
-        .get_station_index(TileIndex(tile))
-        .0;
-    // SAFETY: The new aircraft's sole private owner; no callback runs meanwhile.
-    unsafe {
-        (*hv.state).pos = pos;
-        (*hv.state).state = HANGAR;
-        (*hv.state).previous_pos = pos;
-        (*hv.state).targetairport = target;
-    }
+    hv.set_pos(pos);
+    hv.set_state(HANGAR);
+    hv.set_previous_pos(hv.pos());
+    hv.set_targetairport(crate::map_func::World::new(b.shared).get_station_index(TileIndex(tile)));
+    // SAFETY: The new aircraft and shadow records are live.
+    unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), u.0.as_ptr()) };
     (k.service_dates)(
-        v,
+        v_shell,
         b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16,
     );
-    (k.build_stamp)(v);
-    (k.build_stamp)(u);
-    (a.random_bits)(v, b.shared.random() as u16);
-    (a.random_bits)(u, b.shared.random() as u16);
+    (k.build_stamp)(v_shell);
+    (k.build_stamp)(u_shell);
+    (a.random_bits)(v_shell, b.shared.random() as u16);
+    (a.random_bits)(u_shell, b.shared.random() as u16);
     (k.service_flags)(
-        v,
+        v_shell,
         engine
             .flags()
             .test(crate::engine_type::EngineFlag::ExclusivePreview),
         b.interval_is_percent(company),
     );
-    (r.invalidate_chain)(
-        unsafe { super::vehicle_ref(v, r.common.vehicles) }
-            .0
-            .as_ptr(),
-    );
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
-    let mail_capacity = std::ptr::NonNull::new(
-        unsafe { super::vehicle_ref(u, r.common.vehicles) }.cargo_cap_address(),
-    );
+    let mail_capacity = std::ptr::NonNull::new(u.cargo_cap_address());
     let capacity = crate::engine_capabilities::determine_capacity(
         r.capabilities,
         engine,
-        Some(unsafe { super::vehicle_ref(v, r.common.vehicles) }),
+        Some(v),
         mail_capacity,
     );
-    crate::vehicle::VehicleRef::of(
-        unsafe { super::vehicle_ref(v, r.common.vehicles) }
-            .0
-            .as_ptr(),
-    )
-    .set_cargo_cap(capacity as u16);
-    (r.invalidate_chain)(
-        unsafe { super::vehicle_ref(v, r.common.vehicles) }
-            .0
-            .as_ptr(),
-    );
+    v.set_cargo_cap(capacity as u16);
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     unsafe { crate::aircraft::update_aircraft_cache(r.aircraft, hv, true) };
-    unsafe {
-        a.position(v);
-        a.position(u);
-    }
+    a.position(v);
+    a.position(u);
     /* Aircraft with 3 vehicles (chopper)? */
     if subtype == AIR_HELICOPTER {
         crate::witness::hit(crate::witness::VT_ROTOR);
-        let w = (k.new_aircraft)();
-        (k.rotor)(w, v, u);
-        unsafe { c.vehicles.set_next_shell(u.cast(), w.cast()) };
-        (a.random_bits)(w, b.shared.random() as u16);
-        let hw = (r.aircraft_handle)(
-            unsafe { super::vehicle_ref(w, r.common.vehicles) }
-                .0
-                .as_ptr(),
-        );
-        // SAFETY: As above, for the new rotor's private owner.
-        unsafe {
-            /* Use rotor's air.state to store the rotor animation frame */
-            (*hw.state).state = HRS_ROTOR_STOPPED;
-            (r.common.vehicles.update_delta)(crate::vehicle::VehicleRef::of(hw.handle));
-        }
-        unsafe {
-            a.position(w);
-        }
+        let w_shell = (k.new_aircraft)();
+        (k.rotor)(w_shell, v_shell, u_shell);
+        let w = unsafe { vehicle_ref(w_shell, c.vehicles) };
+        (a.random_bits)(w_shell, b.shared.random() as u16);
+        let hw = crate::aircraft::Vehicle::of(w, w.index(c.vehicles.newgrf()));
+        /* Use rotor's air.state to store the rotor animation frame */
+        hw.set_state(HRS_ROTOR_STOPPED);
+        (c.vehicles.update_delta)(w);
+        // SAFETY: The shadow and the new rotor records are live.
+        unsafe { crate::vehicle_base::set_next(u.0.as_ptr(), w.0.as_ptr()) };
+        a.position(w);
     }
-    v
+    v_shell
 }
 
 crate::abi::layouts! {
@@ -356,7 +304,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road, road_front, station,
         hangar_tile, new_aircraft, aircraft_place, aircraft_properties,
-        rotor, road_capacity, engine_common, service_dates,
+        rotor, service_dates,
         build_stamp, service_flags,
     };
 }

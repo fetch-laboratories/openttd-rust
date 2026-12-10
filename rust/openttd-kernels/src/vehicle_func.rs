@@ -34,14 +34,6 @@ impl CustomVehicleSpriteNum {
     pub const CUSTOM_VEHICLE_SPRITENUM_REVERSED: Self = Self(0xfe);
 }
 
-/// Raw compatibility names for files no pass has finished; #734's closure removes them.
-#[allow(clippy::cast_possible_truncation)] // Native enum stored in the sprite byte.
-pub const CUSTOM_VEHICLE_SPRITENUM: u8 = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
-/// Raw `CUSTOM_VEHICLE_SPRITENUM_REVERSED`.
-#[allow(clippy::cast_possible_truncation)] // Native enum stored in the sprite byte.
-pub const CUSTOM_VEHICLE_SPRITENUM_REVERSED: u8 =
-    CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM_REVERSED.0 as u8;
-
 /// `CanVehicleUseStation(EngineID, const Station *)`: can this station be used
 /// by the given engine type?
 ///
