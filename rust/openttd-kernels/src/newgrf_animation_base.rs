@@ -333,10 +333,6 @@ mod tests {
     /// A live spec passes the assertion, and at an odd tick a speed of 1 returns at the speed
     /// gate, before the frame read.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "the leaked test tables, installed under the test lock"
-    )]
     fn animate_tile_with_a_spec_returns_at_the_closed_speed_gate() {
         let _guard = crate::town::tests::GLOBAL_LOCK
             .lock()
