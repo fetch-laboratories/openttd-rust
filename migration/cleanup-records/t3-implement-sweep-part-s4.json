@@ -120,11 +120,23 @@
     "kind": "suppression",
     "tool": "rust",
     "site": "rust/openttd-kernels/src/network_lifecycle.rs | mod tests > fn server_start_runs_the_four_scripts_in_order_and_stops_at_a_throw | allow unsafe_code",
-    "operation": "Builds a placeholder network action owner with Actions::from_storage for starts that stop at a pre-script",
-    "source_contract": "Actions::from_storage: the storage is a live action owner wherever it is used; the starts this test runs throw at a pre-script, before server_start touches the owner",
-    "reason": "server_start takes the action owner by value, and the test of its script order (#1190 S4-4 test 6) has no native frame to take one from",
+    "operation": "Initializes a test-local network action owner with openttd_rust_network_actions_init and Actions::from_storage",
+    "source_contract": "Actions::from_storage: the storage is a live, initialized action owner for every use; the test's storage outlives each start it drives",
+    "reason": "server_start takes the action owner by value, and the test of its whole start (#1190 S4-4 test 6: the four scripts, the name check, the disconnect and the listeners) has no native frame to take one from",
     "retiring_owner": "#669's network parts",
     "retirement_condition": "The port of the native network entries retires the action protocol and its owner",
+    "before": 0,
+    "after": 1
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/network_client.rs | impl ServerStatus | allow dead_code",
+    "operation": "Keeps network_client.h's whole ServerStatus enumeration, three of whose values no Rust code reads yet: STATUS_INACTIVE, STATUS_NEWGRFS_CHECK and STATUS_END",
+    "source_contract": "Original vocabulary: each original enumeration has one Rust definition with every named value (#1190 S4-1, root's ruling https://github.com/fetch-laboratories/openttd-rust/issues/1190#issuecomment-7602428847)",
+    "reason": "The record names the original's values before any Rust reader needs them, as S4-1 asks",
+    "retiring_owner": "#730",
+    "retirement_condition": "The first Rust reader of each of the three values, which #730 brings",
     "before": 0,
     "after": 1
   }

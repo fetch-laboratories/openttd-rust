@@ -588,7 +588,7 @@ pub extern "C" fn openttd_rust_network_connect_game(
 
 #[cfg(test)]
 mod tests {
-    use super::{Services, server_start, server_start_after_close};
+    use super::{Services, server_start};
     use crate::network_action::Actions;
     use crate::services::ByteSpan;
     use crate::session::Frame;
@@ -621,6 +621,21 @@ mod tests {
     extern "C" fn check_names() {
         event(String::from("check_names"));
     }
+    extern "C" fn coordinator_close_client() {
+        event(String::from("coordinator_close_client"));
+    }
+    extern "C" fn kill_connecters() {
+        event(String::from("kill_connecters"));
+    }
+    extern "C" fn udp_initialize() {
+        event(String::from("udp_initialize"));
+    }
+    extern "C" fn no_game() -> *mut crate::network_socket::GameSocket {
+        std::ptr::null_mut()
+    }
+    fn window(effect: &crate::window_func::testing::Effect) {
+        event(format!("{effect:?}"));
+    }
     extern "C" fn listen_clients(port: u16) -> bool {
         event(format!("listen {port}"));
         true
@@ -649,6 +664,7 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         let company = Box::leak(Box::new(crate::company::Services {
+            network_server: no,
             shared,
             ..crate::test_tables::COMPANY
         }));
@@ -671,18 +687,21 @@ mod tests {
             allocate_server_info: null,
             auth_client_key: nothing,
             check_names,
+            coordinator_close_client,
             fill_game_info: nothing,
             initialize_pools: nothing1,
+            kill_connecters,
             listen_clients,
             set_network_server: nothing1,
             set_networking: nothing1,
             set_server_info_key: nothing1,
-            udp_initialize: nothing,
+            udp_initialize,
             udp_listen: nothing,
             ..crate::test_tables::NETWORK_LIFECYCLE
         };
         let f = crate::network_frame::Services {
             client,
+            client_game: no_game,
             command,
             connection,
             ..crate::test_tables::NETWORK_FRAME
@@ -696,63 +715,81 @@ mod tests {
         (s, f, session)
     }
 
-    /// `NetworkServerStart` runs `pre_server`, `pre_dedicated`, `on_server` and
-    /// `on_dedicated`'s scripts in the original's order on a dedicated server, and a script
-    /// that throws stops the start where the exception leaves it: before the next script, the
-    /// name check and the listeners.
+    /// `NetworkServerStart` runs `pre_server` and `pre_dedicated`'s scripts, the name check,
+    /// the disconnect, the listeners and `on_server` and `on_dedicated`'s scripts, in the
+    /// original's order on a dedicated server. A script that throws stops the start where the
+    /// exception leaves it: before the next script, the name check and the listeners.
     #[test]
-    #[allow(
-        unsafe_code,
-        reason = "a placeholder action owner the failing starts never use"
-    )]
+    #[allow(unsafe_code, reason = "initializes a test-local network action owner")]
     fn server_start_runs_the_four_scripts_in_order_and_stops_at_a_throw() {
         let (s, f, session) = fixture();
         let frame = std::ptr::null_mut();
-        let run = |throwing: &'static [u8], before_close: bool| {
+        crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(window));
+        let run = |throwing: &'static [u8]| {
             THROWING.with(|t| t.set(throwing));
-            let result = if before_close {
-                // SAFETY: A start that stops at a pre-script never reaches the action owner.
-                let work = unsafe { Actions::from_storage(std::ptr::null_mut()) };
-                server_start(&s, &f, &session, frame, work)
-            } else {
-                server_start_after_close(&s, &f, &session, frame)
+            let mut storage = crate::network_action::Storage { words: [0; 64] };
+            // SAFETY: Test-local storage, initialized before the owner is made from it.
+            let work = unsafe {
+                crate::network_action::openttd_rust_network_actions_init(&raw mut storage);
+                Actions::from_storage(&raw mut storage)
             };
+            let result = server_start(&s, &f, &session, frame, work);
             (result, EVENTS.with(RefCell::take))
         };
-        assert_eq!(
-            run(b"exec scripts/pre_server.scr 0", true),
-            (Err(()), vec![String::from("exec scripts/pre_server.scr 0")])
-        );
-        assert_eq!(
-            run(b"exec scripts/pre_dedicated.scr 0", true),
-            (
-                Err(()),
-                vec![
-                    String::from("exec scripts/pre_server.scr 0"),
-                    String::from("exec scripts/pre_dedicated.scr 0"),
-                ]
+        let pre = |n: usize| {
+            [
+                "exec scripts/pre_server.scr 0",
+                "exec scripts/pre_dedicated.scr 0",
+            ][..n]
+                .iter()
+                .map(|e| String::from(*e))
+                .collect::<Vec<_>>()
+        };
+        // Name check and disconnect (`NetworkDisconnect` on a client: the join window, the
+        // client close and `NetworkClose`'s tail), then the UDP reset and the listeners.
+        let join_window = format!(
+            "{:?}",
+            crate::window_func::testing::Effect::CloseWindowById(
+                crate::window_type::WindowClass::WC_NETWORK_STATUS_WINDOW,
+                crate::window_type::WindowNumber::from(
+                    crate::window_type::WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_JOIN
+                ),
+                true,
+                0,
             )
         );
+        let started: [&str; 7] = [
+            "check_names",
+            &join_window,
+            "coordinator_close_client",
+            "kill_connecters",
+            "udp_initialize",
+            "udp_initialize",
+            "listen 3979",
+        ];
+        let after_pre = |tail: &[&str]| {
+            let mut events = pre(2);
+            events.extend(started.iter().chain(tail).map(|e| String::from(*e)));
+            events
+        };
+        assert_eq!(run(b"exec scripts/pre_server.scr 0"), (Err(()), pre(1)));
+        assert_eq!(run(b"exec scripts/pre_dedicated.scr 0"), (Err(()), pre(2)));
         assert_eq!(
-            run(b"exec scripts/on_server.scr 0", false),
-            (
-                Err(()),
-                vec![
-                    String::from("listen 3979"),
-                    String::from("exec scripts/on_server.scr 0"),
-                ]
-            )
+            run(b"exec scripts/on_server.scr 0"),
+            (Err(()), after_pre(&["exec scripts/on_server.scr 0"]))
         );
         assert_eq!(
-            run(b"", false),
+            run(b""),
             (
                 Ok(true),
-                vec![
-                    String::from("listen 3979"),
-                    String::from("exec scripts/on_server.scr 0"),
-                    String::from("exec scripts/on_dedicated.scr 0"),
-                ]
+                after_pre(&[
+                    "exec scripts/on_server.scr 0",
+                    "exec scripts/on_dedicated.scr 0",
+                ])
             )
         );
+        crate::window_func::testing::observe(None);
+        crate::window_func::testing::take();
     }
 }
