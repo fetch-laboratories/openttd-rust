@@ -2728,6 +2728,9 @@ impl Ctx<'_> {
         }
         /* determine width and height of platforms */
         let ta = self.s.rail_area(st);
+
+        crate::map_func::World::new(self.shared).assert_with(|| ta.w != 0 && ta.h != 0);
+
         cost.set(0);
         /* clear all areas of the station */
         for tile in ta.tiles(self.map()) {
@@ -4186,6 +4189,9 @@ impl Ctx<'_> {
         tile: TileIndex,
         it: impl Iterator<Item = TileIndex>,
     ) -> (*const crate::town_type::TownHandle, u32) {
+        let world = crate::map_func::World::new(self.shared);
+        world.assert_with(|| (self.shared.town_count)() > 0);
+
         let map = self.map();
         let mut nearest = std::ptr::null();
         let size = (self.s.airport_size)(spec);
@@ -4201,6 +4207,20 @@ impl Ctx<'_> {
         let mut mindist = u32::MAX - 1; // prevent overflow
         let authority = unsafe { &*self.s.authority };
         for cur_tile in it {
+            world.assert_with(|| {
+                crate::math::is_inside_bs(
+                    map.tile_x(cur_tile) as usize,
+                    perimeter_min_x as usize,
+                    usize::from(width),
+                )
+            });
+            world.assert_with(|| {
+                crate::math::is_inside_bs(
+                    map.tile_y(cur_tile) as usize,
+                    perimeter_min_y as usize,
+                    usize::from(height),
+                )
+            });
             let (x, y) = (map.tile_x(cur_tile), map.tile_y(cur_tile));
             if x != perimeter_min_x
                 && x != perimeter_max_x
