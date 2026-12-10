@@ -19,9 +19,6 @@ impl GroupID {
     pub const END: Self = Self(64000);
     /// Native `PoolID::Invalid()`.
     pub const INVALID: Self = Self(65535);
-}
-
-impl GroupID {
     /// Sentinel for a to-be-created group.
     pub const NEW_GROUP: Self = Self(0xFFFC);
     /// All vehicles are in this group.

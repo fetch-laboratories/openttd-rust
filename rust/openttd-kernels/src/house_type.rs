@@ -32,7 +32,7 @@ impl HouseRandomTriggers {
     /// Native element-to-set conversion.
     #[must_use]
     pub const fn from_element(element: HouseRandomTrigger) -> Self {
-        Self(1 << element.0)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
     /// Native `Set` of one element.
     pub fn set(&mut self, element: HouseRandomTrigger) {

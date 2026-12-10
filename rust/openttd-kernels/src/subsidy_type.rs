@@ -11,7 +11,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartOfSubsidy(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "Preserves PartOfSubsidy enumerator spelling from subsidy_type.h"
+)]
 impl PartOfSubsidy {
     /// town/industry is source of subsidised path
     pub const Source: Self = Self(0);
@@ -29,11 +32,22 @@ impl PartsOfSubsidy {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: PartOfSubsidy) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
+    }
+    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
+    #[must_use]
+    pub const fn test(self, element: PartOfSubsidy) -> bool {
+        crate::base_bitset_type::test(self.0 as u64, element.0)
+    }
+    /// Native bit-set union.
+    #[must_use]
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 }
+
+crate::base_bitset_type::impl_bitset_ops!(PartsOfSubsidy);
 
 /// Native `SubsidyID`, retaining every underlying `u16` value.
 #[repr(transparent)]
@@ -48,18 +62,3 @@ impl SubsidyID {
     /// Native `PoolID::Invalid()`.
     pub const INVALID: Self = Self(65535);
 }
-
-impl PartsOfSubsidy {
-    /// Native `BaseBitSet::Test`, with an element rather than a set mask.
-    #[must_use]
-    pub const fn test(self, element: PartOfSubsidy) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-
-crate::base_bitset_type::impl_bitset_ops!(PartsOfSubsidy);

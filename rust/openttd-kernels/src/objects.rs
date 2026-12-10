@@ -1382,7 +1382,7 @@ fn cmd_build_object_area(
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
 
-    if load((s.size)(spec)) != crate::object_type::OBJECT_SIZE_1X1 {
+    if load((s.size)(spec)) != crate::newgrf_object::OBJECT_SIZE_1X1 {
         return cost.error(crate::strings_type::INVALID_STRING_ID);
     }
 

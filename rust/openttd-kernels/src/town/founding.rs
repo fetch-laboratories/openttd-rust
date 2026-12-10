@@ -380,10 +380,10 @@ impl<'a> Founding<'a> {
             (*town.state).simulation.statues = 0;
         }
         let parameters =
-            unsafe { crate::townname_type::from_style(observed!((self.s.name_style)())) };
+            unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
         unsafe {
             (*town.state).simulation.townnamegrfid = parameters.grfid;
-            (*town.state).simulation.townnametype = parameters.kind;
+            (*town.state).simulation.townnametype = parameters.r#type;
             (*town.state).simulation.townnameparts = args.townnameparts;
             initialize_layout(town.state, args.layout, self.map());
             (*town.state).simulation.larger_town = args.city;
@@ -503,11 +503,11 @@ impl<'a> Founding<'a> {
     unsafe fn generate_town_name(
         &self,
         name_frame: *mut names::NameFrame,
-        scratch: *mut names::Names,
+        scratch: *mut crate::townname_type::TownNames,
         result: *mut u32,
     ) -> bool {
         let parameters =
-            unsafe { crate::townname_type::from_style(observed!((self.s.name_style)())) };
+            unsafe { crate::townname_type::TownNameParams::new(observed!((self.s.name_style)())) };
         unsafe {
             names::generate_town_name(
                 self.names,
@@ -636,7 +636,7 @@ pub(crate) unsafe fn cmd_found_town(
     let mut f = unsafe { Founding::new(&*s) };
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
-    let par = unsafe { crate::townname_type::from_style(observed!((f.s.name_style)())) };
+    let par = unsafe { crate::townname_type::TownNameParams::new(observed!((f.s.name_style)())) };
     observed!((f.cost.error)(result, INVALID_STRING_ID));
     if size.0 >= TownSize::TSZ_END.0 || layout.0 >= TownLayout::NUM_TLS.0 {
         w::hit(w::TOWN_INVALID);
@@ -856,7 +856,7 @@ pub(crate) unsafe fn generate_towns(
     }
     .clamp(1, u32::from(TownID::END.0));
     let mut townnameparts = 0;
-    let mut town_names = names::Names::new();
+    let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);
     if !observed!((f.s.set_progress)(frame, total)) {
         w::hit(w::TOWN_CANCELLED);
