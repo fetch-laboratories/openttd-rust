@@ -804,11 +804,11 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
 
 /// `crate::animated_tile::Services` with every table null.
 pub(crate) const ANIMATION: crate::animated_tile::Services = crate::animated_tile::Services {
+    construction: ptr::null(),
+    industries: ptr::null(),
+    industry_tiles: ptr::null(),
     shared: ptr::null(),
     town: ptr::null(),
-    industries: ptr::null(),
-    construction: ptr::null(),
-    industry_tiles: ptr::null(),
 };
 
 /// `crate::vehicle::scheduler::SchedulerServices` with every entry unreachable.

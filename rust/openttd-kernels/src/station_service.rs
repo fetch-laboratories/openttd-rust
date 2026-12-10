@@ -440,6 +440,8 @@ pub struct OrderDestination {
 }
 #[repr(C)]
 pub struct World {
+    /// `Station::From(st)`.
+    pub(crate) as_station: extern "C" fn(*mut BaseStation) -> *mut crate::station::Station,
     pub(crate) graphs: &'static live::Services,
     pub(crate) station: extern "C" fn(u16) -> LoadingStation,
     pub(crate) station_owner: extern "C" fn(*mut BaseStation) -> u8,
@@ -450,8 +452,6 @@ pub struct World {
     pub(crate) pool_size: extern "C" fn() -> usize,
     pub(crate) environment: crate::services::EnvironmentServices,
     pub(crate) facilities: extern "C" fn(*mut BaseStation) -> u8,
-    /// `Station::From(st)`.
-    pub(crate) as_station: extern "C" fn(*mut BaseStation) -> *mut crate::station::Station,
     pub(crate) is_station: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) town_statue: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) rating_cheat: extern "C" fn() -> bool,
@@ -2815,6 +2815,7 @@ crate::abi::layouts! {
         last_vehicle_type,
     };
     "OpenTTDStationServices" ["probe"] => World {
+        as_station,
         graphs,
         station,
         station_owner,
@@ -2825,7 +2826,6 @@ crate::abi::layouts! {
         pool_size,
         environment,
         facilities,
-        as_station,
         is_station,
         town_statue,
         rating_cheat,

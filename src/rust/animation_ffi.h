@@ -7,11 +7,11 @@
 #include "town_ffi.h"
 #include "industry_ffi.h"
 struct OpenTTDAnimationServices {
+	const OpenTTDIndustryConstructionServices *construction;
+	const OpenTTDIndustryServices *industries;
+	const OpenTTDIndustryTileServices *industry_tiles;
 	const OpenTTDSharedServices *shared;
 	const OpenTTDTownLeaves *town;
-	const OpenTTDIndustryServices *industries;
-	const OpenTTDIndustryConstructionServices *construction;
-	const OpenTTDIndustryTileServices *industry_tiles;
 };
 extern "C" {
 const OpenTTDAnimationServices *openttd_rust_animation_exchange(const OpenTTDAnimationServices *);

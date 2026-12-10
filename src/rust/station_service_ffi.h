@@ -82,6 +82,7 @@ struct OpenTTDLoadingStation {
 	OpenTTDStationService *state;
 };
 struct OpenTTDStationServices {
+	Station *(*as_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(as_station);
 	const OpenTTDLiveGraphServices *graphs;
 	OpenTTDLoadingStation (*station)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
 	uint8_t (*station_owner)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_owner);
@@ -92,7 +93,6 @@ struct OpenTTDStationServices {
 	size_t (*pool_size)() noexcept OPENTTD_SERVICE_DEFAULT(pool_size);
 	OpenTTDEnvironmentServices environment;
 	uint8_t (*facilities)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(facilities);
-	Station *(*as_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(as_station);
 	bool (*is_station)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(is_station);
 	bool (*town_statue)(OpenTTDBaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(town_statue);
 	bool (*rating_cheat)() noexcept OPENTTD_SERVICE_DEFAULT(rating_cheat);

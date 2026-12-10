@@ -274,5 +274,17 @@
   "reason": "#1108 part 3: the builtin oracle test gives a custom case's tile spec the status and speed that stop `AnimateTile` at its speed gate; the test restores the spec.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires when the industry tile specs have a safe test accessor, or with the test's oracle."
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | openttd_rust_animation_afterload_remove_invalid": 1,
+   "rust/expanded.rs | openttd_rust_animation_afterload_set_state": 1
+  },
+  "reason": "#1108 part 3 decision 2: `openttd_rust_animation_afterload(clean, flags)` chose between AfterLoadGame's two animated-tile blocks by two flags (opcode dispatch, a design fault); it becomes one export per block, net one export.",
+  "existing_alternatives": "One export per flag pair keeps the opcode dispatch; writing the blocks back in C++ over count, at and a new erase export grows fork C++ and the boundary more.",
+  "retiring_owner": "#669",
+  "retirement_condition": "Both exports retire when AfterLoadGame is ported with save/load (phase 3)."
  }
 ]

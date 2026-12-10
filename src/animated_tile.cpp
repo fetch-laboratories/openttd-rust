@@ -25,11 +25,11 @@
 static const OpenTTDAnimationServices &GetRustAnimationServices() noexcept
 {
 	static const OpenTTDAnimationServices services{
+		.construction = &GetIndustryConstructionServices(),
+		.industries = &GetIndustryRustServices(),
+		.industry_tiles = &GetIndustryTileServices(),
 		.shared = &GetRustSharedServices(),
 		.town = &GetRustTownServices(),
-		.industries = &GetIndustryRustServices(),
-		.construction = &GetIndustryConstructionServices(),
-		.industry_tiles = &GetIndustryTileServices(),
 	};
 	return services;
 }

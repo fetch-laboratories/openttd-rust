@@ -27,16 +27,16 @@ use std::mem::MaybeUninit;
 /// The native tables `AnimateTile` hands to the tile types' animation procs.
 #[repr(C)]
 pub struct Services {
+    /// `AnimateTile_Industry`'s construction table.
+    pub construction: *const ConstructionServices,
+    /// `AnimateTile_Industry`'s industry table.
+    pub industries: *const Industries,
+    /// `AnimateTile_Industry`'s tile table.
+    pub industry_tiles: *const TileServices,
     /// The shared table.
     pub shared: *const Shared,
     /// `AnimateTile_Town`'s tables.
     pub town: *const Leaves,
-    /// `AnimateTile_Industry`'s industry table.
-    pub industries: *const Industries,
-    /// `AnimateTile_Industry`'s construction table.
-    pub construction: *const ConstructionServices,
-    /// `AnimateTile_Industry`'s tile table.
-    pub industry_tiles: *const TileServices,
 }
 static REGISTRY: GameState<*const Services> = GameState::new(std::ptr::null());
 /// Install the immutable native table at `InitializeAnimatedTiles`, before play.
@@ -293,10 +293,10 @@ pub extern "C" fn openttd_rust_animation_afterload_set_state() {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAnimationServices" ["probe"] => Services {
+        construction,
+        industries,
+        industry_tiles,
         shared,
         town,
-        industries,
-        construction,
-        industry_tiles,
     };
 }

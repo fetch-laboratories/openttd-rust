@@ -51,7 +51,7 @@ const OpenTTDStationResolverServices &GetStationResolverServices() noexcept
 	static const OpenTTDStationResolverServices services{
 		.animation_triggers = RustStationAnimationTriggers,
 		.build_date = RustStationBuildDate<BaseStation>,
-		.cached_anim_triggers = [](BaseStation *st) noexcept { return st->cached_anim_triggers.base(); },
+		.cached_anim_triggers = RustStationCachedAnimTriggers,
 		.cached_cargo_triggers = RustStationCachedCargoTriggers,
 		.cargo = CargoStorageServices(),
 		.cargo_owner = RustStationExistingCargoOwner,
