@@ -712,8 +712,8 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             });
             let a = crate::aircraft::Vehicle::of(handle, veh_id);
             let state = a.state();
-            if (state >= AirportMovementStates::STARTTAKEOFF.0
-                && state < AirportMovementStates::TERM7.0)
+            if (AirportMovementStates::STARTTAKEOFF.0..AirportMovementStates::TERM7.0)
+                .contains(&state)
                 || has_bit(a.flags(), AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.0)
             {
                 return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.0);

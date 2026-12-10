@@ -40,8 +40,8 @@ impl ListId {
 /// The command's local `VehicleList`.
 struct List(Vec<crate::vehicle::VehicleRef>);
 /// `GenerateVehicleSortList` into the transaction-local list.
-unsafe fn generate(s: &Services, list: &mut List, vli: &VehicleListIdentifier) -> bool {
-    generate_list(s.selection, *vli, |v| list.0.push(v))
+unsafe fn generate(s: &Services, list: &mut List, vli: VehicleListIdentifier) -> bool {
+    generate_list(s.selection, vli, |v| list.0.push(v))
 }
 /// `IsDepotTile(tile) && IsTileOwner(tile, _current_company)`.
 fn depot(s: &Services, tile: TileIndex) -> bool {
@@ -127,7 +127,7 @@ pub(crate) unsafe fn cmd_mass_start_stop_vehicle(
         return;
     }
     if cmd.vehicle_list_window {
-        if !unsafe { generate(s, &mut list, &cmd.vli) } {
+        if !unsafe { generate(s, &mut list, cmd.vli) } {
             crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
             return;
         }
@@ -394,7 +394,7 @@ unsafe fn send_all_vehicles_to_depot(
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
-    if !unsafe { generate(s, &mut list, vli) } {
+    if !unsafe { generate(s, &mut list, *vli) } {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     }

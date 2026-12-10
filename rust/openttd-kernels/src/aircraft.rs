@@ -2162,7 +2162,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if Self::call(|| (self.ss.disaster_sound)()) {
             Self::call(|| {
                 self.vs
-                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v.base())
+                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v.base());
             });
         }
     }
@@ -2282,7 +2282,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if !self.vehicle_sound(v, VehicleSoundEvent::VSE_TOUCHDOWN) {
             Self::call(|| {
                 self.vs
-                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v.base())
+                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v.base());
             });
         }
     }
