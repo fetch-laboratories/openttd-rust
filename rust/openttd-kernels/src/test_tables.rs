@@ -239,7 +239,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     set_tropic_zone: unreachable2,
     tile_max_z: unreachable1,
     tile_slope: unreachable1,
-    tile_type: unreachable1,
     tile_valid: unreachable1,
     tile_z: unreachable1,
     town_index: unreachable1,
@@ -270,7 +269,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     base_station: unreachable1,
     for_each_station: unreachable2,
     station_had_vehicle_of_type_field: unreachable1,
-    station_type: unreachable1,
     waypoint_is_single_tile: unreachable1,
     // Towns.
     house_spec_get: unreachable1,

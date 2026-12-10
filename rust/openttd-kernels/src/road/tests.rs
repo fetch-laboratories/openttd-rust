@@ -1118,9 +1118,6 @@ mod controller {
     }
 
     thread_local! {
-        /// The service search's fixture map, for the tile type service.
-        static SERVICE_MAP: Cell<*const crate::map_func::BaseTileLayout> =
-            const { Cell::new(std::ptr::null()) };
         /// The depot tile the search is expected to report.
         static SERVICE_DEPOT: Cell<TileIndex> = const { Cell::new(TileIndex(0)) };
         /// The road speed reads of the search's followed tiles since the last reset.
@@ -1140,11 +1137,6 @@ mod controller {
         static SERVICE_PENALTY: Cell<u32> = const { Cell::new(0) };
         static SERVICE_ORDERS: Cell<*mut crate::orders::VehicleOrders> =
             const { Cell::new(std::ptr::null_mut()) };
-    }
-    #[allow(unsafe_code, reason = "reads the test's fixture map")]
-    extern "C" fn service_tile_type(tile: u32) -> u8 {
-        // SAFETY: The test's live 4096-tile map; `tile` is on it.
-        unsafe { (*SERVICE_MAP.get().add(tile as usize)).kind >> 4 }
     }
     extern "C" fn service_depot_index(tile: u32) -> u16 {
         assert_eq!(tile, SERVICE_DEPOT.get().0);
@@ -1265,7 +1257,6 @@ mod controller {
         );
         road(&mut base[VEHICLE_TILE.0 as usize - 1], depot);
         let install = |base: &[crate::map_func::BaseTileLayout]| {
-            SERVICE_MAP.set(base.as_ptr());
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
                     base: base.as_ptr(),
@@ -1305,7 +1296,6 @@ mod controller {
                 map: crate::map_func::fixture::statics(),
                 settings,
                 movement,
-                tile_type: service_tile_type,
                 depot_index: service_depot_index,
                 road_stops,
                 ..SHARED

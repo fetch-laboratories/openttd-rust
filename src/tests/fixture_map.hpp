@@ -10,8 +10,9 @@
 #define TESTS_FIXTURE_MAP_HPP
 #include "../rust/services_ffi.h"
 
-/* Fixture stand-in for the canonical map statics; a zero size selects the
- * callback backend. Shared tables hold its address, so it neither moves nor copies. */
+/* Fixture stand-in for the canonical map statics; a zero size is an empty
+ * allocation, from which no tile is read. Shared tables hold its address, so it
+ * neither moves nor copies. */
 struct OpenTTDFixtureMap {
 	std::unique_ptr<TileBaseStorage[]> base;
 	std::unique_ptr<TileExtendedStorage[]> extended;

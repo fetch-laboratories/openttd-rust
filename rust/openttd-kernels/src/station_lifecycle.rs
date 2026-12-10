@@ -418,9 +418,7 @@ pub(crate) unsafe fn tile_loop_station(
             CargoType::INVALID_CARGO,
         );
     };
-    match crate::station_map::get_station_type(m, tile)
-        .unwrap_or_else(|| (s.shared.station_type)(tile.0))
-    {
+    match m.asserted(s.shared, |m| crate::station_map::get_station_type(m, tile)) {
         StationType::Airport => {
             crate::newgrf_airport::trigger_airport_tile_animation(
                 (crate::newgrf_station::stations(s.shared).as_station)(st),

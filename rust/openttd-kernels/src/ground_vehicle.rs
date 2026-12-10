@@ -1448,9 +1448,6 @@ mod tests {
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         0
     }
-    extern "C" fn get_slope_pixel_z_evaluated(_: u32) -> u8 {
-        panic!("GetSlopePixelZ was evaluated for the assertion with assertions off")
-    }
     extern "C" fn viewport(_: VehicleRef, _: bool, _: bool) {}
 
     /// Ground services whose native assertion records failures, over `shared`.
@@ -1670,12 +1667,21 @@ mod tests {
     }
 
     /// With assertions compiled out, `UpdateZPosition` does not evaluate `GetSlopePixelZ`
-    /// for its assertion: the tile type read it would start fails the test.
+    /// for its assertion: the map is an empty allocation, so the tile type read it would
+    /// start panics.
     #[test]
     fn update_z_position_without_assertions_does_not_read_the_slope() {
         FAILED.set(0);
-        let mut shared = crate::services::fixture(std::ptr::null_mut(), random);
-        shared.tile_type = get_slope_pixel_z_evaluated;
+        crate::map_func::fixture::set(
+            crate::map_func::TileTypeAllocation {
+                base: std::ptr::null(),
+                extended: std::ptr::null(),
+                count: 0,
+                assertions: true,
+            },
+            6,
+        );
+        let shared = crate::services::fixture(std::ptr::null_mut(), random);
         let s = services(Box::new(shared), false);
         let part = LaterPart::new();
         let v = part.v();

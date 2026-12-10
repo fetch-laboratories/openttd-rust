@@ -109,7 +109,7 @@ unsafe fn dispatch<const AMBIENT: bool>(
     let types = &ground.world.types;
     let map = ground.world.dimensions;
     let size_y = ground.size_y;
-    let tile_type = types.read(tile);
+    let tile_type = ground.world.kind(tile);
     let g = &s.ground;
     match tile_type {
         TileType::MP_CLEAR => ground::tile_loop_clear::<AMBIENT>(ground, tile),
@@ -297,9 +297,9 @@ crate::abi::layouts! {
     };
 }
 
-/// `RunTileLoop` on every original map size, five tick phases, three start cursors, reentry
-/// and both tile-type backends, plus the live LFSR-neighbour mutation, against the original's
-/// visits and cursors in `tile_loop/comparison-oracle.txt`.
+/// `RunTileLoop` on every original map size, five tick phases, three start cursors and
+/// reentry, plus the live LFSR-neighbour mutation, against the original's visits and cursors
+/// in `tile_loop/comparison-oracle.txt`.
 #[cfg(test)]
 mod comparison_tests {
     use super::*;
@@ -332,10 +332,6 @@ mod comparison_tests {
         static ENTRY: Cell<Option<(trees::LoopSettings, *const Services)>> =
             const { Cell::new(None) };
         static TICK: Cell<u64> = const { Cell::new(0) };
-        /// The callback backend's last read: the tile and the live fixture kind it observed.
-        static OBSERVED: Cell<Option<(u32, u8)>> = const { Cell::new(None) };
-        /// Whether the batch under test reads tile types in place.
-        static RAW: Cell<bool> = const { Cell::new(false) };
         /// Map log sizes withheld from the statics until the accumulator begins.
         static DEFERRED: Cell<Option<(c_uint, c_uint)>> = const { Cell::new(None) };
     }
@@ -345,34 +341,6 @@ mod comparison_tests {
         TICK.get()
     }
 
-    /// The fixture tile's own kind: station (5) or object (10).
-    fn fixture_kind(tile: u32) -> u8 {
-        // SAFETY: The test's live allocation covers every visited tile.
-        unsafe { (*TILES.get().add(tile as usize)).kind >> 4 }
-    }
-    /// The callback backend's `GetTileType`: it observes the tile's live fixture kind and
-    /// dispatches every tile as a station. `TileLoop_Object` reads `IsTileOnWater` in place,
-    /// which this backend cannot serve, so the station stub stands in for both kinds and
-    /// visits with the kind this read observed.
-    extern "C" fn shared_tile_type(tile: u32) -> u8 {
-        OBSERVED.set(Some((tile, fixture_kind(tile))));
-        TileType::MP_STATION.0
-    }
-    /// The kind the station stub visits `tile` with: in place, the tile's own kind; through
-    /// the callback, the kind the callback observed for this tile, or 0 when the scheduler
-    /// visited it without reading its type first, so a cached or skipped read changes the hash.
-    fn visited_kind(tile: u32) -> u8 {
-        if RAW.get() {
-            return fixture_kind(tile);
-        }
-        match OBSERVED.take() {
-            Some((read, kind)) if read == tile => kind,
-            _ => 0,
-        }
-    }
-    extern "C" fn station_type(_: u32) -> crate::station_type::StationType {
-        crate::station_type::StationType::End
-    }
     /// The fixture's `NativeVisit`: hash, count, optional mutation, then one nested entry.
     fn visit(tile: u32, kind: u8) {
         let (mutate, feedback) = RUN.with(|run| {
@@ -426,7 +394,8 @@ mod comparison_tests {
         .cast_const()
     }
     extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
-        visit(tile, visited_kind(tile));
+        // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
+        visit(tile, TileType::MP_STATION.0);
         ptr::null_mut()
     }
     /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
@@ -447,25 +416,20 @@ mod comparison_tests {
     }
 
     /// Run one batch from `start` and return the visit hash, count and committed cursor.
-    fn batch(log_x: c_uint, log_y: c_uint, tick: u64, start: u32, raw: bool) -> String {
+    fn batch(log_x: c_uint, log_y: c_uint, tick: u64, start: u32) -> String {
         let size = 1_u32 << (log_x + log_y);
         crate::map_func::fixture::set(
             TileTypeAllocation {
                 base: TILES.get(),
                 extended: EXTENDED.get(),
-                count: if raw { size } else { 0 },
+                count: size,
                 assertions: true,
             },
             log_x,
         );
-        crate::map_func::fixture::set_log_y(log_y);
         TICK.set(tick);
-        RAW.set(raw);
-        OBSERVED.set(None);
         let mut shared = SHARED;
-        shared.tile_type = shared_tile_type;
         shared.tick_counter = tick_counter;
-        shared.station_type = station_type;
         shared.pbs_services = station_pbs;
         shared.map = crate::map_func::fixture::statics();
         let movement = crate::movement::MovementServices {
@@ -566,8 +530,8 @@ mod comparison_tests {
             .collect()
     }
 
-    /// One map of the fixture's matrix: every tick, start and reentry, on one backend.
-    fn map_cases(log_x: c_uint, log_y: c_uint, raw: bool) -> Vec<(String, String)> {
+    /// One map of the fixture's matrix: every tick, start and reentry.
+    fn map_cases(log_x: c_uint, log_y: c_uint) -> Vec<(String, String)> {
         let size = 1_u32 << (log_x + log_y);
         let mut tiles = map_tiles(size);
         TILES.set(tiles.as_mut_ptr());
@@ -579,9 +543,9 @@ mod comparison_tests {
                 for reenter in [false, true] {
                     RUN.with(|run| run.borrow_mut().reenter = reenter);
                     let inputs = format!(
-                        "log_x={log_x} log_y={log_y} tick={tick} start={start} reenter={reenter} raw={raw}"
+                        "log_x={log_x} log_y={log_y} tick={tick} start={start} reenter={reenter}"
                     );
-                    cases.push((inputs, batch(log_x, log_y, tick, start, raw)));
+                    cases.push((inputs, batch(log_x, log_y, tick, start)));
                 }
             }
         }
@@ -589,22 +553,17 @@ mod comparison_tests {
         cases
     }
 
-    thread_local! {
-        static CALLS: Cell<(u32, u32)> = const { Cell::new((0, 0)) };
-    }
-    extern "C" fn fallback(tile: u32) -> u8 {
-        CALLS.set((CALLS.get().0 + 1, tile));
-        231
-    }
-
-    /// The scheduler's shared tile-type reader keeps the original callback for any tile outside
-    /// the allocation, and for an empty allocation.
+    /// A tile type read with no storage panics, as `World::byte` does: no game reads an
+    /// empty allocation, or a tile off the map under assertions with no native handler,
+    /// whether the bare reader or `World::kind` reads it.
+    /// On the map, the reader with no handler returns each tile's own type.
     #[test]
-    fn tile_type_reader_falls_back_to_callback_out_of_range() {
+    fn tile_type_reader_without_storage_panics() {
         let mut tiles = map_tiles(4096);
+        let extended = station_end_tiles(4096);
         let allocation = TileTypeAllocation {
             base: tiles.as_mut_ptr(),
-            extended: ptr::null(),
+            extended: extended.as_ptr(),
             count: 4096,
             assertions: true,
         };
@@ -614,16 +573,45 @@ mod comparison_tests {
             count: 0,
             assertions: true,
         };
-        CALLS.set((0, 0));
-        for (allocation, tile, calls) in [
-            (allocation, 4096, 1),
-            (allocation, u32::MAX, 2),
-            (empty, 0, 3),
-        ] {
-            // SAFETY: The test's live allocation; out-of-range tiles reach only the callback.
-            let read = unsafe { crate::map_func::TileTypeAccess::raw(allocation, fallback) }
-                .read(TileIndex(tile));
-            assert_eq!((read.0, CALLS.get()), (231, (calls, tile)), "tile={tile}");
+        // SAFETY: The test's live allocation; only tiles on it are read.
+        let reader = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
+        for tile in 0..4096 {
+            assert_eq!(
+                reader.read(TileIndex(tile)).0,
+                NATIVE_TYPES[(tile % 4) as usize]
+            );
+        }
+        // `World::kind` retries a failed read through the shared table's movement table; a
+        // fixture with none has no handler either, and panics the same way.
+        let shared = SHARED;
+        assert!(shared.movement.is_null());
+        for (allocation, tile) in [(allocation, 4096), (allocation, u32::MAX), (empty, 0)] {
+            for through_world in [false, true] {
+                let read = std::panic::catch_unwind(|| {
+                    // SAFETY: As above; an off-map tile or an empty allocation is never read.
+                    let types = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
+                    if through_world {
+                        crate::map_func::World {
+                            types,
+                            shared: &shared,
+                            dimensions: crate::map_func::Map::from_log_x(6),
+                        }
+                        .kind(TileIndex(tile))
+                    } else {
+                        types.read(TileIndex(tile))
+                    }
+                });
+                let payload = read.expect_err("no storage to read");
+                let message = payload
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| payload.downcast_ref::<&str>().copied());
+                assert_eq!(
+                    message,
+                    Some("live map scalar"),
+                    "tile={tile} through_world={through_world}"
+                );
+            }
         }
     }
 
@@ -632,66 +620,62 @@ mod comparison_tests {
         let oracle = oracle::parse(ORACLE);
         // SAFETY: Serialized test access to the scheduler's cursor.
         let saved = unsafe { *openttd_rust_tile_loop_cursor() };
-        for raw in [false, true] {
-            let cases = (6..=12)
-                .flat_map(|log_x| (6..=12).flat_map(move |log_y| map_cases(log_x, log_y, raw)));
-            assert_eq!(oracle::check(&oracle, "loop", cases), 1470);
-        }
+        let cases =
+            (6..=12).flat_map(|log_x| (6..=12).flat_map(move |log_y| map_cases(log_x, log_y)));
+        assert_eq!(oracle::check(&oracle, "loop", cases), 1470);
         // The first callback mutates the next LFSR tile; nested entries mutate the same live
-        // allocation. Each backend starts from a fresh map.
-        for raw in [false, true] {
-            let mut tiles: Vec<_> = (0..4096_u32)
-                .map(|tile| BaseTileLayout {
-                    kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
-                    height: 0,
-                    m2: 0,
-                    // `WaterClass::Invalid`: the fixture's objects stand on land.
-                    m1: 3 << 5,
-                    m3: 0,
-                    m4: 0,
-                    m5: 0,
-                })
-                .collect();
-            TILES.set(tiles.as_mut_ptr());
-            let extended = station_end_tiles(4096);
-            EXTENDED.set(extended.as_ptr());
-            RUN.with(|run| {
-                let mut run = run.borrow_mut();
-                (run.reenter, run.mutate, run.feedback) = (true, true, 0xD8F);
-            });
-            STEPS.with(|steps| steps.borrow_mut().clear());
-            framerate::take();
-            framerate::observe(Some(record_framerate));
-            // The map's log sizes appear only at the accumulator's begin, so a dimension read
-            // before it would index the feedback table with zero sizes.
-            DEFERRED.set(Some((0, 0)));
-            let output = batch(6, 6, 1, 1, raw);
-            DEFERRED.set(None);
-            framerate::observe(None);
-            RUN.with(|run| *run.borrow_mut() = Run::default());
-            // `RunTileLoop`'s accumulator is its first statement, before its reads of the map's
-            // log sizes and `TimerGameTick::counter`, and ends with its body, in the nested entry that the
-            // first visit makes as in the outer one.
-            assert_eq!(
-                STEPS.with(|steps| std::mem::take(&mut *steps.borrow_mut())),
-                [
-                    Step::Begin,
-                    Step::Tick,
-                    Step::Visits,
-                    Step::Begin,
-                    Step::Tick,
-                    Step::Visits,
-                    Step::End,
-                    Step::Visits,
-                    Step::End
-                ]
-            );
-            TILES.set(ptr::null_mut());
-            assert_eq!(
-                oracle::check(&oracle, "mutation", [(format!("raw={raw}"), output)]),
-                1
-            );
-        }
+        // allocation.
+        let mut tiles: Vec<_> = (0..4096_u32)
+            .map(|tile| BaseTileLayout {
+                kind: NATIVE_TYPES[(tile % 4) as usize] << 4,
+                height: 0,
+                m2: 0,
+                // `WaterClass::Invalid`: the fixture's objects stand on land.
+                m1: 3 << 5,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        TILES.set(tiles.as_mut_ptr());
+        let extended = station_end_tiles(4096);
+        EXTENDED.set(extended.as_ptr());
+        RUN.with(|run| {
+            let mut run = run.borrow_mut();
+            (run.reenter, run.mutate, run.feedback) = (true, true, 0xD8F);
+        });
+        STEPS.with(|steps| steps.borrow_mut().clear());
+        framerate::take();
+        framerate::observe(Some(record_framerate));
+        // The map's log sizes appear only at the accumulator's begin, so a dimension read
+        // before it would index the feedback table with zero sizes.
+        DEFERRED.set(Some((0, 0)));
+        let output = batch(6, 6, 1, 1);
+        DEFERRED.set(None);
+        framerate::observe(None);
+        RUN.with(|run| *run.borrow_mut() = Run::default());
+        // `RunTileLoop`'s accumulator is its first statement, before its reads of the map's
+        // log sizes and `TimerGameTick::counter`, and ends with its body, in the nested entry that the
+        // first visit makes as in the outer one.
+        assert_eq!(
+            STEPS.with(|steps| std::mem::take(&mut *steps.borrow_mut())),
+            [
+                Step::Begin,
+                Step::Tick,
+                Step::Visits,
+                Step::Begin,
+                Step::Tick,
+                Step::Visits,
+                Step::End,
+                Step::Visits,
+                Step::End
+            ]
+        );
+        TILES.set(ptr::null_mut());
+        assert_eq!(
+            oracle::check(&oracle, "mutation", [(String::new(), output)]),
+            1
+        );
         // SAFETY: Same serialized scalar.
         unsafe { *openttd_rust_tile_loop_cursor() = saved };
     }
@@ -749,7 +733,7 @@ mod comparison_tests {
         EXTENDED.set(extended.as_ptr());
         for (tick, start, failures) in [(1, 0, &[0][..]), (256, 0, &[0]), (256, 1, &[])] {
             FAILED_AT.with(|failed| failed.borrow_mut().clear());
-            let output = batch(6, 6, tick, start, true);
+            let output = batch(6, 6, tick, start);
             // A zeroed LFSR stays at tile 0 for all 16 visits of a 64x64 batch.
             if start == 0 {
                 assert!(output.ends_with(" 16 0"), "{output}");
@@ -760,6 +744,30 @@ mod comparison_tests {
                 "tick={tick} start={start}"
             );
         }
+        TILES.set(ptr::null_mut());
+    }
+
+    /// A loaded cursor past the map, which the original's loader keeps, fails
+    /// `GetTileType`'s native assertion in `RunTileLoop` before its visit, and the
+    /// station tile loop's `GetStationType` fails it again; a returning handler reads
+    /// the padded tile. The fixture's `BaseStation::GetByTile` makes no assertion.
+    #[test]
+    fn cursor_past_the_map_fails_the_tile_type_assertion() {
+        if crate::services_assert::isolate_test_check(
+            "tile_loop::comparison_tests::cursor_past_the_map_fails_the_tile_type_assertion",
+            record_failed_check,
+        ) {
+            return;
+        }
+        // Backing arrays twice the map's size: the original reads past `Map::Size()`.
+        let mut tiles = map_tiles(2 << 12);
+        TILES.set(tiles.as_mut_ptr());
+        let extended = station_end_tiles(2 << 12);
+        EXTENDED.set(extended.as_ptr());
+        FAILED_AT.with(|failed| failed.borrow_mut().clear());
+        // Tile 4100 is a station tile; the LFSR's next tile is back on the map.
+        batch(6, 6, 1, 4100);
+        assert_eq!(FAILED_AT.with(|failed| failed.borrow().clone()), [0, 1]);
         TILES.set(ptr::null_mut());
     }
 }
