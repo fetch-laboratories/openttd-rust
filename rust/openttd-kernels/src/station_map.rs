@@ -124,17 +124,20 @@ pub(crate) fn get_airport_gfx(
 /// One tile that `IsAirportTile` (`station_map.h`) found to be an airport tile, for the
 /// `GetStationIndex` and `GetAirportGfx` reads that follow it in the same body.
 ///
-/// The original reads the tile's type and `m6` once in `IsAirportTile`, and its compiler drops
-/// the assertions of `GetStationType`, `GetStationIndex`, `GetAirportGfx` and `GetStationGfx`
-/// that follow on the same tile. For a tile inside the allocation, [`World::airport_tile`] reads
-/// the type and `m6` once without the native assertion, as the original's first read: `Some`
-/// fields mean the tile is in range, `MP_STATION` and an airport, so none of the later
-/// assertions could fail, and each read is one field-sized load at its observation point.
-/// `None` fields prove nothing: each read then calls the asserting accessor, so the native
+/// The proof: for a tile below the allocation's count, [`World::airport_tile`] loads the type
+/// byte and `m6` once, without the native assertion, as `IsAirportTile`'s own first reads, and
+/// returns `Some` fields only when the type is `MP_STATION` and `GetStationType`'s bits of `m6`
+/// are `StationType::Airport`. Then the range assertion of `GetTileType` and the type
+/// assertions of `GetStationType` (under `IsAirport`), `GetStationIndex` and `GetStationGfx`
+/// cannot fail on this tile while the proof holds, so each read is one field-sized load
+/// (`m2`, `m5`) at its observation point. `None` fields (an out-of-range tile, or a fixture's
+/// empty backend) prove nothing: each read then calls the asserting accessor, so the native
 /// handler sees every assertion the original makes, in its order.
 ///
 /// The proof ends at any write to the tile's type or `m6` and at any call not shown to leave
-/// them; each user names the calls in its window.
+/// them. Its users are `station_base::airport_tile_of`, whose window holds only the
+/// `GetStationIndex` comparison, and `TriggerAirportAnimation` and `GetAirportTileIDAtOffset`
+/// (`newgrf_airport.rs`), whose windows add only the gfx load: no call lies in any of them.
 #[derive(Clone, Copy)]
 pub(crate) struct AirportTile<'w> {
     world: &'w World<'w>,

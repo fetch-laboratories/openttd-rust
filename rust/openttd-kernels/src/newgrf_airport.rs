@@ -471,9 +471,11 @@ fn translated_airport_tile_id(
 }
 /// `AirportTileSpec::Get(GetTranslatedAirportTileID(gfx))`, the spec
 /// `AirportTileSpec::GetByTile` returns for an airport tile's untranslated gfx.
-/// `Get` is address arithmetic on a static table, so where the translated gfx is
-/// `gfx` the second lookup returns the spec the translation's lookup found, with
-/// no write, call or draw between them, and shares it.
+/// `Get` is `&AirportTileSpec::tiles[gfx]`, address arithmetic on a static table
+/// whose address no code changes, so where the translated gfx is `gfx` the second
+/// lookup returns the spec the translation's lookup found, and shares it. Between
+/// the two lies only the `override_id` leaf, which reads `grf_prop.override_id`
+/// and writes nothing: no write, other call or random draw.
 #[inline]
 fn airport_tile_spec_get_translated(gfx: StationGfx, s: &Services) -> *const AirportTileSpec {
     let it = airport_tile_spec_get(gfx, s);
