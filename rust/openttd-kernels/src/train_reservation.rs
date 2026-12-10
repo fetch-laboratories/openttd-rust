@@ -64,28 +64,14 @@ pub(crate) struct Game<'a> {
 impl<'a> Game<'a> {
     /// The context of a train entry's `leaves` and `services` tables.
     pub(crate) fn new(leaves: &'a crate::train::Leaves, services: &'a Services) -> Self {
-        Self::with_tables(
-            leaves,
-            services,
-            std::cell::OnceCell::new(),
-            std::cell::OnceCell::new(),
-        )
-    }
-    /// The context of a train entry that shares the PBS and signal tables its caller resolved.
-    pub(crate) fn with_tables(
-        leaves: &'a crate::train::Leaves,
-        services: &'a Services,
-        pbs: std::cell::OnceCell<Pbs<'a>>,
-        signals: std::cell::OnceCell<crate::signal::Context>,
-    ) -> Self {
         Self {
             leaves,
             services,
             // SAFETY: The native table names the immutable process-wide base table.
             vs: unsafe { &*leaves.vehicle },
             world: World::new(services),
-            pbs,
-            signals,
+            pbs: std::cell::OnceCell::new(),
+            signals: std::cell::OnceCell::new(),
         }
     }
     /// The native assertion handler, as a header helper's precondition check.
@@ -93,11 +79,11 @@ impl<'a> Game<'a> {
         |ok| crate::movement::native_assert(self.services, ok)
     }
     /// The PBS routines.
-    fn pbs(&self) -> Pbs<'a> {
+    pub(crate) fn pbs(&self) -> Pbs<'a> {
         *self.pbs.get_or_init(|| Pbs::acquire(self.services))
     }
     /// The signal update context.
-    fn signals(&self) -> crate::signal::Context {
+    pub(crate) fn signals(&self) -> crate::signal::Context {
         *self
             .signals
             .get_or_init(|| crate::signal::context(self.services))

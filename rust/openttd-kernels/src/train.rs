@@ -570,10 +570,9 @@ struct Game<'a> {
     movement: CachedTable<'a>,
     /// The canonical map descriptor, loaded once at the entry.
     world: World<'a>,
-    /// The PBS routines, resolved once for the entry at their first use.
-    pbs: std::cell::OnceCell<Pbs<'a>>,
-    /// The signal update context, resolved once for the entry at its first use.
-    signals: std::cell::OnceCell<crate::signal::Context>,
+    /// The path reservation context of the entry, which resolves the PBS routines and the
+    /// signal update context once, at their first use.
+    reservation: reservation::Game<'a>,
 }
 
 impl<'a> Game<'a> {
@@ -585,8 +584,7 @@ impl<'a> Game<'a> {
             vs: unsafe { &*leaves.vehicle },
             movement: CachedTable::new(services),
             world: World::new(services),
-            pbs: std::cell::OnceCell::new(),
-            signals: std::cell::OnceCell::new(),
+            reservation: reservation::Game::new(leaves, services),
         }
     }
     /// The canonical map descriptor of the entry.
@@ -603,22 +601,15 @@ impl<'a> Game<'a> {
     }
     /// The PBS routines.
     fn pbs(&self) -> Pbs<'a> {
-        *self.pbs.get_or_init(|| Pbs::acquire(self.services))
+        self.reservation.pbs()
     }
     /// The path reservation context of this entry's tables.
-    fn reservation(&self) -> reservation::Game<'a> {
-        reservation::Game::with_tables(
-            self.leaves,
-            self.services,
-            self.pbs.clone(),
-            self.signals.clone(),
-        )
+    fn reservation(&self) -> &reservation::Game<'a> {
+        &self.reservation
     }
     /// The signal update context.
     fn signals(&self) -> crate::signal::Context {
-        *self
-            .signals
-            .get_or_init(|| crate::signal::context(self.services))
+        self.reservation.signals()
     }
     /// `v->GetEngine()`.
     fn engine(&self, v: Handle) -> EngineRef {
