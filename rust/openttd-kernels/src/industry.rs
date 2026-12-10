@@ -596,7 +596,7 @@ pub(crate) fn industry_type(owner: *const Industry) -> IndustryType {
     IndustryType(unsafe { (*owner).metadata.kind })
 }
 /// `GetIndustrySpec(i->type)` through the owner's type.
-fn spec_of(owner: *mut Industry) -> *const IndustrySpec {
+pub(crate) fn spec_of(owner: *mut Industry) -> *const IndustrySpec {
     get_industry_spec(industry_type(owner))
 }
 /// `Industry::ctlflags`.
@@ -1190,9 +1190,8 @@ fn change_industry_production(
                 0x9..=0xC => mul = (res - 0x7) as u8,
                 // decrement production; increment production
                 0xD | 0xE => increment = if res == 0x0D { -1 } else { 1 },
-                // Set production to third byte of register 0x100: 0xF, the one value of
-                // `GB(res, 0, 4)` left.
-                _ => {
+                // Set production to third byte of register 0x100
+                0xF => {
                     unsafe {
                         (*state).prod_level = crate::math::clamp(
                             gb(reg[0] as u32, 16, 8) as i32,
@@ -1203,6 +1202,7 @@ fn change_industry_production(
                     }
                     recalculate_multipliers = true;
                 }
+                _ => crate::services_assert::not_reached(),
             }
         }
     } else if monthly == original_economy
@@ -1465,7 +1465,7 @@ fn change_industry_production_news(
     }
 }
 /// The news category of `WhoCanServiceIndustry`'s result.
-fn servicing_news_type(servicing: Servicing) -> NewsType {
+pub(super) fn servicing_news_type(servicing: Servicing) -> NewsType {
     match servicing {
         Servicing::Nobody => NewsType::IndustryNobody,
         Servicing::Other => NewsType::IndustryOther,
@@ -2556,11 +2556,6 @@ pub(crate) unsafe fn startup_industry_daily_changes(
 /// its native `TileArea` prefix once with pinned scalar layout; no reference spans a callback.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_metadata(owner: *mut Industry) -> *mut Metadata {
-    metadata(owner)
-}
-/// The industry's metadata, for field-sized accesses at their observation points.
-pub(crate) fn metadata(owner: *mut Industry) -> *mut Metadata {
-    // SAFETY: Live owner; only the field's address is taken.
     unsafe { ptr::addr_of_mut!((*owner).metadata) }
 }
 /// # Safety
