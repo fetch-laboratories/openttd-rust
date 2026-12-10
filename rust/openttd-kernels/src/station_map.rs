@@ -13,7 +13,7 @@ use crate::services::Services;
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::tile_type::TileType;
 use crate::tile_type::{MP_STATION, TileIndex};
-use crate::track_type::Track;
+use crate::track_type::{Track, TrackBits};
 
 /// Native `StationGfx`: index of station graphics (`_station_display_datas`).
 #[repr(transparent)]
@@ -410,6 +410,10 @@ impl crate::map_func::World<'_> {
             Axis::AXIS_X
         }
     }
+    /// `GetRailStationTrackBits`: get the trackbits of a rail station tile.
+    pub(crate) fn get_rail_station_track_bits(&self, t: TileIndex) -> TrackBits {
+        crate::track_func::axis_to_track_bits(self.get_rail_station_axis(t), |ok| self.check(ok))
+    }
     /// `HasStationReservation`: get the reservation state of the rail station.
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -444,47 +448,10 @@ impl crate::map_func::World<'_> {
 /// Temporary raw adapters for callers outside workset 03; each delegates to
 /// the typed accessor named after the original.
 impl crate::map_func::World<'_> {
-    #[inline]
-    pub(crate) fn rail_station(&self, t: u32) -> bool {
-        self.is_rail_station_tile(TileIndex(t))
-    }
     pub(crate) fn any_road_stop_tile(&self, t: u32) -> bool {
         self.is_any_road_stop_tile(TileIndex(t))
     }
     pub(crate) fn drive_through_stop_tile(&self, t: u32) -> bool {
         self.is_drive_through_stop_tile(TileIndex(t))
-    }
-    pub(crate) fn drive_through_axis(&self, t: u32) -> u8 {
-        self.get_drive_through_stop_axis(TileIndex(t)).0
-    }
-    pub(crate) fn road_stop_type(&self, t: u32) -> u8 {
-        self.get_road_stop_type(TileIndex(t)).0
-    }
-    pub(crate) fn rail_waypoint_tile(&self, t: u32) -> bool {
-        self.is_rail_waypoint_tile(TileIndex(t))
-    }
-    #[inline]
-    pub(crate) fn station_rail_raw(&self, t: u32) -> bool {
-        self.has_station_tile_rail(TileIndex(t))
-    }
-    #[inline]
-    pub(crate) fn station_road_stop(&self, t: u32) -> bool {
-        self.is_station_road_stop_tile(TileIndex(t))
-    }
-    #[inline]
-    pub(crate) fn bay_stop(&self, t: u32) -> bool {
-        self.is_bay_road_stop_tile(TileIndex(t))
-    }
-    #[inline]
-    pub(crate) fn bay_dir(&self, t: u32) -> u8 {
-        self.get_bay_road_stop_dir(TileIndex(t)).0
-    }
-    #[inline]
-    pub(crate) fn station_blocked(&self, t: u32) -> bool {
-        self.is_station_tile_blocked(TileIndex(t))
-    }
-    #[inline]
-    pub(crate) fn station_axis(&self, t: u32) -> u8 {
-        self.get_rail_station_axis(TileIndex(t)).0
     }
 }

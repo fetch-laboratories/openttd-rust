@@ -567,53 +567,6 @@ pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<(
     m.set_m7(t, m7)
 }
 
-/// `RoadTileType::Depot`, for `script_road.rs` and `road/tests.rs` until their passes.
-pub const ROAD_TILE_DEPOT: u8 = RoadTileType::Depot.0;
-
-/// Raw adapters over base values, for the files no pass has finished.
-impl World<'_> {
-    /// Raw adapter: `GetRoadTileType`.
-    #[inline]
-    pub(crate) fn get_road_tile_type_raw(&self, t: u32) -> u8 {
-        self.get_road_tile_type(TileIndex(t)).0
-    }
-    /// Raw adapter: `IsNormalRoadTile`.
-    #[inline]
-    pub(crate) fn is_normal_road_tile_raw(&self, t: u32) -> bool {
-        self.is_normal_road_tile(TileIndex(t))
-    }
-    /// Raw adapter: `IsLevelCrossingTile`.
-    #[inline]
-    pub(crate) fn is_level_crossing_tile_raw(&self, t: u32) -> bool {
-        self.is_level_crossing_tile(TileIndex(t))
-    }
-    /// Raw adapter: `GetRoadBits`.
-    #[inline]
-    pub(crate) fn get_road_bits_raw(&self, t: u32, tram: bool) -> u8 {
-        self.get_road_bits(TileIndex(t), RoadTramType(tram)).0
-    }
-    /// Raw adapter: `GetPresentRoadTypes`.
-    #[inline]
-    pub(crate) fn get_present_road_types_raw(&self, t: u32) -> u64 {
-        self.get_present_road_types(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetDisallowedRoadDirections`.
-    #[inline]
-    pub(crate) fn get_disallowed_road_directions_raw(&self, t: u32) -> u8 {
-        self.get_disallowed_road_directions(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetCrossingRoadAxis`.
-    #[inline]
-    pub(crate) fn get_crossing_road_axis_raw(&self, t: u32) -> u8 {
-        self.get_crossing_road_axis(TileIndex(t)).0
-    }
-    /// Raw adapter: `GetRoadDepotDirection`.
-    #[inline]
-    pub(crate) fn get_road_depot_direction_raw(&self, t: u32) -> u8 {
-        self.get_road_depot_direction(TileIndex(t)).0
-    }
-}
-
 #[cfg(test)]
 mod crossing_tests {
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
