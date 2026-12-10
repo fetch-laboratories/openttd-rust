@@ -2054,7 +2054,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             if self.world.has_station_reservation(*tile) {
                 return false;
             }
-            (self.pbs.0.set_station)(tile.0, true);
+            self.world.set_rail_station_reservation(*tile, true);
             (self.s.mark_dirty)(tile.0);
             *tile = self
                 .world
@@ -2151,7 +2151,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             while (tile != self.res_fail_tile || td != self.res_fail_td)
                 && self.world.is_compatible_train_station_tile(tile, start)
             {
-                (self.pbs.0.set_station)(tile.0, false);
+                self.world.set_rail_station_reservation(tile, false);
                 tile = self
                     .world
                     .dimensions
@@ -3246,10 +3246,7 @@ mod tests {
             rail,
             train: ptr::null(),
             depot_bits: unreachable1,
-            crossing_bits: unreachable1,
-            station_bits: unreachable1,
             set_depot: unreachable2,
-            set_station: unreachable2,
             set_wormhole: unreachable2,
             try_track: unreachable2,
             unreserve_track: unreachable2,

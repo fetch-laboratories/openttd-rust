@@ -42,10 +42,7 @@ pub struct PbsServices {
     pub rail: *const RailMapServices,
     pub train: *const crate::train::Leaves,
     pub depot_bits: extern "C" fn(u32) -> TrackBits,
-    pub crossing_bits: extern "C" fn(u32) -> TrackBits,
-    pub station_bits: extern "C" fn(u32) -> TrackBits,
     pub set_depot: extern "C" fn(u32, bool) -> (),
-    pub set_station: extern "C" fn(u32, bool) -> (),
     pub set_wormhole: extern "C" fn(u32, bool) -> (),
     pub try_track: extern "C" fn(u32, u8) -> bool,
     pub unreserve_track: extern "C" fn(u32, u8) -> (),
@@ -173,12 +170,12 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_ROAD => {
                 if w.is_level_crossing(t) {
-                    return (self.0.crossing_bits)(t.0);
+                    return w.get_crossing_reservation_track_bits(t);
                 }
             }
             TileType::MP_STATION => {
                 if w.has_station_rail(t) {
-                    return (self.0.station_bits)(t.0);
+                    return w.get_station_reservation_track_bits(t);
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
@@ -215,7 +212,7 @@ impl<'a> Pbs<'a> {
         });
 
         loop {
-            (self.0.set_station)(tile.0, b);
+            w.set_rail_station_reservation(tile, b);
             (s.mark_dirty)(tile.0);
             tile = self.map().tile_add(tile, diff, native_check);
             if !w.is_compatible_train_station_tile(tile, start) {
@@ -287,7 +284,7 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_STATION => {
                 if w.has_station_rail(tile) && !w.has_station_reservation(tile) {
-                    (self.0.set_station)(tile.0, true);
+                    w.set_rail_station_reservation(tile, true);
                     if trigger_stations {
                         let st = (self.0.station)(tile.0);
                         // The PBS comparison probe interposes these two exports
@@ -347,7 +344,7 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_STATION => {
                 if w.has_station_rail(tile) {
-                    (self.0.set_station)(tile.0, false);
+                    w.set_rail_station_reservation(tile, false);
                     (s.mark_dirty)(tile.0);
                 }
             }
@@ -585,10 +582,7 @@ impl<'a> Pbs<'a> {
                 && is_tile_type(s, res_tile, TileType::MP_TUNNELBRIDGE)
             {
                 /* The target tile is a bridge/tunnel, also check the other end tile. */
-                self.check_trains_on_track(
-                    &mut ftoti,
-                    World::new(self.shared()).get_other_tunnel_bridge_end(res_tile),
-                );
+                self.check_trains_on_track(&mut ftoti, w.get_other_tunnel_bridge_end(res_tile));
                 if !ftoti.best.record.is_null() {
                     train_on_res.write(ftoti.best.first());
                     crate::witness::hit(crate::witness::PBS_OTHER_END_TRAIN);
@@ -664,10 +658,7 @@ impl<'a> Pbs<'a> {
 
             /* Special case for bridges/tunnels: check the other end as well. */
             if is_tile_type(s, res_tile, TileType::MP_TUNNELBRIDGE) {
-                self.check_trains_on_track(
-                    &mut ftoti,
-                    World::new(self.shared()).get_other_tunnel_bridge_end(res_tile),
-                );
+                self.check_trains_on_track(&mut ftoti, w.get_other_tunnel_bridge_end(res_tile));
                 if !ftoti.best.record.is_null() {
                     crate::witness::hit(crate::witness::PBS_OTHER_END_TRAIN);
                     return ftoti.best;
@@ -979,10 +970,7 @@ crate::abi::layouts! {
         rail,
         train,
         depot_bits,
-        crossing_bits,
-        station_bits,
         set_depot,
-        set_station,
         set_wormhole,
         try_track,
         unreserve_track,
