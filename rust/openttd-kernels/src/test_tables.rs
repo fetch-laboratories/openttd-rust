@@ -612,7 +612,6 @@ pub(crate) const TILE_OWNERS: crate::tile_owner::Services = crate::tile_owner::S
 };
 /// `crate::ground::ClearServices` with every entry unreachable.
 pub(crate) const CLEAR_GROUND: crate::ground::ClearServices = crate::ground::ClearServices {
-    set_ground: unreachable3,
     set_counter: unreachable2,
     clear_snow: unreachable1,
     make_clear: unreachable3,

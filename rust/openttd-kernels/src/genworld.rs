@@ -82,10 +82,6 @@ pub type GWAbortProc = extern "C" fn();
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct GenWorldProgress(pub u8);
-#[allow(
-    dead_code,
-    reason = "the header's full stage list; native callers name the stages Rust does not"
-)]
 impl GenWorldProgress {
     /// Initialize/allocate the map, start economy
     pub const GWP_MAP_INIT: Self = Self(0);
@@ -95,16 +91,8 @@ impl GenWorldProgress {
     pub const GWP_RIVER: Self = Self(2);
     /// Make rough and rocky areas
     pub const GWP_ROUGH_ROCKY: Self = Self(3);
-    /// Generate towns
-    pub const GWP_TOWN: Self = Self(4);
-    /// Generate industries
-    pub const GWP_LAND_INDUSTRY: Self = Self(5);
-    /// Generate industries
-    pub const GWP_WATER_INDUSTRY: Self = Self(6);
     /// Generate objects (radio tower, light houses)
     pub const GWP_OBJECT: Self = Self(7);
-    /// Generate trees
-    pub const GWP_TREE: Self = Self(8);
     /// Initialize the game
     pub const GWP_GAME_INIT: Self = Self(9);
     /// Runs the tile loop 1280 times to make snow etc
@@ -113,8 +101,6 @@ impl GenWorldProgress {
     pub const GWP_RUNSCRIPT: Self = Self(11);
     /// Really prepare to start the game
     pub const GWP_GAME_START: Self = Self(12);
-    /// The number of stages.
-    pub const GWP_CLASS_COUNT: Self = Self(13);
 }
 
 /// Properties of current genworld process
@@ -1101,11 +1087,11 @@ mod tests {
     extern "C" fn current_company() -> u8 {
         CURRENT.get()
     }
-    extern "C" fn set_local_company_id(company: u8) {
-        LOCAL.set(company);
+    extern "C" fn set_local_company_id(id: u8) {
+        LOCAL.set(id);
     }
-    extern "C" fn set_current_company(company: u8) {
-        CURRENT.set(company);
+    extern "C" fn set_current_company(id: u8) {
+        CURRENT.set(id);
     }
     extern "C" fn company_valid(_: u8) -> bool {
         false
