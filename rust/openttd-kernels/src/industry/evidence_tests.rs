@@ -1,18 +1,18 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Absent-NewGRF industry tile triggers, rare builtin animation states and tile acceptance
-//! (#736 W).
+//! Absent-NewGRF industry tile triggers, rare builtin animation states and tile acceptance.
 //!
-//! Moved from `tools/migration/industry-lifecycle-gap.cpp`, which ran the pinned original's
-//! trigger, randomisation, `AnimateTile_Industry` and `AddAcceptedCargo_Industry` bodies
-//! beside these production entries in one stub world and compared the two. The original's
-//! side is frozen in `lifecycle-oracle.txt` (`python3 tools/oracle-capture.py
-//! industry_lifecycle`); these tests rebuild the same stub world around the production
-//! entries. Each stub records its call as `kind:a:b:c` in call order, with the kinds the
+//! `lifecycle-oracle.txt` holds the pinned original's trigger, randomisation,
+//! `AnimateTile_Industry` and `AddAcceptedCargo_Industry` bodies run in the stub world of the
+//! probe `tools/migration/industry-lifecycle-gap.cpp`, which `python3 tools/oracle-capture.py
+//! industry_lifecycle` builds at its pinned commit and runs; these tests rebuild the same stub
+//! world around the production entries. Each stub records its call as `kind:a:b:c` in call order, with the kinds the
 //! oracle header lists, and a draw as its kind alone: the draws are the fixture's linear
 //! congruential generator, so a draw's value follows from the seed and the draw count.
 //! The resolver, cargo translation and map leaves stand in for the native ones as the probe's
-//! did, and the probe's animation callback is recorded at the resolver; the tests prove the Rust decisions, the order
+//! do, and the probe's animation callback is recorded at the resolver; the tests prove the
+//! Rust decisions, the order
 //! of their leaf calls and draws, and the values they write.
+#![deny(unsafe_code)]
 use super::lifecycle::{AnimationSpec, LifecycleServices, RandomisationSpec};
 use super::*;
 use crate::animated_tile_map::AnimatedTileState;
@@ -61,14 +61,15 @@ struct World {
     tick: u64,
     toffee: Vec<u8>,
     /// Acceptance: the callback results, whether the amount callback rewrites the industry's
-    /// first accepted cargo, and the owner it rewrites.
+    /// first accepted cargo, and the owner it rewrites: the address of the test's `Industry`
+    /// allocation, held as an integer since the world's `Mutex` static needs a `Send` value.
     accept_result: u16,
     amount_result: u16,
     mutate_accepted: bool,
     owner: usize,
 }
 
-/// Process-wide, as the probe's globals were; each test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are; each test holds `GLOBAL_LOCK`.
 static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| Mutex::new(World::default()));
 /// `_settings_client.sound.ambient`.
 static AMBIENT: AtomicBool = AtomicBool::new(false);
@@ -81,7 +82,7 @@ fn record(entry: [u32; 4]) {
     with(|w| w.trace.push(entry));
 }
 
-/// The native `Industry` shell the probe's stubs passed through.
+/// The native `Industry` shell the probe's stubs pass through.
 static SHELL: u8 = 0;
 
 fn shell() -> *mut c_void {
@@ -93,8 +94,8 @@ fn shell() -> *mut c_void {
     clippy::cast_possible_truncation,
     reason = "the fixture's gfx is its tile index"
 )]
-fn spec_token(tile: u32) -> *const c_void {
-    get_industry_tile_spec(IndustryGfx(tile as u16))
+fn spec_token(tile: TileIndex) -> *const c_void {
+    get_industry_tile_spec(IndustryGfx(tile.0 as u16))
         .cast_const()
         .cast()
 }
@@ -127,7 +128,7 @@ extern "C" fn play_sound(tile: u32, sound: u16) {
     let frame = crate::map_func::World::new(shared).get_animation_frame(TileIndex(tile));
     record([11, tile, sound.into(), frame.into()]);
 }
-unsafe extern "C" fn set_construction_stage(tile: u32, stage: u8) {
+extern "C" fn set_construction_stage(tile: u32, stage: u8) {
     with(|w| w.stage = stage);
     record([10, tile, stage.into(), 0]);
 }
@@ -136,29 +137,29 @@ unsafe extern "C" fn set_construction_stage(tile: u32, stage: u8) {
     clippy::cast_possible_truncation,
     reason = "the fixture's gfx is its tile index"
 )]
-unsafe extern "C" fn randomisation_spec(tile: u32) -> RandomisationSpec {
+extern "C" fn randomisation_spec(tile: u32) -> RandomisationSpec {
     RandomisationSpec {
         gfx: tile as u16,
         enabled: with(|w| w.enabled[tile as usize]),
     }
 }
-unsafe extern "C" fn random_triggers(tile: u32) -> u8 {
+extern "C" fn random_triggers(tile: u32) -> u8 {
     with(|w| w.tiles[tile as usize].triggers)
 }
-unsafe extern "C" fn set_random_triggers(tile: u32, bits: u8) {
+extern "C" fn set_random_triggers(tile: u32, bits: u8) {
     with(|w| w.tiles[tile as usize].triggers = bits);
     record([1, tile, bits.into(), 0]);
 }
-unsafe extern "C" fn random_bits(tile: u32) -> u8 {
+extern "C" fn random_bits(tile: u32) -> u8 {
     with(|w| w.tiles[tile as usize].bits)
 }
-unsafe extern "C" fn set_random_bits(tile: u32, bits: u8) {
+extern "C" fn set_random_bits(tile: u32, bits: u8) {
     with(|w| w.tiles[tile as usize].bits = bits);
     record([2, tile, bits.into(), 0]);
 }
-unsafe extern "C" fn animation_spec(tile: u32) -> AnimationSpec {
+extern "C" fn animation_spec(tile: u32) -> AnimationSpec {
     AnimationSpec {
-        spec: spec_token(tile),
+        spec: spec_token(TileIndex(tile)),
         triggers: with(|w| w.spec_triggers[tile as usize]),
     }
 }
@@ -171,21 +172,21 @@ extern "C" fn gfx(tile: u32) -> u16 {
     // The builtin cases animate one gfx; elsewhere the gfx is the tile index.
     with(|w| if w.builtin { w.gfx } else { tile as u16 })
 }
-unsafe extern "C" fn set_gfx(tile: u32, gfx: u16) {
+extern "C" fn set_gfx(tile: u32, gfx: u16) {
     with(|w| w.gfx = gfx);
     record([9, tile, gfx.into(), 0]);
 }
-unsafe extern "C" fn animation_loop(_: u32) -> u8 {
+extern "C" fn animation_loop(_: u32) -> u8 {
     with(|w| w.animation_loop)
 }
-unsafe extern "C" fn set_animation_loop(tile: u32, count: u8) {
+extern "C" fn set_animation_loop(tile: u32, count: u8) {
     with(|w| w.animation_loop = count);
     record([7, tile, count.into(), 0]);
 }
-unsafe extern "C" fn toffee_offset(frame: u8) -> u8 {
+extern "C" fn toffee_offset(frame: u8) -> u8 {
     with(|w| w.toffee[usize::from(frame)])
 }
-unsafe extern "C" fn tile_industry(_: u32) -> TileIndustry {
+extern "C" fn tile_industry(_: u32) -> TileIndustry {
     TileIndustry {
         shell: shell().cast(),
         owner: with(|w| w.owner) as *mut Industry,
@@ -457,6 +458,7 @@ struct AnimationScope {
     queue: Vec<u32>,
 }
 impl AnimationScope {
+    #[allow(unsafe_code, reason = "swaps the process-wide animation table")]
     fn new(table: &'static crate::animated_tile::Services) -> Self {
         let queue = (0..crate::animated_tile::openttd_rust_animation_count())
             .map(|i| crate::animated_tile::openttd_rust_animation_at(i))
@@ -467,8 +469,9 @@ impl AnimationScope {
     }
 }
 impl Drop for AnimationScope {
+    #[allow(unsafe_code, reason = "restores the process-wide animation table")]
     fn drop(&mut self) {
-        crate::animated_tile::openttd_rust_animation_initialize();
+        crate::animated_tile::initialize_animated_tiles();
         for &tile in &self.queue {
             crate::animated_tile::openttd_rust_animation_append(tile);
         }
@@ -529,6 +532,10 @@ fn install_map(
     clippy::cast_possible_truncation,
     reason = "the fixture's per-tile bytes and the industry's random word wrap as its uint8_t and uint16_t fields do"
 )]
+#[allow(
+    unsafe_code,
+    reason = "writes and reads the industry owner's random word and runs the production entries"
+)]
 fn lifecycle_case(
     industries: &Services,
     owner: *mut Industry,
@@ -555,7 +562,7 @@ fn lifecycle_case(
     // metadata lives across the call.
     // SAFETY: The caller's live owner; a field-sized write with no live reference.
     let random = unsafe {
-        let metadata = openttd_rust_industry_metadata(owner);
+        let metadata = &raw mut (*owner).metadata;
         ptr::addr_of_mut!((*metadata).random).write(seed as u16);
         metadata
     };
@@ -627,6 +634,10 @@ fn lifecycle_case(
 }
 
 #[test]
+#[allow(
+    unsafe_code,
+    reason = "writes the industry owner's layout and destroys the owner"
+)]
 fn lifecycle_triggers_match_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
@@ -638,7 +649,7 @@ fn lifecycle_triggers_match_original() {
     let roots = install_roots(0..7);
     // SAFETY: The live owner allocated above.
     unsafe {
-        let metadata = &mut *openttd_rust_industry_metadata(owner);
+        let metadata = &mut (*owner).metadata;
         (metadata.tile, metadata.width, metadata.height) = (0, 3, 2);
     }
     let mut cases = Vec::new();
@@ -755,6 +766,7 @@ fn set_builtin_spec(gfx: u16, custom: bool) {
 }
 
 #[test]
+#[allow(unsafe_code, reason = "reads and restores the process-wide tile specs")]
 fn builtin_animation_matches_original() {
     const GFXS: [u16; 15] = [
         1, 10, 30, 31, 32, 48, 88, 143, 148, 151, 155, 162, 165, 174, 175,
@@ -859,6 +871,10 @@ static STAND_IN_FILE: u8 = 0;
 
 /// One acceptance case on tile 2, spec 2: `[flags, pattern]` select the spec's flags,
 /// masks and accepted cargoes, `[accept, amounts]` the two callback results.
+#[allow(
+    unsafe_code,
+    reason = "fills the industry owner's accepted list and the tile spec and runs the acceptance entry"
+)]
 fn acceptance_case(
     tiles: &TileServices,
     owner: *mut Industry,
@@ -875,11 +891,20 @@ fn acceptance_case(
     // SAFETY: The live owner and spec; serialized by the lock.
     unsafe {
         openttd_rust_industry_accepted_resize(owner, 4);
-        for (slot, cargo) in [2, 5, 255, 2].into_iter().enumerate() {
+        for (slot, cargo) in [2, 5, CargoType::INVALID_CARGO.0, 2]
+            .into_iter()
+            .enumerate()
+        {
             (*accepted(owner, slot)).cargo = cargo;
         }
-        (*spec).special_flags = (flags & 1) << 1;
-        (*spec).callback_mask = ((flags & 2) << 2) | (flags & 4);
+        // Case bit 0 sets `AcceptsAllCargo`, bit 1 the `AcceptCargo` callback and bit 2 the
+        // `CargoAcceptance` callback.
+        (*spec).special_flags =
+            (flags & 1) << crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.0;
+        (*spec).callback_mask = (((flags >> 1) & 1)
+            << crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.0)
+            | (((flags >> 2) & 1)
+                << crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.0);
         for n in 0..16_u8 {
             (*spec).accepts_cargo[usize::from(n)] = match pattern {
                 0 => CargoType::INVALID_CARGO.0,
@@ -911,7 +936,30 @@ fn acceptance_case(
     out
 }
 
+/// The acceptance fixture writes its cargo sentinel and its three flags by name; the original's
+/// encodings are pinned here, independently of the constants the acceptance body tests.
 #[test]
+fn acceptance_fixture_encodings_are_the_originals() {
+    assert_eq!(CargoType::INVALID_CARGO.0, 0xFF);
+    assert_eq!(
+        crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.0,
+        1
+    );
+    assert_eq!(
+        crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.0,
+        2
+    );
+    assert_eq!(
+        crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.0,
+        3
+    );
+}
+
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "saves and restores the tile spec and destroys the industry owner"
+)]
 fn tile_acceptance_matches_original() {
     /// The fixture's cargo translation: slot `n` is label `(n * 3 + 2) % 64 + 1`, which
     /// is cargo `(n * 3 + 2) % 64`; slot 31 is the invalid label.

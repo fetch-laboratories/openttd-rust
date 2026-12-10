@@ -1,19 +1,23 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Action 0F parsing and town-name generation (#736 W).
+//! Action 0F parsing and town-name generation.
 //!
-//! Moved from `GrfTownNames` of `tools/simulation/newgrf-loading-console.cpp`. The action
-//! bytes are that fixture's, and `name-oracle.txt` is the unchanged original's log for
-//! them (see its header). The reload phase is exercised by parsing again after
-//! `clean_up`. Status and error leaves only record the Rust decision. The console keeps
+//! The action bytes are those of `GrfTownNames` in
+//! `tools/simulation/newgrf-loading-console.cpp`, and `name-oracle.txt` is the unchanged
+//! original's log for them (see its header). The reload phase is exercised by parsing again
+//! after `clean_up`. Status and error leaves only record the Rust decision. The console keeps
 //! native style lookup and display through `GetGRFTownNameName` and `GetString`, the
 //! truncated file's loader error, and founding towns with these styles.
+//!
+//! The town-name and text lists and the loader's state are process-wide; the test holds
+//! `GLOBAL_LOCK`, which serializes every access to them, and the fixture's tables live for
+//! the whole test.
+#![deny(unsafe_code)]
 use super::*;
 use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
 use crate::newgrf_loading::{Services as LoadingServices, TEST_TABLE};
 use crate::table::strings::STR_NEWGRF_ERROR_INVALID_ID;
 use crate::test_tables::SHARED;
-use std::mem::MaybeUninit;
-use std::ptr::{addr_of_mut, null_mut};
+use std::ptr::null_mut;
 use std::sync::Mutex;
 
 static STATUSES: Mutex<Vec<GRFStatus>> = Mutex::new(Vec::new());
@@ -38,12 +42,18 @@ extern "C" fn errors_emplace_back(
     std::ptr::dangling_mut()
 }
 extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
+#[allow(unsafe_code, reason = "reads the GRFID of the fixture's file record")]
 extern "C" fn grf_file_id(file: *const c_void) -> u32 {
+    // SAFETY: `file` is a GRFID the fixture leaked for the process (`Fixture::load`).
     unsafe { file.cast::<u32>().read() }
 }
 extern "C" fn grf_file_version(_: *const c_void) -> u8 {
     8
 }
+#[allow(
+    unsafe_code,
+    reason = "the text visitor's callback signature and its borrowed text bytes"
+)]
 unsafe extern "C" fn visit_text(
     _: *const c_void,
     grfid: u32,
@@ -53,6 +63,7 @@ unsafe extern "C" fn visit_text(
     returned: u32,
     text: ByteSpan,
 ) {
+    // SAFETY: The visitor passes a live span of the text table's bytes for the call.
     let bytes = unsafe { std::slice::from_raw_parts(text.data, text.size) }.to_vec();
     TEXT_ROWS
         .lock()
@@ -149,7 +160,8 @@ fn hex(bytes: &[u8]) -> String {
 struct Fixture {
     shared: crate::services::Services,
     text: crate::newgrf_text::Services,
-    engine: Box<MaybeUninit<crate::engine_loading::Services>>,
+    /// Its own allocation, so that the loader's pointer to it outlives the fixture's borrows.
+    engine: Box<crate::engine_loading::Services>,
     loading: LoadingServices,
 }
 impl Fixture {
@@ -160,14 +172,11 @@ impl Fixture {
         let mut f = Box::new(Self {
             shared,
             text: crate::newgrf_text::test_services(),
-            engine: Box::new(MaybeUninit::zeroed()),
+            engine: Box::new(crate::engine_loading::TEST_TABLE),
             loading: TEST_TABLE,
         });
-        // Only `shared` of this zeroed table is ever read, through raw pointers.
-        unsafe {
-            addr_of_mut!((*f.engine.as_mut_ptr()).shared).write(&raw const f.shared);
-        }
-        f.loading.engine = f.engine.as_ptr();
+        f.engine.shared = &raw const f.shared;
+        f.loading.engine = &raw const *f.engine;
         f.loading.text = &raw const f.text;
         f.loading.set_status = set_status;
         f.loading.errors_find = errors_find;
@@ -176,10 +185,15 @@ impl Fixture {
         f
     }
     /// One file's actions in order; a read failure ends the file, as the loader's error frame.
+    #[allow(
+        unsafe_code,
+        reason = "the loader's process-wide state and the action reader"
+    )]
     fn load(&self, id: &[u8; 4], actions: &[Vec<u8>]) -> bool {
         // The file record lives for the whole test process, as the loader's GRFFile does.
         let grf = Box::leak(Box::new(grfid(*id)));
         let state = newgrf_loading::cur_gps();
+        // SAFETY: The module's contract: the loader state, serialized by the lock.
         unsafe {
             (*state).grffile = std::ptr::from_mut(grf).cast();
             (*state).skip_sprites = 0;
@@ -187,17 +201,21 @@ impl Fixture {
         for action in actions {
             // SAFETY: `action` outlives the reader and is not written.
             let mut reader = unsafe { ByteReader::new(action.as_ptr(), action.len()) };
+            // SAFETY: The module's contract; the fixture's tables are live.
             if unsafe { feature_town_name(&self.loading, &mut reader) }.is_err() {
                 return false;
             }
             // Other files' actions are skipped after a disable; this file has none left.
+            // SAFETY: As above; one field-sized read.
             if unsafe { (*newgrf_loading::cur_gps()).skip_sprites } < 0 {
                 return true;
             }
         }
         true
     }
+    #[allow(unsafe_code, reason = "clears and initialises the process-wide lists")]
     fn load_all(&mut self) {
+        // SAFETY: The module's contract.
         unsafe {
             clean_up_grf_town_names();
             crate::newgrf_text::clean_up_strings();
@@ -206,10 +224,13 @@ impl Fixture {
         assert!(self.load(b"TNX5", &actions_bad()));
         assert!(self.load(b"TNB5", &actions_b()));
         assert!(!self.load(b"TNS5", &actions_short()));
+        // SAFETY: The module's contract.
         unsafe { init_grf_town_generator_names() };
     }
+    #[allow(unsafe_code, reason = "generates from the process-wide lists")]
     fn name(id: u32, gen_: u16, seed: u32) -> Vec<u8> {
         let mut out = Vec::new();
+        // SAFETY: The module's contract.
         unsafe {
             grf_town_name_generate(&mut |part| out.extend_from_slice(part), id, gen_, seed);
         };
@@ -217,7 +238,12 @@ impl Fixture {
     }
 }
 impl Drop for Fixture {
+    #[allow(
+        unsafe_code,
+        reason = "clears the process-wide lists and the loader state"
+    )]
     fn drop(&mut self) {
+        // SAFETY: The module's contract.
         unsafe {
             clean_up_grf_town_names();
             crate::newgrf_text::clean_up_strings();
@@ -228,11 +254,29 @@ impl Drop for Fixture {
     }
 }
 
+#[allow(unsafe_code, reason = "reads the process-wide lists")]
 fn names() -> Vec<StringID> {
+    // SAFETY: The module's contract; the slice is copied before the next list change.
     unsafe { get_grf_town_name_list() }.to_vec()
+}
+/// `GetGRFTownNameId`.
+#[allow(unsafe_code, reason = "reads the process-wide lists")]
+fn name_id(gen_: u16) -> u32 {
+    // SAFETY: The module's contract.
+    unsafe { get_grf_town_name_id(gen_) }
+}
+/// `GetGRFTownNameType`.
+#[allow(unsafe_code, reason = "reads the process-wide lists")]
+fn name_type(gen_: u16) -> u16 {
+    // SAFETY: The module's contract.
+    unsafe { get_grf_town_name_type(gen_) }
 }
 
 #[test]
+#[allow(
+    unsafe_code,
+    reason = "looks up a file's town names in the process-wide lists"
+)]
 fn action_0f_parsing_and_generation_match_the_original() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     STATUSES.lock().unwrap().clear();
@@ -245,14 +289,11 @@ fn action_0f_parsing_and_generation_match_the_original() {
     assert_eq!(first.len(), 4);
     let ids = [*b"TNA5", *b"TNA5", *b"TNB5", *b"TNS5"].map(grfid);
     for (gen_, id) in (0_u16..).zip(ids) {
-        assert_eq!(unsafe { get_grf_town_name_id(gen_) }, id);
+        assert_eq!(name_id(gen_), id);
     }
-    assert_eq!(unsafe { get_grf_town_name_type(1) }, 1);
-    assert_eq!(unsafe { get_grf_town_name_id(4) }, 0);
-    assert_eq!(
-        u32::from(unsafe { get_grf_town_name_type(4) }),
-        SPECSTR_TOWNNAME_START.0
-    );
+    assert_eq!(name_type(1), 1);
+    assert_eq!(name_id(4), 0);
+    assert_eq!(u32::from(name_type(4)), SPECSTR_TOWNNAME_START.0);
 
     let (tna, tnb, tns, tnx) = (
         grfid(*b"TNA5"),
@@ -268,6 +309,7 @@ fn action_0f_parsing_and_generation_match_the_original() {
     assert_eq!(Fixture::name(tna, 1, 0xFFFF), b"Y Hill");
     assert_eq!(Fixture::name(tnb, 0, 0), "Gam\u{20ac}".as_bytes());
     // The invalid reference deleted its entry and disabled its file.
+    // SAFETY: The module's contract.
     assert!(unsafe { get_grf_town_name(tnx) }.is_null());
     assert_eq!(Fixture::name(tnx, 0, 0), b"");
     assert_eq!(*STATUSES.lock().unwrap(), [GRFStatus::GCS_DISABLED]);
@@ -283,11 +325,16 @@ fn action_0f_parsing_and_generation_match_the_original() {
     check_oracle(&names());
 }
 
+#[allow(
+    unsafe_code,
+    reason = "visits the process-wide text table and runs the built-in generator"
+)]
 fn check_oracle(list: &[StringID]) {
     let builtin = crate::services::fixture(null_mut(), random);
     let mut styles = 0;
     let mut samples = 0;
     TEXT_ROWS.lock().unwrap().clear();
+    // SAFETY: The module's contract.
     unsafe { crate::newgrf_text::visit(std::ptr::null(), visit_text) };
     let rows = std::mem::take(&mut *TEXT_ROWS.lock().unwrap());
     for row in include_str!("name-oracle.txt")
@@ -299,11 +346,8 @@ fn check_oracle(list: &[StringID]) {
         if field[0] == "style" {
             styles += 1;
             let id = u32::from_str_radix(field[2], 16).unwrap();
-            assert_eq!(unsafe { get_grf_town_name_id(gen_) }, id, "{row}");
-            assert_eq!(
-                u32::from(unsafe { get_grf_town_name_type(gen_) }),
-                field[3].parse::<u32>().unwrap()
-            );
+            assert_eq!(name_id(gen_), id, "{row}");
+            assert_eq!(u32::from(name_type(gen_)), field[3].parse::<u32>().unwrap());
             if field[4] == "true" {
                 // The console's default language selects the US name of the first style.
                 let name = list[usize::from(gen_)].0;
@@ -320,15 +364,18 @@ fn check_oracle(list: &[StringID]) {
             let seed = u32::from_str_radix(field[2], 16).unwrap();
             let expected = field.get(3).copied().unwrap_or("");
             let actual = if usize::from(gen_) < list.len() {
-                let id = unsafe { get_grf_town_name_id(gen_) };
-                let kind = unsafe { get_grf_town_name_type(gen_) };
+                let id = name_id(gen_);
+                let kind = name_type(gen_);
                 hex(&Fixture::name(id, kind, seed))
             } else {
                 // The built-in English generator, which the fallback selects.
+                // SAFETY: The fixture's shared table is live for the call.
                 let owner = unsafe {
                     crate::townname::openttd_rust_townname_generate(&raw const builtin, 0, seed)
                 };
+                // SAFETY: The generated name, released once below.
                 let text = hex(unsafe { &*owner }.as_bytes());
+                // SAFETY: As above.
                 unsafe { crate::townname::openttd_rust_townname_destroy(owner) };
                 text
             };

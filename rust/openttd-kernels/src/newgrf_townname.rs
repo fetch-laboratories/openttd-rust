@@ -21,10 +21,6 @@ use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_UNDEFINED};
 use std::ffi::c_void;
 use std::ptr;
 
-#[allow(
-    unsafe_code,
-    reason = "the tests' fixture tables and the process-wide lists"
-)]
 #[cfg(test)]
 mod evidence_tests;
 

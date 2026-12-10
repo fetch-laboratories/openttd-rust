@@ -4,6 +4,7 @@
 //! records the window, news, script event and GUI calls in one ordered list.
 use super::*;
 use crate::company::Finances;
+use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::news_func::testing::{Effect as News, Param, encoded};
 use crate::rail_type::RailType;
 use crate::road_type::RoadTypeLabel;
@@ -28,7 +29,7 @@ thread_local! {
     static ENGINES: RefCell<Vec<*mut Lifecycle>> = const { RefCell::new(Vec::new()) };
     static COMPANIES: Cell<u32> = const { Cell::new(0) };
     static VEHICLES: RefCell<Vec<VehicleRef>> = const { RefCell::new(Vec::new()) };
-    static LOCAL: Cell<u8> = const { Cell::new(0) };
+    static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID(0)) };
 }
 
 fn push(call: Call) {
@@ -59,16 +60,16 @@ struct Settings {
     never_expire_vehicles: Cell<bool>,
 }
 
-/// The fixture engine `index`.
-fn engine(index: u16) -> EngineRef {
-    EngineRef::of(ENGINES.with(|e| e.borrow()[usize::from(index)]))
+/// The fixture engine `id`.
+fn engine(id: EngineID) -> EngineRef {
+    EngineRef::of(ENGINES.with(|e| e.borrow()[usize::from(id.0)]))
 }
 /// A fresh enabled engine record of `type` in the temperate climate.
 fn record(r#type: VehicleType) -> Lifecycle {
     let mut e = Lifecycle::default();
     e.r#type = r#type;
     e.vehicle_info_type = r#type;
-    e.info.climates = 1;
+    e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).0;
     e.info.string_id = 0;
     // The original's tables start every engine with no parent variant.
     e.info.variant_id = EngineID::INVALID;
@@ -92,7 +93,7 @@ extern "C" fn engine_next(from: u32) -> *const Lifecycle {
     engine_by_id(u16::try_from(from).unwrap_or(u16::MAX))
 }
 extern "C" fn local_company() -> u8 {
-    LOCAL.get()
+    LOCAL.get().0
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
@@ -111,7 +112,7 @@ extern "C" fn vehicle_cargo(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
     0
 }
 extern "C" fn vehicle_engine(_: VehicleRef) -> EngineRef {
-    engine(0)
+    engine(EngineID(0))
 }
 extern "C" fn vehicle_resolver() -> *const crate::newgrf_vehicle::Services {
     #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
@@ -206,9 +207,9 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
     });
     COMPANIES.set(companies);
     VEHICLES.with(|v| v.borrow_mut().clear());
-    LOCAL.set(0);
+    LOCAL.set(CompanyID(0));
     let values: &'static Settings = Box::leak(Box::new(Settings {
-        climate: Cell::new(0),
+        climate: Cell::new(LandscapeType::Temperate.0),
         max_trains: Cell::new(500),
         max_roadveh: Cell::new(500),
         max_ships: Cell::new(300),
@@ -308,11 +309,11 @@ fn train(wagon: bool) -> Lifecycle {
     let mut e = record(VehicleType::TRAIN);
     e.vehicle_info = records::VehicleInfo {
         rail: records::RailVehicleInfo {
-            railtypes: 1,
+            railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
             railveh_type: if wagon {
                 RailVehicleTypes::RAILVEH_WAGON.0
             } else {
-                0
+                RailVehicleTypes::RAILVEH_SINGLEHEAD.0
             },
             capacity: 1,
             ..records::RailVehicleInfo::default()
@@ -328,7 +329,7 @@ fn train(wagon: bool) -> Lifecycle {
 #[test]
 fn new_vehicle_available_orders_its_windows_event_and_news() {
     let (s, _) = fixture(vec![train(true), train(true), road()], 0);
-    let e = engine(2);
+    let e = engine(EngineID(2));
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
     assert!(e.company_avail().all());
@@ -390,14 +391,14 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
 
     // Neither for a road vehicle no company may build, though it has news.
     let (s, settings) = fixture(vec![train(true), train(true), road()], 0);
-    let e = engine(2);
+    let e = engine(EngineID(2));
     settings.max_roadveh.set(0);
     new_vehicle_available(s, e);
     assert_eq!(calls(), [refresh, toolbar, close]);
 
     // A wagon becomes available but introduces nothing.
     let (s, _) = fixture(vec![train(true)], 0);
-    let e = engine(0);
+    let e = engine(EngineID(0));
     new_vehicle_available(s, e);
     assert_eq!(e.flags(), EngineFlags::from_element(EngineFlag::Available));
     assert!(e.company_avail().all());
@@ -460,16 +461,16 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
     );
 
     // An available engine ends the check.
-    let e = engine(2);
+    let e = engine(EngineID(2));
     e.set_flags(EngineFlags::from_element(EngineFlag::Available));
     e.set_company_avail(*CompanyMask::default().set(CompanyID(3)));
     check_engines(s);
     assert_eq!(calls(), []);
 
     // With no enabled engine but the wagon, nothing is available at all.
-    for index in [0, 2] {
+    for index in [EngineID(0), EngineID(2)] {
         // SAFETY: The fixture's live record, with no view of it open.
-        unsafe { (*engine(index).as_ptr().cast_mut()).info.climates = 0 };
+        unsafe { (*engine(index).as_ptr().cast_mut()).info.climates = LandscapeTypes::EMPTY.0 };
     }
     check_engines(s);
     assert_eq!(
@@ -494,7 +495,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     set_year_engine_aging_stops_value(CalendarYear(i32::MAX));
     // Engine 1 is offered to company 1, the only company running trains.
     let (s, settings) = fixture(vec![train(true), train(false)], 2);
-    LOCAL.set(1);
+    LOCAL.set(CompanyID(1));
     let finances = company_finances(company_get(CompanyID(1)));
     write_field!(finances, block_preview, 0);
     write_field!(finances, old_economy[0].performance_history, 10);
@@ -502,7 +503,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     // SAFETY: The fresh record.
     unsafe { (*v).owner = CompanyID(1) };
     VEHICLES.with(|vs| vs.borrow_mut().push(VehicleRef::of(v)));
-    let e = engine(1);
+    let e = engine(EngineID(1));
     let offer = || {
         e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));
         e.set_preview_company(CompanyID::INVALID);
@@ -525,7 +526,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     assert_eq!(offer(), [event.clone(), window.clone()]);
     settings.ai_disable_veh_train.set(true);
     assert_eq!(offer(), [window]);
-    LOCAL.set(0);
+    LOCAL.set(CompanyID(0));
     assert_eq!(offer(), []);
     settings.ai_disable_veh_train.set(false);
     assert_eq!(offer(), [event]);
@@ -552,13 +553,16 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
 #[test]
 fn clear_last_variant_resets_only_same_type_engines_naming_the_engine() {
     let (s, _) = fixture(vec![train(false), train(false), road(), train(false)], 0);
-    engine(1).set_display_last_variant(EngineID(0));
-    engine(2).set_display_last_variant(EngineID(0));
-    engine(3).set_display_last_variant(EngineID(2));
+    engine(EngineID(1)).set_display_last_variant(EngineID(0));
+    engine(EngineID(2)).set_display_last_variant(EngineID(0));
+    engine(EngineID(3)).set_display_last_variant(EngineID(2));
     clear_last_variant(s, EngineID(0), VehicleType::TRAIN);
-    assert_eq!(engine(1).display_last_variant(), EngineID::INVALID);
-    assert_eq!(engine(2).display_last_variant(), EngineID(0));
-    assert_eq!(engine(3).display_last_variant(), EngineID(2));
+    assert_eq!(
+        engine(EngineID(1)).display_last_variant(),
+        EngineID::INVALID
+    );
+    assert_eq!(engine(EngineID(2)).display_last_variant(), EngineID(0));
+    assert_eq!(engine(EngineID(3)).display_last_variant(), EngineID(2));
     finish();
 }
 
@@ -572,29 +576,33 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     let mut parent = train(false);
     parent.info.variant_id = EngineID(0);
     let (s, _) = fixture(vec![train(false), parent, child, train(false)], 0);
-    engine(1).set_display_last_variant(EngineID(3));
+    engine(EngineID(1)).set_display_last_variant(EngineID(3));
     let c = CompanyID(1);
-    let hide = |index: u16, hidden: bool| {
-        engine(index).set_company_hidden(*CompanyMask::default().set_to(c, hidden));
+    let hide = |id: EngineID, hidden: bool| {
+        engine(id).set_company_hidden(*CompanyMask::default().set_to(c, hidden));
     };
 
     // The display variant of the parent is hidden, the parent is not.
-    hide(3, true);
-    assert!(is_variant_hidden(s, engine(2), c));
-    assert!(!is_variant_hidden(s, engine(2), CompanyID(2)));
+    hide(EngineID(3), true);
+    assert!(is_variant_hidden(s, engine(EngineID(2)), c));
+    assert!(!is_variant_hidden(s, engine(EngineID(2)), CompanyID(2)));
 
     // The parent is hidden, its display variant is not.
-    hide(3, false);
-    hide(1, true);
-    assert!(!is_variant_hidden(s, engine(2), c));
+    hide(EngineID(3), false);
+    hide(EngineID(1), true);
+    assert!(!is_variant_hidden(s, engine(EngineID(2)), c));
 
     // The root parent is its own display variant.
-    hide(0, true);
-    assert!(is_variant_hidden(s, engine(2), c));
+    hide(EngineID(0), true);
+    assert!(is_variant_hidden(s, engine(EngineID(2)), c));
 
     // A spectator sees nothing hidden, even an engine hidden for every company.
-    engine(2).set_company_hidden(CompanyMask(u16::MAX));
-    assert!(!is_variant_hidden(s, engine(2), CompanyID::SPECTATOR));
-    assert!(is_variant_hidden(s, engine(2), c));
+    engine(EngineID(2)).set_company_hidden(CompanyMask(CompanyMask::MASK));
+    assert!(!is_variant_hidden(
+        s,
+        engine(EngineID(2)),
+        CompanyID::SPECTATOR
+    ));
+    assert!(is_variant_hidden(s, engine(EngineID(2)), c));
     finish();
 }

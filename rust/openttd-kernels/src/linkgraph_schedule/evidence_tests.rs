@@ -1,12 +1,12 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! Scheduler branches the deterministic save-play games cannot reach (#736 T).
+//! Scheduler branches the deterministic save-play games cannot reach.
 //!
-//! Moved from `tools/simulation/linkgraph-schedule-reference.cpp`, which ran the pinned
-//! original's `LinkGraphSchedule` bodies and these production entries in one game-free fixture
-//! and compared their traces. The original's trace is frozen in `schedule-oracle.txt`
-//! (`python3 tools/oracle-capture.py linkgraph_schedule`); this test rebuilds the fixture's
-//! graph and job shells, their pools and the schedule services around the production entries,
-//! and records the same trace entries, whose kinds the oracle header lists.
+//! `schedule-oracle.txt` holds the trace of the pinned original's `LinkGraphSchedule` bodies
+//! in the game-free fixture `tools/simulation/linkgraph-schedule-reference.cpp`, which
+//! `python3 tools/oracle-capture.py linkgraph_schedule` builds at its pinned commit and runs;
+//! this test rebuilds the fixture's graph and job shells, their pools and the schedule
+//! services around the production entries, and records the same trace entries, whose kinds
+//! the oracle header lists.
 //!
 //! As in the fixture, a worker is synchronous: `start_thread` marks its job completed. Pause
 //! control runs through the production session state loop in a modal editor frame, which
@@ -39,14 +39,14 @@ use std::sync::atomic::Ordering;
 
 /// The fixture's `LinkGraph` shell: its pool index and the tag its trace entries name.
 struct GraphShell {
-    index: u16,
+    index: LinkGraphID,
     tag: u16,
     owner: *mut Graph,
 }
 /// The fixture's `LinkGraphJob` shell.
 struct JobShell {
-    index: u16,
-    graph: u16,
+    index: crate::linkgraph_type::LinkGraphJobID,
+    graph: LinkGraphID,
     record: *mut Job,
 }
 
@@ -71,7 +71,7 @@ struct Fixture {
     current_company: CompanyID,
     networking: bool,
 }
-/// Process-wide, as the probe's globals were; the test holds `GLOBAL_LOCK`.
+/// Process-wide, as the probe's globals are; the test holds `GLOBAL_LOCK`.
 static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     trace: Vec::new(),
     graphs: null_mut(),
@@ -208,7 +208,7 @@ fn shells<T>(pool: *mut PoolDescriptor) -> Vec<*mut T> {
     unsafe_code,
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
 )]
-fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
+fn new_graph(index: LinkGraphID, count: u16, tag: u16) -> *mut GraphShell {
     let owner = Box::into_raw(Box::new(LinkGraph::new(crate::cargo_type::CargoType(0))));
     let shell = Box::into_raw(Box::new(GraphShell { index, tag, owner }));
     // SAFETY: `owner` is the fresh, uniquely owned record.
@@ -222,7 +222,7 @@ fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
     }
     set_slot(
         graphs(),
-        index,
+        index.0,
         PoolSlot {
             shell: shell.cast(),
             record: owner.cast(),
@@ -238,10 +238,10 @@ fn new_graph(index: u16, count: u16, tag: u16) -> *mut GraphShell {
 fn delete_graph(shell: *mut GraphShell) {
     // SAFETY: `shell` came from `new_graph` and is deleted once.
     let shell = unsafe { Box::from_raw(shell) };
-    if slot(graphs(), shell.index).shell == (&raw const *shell).cast_mut().cast() {
+    if slot(graphs(), shell.index.0).shell == (&raw const *shell).cast_mut().cast() {
         set_slot(
             graphs(),
-            shell.index,
+            shell.index.0,
             PoolSlot {
                 shell: null_mut(),
                 record: null_mut(),
@@ -263,13 +263,14 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     while !slot(jobs(), index).shell.is_null() {
         index += 1;
     }
+    // The probe's zero-initialised settings.
     let settings = LinkGraphSettings {
         recalc_time: 0,
         recalc_interval: 0,
-        distribution_pax: DistributionType(0),
-        distribution_mail: DistributionType(0),
-        distribution_armoured: DistributionType(0),
-        distribution_default: DistributionType(0),
+        distribution_pax: DistributionType::DT_MANUAL,
+        distribution_mail: DistributionType::DT_MANUAL,
+        distribution_armoured: DistributionType::DT_MANUAL,
+        distribution_default: DistributionType::DT_MANUAL,
         accuracy: 0,
         demand_size: 0,
         demand_distance: 0,
@@ -278,11 +279,11 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
     // SAFETY: `owner` is the graph's live record.
     let record = Box::into_raw(Box::new(crate::linkgraph::job::LinkGraphJob::new(
         unsafe { &*owner },
-        LinkGraphID(graph_index),
+        graph_index,
         settings,
     )));
     let shell = Box::into_raw(Box::new(JobShell {
-        index,
+        index: crate::linkgraph_type::LinkGraphJobID(index),
         graph: graph_index,
         record,
     }));
@@ -310,10 +311,10 @@ fn new_job(graph: *const GraphShell) -> *mut JobShell {
 fn delete_job(shell: *mut JobShell) {
     // SAFETY: `shell` came from `new_job` and is deleted once.
     let shell = unsafe { Box::from_raw(shell) };
-    observe([3, shell.index.into(), shell.graph.into()]);
+    observe([3, shell.index.0.into(), shell.graph.0.into()]);
     set_slot(
         jobs(),
-        shell.index,
+        shell.index.0,
         PoolSlot {
             shell: null_mut(),
             record: null_mut(),
@@ -331,7 +332,7 @@ fn recycle() {
     if !previous.is_null() {
         delete_graph(previous);
     }
-    let replacement = new_graph(1, 2, 19);
+    let replacement = new_graph(LinkGraphID(1), 2, 19);
     with(|f| f.replacement = replacement);
     queue(replacement);
     queue(replacement);
@@ -368,7 +369,7 @@ fn set_completed(job: *mut JobShell, completed: bool) {
 )]
 extern "C" fn graph_index(graph: *const Graph) -> u16 {
     // SAFETY: Production passes a live record whose shell is a fixture graph.
-    unsafe { (*(*graph).shell.cast::<GraphShell>()).index }
+    unsafe { (*(*graph).shell.cast::<GraphShell>()).index.0 }
 }
 /// `PerformanceMeasurer::SetInactive` (0) or the construction (1) and destruction (2) of the
 /// client's `PerformanceMeasurer` around the join.
@@ -405,7 +406,7 @@ extern "C" fn new_job_record(graph: *const Graph) -> *mut Job {
 extern "C" fn start_thread(job: *mut Job) -> bool {
     // SAFETY: Production passes a live record whose shell is a fixture job.
     let index = unsafe { (*(*job).shell.cast::<JobShell>()).index };
-    observe([4, index.into(), 0]);
+    observe([4, index.0.into(), 0]);
     // SAFETY: As above.
     unsafe { (*job).completed.store(true, Ordering::Release) };
     true
@@ -611,7 +612,7 @@ fn capture() {
     for job in running {
         // SAFETY: Running records of live fixture jobs.
         let shell = unsafe { &*(*job).shell.cast::<JobShell>() };
-        observe([22, shell.index.into(), shell.graph.into()]);
+        observe([22, shell.index.0.into(), shell.graph.0.into()]);
     }
 }
 #[allow(
@@ -636,49 +637,39 @@ fn tick(date: i32, fract: u16, client: bool) {
     on_tick_link_graph(services(), company);
     with(|f| f.networking = false);
 }
-/// The session's state loop on day 1, fraction 19, in a modal editor frame under pause
-/// `bits` (1 link graph, 2 normal): the frame runs the scheduler's pause control and returns
-/// for the modal window. `load` runs the after-load control on an unpaused game instead.
-#[allow(
-    unsafe_code,
-    reason = "reads or writes the fixture's native shells, records, pools or statics in place"
-)]
-fn pause(bits: u8, load: bool) {
+/// The session's state loop on day 1, fraction 19, in a modal editor frame under the pause
+/// `modes`: the frame runs the scheduler's pause control and returns for the modal window.
+fn pause_frame(modes: PauseModes) {
     set_economy_date(EconomyDate(1));
     set_economy_date_fract(19);
-    let mut modes = PauseModes(0);
-    if bits & 1 != 0 {
-        modes.set(PauseMode::LinkGraph);
-    }
-    if bits & 2 != 0 {
-        modes.set(PauseMode::Normal);
-    }
     crate::session::set_pause_mode(modes);
-    if load {
-        crate::session::set_pause_mode(crate::openttd::PauseModes::default());
-        after_load_link_graph_pause_control();
-        if crate::session::pause_mode().test(PauseMode::LinkGraph) {
-            observe([8, 1, 0]);
-        }
-    } else {
-        framerate::take();
-        let completed = crate::session::state_game_loop(session(), null_mut());
-        assert!(completed, "the modal frame completes");
-        // `StateGameLoop`'s paused measurements (`openttd.cpp:1218-1224`).
-        assert_eq!(
-            framerate::take(),
-            [
-                PerformanceElement::PFE_GAMELOOP,
-                PerformanceElement::PFE_GL_ECONOMY,
-                PerformanceElement::PFE_GL_TRAINS,
-                PerformanceElement::PFE_GL_ROADVEHS,
-                PerformanceElement::PFE_GL_SHIPS,
-                PerformanceElement::PFE_GL_AIRCRAFT,
-                PerformanceElement::PFE_GL_LANDSCAPE,
-            ]
-            .map(Effect::MeasurerPaused),
-            "the paused frame's measurements"
-        );
+    framerate::take();
+    let completed = crate::session::state_game_loop(session(), null_mut());
+    assert!(completed, "the modal frame completes");
+    // `StateGameLoop`'s paused measurements (`openttd.cpp:1218-1224`).
+    assert_eq!(
+        framerate::take(),
+        [
+            PerformanceElement::PFE_GAMELOOP,
+            PerformanceElement::PFE_GL_ECONOMY,
+            PerformanceElement::PFE_GL_TRAINS,
+            PerformanceElement::PFE_GL_ROADVEHS,
+            PerformanceElement::PFE_GL_SHIPS,
+            PerformanceElement::PFE_GL_AIRCRAFT,
+            PerformanceElement::PFE_GL_LANDSCAPE,
+        ]
+        .map(Effect::MeasurerPaused),
+        "the paused frame's measurements"
+    );
+}
+/// The after-load pause control on day 1, fraction 19, on an unpaused game.
+fn after_load_pause() {
+    set_economy_date(EconomyDate(1));
+    set_economy_date_fract(19);
+    crate::session::set_pause_mode(PauseModes::default());
+    after_load_link_graph_pause_control();
+    if crate::session::pause_mode().test(PauseMode::LinkGraph) {
+        observe([8, 1, 0]);
     }
 }
 
@@ -830,8 +821,8 @@ fn observe_dates() {
                 (*record).aborted.load(Ordering::Acquire),
             )
         };
-        observe([32, index.into(), join_date]);
-        observe([33, index.into(), aborted.into()]);
+        observe([32, index.0.into(), join_date]);
+        observe([33, index.0.into(), aborted.into()]);
     }
 }
 /// The fixture's `Run`, step for step; returns its trace and the shells to delete.
@@ -841,12 +832,12 @@ fn observe_dates() {
 )]
 fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     import(&[], &[]);
-    pause(0, false);
-    pause(1, false);
-    pause(0, true);
-    let small = new_graph(0, 1, 10);
-    let large = new_graph(1, 2, 11);
-    let unqueued = new_graph(2, 3, 12);
+    pause_frame(PauseModes::default());
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
+    after_load_pause();
+    let small = new_graph(LinkGraphID(0), 1, 10);
+    let large = new_graph(LinkGraphID(1), 2, 11);
+    let unqueued = new_graph(LinkGraphID(2), 3, 12);
     tick(0, 21, false);
     import(&[small], &[]);
     tick(0, 21, false);
@@ -869,20 +860,20 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     set_due(second, true);
     import(&[small], &[first, second]);
     // Only the front job, which is not due, is observed; its completion is not read.
-    pause(0, false);
-    pause(1, false);
-    pause(0, true);
+    pause_frame(PauseModes::default());
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
+    after_load_pause();
     tick(1, 21, false);
     capture();
     set_due(first, true);
     set_completed(first, false);
-    pause(0, false);
-    pause(1, false);
-    pause(0, true);
-    pause(2, false);
+    pause_frame(PauseModes::default());
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
+    after_load_pause();
+    pause_frame(PauseModes::from_element(PauseMode::Normal));
     set_completed(first, true);
-    pause(1, false);
-    pause(0, false);
+    pause_frame(PauseModes::from_element(PauseMode::LinkGraph));
+    pause_frame(PauseModes::default());
     tick(1, 21, true);
     capture();
     // Destruction recycles graph ID 1 and queues it twice.
@@ -903,7 +894,7 @@ fn run(schedule: &'static Services) -> (Vec<[i32; 3]>, [*mut GraphShell; 3]) {
     for job in [listed, unlisted] {
         // SAFETY: A live fixture job.
         assert_eq!(
-            slot(jobs(), unsafe { (*job).index }).shell,
+            slot(jobs(), unsafe { (*job).index.0 }).shell,
             job.cast::<c_void>()
         );
     }
@@ -1056,7 +1047,7 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     crate::services_assert::bind_test_check(check);
     install();
     import(&[], &[]);
-    let graph = new_graph(1, 2, 10);
+    let graph = new_graph(LinkGraphID(1), 2, 10);
     set_slot(
         graphs(),
         1,
@@ -1095,7 +1086,7 @@ fn pool_get_asserts_the_extent() {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     crate::services_assert::bind_test_check(check);
     install();
-    new_graph(1, 2, 10);
+    new_graph(LinkGraphID(1), 2, 10);
     // SAFETY: The live fixture pool; slot 1 stays initialized and holds the graph.
     unsafe { (*graphs()).first_unused = 1 };
     // SAFETY: As above.
@@ -1125,7 +1116,7 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     crate::services_assert::bind_test_check(check);
     install();
     import(&[], &[]);
-    let graph = new_graph(0, 2, 10);
+    let graph = new_graph(LinkGraphID(0), 2, 10);
     queue(graph);
     set_slot(
         graphs(),
@@ -1171,7 +1162,7 @@ fn spawn_next_without_a_free_job_is_not_reached() {
     // SAFETY: The leaked shared table and this thread's map statics live through the child.
     unsafe { crate::services_assert::bind_test_policy(check, schedule.shared) };
     import(&[], &[]);
-    let graph = new_graph(0, 2, 10);
+    let graph = new_graph(LinkGraphID(0), 2, 10);
     queue(graph);
     // Every job slot is in use.
     // SAFETY: The fixture's live job pool descriptor.
