@@ -628,8 +628,8 @@ pub struct Share {
 }
 
 impl Share {
-    fn of(share: Option<(&u32, &StationID)>) -> Self {
-        share.map_or_else(Self::default, |(&cumulative, &station)| Self {
+    fn of(share: Option<(u32, StationID)>) -> Self {
+        share.map_or_else(Self::default, |(cumulative, station)| Self {
             cumulative,
             station: station.0,
             found: 1,
@@ -723,7 +723,12 @@ pub unsafe extern "C" fn openttd_rust_flow_get_unrestricted(flow: *const FlowSta
 #[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_shares_begin(flow: *const FlowStat) -> Share {
     // SAFETY: The caller's live flow.
-    Share::of(unsafe { &*flow }.get_shares().first_key_value())
+    Share::of(
+        unsafe { &*flow }
+            .get_shares()
+            .first_key_value()
+            .map(|(&key, &station)| (key, station)),
+    )
 }
 
 /// `++it` from the share at `key` of `GetShares()`.
@@ -733,12 +738,7 @@ pub unsafe extern "C" fn openttd_rust_flow_shares_begin(flow: *const FlowStat) -
 #[allow(unsafe_code, reason = "the exported symbol and the caller's flow")]
 pub unsafe extern "C" fn openttd_rust_flow_shares_next(flow: *const FlowStat, key: u32) -> Share {
     // SAFETY: The caller's live flow.
-    Share::of(
-        unsafe { &*flow }
-            .get_shares()
-            .range((Excluded(key), Unbounded))
-            .next(),
-    )
+    Share::of(unsafe { &*flow }.upper_bound(key))
 }
 
 /// `FlowStat::GetVia()`, drawing through `random_range`, which is `RandomRange`.
