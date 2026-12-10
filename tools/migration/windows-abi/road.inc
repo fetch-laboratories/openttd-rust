@@ -457,6 +457,7 @@ static OpenTTDConsistState road_service_consist[2]{};
 static OpenTTDVehicle *RoadServiceHandle(int part) { auto *record = &road_service_vehicles[part]; record->shell = reinterpret_cast<OpenTTDVehicleShell *>(record); return record; }
 static void RoadServiceBoundary()
 {
+	_vehicle_start_stop_dirty = nullptr; // RoadBoundary's expectation ends with it.
 	RoadServiceProbe probe;
 	road_service_probe = &probe;
 	EffectTestWorld world;

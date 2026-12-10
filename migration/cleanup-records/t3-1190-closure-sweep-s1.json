@@ -4,10 +4,10 @@
   "counter": "tools_cpp",
   "added": {
    "tools/migration/aircraft-range.cpp": 1,
-   "tools/migration/windows-abi/road.inc": 2,
-   "tools/migration/windows-abi/vehicle_tables.inc": 1
+   "tools/migration/windows-abi/road.inc": 3,
+   "tools/migration/windows-abi/vehicle_tables.inc": 2
   },
-  "reason": "#1190 S1 decision 3: the vehicle table's start_stop_dirty slot goes, and the controllers call SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP) through the window table. The kept probes that observed the slot observe the window table's call instead: the shared probe window table gains its set_window_widget_dirty entry, the standalone range probe includes window_ffi.h to bind its own, and the two road resolvers gain the index reader the call's window number reads. The production slot, its C++ body and its declaration go; tools C++ grows by 4 lines.",
+  "reason": "#1190 S1 decision 3: the vehicle table's start_stop_dirty slot goes, and the controllers call SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP) through the window table. The kept probes that observed the slot observe the window table's call instead: the shared probe window table gains its set_window_widget_dirty entry, the standalone range probe includes window_ffi.h to bind its own, the two road resolvers gain the index reader the call's window number reads, and each case clears the expectation it may inherit (the shared binding and the road service case). The production slot, its C++ body and its declaration go; tools C++ grows by 6 lines.",
   "existing_alternatives": "Keeping the start_stop_dirty slot for the probes, which keeps a one-call carrier the plan deletes.",
   "retiring_owner": "#736",
   "retirement_condition": "The lines retire with the kept road and aircraft ABI probes and the aircraft range probe, under #736's classification."
