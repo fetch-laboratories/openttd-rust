@@ -411,7 +411,7 @@
   "kind": "growth",
   "counter": "tools_cpp",
   "added": {
-   "tools/simulation/session-console.cpp": 10
+   "tools/simulation/session-console.cpp": 12
   },
   "reason": "Plan #1101 part 6 Evidence: session-lifecycle observes the Rust percent writer, SetServiceIntervalIsPercent, which the scenario's save cannot see; settings-percent and settings-days check each non-custom vehicle of the local company in both games. The pass deletes more fork C++ than this adds.",
   "existing_alternatives": "The save the scenario compares holds the flag cleared again, and settings-percent read only the company's settings; no Rust test reaches the production vehicle pool and descriptor callbacks together.",
