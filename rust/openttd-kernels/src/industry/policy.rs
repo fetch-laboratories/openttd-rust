@@ -86,7 +86,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
         let mut c_accepts = false;
         let mut c_produces = false;
         match v.vehicle_type() {
-            VehicleType::VEH_TRAIN if crate::vehicle_base::is_front_engine(true, v.subtype()) => {
+            VehicleType::VEH_TRAIN if v.is_front_engine() => {
                 let mut part = Some(v);
                 while let Some(u) = part {
                     can_cargo_service_industry(

@@ -145,7 +145,6 @@ uint32_t *OPENTTD_RUST_CALL openttd_rust_company_tick();
 int64_t OPENTTD_RUST_CALL openttd_rust_company_max_loan(const CompanyFinances *);
 void openttd_rust_company_set_local(const OpenTTDCompanyServices *, uint8_t);
 int64_t OPENTTD_RUST_CALL openttd_rust_company_available_money(const OpenTTDCompanyServices *, uint8_t);
-void OPENTTD_RUST_CALL openttd_rust_company_subtract_fraction(const OpenTTDCompanyFinanceServices *, uint8_t, int64_t, uint8_t);
 void openttd_rust_company_check_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint8_t, uint32_t);
 void openttd_rust_company_check_tile_ownership(const OpenTTDCompanyServices *, OpenTTDCommandCost *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_company_startup_abi(const OpenTTDCompanyServices *, OpenTTDCompanyStartup *);

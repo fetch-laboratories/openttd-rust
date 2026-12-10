@@ -2,26 +2,25 @@
 //! Deferred refit computation and commit. Active frames are owned by their stack
 //! transaction; only cleared inactive frames remain in process-wide scratch.
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
-use super::{CommonServices, SelectionServices, vehicle_ref, vehicle_set};
+use super::{CommonServices, SelectionServices, vehicle_set};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
 use crate::economy_type::{ExpensesType, Price};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
-use crate::game_state::GameState;
 use crate::services::CommandCost;
 use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
 use crate::tile_type::TileIndex;
+use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ptr;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -40,11 +39,6 @@ impl Default for Capacity {
     }
 }
 #[repr(C)]
-pub struct CargoKind {
-    pub cargo: u8,
-    pub subtype: u8,
-}
-#[repr(C)]
 pub struct Services {
     pub common: &'static CommonServices,
     pub selection: &'static SelectionServices,
@@ -55,10 +49,6 @@ pub struct Services {
     pub ship: &'static crate::ship_control::Leaves,
     pub road_ground: &'static crate::vehicle::GroundServices,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub cargo_kind: extern "C" fn(*mut VehicleRecord) -> CargoKind,
-    pub set_cargo_kind: extern "C" fn(*mut VehicleRecord, u8, u8),
-    pub invalidate_chain: extern "C" fn(*mut VehicleRecord),
-    pub aircraft_handle: extern "C" fn(*mut VehicleRecord) -> crate::aircraft::Vehicle,
 }
 // Canonical vehicle-table slots for refit callers; no refit copy is bound.
 impl Services {
@@ -74,46 +64,22 @@ impl Services {
 }
 #[derive(Clone, Copy)]
 /// `RefitResult`: helper structure for `RefitVehicle()`.
-struct Result {
+struct RefitResult {
     /// Vehicle to refit
-    vehicle: *mut (),
+    v: VehicleRef,
     /// New capacity of vehicle
     capacity: u32,
     /// New mail capacity of aircraft
-    mail: u32,
+    mail_capacity: u32,
     /// cargo subtype to refit to
     subtype: u8,
-}
-#[derive(Default)]
-struct Frame {
-    selection: Vec<u32>,
-    results: Vec<Result>,
-}
-static IDLE: GameState<Vec<Frame>> = GameState::new(Vec::new());
-struct Transaction(Frame);
-impl Transaction {
-    fn new() -> Self {
-        // SAFETY: Serialized short access; an active frame is removed from the pool.
-        Self(unsafe { (&mut *IDLE.get()).pop() }.unwrap_or_default())
-    }
-}
-impl Drop for Transaction {
-    fn drop(&mut self) {
-        self.0.selection.clear();
-        self.0.results.clear();
-        // SAFETY: Raw IDs/handles have no dropping callbacks. No borrow survives
-        // publishing the now-empty frame; nested commands own distinct frames.
-        unsafe {
-            (&mut *IDLE.get()).push(std::mem::take(&mut self.0));
-        }
-    }
 }
 /// `GetRefitCostFactor`: helper to run the refit cost callback. `v` can be
 /// null. Returns the price factor and whether the refit is allowed as an
 /// auto-refit.
 unsafe fn get_refit_cost_factor(
     s: &Services,
-    v: *mut (),
+    v: Option<VehicleRef>,
     engine_type: EngineID,
     new_cargo_type: CargoType,
     new_subtype: u8,
@@ -134,8 +100,7 @@ unsafe fn get_refit_cost_factor(
             param,
             0,
             engine_type,
-            std::ptr::NonNull::new((s.common.vehicles.record_from_shell)(v.cast()))
-                .map(crate::vehicle::VehicleRef),
+            v,
             crate::newgrf_spritegroup::RegisterSpan::EMPTY,
         );
         if result != crate::newgrf_callbacks::CALLBACK_FAILED {
@@ -147,11 +112,7 @@ unsafe fn get_refit_cost_factor(
         }
     }
     let factor = e.info().refit_cost();
-    let changed = v.is_null()
-        || unsafe { super::vehicle_ref(v, s.common.vehicles) }
-            .cargo_type(s.common.vehicles.newgrf())
-            .0
-            != cargo;
+    let changed = v.is_none_or(|v| v.cargo_type(s.common.vehicles.newgrf()).0 != cargo);
     (if changed { i32::from(factor) } else { 0 }, factor == 0)
 }
 /// `GetRefitCost`: learn the price of refitting a certain engine. `v` can be
@@ -160,7 +121,7 @@ unsafe fn get_refit_cost_factor(
 pub(super) unsafe fn get_refit_cost(
     s: &Services,
     out: *mut CommandCost,
-    v: *mut (),
+    v: Option<VehicleRef>,
     engine_type: EngineID,
     new_cargo_type: CargoType,
     new_subtype: u8,
@@ -211,13 +172,9 @@ pub(super) unsafe fn get_refit_cost(
     );
     automatic
 }
-pub(super) unsafe fn next(s: &Services, v: *mut ()) -> *mut () {
-    (unsafe { vehicle_ref(v, s.common.vehicles) })
-        .next()
-        .map_or(ptr::null_mut(), |v| v.shell().cast())
-}
-unsafe fn truncate(s: &Services, v: *mut (), cap: u16) {
-    let owner = unsafe { vehicle_ref(v, s.common.vehicles) }.cargo(s.common.vehicles.newgrf());
+/// `if (v->cargo.TotalCount() > cap) v->cargo.Truncate(v->cargo.TotalCount() - cap)`.
+unsafe fn truncate(s: &Services, v: VehicleRef, cap: u16) {
+    let owner = v.cargo(s.common.vehicles.newgrf());
     if unsafe { (*owner).total_count() } > u32::from(cap) {
         let amount = unsafe { (*owner).total_count() }.wrapping_sub(u32::from(cap));
         unsafe {
@@ -273,212 +230,171 @@ unsafe fn refit_vehicle(
     );
     let c = s.common;
     let b = c.base;
-    let mut v: *mut () = handle.shell().cast();
+    let newgrf = c.vehicles.newgrf();
     (b.cost.expense_money)(cost, handle.get_expense_type(false).0, 0);
     let mut total = Capacity::default();
     let mut mail_total = 0_u32;
-    let mut transaction = Transaction::new();
+    let mut vehicles_to_refit = Vec::new();
+    let mut v = handle;
     if !only {
         vehicle_set(
             s.selection,
             handle,
             if count == 0 { u8::MAX } else { count },
             |id| {
-                if !transaction.0.selection.contains(&id.0) {
-                    transaction.0.selection.push(id.0);
-                }
+                crate::container_func::include(&mut vehicles_to_refit, &id);
             },
         );
         /* In this case, we need to check the whole chain. */
-        v = crate::fleet::record(b.groups, v).first().shell().cast();
+        v = v.first();
     }
-    (s.invalidate_chain)(
-        unsafe { super::vehicle_ref(v, s.common.vehicles) }
-            .0
-            .as_ptr(),
-    );
+    let mut refit_result: Vec<RefitResult> = Vec::new();
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     let mut actual_subtype = subtype;
-    while !v.is_null() {
-        // `v`, held for this visit.
-        let record = crate::fleet::record(b.groups, v);
-        /* Reset actual_subtype for every new vehicle */
-        if !record.is_articulated_part() {
-            actual_subtype = subtype;
-        }
-        if record.vehicle_type() == VehicleType::VEH_TRAIN
-            && !only
-            && !transaction
-                .0
-                .selection
-                .contains(&{ record.index(b.groups.vehicles.newgrf()).0 })
-        {
-            v = unsafe { next(s, v) };
-            continue;
-        }
-        let e = s.vehicle_engine(record.0.as_ptr());
-        if !crate::engine_capabilities::can_carry_cargo(e) {
-            v = if only {
-                ptr::null_mut()
-            } else {
-                unsafe { next(s, v) }
-            };
-            continue;
-        }
-        /* If the vehicle is not refittable, or does not allow automatic refitting,
-         * count its capacity nevertheless if the cargo matches */
-        let refittable = e.info().refit_mask().has_bit(CargoType(cargo))
-            && (!automatic
-                || e.info()
-                    .misc_flags()
-                    .test(crate::engine_type::EngineMiscFlag::AutoRefit));
-        if !refittable && record.cargo_type(b.groups.vehicles.newgrf()).0 != cargo {
+    let mut visit = Some(v);
+    while let Some(v) = visit {
+        'visit: {
+            /* Reset actual_subtype for every new vehicle */
+            if !v.is_articulated_part() {
+                actual_subtype = subtype;
+            }
+            if v.vehicle_type() == VehicleType::VEH_TRAIN
+                && !vehicles_to_refit.contains(&v.index(newgrf))
+                && !only
+            {
+                break 'visit;
+            }
+            let e = s.vehicle_engine(v.0.as_ptr());
+            if !crate::engine_capabilities::can_carry_cargo(e) {
+                break 'visit;
+            }
+            /* If the vehicle is not refittable, or does not allow automatic refitting,
+             * count its capacity nevertheless if the cargo matches */
+            let refittable = e.info().refit_mask().has_bit(CargoType(cargo))
+                && (!automatic
+                    || e.info()
+                        .misc_flags()
+                        .test(crate::engine_type::EngineMiscFlag::AutoRefit));
+            if !refittable && v.cargo_type(newgrf).0 != cargo {
+                let amount = crate::engine_capabilities::determine_capacity(
+                    s.capabilities,
+                    e,
+                    Some(v),
+                    None,
+                );
+                if amount > 0 {
+                    let original = v.cargo_type(newgrf).0;
+                    total.cargo[usize::from(original)] =
+                        total.cargo[usize::from(original)].wrapping_add(amount);
+                }
+                break 'visit;
+            }
+            /* Determine best fitting subtype if requested */
+            if actual_subtype == 0xff {
+                actual_subtype = (c.transactions.get_best_fitting_sub_type)(
+                    v,
+                    v,
+                    crate::cargo_type::CargoType(cargo),
+                );
+            }
+            /* Back up the vehicle's cargo type */
+            let temp_cargo_type = v.cargo_type(newgrf);
+            let temp_subtype = v.cargo_subtype(newgrf);
+            if refittable {
+                v.set_cargo_type(c.vehicles, CargoType(cargo));
+                v.set_cargo_subtype(c.vehicles, actual_subtype);
+            }
+            let mut mail = 0_u16;
             let amount = crate::engine_capabilities::determine_capacity(
                 s.capabilities,
                 e,
-                Some(record),
-                None,
+                Some(v),
+                Some(std::ptr::NonNull::from(&mut mail)),
             );
-            if amount > 0 {
-                let original = record.cargo_type(b.groups.vehicles.newgrf()).0;
-                total.cargo[usize::from(original)] =
-                    total.cargo[usize::from(original)].wrapping_add(amount);
+            total.total = total.total.wrapping_add(amount);
+            /* mail_capacity will always be zero if the vehicle is not an aircraft. */
+            mail_total = mail_total.wrapping_add(u32::from(mail));
+            total.cargo[usize::from(cargo)] = total.cargo[usize::from(cargo)].wrapping_add(amount);
+            let mail_cargo = crate::cargo_registry::get_cargo_type_by_label(
+                crate::cargo_type::CargoLabel::CT_MAIL,
+            );
+            if crate::cargo_type::is_valid_cargo_type(mail_cargo) {
+                total.cargo[usize::from(mail_cargo.0)] =
+                    total.cargo[usize::from(mail_cargo.0)].wrapping_add(u32::from(mail));
             }
-            v = if only {
-                ptr::null_mut()
-            } else {
-                unsafe { next(s, v) }
-            };
-            continue;
-        }
-        /* Determine best fitting subtype if requested */
-        if actual_subtype == 0xff {
-            actual_subtype = (c.transactions.get_best_fitting_sub_type)(
-                record,
-                record,
-                crate::cargo_type::CargoType(cargo),
-            );
-        }
-        /* Back up the vehicle's cargo type */
-        let old = (s.cargo_kind)(record.0.as_ptr());
-        if refittable {
-            (s.set_cargo_kind)(record.0.as_ptr(), cargo, actual_subtype);
-        }
-        let mut mail = 0_u16;
-        let amount = crate::engine_capabilities::determine_capacity(
-            s.capabilities,
-            e,
-            Some(record),
-            Some(std::ptr::NonNull::from(&mut mail)),
-        );
-        total.total = total.total.wrapping_add(amount);
-        /* mail_capacity will always be zero if the vehicle is not an aircraft. */
-        mail_total = mail_total.wrapping_add(u32::from(mail));
-        total.cargo[usize::from(cargo)] = total.cargo[usize::from(cargo)].wrapping_add(amount);
-        let mail_cargo =
-            crate::cargo_registry::get_cargo_type_by_label(crate::cargo_type::CargoLabel::CT_MAIL)
-                .0;
-        if (s.common.valid_cargo)(mail_cargo) {
-            total.cargo[usize::from(mail_cargo)] =
-                total.cargo[usize::from(mail_cargo)].wrapping_add(u32::from(mail));
-        }
-        if refittable {
+            if !refittable {
+                break 'visit;
+            }
             /* Restore the original cargo type */
-            (s.set_cargo_kind)(record.0.as_ptr(), old.cargo, old.subtype);
-            let engine = record.engine_type();
-            let allowed =
-                unsafe { get_refit_cost(s, temp, v, engine, new_cargo_type, actual_subtype) };
+            v.set_cargo_type(c.vehicles, temp_cargo_type);
+            v.set_cargo_subtype(c.vehicles, temp_subtype);
+            let allowed = unsafe {
+                get_refit_cost(
+                    s,
+                    temp,
+                    Some(v),
+                    v.engine_type(),
+                    new_cargo_type,
+                    actual_subtype,
+                )
+            };
             if automatic && !flags.test(DoCommandFlag::QueryCost) && !allowed {
                 /* Sorry, auto-refitting not allowed, subtract the cargo amount again from the total.
                  * When querrying cost/capacity (for example in order refit GUI), we always assume 'allowed'.
                  * It is not predictable. */
                 total.total = total.total.wrapping_sub(amount);
                 mail_total = mail_total.wrapping_sub(u32::from(mail));
-                if record.cargo_type(b.groups.vehicles.newgrf()).0 == cargo {
+                if v.cargo_type(newgrf).0 == cargo {
                     /* Add the old capacity nevertheless, if the cargo matches */
-                    total.total = total.total.wrapping_add(u32::from(
-                        crate::vehicle::VehicleRef::of(record.0.as_ptr()).cargo_cap(),
-                    ));
-                    if record.vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                        mail_total = mail_total.wrapping_add(u32::from(
-                            crate::vehicle::VehicleRef::of(
-                                unsafe { super::vehicle_ref(next(s, v), s.common.vehicles) }
-                                    .0
-                                    .as_ptr(),
-                            )
-                            .cargo_cap(),
-                        ));
+                    total.total = total.total.wrapping_add(u32::from(v.cargo_cap()));
+                    if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+                        // The original dereferences the shadow `Next()` untested.
+                        mail_total =
+                            mail_total.wrapping_add(u32::from(v.next().unwrap().cargo_cap()));
                     }
                 }
-            } else {
-                (b.cost.add)(cost, temp);
-                /* Record the refitting.
-                 * Do not execute the refitting immediately, so DetermineCapacity and GetRefitCost do the same in test and exec run.
-                 * (weird NewGRFs)
-                 * Note:
-                 *  - If the capacity of vehicles depends on other vehicles in the chain, the actual capacity is
-                 *    set after RefitVehicle() via ConsistChanged() and friends. The estimation via _returned_refit_capacity will be wrong.
-                 *  - We have to call the refit cost callback with the pre-refit configuration of the chain because we want refit and
-                 *    autorefit to behave the same, and we need its result for auto_refit_allowed.
-                 */
-                transaction.0.results.push(Result {
-                    vehicle: v,
-                    capacity: amount,
-                    mail: u32::from(mail),
-                    subtype: actual_subtype,
-                });
+                break 'visit;
             }
+            (b.cost.add)(cost, temp);
+            /* Record the refitting.
+             * Do not execute the refitting immediately, so DetermineCapacity and GetRefitCost do the same in test and exec run.
+             * (weird NewGRFs)
+             * Note:
+             *  - If the capacity of vehicles depends on other vehicles in the chain, the actual capacity is
+             *    set after RefitVehicle() via ConsistChanged() and friends. The estimation via _returned_refit_capacity will be wrong.
+             *  - We have to call the refit cost callback with the pre-refit configuration of the chain because we want refit and
+             *    autorefit to behave the same, and we need its result for auto_refit_allowed.
+             */
+            refit_result.push(RefitResult {
+                v,
+                capacity: amount,
+                mail_capacity: u32::from(mail),
+                subtype: actual_subtype,
+            });
         }
-        v = if only {
-            ptr::null_mut()
-        } else {
-            unsafe { next(s, v) }
-        };
+        visit = if only { None } else { v.next() };
     }
     if flags.test(DoCommandFlag::Execute) {
         /* Store the result */
-        for index in 0..transaction.0.results.len() {
-            // Copy only the private result; no Vec borrow crosses a callback.
-            let result = transaction.0.results[index];
-            let v = result.vehicle;
-            let u = unsafe { super::vehicle_ref(v, s.common.vehicles) };
-            let old = (s.cargo_kind)(u.0.as_ptr());
-            let cap = if old.cargo == cargo {
+        for result in &refit_result {
+            let u = result.v;
+            u.set_refit_cap(if u.cargo_type(newgrf).0 == cargo {
                 (result.capacity as u16).min(u.refit_cap())
             } else {
                 0
-            };
-            u.set_refit_cap(cap);
-            unsafe {
-                truncate(s, v, cap);
-            }
-            // `u->cargo_type`, `u->cargo_cap` and `u->cargo_subtype` are plain stores.
+            });
+            unsafe { truncate(s, u, u.refit_cap()) };
+            u.set_cargo_type(c.vehicles, CargoType(cargo));
             u.set_cargo_cap(result.capacity as u16);
-            (s.set_cargo_kind)(u.0.as_ptr(), cargo, result.subtype);
-            if crate::fleet::record(b.groups, v).vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                let shadow = unsafe { next(s, v) };
-                crate::services_assert::assert_with(|| !shadow.is_null());
-                let cap = crate::vehicle::VehicleRef::of(
-                    unsafe { super::vehicle_ref(shadow, s.common.vehicles) }
-                        .0
-                        .as_ptr(),
-                )
-                .refit_cap()
-                .min(result.mail as u16);
-                crate::vehicle::VehicleRef::of(
-                    unsafe { super::vehicle_ref(shadow, s.common.vehicles) }
-                        .0
-                        .as_ptr(),
-                )
-                .set_refit_cap(cap);
-                crate::vehicle::VehicleRef::of(
-                    unsafe { super::vehicle_ref(shadow, s.common.vehicles) }
-                        .0
-                        .as_ptr(),
-                )
-                .set_cargo_cap(result.mail as u16);
-                unsafe {
-                    truncate(s, shadow, cap);
-                }
+            u.set_cargo_subtype(c.vehicles, result.subtype);
+            if u.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+                let w = u.next();
+                crate::services_assert::assert_with(|| w.is_some());
+                // The assertion above, or the original's dereference, guards the shadow.
+                let w = w.unwrap();
+                w.set_refit_cap(w.refit_cap().min(result.mail_capacity as u16));
+                w.set_cargo_cap(result.mail_capacity as u16);
+                unsafe { truncate(s, w, w.refit_cap()) };
             }
         }
     }
@@ -638,18 +554,21 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 }
             }
             VehicleType::VEH_SHIP => {
-                (s.invalidate_chain)(record.0.as_ptr());
+                crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
                 crate::ship_control::update_cache(
                     &crate::ship_control::Tables::new(s.ship, b.shared),
                     crate::ship_control::Ship::from_vehicle(record),
                 );
             }
             VehicleType::VEH_AIRCRAFT => {
-                (s.invalidate_chain)(record.0.as_ptr());
+                crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
                 unsafe {
                     crate::aircraft::update_aircraft_cache(
                         s.aircraft,
-                        (s.aircraft_handle)(record.0.as_ptr()),
+                        crate::aircraft::Vehicle::from_vehicle(
+                            record,
+                            record.index(c.vehicles.newgrf()),
+                        ),
                         true,
                     );
                 }
@@ -670,15 +589,13 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 false,
             );
         }
-        {
-            crate::window_func::set_window_dirty(
-                crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
-                crate::window_type::WindowNumber::from(front_handle.tile()),
-            );
-        }
+        crate::window_func::set_window_dirty(
+            crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+            crate::window_type::WindowNumber::from(front_handle.tile()),
+        );
     } else {
         /* Always invalidate the cache; querycost might have filled it. */
-        (s.invalidate_chain)(record.0.as_ptr());
+        crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(record);
     }
     result
 }
@@ -720,10 +637,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleRefitCapacity" ["probe"] => Capacity {
         total, mail, cargo,
     };
-    "OpenTTDRefitCargoKind" ["probe"] => CargoKind {
-        cargo, subtype,
-    };
     "OpenTTDVehicleRefitServices" ["probe"] => Services {
-        common, selection, cargo, train, road, aircraft, ship, road_ground, capabilities, cargo_kind, set_cargo_kind, invalidate_chain, aircraft_handle,
+        common, selection, cargo, train, road, aircraft, ship, road_ground, capabilities,
     };
 }

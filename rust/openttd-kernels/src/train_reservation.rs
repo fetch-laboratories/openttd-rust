@@ -55,6 +55,10 @@ pub(crate) struct Game<'a> {
     vs: &'a VehicleServices,
     /// The canonical map descriptor, loaded once at the entry.
     world: World<'a>,
+    /// The PBS routines, resolved once for the entry at their first use.
+    pbs: std::cell::OnceCell<Pbs<'a>>,
+    /// The signal update context, resolved once for the entry at its first use.
+    signals: std::cell::OnceCell<crate::signal::Context>,
 }
 
 impl<'a> Game<'a> {
@@ -66,15 +70,27 @@ impl<'a> Game<'a> {
             // SAFETY: The native table names the immutable process-wide base table.
             vs: unsafe { &*leaves.vehicle },
             world: World::new(services),
+            pbs: std::cell::OnceCell::new(),
+            signals: std::cell::OnceCell::new(),
         }
+    }
+    /// The canonical map descriptor of the entry.
+    pub(crate) fn world(&self) -> &World<'a> {
+        &self.world
     }
     /// The native assertion handler, as a header helper's precondition check.
     fn check(&self) -> impl Fn(bool) + Copy + '_ {
         |ok| crate::movement::native_assert(self.services, ok)
     }
     /// The PBS routines.
-    fn pbs(&self) -> Pbs<'a> {
-        Pbs::acquire(self.services)
+    pub(crate) fn pbs(&self) -> Pbs<'a> {
+        *self.pbs.get_or_init(|| Pbs::acquire(self.services))
+    }
+    /// The signal update context.
+    pub(crate) fn signals(&self) -> crate::signal::Context {
+        *self
+            .signals
+            .get_or_init(|| crate::signal::context(self.services))
     }
     /// The rail map services the PBS routines name.
     fn rail(&self) -> &'a crate::services::RailMapServices {
@@ -143,17 +159,16 @@ impl<'a> Game<'a> {
     fn increment_real_order_index(&self, v: Handle) {
         crate::orders::increment_real_order_index(v.vehicle(), self.vs.orders());
     }
-    /// `Station::Get(station)`, resolving both the station and its base.
-    fn station_get(&self, station: StationID) -> crate::station_service::LoadingStation {
-        // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
-        let stations = unsafe { &*(*(self.services.station_catchment)()).station };
-        (stations.station)(station.0)
-    }
-    /// `st->facilities` of a station `station_get` resolved.
-    fn facilities(&self, st: *mut crate::station::BaseStation) -> StationFacilities {
-        // SAFETY: As `station_get`.
-        let stations = unsafe { &*(*(self.services.station_catchment)()).station };
-        StationFacilities((stations.facilities)(st))
+    /// `Station::Get(station)`, resolving both the station and its base, with the station
+    /// table that resolved it.
+    fn station_get(
+        &self,
+        station: StationID,
+    ) -> (
+        crate::station_service::LoadingStation,
+        &'a crate::station_service::World,
+    ) {
+        crate::train::station_lookup(self.services, station)
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
@@ -228,10 +243,6 @@ impl<'a> Game<'a> {
     /// `GetSignalType(tile, track)`.
     fn get_signal_type(&self, tile: TileIndex, track: Track) -> SignalType {
         self.world.get_signal_type(tile, track)
-    }
-    /// `IsPbsSignal(s)`.
-    fn is_pbs_signal(s: SignalType) -> bool {
-        crate::rail_map::is_pbs_signal(s)
     }
     /// `IsOnewaySignal(tile, track)`.
     fn is_oneway_signal(&self, tile: TileIndex, track: Track) -> bool {
@@ -350,11 +361,11 @@ impl<'a> Game<'a> {
         side: DiagDirection,
         owner: crate::company_type::Owner,
     ) {
-        crate::signal::context(self.services).add_side_to_signal_buffer(tile, side, owner);
+        self.signals().add_side_to_signal_buffer(tile, side, owner);
     }
     /// `UpdateSignalsInBuffer()`.
     fn update_signals_in_buffer(&self) {
-        crate::signal::context(self.services).update_signals_in_buffer();
+        self.signals().update_signals_in_buffer();
     }
     /// `GetReservedTrackbits(t)`.
     fn get_reserved_trackbits(&self, t: TileIndex) -> TrackBits {
@@ -481,7 +492,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
     /* On a tile with a red non-pbs signal, don't look ahead. */
     if g.is_tile_type(v.vehicle().tile(), TileType::MP_RAILWAY)
         && g.has_signal_on_trackdir(v.vehicle().tile(), td)
-        && !Game::is_pbs_signal(
+        && !crate::rail_map::is_pbs_signal(
             g.get_signal_type(v.vehicle().tile(), trackdir_to_track(td, g.check())),
         )
         && g.get_signal_state_by_trackdir(v.vehicle().tile(), td) == SignalState::SIGNAL_STATE_RED
@@ -607,7 +618,9 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
 
         if g.is_tile_type(tile, TileType::MP_RAILWAY) {
             if g.has_signal_on_trackdir(tile, td)
-                && !Game::is_pbs_signal(g.get_signal_type(tile, trackdir_to_track(td, g.check())))
+                && !crate::rail_map::is_pbs_signal(
+                    g.get_signal_type(tile, trackdir_to_track(td, g.check())),
+                )
             {
                 /* Conventional signal along trackdir: remove reservation and stop. */
                 g.unreserve_rail_track(tile, trackdir_to_track(td, g.check()));
@@ -1373,8 +1386,8 @@ fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> Til
         this.vehicle().set_last_station_visited(StationID::INVALID);
     }
 
-    let st = g.station_get(station);
-    if !g.facilities(st.base).test(StationFacility::Train) {
+    let (st, stations) = g.station_get(station);
+    if !StationFacilities((stations.facilities)(st.base)).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
         g.increment_real_order_index(this);
         return TileIndex(0);
@@ -1498,9 +1511,9 @@ mod tests {
             Self {
                 // SAFETY: Transfer the private record allocation to this test owner.
                 record: unsafe {
-                    Box::from_raw(crate::vehicle_base::openttd_rust_vehicle_record_new(
+                    Box::from_raw(crate::vehicle_base::VehicleRecord::new(
                         std::ptr::null_mut(),
-                        crate::vehicle::VehicleType::VEH_TRAIN,
+                        crate::vehicle_type::VehicleType::VEH_TRAIN,
                     ))
                 },
                 state: State::default(),
@@ -1690,6 +1703,8 @@ mod tests {
                     rail90: no_rail90,
                     blocking: no_signal,
                     has_pbs,
+                    // The rollback walks read the PBS assertion policy; the line runs without.
+                    assertions: false,
                     ..PBS
                 },
                 movement: MOVEMENT,
@@ -1916,7 +1931,7 @@ mod tests {
     /// entries: a nested direct entry on the same train sees and makes ordinary writes, and
     /// `ReserveTrackUnderConsist` continues on the state the nested entry left.
     #[test]
-    fn direct_station_reservation_can_reenter_the_same_owner() {
+    fn plain_rail_reservation_can_reenter_the_same_owner() {
         extern "C" fn nested(_: u32, _: u8) -> bool {
             let line_reverse = false;
             let settings = crate::settings_type::SettingAddresses {
@@ -1930,7 +1945,9 @@ mod tests {
             let h = TRAIN.get();
             h.set_track(TrackBits::TRACK_BIT_DEPOT);
             assert!(!check_reverse_train(&Game::new(&TRAIN_LEAVES, &shared), h));
-            h.set_flags(crate::train::VehicleRailFlags(1 << 8));
+            h.set_flags(crate::train::VehicleRailFlags::from_element(
+                VehicleRailFlag::Stuck,
+            ));
             h.set_flags(h.flags().reset(VehicleRailFlag::Stuck));
             h.set_wait_counter(0);
             h.set_flags(crate::train::VehicleRailFlags(7));

@@ -186,7 +186,6 @@ pub struct MovementServices {
     pub road_type_speed: extern "C" fn(crate::road_type::RoadType) -> u16,
     pub road_kind: extern "C" fn(VehicleRef) -> crate::road_type::RoadTramType,
     pub resolve: extern "C" fn(crate::vehicle::VehicleRef) -> MovementVehicle,
-    pub depot_invalidate: extern "C" fn(crate::vehicle::VehicleRef),
     pub native_assert: extern "C" fn(bool),
     pub objects: *const crate::objects::ObjectServices,
     pub town: *const crate::town::Leaves,
@@ -1262,7 +1261,12 @@ impl MovementServices {
             }
             v.set_tile(tile);
 
-            (self.depot_invalidate)(v);
+            crate::window_func::invalidate_window_data(
+                crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+                crate::window_type::WindowNumber::from(v.tile()),
+                0,
+                false,
+            );
             return VehicleEnterTileStates::from_element(VehicleEnterTileState::EnteredWormhole);
         }
 
@@ -1297,7 +1301,12 @@ impl MovementServices {
                     }
                     v.set_tile(tile);
 
-                    (self.depot_invalidate)(v);
+                    crate::window_func::invalidate_window_data(
+                        crate::window_type::WindowClass::WC_VEHICLE_DEPOT,
+                        crate::window_type::WindowNumber::from(v.tile()),
+                        0,
+                        false,
+                    );
                     return VehicleEnterTileStates::from_element(
                         VehicleEnterTileState::EnteredWormhole,
                     );
@@ -1402,13 +1411,22 @@ impl MovementServices {
     fn prepare_to_enter_bridge(gv: VehicleRef) {
         let ground = gv.ground();
         let mut flags: u16 = crate::raw_field::read_field!(ground, flags);
-        if crate::bitmath_func::has_bit(flags, crate::ground_vehicle::GVF_GOINGUP_BIT) {
+        if crate::bitmath_func::has_bit(
+            flags,
+            crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.0,
+        ) {
             w::hit(w::MOVE_BRIDGE_UP);
             gv.set_z_pos(gv.z_pos().wrapping_add(1));
-            crate::bitmath_func::clr_bit16(&mut flags, crate::ground_vehicle::GVF_GOINGUP_BIT);
+            crate::bitmath_func::clr_bit16(
+                &mut flags,
+                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.0,
+            );
         } else {
             w::hit(w::MOVE_BRIDGE_DOWN);
-            crate::bitmath_func::clr_bit16(&mut flags, crate::ground_vehicle::GVF_GOINGDOWN_BIT);
+            crate::bitmath_func::clr_bit16(
+                &mut flags,
+                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGDOWN_BIT.0,
+            );
         }
         crate::raw_field::write_field!(ground, flags, flags);
     }
@@ -1796,7 +1814,6 @@ crate::abi::layouts! {
         road_type_speed,
         road_kind,
         resolve,
-        depot_invalidate,
         native_assert,
         objects,
         town,

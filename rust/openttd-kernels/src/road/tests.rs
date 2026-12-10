@@ -1124,6 +1124,8 @@ mod controller {
         static FOLLOWED: Cell<u32> = const { Cell::new(0) };
         /// The orders marked dirty by the service handler since the last reset.
         static DEPOT_ORDERS: Cell<u32> = const { Cell::new(0) };
+        /// The serviced vehicle, and its view window's number.
+        static SERVICE_VEHICLE: Cell<Option<(VehicleRef, i32)>> = const { Cell::new(None) };
         static SERVICE_DEFAULTS: Cell<crate::settings_table::VehicleDefaults> =
             const {
                 Cell::new(crate::settings_table::VehicleDefaults {
@@ -1189,9 +1191,24 @@ mod controller {
     extern "C" fn service_wallclock(_: bool) -> bool {
         false
     }
-    /// Each order the handler sends to the depot: a go-to-depot order for depot 55, with
-    /// implicit orders suppressed.
-    extern "C" fn service_start_stop_dirty(v: VehicleRef) {
+    /// Each order the handler sends to the depot, observed at the start/stop button's
+    /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`: a go-to-depot order
+    /// for depot 55, with implicit orders suppressed.
+    fn service_start_stop_dirty(effect: &crate::window_func::testing::Effect) {
+        let crate::window_func::testing::Effect::SetWindowWidgetDirty(class, number, widget) =
+            *effect
+        else {
+            return;
+        };
+        let (v, index) = SERVICE_VEHICLE.get().unwrap();
+        assert_eq!(
+            (class, number.0, widget),
+            (
+                crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+                index,
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0
+            )
+        );
         let order = v.current_order();
         assert_eq!(order.kind(), OrderType::OT_GOTO_DEPOT);
         assert_eq!(order.destination().0, 55);
@@ -1337,7 +1354,6 @@ mod controller {
             vehicle: Box::leak(Box::new(crate::vehicle::VehicleServices {
                 maintenance,
                 orders: service_orders,
-                start_stop_dirty: service_start_stop_dirty,
                 ..*f.game().vs
             })),
             ..*f.leaves
@@ -1353,6 +1369,10 @@ mod controller {
         }
         BUS.set(true);
         ROADTYPE.set(RoadType::ROADTYPE_ROAD);
+        let v = VehicleRef::of(f.record);
+        SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).0 as i32)));
+        crate::window_func::testing::take();
+        crate::window_func::testing::observe(Some(service_start_stop_dirty));
 
         /* A stopped vehicle with no order heading north-east, due for service. */
         let day = |f: &mut Fixture, penalty: u32| {
@@ -1433,6 +1453,7 @@ mod controller {
             "an unlimited search follows past the limited one's last tile"
         );
         assert_eq!(FAILED_CHECKS.load(std::sync::atomic::Ordering::Relaxed), 0);
+        crate::window_func::testing::observe(None);
 
         // SAFETY: The owner created above, released once; the record forgets it first.
         unsafe {

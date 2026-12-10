@@ -836,18 +836,6 @@ pub(crate) fn subtract_money_from_company_fract(
     }
 }
 
-/// `SubtractMoneyFromCompanyFract`, for the native function.
-#[unsafe(no_mangle)]
-#[allow(unsafe_code)] // The native export and its conversion of the native arguments.
-pub extern "C" fn openttd_rust_company_subtract_fraction(
-    f: &FinanceServices,
-    company: u8,
-    cost: i64,
-    expenses_type: u8,
-) {
-    subtract_money_from_company_fract(f, CompanyID(company), cost, ExpensesType(expenses_type));
-}
-
 /// `UpdateLandscapingLimit`.
 #[allow(
     clippy::cast_possible_truncation,

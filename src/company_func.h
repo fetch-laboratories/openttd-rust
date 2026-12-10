@@ -24,7 +24,6 @@ void CompanyAdminBankrupt(CompanyID company_id);
 void UpdateCompanyLiveries(Company *c);
 
 Money GetAvailableMoney(CompanyID company);
-void SubtractMoneyFromCompanyFract(CompanyID company, const CommandCost &cost);
 CommandCost CheckOwnership(Owner owner, TileIndex tile = {});
 CommandCost CheckTileOwnership(TileIndex tile);
 

@@ -125,7 +125,7 @@ fn orders(v: VehicleRef) -> *mut std::ffi::c_void {
 }
 
 /// `v->owner == _local_company`.
-fn is_local_company(v: VehicleRef, s: &Services) -> bool {
+fn owner_is_local_company(v: VehicleRef, s: &Services) -> bool {
     v.owner().0 == (s.shared.local_company)()
 }
 
@@ -154,6 +154,9 @@ pub(crate) struct IncreaseStats {
 #[allow(unsafe_code)]
 pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let l = s.links;
+    // `LinkGraph::Get(id)`: the live graph, with the pool's extent assertion.
+    // SAFETY: The binding's live pool descriptor.
+    let link_graph_get = |id: LinkGraphID| unsafe { l.graphs.pool().get(id) };
     let st = a.st;
     let cargo = a.cargo.0;
     let st2 = s.station_base(a.next_station_id);
@@ -173,21 +176,21 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
                 debug!(misc, 0, "Can't allocate link graph");
             }
         } else {
-            lg = l.graphs.get(LinkGraphID(second_id));
+            lg = link_graph_get(LinkGraphID(second_id));
         }
         if !lg.is_null() {
             // SAFETY: As above.
             unsafe { live::join(lg, st, l.graphs) };
         }
     } else if LinkGraphID(second_id) == LinkGraphID::INVALID {
-        lg = l.graphs.get(LinkGraphID(first_id));
+        lg = link_graph_get(LinkGraphID(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
         unsafe { live::join(lg, st2, l.graphs) };
     } else {
-        lg = l.graphs.get(LinkGraphID(first_id));
+        lg = link_graph_get(LinkGraphID(first_id));
         if first_id != second_id {
-            let lg2 = l.graphs.get(LinkGraphID(second_id));
+            let lg2 = link_graph_get(LinkGraphID(second_id));
             // SAFETY: Two distinct live graphs; each size read ends at once.
             if unsafe { (*lg).size() < (*lg2).size() } {
                 witness::hit(witness::VISITS_GRAPH_MERGE_SECOND);
@@ -277,7 +280,11 @@ struct RefitDesc {
 }
 
 /// `LinkRefresher::Hop`: a hop the refresh algorithm might evaluate. If the same hop is seen
-/// again the evaluation is stopped. The derived order is the original's defaulted
+/// again the evaluation is stopped. This of course is a fairly simple heuristic. Sequences of
+/// refit orders can produce vehicles with all kinds of different cargoes and remembering only
+/// one can lead to early termination of the algorithm. However, as the order language is
+/// Turing complete, we are facing the halting problem here. At some point we have to draw the
+/// line. The derived order is the original's defaulted
 /// `operator<=>` over the fields in declaration order.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Hop {
@@ -299,7 +306,7 @@ struct Refresher {
     /// Vehicle for which the links should be refreshed.
     vehicle: VehicleRef,
     /// Current added capacities per cargo type in the consist.
-    capacities: [u32; CargoType::NUM_CARGO.0 as usize],
+    capacities: crate::cargo_type::CargoArray,
     /// Current state of capacity remaining from previous refits versus overall capacity per
     /// vehicle in the consist.
     refit_capacities: Vec<RefitDesc>,
@@ -690,7 +697,12 @@ impl Refresher {
                     witness::hit(witness::VISITS_AUTOREFIT);
                     let backup = self.clone();
                     for cargo in 0..CargoType::NUM_CARGO.0 {
-                        if (s.station.cargo_valid)(cargo) && self.handle_refit(CargoType(cargo), s)
+                        if crate::cargotype::cargo_spec_get(
+                            crate::cargo_registry::services(),
+                            CargoType(cargo),
+                        )
+                        .is_valid()
+                            && self.handle_refit(CargoType(cargo), s)
                         {
                             self.refresh_links(cur, next, flags, num_hops, seen_hops, s);
                             self.restore(&backup);
@@ -1195,10 +1207,9 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             (leaves.update_viewport)(v, true, true);
             set_window_dirty(WindowClass::WC_VEHICLE_DEPOT, WindowNumber::from(v.tile()));
         }
-
         VehicleType::VEH_AIRCRAFT => {
             set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
-            let aircraft = (s.refit.aircraft_handle)(v.0.as_ptr());
+            let aircraft = crate::aircraft::Vehicle::from_vehicle(v, index);
             // SAFETY: The live aircraft and its static controller table.
             unsafe { crate::aircraft::handle_aircraft_enter_hangar(s.refit.aircraft, aircraft) };
         }
@@ -1302,7 +1313,7 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
     crate::orders::reset_depot_unbunching(v);
 
     /* Announce that the vehicle is waiting to players and AIs. */
-    if is_local_company(v, s) {
+    if owner_is_local_company(v, s) {
         add_vehicle_advice_news_item(
             AdviceType::VehicleWaiting,
             &get_encoded_string(
@@ -1380,14 +1391,14 @@ fn depot_refit_result(
                 vs,
                 v.profit_this_year(vs).saturating_sub(cost.wrapping_shl(8)),
             );
-            if is_local_company(v, s) {
+            if owner_is_local_company(v, s) {
                 (s.shared.cost_animation)(v.x_pos(), v.y_pos(), v.z_pos(), cost);
             }
         }
     } else {
         witness::hit(witness::VISITS_DEPOT_REFIT_FAILED);
         set_vehicle_to_autoreplace(index, false);
-        if is_local_company(v, s) {
+        if owner_is_local_company(v, s) {
             /* Notify the user that we stopped the vehicle */
             add_vehicle_advice_news_item(
                 AdviceType::RefitFailed,

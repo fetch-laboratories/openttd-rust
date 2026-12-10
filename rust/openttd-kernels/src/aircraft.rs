@@ -234,7 +234,7 @@ macro_rules! aircraft_fields {
                     let raw = crate::raw_field::read_field!(self.state, $field);
                     $wrap(raw)
                 }
-                fn $set(self, value: $ty) {
+                pub(crate) fn $set(self, value: $ty) {
                     crate::raw_field::write_field!(self.state, $field, $raw(value));
                 }
             )*
@@ -275,6 +275,12 @@ impl Vehicle {
             state: v.aircraft_state(),
             id: id.0,
         }
+    }
+    /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
+    /// with `Aircraft::From`'s type assertion.
+    pub(crate) fn from_vehicle(v: VehicleRef, id: VehicleID) -> Self {
+        crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
+        Self::of(v, id)
     }
     fn base(self) -> VehicleRef {
         // SAFETY: Every entry receives a live, non-null vehicle record.
@@ -360,8 +366,6 @@ pub struct Leaves {
         unsafe extern "C" fn(*const Station, u32, *const crate::station_cmd::AirportSpec) -> u8,
     /// `AirportFTAClass::num_helipads`.
     pub helipads: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `MaybeCrashAirplane`'s goods entry reset for one cargo.
-    pub landing_rating: unsafe extern "C" fn(u16, u8),
     /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
     pub mass: *const crate::vehicle_transactions::mass::Services,
     /// `AirportFTAClass::MovingData(position)`, with its assertion.
@@ -385,8 +389,6 @@ pub struct Leaves {
     pub station: unsafe extern "C" fn(u16) -> *const Station,
     /// `st->owner`.
     pub station_owner: unsafe extern "C" fn(*const Station) -> u8,
-    /// `SubtractMoneyFromCompanyFract(v->owner, cost)`.
-    pub subtract_cost: unsafe extern "C" fn(Vehicle, i64),
     /// `AirportFTAClass::terminals[index]`.
     pub terminal_count: unsafe extern "C" fn(*const c_void, u32) -> u8,
     /// `v->cargo.Truncate()`.
@@ -711,16 +713,16 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         maintenance::vehicle_service_in_depot(v.base(), self.vs);
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
-    fn start_stop_dirty(&self, v: Vehicle) {
-        Self::call(|| (self.vs.start_stop_dirty)(v.base()));
+    fn set_start_stop_dirty(v: Vehicle) {
+        crate::window_func::set_window_widget_dirty(
+            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+            crate::window_type::WindowNumber::from(v.index()),
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+        );
     }
     /// `PlayVehicleSound(v, event)`.
     fn vehicle_sound(&self, v: Vehicle, event: crate::newgrf_sound::VehicleSoundEvent) -> bool {
         Self::call(|| (self.vs.play_vehicle_sound)(v.base(), event))
-    }
-    /// `SndPlayVehicleFx(sound, v)`.
-    fn snd_play_vehicle_fx(&self, sound: SoundID, v: Vehicle) {
-        Self::call(|| (self.vs.play_sound)(v.base(), sound.0));
     }
     /// `AircraftVehInfo(v->engine_type)->sfx`.
     fn engine_sfx(&self, v: Vehicle) -> SoundID {
@@ -957,10 +959,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* only goto depot if the target airport has a depot */
         if Self::airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
             Self::call(|| unsafe { (self.leaves.service_order)(v, destination.0) });
-            self.start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         } else if Self::current_order_is_type(v, OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.base());
-            self.start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         }
     }
 
@@ -1011,7 +1013,16 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::call(|| (self.vs.write_profit)(b, profit.saturating_sub(cost)));
         b.set_running_ticks(0);
 
-        Self::call(|| unsafe { (self.leaves.subtract_cost)(v, cost) });
+        // SAFETY: Base maintenance names the shared static command and company tables.
+        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
+        Self::call(|| {
+            crate::company::subtract_money_from_company_fract(
+                company.finance,
+                b.owner(),
+                cost,
+                crate::economy_type::ExpensesType::EXPENSES_AIRCRAFT_RUN,
+            );
+        });
 
         Self::call(|| {
             set_window_dirty(
@@ -1139,7 +1150,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `PlayAircraftSound`.
     fn play_aircraft_sound(&self, v: Vehicle) {
         if !self.vehicle_sound(v, VehicleSoundEvent::VSE_START) {
-            self.snd_play_vehicle_fx(self.engine_sfx(v), v);
+            let sfx = self.engine_sfx(v);
+            Self::call(|| self.vs.snd_play_vehicle_fx(sfx, v.base()));
         }
     }
 
@@ -1261,7 +1273,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         /* updates statusbar only if speed have changed to save CPU time */
         if spd != u32::from(b.cur_speed()) {
             b.set_cur_speed(spd as u16);
-            self.start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
         }
 
         /* Adjust distance moved by plane speed setting */
@@ -1567,7 +1579,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     if u32::from(sfx.0) < ORIGINAL_SAMPLE_COUNT {
                         sfx = SoundID::from(SoundFx::SND_18_TAKEOFF_HELICOPTER);
                     }
-                    self.snd_play_vehicle_fx(sfx, v);
+                    Self::call(|| self.vs.snd_play_vehicle_fx(sfx, v.base()));
                 }
             } else {
                 u.set_cur_speed(32);
@@ -2158,7 +2170,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         crate::station::spatial::modify_station_rating_around(self.ss, vt, b.owner(), -160, 30);
         if Self::call(|| (self.ss.disaster_sound)()) {
-            self.snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v);
+            Self::call(|| {
+                self.vs
+                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v.base());
+            });
         }
     }
 
@@ -2186,10 +2201,26 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* Crash the airplane. Remove all goods stored at the station. */
+        let base = st.cast_mut().cast::<crate::station::BaseStation>();
+        let owner = Self::call(|| (crate::newgrf_station::stations(self.ss).owner)(base));
+        let resolver = crate::newgrf_station::services();
         for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.0 {
-            Self::station_call(|| unsafe {
-                (self.leaves.landing_rating)(v.targetairport().0, cargo);
-            });
+            let cargo = crate::cargo_type::CargoType(cargo);
+            // SAFETY: The live station's goods entry, written with no call between.
+            let ge = unsafe { crate::station_service::goods(owner, cargo) };
+            crate::raw_field::write_field!(ge, rating, 1);
+            let list = Self::call(|| (resolver.cargo_owner)(base, cargo.0));
+            if !list.is_null() {
+                // SAFETY: The goods entry's live list and the immutable storage table.
+                unsafe {
+                    crate::cargo_storage::StationCargoList::truncate(
+                        list.cast_mut(),
+                        &*resolver.cargo,
+                        u32::MAX,
+                        None,
+                    );
+                }
+            }
         }
 
         self.crash_airplane(v);
@@ -2259,7 +2290,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         );
 
         if !self.vehicle_sound(v, VehicleSoundEvent::VSE_TOUCHDOWN) {
-            self.snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v);
+            Self::call(|| {
+                self.vs
+                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v.base());
+            });
         }
     }
 
@@ -2989,7 +3023,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if !has_bit(flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0) {
                 set_bit8(&mut flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0);
                 v.set_flags(flags);
-                self.start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
                 let owner = v.base().owner();
                 Self::call(|| {
                     crate::ai::new_event(owner, &ScriptEvent::aircraft_dest_too_far(v.index()));
@@ -3015,7 +3049,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             /* Not too far anymore, clear flag and message. */
             clr_bit8(&mut flags, AirVehicleFlags::VAF_DEST_TOO_FAR.0);
             v.set_flags(flags);
-            self.start_stop_dirty(v);
+            Self::set_start_stop_dirty(v);
             Self::call(|| delete_vehicle_news(v.index(), AdviceType::AircraftDestinationTooFar));
         }
     }
@@ -3163,7 +3197,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 && (!Self::airport_has_hangar(st) || !Self::can_vehicle_use_station(v, st))
             {
                 crate::orders::make_dummy(v.base());
-                self.start_stop_dirty(v);
+                Self::set_start_stop_dirty(v);
             }
             let pos = self.aircraft_get_entry_point(v, ap, rotation);
             v.set_previous_pos(pos);
@@ -3662,7 +3696,6 @@ crate::abi::layouts! {
         fta_position,
         hangar_exit,
         helipads,
-        landing_rating,
         mass,
         moving,
         next_aircraft,
@@ -3675,7 +3708,6 @@ crate::abi::layouts! {
         shared,
         station,
         station_owner,
-        subtract_cost,
         terminal_count,
         truncate_cargo,
         update_rotor_image,

@@ -27,14 +27,8 @@ use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_sound::VehicleSoundEvent;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
+use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
-
-// Compatibility names for files no pass has finished; #734's closure removes them.
-pub use crate::engine_type::RailVehicleTypes;
-pub use crate::vehicle_type::VehicleType;
-/// `VEHICLE_LENGTH`, as the byte its raw users store.
-#[allow(clippy::cast_possible_truncation)] // The native uint constant is 8.
-pub const VEHICLE_LENGTH: u8 = crate::vehicle_type::VEHICLE_LENGTH as u8;
 
 /// Non-null live vehicle handle; `Option<VehicleRef>` crosses as a nullable pointer.
 #[repr(transparent)]
@@ -116,7 +110,6 @@ pub struct VehicleServices {
     pub set_max_age: extern "C" fn(VehicleRef, i32),
     /// `ShowNewGrfVehicleError(engine, part1, part2, bug, critical)`.
     pub show_newgrf_vehicle_error: extern "C" fn(u16, u32, u32, crate::newgrf_config::GRFBug, bool),
-    pub start_stop_dirty: extern "C" fn(VehicleRef),
     /// Virtual `UpdateDeltaXY()`.
     pub update_delta: extern "C" fn(VehicleRef),
     /// The static station and depot visit table (`vehicle/visits.rs`), resolved on use.
@@ -141,20 +134,9 @@ fn table<T>(getter: extern "C" fn() -> *const T) -> &'static T {
 }
 
 impl VehicleServices {
-    /// `Vehicle::SetNext` on two native shells.
-    ///
-    /// # Safety
-    /// `shell` and a non-null `next` are live shells.
-    #[allow(unsafe_code)]
-    pub(crate) unsafe fn set_next_shell(
-        &self,
-        shell: *mut std::ffi::c_void,
-        next: *mut std::ffi::c_void,
-    ) {
-        let record = (self.record_from_shell)(shell);
-        let next = (self.record_from_shell)(next);
-        // SAFETY: The caller's live shells name live records.
-        unsafe { crate::vehicle_base::set_next(record, next) };
+    /// `SndPlayVehicleFx(sound, v)`: play a sound at a vehicle's position.
+    pub(crate) fn snd_play_vehicle_fx(&self, sound: crate::sound_type::SoundID, v: VehicleRef) {
+        (self.play_sound)(v, sound.0);
     }
 
     /// The immutable process-wide vehicle resolver services.
@@ -336,7 +318,6 @@ crate::abi::layouts! {
         set_colourmap,
         set_max_age,
         show_newgrf_vehicle_error,
-        start_stop_dirty,
         update_delta,
         visits,
         write_breakdowns,
@@ -361,7 +342,7 @@ mod tests {
 
     /// A fresh record the test leaks.
     fn record(kind: VehicleType) -> VehicleRef {
-        VehicleRef::of(crate::vehicle_base::openttd_rust_vehicle_record_new(
+        VehicleRef::of(crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             kind,
         ))

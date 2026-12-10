@@ -807,7 +807,7 @@ extern "C" fn livery_cargo_classes(cs: *const crate::cargotype::CargoSpec) -> u1
 #[test]
 fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
     use crate::engine_type::{EngineMiscFlag, EngineMiscFlags};
-    use crate::vehicle::VehicleType;
+    use crate::vehicle_type::VehicleType;
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let mut registry = crate::cargo_registry::TEST_TABLE;
     registry.spec = livery_cargo_spec;

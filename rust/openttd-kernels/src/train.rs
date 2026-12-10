@@ -24,6 +24,7 @@ use crate::direction_func::{
     dir_to_diag_dir, is_valid_diag_direction, reverse_diag_dir, reverse_dir,
 };
 use crate::direction_type::{Axis, DiagDirection, DirDiff, Direction};
+use crate::engine_type::RailVehicleTypes;
 use crate::engine_type::{EngineID, EngineMiscFlag, VisualEffect};
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::ground_vehicle::{AccelStatus, GroundVehicleFlags};
@@ -61,7 +62,7 @@ use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train_reservation as reservation;
 use crate::train_state::State;
 use crate::transport_type::TransportType;
-use crate::vehicle::{EngineRef, RailVehicleTypes, VehicleRef, VehicleServices, maintenance};
+use crate::vehicle::{EngineRef, VehicleRef, VehicleServices, maintenance};
 use crate::vehicle_base::Closest;
 use crate::vehicle_base::{ClosestDepot, VehState};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
@@ -236,6 +237,48 @@ impl Default for Handle {
     }
 }
 
+/// The `Train` members of a vehicle record that is a train.
+impl VehicleRef {
+    /// `Train::GetNextUnit`: get the next real (non-articulated part and non rear
+    /// part of dualheaded engine) vehicle in the consist; this record is a train.
+    pub(crate) fn next_unit(self) -> Option<Self> {
+        let mut v = self.next_vehicle();
+        if let Some(u) = v
+            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
+        {
+            v = u.next_vehicle();
+        }
+
+        v
+    }
+    /// `Train::GetPrevUnit`: get the previous real (non-articulated part and non
+    /// rear part of dualheaded engine) vehicle in the consist; this record is a train.
+    pub(crate) fn previous_unit(self) -> Option<Self> {
+        let mut v = self.previous_vehicle();
+        if let Some(u) = v
+            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
+        {
+            v = u.previous_vehicle();
+        }
+
+        v
+    }
+    /// `Train::other_multiheaded_part`; the record is a live train.
+    pub(crate) fn other_multiheaded_part(self) -> Option<Self> {
+        let train = read_field!(self.0.as_ptr(), train);
+        std::ptr::NonNull::new(read_field!(train, other_multiheaded_part)).map(Self)
+    }
+    /// `Train::SetOtherMultiheadedPart`; both records are live trains.
+    pub(crate) fn set_other_multiheaded_part(self, part: Option<Self>) {
+        let train = read_field!(self.0.as_ptr(), train);
+        write_field!(
+            train,
+            other_multiheaded_part,
+            part.map_or(std::ptr::null_mut(), |v| v.0.as_ptr())
+        );
+    }
+}
+
 impl Handle {
     /// `nullptr`.
     pub(crate) const NONE: Self = Self {
@@ -275,11 +318,19 @@ impl Handle {
     }
     /// `Train::Next`.
     pub(crate) fn next(self) -> Self {
-        Self::from_record(read_field!(self.record, next))
+        Self::from_record(
+            self.vehicle()
+                .next()
+                .map_or(std::ptr::null_mut(), |v| v.0.as_ptr()),
+        )
     }
     /// `Train::Previous`.
     pub(crate) fn previous(self) -> Self {
-        Self::from_record(read_field!(self.record, previous))
+        Self::from_record(
+            self.vehicle()
+                .previous()
+                .map_or(std::ptr::null_mut(), |v| v.0.as_ptr()),
+        )
     }
     /// `Train::First`.
     pub(crate) fn first(self) -> Self {
@@ -497,14 +548,30 @@ const ACCEL_SLOWDOWN: [AccelerationSlowdownParams; 3] = [
     }, // maglev
 ];
 
+/// `Station::Get(station)` of a train entry's `services`, resolving both the station and its
+/// base, with the station table that resolved it.
+pub(crate) fn station_lookup(
+    services: &Services,
+    station: StationID,
+) -> (
+    crate::station_service::LoadingStation,
+    &crate::station_service::World,
+) {
+    // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
+    let stations = unsafe { &*(*(services.station_catchment)()).station };
+    ((stations.station)(station.0), stations)
+}
+
 /// The tables of one synchronous train entry. It holds no vehicle field.
 struct Game<'a> {
     leaves: &'a Leaves,
     services: &'a Services,
     vs: &'a VehicleServices,
     movement: CachedTable<'a>,
-    /// The canonical map descriptor, loaded once at the entry.
-    world: World<'a>,
+    /// The path reservation context of the entry, which holds the canonical map descriptor
+    /// loaded once at the entry and resolves the PBS routines and the signal update context
+    /// once, at their first use.
+    reservation: reservation::Game<'a>,
 }
 
 impl<'a> Game<'a> {
@@ -515,12 +582,12 @@ impl<'a> Game<'a> {
             // SAFETY: The native table names the immutable process-wide base table.
             vs: unsafe { &*leaves.vehicle },
             movement: CachedTable::new(services),
-            world: World::new(services),
+            reservation: reservation::Game::new(leaves, services),
         }
     }
     /// The canonical map descriptor of the entry.
     fn world(&self) -> &World<'a> {
-        &self.world
+        self.reservation.world()
     }
     /// The map dimensions.
     fn map(&self) -> Map {
@@ -532,24 +599,21 @@ impl<'a> Game<'a> {
     }
     /// The PBS routines.
     fn pbs(&self) -> Pbs<'a> {
-        Pbs::acquire(self.services)
+        self.reservation.pbs()
     }
     /// The path reservation context of this entry's tables.
-    fn reservation(&self) -> reservation::Game<'a> {
-        reservation::Game::new(self.leaves, self.services)
+    fn reservation(&self) -> &reservation::Game<'a> {
+        &self.reservation
     }
     /// The signal update context.
     fn signals(&self) -> crate::signal::Context {
-        crate::signal::context(self.services)
+        self.reservation.signals()
     }
     /// `v->GetEngine()`.
     fn engine(&self, v: Handle) -> EngineRef {
         (self.vs.engine)(v.vehicle())
     }
     /// `v->index`.
-    fn index(&self, v: Handle) -> VehicleID {
-        v.vehicle().index(self.vs.newgrf())
-    }
     /// `GetVehicleProperty(v, property, orig_value)`.
     fn get_vehicle_property(&self, v: Handle, property: PropertyID, orig_value: i32) -> i32 {
         crate::newgrf_vehicle::get_vehicle_property(
@@ -591,14 +655,11 @@ impl<'a> Game<'a> {
         crate::ground_vehicle::is_chain_in_depot(self.leaves.physics, v.vehicle())
     }
     /// `v->GetAccelerationType()`.
-    fn get_acceleration_type(&self, v: Handle) -> usize {
-        usize::from(
-            <crate::ground_vehicle::Train as crate::ground_vehicle::GroundVehicleType>::get_acceleration_type(
-                self.leaves.physics,
-                self.world(),
-                v.vehicle(),
-            )
-            .0,
+    fn get_acceleration_type(&self, v: Handle) -> crate::engine_type::VehicleAccelerationModel {
+        <crate::ground_vehicle::Train as crate::ground_vehicle::GroundVehicleType>::get_acceleration_type(
+            self.leaves.physics,
+            self.world(),
+            v.vehicle(),
         )
     }
     /// `VehicleEnterTile(v, tile, x, y)`.
@@ -763,14 +824,14 @@ impl<'a> Game<'a> {
     fn set_vehicle_view_dirty(&self, v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
         );
     }
     /// `SetWindowWidgetDirty(WC_VEHICLE_VIEW, v->index, WID_VV_START_STOP)`.
     fn set_start_stop_dirty(&self, v: Handle) {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
             VehicleViewWidgets::WID_VV_START_STOP.0,
         );
     }
@@ -778,7 +839,7 @@ impl<'a> Game<'a> {
     fn set_details_dirty(&self, v: Handle) {
         set_window_dirty(
             WindowClass::WC_VEHICLE_DETAILS,
-            WindowNumber::from(self.index(v)),
+            WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
         );
     }
     /// `InvalidateWindowData(WC_VEHICLE_DEPOT, tile)`.
@@ -1044,7 +1105,7 @@ impl Game<'_> {
         if this.is_front_engine() {
             update_acceleration(this);
             self.set_details_dirty(this);
-            let index = WindowNumber::from(self.index(this));
+            let index = WindowNumber::from(this.vehicle().index(self.vs.newgrf()));
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_REFIT,
                 index,
@@ -1059,7 +1120,7 @@ impl Game<'_> {
             );
             invalidate_newgrf_inspect_window(
                 crate::newgrf::GrfSpecFeature::GSF_TRAINS,
-                self.index(this).0,
+                this.vehicle().index(self.vs.newgrf()).0,
             );
 
             /* If the consist is changed while in a depot, the vehicle view window must be invalidated to update the availability of refitting. */
@@ -1157,13 +1218,7 @@ impl Game<'_> {
 
     /// `Station::Get(station)`, through the station table's checked lookup.
     fn station_get(&self, station: StationID) -> *mut crate::station::BaseStation {
-        self.station_lookup(station).base
-    }
-    /// `Station::Get(station)`, resolving both the station and its base.
-    fn station_lookup(&self, station: StationID) -> crate::station_service::LoadingStation {
-        // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
-        let stations = unsafe { &*(*(self.services.station_catchment)()).station };
-        (stations.station)(station.0)
+        station_lookup(self.services, station).0.base
     }
 
     /// `Train::GetCurveSpeedLimit`: computes train speed limit caused by curves. Returns the
@@ -1771,7 +1826,7 @@ impl Game<'_> {
 
         /* Clear path reservation in front if train is not stuck. */
         if !v.flags().test(VehicleRailFlag::Stuck) {
-            reservation::free_train_track_reservation(&self.reservation(), v);
+            reservation::free_train_track_reservation(self.reservation(), v);
         }
 
         /* Check if we were approaching a rail/road-crossing */
@@ -1876,9 +1931,9 @@ impl Game<'_> {
                     true,
                 );
             }
-            if reservation::try_path_reserve(&self.reservation(), v, false, first_tile_okay) {
+            if reservation::try_path_reserve(self.reservation(), v, false, first_tile_okay) {
                 /* Do a look-ahead now in case our current tile was already a safe tile. */
-                reservation::check_next_train_tile(&self.reservation(), v);
+                reservation::check_next_train_tile(self.reservation(), v);
             } else if v.vehicle().current_order().kind() != OrderType::OT_LOADING {
                 /* Do not wait for a way out when we're still loading */
                 self.mark_train_as_stuck(v);
@@ -2075,11 +2130,11 @@ impl Game<'_> {
                 );
                 set_window_dirty(
                     WindowClass::WC_VEHICLE_DETAILS,
-                    WindowNumber::from(self.index(front)),
+                    WindowNumber::from(front.vehicle().index(self.vs.newgrf())),
                 );
                 set_window_dirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber::from(self.index(front)),
+                    WindowNumber::from(front.vehicle().index(self.vs.newgrf())),
                 );
                 set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             }
@@ -2301,7 +2356,7 @@ impl Game<'_> {
 
         /* Only leave when we can reserve a path to our destination. */
         if seg_state == SigSegState::SIGSEG_PBS
-            && !reservation::try_path_reserve(&self.reservation(), v, false, false)
+            && !reservation::try_path_reserve(self.reservation(), v, false, false)
             && v.force_proceed() == TrainForceProceeding::TFP_NONE
         {
             /* No path and no force proceed. */
@@ -2401,7 +2456,7 @@ impl Game<'_> {
         v.vehicle().set_last_station_visited(station);
 
         /* check if a train ever visited this station before */
-        let st = self.station_lookup(station);
+        let (st, _) = station_lookup(self.services, station);
         // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
         let had = unsafe { *(self.services.station_had_vehicle_of_type_field)(st.native) };
         if had & StationHadVehicleOfType::HVOT_TRAIN.0 == 0 {
@@ -2420,14 +2475,17 @@ impl Game<'_> {
                 } else {
                     NewsType::ArrivalOther
                 },
-                self.index(v),
+                v.vehicle().index(self.vs.newgrf()),
                 station,
             );
             crate::ai::new_event(
                 v.vehicle().owner(),
-                &ScriptEvent::station_first_vehicle(station, self.index(v)),
+                &ScriptEvent::station_first_vehicle(station, v.vehicle().index(self.vs.newgrf())),
             );
-            crate::game::new_event(&ScriptEvent::station_first_vehicle(station, self.index(v)));
+            crate::game::new_event(&ScriptEvent::station_first_vehicle(
+                station,
+                v.vehicle().index(self.vs.newgrf()),
+            ));
         }
 
         v.set_force_proceed(TrainForceProceeding::TFP_NONE);
@@ -2467,7 +2525,7 @@ impl Game<'_> {
             return;
         }
 
-        let asp = &ACCEL_SLOWDOWN[self.get_acceleration_type(v)];
+        let asp = &ACCEL_SLOWDOWN[usize::from(self.get_acceleration_type(v).0)];
 
         let cur_speed = v.vehicle().cur_speed();
         if old_z < v.vehicle().z_pos() {
@@ -2521,12 +2579,12 @@ impl Game<'_> {
             /* Remove the reserved path in front of the train if it is not stuck.
              * Also clear all reserved tracks the train is currently on. */
             if !this.flags().test(VehicleRailFlag::Stuck) {
-                reservation::free_train_track_reservation(&self.reservation(), this);
+                reservation::free_train_track_reservation(self.reservation(), this);
             }
             let mut v = this;
             while v != Handle::NONE {
                 reservation::clear_path_reservation(
-                    &self.reservation(),
+                    self.reservation(),
                     v,
                     v.vehicle().tile(),
                     self.get_vehicle_trackdir(v),
@@ -2577,7 +2635,7 @@ impl Game<'_> {
             victims = self.crash(v, false);
             let crashed = || {
                 ScriptEvent::vehicle_crashed(
-                    self.index(v),
+                    v.vehicle().index(self.vs.newgrf()),
                     v.vehicle().tile(),
                     CrashReason::CRASH_TRAIN,
                     victims,
@@ -2590,7 +2648,7 @@ impl Game<'_> {
 
         /* Try to re-reserve track under already crashed train too.
          * Crash() clears the reservation! */
-        reservation::reserve_track_under_consist(&self.reservation(), v);
+        reservation::reserve_track_under_consist(self.reservation(), v);
 
         victims
     }
@@ -2833,7 +2891,7 @@ impl Game<'_> {
                                 /* Currently the locomotive is active. Determine which one of the
                                  * available tracks to choose */
                                 let (track, _) = reservation::choose_train_track(
-                                    &self.reservation(),
+                                    self.reservation(),
                                     v,
                                     gp.new_tile,
                                     enterdir,
@@ -3117,7 +3175,7 @@ impl Game<'_> {
                                 /* Clear any track reservation when the last vehicle leaves the tile */
                                 if v.next() == Handle::NONE {
                                     reservation::clear_path_reservation(
-                                        &self.reservation(),
+                                        self.reservation(),
                                         v,
                                         v.vehicle().tile(),
                                         self.get_vehicle_trackdir(v),
@@ -3147,7 +3205,8 @@ impl Game<'_> {
                                     && self.train_acceleration_model()
                                         == AccelerationModel::AM_ORIGINAL
                                 {
-                                    let asp = &ACCEL_SLOWDOWN[self.get_acceleration_type(v)];
+                                    let asp = &ACCEL_SLOWDOWN
+                                        [usize::from(self.get_acceleration_type(v).0)];
                                     let diff = dir_difference(
                                         v.vehicle().direction(),
                                         chosen_dir,
@@ -3182,7 +3241,7 @@ impl Game<'_> {
                                 }
 
                                 /* Always try to extend the reservation when entering a tile. */
-                                reservation::check_next_train_tile(&self.reservation(), v);
+                                reservation::check_next_train_tile(self.reservation(), v);
                             }
 
                             if vets.test(VehicleEnterTileState::EnteredStation) {
@@ -3206,7 +3265,7 @@ impl Game<'_> {
                                 ),
                                 true,
                             );
-                            reservation::check_next_train_tile(&self.reservation(), v);
+                            reservation::check_next_train_tile(self.reservation(), v);
                         }
                         /* Prevent v->UpdateInclination() being called with wrong parameters.
                          * This could happen if the train was reversed inside the tunnel/bridge. */
@@ -3257,7 +3316,7 @@ impl Game<'_> {
                                     true,
                                 ))
                                 || !reservation::try_path_reserve(
-                                    &self.reservation(),
+                                    self.reservation(),
                                     v,
                                     false,
                                     false,
@@ -3286,7 +3345,7 @@ impl Game<'_> {
                             .tick_counter()
                             .is_multiple_of(self.path_backoff_interval())
                     {
-                        reservation::check_next_train_tile(&self.reservation(), v);
+                        reservation::check_next_train_tile(self.reservation(), v);
                     }
                 }
                 prev = v;
@@ -3468,7 +3527,7 @@ impl Game<'_> {
             if !v.vehicle().vehstatus().test(VehState::Hidden) {
                 v.vehicle().set_direction(change_dir(
                     v.vehicle().direction(),
-                    DELTA[(self.services.random() & 3) as usize],
+                    DELTA[crate::bitmath_func::gb(self.services.random(), 0, 2) as usize],
                     self.check(),
                 ));
                 /* Refrain from updating the z position of the vehicle when on
@@ -3772,7 +3831,7 @@ impl Game<'_> {
         let valid_order = !v.vehicle().current_order().is_type(OrderType::OT_NOTHING)
             && v.vehicle().current_order().kind() != OrderType::OT_CONDITIONAL;
         if crate::orders::process_orders(v.vehicle(), self.vs.orders())
-            && reservation::check_reverse_train(&self.reservation(), v)
+            && reservation::check_reverse_train(self.reservation(), v)
         {
             v.set_wait_counter(0);
             v.vehicle().set_cur_speed(0);
@@ -3799,7 +3858,7 @@ impl Game<'_> {
                 == SigSegState::SIGSEG_PBS
                 || self.reserve_paths()
             {
-                reservation::try_path_reserve(&self.reservation(), v, true, true);
+                reservation::try_path_reserve(self.reservation(), v, true, true);
             }
             v.set_flags(v.flags().reset(VehicleRailFlag::LeavingStation));
         }
@@ -3822,7 +3881,7 @@ impl Game<'_> {
 
         /* We had no order but have an order now, do look ahead. */
         if !valid_order && !v.vehicle().current_order().is_type(OrderType::OT_NOTHING) {
-            reservation::check_next_train_tile(&self.reservation(), v);
+            reservation::check_next_train_tile(self.reservation(), v);
         }
 
         /* Handle stuck trains. */
@@ -3842,7 +3901,7 @@ impl Game<'_> {
             {
                 return true;
             }
-            if !reservation::try_path_reserve(&self.reservation(), v, false, false) {
+            if !reservation::try_path_reserve(self.reservation(), v, false, false) {
                 /* Still stuck. */
                 if turn_around {
                     crate::witness::hit(crate::witness::TRAIN_STUCK_REVERSE);
@@ -3862,9 +3921,9 @@ impl Game<'_> {
                             AdviceType::TrainStuck,
                             &get_encoded_string(
                                 STR_NEWS_TRAIN_IS_STUCK,
-                                &[Integer(u64::from(self.index(v).0))],
+                                &[Integer(u64::from(v.vehicle().index(self.vs.newgrf()).0))],
                             ),
-                            self.index(v),
+                            v.vehicle().index(self.vs.newgrf()),
                         );
                     }
                     v.set_wait_counter(0);

@@ -109,9 +109,6 @@ extern "C" fn kind(_: VehicleRef) -> RoadTramType {
 extern "C" fn resolve(_: VehicleRef) -> MovementVehicle {
     unreachable!()
 }
-extern "C" fn invalidate(_: VehicleRef) {
-    unreachable!()
-}
 extern "C" fn check(ok: bool) {
     assert!(ok);
 }
@@ -127,7 +124,6 @@ fn services(shared: &Services) -> MovementServices {
         road_type_speed: speed,
         road_kind: kind,
         resolve,
-        depot_invalidate: invalidate,
         native_assert: check,
         objects: ptr::null(),
         town: ptr::null(),

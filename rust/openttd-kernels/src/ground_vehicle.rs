@@ -168,12 +168,6 @@ impl GroundVehicleFlags {
     /// order.
     pub const GVF_SUPPRESS_IMPLICIT_ORDERS: Self = Self(2);
 }
-/// Base value of `GVF_GOINGUP_BIT`, for callers in files no pass has finished.
-pub const GVF_GOINGUP_BIT: u8 = GroundVehicleFlags::GVF_GOINGUP_BIT.0;
-/// Base value of `GVF_GOINGDOWN_BIT`, for callers in files no pass has finished.
-pub const GVF_GOINGDOWN_BIT: u8 = GroundVehicleFlags::GVF_GOINGDOWN_BIT.0;
-/// Base value of `GVF_SUPPRESS_IMPLICIT_ORDERS`, for callers in files no pass has finished.
-pub const GVF_SUPPRESS_IMPLICIT_ORDERS: u8 = GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0;
 
 /// `AccelStatus`: what is the status of our acceleration?
 #[repr(transparent)]
@@ -883,7 +877,11 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
                 crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
                 crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
             );
-            (s.vehicle.start_stop_dirty)(v);
+            crate::window_func::set_window_widget_dirty(
+                crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+                crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            );
         }
 
         write_field!(o.state, cache.cached_max_track_speed, max_track_speed);
@@ -1138,6 +1136,10 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         v: VehicleRef,
         o: Owner,
     ) {
+        // The original keeps, under `#if 0`, the per-direction switch this computes ("The
+        // following code does this"): gcc 4.4.5 isn't able to nicely optimise it, and the
+        // resulting code is full of conditional jumps.
+
         /* Vehicle's Z position can change only if it has GVF_GOINGUP_BIT or GVF_GOINGDOWN_BIT set.
          * Furthermore, if this function is called once every time the vehicle's position changes,
          * we know the Z position changes by +/-1 at certain moments - when x_pos, y_pos is odd/even,
@@ -1316,7 +1318,11 @@ pub(crate) fn set_last_speed(s: &Services, v: VehicleRef) {
 #[inline]
 pub(crate) fn set_last_speed_owned(s: &Services, v: VehicleRef, o: Owner) {
     if v.cur_speed() != read_field!(o.state, cache.last_speed) {
-        (s.vehicle.start_stop_dirty)(v);
+        crate::window_func::set_window_widget_dirty(
+            crate::window_type::WindowClass::WC_VEHICLE_VIEW,
+            crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+        );
         write_field!(o.state, cache.last_speed, v.cur_speed());
     }
 }

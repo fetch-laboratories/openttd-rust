@@ -1,7 +1,3 @@
-rebound | GetRustAircraftVehicle | src/rust/station_command_services.hpp | aircraft_vehicle
-rebound | GetRustAircraftVehicle | src/rust/vehicle_refit_services.hpp | aircraft_handle
-rebound | OpenTTDCargoSpecValid | src/station_cmd.cpp | cargo_valid
-rebound | OpenTTDCargoSpecValid | src/subsidy.cpp | cargo_valid
 rebound | OpenTTDIsTileFlat | src/rust/station_command_services.hpp | tile_flat
 rebound | OpenTTDIsTileFlat | src/town_cmd.cpp | flat
 rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns

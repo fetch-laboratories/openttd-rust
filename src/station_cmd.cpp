@@ -268,7 +268,6 @@ static const OpenTTDStationServices _rust_station_services = {
 	.available = [](OpenTTDBaseStation *handle, uint8_t cargo) noexcept -> uint32_t {
 		return Station::From(static_cast<BaseStation *>(handle))->goods[cargo].AvailableCount();
 	},
-	.cargo_valid = OpenTTDCargoSpecValid,
 	.passenger_cargo = [](uint8_t cargo) noexcept -> bool {
 		return IsCargoInClass(cargo, CargoClass::Passengers);
 	},

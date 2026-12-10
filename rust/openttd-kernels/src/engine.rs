@@ -66,7 +66,8 @@ use crate::timer_game_calendar::{
 };
 use crate::timer_game_common::{calendar_date, calendar_year};
 use crate::transport_type::TransportType;
-use crate::vehicle::{EngineRef, VehicleRef, VehicleType};
+use crate::vehicle::{EngineRef, VehicleRef};
+use crate::vehicle_type::VehicleType;
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
     set_window_classes_dirty,

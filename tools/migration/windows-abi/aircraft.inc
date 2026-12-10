@@ -218,7 +218,7 @@ static void AircraftPhaseBoundary()
 	s.map_max_x = s.map_max_y = []() noexcept { return uint32_t{63}; };
 	s.plane_speed = []() noexcept { return uint8_t{1}; };
 	p.record.acceleration = 8; p.record.cached_max_speed = 100;
-	v.start_stop_dirty = [](OpenTTDVehicle *) noexcept { aircraft_probe.record.direction = DIR_SW; aircraft_probe.record.progress = 255; };
+	_vehicle_start_stop_dirty = [](int32_t number) noexcept { CHECK(number == 17); aircraft_probe.record.direction = DIR_SW; aircraft_probe.record.progress = 255; };
 	/* Both callbacks mutate canonical inputs. Subtype must be loaded after
 	 * UpdatePosition, then z after the rotor callback, rather than on acquisition. */
 	leaves.viewport = [](OpenTTDAircraftVehicle) noexcept { aircraft_probe.moves++; aircraft_probe.record.subtype = 0; aircraft_probe.record.z_pos = 17; };
@@ -238,7 +238,7 @@ static void AircraftPhaseBoundary()
 	CHECK(p.moves == 2 && p.record.z_pos == 25);
 	openttd_rust_occupancy_update(nullptr, p.vehicle.handle, true);
 	openttd_rust_occupancy_update(nullptr, &aircraft_probe.shadow, true);
-	std::printf("aircraft rotor/order/loading phases and post-dirty motion mutation passed\n");
+	std::printf("aircraft rotor/order/loading phases and post-dirty motion mutation passed\n"); _vehicle_start_stop_dirty = nullptr;
 }
 
 static void AircraftOwnership()

@@ -278,10 +278,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     assert_eq!(VIEWPORTS.get(), 1, "one viewport call");
     assert_eq!(FAILED.load(Ordering::Relaxed), 0, "no failed assertion");
 
-    // SAFETY: The test's live record; the removal reads no map.
-    unsafe {
-        crate::vehicle::occupancy::openttd_rust_occupancy_update(std::ptr::null(), v.v, true);
-    }
+    crate::vehicle::occupancy::update_vehicle_tile_hash(v.v, std::ptr::null_mut());
     free(v);
 }
 

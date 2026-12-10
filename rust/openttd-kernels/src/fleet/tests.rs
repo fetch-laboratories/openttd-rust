@@ -1151,7 +1151,7 @@ fn group_command_guards() {
 /// A fixture vehicle record of `kind` with `subtype`, owned by company 0 and in no group.
 #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
 pub(super) fn vehicle(kind: VehicleType, subtype: u8) -> VehicleRef {
-    let record = crate::vehicle_base::openttd_rust_vehicle_record_new(ptr::null_mut(), kind);
+    let record = crate::vehicle_base::VehicleRecord::new(ptr::null_mut(), kind);
     // Its orders part, alone in its shared order chain.
     let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
         current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),

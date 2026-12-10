@@ -77,6 +77,8 @@ mod bodies {
 
     thread_local! {
         static HAD: Cell<u8> = const { Cell::new(0) };
+        /// The station's `had_vehicle_of_type` before the arrival.
+        static HAD_BEFORE: Cell<u8> = const { Cell::new(0) };
         static ARRIVAL: Cell<*const (Vec<Effect>, Handle)> = const { Cell::new(std::ptr::null()) };
     }
 
@@ -431,7 +433,8 @@ mod bodies {
                 )]
             && train.force_proceed() == TrainForceProceeding::TFP_NONE
             && train.vehicle().last_station_visited() == STATION
-            && HAD.get() & StationHadVehicleOfType::HVOT_TRAIN.0 != 0;
+            // The arrival sets the train bit and keeps every other vehicle type's.
+            && HAD.get() == HAD_BEFORE.get() | StationHadVehicleOfType::HVOT_TRAIN.0;
         std::process::exit(if ok { REACHED } else { 1 });
     }
 
@@ -463,6 +466,7 @@ mod bodies {
             had.parse::<u8>().unwrap(),
         );
         HAD.set(had);
+        HAD_BEFORE.set(had);
         let f = Fixture::new(
             owner,
             front_engine(),

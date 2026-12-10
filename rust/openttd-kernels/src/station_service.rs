@@ -449,7 +449,6 @@ pub struct World {
     pub(crate) town_statue: extern "C" fn(*mut BaseStation) -> bool,
     pub(crate) rating_cheat: extern "C" fn() -> bool,
     pub(crate) available: extern "C" fn(*mut BaseStation, u8) -> u32,
-    pub(crate) cargo_valid: extern "C" fn(u8) -> bool,
     pub(crate) passenger_cargo: extern "C" fn(u8) -> bool,
     pub(crate) packet_available: extern "C" fn() -> bool,
     pub(crate) rating_redraw: extern "C" fn(*mut BaseStation, bool),
@@ -2181,7 +2180,7 @@ fn update_load_unload_ticks(
     if front.vehicle_type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(crate::raw_field::read_field!(
-            front.ground_cache(),
+            front.get_ground_vehicle_cache(),
             cached_total_length
         ));
         let tile = front.tile();
@@ -2874,7 +2873,6 @@ crate::abi::layouts! {
         town_statue,
         rating_cheat,
         available,
-        cargo_valid,
         passenger_cargo,
         packet_available,
         rating_redraw,

@@ -208,16 +208,6 @@ Money GetAvailableMoney(CompanyID company)
 }
 
 
-/**
- * Subtract money from a company, including the money fraction.
- * @param company Company paying the bill.
- * @param cst     Cost of a command.
- */
-void SubtractMoneyFromCompanyFract(CompanyID company, const CommandCost &cst)
-{
-	openttd_rust_company_subtract_fraction(&GetRustCompanyFinanceServices(), company.base(), cst.GetCost().base(), cst.GetExpensesType());
-}
-
 
 /**
  * Set the right DParams for STR_ERROR_OWNED_BY.

@@ -20,8 +20,9 @@ use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
 use crate::services_assert::{assert_with, not_reached};
 use crate::timer_game_calendar::CalendarDate;
-use crate::vehicle::{EngineRef, VehicleRef, VehicleType};
+use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_base::VehicleRecord;
+use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
 
 /// Maximum of articulated parts per vehicle, i.e. when to abort calling the articulated
