@@ -676,7 +676,7 @@ fn lifecycle_triggers_match_original() {
         unsafe {
             (*get_industry_tile_spec(IndustryGfx(gfx)))
                 .animation
-                .triggers = triggers
+                .triggers = triggers;
         };
     }
     // SAFETY: The owner allocated above; no view of it remains.
