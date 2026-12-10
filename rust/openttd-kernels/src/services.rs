@@ -1,13 +1,18 @@
 /*
  * This file is part of OpenTTD.
- * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software crate::slope_type::Foundation, version 2.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
  * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Synchronous shared-world leaves. C++ wrappers are noexcept: environmental
-//! failures terminate there. No world reference or borrow crosses a leaf call.
-#![allow(unsafe_code, clippy::cast_possible_truncation)]
+//! The service tables C++ fills for Rust (`shared_services_table.h`, `services_ffi.h`,
+//! `command_services_ffi.h` and `command_cost_ffi.h`) and the carriers they pass. C++
+//! wrappers are noexcept: environmental failures terminate there. No world reference or
+//! borrow crosses a leaf call.
+//!
+//! Safety contract: a table and the statics it points at outlive every entry; the
+//! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
+//! live native object for the call. Each `SAFETY` line below cites this contract.
 use crate::company_type::Owner;
 use crate::strings_type::StringID;
 use crate::tile_type::TileIndex;
@@ -154,18 +159,29 @@ impl ByteSpan {
     ///
     /// # Safety
     /// The span denotes live readable bytes for the returned lifetime.
+    #[allow(
+        unsafe_code,
+        reason = "a slice over native bytes whose lifetime the producing entry states"
+    )]
     pub(crate) unsafe fn bytes<'a>(self) -> &'a [u8] {
         if self.size == 0 {
             &[]
         } else {
+            // SAFETY: The caller's obligation: the span denotes live readable bytes for
+            // the returned lifetime.
             unsafe { std::slice::from_raw_parts(self.data, self.size) }
         }
     }
     /// Byte equality of two live spans, as `std::string` or `std::string_view` `==`.
+    #[allow(
+        unsafe_code,
+        reason = "slices over native bytes, live for the producing entry"
+    )]
     pub(crate) fn same_bytes(self, other: Self) -> bool {
         self.size == other.size
             && (self.size == 0
-                // SAFETY: Both spans denote live readable bytes for the producing entry.
+                // SAFETY: The module's contract: both spans name live readable bytes for
+                // the producing entry.
                 || unsafe {
                     std::slice::from_raw_parts(self.data, self.size)
                         == std::slice::from_raw_parts(other.data, other.size)
@@ -647,33 +663,45 @@ pub struct FoundationSlope {
     pub slope: crate::slope_type::Slope,
 }
 impl Services {
-    /// Canonical `Map::LogY`, including before the first allocation.
+    /// `Map::LogY()`, including before the first allocation.
+    #[allow(unsafe_code, reason = "a field-sized load of the native map statics")]
     pub(crate) fn map_log_y(&self) -> u32 {
+        // SAFETY: The module's contract: `map` points at the process-lifetime map statics.
         unsafe { (*self.map).log_y.read() }
     }
-    /// Canonical `Map::Size()`, loaded at the observation point.
+    /// `Map::Size()`, loaded at the observation point.
+    #[allow(unsafe_code, reason = "a field-sized load of the native map statics")]
     pub(crate) fn map_size(&self) -> u32 {
+        // SAFETY: The module's contract: `map` points at the process-lifetime map statics.
         unsafe { (*self.map).size.read() }
     }
-    /// Immutable address catalog; its targets are read with field-sized raw loads.
+    /// The settings' address catalog; its targets are read with field-sized raw loads.
+    #[allow(
+        unsafe_code,
+        reason = "a reference to the process-lifetime settings catalog"
+    )]
     pub(crate) fn settings(&self) -> &crate::settings_type::SettingAddresses {
+        // SAFETY: The module's contract: `settings` points at the process-lifetime catalog.
         unsafe { &*self.settings }
     }
 
     /// Typed `NewGRF` specification leaves.
     #[must_use]
+    #[allow(
+        unsafe_code,
+        reason = "a reference to the process-lifetime specification tables"
+    )]
     pub fn specs(&self) -> &crate::newgrf_specs::Specs {
-        // SAFETY: `GetRustSharedServices` points at the process-lifetime `_rust_newgrf_specs`.
-        #[allow(unsafe_code)]
-        unsafe {
-            &*self.newgrf_specs
-        }
+        // SAFETY: The module's contract: `newgrf_specs` points at the process-lifetime
+        // `_rust_newgrf_specs`.
+        unsafe { &*self.newgrf_specs }
     }
     /// Capture `Map::LogX()` and native `TileAdd` policy for a synchronous entry.
     #[must_use]
+    #[allow(unsafe_code, reason = "field-sized loads of the native map statics")]
     pub fn map(&self) -> crate::map_func::Map {
-        // SAFETY: The immutable table and canonical statics outlive the entry;
-        // map reset/load/mutex yield is excluded while its dimensions are used.
+        // SAFETY: The module's contract: `map` points at the process-lifetime map statics;
+        // no map reset, load or mutex yield runs while the entry uses its dimensions.
         unsafe { (*self.map).dimensions() }
     }
     /// Draw one shared random word.
@@ -687,7 +715,10 @@ impl Services {
         crate::random_func::scale_to_limit(self.random(), limit)
     }
     /// Visit every station in pool order. No owner reference spans a visit.
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "the native visit's trampoline calls the closure through its context"
+    )]
     pub(crate) fn for_each_station<
         F: FnMut(*const crate::station::Station, *mut crate::station_service::Service, u16),
     >(
@@ -702,7 +733,8 @@ impl Services {
             service: *mut crate::station_service::Service,
             id: u16,
         ) {
-            // SAFETY: The service borrows this unique closure only during the call.
+            // SAFETY: The context is `visit`, whose only borrow this trampoline holds for
+            // the call.
             unsafe { (&mut *context.cast::<F>())(station, service, id) }
         }
         (self.for_each_station)(std::ptr::from_mut(&mut visit).cast(), invoke::<F>);
