@@ -40,10 +40,10 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/animated_tile.rs | fn animated_tiles | allow unsafe_code",
-  "operation": "animated_tile::animated_tiles",
+  "site": "rust/openttd-kernels/src/animated_tile.rs | fn with_animated_tiles | allow unsafe_code",
+  "operation": "animated_tile::with_animated_tiles",
   "source_contract": "`_animated_tiles` (src/animated_tile.cpp)",
-  "reason": "#1108 part 3: The process-wide list in its `GameState`, borrowed under the game-state mutex every entry holds; each caller ends the borrow before a call that could reach the list.",
+  "reason": "#1108 part 3: The process-wide list in its `GameState`, borrowed only for the operation the caller passes, which reaches nothing that can borrow the list again; every entry holds the game-state mutex.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires when `GameState` gives a safe borrow of its value under the game-state mutex."
  },
@@ -286,5 +286,17 @@
   "existing_alternatives": "One export per flag pair keeps the opcode dispatch; writing the blocks back in C++ over count, at and a new erase export grows fork C++ and the boundary more.",
   "retiring_owner": "#669",
   "retirement_condition": "Both exports retire when AfterLoadGame is ported with save/load (phase 3)."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/industry/evidence_tests.rs | fn play_sound | allow unsafe_code",
+  "operation": "industry::evidence_tests::play_sound",
+  "source_contract": "The fixture's leaked shared table, stored by `tables`",
+  "reason": "#1108 part 3: the builtin oracle's sound stub records the frame its tile shows, which it reads through the map descriptor of the fixture's shared table.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with the test's oracle, or when the fixture holds its shared table without a raw static."
  }
 ]

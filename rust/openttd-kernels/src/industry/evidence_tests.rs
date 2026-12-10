@@ -117,8 +117,15 @@ extern "C" fn tile_type(tile: u32) -> u8 {
     assert_eq!(tile, 2, "only the animated tile is read");
     MP_INDUSTRY
 }
+/// The fixture's shared table, which `tables` leaks; the sound stub reads the map through it.
+static SHARED_TABLE: AtomicPtr<crate::services::Services> = AtomicPtr::new(ptr::null_mut());
+/// A sound records the frame its tile shows when it plays.
+#[allow(unsafe_code, reason = "the fixture's leaked shared table")]
 extern "C" fn play_sound(tile: u32, sound: u16) {
-    record([11, tile, sound.into(), 0]);
+    // SAFETY: `tables` stored a leaked table before any sound can play.
+    let shared = unsafe { &*SHARED_TABLE.load(Ordering::SeqCst) };
+    let frame = crate::map_func::World::new(shared).get_animation_frame(TileIndex(tile));
+    record([11, tile, sound.into(), frame.into()]);
 }
 unsafe extern "C" fn set_construction_stage(tile: u32, stage: u8) {
     with(|w| w.stage = stage);
@@ -377,6 +384,7 @@ fn tables() -> Tables {
         ..crate::test_tables::MOVEMENT
     });
     let shared = leak(shared);
+    SHARED_TABLE.store(ptr::from_ref(shared).cast_mut(), Ordering::SeqCst);
     CATCHMENT_TABLE.store(
         Box::into_raw(Box::new(crate::station::CatchmentServices {
             shared,
@@ -480,7 +488,7 @@ fn install_map(
     Vec<crate::map_func::BaseTileLayout>,
     Vec<crate::map_func::ExtendedTileLayout>,
 ) {
-    let base: Vec<_> = (0..16_u32)
+    let mut base: Vec<_> = (0..16_u32)
         .map(|tile| crate::map_func::BaseTileLayout {
             kind: if belongs(tile) {
                 crate::tile_type::TileType::MP_INDUSTRY.0
@@ -495,7 +503,7 @@ fn install_map(
             m5: 0,
         })
         .collect();
-    let extended: Vec<_> = (0..16)
+    let mut extended: Vec<_> = (0..16)
         .map(|_| crate::map_func::ExtendedTileLayout {
             m6: 0,
             m7: 0,
@@ -504,8 +512,9 @@ fn install_map(
         .collect();
     crate::map_func::fixture::set(
         crate::map_func::TileTypeAllocation {
-            base: base.as_ptr(),
-            extended: extended.as_ptr(),
+            // Write-capable: production stores through the descriptor.
+            base: base.as_mut_ptr().cast_const(),
+            extended: extended.as_mut_ptr().cast_const(),
             count: 16,
             assertions: true,
         },
@@ -677,11 +686,10 @@ struct BuiltinCase {
     seed: u32,
 }
 
-/// One builtin animation case on tile 2 of `map`'s extended layouts, which back the installed
-/// map: the tile's frame is its `m7` and its animated-tile state the low bits of its `m6`. A
-/// custom case's tile spec stops `AnimateTile` at the speed gate on the odd tick it is given.
+/// One builtin animation case on tile 2 of the installed map, whose frame and animated-tile
+/// state are seeded and read back through the map's own accessors. A custom case's tile spec
+/// stops `AnimateTile` at the speed gate on the odd tick it is given.
 fn builtin_case(
-    map: &mut [crate::map_func::ExtendedTileLayout],
     BuiltinCase {
         custom,
         gfx,
@@ -692,9 +700,13 @@ fn builtin_case(
         seed,
     }: BuiltinCase,
 ) -> String {
-    crate::animated_tile::openttd_rust_animation_initialize();
+    crate::animated_tile::initialize_animated_tiles();
     crate::animated_tile::openttd_rust_animation_append(2);
-    (map[2].m6, map[2].m7) = (AnimatedTileState::Animated.0, frame);
+    let animation = crate::animated_tile::services();
+    let map = crate::map_func::World::new(animation.shared());
+    let tile = crate::tile_type::TileIndex(2);
+    map.set_animated_tile_state(tile, AnimatedTileState::Animated);
+    map.set_animation_frame(tile, frame);
     with(|w| {
         w.rng = seed;
         w.trace.clear();
@@ -702,18 +714,13 @@ fn builtin_case(
         w.tick = if custom { 1 } else { tick };
     });
     AMBIENT.store(ambient, Ordering::SeqCst);
-    let animation = crate::animated_tile::services();
-    crate::animated_tile::animate_tile(
-        animation,
-        &crate::map_func::World::new(animation.shared()),
-        crate::tile_type::TileIndex(2),
-    );
+    crate::animated_tile::animate_tile(animation, &map, tile);
     assert!(
         crate::animated_tile::openttd_rust_animation_count() == 1
             && crate::animated_tile::openttd_rust_animation_at(0) == 2,
         "the queue keeps its one tile"
     );
-    let now = map[2].m7;
+    let now = map.get_animation_frame(tile);
     let mut fields: Vec<String> = with(|w| {
         [
             (w.gfx != gfx).then(|| format!("g={}", w.gfx)),
@@ -726,7 +733,7 @@ fn builtin_case(
         .collect()
     });
     fields.push(draws().to_string());
-    fields.push((map[2].m6 & 3).to_string());
+    fields.push(map.get_animated_tile_state(tile).0.to_string());
     format!("{} |{}", fields.join(" "), trace())
 }
 
@@ -784,7 +791,7 @@ fn builtin_animation_matches_original() {
     let t = tables();
     let _scope = AnimationScope::new(t.animation);
     // Tile 2 is industry 0's.
-    let (_base, mut map) = install_map(|tile| tile == 2);
+    let _map = install_map(|tile| tile == 2);
     let sections = oracle::parse(ORACLE);
     let toffee_section = &sections["toffee"];
     let toffee: Vec<u8> = (0..toffee_section.len())
@@ -815,18 +822,15 @@ fn builtin_animation_matches_original() {
                     for animation_loop in [0, 7, 255] {
                         for ambient in [false, true] {
                             for seed in SEEDS {
-                                let output = builtin_case(
-                                    &mut map,
-                                    BuiltinCase {
-                                        custom,
-                                        gfx,
-                                        tick,
-                                        frame,
-                                        animation_loop,
-                                        ambient,
-                                        seed,
-                                    },
-                                );
+                                let output = builtin_case(BuiltinCase {
+                                    custom,
+                                    gfx,
+                                    tick,
+                                    frame,
+                                    animation_loop,
+                                    ambient,
+                                    seed,
+                                });
                                 cases.push((
                                     format!(
                                         "custom {custom} gfx {gfx} tick {tick} frame {frame} loop {animation_loop} ambient {ambient} seed {seed}"

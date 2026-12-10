@@ -6,7 +6,7 @@
 #include "newgrf_storage_ffi.h"
 #include "../map_type.h"
 struct OpenTTDSharedServices;
-struct AirportSpec; struct AirportTileSpec;
+struct AirportSpec; struct AirportTileSpec; struct OrthogonalTileArea;
 struct Town;
 enum VehicleType : uint8_t;
 struct ScopeResolver; struct TownScopeResolver; struct ResolverObject; struct AirportFTAClass; struct OpenTTDVehicleServices; struct OpenTTDEngine; struct OpenTTDVehicle;
@@ -15,6 +15,7 @@ struct OpenTTDResolverObject; enum TTDPAirportType : uint8_t;
  * and AirportTileScopeResolver embed them. Calls hold the game-state mutex. */
 #include "abi-record-airport_resolver.h"
 struct OpenTTDAirportResolverServices {
+	OrthogonalTileArea *(*airport)(Station *) noexcept OPENTTD_SERVICE_DEFAULT(airport);
 	OpenTTDStorage256 *(*airport_psa)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(airport_psa);
 	uint8_t (*animation_special_flags)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_special_flags);
 	uint8_t (*animation_triggers)(const AirportTileSpec *) noexcept OPENTTD_SERVICE_DEFAULT(animation_triggers);

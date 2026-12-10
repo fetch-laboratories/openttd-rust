@@ -8,7 +8,7 @@
 //! House lifecycle and tile simulation: construction stages, builtin lifts, cargo, clearing,
 //! rebuilding, placement, cache rebuild and house `NewGRF` trigger traversal. Packed map
 //! fields, pools, specs, sprite resolvers and `AnimationBase` stay native.
-use super::resolver::{HouseAnimationBase, house_spec_get};
+use super::resolver::HouseAnimationBase;
 use super::{
     AuthorityServices, Leaves, State, TownCouncilAttitudes, TownFlag, TownFlags, TownRef,
     change_population, engine, update_town_radius,
@@ -22,7 +22,7 @@ use crate::direction_type::DiagDirection;
 use crate::economy_type::EXPENSES_CONSTRUCTION;
 use crate::history_type::THIS_MONTH;
 use crate::house::{
-    BuildingFlag, BuildingFlags, HOUSE_NUM_ACCEPTS, HouseExtraFlag, HouseExtraFlags,
+    BuildingFlag, BuildingFlags, HOUSE_NUM_ACCEPTS, HouseExtraFlag, HouseExtraFlags, HouseSpec,
     NEW_HOUSE_OFFSET,
 };
 use crate::house_type::{HouseID, HouseRandomTrigger};
@@ -379,7 +379,7 @@ impl<'a> House<'a> {
             let random = self.s.random();
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED,
-                house_spec_get(house),
+                HouseSpec::get(self.s, house),
                 town.shell,
                 tile,
                 random,
@@ -536,7 +536,7 @@ impl<'a> House<'a> {
             };
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_TILE_LOOP,
-                house_spec_get(house),
+                HouseSpec::get(self.s, house),
                 town.shell,
                 tile,
                 param,
@@ -958,7 +958,7 @@ impl<'a> House<'a> {
     }
     /// `AnimateNewHouseTile` (`newgrf_house.cpp`).
     fn animate_new_house_tile(&self, tile: TileIndex) {
-        let hs = house_spec_get(self.get_house_type(tile));
+        let hs = HouseSpec::get(self.s, self.get_house_type(tile));
         if hs.is_null() {
             return;
         }
@@ -1488,7 +1488,7 @@ impl<'a> House<'a> {
             let cb_info = u32::from(r) << 16 | u32::from(y) << 8 | u32::from(x);
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED,
-                house_spec_get(self.get_house_type(part)),
+                HouseSpec::get(self.s, self.get_house_type(part)),
                 town.shell,
                 part,
                 0,

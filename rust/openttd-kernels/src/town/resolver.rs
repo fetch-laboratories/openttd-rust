@@ -985,14 +985,10 @@ impl RandomTriggersBase for HouseRandomTriggers {
         Self(value as u8)
     }
 }
-/// `HouseSpec::Get`, through the shared table's one binding of it.
-pub(crate) fn house_spec_get(house_id: HouseID) -> *const HouseSpec {
-    (services().shared().house_spec_get)(house_id)
-}
 /// `GetHouseSpecGrf`: retrieve the grf file associated with a house, which may be null.
 fn get_house_spec_grf(house_id: HouseID) -> *const crate::newgrf::GRFFile {
     let s = services();
-    let hs = house_spec_get(house_id);
+    let hs = HouseSpec::get(s.shared(), house_id);
     if hs.is_null() {
         std::ptr::null()
     } else {
@@ -1202,7 +1198,7 @@ unsafe fn house_resolver_object_body(
             || (not_yet_constructed && tile == TileIndex::INVALID)
     });
 
-    let spec = house_spec_get(house_id);
+    let spec = HouseSpec::get(s.shared(), house_id);
     let group = (s.house_specs().standard().get_sprite_group)(spec, !not_yet_constructed);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
@@ -1408,7 +1404,10 @@ pub(super) unsafe fn allow_construction(
 pub(crate) unsafe fn house_get_debug_id(s: &ResolverServices, scope: *const HouseScope) -> u32 {
     // SAFETY: The caller's contract.
     let house_id = unsafe { (*scope).house_id };
-    u32::from((s.house_specs().local_id)(house_spec_get(house_id)))
+    u32::from((s.house_specs().local_id)(HouseSpec::get(
+        s.shared(),
+        house_id,
+    )))
 }
 /// `HouseResolverObject::GetDebugID`, for the C++ object's override.
 ///

@@ -99,6 +99,8 @@ impl TTDPAirportType {
 /// The airport table, which C++ fills.
 #[repr(C)]
 pub struct Services {
+    /// `&st->airport` of a station.
+    airport: extern "C" fn(*mut Station) -> *mut crate::tilearea::TileArea,
     /// `st->airport.psa`.
     airport_psa: extern "C" fn(*const BaseStation) -> *mut PersistentStorageArray<256>,
     /// `AirportTileSpec::animation_special_flags`.
@@ -181,6 +183,7 @@ impl Services {
     ) -> Self {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
+            airport: unreachable1,
             airport_psa: unreachable1,
             animation_special_flags: unreachable1,
             animation_triggers: unreachable1,
@@ -1441,7 +1444,8 @@ pub(crate) fn trigger_airport_animation(
 ) -> bool {
     let s = runtime();
     let shared = s.shared();
-    let airport = s.commands().airport(st.cast());
+    // SAFETY: The binding addresses the live station's airport area; one record read.
+    let airport = unsafe { (s.airport)(st).read() };
     if airport.tile == TileIndex::INVALID {
         return false;
     }
@@ -1557,6 +1561,7 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDAirportResolverServices" ["probe"] => Services {
+        airport,
         airport_psa,
         animation_special_flags,
         animation_triggers,

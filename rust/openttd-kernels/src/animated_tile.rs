@@ -69,31 +69,32 @@ impl Services {
 /// The table/list with animated tiles.
 static ANIMATED_TILES: GameState<Vec<TileIndex>> = GameState::new(Vec::new());
 
-/// `_animated_tiles`.
+/// Run `operation` on `_animated_tiles`. The borrow lives only inside `operation`, which
+/// calls nothing that can reach the list.
 #[allow(unsafe_code, reason = "the list under the module's contract")]
-fn animated_tiles<'a>() -> &'a mut Vec<TileIndex> {
-    // SAFETY: The module's contract: every entry holds the game-state mutex, and each caller
-    // ends its borrow before a call that could reach the list again.
-    unsafe { &mut *ANIMATED_TILES.get() }
+fn with_animated_tiles<R>(operation: impl FnOnce(&mut Vec<TileIndex>) -> R) -> R {
+    // SAFETY: The module's contract: every entry holds the game-state mutex, and no
+    // operation reaches the list again, so this is the list's only borrow.
+    operation(unsafe { &mut *ANIMATED_TILES.get() })
 }
 
 /// `_animated_tiles.size()`, for the native loaders and fixtures.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_count() -> usize {
-    animated_tiles().len()
+    with_animated_tiles(|list| list.len())
 }
 /// `_animated_tiles[i]`, for the native loaders and fixtures.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_at(i: usize) -> u32 {
-    animated_tiles()[i].0
+    with_animated_tiles(|list| list[i].0)
 }
 /// `_animated_tiles.push_back(tile)`, for the native loaders and fixtures.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_append(tile: u32) {
-    animated_tiles().push(TileIndex(tile));
+    with_animated_tiles(|list| list.push(TileIndex(tile)));
 }
 
 /// `DeleteAnimatedTile`, for the native facade.
@@ -118,12 +119,13 @@ pub(crate) fn delete_animated_tile(tile: TileIndex, immediate: bool) {
 
         /* To avoid having to move everything after this tile in the animated tile list, look for this tile
          * in the animated tile list and replace with last entry if not last. */
-        let list = animated_tiles();
-        let Some(it) = list.iter().position(|t| *t == tile) else {
-            return;
-        };
+        with_animated_tiles(|list| {
+            let Some(it) = list.iter().position(|t| *t == tile) else {
+                return;
+            };
 
-        list.swap_remove(it);
+            list.swap_remove(it);
+        });
 
         return;
     }
@@ -159,7 +161,7 @@ pub(crate) fn add_animated_tile(tile: TileIndex, mark_dirty: bool) {
     /* Tile has no previous animation state, so add to the tile list. If the state is anything
      * other than None (e.g. Deleted) then the tile will still be in the list and does not need to be added again. */
     if state == AnimatedTileState::None {
-        animated_tiles().push(tile);
+        with_animated_tiles(|list| list.push(tile));
     }
 
     map.set_animated_tile_state(tile, AnimatedTileState::Animated);
@@ -178,43 +180,60 @@ pub(crate) fn animate_animated_tiles() {
     let _landscape_framerate =
         unsafe { PerformanceAccumulator::new(&mut storage, PerformanceElement::PFE_GL_LANDSCAPE) };
 
-    if animated_tiles().is_empty() {
+    if with_animated_tiles(|list| list.is_empty()) {
         return;
     }
     let a = services();
     let map = World::new(a.shared());
 
     let mut it = 0;
-    while it != animated_tiles().len() {
-        let list = animated_tiles();
-        let tile = list[it];
+    loop {
+        // The entry to animate; `None` at the list's end, `Some(None)` after an erase.
+        let step = with_animated_tiles(|list| {
+            if it == list.len() {
+                return None;
+            }
+            let tile = list[it];
 
-        if map.get_animated_tile_state(tile) != AnimatedTileState::Animated {
-            /* Tile should not be animated any more, mark it as not animated and erase it from the list. */
-            map.set_animated_tile_state(tile, AnimatedTileState::None);
+            if map.get_animated_tile_state(tile) != AnimatedTileState::Animated {
+                /* Tile should not be animated any more, mark it as not animated and erase it from the list. */
+                map.set_animated_tile_state(tile, AnimatedTileState::None);
 
-            /* Removing the last entry, no need to swap and continue. */
-            if it + 1 == list.len() {
-                list.pop();
-                break;
+                /* Removing the last entry, no need to swap and continue. */
+                if it + 1 == list.len() {
+                    list.pop();
+                    return None;
+                }
+
+                /* Replace the current list entry with the back of the list to avoid moving elements. */
+                list.swap_remove(it);
+                return Some(None);
             }
 
-            /* Replace the current list entry with the back of the list to avoid moving elements. */
-            list.swap_remove(it);
-            continue;
+            Some(Some(tile))
+        });
+        match step {
+            None => break,
+            Some(None) => {}
+            Some(Some(tile)) => {
+                animate_tile(a, &map, tile);
+                it += 1;
+            }
         }
-
-        animate_tile(a, &map, tile);
-        it += 1;
     }
 }
 
 /// `InitializeAnimatedTiles`: initialize all animated tile variables to some known begin
 /// point.
+pub(crate) fn initialize_animated_tiles() {
+    with_animated_tiles(Vec::clear);
+}
+
+/// [`initialize_animated_tiles`], for the native facade.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_initialize() {
-    animated_tiles().clear();
+    initialize_animated_tiles();
 }
 
 /// `AnimateTile` (`tile_cmd.h`): call the animation proc of the tile's type.
@@ -245,26 +264,26 @@ pub extern "C" fn openttd_rust_animation_afterload_remove_invalid() {
     /* Animated tiles would sometimes not be actually animated or
      * in case of old savegames duplicate. */
     let map = World::new(services().shared());
-    let list = animated_tiles();
+    with_animated_tiles(|list| {
+        let mut tile = 0;
+        while tile < list.len() {
+            /* Remove if tile is not animated */
+            let mut remove = !may_animate_tile(&map, list[tile]);
 
-    let mut tile = 0;
-    while tile < list.len() {
-        /* Remove if tile is not animated */
-        let mut remove = !may_animate_tile(&map, list[tile]);
+            /* and remove if duplicate */
+            let mut j = 0;
+            while !remove && j < tile {
+                remove = list[tile] == list[j];
+                j += 1;
+            }
 
-        /* and remove if duplicate */
-        let mut j = 0;
-        while !remove && j < tile {
-            remove = list[tile] == list[j];
-            j += 1;
+            if remove {
+                list.remove(tile);
+            } else {
+                tile += 1;
+            }
         }
-
-        if remove {
-            list.remove(tile);
-        } else {
-            tile += 1;
-        }
-    }
+    });
 }
 
 /// `AfterLoadGame`'s repair of saves before `SLV_ANIMATED_TILE_STATE_IN_MAP`.
@@ -283,11 +302,13 @@ pub extern "C" fn openttd_rust_animation_afterload_set_state() {
     }
 
     /* Set animated flag for all valid animated tiles. */
-    for &tile in animated_tiles().iter() {
-        if tile != TileIndex::INVALID {
-            map.set_animated_tile_state(tile, AnimatedTileState::Animated);
+    with_animated_tiles(|list| {
+        for &tile in list.iter() {
+            if tile != TileIndex::INVALID {
+                map.set_animated_tile_state(tile, AnimatedTileState::Animated);
+            }
         }
-    }
+    });
 }
 
 crate::abi::layouts! {

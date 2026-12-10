@@ -126,19 +126,18 @@ impl TileServices {
         )
     }
 }
-/// `Industry::GetByTile(tile)`, through the station catchment table's industry reader.
+/// `Industry::GetByTile(tile)`: `Industry::Get(GetIndustryIndex(tile))`, whose index read
+/// holds the one tile-type assertion, through the station catchment table's industry reader.
 pub(super) fn industry_get_by_tile(
     shared: &crate::services::Services,
     tile: TileIndex,
 ) -> *mut ShellHandle {
+    let index =
+        crate::industry_map::get_industry_index(&crate::map_func::World::new(shared).types, tile)
+            .expect("live map scalar");
     // SAFETY: The catchment table lives for the process.
     let catchment = unsafe { &*(shared.station_catchment)() };
-    crate::industry_map::get_industry_by_tile(
-        &crate::map_func::World::new(shared).types,
-        tile,
-        catchment.industry_by_id,
-        crate::movement::table(shared).native_assert,
-    )
+    (catchment.industry_by_id)(index)
 }
 fn ambient(s: &Services) -> bool {
     s.shared().settings().ambient()
