@@ -6,6 +6,7 @@
  */
 
 //! Functions from `vehiclelist_func.h` for generating vehicle lists.
+use crate::order_type::OrderListID;
 use crate::orders::{OrderListRef, OrderView};
 use crate::station_service::Links;
 use crate::vehicle::VehicleRef;
@@ -26,9 +27,12 @@ pub(crate) fn find_vehicles_with_order(
 ) {
     // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
     let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
-    // OrderList pool IDs are bounded by their u16 representation.
-    for id in (0..=u16::MAX).take((links.order_pool_size)()) {
-        let shell = (links.order_list)(id);
+    // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
+    for id in (OrderListID::BEGIN.0..OrderListID::END.0)
+        .take((links.order_pool_size)())
+        .map(OrderListID)
+    {
+        let shell = (links.order_list)(id.0);
         if shell.is_null() {
             continue;
         }
