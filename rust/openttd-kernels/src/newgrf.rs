@@ -567,6 +567,17 @@ impl<'a> GRFFileRef<'a> {
         (self.shared.grf_file_housespec_shrink_to_fit)(self.grffile.as_ptr());
     }
 
+    /// `GRFFile::objectspec.size()`: the number of `ObjectSpec` slots of the file.
+    pub(crate) fn objectspec_size(self) -> usize {
+        (self.shared.grf_file_objectspec_size)(self.as_ptr())
+    }
+
+    /// `GRFFile::objectspec[id].get()`: the `ObjectSpec` of local ID `id`, or null where none
+    /// is defined. As the original, the index is not tested against the size.
+    pub(crate) fn objectspec_get(self, id: usize) -> *mut crate::objects::ObjectSpec {
+        (self.shared.grf_file_objectspec_get)(self.as_ptr(), id)
+    }
+
     /// `GRFFile::stations.size()`: the number of `StationSpec` slots of the file.
     pub(crate) fn stations_size(self) -> usize {
         (self.shared.grf_file_stations_size)(self.as_ptr())
@@ -896,59 +907,6 @@ pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
         _ => crate::services_assert::not_reached(),
     }
 }
-
-// Raw values of the typed constants for files no pass has finished; each goes with its last
-// user's pass (#734's residue).
-
-/// `CanalFeature::CF_END`, for `newgrf_act3/loading.rs`.
-pub const CF_END: u16 = CanalFeature::CF_END.0 as u16;
-/// `GrfSpecFeature::GSF_TRAINS`, for `engine_loading.rs`, `newgrf_act2.rs` and
-/// `newgrf_act3/loading.rs`.
-pub const GSF_TRAINS: u8 = GrfSpecFeature::GSF_TRAINS.0;
-/// `GrfSpecFeature::GSF_ROADVEHICLES`, for `engine_loading.rs`, `newgrf_act2.rs` and
-/// `newgrf_act3/loading.rs`.
-pub const GSF_ROADVEHICLES: u8 = GrfSpecFeature::GSF_ROADVEHICLES.0;
-/// `GrfSpecFeature::GSF_SHIPS`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_SHIPS: u8 = GrfSpecFeature::GSF_SHIPS.0;
-/// `GrfSpecFeature::GSF_AIRCRAFT`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_AIRCRAFT: u8 = GrfSpecFeature::GSF_AIRCRAFT.0;
-/// `GrfSpecFeature::GSF_STATIONS`, for `newgrf_act2.rs`, `newgrf_act3.rs` and
-/// `newgrf_act3/loading.rs`.
-pub const GSF_STATIONS: u8 = GrfSpecFeature::GSF_STATIONS.0;
-/// `GrfSpecFeature::GSF_CANALS`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_CANALS: u8 = GrfSpecFeature::GSF_CANALS.0;
-/// `GrfSpecFeature::GSF_HOUSES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_HOUSES: u8 = GrfSpecFeature::GSF_HOUSES.0;
-/// `GrfSpecFeature::GSF_INDUSTRYTILES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_INDUSTRYTILES: u8 = GrfSpecFeature::GSF_INDUSTRYTILES.0;
-/// `GrfSpecFeature::GSF_INDUSTRIES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_INDUSTRIES: u8 = GrfSpecFeature::GSF_INDUSTRIES.0;
-/// `GrfSpecFeature::GSF_CARGOES`, for `cargo_registry.rs`, `newgrf_act2.rs` and
-/// `newgrf_act3/loading.rs`.
-pub const GSF_CARGOES: u8 = GrfSpecFeature::GSF_CARGOES.0;
-/// `GrfSpecFeature::GSF_AIRPORTS`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_AIRPORTS: u8 = GrfSpecFeature::GSF_AIRPORTS.0;
-/// `GrfSpecFeature::GSF_OBJECTS`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_OBJECTS: u8 = GrfSpecFeature::GSF_OBJECTS.0;
-/// `GrfSpecFeature::GSF_RAILTYPES`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
-/// `type_definitions.rs`.
-pub const GSF_RAILTYPES: u8 = GrfSpecFeature::GSF_RAILTYPES.0;
-/// `GrfSpecFeature::GSF_AIRPORTTILES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_AIRPORTTILES: u8 = GrfSpecFeature::GSF_AIRPORTTILES.0;
-/// `GrfSpecFeature::GSF_ROADTYPES`, for `newgrf_act2.rs`, `newgrf_act3/loading.rs` and
-/// `type_definitions.rs`.
-pub const GSF_ROADTYPES: u8 = GrfSpecFeature::GSF_ROADTYPES.0;
-/// `GrfSpecFeature::GSF_TRAMTYPES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_TRAMTYPES: u8 = GrfSpecFeature::GSF_TRAMTYPES.0;
-/// `GrfSpecFeature::GSF_ROADSTOPS`, for `newgrf_act2.rs`, `newgrf_act3.rs` and
-/// `newgrf_act3/loading.rs`.
-pub const GSF_ROADSTOPS: u8 = GrfSpecFeature::GSF_ROADSTOPS.0;
-/// `GrfSpecFeature::GSF_BADGES`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_BADGES: u8 = GrfSpecFeature::GSF_BADGES.0;
-/// `GrfSpecFeature::GSF_END`, for `newgrf_act2.rs` and `newgrf_act3/loading.rs`.
-pub const GSF_END: u8 = GrfSpecFeature::GSF_END.0;
-/// `GrfSpecFeature::GSF_DEFAULT`, for `newgrf_act3/loading.rs`.
-pub const GSF_DEFAULT: u8 = GrfSpecFeature::GSF_DEFAULT.0;
 
 /// Test-only global-variable table with every leaf unreachable; its private fields keep it here.
 #[cfg(test)]

@@ -14,10 +14,10 @@
     clippy::cast_possible_wrap
 )]
 use crate::bitmath_func::has_bit;
-use crate::cargo_type::{CargoType, CargoTypes};
+use crate::cargo_type::CargoTypes;
 use crate::debug::grf_msg;
 use crate::newgrf::{GRFFileRef, GrfSpecFeature};
-use crate::newgrf_act2::{self, Services as Action2Services};
+use crate::newgrf_act2::{self, ReadSpriteLayout, ReadSpriteLayoutSprite};
 use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, Sequence, SequenceStorage};
@@ -98,7 +98,6 @@ crate::abi::layouts! {
 /// native tables it writes through.
 pub(crate) struct StationChangeCtx<'a> {
     pub(crate) s: &'a Services,
-    pub(crate) action2: &'a Action2Services,
     pub(crate) loading: &'a LoadingServices,
     /// `_cur_gps.grffile`.
     pub(crate) grffile: GRFFileRef<'a>,
@@ -138,7 +137,8 @@ pub(crate) unsafe fn station_change_info(
     prop: i32,
     reader: &mut ByteReaderRef<'_>,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    let (s, action2, loading, grffile) = (c.s, c.action2, c.loading, c.grffile);
+    let (s, loading, grffile) = (c.s, c.loading, c.grffile);
+    let action2 = loading.action2();
     unsafe {
         if last > NUM_STATIONS_PER_GRF {
             grf_msg!(
@@ -195,17 +195,18 @@ pub(crate) unsafe fn station_change_info(
                             (s.layout_original)(layout, u32::from(tile) % 8);
                             continue;
                         }
-                        newgrf_act2::layout_sprite(
-                            action2,
+                        newgrf_act2::read_sprite_layout_sprite(
                             loading,
                             reader,
-                            false,
-                            false,
-                            false,
-                            GrfSpecFeature::GSF_STATIONS.0,
-                            fields.ground,
-                            std::ptr::null_mut(),
-                            std::ptr::null_mut(),
+                            ReadSpriteLayoutSprite {
+                                read_flags: false,
+                                invert_action1_flag: false,
+                                use_cur_spritesets: false,
+                                feature: GrfSpecFeature::GSF_STATIONS,
+                                grf_sprite: fields.ground,
+                                max_sprite_offset: None,
+                                max_palette_offset: None,
+                            },
                         )?;
                         // On error, bail out immediately. Temporary GRF data was already freed
                         if (*crate::newgrf_loading::cur_gps()).skip_sprites < 0 {
@@ -222,23 +223,24 @@ pub(crate) unsafe fn station_change_info(
                             let item = (s.sequence_append)(sequence);
                             let fields = (action2.sequence_storage)(item);
                             // no relative bounding box support
-                            fields.x.write(delta_x as i8);
-                            fields.y.write(reader.read_byte()? as i8);
-                            fields.z.write(reader.read_byte()? as i8);
+                            fields.origin_x.write(delta_x as i8);
+                            fields.origin_y.write(reader.read_byte()? as i8);
+                            fields.origin_z.write(reader.read_byte()? as i8);
                             fields.extent_x.write(reader.read_byte()?);
                             fields.extent_y.write(reader.read_byte()?);
                             fields.extent_z.write(reader.read_byte()?);
-                            newgrf_act2::layout_sprite(
-                                action2,
+                            newgrf_act2::read_sprite_layout_sprite(
                                 loading,
                                 reader,
-                                false,
-                                true,
-                                false,
-                                GrfSpecFeature::GSF_STATIONS.0,
-                                fields.image,
-                                std::ptr::null_mut(),
-                                std::ptr::null_mut(),
+                                ReadSpriteLayoutSprite {
+                                    read_flags: false,
+                                    invert_action1_flag: true,
+                                    use_cur_spritesets: false,
+                                    feature: GrfSpecFeature::GSF_STATIONS,
+                                    grf_sprite: fields.image,
+                                    max_sprite_offset: None,
+                                    max_palette_offset: None,
+                                },
                             )?;
                             // On error, bail out immediately. Temporary GRF data was already freed
                             if (*crate::newgrf_loading::cur_gps()).skip_sprites < 0 {
@@ -399,16 +401,17 @@ pub(crate) unsafe fn station_change_info(
                         let layout = (s.station_render_append)(spec);
                         let count = reader.read_byte()?;
                         // On error, bail out immediately. Temporary GRF data was already freed
-                        if newgrf_act2::read_layout(
-                            action2,
+                        if newgrf_act2::read_sprite_layout(
                             loading,
                             reader,
-                            u32::from(count),
-                            false,
-                            GrfSpecFeature::GSF_STATIONS.0,
-                            true,
-                            false,
-                            layout,
+                            ReadSpriteLayout {
+                                num_building_sprites: u32::from(count),
+                                use_cur_spritesets: false,
+                                feature: GrfSpecFeature::GSF_STATIONS,
+                                allow_var10: true,
+                                no_z_position: false,
+                                dts: layout,
+                            },
                         )? {
                             return Ok(ChangeInfoResult::CIR_DISABLED);
                         }
@@ -622,11 +625,7 @@ pub(crate) unsafe fn station_map_specific(
 ) {
     let s = unsafe { &*s };
     // CargoTypeMapSpriteGroupHandler uses GSF_STATIONS for both native spec types.
-    let cargo = CargoType(crate::newgrf_act3::translate_cargo(
-        GrfSpecFeature::GSF_STATIONS.0,
-        cid,
-        grffile.as_ptr().cast_mut().cast(),
-    ));
+    let cargo = crate::newgrf_act3::translate_cargo(GrfSpecFeature::GSF_STATIONS, cid, grffile);
     if !crate::cargo_type::is_valid_cargo_type(cargo.0) {
         return;
     }
@@ -684,11 +683,7 @@ pub(crate) unsafe fn roadstop_map_specific(
 ) {
     let s = unsafe { &*s };
     // CargoTypeMapSpriteGroupHandler uses GSF_STATIONS for both native spec types.
-    let cargo = CargoType(crate::newgrf_act3::translate_cargo(
-        GrfSpecFeature::GSF_STATIONS.0,
-        cid,
-        grffile.as_ptr().cast_mut().cast(),
-    ));
+    let cargo = crate::newgrf_act3::translate_cargo(GrfSpecFeature::GSF_STATIONS, cid, grffile);
     if !crate::cargo_type::is_valid_cargo_type(cargo.0) {
         return;
     }

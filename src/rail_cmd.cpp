@@ -155,6 +155,8 @@ const OpenTTDRailRegistryServices &GetRustRailRegistryServices() noexcept
 		.set_curve_speed = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->curve_speed = value; },
 		.set_fallback_railtype = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->fallback_railtype = value; },
 		.set_flags = [](RailTypeInfo *rti, uint8_t value) noexcept { rti->flags = static_cast<RailTypeFlags>(value); },
+		.set_grffile = [](RailTypeInfo *rti, uint8_t rtsg, const GRFFile *grffile) noexcept { rti->grffile[rtsg] = grffile; },
+		.set_group = [](RailTypeInfo *rti, uint8_t rtsg, const SpriteGroup *group) noexcept { rti->group[rtsg] = group; },
 		.set_introduces_railtypes = [](RailTypeInfo *rti, uint64_t value) noexcept { rti->introduces_railtypes = RailTypes{value}; },
 		.set_introduction_date = [](RailTypeInfo *rti, int32_t value) noexcept { rti->introduction_date = TimerGameCalendar::Date(value); },
 		.set_label = [](RailTypeInfo *rti, uint32_t value) noexcept { rti->label = value; },

@@ -197,7 +197,6 @@ fn activation(
             F::GSF_STATIONS => {
                 let c = stations::StationChangeCtx {
                     s: &*s.stations,
-                    action2: s.action2(),
                     loading: s,
                     grffile: file(),
                 };

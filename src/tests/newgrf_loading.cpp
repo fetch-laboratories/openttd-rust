@@ -3,9 +3,8 @@
 #include "../stdafx.h"
 #include "../3rdparty/catch2/catch.hpp"
 #include "../newgrf/newgrf_internal.h"
-#include "../rust/grf_bindings_table.h"
 #include "../rust/newgrf_text_table.h"
-#include "../rust/newgrf_act2_ffi.h"
+#include "../rust/newgrf_act2_table.h"
 #include "abi_layout.hpp"
 #include <thread>
 

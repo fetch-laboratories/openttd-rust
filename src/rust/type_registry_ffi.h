@@ -15,6 +15,7 @@
 class RailTypeInfo;
 class RoadTypeInfo;
 struct GRFFile;
+struct SpriteGroup;
 struct OpenTTDSharedServices;
 /* The registry tables. Each element pointer is one `spec` returned (`&_railtypes[rt]`,
  * `&_roadtypes[rt]`); a member store writes that element in place. */
@@ -40,6 +41,8 @@ struct OpenTTDRailRegistryServices {
 	void (*set_curve_speed)(RailTypeInfo *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_curve_speed);
 	void (*set_fallback_railtype)(RailTypeInfo *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_fallback_railtype);
 	void (*set_flags)(RailTypeInfo *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_flags);
+	void (*set_grffile)(RailTypeInfo *, uint8_t, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(set_grffile);
+	void (*set_group)(RailTypeInfo *, uint8_t, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(set_group);
 	void (*set_introduces_railtypes)(RailTypeInfo *, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_introduces_railtypes);
 	void (*set_introduction_date)(RailTypeInfo *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_introduction_date);
 	void (*set_label)(RailTypeInfo *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_label);
@@ -72,6 +75,8 @@ struct OpenTTDRoadRegistryServices {
 	void (*powered_roadtypes_set)(RoadTypeInfo *, RoadType) noexcept OPENTTD_SERVICE_DEFAULT(powered_roadtypes_set);
 	void (*set_cost_multiplier)(RoadTypeInfo *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_cost_multiplier);
 	void (*set_flags)(RoadTypeInfo *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_flags);
+	void (*set_grffile)(RoadTypeInfo *, uint8_t, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(set_grffile);
+	void (*set_group)(RoadTypeInfo *, uint8_t, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(set_group);
 	void (*set_introduces_roadtypes)(RoadTypeInfo *, uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_introduces_roadtypes);
 	void (*set_introduction_date)(RoadTypeInfo *, int32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_introduction_date);
 	void (*set_label)(RoadTypeInfo *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_label);
