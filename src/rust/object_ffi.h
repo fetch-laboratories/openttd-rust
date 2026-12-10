@@ -65,7 +65,6 @@ struct OpenTTDObjectServices {
 	const OpenTTDWaterRestorationServices *restoration;
 	const OpenTTDSharedServices *shared;
 	const uint8_t *(*size)(const ObjectSpec *) noexcept OPENTTD_SERVICE_DEFAULT(size);
-	void (*slope_error)(OpenTTDCommandCost *, uint16_t, const int32_t *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(slope_error);
 	const ObjectSpec *(*spec_get)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(spec_get);
 	const ObjectSpec *(*spec_get_by_tile)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(spec_get_by_tile);
 	size_t (*specs_count)() noexcept OPENTTD_SERVICE_DEFAULT(specs_count);

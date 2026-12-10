@@ -28,7 +28,7 @@ use crate::economy_type::Price;
 use crate::game_state::GameState;
 use crate::genworld::GenWorldProgress;
 use crate::map_func::Map;
-use crate::newgrf::{GRFFile, GRFFileRef};
+use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, ObjectCallbackMask, ObjectCallbackMasks,
@@ -46,10 +46,11 @@ use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILD_OBJECT_LIMIT_REACHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
     STR_ERROR_COMPANY_HEADQUARTERS_IN, STR_ERROR_FLAT_LAND_REQUIRED,
-    STR_ERROR_MUST_BE_BUILT_ON_WATER, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
-    STR_ERROR_MUST_FOUND_TOWN_FIRST, STR_ERROR_OBJECT_IN_THE_WAY,
-    STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB,
-    STR_ERROR_TOO_MANY_OBJECTS, STR_ERROR_YOU_ALREADY_OWN_IT,
+    STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION, STR_ERROR_MUST_BE_BUILT_ON_WATER,
+    STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST, STR_ERROR_MUST_FOUND_TOWN_FIRST,
+    STR_ERROR_OBJECT_IN_THE_WAY, STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP,
+    STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB, STR_ERROR_TOO_MANY_OBJECTS,
+    STR_ERROR_YOU_ALREADY_OWN_IT,
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
@@ -375,9 +376,6 @@ pub struct ObjectServices {
     pub shared: *const Services,
     /// `&spec->size`.
     pub size: extern "C" fn(*const ObjectSpec) -> *const u8,
-    /// `GetErrorMessageFromLocationCallbackResult(callback, regs100, grffile,
-    /// STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION)`, stored in the result.
-    pub slope_error: extern "C" fn(*mut CommandCost, u16, *const i32, *const GRFFile),
     /// `ObjectSpec::Get(type)`.
     pub spec_get: extern "C" fn(ObjectType) -> *const ObjectSpec,
     /// `ObjectSpec::GetByTile(tile)`.
@@ -1187,7 +1185,14 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 if file.grf_version() < 8 {
                     crate::bitmath_func::toggle_bit16(&mut callback, 10);
                 }
-                (s.slope_error)(tmp.0, callback, regs100.as_ptr(), grffile);
+                (c.shared.get_error_message_from_location_callback_result)(
+                    tmp.0,
+                    callback,
+                    regs100.as_ptr(),
+                    regs100.len(),
+                    grffile,
+                    STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
+                );
                 if !tmp.ok() {
                     return cost.take(tmp);
                 }
@@ -3258,7 +3263,6 @@ crate::abi::layouts! {
         restoration,
         shared,
         size,
-        slope_error,
         spec_get,
         spec_get_by_tile,
         specs_count,

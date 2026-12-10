@@ -721,7 +721,6 @@ pub(crate) const OBJECTS: crate::objects::ObjectServices = crate::objects::Objec
     restoration: ptr::null(),
     shared: ptr::null(),
     size: unreachable1,
-    slope_error: unreachable4,
     spec_get: unreachable1,
     spec_get_by_tile: unreachable1,
     specs_count: unreachable0,
