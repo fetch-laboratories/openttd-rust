@@ -15,6 +15,8 @@ struct alignas(8) OpenTTDStationSequenceStorage { uint8_t storage[32]; };
 struct OpenTTDAction2Services;
 struct OpenTTDGrfLoadingServices;
 struct OpenTTDStationDefinitionServices {
+	OpenTTDStationSequence *(*sequence_construct)(OpenTTDStationSequenceStorage *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_construct);
+	void (*sequence_destroy)(OpenTTDStationSequence *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_destroy);
 	const OpenTTDSharedServices *shared;
 	void (*station_class)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_class);
 	void (*station_name)(StationSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(station_name);
@@ -43,8 +45,6 @@ struct OpenTTDStationDefinitionServices {
 	NewGRFSpriteLayout * (*station_render_append)(StationSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(station_render_append);
 	void (*station_render_pop)(StationSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(station_render_pop);
 	void (*station_render_copy_append)(StationSpec *spec, const StationSpec *source, size_t index) noexcept OPENTTD_SERVICE_DEFAULT(station_render_copy_append);
-	OpenTTDStationSequence *(*sequence_construct)(OpenTTDStationSequenceStorage *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_construct);
-	void (*sequence_destroy)(OpenTTDStationSequence *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_destroy);
 	DrawTileSeqStruct * (*sequence_append)(OpenTTDStationSequence *) noexcept OPENTTD_SERVICE_DEFAULT(sequence_append);
 	void (*layout_sequence_move)(NewGRFSpriteLayout *, OpenTTDStationSequence *) noexcept OPENTTD_SERVICE_DEFAULT(layout_sequence_move);
 	void (*layout_original)(NewGRFSpriteLayout *layout, uint32_t index) noexcept OPENTTD_SERVICE_DEFAULT(layout_original);

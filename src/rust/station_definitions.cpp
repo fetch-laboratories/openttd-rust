@@ -13,6 +13,8 @@ static_assert(alignof(OpenTTDStationSequence) <= alignof(OpenTTDStationSequenceS
 const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 {
 	static const OpenTTDStationDefinitionServices services{
+		.sequence_construct = [](OpenTTDStationSequenceStorage *storage) noexcept { return std::construct_at(reinterpret_cast<OpenTTDStationSequence *>(storage)); },
+		.sequence_destroy = [](OpenTTDStationSequence *sequence) noexcept { sequence->~OpenTTDStationSequence(); },
 		.shared = &GetRustSharedServices(),
 		.station_class = [](StationSpec *spec, uint16_t value) noexcept -> void { spec->class_index = static_cast<StationClassID>(value); },
 		.station_name = RustSpecRegisterName<StationSpec>,
@@ -41,8 +43,6 @@ const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 		.station_render_append = [](StationSpec *spec) noexcept -> NewGRFSpriteLayout * { return &spec->renderdata.emplace_back(); },
 		.station_render_pop = [](StationSpec *spec) noexcept -> void { spec->renderdata.pop_back(); },
 		.station_render_copy_append = [](StationSpec *spec, const StationSpec *source, size_t index) noexcept -> void { spec->renderdata.emplace_back(source->renderdata[index]); },
-		.sequence_construct = [](OpenTTDStationSequenceStorage *storage) noexcept { return std::construct_at(reinterpret_cast<OpenTTDStationSequence *>(storage)); },
-		.sequence_destroy = [](OpenTTDStationSequence *sequence) noexcept { std::destroy_at(sequence); },
 		.sequence_append = [](OpenTTDStationSequence *sequence) noexcept -> DrawTileSeqStruct * { return &sequence->emplace_back(); },
 		.layout_sequence_move = [](NewGRFSpriteLayout *layout, OpenTTDStationSequence *sequence) noexcept { layout->seq = std::move(*sequence); },
 		.layout_original = [](NewGRFSpriteLayout *layout, uint32_t index) noexcept -> void { extern const DrawTileSpriteSpan _station_display_datas_rail[8]; const auto &span = _station_display_datas_rail[index]; layout->ground = span.ground; layout->seq.insert(layout->seq.end(), span.GetSequence().begin(), span.GetSequence().end()); },

@@ -32,6 +32,8 @@ use std::ptr;
 const NUM_STATIONS_PER_GRF: u32 = u16::MAX as u32 - 1;
 #[repr(C)]
 pub struct Services {
+    sequence_construct: unsafe extern "C" fn(*mut SequenceStorage) -> *mut Sequence,
+    sequence_destroy: unsafe extern "C" fn(*mut Sequence),
     shared: *const crate::services::Services,
     station_class: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
     station_name: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
@@ -60,8 +62,6 @@ pub struct Services {
     station_render_append: unsafe extern "C" fn(*mut RailSpec) -> *mut NewGRFSpriteLayout,
     station_render_pop: unsafe extern "C" fn(*mut RailSpec) -> (),
     station_render_copy_append: unsafe extern "C" fn(*mut RailSpec, *const RailSpec, usize) -> (),
-    sequence_construct: unsafe extern "C" fn(*mut SequenceStorage) -> *mut Sequence,
-    sequence_destroy: unsafe extern "C" fn(*mut Sequence),
     sequence_append: unsafe extern "C" fn(*mut Sequence) -> *mut DrawTileSeqStruct,
     layout_sequence_move: unsafe extern "C" fn(*mut NewGRFSpriteLayout, *mut Sequence),
     layout_original: unsafe extern "C" fn(*mut NewGRFSpriteLayout, u32) -> (),
@@ -91,7 +91,7 @@ impl Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationSequenceStorage" ["station_service"] => SequenceStorage { storage };
-    "OpenTTDStationDefinitionServices" ["station_service"] => Services { shared, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_construct, sequence_destroy, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
+    "OpenTTDStationDefinitionServices" ["station_service"] => Services { sequence_construct, sequence_destroy, shared, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
 }
 
 /// The `_cur_gps` loading state that `StationChangeInfo` reads, with the
