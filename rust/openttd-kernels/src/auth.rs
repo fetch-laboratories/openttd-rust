@@ -17,8 +17,8 @@ use crate::network_crypto::{
 };
 use crate::network_crypto_internal::{
     X25519_KEY_EXCHANGE_MESSAGE_SIZE, X25519_KEY_SIZE, X25519_MAC_SIZE, X25519_NONCE_SIZE,
-    X25519DerivedKeys, X25519KeyExchangeMessage, X25519KeyExchangeSide, X25519Mac, X25519Nonce,
-    X25519PublicKey, X25519SecretKey, client_to_server, create_random_nonce,
+    X25519DerivedKeys, X25519Key, X25519KeyExchangeMessage, X25519KeyExchangeSide, X25519Mac,
+    X25519Nonce, X25519PublicKey, X25519SecretKey, client_to_server, create_random_nonce,
     create_random_secret_key, server_to_client,
 };
 use crate::{
@@ -104,25 +104,69 @@ impl Drop for Session {
     }
 }
 
+/// The original's three single handler classes, one for each authentication method.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// `X25519KeyExchangeOnly{Client,Server}Handler`.
+    KeyExchangeOnly,
+    /// `X25519PAKE{Client,Server}Handler`.
+    Pake,
+    /// `X25519AuthorizedKey{Client,Server}Handler`.
+    AuthorizedKey,
+}
+
+impl Class {
+    /// The class's `GetAuthenticationMethod`.
+    fn method(self) -> NetworkAuthenticationMethod {
+        match self {
+            Self::KeyExchangeOnly => NetworkAuthenticationMethod::X25519_KeyExchangeOnly,
+            Self::Pake => NetworkAuthenticationMethod::X25519_PAKE,
+            Self::AuthorizedKey => NetworkAuthenticationMethod::X25519_AuthorizedKey,
+        }
+    }
+}
+
 struct Single {
     session: Session,
-    method: NetworkAuthenticationMethod,
+    class: Class,
     server: bool,
     client_password: *mut RustAuthenticationClientHandler,
     server_password: *const NetworkAuthenticationPasswordProvider,
     authorized: *const NetworkAuthenticationAuthorizedKeyHandler,
 }
 
+/// `CombinedAuthenticationClientHandler` or `CombinedAuthenticationServerHandler`.
+struct Combined {
+    handlers: Vec<Handler>,
+    /// The client's handler chosen by the server's request; a server's current handler is
+    /// its last one.
+    current: Option<usize>,
+    server: bool,
+}
+
+impl Combined {
+    /// The handler the original's combined handler forwards to.
+    fn active(&mut self) -> &mut Handler {
+        if self.server {
+            self.handlers.last_mut().unwrap()
+        } else {
+            &mut self.handlers[self.current.unwrap()]
+        }
+    }
+    /// The forwarded-to handler, if any: the original's null tests.
+    fn current(&self) -> Option<&Handler> {
+        if self.server {
+            self.handlers.last()
+        } else {
+            self.current.map(|i| &self.handlers[i])
+        }
+    }
+}
+
 #[allow(clippy::large_enum_variant)] // Each original single handler embeds fixed key and nonce state.
 enum Kind {
     Single(Single),
-    Client {
-        handlers: Vec<Handler>,
-        current: Option<usize>,
-    },
-    Server {
-        handlers: Vec<Handler>,
-    },
+    Combined(Combined),
 }
 pub(crate) struct Handler {
     services: *const Services,
@@ -151,40 +195,26 @@ impl Handler {
     unsafe fn single(&self) -> &Single {
         match &self.kind {
             Kind::Single(single) => single,
-            Kind::Client { handlers, current } => unsafe { handlers[current.unwrap()].single() },
-            Kind::Server { handlers } => unsafe { handlers.last().unwrap().single() },
+            Kind::Combined(combined) => unsafe { combined.current().unwrap().single() },
         }
     }
     unsafe fn active(owner: *mut Self) -> *mut Self {
         match unsafe { &mut (*owner).kind } {
             Kind::Single(_) => owner,
-            Kind::Client { handlers, current } => unsafe {
-                Self::active(&raw mut handlers[current.unwrap()])
-            },
-            Kind::Server { handlers } => unsafe { Self::active(handlers.last_mut().unwrap()) },
+            Kind::Combined(combined) => unsafe { Self::active(combined.active()) },
         }
     }
     fn name(&self) -> &'static str {
         match &self.kind {
-            Kind::Single(single) => match (single.method, single.server) {
-                (NetworkAuthenticationMethod::X25519_KeyExchangeOnly, false) => {
-                    "X25519-KeyExchangeOnly-client"
-                }
-                (NetworkAuthenticationMethod::X25519_KeyExchangeOnly, true) => {
-                    "X25519-KeyExchangeOnly-server"
-                }
-                (NetworkAuthenticationMethod::X25519_PAKE, false) => "X25519-PAKE-client",
-                (NetworkAuthenticationMethod::X25519_PAKE, true) => "X25519-PAKE-server",
-                (NetworkAuthenticationMethod::X25519_AuthorizedKey, false) => {
-                    "X25519-AuthorizedKey-client"
-                }
-                (NetworkAuthenticationMethod::X25519_AuthorizedKey, true) => {
-                    "X25519-AuthorizedKey-server"
-                }
-                _ => unreachable!(),
+            Kind::Single(single) => match (single.class, single.server) {
+                (Class::KeyExchangeOnly, false) => "X25519-KeyExchangeOnly-client",
+                (Class::KeyExchangeOnly, true) => "X25519-KeyExchangeOnly-server",
+                (Class::Pake, false) => "X25519-PAKE-client",
+                (Class::Pake, true) => "X25519-PAKE-server",
+                (Class::AuthorizedKey, false) => "X25519-AuthorizedKey-client",
+                (Class::AuthorizedKey, true) => "X25519-AuthorizedKey-server",
             },
-            Kind::Client { handlers, current } => current.map_or("Unknown", |i| handlers[i].name()),
-            Kind::Server { handlers } => handlers.last().map_or("Unknown", Self::name),
+            Kind::Combined(combined) => combined.current().map_or("Unknown", Self::name),
         }
     }
     /// Public key supplied by the peer; owner remains live across native adoption.
@@ -194,22 +224,21 @@ impl Handler {
 
     pub(crate) fn method(&self) -> NetworkAuthenticationMethod {
         match &self.kind {
-            Kind::Single(single) => single.method,
-            Kind::Client { handlers, current } => {
-                current.map_or(NetworkAuthenticationMethod::End, |i| handlers[i].method())
-            }
-            Kind::Server { handlers } => handlers
-                .last()
+            Kind::Single(single) => single.class.method(),
+            Kind::Combined(combined) => combined
+                .current()
                 .map_or(NetworkAuthenticationMethod::End, Self::method),
         }
     }
 }
 
+/// The single handler that does the work: the handler itself, or the one its combined
+/// handler forwards to.
 unsafe fn single_mut<'a>(owner: *mut Handler) -> &'a mut Single {
-    let Kind::Single(single) = (unsafe { &mut (*owner).kind }) else {
-        unreachable!();
-    };
-    single
+    match unsafe { &mut (*owner).kind } {
+        Kind::Single(single) => single,
+        Kind::Combined(combined) => unsafe { single_mut(combined.active()) },
+    }
 }
 
 unsafe fn session_new(secret: &X25519SecretKey, services: *const Services) -> Session {
@@ -231,7 +260,7 @@ unsafe fn session_new(secret: &X25519SecretKey, services: *const Services) -> Se
 /// Constructor inputs for one original authentication sub-handler.
 #[derive(Clone, Copy)]
 struct SingleArgs<'a> {
-    method: NetworkAuthenticationMethod,
+    class: Class,
     server: bool,
     secret: &'a X25519SecretKey,
     client_password: *mut RustAuthenticationClientHandler,
@@ -241,7 +270,7 @@ struct SingleArgs<'a> {
 
 unsafe fn new_single(services: *const Services, args: SingleArgs<'_>) -> Handler {
     let SingleArgs {
-        method,
+        class,
         server,
         secret,
         client_password,
@@ -252,7 +281,7 @@ unsafe fn new_single(services: *const Services, args: SingleArgs<'_>) -> Handler
         services,
         kind: Kind::Single(Single {
             session: unsafe { session_new(secret, services) },
-            method,
+            class,
             server,
             client_password,
             server_password,
@@ -264,21 +293,19 @@ unsafe fn new_single(services: *const Services, args: SingleArgs<'_>) -> Handler
 unsafe fn can_be_used(owner: *const Handler) -> bool {
     match unsafe { &(*owner).kind } {
         Kind::Single(single) => unsafe {
-            match single.method {
-                NetworkAuthenticationMethod::X25519_KeyExchangeOnly => true,
-                NetworkAuthenticationMethod::X25519_PAKE => {
+            match single.class {
+                Class::KeyExchangeOnly => true,
+                Class::Pake => {
                     let mut size = 0;
                     ((*(*owner).services).server_password)(single.server_password, &raw mut size);
                     size != 0
                 }
-                NetworkAuthenticationMethod::X25519_AuthorizedKey => {
+                Class::AuthorizedKey => {
                     ((*(*owner).services).authorized_available)(single.authorized) != 0
                 }
-                _ => unreachable!(),
             }
         },
-        Kind::Server { handlers } => !handlers.is_empty(),
-        Kind::Client { .. } => unreachable!(),
+        Kind::Combined(combined) => !combined.handlers.is_empty(),
     }
 }
 
@@ -290,20 +317,19 @@ pub(crate) unsafe fn receive_request(
     packet: *mut packet::State,
 ) -> RequestResult {
     let services = unsafe { (*owner).services };
-    if matches!(unsafe { &(*owner).kind }, Kind::Client { .. }) {
+    if let Kind::Combined(combined) = unsafe { &mut (*owner).kind } {
+        // The packet read touches no handler.
         let method = NetworkAuthenticationMethod(unsafe {
             packet::recv_uint8(packet, &*(*services).packet)
         });
-        let Kind::Client { handlers, current } = (unsafe { &mut (*owner).kind }) else {
-            unreachable!();
-        };
-        let Some(index) = handlers
+        let Some(index) = combined
+            .handlers
             .iter()
             .position(|handler| handler.method() == method)
         else {
             return RequestResult::Invalid;
         };
-        *current = Some(index);
+        combined.current = Some(index);
         debug!(net, 9, "Received {} authentication request", unsafe {
             (*owner).name()
         });
@@ -324,9 +350,9 @@ pub(crate) unsafe fn receive_request(
     }
     let (method, password_handler) = unsafe {
         let single = single_mut(owner);
-        (single.method, single.client_password)
+        (single.class, single.client_password)
     };
-    if method == NetworkAuthenticationMethod::X25519_PAKE {
+    if method == Class::Pake {
         unsafe {
             ((*services).ask_password)(password_handler);
         }
@@ -341,7 +367,7 @@ pub(crate) unsafe fn receive_request(
 /// Handler, packet and synchronous leaves follow the module lifetime contract.
 pub(crate) unsafe fn send_response(owner: *mut Handler, packet: *mut packet::State) -> bool {
     let services = unsafe { (*owner).services };
-    if matches!(unsafe { &(*owner).kind }, Kind::Client { .. }) {
+    if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         debug!(net, 9, "Sending {} authentication response", unsafe {
             (*owner).name()
         });
@@ -399,17 +425,22 @@ pub(crate) unsafe fn receive_response(
     packet: *mut packet::State,
 ) -> ResponseResult {
     let services = unsafe { (*owner).services };
-    if matches!(unsafe { &(*owner).kind }, Kind::Server { .. }) {
-        debug!(net, 9, "Receiving {} authentication response", unsafe {
-            (*owner).name()
-        });
-        let result = unsafe { receive_response(Handler::active(owner), packet) };
+    if let Kind::Combined(combined) = unsafe { &mut (*owner).kind } {
+        debug!(
+            net,
+            9,
+            "Receiving {} authentication response",
+            combined.current().map_or("Unknown", Handler::name)
+        );
+        // The active handler calls the native providers: no borrow of the combined handler
+        // spans the call, and its handlers are reached again for the fallback.
+        let active: *mut Handler = combined.active();
+        let combined: *mut Combined = combined;
+        let result = unsafe { receive_response(active, packet) };
         if result != ResponseResult::NotAuthenticated {
             return result;
         }
-        let Kind::Server { handlers } = (unsafe { &mut (*owner).kind }) else {
-            unreachable!();
-        };
+        let handlers = unsafe { &mut (*combined).handlers };
         handlers.pop();
         return if handlers.is_empty() {
             ResponseResult::NotAuthenticated
@@ -501,12 +532,12 @@ pub(crate) unsafe fn client_new(
     password: *mut RustAuthenticationClientHandler,
 ) -> *mut Handler {
     let mut handlers = Vec::new();
-    for method in 0..NetworkAuthenticationMethod::End.0 {
+    for class in [Class::KeyExchangeOnly, Class::Pake, Class::AuthorizedKey] {
         handlers.push(unsafe {
             new_single(
                 services,
                 SingleArgs {
-                    method: NetworkAuthenticationMethod(method),
+                    class,
                     server: false,
                     secret,
                     client_password: password,
@@ -518,10 +549,11 @@ pub(crate) unsafe fn client_new(
     }
     Box::into_raw(Box::new(Handler {
         services,
-        kind: Kind::Client {
+        kind: Kind::Combined(Combined {
             handlers,
             current: None,
-        },
+            server: false,
+        }),
     }))
 }
 
@@ -552,7 +584,7 @@ pub(crate) unsafe fn server_new(
             new_single(
                 services,
                 SingleArgs {
-                    method: NetworkAuthenticationMethod::X25519_PAKE,
+                    class: Class::Pake,
                     server: true,
                     secret: &secret,
                     client_password: ptr::null_mut(),
@@ -571,7 +603,7 @@ pub(crate) unsafe fn server_new(
             new_single(
                 services,
                 SingleArgs {
-                    method: NetworkAuthenticationMethod::X25519_AuthorizedKey,
+                    class: Class::AuthorizedKey,
                     server: true,
                     secret: &secret,
                     client_password: ptr::null_mut(),
@@ -592,7 +624,7 @@ pub(crate) unsafe fn server_new(
             new_single(
                 services,
                 SingleArgs {
-                    method: NetworkAuthenticationMethod::X25519_KeyExchangeOnly,
+                    class: Class::KeyExchangeOnly,
                     server: true,
                     secret: &secret,
                     client_password: ptr::null_mut(),
@@ -604,7 +636,11 @@ pub(crate) unsafe fn server_new(
     }
     Box::into_raw(Box::new(Handler {
         services,
-        kind: Kind::Server { handlers },
+        kind: Kind::Combined(Combined {
+            handlers,
+            current: None,
+            server: true,
+        }),
     }))
 }
 
@@ -687,7 +723,7 @@ pub(crate) unsafe fn send_request(
     packet: *mut packet::State,
     check: extern "C" fn(bool),
 ) {
-    if matches!(unsafe { &(*owner).kind }, Kind::Server { .. }) {
+    if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         unsafe {
             debug!(net, 9, "Sending {} authentication request", (*owner).name());
             (*packet).send_uint8((*owner).method().0, check);
@@ -743,30 +779,39 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_enable(
 ) -> u8 {
     u8::from(unsafe { receive_enable(owner, packet) })
 }
-/// Create an encryption stream for the selected exchange direction.
-/// # Safety
-/// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
-pub(crate) unsafe fn stream_new(owner: *const Handler, side: X25519KeyExchangeSide) -> *mut Stream {
-    unsafe {
-        let session = &(*owner).single().session;
-        Box::into_raw(Box::new(Stream {
-            context: Aead::new(
-                [
-                    client_to_server(&session.keys),
-                    server_to_client(&session.keys),
-                ][usize::from(side.0)],
-                &session.encryption_nonce,
-            ),
-        }))
-    }
+/// `X25519EncryptionHandler`'s constructor: a stream over one derived key and the nonce.
+fn new_stream(key: &X25519Key, nonce: &X25519Nonce) -> *mut Stream {
+    Box::into_raw(Box::new(Stream {
+        context: Aead::new(key, nonce),
+    }))
+}
+
+/// `CreateClientToServerEncryptionHandler`: a stream over the client-to-server key.
+/// `owner` is a live handler, as this module's lifetime contract states.
+pub(crate) fn create_client_to_server_encryption_handler(owner: *const Handler) -> *mut Stream {
+    let session = unsafe { &(*owner).single().session };
+    new_stream(client_to_server(&session.keys), &session.encryption_nonce)
+}
+
+/// `CreateServerToClientEncryptionHandler`: a stream over the server-to-client key.
+/// `owner` is a live handler, as this module's lifetime contract states.
+pub(crate) fn create_server_to_client_encryption_handler(owner: *const Handler) -> *mut Stream {
+    let session = unsafe { &(*owner).single().session };
+    new_stream(server_to_client(&session.keys), &session.encryption_nonce)
 }
 
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_new(
+pub(crate) unsafe extern "C" fn openttd_rust_auth_create_client_to_server_encryption_handler(
     owner: *const Handler,
-    side: u8,
 ) -> *mut Stream {
-    unsafe { stream_new(owner, X25519KeyExchangeSide(side)) }
+    create_client_to_server_encryption_handler(owner)
+}
+
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn openttd_rust_auth_create_server_to_client_encryption_handler(
+    owner: *const Handler,
+) -> *mut Stream {
+    create_server_to_client_encryption_handler(owner)
 }
 
 /// Release the original stream owner and its destruction-time wipes.
@@ -784,6 +829,10 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_destroy(owner: *mut Str
         destroy_stream(owner);
     }
 }
+/// `NetworkEncryptionHandler::Encrypt` for the packet facade's native handler.
+/// # Safety
+/// `owner` is a live stream, `mac` is writable for the 16-byte tag, and `message` is
+/// `length` initialized writable bytes of one packet, so `length` is at most `isize::MAX`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_encrypt(
     owner: *mut Stream,
@@ -791,11 +840,14 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_encrypt(
     message: *mut u8,
     length: usize,
 ) {
-    assert!(isize::try_from(length).is_ok());
     unsafe {
         (*owner).encrypt(mac, bytes_mut(message, length));
     }
 }
+/// `NetworkEncryptionHandler::Decrypt` for the packet facade's native handler.
+/// # Safety
+/// `owner` is a live stream, `mac` is the readable 16-byte tag, and `message` is `length`
+/// initialized writable bytes of one packet, so `length` is at most `isize::MAX`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_decrypt(
     owner: *mut Stream,
@@ -803,7 +855,6 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_stream_decrypt(
     message: *mut u8,
     length: usize,
 ) -> u8 {
-    assert!(isize::try_from(length).is_ok());
     unsafe { u8::from((*owner).decrypt(&*mac.cast::<X25519Mac>(), bytes_mut(message, length))) }
 }
 
@@ -821,12 +872,12 @@ mod evidence_tests;
 #[cfg(test)]
 mod tests {
     use super::{
-        Handler, NetworkAuthenticationAuthorizedKeyHandler, NetworkAuthenticationPasswordProvider,
-        RustAuthenticationClientHandler, Services, SingleArgs, new_single, receive_request,
-        receive_response, send_request, send_response,
+        Class, Handler, NetworkAuthenticationAuthorizedKeyHandler,
+        NetworkAuthenticationPasswordProvider, RustAuthenticationClientHandler, Services,
+        SingleArgs, new_single, receive_request, receive_response, send_request, send_response,
     };
     use crate::network_config::COMPAT_MTU;
-    use crate::network_crypto::{NetworkAuthenticationMethod, RequestResult, ResponseResult};
+    use crate::network_crypto::{RequestResult, ResponseResult};
     use crate::network_crypto_internal::X25519_KEY_SIZE;
     use crate::packet;
     use std::ptr;
@@ -888,7 +939,7 @@ mod tests {
                 new_single(
                     &raw const services,
                     SingleArgs {
-                        method: NetworkAuthenticationMethod::X25519_PAKE,
+                        class: Class::Pake,
                         server: is_server,
                         secret: &[secret; X25519_KEY_SIZE],
                         client_password: (&raw const client_password).cast_mut().cast(),

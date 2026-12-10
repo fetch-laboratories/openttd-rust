@@ -19,7 +19,7 @@ use crate::control_codes::{
     SCC_ENCODED, SCC_ENCODED_INTERNAL, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING,
     SCC_RECORD_SEPARATOR,
 };
-use crate::strings_type::{StringID, StringParameterData};
+use crate::strings_type::{EncodedBytes, StringID, StringParameterData};
 use crate::{builder, consumer, integer, utf8};
 
 // Existing native result protocol, unwrapped only by `view`.
@@ -77,7 +77,7 @@ pub struct Diagnostic {
 
 #[derive(Default)]
 pub(super) struct Output {
-    bytes: Vec<u8>,
+    bytes: EncodedBytes,
     diagnostics: Vec<Diagnostic>,
     apply: bool,
     assertion_kind: u8,
@@ -89,12 +89,12 @@ pub(super) struct Output {
 impl Output {
     pub(super) fn view(&self) -> View {
         View {
-            bytes: if self.bytes.is_empty() {
+            bytes: if self.bytes.as_slice().is_empty() {
                 std::ptr::null()
             } else {
-                self.bytes.as_ptr()
+                self.bytes.as_slice().as_ptr()
             },
-            length: self.bytes.len(),
+            length: self.bytes.as_slice().len(),
             diagnostic_count: self.diagnostics.len(),
             assertion_offset: self.assertion_offset,
             assertion_length: self.assertion_length,
@@ -105,7 +105,7 @@ impl Output {
     }
 
     /// The output bytes.
-    pub(super) fn into_bytes(self) -> Vec<u8> {
+    pub(super) fn into_bytes(self) -> EncodedBytes {
         self.bytes
     }
 
@@ -118,15 +118,6 @@ impl Output {
     }
 
     fn append(&mut self, bytes: &[u8]) {
-        let length = self
-            .bytes
-            .len()
-            .checked_add(bytes.len())
-            .expect("encoded output size overflow");
-        assert!(
-            isize::try_from(length).is_ok(),
-            "encoded output exceeds pointer range"
-        );
         self.bytes.extend_from_slice(bytes);
     }
 
@@ -141,8 +132,6 @@ impl Output {
     }
 
     fn error(&mut self, result: &integer::IntegerResult, base: usize, available: usize) {
-        assert!(result.error_offset <= available);
-        assert!(result.error_length <= available - result.error_offset);
         self.diagnostics.push(Diagnostic {
             offset: base + result.error_offset,
             length: result.error_length,
@@ -323,6 +312,10 @@ pub(super) fn fix_scc_encoded_negative(src: &[u8]) -> Output {
 }
 
 /// `EncodedString::ReplaceParam`: return an empty result if decoding fails.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the value of a 32-bit parse, as the original's StringID"
+)]
 pub(super) fn replace_param<'a>(
     src: &'a [u8],
     index: usize,
@@ -399,7 +392,7 @@ pub(super) fn replace_param<'a>(
         return result;
     }
     parameters[index] = replacement;
-    let id = StringID(u32::try_from(id.value_bits).unwrap());
+    let id = StringID(id.value_bits as u32);
     result.get_encoded_string_with_args(id, &parameters, string_assertions);
     result
 }
@@ -944,7 +937,7 @@ mod tests {
             {
                 return Err(Failed(STRING_ASSERTION));
             }
-            Ok(output.bytes.clone())
+            Ok(output.bytes.as_slice().to_vec())
         }
 
         fn numeric(&self) -> bool {

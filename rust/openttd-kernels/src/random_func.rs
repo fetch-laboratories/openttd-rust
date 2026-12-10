@@ -19,6 +19,7 @@ pub fn scale_to_limit(value: u32, limit: u32) -> u32 {
 /// multiplication and addition after the uint16 truncation.
 #[must_use]
 pub fn chance16_i(a: u32, b: u32, r: u32) -> bool {
+    crate::services_assert::assert_with(|| b != 0);
     (((r & 65535).wrapping_mul(b).wrapping_add(b / 2)) >> 16) < a
 }
 
@@ -83,5 +84,39 @@ mod tests {
         // 0xffff_ffff + 0x7fff_ffff wraps to 0x7fff_fffe, so the quotient is 32767.
         assert!(chance16_i(32768, u32::MAX, 1));
         assert!(!chance16_i(32767, u32::MAX, 1));
+    }
+
+    /// `Chance16I` asserts `b != 0`.
+    #[test]
+    fn chance_asserts_a_nonzero_denominator() {
+        if crate::services_assert::isolate_test_exit(
+            "random_func::tests::chance_asserts_a_nonzero_denominator",
+        ) {
+            return;
+        }
+        let _ = chance16_i(1, 0, 0);
+        unreachable!("a zero denominator fails the assertion");
+    }
+
+    /// Where the native build does not assert, a zero denominator computes the original's
+    /// arithmetic: `(r16 * 0 + 0) >> 16` is zero, below any nonzero numerator.
+    #[test]
+    fn chance_with_the_policy_off_keeps_the_arithmetic() {
+        extern "C" fn fails(_: bool) {
+            panic!("an assertion was evaluated and failed");
+        }
+        if crate::services_assert::isolate_test_check(
+            "random_func::tests::chance_with_the_policy_off_keeps_the_arithmetic",
+            fails,
+        ) {
+            return;
+        }
+        crate::services_assert::bind_test_table(
+            fails,
+            crate::test_tables::SHARED.not_reached,
+            false,
+        );
+        assert!(chance16_i(1, 0, 0xffff));
+        assert!(!chance16_i(0, 0, 0xffff));
     }
 }

@@ -168,6 +168,41 @@ pub(crate) unsafe fn bind_test_policy(
     unsafe { bind(check, shared) };
 }
 
+/// Bind `check` and a test shared table whose `NOT_REACHED` service is `not_reached` and whose
+/// map statics hold `assertions`: with it false, `assert_with` evaluates nothing, a Rust test's
+/// view of a build without assertions. The table and its statics are leaked for the rest of
+/// the process.
+#[cfg(test)]
+#[allow(
+    unsafe_code,
+    reason = "Copies this thread's map statics into a leaked table that is never written"
+)]
+pub(crate) fn bind_test_table(
+    check: extern "C" fn(bool),
+    not_reached: extern "C" fn(),
+    assertions: bool,
+) {
+    let on = crate::map_func::fixture::statics();
+    // SAFETY: This thread's fixture statics live for the thread.
+    let statics = unsafe {
+        crate::map_func::MapStatics {
+            base: (*on).base,
+            extended: (*on).extended,
+            size: (*on).size,
+            log_x: (*on).log_x,
+            log_y: (*on).log_y,
+            assertions,
+        }
+    };
+    let shared = Box::leak(Box::new(crate::services::Services {
+        map: Box::leak(Box::new(statics)),
+        not_reached,
+        ..crate::test_tables::SHARED
+    }));
+    // SAFETY: The leaked statics are never written, so every read sees `assertions` set.
+    unsafe { bind_test_policy(check, shared) };
+}
+
 /// Run a test with its native assertion policy in a separate process, so binding
 /// cannot race with parallel tests that deliberately replace the process-wide policy.
 /// Return true in the parent after the child has run and passed exactly one test;

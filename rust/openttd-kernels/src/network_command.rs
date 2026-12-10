@@ -11,7 +11,9 @@ use crate::company_type::CompanyID;
 use crate::console_func::iconsole_print;
 use crate::console_type::CC_WARNING;
 use crate::debug::{Bytes, debug};
+use crate::endian_buffer::EndianBufferReader;
 use crate::game_state::GameState;
+use crate::network_connection::ClientInfo;
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
@@ -41,11 +43,11 @@ crate::abi::shared_records! {
         /// the frame in which this packet is executed
         pub frame: u32,
         /// string ID of error message to use.
-        pub err_msg: u32,
+        pub err_msg: StringID,
         /// company that is executing the command
-        pub company: u8,
+        pub company: CompanyID,
         /// command being executed.
-        pub cmd: u8,
+        pub cmd: Commands,
         /// did the command originate from "me"
         pub my_cmd: bool,
     }
@@ -163,18 +165,11 @@ impl CommandQueue {
 #[repr(C)]
 pub struct Services {
     pub admin_log: extern "C" fn(*const c_void, *const CommandPacket),
-    pub allow_list_key: extern "C" fn(ByteSpan, *mut c_void),
     pub callback: extern "C" fn(usize) -> *const c_void,
     pub callback_count: usize,
-    pub commands_per_frame: extern "C" fn() -> u16,
-    pub commands_per_frame_server: extern "C" fn() -> u16,
     pub company: &'static crate::company::Services,
-    pub control_action: extern "C" fn(ByteSpan) -> u8,
     pub execute: extern "C" fn(*const CommandPacket, usize),
-    pub execute_past: extern "C" fn(),
     pub has_unpack: extern "C" fn(u8, usize) -> bool,
-    pub info_key_equals: extern "C" fn(*mut c_void, *mut c_void) -> bool,
-    pub max_commands_in_queue: extern "C" fn() -> u16,
     pub network: extern "C" fn() -> &'static crate::network_frame::Services,
     pub next_client: extern "C" fn(usize, *mut Client) -> bool,
     pub next_info: extern "C" fn(*mut u32) -> *mut c_void,
@@ -251,9 +246,9 @@ pub(crate) fn send_command(
         data: CommandData::from_vec(bytes),
         callback,
         frame: 0,
-        err_msg: err_message.0,
-        company: company.0,
-        cmd: cmd.0,
+        err_msg: err_message,
+        company,
+        cmd,
         my_cmd: false,
     };
 
@@ -323,11 +318,14 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             if crate::network_frame::frame_counter() > (*cp).frame {
                 /* If we reach here, it means for whatever reason, we've already executed
                  * past the command we need to execute. */
-                (s.execute_past)();
+                crate::error_func::fatal_error(
+                    session.shared(),
+                    "[net] Trying to execute a packet in the past!",
+                );
             }
 
             /* We can execute this command */
-            (company.finance.set_current_company)((*cp).company);
+            (company.finance.set_current_company)((*cp).company.0);
             (s.execute)(cp, find_callback_index(s, (*cp).callback));
             executed += 1;
         }
@@ -389,10 +387,12 @@ unsafe fn distribute_queue(
     queue: *mut CommandQueue,
     owner: *const socket::GameSocket,
 ) {
-    let mut to_go = i32::from((s.commands_per_frame)());
+    let mut to_go = i32::from(s.company.shared.settings().commands_per_frame());
     if owner.is_null() {
         /* This is the server, use the commands_per_frame_server setting if higher */
-        to_go = to_go.max(i32::from((s.commands_per_frame_server)()));
+        to_go = to_go.max(i32::from(
+            s.company.shared.settings().commands_per_frame_server(),
+        ));
     }
 
     /* Not technically the most performant way, but consider clients rarely click more than once per tick. */
@@ -402,10 +402,7 @@ unsafe fn distribute_queue(
             let cp = (*queue).data.add(index);
             /* Do not distribute commands when paused and the command is not allowed while paused. */
             if crate::session::pause_mode().any()
-                && !crate::command::is_command_allowed_while_paused(
-                    commands(s),
-                    Commands((*cp).cmd),
-                )
+                && !crate::command::is_command_allowed_while_paused(commands(s), (*cp).cmd)
             {
                 index += 1;
                 continue;
@@ -497,16 +494,16 @@ fn send_command_packet(
 ) {
     let s = f.command;
     let check = crate::network_frame::packet_check(f);
-    p.send_uint8(cp.company, check);
-    p.send_uint16(u16::from(cp.cmd), check);
-    p.send_uint16(cp.err_msg as u16, check);
+    p.send_uint8(cp.company.0, check);
+    p.send_uint16(u16::from(cp.cmd.0), check);
+    p.send_uint16(cp.err_msg.0 as u16, check);
     p.send_buffer(cp.data.as_slice(), check);
 
     let mut callback = find_callback_index(s, cp.callback);
-    if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd, callback) {
+    if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd.0, callback) {
         debug!(
             net,
-            0, "Unknown callback for command; no callback sent (command: {})", cp.cmd
+            0, "Unknown callback for command; no callback sent (command: {})", cp.cmd.0
         );
         callback = 0; // _callback_table[0] == nullptr
     }
@@ -525,7 +522,7 @@ fn server_send_command(
         9,
         "client[{}] SendCommand(): cmd={}",
         (f.dispatch.client_id)(cs),
-        cp.cmd
+        cp.cmd.0
     );
 
     let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_COMMAND);
@@ -544,7 +541,7 @@ fn client_send_command(
     cp: &CommandPacket,
 ) -> NetworkRecvStatus {
     use crate::network_frame::{packet_new, packet_send};
-    debug!(net, 9, "Client::SendCommand(): cmd={}", cp.cmd);
+    debug!(net, 9, "Client::SendCommand(): cmd={}", cp.cmd.0);
 
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_COMMAND);
@@ -568,20 +565,20 @@ fn receive_command(
     let s = f.command;
     let commands = commands(s);
     unsafe {
-        cp.company = packet::recv_uint8(p, f.packet);
-        cp.cmd = packet::recv_uint16(p, f.packet) as u8;
-        if !(commands.command_valid)(cp.cmd) {
+        cp.company = CompanyID(packet::recv_uint8(p, f.packet));
+        cp.cmd = Commands(packet::recv_uint16(p, f.packet) as u8);
+        if !(commands.command_valid)(cp.cmd.0) {
             return Some("invalid command");
         }
-        if CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::Offline) {
+        if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Offline) {
             return Some("single-player only command");
         }
-        cp.err_msg = u32::from(packet::recv_uint16(p, f.packet));
+        cp.err_msg = StringID(u32::from(packet::recv_uint16(p, f.packet)));
         let size = packet::recv_buffer_size(p, f.packet);
         let mut bytes = vec![0; size];
         (*p).read_buffer_data(&mut bytes);
         cp.data = (s.sanitize_strings)(
-            cp.cmd,
+            cp.cmd.0,
             ByteSpan {
                 data: bytes.as_ptr(),
                 size,
@@ -590,7 +587,7 @@ fn receive_command(
         drop(bytes);
 
         let callback = usize::from(packet::recv_uint8(p, f.packet));
-        if callback >= s.callback_count || !(s.has_unpack)(cp.cmd, callback) {
+        if callback >= s.callback_count || !(s.has_unpack)(cp.cmd.0, callback) {
             return Some("invalid callback");
         }
 
@@ -605,9 +602,9 @@ fn empty_packet() -> CommandPacket {
         data: CommandData::EMPTY,
         callback: std::ptr::null(),
         frame: 0,
-        err_msg: 0,
-        company: CompanyID::INVALID.0,
-        cmd: 0,
+        err_msg: StringID(0),
+        company: CompanyID::INVALID,
+        cmd: Commands(0),
         my_cmd: false,
     }
 }
@@ -630,7 +627,7 @@ pub(crate) fn receive_server(
 
     debug!(
         net,
-        9, "Client::Receive_SERVER_COMMAND(): cmd={}, frame={}", cp.cmd, cp.frame
+        9, "Client::Receive_SERVER_COMMAND(): cmd={}, frame={}", cp.cmd.0, cp.frame
     );
 
     if let Some(err) = err {
@@ -645,6 +642,27 @@ pub(crate) fn receive_server(
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
 
+/// `Receive_CLIENT_COMMAND`'s allow-list check: whether the public key of a
+/// `CMD_COMPANY_ALLOW_LIST_CTRL`'s arguments is the key of a joined client.
+fn is_allow_list_key_joined(f: &crate::network_frame::Services, data: &[u8]) -> bool {
+    // `std::get<1>` of `CmdCompanyAllowListCtrl`'s (action, public_key) arguments.
+    let mut reader = EndianBufferReader::new(data);
+    let _action = reader.read_u8();
+    let public_key = reader.read_str();
+    let mut cursor = 0;
+    loop {
+        let info = ClientInfo::from_iteration((f.command.next_info)(&raw mut cursor));
+        if info.is_null() {
+            return false;
+        }
+        // SAFETY: The iteration returns live records, and nothing changes a key during the
+        // comparison.
+        if unsafe { info.public_key(f.connection) } == public_key {
+            return true;
+        }
+    }
+}
+
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_COMMAND`: the client has done a command and
 /// wants us to handle it.
 #[allow(clippy::too_many_lines)] // The original ordered command admission/error precedence.
@@ -652,7 +670,6 @@ pub(crate) fn receive_client(
     f: &crate::network_frame::Services,
     game: *mut socket::GameSocket,
     p: *mut crate::packet::State,
-    frame: *mut crate::session::Frame,
     work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
     use crate::company_type::{CompanyCtrlAction, CompanyID};
@@ -676,7 +693,9 @@ pub(crate) fn receive_client(
     }
 
     let s = f.command;
-    if unsafe { (*socket::incoming(game)).size } >= usize::from((s.max_commands_in_queue)()) {
+    if unsafe { (*socket::incoming(game)).size }
+        >= usize::from(s.company.shared.settings().max_commands_in_queue())
+    {
         return send_error(NetworkErrorCode::NETWORK_ERROR_TOO_MANY_COMMANDS);
     }
 
@@ -714,7 +733,7 @@ pub(crate) fn receive_client(
     }
 
     let commands = commands(s);
-    if CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::Server)
+    if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Server)
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -722,13 +741,13 @@ pub(crate) fn receive_client(
             "Kicking client #{} (IP: {}) due to calling a server only command {}.",
             client_id(ci).0,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            cp.cmd
+            cp.cmd.0
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
 
-    if !CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::Spectator)
-        && !(s.company.shared.company_valid)(cp.company)
+    if !CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Spectator)
+        && !(s.company.shared.company_valid)(cp.company.0)
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -736,7 +755,7 @@ pub(crate) fn receive_client(
             "Kicking client #{} (IP: {}) due to calling a non-spectator command {}.",
             client_id(ci).0,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            cp.cmd
+            cp.cmd.0
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
@@ -746,15 +765,16 @@ pub(crate) fn receive_client(
      * to match the company in the packet. If it doesn't, the client has done
      * something pretty naughty (or a bug), and will be kicked
      */
-    let cca = if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
-        CompanyCtrlAction((s.control_action)(cp.data.span()))
+    let cca = if cp.cmd == Commands::CMD_COMPANY_CTRL {
+        // `std::get<0>` of `CmdCompanyCtrl`'s arguments.
+        CompanyCtrlAction(EndianBufferReader::new(cp.data.as_slice()).read_u8())
     } else {
         CompanyCtrlAction::CCA_NEW
     };
-    if !(Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL
+    if !(cp.cmd == Commands::CMD_COMPANY_CTRL
         && cca == CompanyCtrlAction::CCA_NEW
         && client_playas(ci) == CompanyID::NEW_COMPANY)
-        && client_playas(ci) != CompanyID(cp.company)
+        && client_playas(ci) != cp.company
     {
         // `PoolID::operator+` promotes to `int`, so a spectator prints as 256.
         iconsole_print!(
@@ -762,18 +782,18 @@ pub(crate) fn receive_client(
             "Kicking client #{} (IP: {}) due to calling a command as another company {}.",
             i32::from(client_playas(ci).0) + 1,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            i32::from(cp.company) + 1
+            i32::from(cp.company.0) + 1
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_COMPANY_MISMATCH);
     }
 
-    if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
-        if cca != CompanyCtrlAction::CCA_NEW || CompanyID(cp.company) != CompanyID::SPECTATOR {
+    if cp.cmd == Commands::CMD_COMPANY_CTRL {
+        if cca != CompanyCtrlAction::CCA_NEW || cp.company != CompanyID::SPECTATOR {
             return send_error(NetworkErrorCode::NETWORK_ERROR_CHEATER);
         }
 
         /* Check if we are full - else it's possible for spectators to send a CMD_COMPANY_CTRL and the company is created regardless of max_companies! */
-        if (s.company.company_count)() >= usize::from((f.connection.max_companies)()) {
+        if (s.company.company_count)() >= usize::from(s.company.shared.settings().max_companies()) {
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
                 DestType::DESTTYPE_CLIENT,
@@ -787,28 +807,14 @@ pub(crate) fn receive_client(
         }
     }
 
-    if Commands(cp.cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL {
+    if cp.cmd == Commands::CMD_COMPANY_ALLOW_LIST_CTRL {
         /* Maybe the client just got moved before allowing? */
-        if client_id(ci) != ClientID::CLIENT_ID_SERVER && client_playas(ci) != CompanyID(cp.company)
-        {
+        if client_id(ci) != ClientID::CLIENT_ID_SERVER && client_playas(ci) != cp.company {
             return NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY;
         }
 
         /* Only allow clients to add/remove currently joined clients. The server owner does not go via this method, so is allowed to do more. */
-        let public_key = (f.dispatch.text_begin)(frame);
-        (s.allow_list_key)(cp.data.span(), public_key);
-        let mut cursor = 0;
-        let found = loop {
-            let info = (s.next_info)(&raw mut cursor);
-            if info.is_null() {
-                break false;
-            }
-            if (s.info_key_equals)(info, public_key) {
-                break true;
-            }
-        };
-        // The original key temporary ends before client-ID replacement and queue insertion.
-        (f.dispatch.packet_end)(frame);
+        let found = is_allow_list_key_joined(f, cp.data.as_slice());
 
         /* Maybe the client just left? */
         if !found {
@@ -816,8 +822,8 @@ pub(crate) fn receive_client(
         }
     }
 
-    if CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::ClientID) {
-        cp.data = (s.replace_client_id)(cp.cmd, cp.data.span(), (f.dispatch.client_id)(game));
+    if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::ClientID) {
+        cp.data = (s.replace_client_id)(cp.cmd.0, cp.data.span(), (f.dispatch.client_id)(game));
     }
     unsafe {
         CommandQueue::edit(socket::incoming(game), |q| q.push(cp));
@@ -852,18 +858,11 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDNetworkCommandServices" ["probe"] => Services {
         admin_log,
-        allow_list_key,
         callback,
         callback_count,
-        commands_per_frame,
-        commands_per_frame_server,
         company,
-        control_action,
         execute,
-        execute_past,
         has_unpack,
-        info_key_equals,
-        max_commands_in_queue,
         network,
         next_client,
         next_info,
@@ -875,6 +874,217 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    thread_local! {
+        static JOINED_KEYS: std::cell::Cell<&'static [&'static [u8]]> = const { std::cell::Cell::new(&[]) };
+    }
+    /// Iterates `JOINED_KEYS`, one record per key, at the address one past its index.
+    extern "C" fn next_joined(cursor: *mut u32) -> *mut c_void {
+        // SAFETY: The caller's cursor is live.
+        let index = unsafe { &mut *cursor };
+        let keys = JOINED_KEYS.with(std::cell::Cell::get);
+        if *index as usize >= keys.len() {
+            return null_mut();
+        }
+        *index += 1;
+        std::ptr::without_provenance_mut(*index as usize)
+    }
+    extern "C" fn joined_key(info: *const c_void) -> ByteSpan {
+        let key = JOINED_KEYS.with(std::cell::Cell::get)[info.addr() - 1];
+        ByteSpan {
+            data: key.as_ptr(),
+            size: key.len(),
+        }
+    }
+
+    /// `CMD_COMPANY_ALLOW_LIST_CTRL`'s flags (`company_cmd.h`).
+    extern "C" fn allow_list_flags(_: u8) -> u16 {
+        CommandFlags::from_element(CommandFlag::NoEst).0
+    }
+    extern "C" fn valid_company(company: u8) -> bool {
+        company == 3
+    }
+    extern "C" fn any_command(cmd: u8) -> bool {
+        Commands(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
+    }
+    /// `SanitizeCmdStrings` on the (action, public key) tuple: decoded as
+    /// `EndianBufferReader` reads it and encoded again, with the action byte and the key's
+    /// terminator the decoding supplies.
+    extern "C" fn sanitize(_: u8, data: ByteSpan) -> CommandData {
+        let bytes = crate::news_func::testing::bytes(data);
+        let mut reader = EndianBufferReader::new(&bytes);
+        let action = reader.read_u8();
+        let key = reader.read_str();
+        CommandData::from_vec(crate::endian_buffer::EndianBufferWriter::from_value(|w| {
+            w.write_u8(action).write_string(key);
+        }))
+    }
+    extern "C" fn unpacks(_: u8, _: usize) -> bool {
+        true
+    }
+    extern "C" fn no_callback(_: usize) -> *const c_void {
+        std::ptr::null()
+    }
+    /// The sender's client info: client 7, playing as company 3.
+    extern "C" fn sender_info(_: *mut c_void) -> *mut c_void {
+        std::ptr::without_provenance_mut(0x70)
+    }
+    extern "C" fn sender_id(_: *const c_void) -> u32 {
+        7
+    }
+    extern "C" fn sender_playas(_: *const c_void) -> u8 {
+        3
+    }
+    extern "C" fn client_7(_: *mut socket::GameSocket) -> u32 {
+        7
+    }
+
+    /// Frame services that admit an allow-list command from client 7, playing as company 3,
+    /// and iterate `JOINED_KEYS` as the joined clients.
+    fn allow_list_services() -> crate::network_frame::Services {
+        let commands = Box::leak(Box::new(crate::services::CommandServices {
+            command_flags: allow_list_flags,
+            command_valid: any_command,
+            ..crate::test_tables::COMMANDS
+        }));
+        let commands: &'static crate::services::CommandServices = commands;
+        thread_local! {
+            static TABLE: std::cell::Cell<*const crate::services::CommandServices> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        TABLE.with(|t| t.set(commands));
+        extern "C" fn command() -> &'static crate::services::CommandServices {
+            // SAFETY: The leaked table lives for the process.
+            TABLE.with(|t| unsafe { &*t.get() })
+        }
+        let post = Box::leak(Box::new(crate::command_post::Services {
+            command,
+            ..crate::test_tables::COMMAND_POST
+        }));
+        let post: &'static crate::command_post::Services = post;
+        thread_local! {
+            static POST: std::cell::Cell<*const crate::command_post::Services> =
+                const { std::cell::Cell::new(std::ptr::null()) };
+        }
+        POST.with(|t| t.set(post));
+        extern "C" fn command_post() -> &'static crate::command_post::Services {
+            // SAFETY: The leaked table lives for the process.
+            POST.with(|t| unsafe { &*t.get() })
+        }
+        let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
+            max_commands_in_queue: Box::leak(Box::new(16_u16)),
+            ..crate::settings_type::SettingAddresses::NULL
+        }));
+        let shared = Box::leak(Box::new(crate::services::Services {
+            command_post,
+            company_valid: valid_company,
+            settings,
+            ..crate::test_tables::SHARED
+        }));
+        let company = Box::leak(Box::new(crate::company::Services {
+            shared,
+            ..crate::test_tables::COMPANY
+        }));
+        let command = Box::leak(Box::new(Services {
+            callback: no_callback,
+            callback_count: 1,
+            company,
+            has_unpack: unpacks,
+            next_info: next_joined,
+            sanitize_strings: sanitize,
+            ..crate::test_tables::NETWORK_COMMAND
+        }));
+        let connection = Box::leak(Box::new(crate::network_connection::Services {
+            client_id: sender_id,
+            client_playas: sender_playas,
+            client_public_key: joined_key,
+            info: sender_info,
+            ..crate::test_tables::NETWORK_CONNECTION
+        }));
+        let dispatch = Box::leak(Box::new(crate::network_dispatch::Services {
+            client_id: client_7,
+            ..crate::test_tables::NETWORK_DISPATCH
+        }));
+        crate::network_frame::Services {
+            command,
+            connection,
+            dispatch,
+            packet: crate::packet::test_services(),
+            ..crate::test_tables::NETWORK_FRAME
+        }
+    }
+
+    /// `Receive_CLIENT_COMMAND`'s allow-list check, through the receiver: the key is read as
+    /// `EndianBufferReader` reads it and compared in Rust with each joined client's; a command
+    /// whose key matches no joined client is dropped and one that matches is queued. A key
+    /// that ends at the buffer's end has no NUL; command data that ends before the key reads
+    /// the empty key; a shorter or longer key is another key.
+    #[test]
+    fn allow_list_command_is_queued_only_for_a_joined_clients_key() {
+        let f = allow_list_services();
+        // Whether the command with these argument bytes is queued.
+        let queued = |keys: &'static [&'static [u8]], data: &[u8]| {
+            JOINED_KEYS.with(|k| k.set(keys));
+            let mut queue = CommandQueue {
+                data: null_mut(),
+                size: 0,
+                capacity: 0,
+            };
+            let mut game = socket::GameSocket {
+                base: null_mut(),
+                game: null_mut(),
+                incoming: &raw mut queue,
+                last_packet_ns: 0,
+                outgoing: null_mut(),
+                pending: false,
+                role: 0,
+                server: null_mut(),
+                status: ClientStatus::STATUS_ACTIVE.0,
+                sync: null_mut(),
+                tcp: null_mut(),
+            };
+            let mut p = crate::packet::State::new(100, null_mut());
+            p.send_bytes(&[3]);
+            p.send_bytes(&u16::from(Commands::CMD_COMPANY_ALLOW_LIST_CTRL.0).to_le_bytes());
+            p.send_bytes(&0_u16.to_le_bytes());
+            p.send_bytes(&u16::try_from(data.len()).unwrap().to_le_bytes());
+            p.send_bytes(data);
+            p.send_bytes(&[0]);
+            // SAFETY: A null owner is never touched: no branch of this command errors.
+            let work = unsafe { crate::network_action::Actions::from_storage(null_mut()) };
+            let status = receive_client(&f, &raw mut game, &raw mut p, work);
+            assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
+            let size = queue.size;
+            // SAFETY: The queue holds parts from this module.
+            unsafe { CommandQueue::edit(&raw mut queue, Vec::clear) };
+            size == 1
+        };
+        let keys: &[&[u8]] = &[b"AB12", b"CD34"];
+        assert!(!queued(keys, b"\x01EF56\0"));
+        assert!(queued(keys, b"\x01CD34\0"));
+        assert!(!queued(keys, b"\x01AB1\0"));
+        assert!(!queued(keys, b"\x01AB123\0"));
+        assert!(!queued(keys, b"\x01\0"));
+        assert!(queued(&[b"AB12", b""], b"\x01\0"));
+    }
+
+    /// The reader's edge cases at the allow-list check itself, on argument bytes no sanitizer
+    /// has normalized: a key that ends at the buffer's end has no NUL, and command data that
+    /// ends before the key reads the empty key.
+    #[test]
+    fn allow_list_key_reads_unterminated_and_missing_keys() {
+        let f = allow_list_services();
+        let joined = |keys: &'static [&'static [u8]], data: &[u8]| {
+            JOINED_KEYS.with(|k| k.set(keys));
+            is_allow_list_key_joined(&f, data)
+        };
+        let keys: &[&[u8]] = &[b"AB12", b"CD34"];
+        assert!(joined(keys, b"\x00AB12"));
+        assert!(!joined(keys, b"\x01"));
+        assert!(!joined(keys, b""));
+        assert!(joined(&[b"AB12", b""], b"\x01"));
+        assert!(joined(&[b""], b""));
+    }
 
     /// Frame services whose one valid command, 0x34, is single-player only.
     fn offline_command_services() -> crate::network_frame::Services {
@@ -939,7 +1149,7 @@ mod tests {
             receive_command(&f, &raw mut p, &mut cp),
             Some("single-player only command")
         );
-        assert_eq!((cp.company, cp.cmd, p.position), (3, 0x34, 3));
+        assert_eq!((cp.company.0, cp.cmd.0, p.position), (3, 0x34, 3));
     }
 
     /// `Receive_SERVER_COMMAND` still reads the frame and `my_cmd` after a decode error, then
@@ -981,9 +1191,9 @@ mod tests {
             data: CommandData::from_vec(bytes.to_vec()),
             callback: std::ptr::null(),
             frame,
-            err_msg: 0,
-            company: 0,
-            cmd: 0,
+            err_msg: StringID(0),
+            company: CompanyID(0),
+            cmd: Commands(0),
             my_cmd: false,
         }
     }

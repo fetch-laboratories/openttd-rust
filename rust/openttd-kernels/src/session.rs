@@ -224,8 +224,6 @@ pub struct Services {
     /// The frame's exception slot, which the clocks' scheduled console commands fill.
     pub console_exception:
         extern "C" fn(*mut Frame) -> *mut crate::timer_game_common::ConsoleException,
-    /// `IConsoleCmdExec("exec scripts/game_start.scr 0")` in the frame.
-    pub console_script: extern "C" fn(*mut Frame) -> bool,
     /// The desync savegame's `SaveOrLoad` in the frame.
     pub desync_save: extern "C" fn(*mut Frame) -> bool,
     /// Whether the frame holds an exception.
@@ -234,6 +232,8 @@ pub struct Services {
     pub game_script: extern "C" fn(*mut Frame) -> bool,
     /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
     pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
+    /// `IConsoleCmdExec(command)` in the frame.
+    pub iconsole_cmd_exec: extern "C" fn(*mut Frame, ByteSpan) -> bool,
     /// `SaveOrLoad("opntitle.dat", SLO_LOAD, DFT_GAME_FILE, BASESET_DIR)` in the frame.
     pub intro_load: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
     /// `SafeLoad`'s `SaveOrLoad` or `LoadWithFilter` in the frame.
@@ -708,7 +708,11 @@ impl<'a> Session<'a> {
         crate::network_lifecycle::on_game_start(s.network().lifecycle, s.network(), s);
 
         /* Execute the game-start script */
-        complete((s.console_script)(self.frame))
+        complete(crate::console_func::iconsole_cmd_exec(
+            s,
+            self.frame,
+            b"exec scripts/game_start.scr 0",
+        ))
     }
 
     /// `MakeNewGameDone`.
@@ -1630,11 +1634,11 @@ crate::abi::layouts! {
         company_begin,
         company_restore,
         console_exception,
-        console_script,
         desync_save,
         failed,
         game_script,
         heightmap_screenshot,
+        iconsole_cmd_exec,
         intro_load,
         load,
         network_actions,

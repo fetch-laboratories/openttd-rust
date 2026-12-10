@@ -102,28 +102,145 @@ pub(crate) enum StringParameterData<'a> {
     String(&'a [u8]),
 }
 
+/// Bytes kept in place by the pinned build's `std::string`: libstdc++'s 15-byte local buffer.
+const INLINE_CAPACITY: usize = 15;
+
+/// The bytes of an `EncodedString`, stored as the pinned build's `std::string` stores them: up
+/// to 15 bytes in place, so that a short encoding allocates nothing, and longer ones on the
+/// heap. A string that has grown past the local buffer stays on the heap.
+#[derive(Clone)]
+pub(crate) enum EncodedBytes {
+    /// The first `length` bytes of `bytes`.
+    Inline {
+        length: usize,
+        bytes: [u8; INLINE_CAPACITY],
+    },
+    /// A heap buffer.
+    Heap(Vec<u8>),
+}
+
+impl Default for EncodedBytes {
+    fn default() -> Self {
+        Self::Inline {
+            length: 0,
+            bytes: [0; INLINE_CAPACITY],
+        }
+    }
+}
+
+impl EncodedBytes {
+    /// The stored bytes.
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Inline { length, bytes } => &bytes[..*length],
+            Self::Heap(bytes) => bytes,
+        }
+    }
+    /// `std::string::append`: add `more` after the stored bytes, moving to the heap when they
+    /// no longer fit in place.
+    pub(crate) fn extend_from_slice(&mut self, more: &[u8]) {
+        match self {
+            Self::Inline { length, bytes } => {
+                let total = *length + more.len();
+                if total <= INLINE_CAPACITY {
+                    bytes[*length..total].copy_from_slice(more);
+                    *length = total;
+                } else {
+                    let mut heap = Vec::with_capacity(total);
+                    heap.extend_from_slice(&bytes[..*length]);
+                    heap.extend_from_slice(more);
+                    *self = Self::Heap(heap);
+                }
+            }
+            Self::Heap(bytes) => bytes.extend_from_slice(more),
+        }
+    }
+}
+
+impl From<Vec<u8>> for EncodedBytes {
+    /// Bytes built elsewhere, kept in place when they fit.
+    fn from(bytes: Vec<u8>) -> Self {
+        if bytes.len() <= INLINE_CAPACITY {
+            let mut result = Self::default();
+            result.extend_from_slice(&bytes);
+            result
+        } else {
+            Self::Heap(bytes)
+        }
+    }
+}
+
+impl std::fmt::Debug for EncodedBytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_slice().fmt(f)
+    }
+}
+
+impl PartialEq for EncodedBytes {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
+impl Eq for EncodedBytes {}
+
 /// Native `EncodedString`: a string with its parameters encoded, which can be stored and
 /// decoded later without storing the parameters separately.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EncodedString {
     /// The encoded string.
-    string: Vec<u8>,
+    string: EncodedBytes,
 }
 
 impl EncodedString {
     /// An `EncodedString` can only be created by `GetEncodedStringWithArgs()`.
-    pub(crate) const fn from_encoded(string: Vec<u8>) -> Self {
-        Self { string }
+    pub(crate) fn from_encoded(string: impl Into<EncodedBytes>) -> Self {
+        Self {
+            string: string.into(),
+        }
     }
     /// The encoded bytes.
     pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.string
+        self.string.as_slice()
     }
     /// The encoded bytes, borrowed as a span for a synchronous native call.
     pub(crate) fn span(&self) -> crate::services::ByteSpan {
+        let bytes = self.as_bytes();
         crate::services::ByteSpan {
-            data: self.string.as_ptr(),
-            size: self.string.len(),
+            data: bytes.as_ptr(),
+            size: bytes.len(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EncodedBytes, EncodedString};
+
+    /// A 15-byte encoding is stored in place and a 16-byte one is not, whether built by
+    /// appending or given whole, and both return their bytes.
+    #[test]
+    fn short_encodings_are_stored_in_place() {
+        let fifteen: Vec<u8> = (1..=15).collect();
+        let sixteen: Vec<u8> = (1..=16).collect();
+        let mut built = EncodedBytes::default();
+        built.extend_from_slice(&fifteen[..7]);
+        built.extend_from_slice(&fifteen[7..]);
+        assert!(matches!(built, EncodedBytes::Inline { length: 15, .. }));
+        assert_eq!(built.as_slice(), fifteen);
+        built.extend_from_slice(&[16]);
+        assert!(matches!(built, EncodedBytes::Heap(_)));
+        assert_eq!(built.as_slice(), sixteen);
+
+        let inline = EncodedString::from_encoded(fifteen.clone());
+        assert!(matches!(
+            inline.string,
+            EncodedBytes::Inline { length: 15, .. }
+        ));
+        assert_eq!(inline.as_bytes(), fifteen);
+        let heap = EncodedString::from_encoded(sixteen.clone());
+        assert!(matches!(heap.string, EncodedBytes::Heap(_)));
+        assert_eq!(heap.as_bytes(), sixteen);
+        assert_eq!(heap.span().size, 16);
     }
 }

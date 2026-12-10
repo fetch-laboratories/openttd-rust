@@ -8,21 +8,26 @@ use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
-use crate::network_frame::{
-    packet_check, packet_new, packet_recv_string, packet_send, packet_send_string,
-};
+use crate::network_frame::{packet_check, packet_new, packet_send, packet_send_string};
 use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
+use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
-use crate::strings_type::{EncodedString, StringParameterData};
+use crate::strings_type::{EncodedString, StringID, StringParameterData};
 use crate::table::strings::{
-    STR_NETWORK_ERROR_CLIENT_GUI_LOST_CONNECTION,
-    STR_NETWORK_ERROR_CLIENT_GUI_LOST_CONNECTION_CAPTION, STR_NETWORK_ERROR_NEWGRF_MISMATCH,
+    STR_NETWORK_ERROR_CHEATER, STR_NETWORK_ERROR_CLIENT_GUI_LOST_CONNECTION,
+    STR_NETWORK_ERROR_CLIENT_GUI_LOST_CONNECTION_CAPTION, STR_NETWORK_ERROR_INVALID_CLIENT_NAME,
+    STR_NETWORK_ERROR_KICK_MESSAGE, STR_NETWORK_ERROR_KICKED, STR_NETWORK_ERROR_LOSTCONNECTION,
+    STR_NETWORK_ERROR_NEWGRF_MISMATCH, STR_NETWORK_ERROR_NOT_ON_ALLOW_LIST,
     STR_NETWORK_ERROR_SAVEGAMEERROR, STR_NETWORK_ERROR_SERVER_BANNED,
-    STR_NETWORK_ERROR_SERVER_FULL, STR_NETWORK_MESSAGE_CLIENT_LEAVING,
+    STR_NETWORK_ERROR_SERVER_ERROR, STR_NETWORK_ERROR_SERVER_FULL,
+    STR_NETWORK_ERROR_TIMEOUT_COMPUTER, STR_NETWORK_ERROR_TIMEOUT_JOIN,
+    STR_NETWORK_ERROR_TIMEOUT_MAP, STR_NETWORK_ERROR_TIMEOUT_PASSWORD,
+    STR_NETWORK_ERROR_TOO_MANY_COMMANDS, STR_NETWORK_ERROR_WRONG_PASSWORD,
+    STR_NETWORK_ERROR_WRONG_REVISION, STR_NETWORK_MESSAGE_CLIENT_LEAVING,
     STR_NETWORK_MESSAGE_SERVER_REBOOT, STR_NETWORK_MESSAGE_SERVER_SHUTDOWN,
 };
 use crate::tcp_game::PacketGameType;
@@ -56,7 +61,6 @@ pub struct Services {
     pub revision: extern "C" fn() -> crate::services::ByteSpan,
     pub show_client_list: extern "C" fn(),
     pub show_join_window: extern "C" fn(),
-    pub show_server_error: extern "C" fn(u8, *mut c_void),
     pub wait_for_quit_packets: extern "C" fn(),
 }
 crate::abi::layouts! {
@@ -85,7 +89,6 @@ crate::abi::layouts! {
         revision,
         show_client_list,
         show_join_window,
-        show_server_error,
         wait_for_quit_packets,
     };
 }
@@ -96,7 +99,13 @@ crate::abi::layouts! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerStatus(pub u8);
 
+#[allow(
+    dead_code,
+    reason = "network_client.h's whole enumeration; no Rust code reads three of its values yet"
+)]
 impl ServerStatus {
+    /// The client is not connected nor active.
+    pub const STATUS_INACTIVE: Self = Self(0);
     /// We are trying to join a server.
     pub const STATUS_JOIN: Self = Self(1);
     /// Last action was requesting game (server) password.
@@ -104,6 +113,8 @@ impl ServerStatus {
     /// The game authentication has completed and from here on the connection to the server is
     /// encrypted.
     pub const STATUS_ENCRYPTED: Self = Self(3);
+    /// Last action was checking `NewGRFs`.
+    pub const STATUS_NEWGRFS_CHECK: Self = Self(4);
     /// The client is authorized at the server.
     pub const STATUS_AUTHORIZED: Self = Self(5);
     /// The client is waiting as someone else is downloading the map.
@@ -112,6 +123,8 @@ impl ServerStatus {
     pub const STATUS_MAP: Self = Self(7);
     /// The client is active within in the game.
     pub const STATUS_ACTIVE: Self = Self(8);
+    /// Must ALWAYS be on the end of this list!! (period)
+    pub const STATUS_END: Self = Self(9);
 }
 
 /// `ClientNetworkGameSocketHandler::status` of the live client-side socket.
@@ -271,27 +284,89 @@ pub(crate) fn receive_server_banned() -> NetworkRecvStatus {
     NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_BANNED
 }
 
-/// `ClientNetworkGameSocketHandler::Receive_SERVER_ERROR`. The native presentation maps the
-/// error to its string; `text` receives the kick message.
+/// `ClientNetworkGameSocketHandler::Receive_SERVER_ERROR`.
 pub(crate) fn receive_server_error(
     s: &Services,
     f: &FrameServices,
     game: *mut socket::GameSocket,
     p: *mut PacketState,
-    text: *mut c_void,
 ) -> NetworkRecvStatus {
+    const NETWORK_ERROR_STRINGS: [StringID; NetworkErrorCode::NETWORK_ERROR_END.0 as usize] = [
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_GENERAL
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_DESYNC
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_SAVEGAME_FAILED
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_CONNECTION_LOST
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_ILLEGAL_PACKET
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_NEWGRF_MISMATCH
+        STR_NETWORK_ERROR_SERVER_ERROR,        // NETWORK_ERROR_NOT_AUTHORIZED
+        STR_NETWORK_ERROR_SERVER_ERROR,        // NETWORK_ERROR_NOT_EXPECTED
+        STR_NETWORK_ERROR_WRONG_REVISION,      // NETWORK_ERROR_WRONG_REVISION
+        STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_NAME_IN_USE
+        STR_NETWORK_ERROR_WRONG_PASSWORD,      // NETWORK_ERROR_WRONG_PASSWORD
+        STR_NETWORK_ERROR_SERVER_ERROR,        // NETWORK_ERROR_COMPANY_MISMATCH
+        STR_NETWORK_ERROR_KICKED,              // NETWORK_ERROR_KICKED
+        STR_NETWORK_ERROR_CHEATER,             // NETWORK_ERROR_CHEATER
+        STR_NETWORK_ERROR_SERVER_FULL,         // NETWORK_ERROR_FULL
+        STR_NETWORK_ERROR_TOO_MANY_COMMANDS,   // NETWORK_ERROR_TOO_MANY_COMMANDS
+        STR_NETWORK_ERROR_TIMEOUT_PASSWORD,    // NETWORK_ERROR_TIMEOUT_PASSWORD
+        STR_NETWORK_ERROR_TIMEOUT_COMPUTER,    // NETWORK_ERROR_TIMEOUT_COMPUTER
+        STR_NETWORK_ERROR_TIMEOUT_MAP,         // NETWORK_ERROR_TIMEOUT_MAP
+        STR_NETWORK_ERROR_TIMEOUT_JOIN,        // NETWORK_ERROR_TIMEOUT_JOIN
+        STR_NETWORK_ERROR_INVALID_CLIENT_NAME, // NETWORK_ERROR_INVALID_CLIENT_NAME
+        STR_NETWORK_ERROR_NOT_ON_ALLOW_LIST,   // NETWORK_ERROR_NOT_ON_ALLOW_LIST
+        STR_NETWORK_ERROR_SERVER_ERROR,        // NETWORK_ERROR_NO_AUTHENTICATION_METHOD_AVAILABLE
+    ];
+
     let error = NetworkErrorCode(unsafe { packet::recv_uint8(p, f.packet) });
 
     debug!(net, 9, "Client::Receive_SERVER_ERROR(): error={}", error.0);
 
+    let err = NETWORK_ERROR_STRINGS
+        .get(usize::from(error.0))
+        .copied()
+        .unwrap_or(STR_NETWORK_ERROR_LOSTCONNECTION);
     /* In case of kicking a client, we assume there is a kick message in the packet if we can read one byte */
     if error == NetworkErrorCode::NETWORK_ERROR_KICKED
         && unsafe { packet::can_read(p, f.packet, 1, false) }
     {
-        packet_recv_string(f, p, text, crate::network_config::NETWORK_CHAT_LENGTH);
-        (s.show_server_error)(error.0, text);
+        // `Recv_string`'s `std::string`, short reasons in place.
+        let mut message = crate::strings_type::EncodedBytes::default();
+        unsafe {
+            packet::recv_string_into(
+                packet::ReceiveContext {
+                    state: p,
+                    services: f.packet,
+                },
+                packet_check(f),
+                crate::network_config::NETWORK_CHAT_LENGTH,
+                StringValidationSettings::from_element(
+                    StringValidationSetting::ReplaceWithQuestionMark,
+                ),
+                |bytes| message.extend_from_slice(bytes),
+            );
+        }
+        show_error_message(
+            &get_encoded_string(err, &[]),
+            &get_encoded_string(
+                STR_NETWORK_ERROR_KICK_MESSAGE,
+                &[StringParameterData::String(message.as_slice())],
+            ),
+            WarningLevel::WL_CRITICAL,
+            0,
+            0,
+            &EncodedString::default(),
+            CompanyID::INVALID,
+        );
     } else {
-        (s.show_server_error)(error.0, std::ptr::null_mut());
+        show_error_message(
+            &get_encoded_string(err, &[]),
+            &EncodedString::default(),
+            WarningLevel::WL_CRITICAL,
+            0,
+            0,
+            &EncodedString::default(),
+            CompanyID::INVALID,
+        );
     }
 
     /* Perform an emergency save if we had already entered the game */
@@ -1188,6 +1263,115 @@ mod tests {
             ]
         );
     }
+    /// `Receive_SERVER_ERROR` shows, for each error code and one past the end, the string of
+    /// `network_client.cpp`'s `network_error_strings`, and tells three kick packets apart: no
+    /// further byte (no detail, the cursor unmoved), one NUL (the kick detail with an empty
+    /// argument) and a text (the detail with it, validated as `Recv_string` does: a control
+    /// byte becomes a question mark, an invalid byte is skipped).
+    #[test]
+    fn server_error_shows_the_original_string_and_kick_detail() {
+        use crate::news_func::testing::{Effect, Param, encoded, take};
+        use crate::table::strings;
+        extern "C" fn holds(condition: bool) {
+            assert!(condition);
+        }
+        let movement = Box::leak(Box::new(crate::movement::MovementServices {
+            native_assert: holds,
+            ..crate::test_tables::MOVEMENT
+        }));
+        let shared = Box::leak(Box::new(crate::services::Services {
+            movement,
+            ..crate::test_tables::SHARED
+        }));
+        let company = Box::leak(Box::new(crate::company::Services {
+            shared,
+            ..crate::test_tables::COMPANY
+        }));
+        let command = Box::leak(Box::new(crate::network_command::Services {
+            company,
+            ..crate::test_tables::NETWORK_COMMAND
+        }));
+        let f = FrameServices {
+            command,
+            packet: packet::test_services(),
+            ..crate::test_tables::NETWORK_FRAME
+        };
+        let mut game = socket::GameSocket {
+            base: std::ptr::null_mut(),
+            game: std::ptr::null_mut(),
+            incoming: std::ptr::null_mut(),
+            last_packet_ns: 0,
+            outgoing: std::ptr::null_mut(),
+            pending: false,
+            role: 0,
+            server: std::ptr::null_mut(),
+            status: ServerStatus::STATUS_JOIN.0,
+            sync: std::ptr::null_mut(),
+            tcp: std::ptr::null_mut(),
+        };
+        let game = &raw mut game;
+        let receive = |bytes: &[u8]| {
+            let mut p = PacketState::new(100, std::ptr::null_mut());
+            p.send_bytes(bytes);
+            let status =
+                receive_server_error(&crate::test_tables::NETWORK_CLIENT, &f, game, &raw mut p);
+            assert_eq!(status, NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_ERROR);
+            p.position
+        };
+        let shown = |summary: StringID, detailed: Vec<u8>| Effect::ShowErrorMessage {
+            summary_msg: encoded(summary.0, &[]),
+            detailed_msg: detailed,
+            wl: WarningLevel::WL_CRITICAL.0,
+            x: 0,
+            y: 0,
+            extra_msg: Vec::new(),
+            company: CompanyID::INVALID.0,
+        };
+        // The original's table, in error-code order, then the fallback past its end.
+        let expected = [
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_SERVER_ERROR,
+            strings::STR_NETWORK_ERROR_SERVER_ERROR,
+            strings::STR_NETWORK_ERROR_WRONG_REVISION,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+            strings::STR_NETWORK_ERROR_WRONG_PASSWORD,
+            strings::STR_NETWORK_ERROR_SERVER_ERROR,
+            strings::STR_NETWORK_ERROR_KICKED,
+            strings::STR_NETWORK_ERROR_CHEATER,
+            strings::STR_NETWORK_ERROR_SERVER_FULL,
+            strings::STR_NETWORK_ERROR_TOO_MANY_COMMANDS,
+            strings::STR_NETWORK_ERROR_TIMEOUT_PASSWORD,
+            strings::STR_NETWORK_ERROR_TIMEOUT_COMPUTER,
+            strings::STR_NETWORK_ERROR_TIMEOUT_MAP,
+            strings::STR_NETWORK_ERROR_TIMEOUT_JOIN,
+            strings::STR_NETWORK_ERROR_INVALID_CLIENT_NAME,
+            strings::STR_NETWORK_ERROR_NOT_ON_ALLOW_LIST,
+            strings::STR_NETWORK_ERROR_SERVER_ERROR,
+            strings::STR_NETWORK_ERROR_LOSTCONNECTION,
+        ];
+        take();
+        for (code, &string) in (0..).zip(&expected) {
+            receive(&[code]);
+            assert_eq!(take(), [shown(string, Vec::new())], "error code {code}");
+        }
+
+        let kicked = NetworkErrorCode::NETWORK_ERROR_KICKED.0;
+        let kick = strings::STR_NETWORK_ERROR_KICKED;
+        let detail =
+            |text: &[u8]| encoded(strings::STR_NETWORK_ERROR_KICK_MESSAGE.0, &[Param::S(text)]);
+        assert_eq!(receive(&[kicked]), 1);
+        assert_eq!(take(), [shown(kick, Vec::new())]);
+        assert_eq!(receive(&[kicked, 0]), 2);
+        assert_eq!(take(), [shown(kick, detail(b""))]);
+        assert_eq!(receive(&[kicked, b'b', 0x01, b'y', 0xFF, b'e', 0]), 7);
+        assert_eq!(take(), [shown(kick, detail(b"b?ye"))]);
+    }
+
     #[test]
     fn each_newgrf_checksum_starts_empty() {
         extern "C" fn assert_condition(condition: bool) {

@@ -23,6 +23,7 @@
 #include "../timer/timer.h"
 #include "../timer/timer_window.h"
 #include "network_content.h"
+#include "../rust/network_content_table.h"
 #include "../rust/services_assert.h"
 #include "../rust/string_services.h"
 
@@ -201,16 +202,6 @@ static bool ExtractDownload(const ContentInfo &ci)
 	return true;
 }
 
-/** Close the download window and report an unwritable file. */
-static void ShowNotWritable() noexcept
-{
-	CloseWindowById(WC_NETWORK_STATUS_WINDOW, WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD);
-	ShowErrorMessage(
-		GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD),
-		GetEncodedString(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE),
-		WL_ERROR);
-}
-
 ClientNetworkContentSocketHandler::ClientNetworkContentSocketHandler()
 {
 	openttd_rust_content_init(&S());
@@ -264,8 +255,8 @@ void ClientNetworkContentSocketHandler::DownloadSelectedContent(uint &files, uin
 void ClientNetworkContentSocketHandler::RequestQueuedContentInfo() { openttd_rust_content_request_queued(&S()); }
 void ClientNetworkContentSocketHandler::Select(ContentID cid) { openttd_rust_content_select(&S(), cid); }
 void ClientNetworkContentSocketHandler::Unselect(ContentID cid) { openttd_rust_content_unselect(&S(), cid); }
-void ClientNetworkContentSocketHandler::SelectAll() { openttd_rust_content_select_all(&S(), false); }
-void ClientNetworkContentSocketHandler::SelectUpgrade() { openttd_rust_content_select_all(&S(), true); }
+void ClientNetworkContentSocketHandler::SelectAll() { openttd_rust_content_select_all(&S()); }
+void ClientNetworkContentSocketHandler::SelectUpgrade() { openttd_rust_content_select_upgrade(&S()); }
 void ClientNetworkContentSocketHandler::UnselectAll() { openttd_rust_content_unselect_all(); }
 void ClientNetworkContentSocketHandler::ToggleSelectedState(const ContentInfo &ci) { openttd_rust_content_toggle(&S(), &ci); }
 void ClientNetworkContentSocketHandler::ReverseLookupTreeDependency(ConstContentVector &tree, const ContentInfo *child) const { openttd_rust_content_tree(&S(), &tree, child); }
@@ -302,7 +293,6 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.dependencies = [](const OpenTTDContentInfo *ci) noexcept { auto &d = static_cast<const ContentInfo *>(ci)->dependencies; return OpenTTDContentIdSpan{d.data(), d.size()}; },
 		.dependency_push = [](OpenTTDContentInfo *ci, ContentID id) noexcept { Info(ci).dependencies.push_back(id); },
 		.description = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).description; },
-		.error_not_writable = ShowNotWritable,
 		.extract = [](const OpenTTDContentInfo *ci) noexcept { return ExtractDownload(static_cast<const ContentInfo &>(*ci)); },
 		.file_close = []() noexcept { c.cur_file.reset(); },
 		.file_create = [](const OpenTTDContentInfo *ci) noexcept {
@@ -312,11 +302,8 @@ const OpenTTDContentServices &GetRustContentServices() noexcept
 		.file_open = []() noexcept { return c.cur_file.has_value(); },
 		.file_write = [](const uint8_t *data, size_t length) noexcept { return fwrite(data, 1, length, *c.cur_file); },
 		.filename = [](OpenTTDContentInfo *ci) noexcept -> void * { return &Info(ci).filename; },
-		.has_content = [](const OpenTTDContentInfo *ci, bool md5sum) noexcept {
-			HasContentProc *proc = GetHasContentProcforContentType(ci->type);
-			if (proc == nullptr) return OpenTTDHasContent::NoProc;
-			return proc(static_cast<const ContentInfo &>(*ci), md5sum) ? OpenTTDHasContent::Present : OpenTTDHasContent::Missing;
-		},
+		.get_has_content_proc_for_content_type = [](ContentType type) noexcept { return reinterpret_cast<OpenTTDHasContentProc *>(GetHasContentProcforContentType(type)); },
+		.has_content_proc = [](OpenTTDHasContentProc *proc, const OpenTTDContentInfo *ci, bool md5sum) noexcept { return reinterpret_cast<HasContentProc *>(proc)(static_cast<const ContentInfo &>(*ci), md5sum); },
 		.http_get = [](OpenTTDByteSpan url) noexcept { NetworkHTTPSocketHandler::Connect({reinterpret_cast<const char *>(url.data), url.size}, &c); },
 		.http_mirror = [](OpenTTDByteSpan request) noexcept { NetworkHTTPSocketHandler::Connect(NetworkContentMirrorUriString(), &c, std::string(reinterpret_cast<const char *>(request.data), request.size)); },
 		.info_assign = [](OpenTTDContentInfo *to, const OpenTTDContentInfo *from) noexcept { Info(to) = static_cast<const ContentInfo &>(*from); },

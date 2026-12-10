@@ -621,7 +621,8 @@ pub(crate) mod testing {
         push(Effect::GetString(string, params));
         sink(target, text.as_ptr(), text.len());
     }
-    fn bytes(span: crate::services::ByteSpan) -> Vec<u8> {
+    /// The bytes a recorded span denotes, copied.
+    pub(crate) fn bytes(span: crate::services::ByteSpan) -> Vec<u8> {
         if span.size == 0 {
             Vec::new()
         } else {

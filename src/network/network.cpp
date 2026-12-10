@@ -916,23 +916,14 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.admins_receive = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { ServerNetworkAdminSocketHandler::Receive(); }); },
 		.admins_send = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { ServerNetworkAdminSocketHandler::Send(); }); },
 		.auth_owner = [](const NetworkAuthenticationHandler *owner) noexcept { return owner->GetRustHandler(); },
-		.bytes_per_frame = RustNetworkBytesPerFrame,
-		.bytes_per_frame_burst = RustNetworkBytesPerFrameBurst,
 		.client = &GetRustNetworkClientServices(),
 		.client_game = []() noexcept -> OpenTTDNetworkGameSocket * { return ClientNetworkGameSocketHandler::my_client; },
 		.command = &GetRustNetworkCommandServices(),
 		.connection = &GetRustNetworkConnectionServices(),
 		.dispatch = &GetRustNetworkDispatchServices(),
-		.frame_freq = RustNetworkFrameFreq,
 		.interactive_random_range = [](uint32_t limit) noexcept { return InteractiveRandomRange(limit); },
 		.lifecycle = &GetRustNetworkLifecycleServices(),
-		.max_download_time = RustNetworkMaxDownloadTime,
-		.max_init_time = RustNetworkMaxInitTime,
-		.max_join_time = RustNetworkMaxJoinTime,
-		.max_lag_time = RustNetworkMaxLagTime,
-		.max_password_time = RustNetworkMaxPasswordTime,
 		/* Execute script for, e.g. MOTD */
-		.on_server_connect = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/on_server_connect.scr 0"); }); },
 		.packet = &Packet::Services(),
 		.query_close = [](void *game, uint8_t result) noexcept -> uint8_t { return static_cast<NetworkGameSocketHandler *>(game)->CloseConnection(static_cast<NetworkRecvStatus>(result)); },
 		.random = _random.state,
@@ -958,10 +949,8 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		},
 		.server_poll_end = [](OpenTTDSessionFrame *f) noexcept { f->socket_accept.reset(); f->socket_poll.reset(); },
 		.socket_delete = RustDeleteNetworkSocket,
-		.sync_freq = RustNetworkSyncFreq,
 		.sync_log = []() noexcept { NetworkSyncLog(); },
 		.tcp = &GetRustNetworkTcpServices(),
-		.text_append = RustStringAppend,
 		.text_reset = [](void *text) noexcept { *static_cast<std::string *>(text) = {}; },
 	};
 	return services;
@@ -1023,7 +1012,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 	static_assert(SERVER_GAME_TYPE_LOCAL == 0 && CLIENT_ID_SERVER == 1);
 	static const OpenTTDNetworkLifecycleServices services{
 		.admin_auth_configured = RustNetworkAdminAuthenticationConfigured,
-		.admin_port = RustNetworkServerAdminPort,
 		.admins_close = []() noexcept {
 			for (ServerNetworkAdminSocketHandler *as : ServerNetworkAdminSocketHandler::Iterate()) {
 				as->CloseConnection(true);
@@ -1069,19 +1057,13 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.last_joined = RustNetworkLastJoined,
 		.listen_admins = [](uint16_t port) noexcept -> bool { return ServerNetworkAdminSocketHandler::Listen(port); },
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
-		.on_dedicated = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/on_dedicated.scr 0"); }); },
-		.on_server = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/on_server.scr 0"); }); },
 		.parse_connection = [](OpenTTDByteSpan connection, uint8_t *company, void *resolved) noexcept {
 			CompanyID join_as(*company);
 			*static_cast<std::string *>(resolved) = ServerAddress::Parse(std::string_view(reinterpret_cast<const char *>(connection.data), connection.size), NETWORK_DEFAULT_PORT, &join_as).connection_string;
 			*company = join_as.base();
 		},
-		.pre_dedicated = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/pre_dedicated.scr 0"); }); },
-		.pre_server = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/pre_server.scr 0"); }); },
 		.remember_joined_server = RustNetworkSetLastJoined,
 		.reset_restart_time = []() noexcept { ChangeNetworkRestartTime(true); },
-		.server_game_type = RustNetworkServerGameType,
-		.server_port = RustNetworkServerPort,
 		.set_info_company = [](void *info, uint8_t company) noexcept { static_cast<NetworkClientInfo *>(info)->client_playas = CompanyID(company); },
 		.set_join_info = [](void *resolved, uint8_t company, const void *password) noexcept {
 			_network_join.connection_string = std::move(*static_cast<std::string *>(resolved));

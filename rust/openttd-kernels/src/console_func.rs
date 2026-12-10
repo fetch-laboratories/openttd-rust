@@ -12,6 +12,7 @@
 
 use crate::gfx_type::TextColour;
 use crate::services::ByteSpan;
+use crate::session::{Frame, Services as SessionServices};
 
 /// `IConsolePrint(colour_code, string)`: handle the printing of text entered into the console
 /// or redirected there by any other means. Text can be redirected to other clients in a
@@ -26,6 +27,22 @@ pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
             size: string.len(),
         },
     );
+}
+
+/// `IConsoleCmdExec(command_string)`: execute a given command passed to us, inside the session
+/// frame's exception guard. Returns false when the command threw, which the frame then holds.
+pub(crate) fn iconsole_cmd_exec(
+    session: &SessionServices,
+    frame: *mut Frame,
+    command: &[u8],
+) -> bool {
+    (session.iconsole_cmd_exec)(
+        frame,
+        ByteSpan {
+            data: command.as_ptr(),
+            size: command.len(),
+        },
+    )
 }
 
 /// `IConsolePrint(colour_code, format, args...)`: the formatting overload, which formats its
@@ -46,6 +63,45 @@ mod tests {
     use crate::console_type::{CC_DEFAULT, CC_WARNING};
     use crate::debug::Bytes;
     use crate::news_func::testing::{Effect, take};
+    use crate::services::ByteSpan;
+    use crate::session::Frame;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static EXECUTED: RefCell<Vec<(usize, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Records the frame and command bytes; the command `fail` throws.
+    extern "C" fn record(frame: *mut Frame, command: ByteSpan) -> bool {
+        let bytes = crate::news_func::testing::bytes(command);
+        let threw = bytes == b"fail";
+        EXECUTED.with(|executed| executed.borrow_mut().push((frame as usize, bytes)));
+        !threw
+    }
+
+    /// `IConsoleCmdExec` passes the frame and the command's bytes to the frame's slot and
+    /// returns whether the command completed.
+    #[test]
+    fn cmd_exec_passes_the_frame_and_command_and_returns_the_slot_result() {
+        let session = crate::session::Services {
+            iconsole_cmd_exec: record,
+            ..crate::test_tables::SESSION
+        };
+        let frame = std::ptr::without_provenance_mut::<Frame>(0x40);
+        assert!(super::iconsole_cmd_exec(
+            &session,
+            frame,
+            b"exec scripts/on_server.scr 0"
+        ));
+        assert!(!super::iconsole_cmd_exec(&session, frame, b"fail"));
+        assert_eq!(
+            EXECUTED.with(RefCell::take),
+            [
+                (0x40, b"exec scripts/on_server.scr 0".to_vec()),
+                (0x40, b"fail".to_vec()),
+            ]
+        );
+    }
 
     /// The formatting overload prints the bytes `fmt::format` produces, a native string's
     /// bytes unchanged, and passes the colour through; the plain overload passes its bytes.

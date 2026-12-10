@@ -400,9 +400,16 @@ fn send(packet: &mut packet::State) -> String {
     // SAFETY: `packet` is live, and its data holds the `amount` bytes from `position`.
     unsafe {
         packet::prepare_to_send(packet, packet::test_services(), check);
-        let amount = packet.transfer_amount(usize::MAX);
-        let out = bytes(packet.data.add(usize::from(packet.position)), amount).to_vec();
-        packet.transfer_commit(isize::try_from(amount).unwrap());
+        let mut out = Vec::new();
+        let _ = packet::transfer_out_with_limit(
+            packet,
+            check,
+            |data, amount| {
+                out = bytes(data, amount).to_vec();
+                Ok::<_, std::convert::Infallible>(amount.cast_signed())
+            },
+            usize::MAX,
+        );
         hex(&out)
     }
 }
@@ -414,13 +421,10 @@ fn receive(text: &str) -> packet::State {
     let mut packet = packet::State::new_receive(COMPAT_MTU, wire.len(), socket, check);
     // SAFETY: The packet's buffer holds the wire's bytes; the test table lives for the process.
     unsafe {
-        let amount = packet.transfer_amount(usize::MAX);
-        std::ptr::copy_nonoverlapping(
-            wire.as_ptr(),
-            packet.data.add(usize::from(packet.position)),
-            amount,
-        );
-        packet.transfer_commit(isize::try_from(wire.len()).unwrap());
+        let _ = packet::transfer_in(&raw mut packet, check, |data, amount| {
+            std::ptr::copy_nonoverlapping(wire.as_ptr(), data, amount);
+            Ok::<_, std::convert::Infallible>(wire.len().cast_signed())
+        });
         assert!(
             packet::prepare_to_read(&raw mut packet, packet::test_services()),
             "invalid wire"
@@ -595,6 +599,16 @@ impl Endpoint {
             format!("{ok} {} {}", hex(&mac), hex(&message))
         }
     }
+    /// The stream of the direction the recorded side names: 0 client to server, otherwise
+    /// server to client, each through its own constructor.
+    fn new_stream(handler: *const Handler, side: &str) -> *mut Stream {
+        if side == "0" {
+            create_client_to_server_encryption_handler(handler)
+        } else {
+            create_server_to_client_encryption_handler(handler)
+        }
+    }
+
     /// # Safety
     /// `this` is the active endpoint; no reference into it is held across a production call.
     #[allow(
@@ -692,8 +706,7 @@ impl Endpoint {
                 }
                 "init-stream" => {
                     // The new stream is created before the old one is released.
-                    let side = u8::from(a != "0");
-                    let stream = openttd_rust_auth_stream_new((*this).handler(), side);
+                    let stream = Self::new_stream((*this).handler(), a);
                     if !(*this).stream.is_null() {
                         openttd_rust_auth_stream_destroy((*this).stream);
                     }

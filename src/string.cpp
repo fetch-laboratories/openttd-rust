@@ -54,19 +54,10 @@ static const bool _rust_string_append_bound = [] {
 
 static_assert(CHAR_BIT == 8 && sizeof(int) == sizeof(int32_t));
 
-/** C++ retains its native string_view length policy; Rust scans and maps bytes. */
-static int RustByteCase(std::string_view left, std::string_view right, uint8_t mode)
+/** A string_view's bytes as the Rust exports' span pointer. */
+static const uint8_t *RustBytes(std::string_view view)
 {
-	int length_order = 0;
-	if (mode == 0) {
-		/* Real suffix views keep every nonempty range valid even though comparing
-		 * against an empty view does not read its bytes. */
-		length_order = left.size() >= right.size()
-			? left.substr(right.size()).compare(std::string_view{})
-			: std::string_view{}.compare(right.substr(left.size()));
-	}
-	return openttd_rust_bytes_case(reinterpret_cast<const uint8_t *>(left.data()), left.size(),
-		reinterpret_cast<const uint8_t *>(right.data()), right.size(), mode, CHAR_MIN < 0, length_order);
+	return reinterpret_cast<const uint8_t *>(view.data());
 }
 
 /**
@@ -235,7 +226,7 @@ std::string_view StrTrimView(std::string_view str, std::string_view characters_t
  */
 bool StrStartsWithIgnoreCase(std::string_view str, std::string_view prefix)
 {
-	return RustByteCase(str, prefix, 2) != 0;
+	return openttd_rust_str_starts_with_ignore_case(RustBytes(str), str.size(), RustBytes(prefix), prefix.size(), CHAR_MIN < 0) != 0;
 }
 
 /** Case insensitive implementation of the standard character type traits. */
@@ -274,7 +265,7 @@ typedef std::basic_string_view<char, CaseInsensitiveCharTraits> CaseInsensitiveS
  */
 bool StrEndsWithIgnoreCase(std::string_view str, std::string_view suffix)
 {
-	return RustByteCase(str, suffix, 3) != 0;
+	return openttd_rust_str_ends_with_ignore_case(RustBytes(str), str.size(), RustBytes(suffix), suffix.size(), CHAR_MIN < 0) != 0;
 }
 
 /**
@@ -286,7 +277,13 @@ bool StrEndsWithIgnoreCase(std::string_view str, std::string_view suffix)
  */
 int StrCompareIgnoreCase(std::string_view str1, std::string_view str2)
 {
-	return RustByteCase(str1, str2, 0);
+	/* C++ retains its native string_view length policy; Rust scans and maps bytes. Real
+	 * suffix views keep every nonempty range valid even though comparing against an empty
+	 * view does not read its bytes. */
+	int length_order = str1.size() >= str2.size()
+		? str1.substr(str2.size()).compare(std::string_view{})
+		: std::string_view{}.compare(str2.substr(str1.size()));
+	return openttd_rust_str_compare_ignore_case(RustBytes(str1), str1.size(), RustBytes(str2), str2.size(), CHAR_MIN < 0, length_order);
 }
 
 /**
@@ -297,7 +294,7 @@ int StrCompareIgnoreCase(std::string_view str1, std::string_view str2)
  */
 bool StrEqualsIgnoreCase(std::string_view str1, std::string_view str2)
 {
-	return RustByteCase(str1, str2, 1) != 0;
+	return openttd_rust_str_equals_ignore_case(RustBytes(str1), str1.size(), RustBytes(str2), str2.size(), CHAR_MIN < 0) != 0;
 }
 
 /**
@@ -309,7 +306,7 @@ bool StrEqualsIgnoreCase(std::string_view str1, std::string_view str2)
  */
 bool StrContainsIgnoreCase(std::string_view str, std::string_view value)
 {
-	return RustByteCase(str, value, 4) != 0;
+	return openttd_rust_str_contains_ignore_case(RustBytes(str), str.size(), RustBytes(value), value.size(), CHAR_MIN < 0) != 0;
 }
 
 /**

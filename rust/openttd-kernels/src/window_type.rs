@@ -25,6 +25,8 @@ pub struct WindowNumberEnum(pub u8);
 impl WindowNumberEnum {
     /// Network join status.
     pub const WN_NETWORK_STATUS_WINDOW_JOIN: Self = Self(0);
+    /// Network content download status.
+    pub const WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD: Self = Self(1);
 }
 
 /// Native `WindowClass`, retaining every underlying `u16` value.

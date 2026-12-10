@@ -7,7 +7,6 @@ struct OpenTTDSessionServices;
 struct Company;
 struct OpenTTDNetworkLifecycleServices {
 	bool (*admin_auth_configured)() noexcept OPENTTD_SERVICE_DEFAULT(admin_auth_configured);
-	uint16_t (*admin_port)() noexcept OPENTTD_SERVICE_DEFAULT(admin_port);
 	void (*admins_close)() noexcept OPENTTD_SERVICE_DEFAULT(admins_close);
 	void (*admins_newgame)() noexcept OPENTTD_SERVICE_DEFAULT(admins_newgame);
 	void (*admins_shutdown)() noexcept OPENTTD_SERVICE_DEFAULT(admins_shutdown);
@@ -30,15 +29,9 @@ struct OpenTTDNetworkLifecycleServices {
 	OpenTTDByteSpan (*last_joined)() noexcept OPENTTD_SERVICE_DEFAULT(last_joined);
 	bool (*listen_admins)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(listen_admins);
 	bool (*listen_clients)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(listen_clients);
-	bool (*on_dedicated)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(on_dedicated);
-	bool (*on_server)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(on_server);
 	void (*parse_connection)(OpenTTDByteSpan, uint8_t *, void *) noexcept OPENTTD_SERVICE_DEFAULT(parse_connection);
-	bool (*pre_dedicated)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(pre_dedicated);
-	bool (*pre_server)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(pre_server);
 	void (*remember_joined_server)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(remember_joined_server);
 	void (*reset_restart_time)() noexcept OPENTTD_SERVICE_DEFAULT(reset_restart_time);
-	uint8_t (*server_game_type)() noexcept OPENTTD_SERVICE_DEFAULT(server_game_type);
-	uint16_t (*server_port)() noexcept OPENTTD_SERVICE_DEFAULT(server_port);
 	void (*set_info_company)(void *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_info_company);
 	void (*set_join_info)(void *, uint8_t, const void *) noexcept OPENTTD_SERVICE_DEFAULT(set_join_info);
 	void (*set_network_server)(bool) noexcept OPENTTD_SERVICE_DEFAULT(set_network_server);

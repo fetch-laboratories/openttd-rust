@@ -28,11 +28,17 @@ use crate::string_services::append;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
-use crate::table::strings::STR_CONTENT_ERROR_COULD_NOT_EXTRACT;
+use crate::table::strings::{
+    STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE,
+    STR_CONTENT_ERROR_COULD_NOT_EXTRACT,
+};
 use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
 };
+use crate::window_func::close_window_by_id;
+use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,14 +53,12 @@ pub struct ConstContentVector {
     _private: [u8; 0],
 }
 
-/// `GetHasContentProcforContentType` and the procedure's answer.
-#[allow(dead_code)] // Native leaves construct every variant.
-#[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum HasContent {
-    NoProc,
-    Missing,
-    Present,
+/// A native `HasContentProc`: check whether we (in)directly have this content, matching on
+/// the unique ID and possibly the MD5 checksum. Rust tests it for null and calls it through
+/// `has_content_proc`.
+#[repr(C)]
+pub struct HasContentProc {
+    _private: [u8; 0],
 }
 
 /// A native `std::vector<ContentID>` viewed for the producing call.
@@ -83,8 +87,6 @@ pub struct Services {
     pub dependencies: extern "C" fn(*const ContentInfo) -> IdSpan,
     pub dependency_push: extern "C" fn(*mut ContentInfo, u32),
     pub description: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    /// Close the download window and show the not-writable error.
-    pub error_not_writable: extern "C" fn(),
     /// `GunzipFile`, then remove the archive, scan the tar and extract music.
     pub extract: extern "C" fn(*const ContentInfo) -> bool,
     pub file_close: extern "C" fn(),
@@ -94,7 +96,11 @@ pub struct Services {
     /// `fwrite` to the current file.
     pub file_write: extern "C" fn(*const u8, usize) -> usize,
     pub filename: extern "C" fn(*mut ContentInfo) -> *mut c_void,
-    pub has_content: extern "C" fn(*const ContentInfo, bool) -> HasContent,
+    /// `GetHasContentProcforContentType(type)`: the has-content check function for the given
+    /// content type, or null.
+    pub get_has_content_proc_for_content_type: extern "C" fn(u8) -> *mut HasContentProc,
+    /// `proc(ci, md5sum)`: whether the content is known.
+    pub has_content_proc: extern "C" fn(*mut HasContentProc, *const ContentInfo, bool) -> bool,
     /// `NetworkHTTPSocketHandler::Connect` for a file URL.
     pub http_get: extern "C" fn(ByteSpan),
     /// `NetworkHTTPSocketHandler::Connect` to the mirror with a request body.
@@ -412,15 +418,16 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
         return false;
     }
 
-    match (s.has_content)(ci, true) {
-        HasContent::Present => info_mut(ci).set_state(ContentInfoState::AlreadyHere),
-        HasContent::Missing => {
-            info_mut(ci).set_state(ContentInfoState::Unselected);
-            if (s.has_content)(ci, false) == HasContent::Present {
-                info_mut(ci).upgrade = true;
-            }
+    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type().0);
+    if proc.is_null() {
+        info_mut(ci).set_state(ContentInfoState::Unselected);
+    } else if (s.has_content_proc)(proc, ci, true) {
+        info_mut(ci).set_state(ContentInfoState::AlreadyHere);
+    } else {
+        info_mut(ci).set_state(ContentInfoState::Unselected);
+        if (s.has_content_proc)(proc, ci, false) {
+            info_mut(ci).upgrade = true;
         }
-        HasContent::NoProc => info_mut(ci).set_state(ContentInfoState::Unselected),
     }
 
     // Something we do not have with file size 0 does not exist in the system.
@@ -689,11 +696,10 @@ fn receive_server_content(s: &Services, p: *mut PacketState) -> bool {
 fn receive_content_data(s: &Services, p: *mut PacketState) -> bool {
     {
         // With an open file the packet holds downloaded data.
-        let (position, size) = unsafe { ((*p).position, (*p).size) };
         #[allow(clippy::cast_possible_wrap)]
-        let to_read = size.wrapping_sub(usize::from(position)) as isize;
+        let to_read = unsafe { (*p).remaining() } as isize;
         if to_read != 0 && transfer_out(s, p) != to_read {
-            (s.error_not_writable)();
+            show_not_writable();
             close_connection(s);
             (s.file_close)();
             return false;
@@ -711,18 +717,37 @@ fn receive_content_data(s: &Services, p: *mut PacketState) -> bool {
     true
 }
 
+/// Close the download window and report an unwritable file, as `Receive_SERVER_CONTENT` and
+/// `BeforeDownload` do when the file cannot be written.
+fn show_not_writable() {
+    close_window_by_id(
+        WindowClass::WC_NETWORK_STATUS_WINDOW,
+        WindowNumber::from(WindowNumberEnum::WN_NETWORK_STATUS_WINDOW_CONTENT_DOWNLOAD),
+        true,
+        0,
+    );
+    show_error_message(
+        &get_encoded_string(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD, &[]),
+        &get_encoded_string(STR_CONTENT_ERROR_COULD_NOT_DOWNLOAD_FILE_NOT_WRITABLE, &[]),
+        WarningLevel::WL_ERROR,
+        0,
+        0,
+        &EncodedString::default(),
+        CompanyID::INVALID,
+    );
+}
+
 /// `Packet::TransferOut` into the current file.
 fn transfer_out(s: &Services, p: *mut PacketState) -> isize {
-    let amount = unsafe { (*p).transfer_amount(usize::MAX) };
-    if amount == 0 {
-        return 0;
-    }
-    let (position, size, data) = unsafe { ((*p).position, (*p).size, (*p).data) };
-    check(usize::from(position) < size);
-    check(usize::from(position).wrapping_add(amount) <= size);
     #[allow(clippy::cast_possible_wrap)]
-    let bytes = (s.file_write)(unsafe { data.add(usize::from(position)) }, amount) as isize;
-    unsafe { (*p).transfer_commit(bytes) };
+    let Ok(bytes) = unsafe {
+        packet::transfer_out_with_limit(
+            p,
+            check,
+            |data, amount| Ok::<_, Infallible>((s.file_write)(data, amount) as isize),
+            usize::MAX,
+        )
+    };
     bytes
 }
 
@@ -736,7 +761,7 @@ fn before_download(s: &Services) -> bool {
 
     // A nonzero file size means a download.
     if info(ci).filesize != 0 && !(s.file_create)(ci) {
-        (s.error_not_writable)();
+        show_not_writable();
         return false;
     }
     true
@@ -784,7 +809,7 @@ fn on_failure(s: &Services) {
 
 fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
     check(!has_data || !data.is_empty());
-    // Latent data arrives from a connection that was closed.
+    /* Ignore any latent data coming from a connection we closed. */
     let index = with(|c| c.http_response_index);
     if index == -2 {
         return;
@@ -792,45 +817,50 @@ fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
 
     if index == -1 {
         if has_data {
-            // Append the rest of the response.
+            /* Append the rest of the response. */
             with(|c| c.http_response.extend_from_slice(data));
             return;
         }
-        // Make sure the response is properly terminated, then prepare for the file data.
         with(|c| {
+            /* Make sure the response is properly terminated. */
             c.http_response.push(0);
+
+            /* And prepare for receiving the rest of the data. */
             c.http_response_index = 0;
         });
     }
 
     if has_data {
-        // Data belongs to the current file.
+        /* We have data, so write it to the file. */
         if (s.file_write)(data.as_ptr(), data.len()) == data.len() {
             let ci = with(|c| c.cur_info);
             #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-            // Just received the data.
+            /* Just received the data. */
             on_download_progress(s, ci, data.len() as i32);
         } else {
-            // A failed write retries through the fallback protocol.
+            /* Writing failed somehow, let try via the old method. */
             on_failure(s);
         }
-        // Nothing more to do now.
+
+        /* Nothing more to do now. */
         return;
     }
 
     if (s.file_open)() {
-        // A file finished downloading.
+        /* We've finished downloading a file. */
         after_download(s);
     }
 
     #[allow(clippy::cast_sign_loss)]
     if with(|c| c.http_response_index as u32 as usize >= c.http_response.len()) {
-        // Not a real failure, but it cleans up when there is nothing more to download.
+        /* It's not a real failure, but if there's
+         * nothing more to download it helps with
+         * cleaning up the stuff we allocated. */
         on_failure(s);
         return;
     }
 
-    // Without an open file this is the first packet with metadata.
+    /* When we haven't opened a file this must be our first packet with metadata. */
     let ci = replace_cur_info(s);
     if parse_response_line(s, ci).is_none() {
         on_failure(s);
@@ -909,7 +939,7 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
         let index = with(|c| c.http_response_index) as usize;
         let buffer = &response[index..];
         let len = buffer.iter().position(|&b| b == b'\n')?;
-        // Update the index for the next line.
+        /* Update the index for the next one */
         #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
         with(|c| {
             c.http_response_index = c.http_response_index.wrapping_add((len + 1) as i32);
@@ -942,7 +972,7 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
         // Read the URL.
         let url = line.left();
 
-        // A fallback URL continues with the next line.
+        /* Is it a fallback URL? If so, just continue with the next one. */
         if line.read_if(b"ottd") {
             // Have we gone through all lines?
             #[allow(clippy::cast_sign_loss)]
@@ -953,7 +983,7 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
         }
 
         line.skip_until(b'/');
-        // Keep only the last part; there must be at least one slash.
+        /* Skip all but the last part. There must be at least one / though */
         let mut filename;
         loop {
             if !line.read_if(b"/") {
@@ -965,16 +995,16 @@ fn parse_response_line(s: &Services, ci: *mut ContentInfo) -> Option<()> {
             }
         }
 
-        // Remove the two extensions.
+        /* Remove the extension from the string. */
         for _ in 0..2 {
             let pos = filename.iter().rposition(|&b| b == b'.')?;
             filename = &filename[..pos];
         }
 
-        // Copy the string, without extensions, to the filename.
+        /* Copy the string, without extension, to the filename. */
         unsafe { append((s.filename)(ci), filename) };
 
-        // Request the next file.
+        /* Request the next file. */
         if !before_download(s) {
             return None;
         }
@@ -1042,12 +1072,24 @@ fn unselect(s: &Services, cid: ContentID) {
     check_dependency_state(s, ci);
 }
 
-/// `SelectAll` and `SelectUpgrade`.
-fn select_where(s: &Services, upgrade_only: bool) {
+/// `SelectAll`: select everything we can select.
+fn select_all(s: &Services) {
     let mut i = 0;
     while let Some(ci) = with(|c| c.infos.get(i).copied()) {
         i += 1;
-        if info(ci).state() == ContentInfoState::Unselected && (!upgrade_only || info(ci).upgrade) {
+        if info(ci).state() == ContentInfoState::Unselected {
+            info_mut(ci).set_state(ContentInfoState::Selected);
+            check_dependency_state(s, ci);
+        }
+    }
+}
+
+/// `SelectUpgrade`: select everything that's an update for something we've got.
+fn select_upgrade(s: &Services) {
+    let mut i = 0;
+    while let Some(ci) = with(|c| c.infos.get(i).copied()) {
+        i += 1;
+        if info(ci).state() == ContentInfoState::Unselected && info(ci).upgrade {
             info_mut(ci).set_state(ContentInfoState::Selected);
             check_dependency_state(s, ci);
         }
@@ -1320,8 +1362,13 @@ pub extern "C" fn openttd_rust_content_unselect(s: &Services, cid: u32) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_content_select_all(s: &Services, upgrade_only: bool) {
-    select_where(s, upgrade_only);
+pub extern "C" fn openttd_rust_content_select_all(s: &Services) {
+    select_all(s);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_content_select_upgrade(s: &Services) {
+    select_upgrade(s);
 }
 
 fn unselect_all() {
@@ -1462,8 +1509,9 @@ crate::abi::layouts! {
     "OpenTTDContentServices" ["probe"] => Services {
         callback_complete, callback_connect, callback_disconnect, callback_progress,
         callback_receive, client, close_socket, connect, content_version, dependencies,
-        dependency_push, description, error_not_writable, extract, file_close,
-        file_create, file_open, file_write, filename, has_content, http_get, http_mirror,
+        dependency_push, description, extract, file_close,
+        file_create, file_open, file_write, filename, get_has_content_proc_for_content_type,
+        has_content_proc, http_get, http_mirror,
         info_assign, info_delete, info_new, list_get, list_release, list_size, name,
         queue_reset, string_assign,
         string_empty, tag, tcp, tcp_close, tree_push, url, version,
