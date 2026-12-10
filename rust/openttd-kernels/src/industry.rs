@@ -3400,7 +3400,11 @@ mod production_policy_tests {
     /// A `NewGRF` text as `MapGRFStringID` maps it (`MakeStringID(TEXT_TAB_NEWGRF_START, 1)`),
     /// above `STR_LAST_STRINGID`: a custom news text.
     fn custom_text() -> u32 {
-        crate::strings_type::grf_string_id(1)
+        crate::strings_func::make_string_id(
+            crate::strings_type::StringTab::TEXT_TAB_NEWGRF_START,
+            crate::strings_type::StringIndexInTab(1),
+        )
+        .0
     }
     /// An industry of type `kind`, which no other test uses, at tile 0x500 whose spec has
     /// `name` 0x77 and the given `new_industry_text`; the caller restores the spec.

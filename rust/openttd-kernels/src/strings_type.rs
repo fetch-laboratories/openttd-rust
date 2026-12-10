@@ -26,19 +26,14 @@ pub const SPECSTR_ANDCO_NAME: StringID = StringID(0x70E6);
 /// `SPECSTR_PRESIDENT_NAME`: special string for the president's name.
 pub const SPECSTR_PRESIDENT_NAME: StringID = StringID(0x70E7);
 
-/// Bits per string tab (`TAB_SIZE_BITS`).
+/// `TAB_SIZE_BITS`: the number of bits for the string index within a string tab.
 pub const TAB_SIZE_BITS: u32 = 11;
-/// Maximum GRF text entries (`TAB_SIZE_NEWGRF`).
-pub const TAB_SIZE_NEWGRF: usize = (1 << TAB_SIZE_BITS) * 256;
-/// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
-///
-/// # Panics
-/// The caller supplies a string-table index; an index above `u32::MAX` cannot
-/// be represented by the native string ID.
-#[must_use]
-pub fn grf_string_id(index: usize) -> u32 {
-    ((StringTab::TEXT_TAB_NEWGRF_START.0 as u32) << TAB_SIZE_BITS) + u32::try_from(index).unwrap()
-}
+/// `TAB_SIZE`: the number of strings per string tab.
+pub const TAB_SIZE: u32 = 1 << TAB_SIZE_BITS;
+/// `TAB_SIZE_GAMESCRIPT`: the number of strings for GameScripts.
+pub const TAB_SIZE_GAMESCRIPT: u32 = TAB_SIZE * 32;
+/// `TAB_SIZE_NEWGRF`: the number of strings for NewGRFs.
+pub const TAB_SIZE_NEWGRF: u32 = TAB_SIZE * 256;
 
 /// Native `StringID`, retaining every underlying `u32` value.
 #[repr(transparent)]
