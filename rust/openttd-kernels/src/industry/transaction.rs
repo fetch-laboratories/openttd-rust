@@ -434,11 +434,13 @@ impl Engine<'_> {
                             &*self.context.command_checks,
                             self.out.cast(),
                             cur_tile,
-                            crate::command_type::DoCommandFlags(
-                                DoCommandFlag::AUTO
-                                    | DoCommandFlag::NO_TEST_TOWN_RATING
-                                    | DoCommandFlag::NO_MODIFY_TOWN_RATING,
-                            ),
+                            crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Auto)
+                                .with(crate::command_type::DoCommandFlags::from_element(
+                                    DoCommandFlag::NoTestTownRating,
+                                ))
+                                .with(crate::command_type::DoCommandFlags::from_element(
+                                    DoCommandFlag::NoModifyTownRating,
+                                )),
                         );
                     };
                     if !self.succeeded() {

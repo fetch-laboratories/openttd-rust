@@ -32,14 +32,6 @@ impl crate::pool::PoolId for LinkGraphJobID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateModes(pub u8);
 impl EdgeUpdateModes {
-    /// `EdgeUpdateMode::Increase`.
-    pub const INCREASE: Self = Self::from_element(EdgeUpdateMode::Increase);
-    /// `EdgeUpdateMode::Refresh`.
-    pub const REFRESH: Self = Self::from_element(EdgeUpdateMode::Refresh);
-    /// `EdgeUpdateMode::Restricted`.
-    pub const RESTRICTED: Self = Self::from_element(EdgeUpdateMode::Restricted);
-    /// `EdgeUpdateMode::Unrestricted`.
-    pub const UNRESTRICTED: Self = Self::from_element(EdgeUpdateMode::Unrestricted);
     /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
     #[must_use]
     pub const fn test(self, element: EdgeUpdateMode) -> bool {

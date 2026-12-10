@@ -1409,14 +1409,16 @@ impl Engine<'_> {
     }
 }
 /// `{DoCommandFlag::Auto, DoCommandFlag::NoWater}`.
-const DC_AUTO_NO_WATER: DoCommandFlags =
-    DoCommandFlags(DoCommandFlag::AUTO | DoCommandFlag::NO_WATER);
+const DC_AUTO_NO_WATER: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Auto)
+    .with(DoCommandFlags::from_element(DoCommandFlag::NoWater));
 /// `{DoCommandFlag::Execute, DoCommandFlag::Auto, DoCommandFlag::NoWater}`.
 const DC_EXECUTE_AUTO_NO_WATER: DoCommandFlags =
-    DoCommandFlags(DoCommandFlag::EXECUTE | DoCommandFlag::AUTO | DoCommandFlag::NO_WATER);
+    DoCommandFlags::from_element(DoCommandFlag::Execute)
+        .with(DoCommandFlags::from_element(DoCommandFlag::Auto))
+        .with(DoCommandFlags::from_element(DoCommandFlag::NoWater));
 /// `{DoCommandFlag::Execute, DoCommandFlag::Auto}`.
-const DC_EXECUTE_AUTO: DoCommandFlags =
-    DoCommandFlags(DoCommandFlag::EXECUTE | DoCommandFlag::AUTO);
+const DC_EXECUTE_AUTO: DoCommandFlags = DoCommandFlags::from_element(DoCommandFlag::Execute)
+    .with(DoCommandFlags::from_element(DoCommandFlag::Auto));
 /// Growth rates, station ratings and growth state (`town_cmd.cpp`).
 impl Engine<'_> {
     /// `ForAllStationsNearTown`: `func` receives the station catchment table with

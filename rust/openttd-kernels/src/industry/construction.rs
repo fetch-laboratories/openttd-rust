@@ -13,7 +13,7 @@ use super::{
 };
 use crate::bitmath_func::gb;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
-use crate::command_type::DoCommandFlag;
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::Owner;
 use crate::water_map::WaterClass;
 use crate::window_func::set_window_dirty;
@@ -514,9 +514,14 @@ pub(crate) unsafe fn do_create_new_industry(
             unsafe {
                 (cons.clear_tile)(
                     cur_tile.0,
-                    DoCommandFlag::EXECUTE
-                        | DoCommandFlag::NO_TEST_TOWN_RATING
-                        | DoCommandFlag::NO_MODIFY_TOWN_RATING,
+                    DoCommandFlags::from_element(DoCommandFlag::Execute)
+                        .with(DoCommandFlags::from_element(
+                            DoCommandFlag::NoTestTownRating,
+                        ))
+                        .with(DoCommandFlags::from_element(
+                            DoCommandFlag::NoModifyTownRating,
+                        ))
+                        .0,
                 );
             }
             let random = prod.shared().random();

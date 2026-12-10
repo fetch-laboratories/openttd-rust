@@ -311,7 +311,10 @@ mod financial_command_tests {
                 1
             };
             let flags = if self.execute {
-                crate::command_type::DoCommandFlag::EXECUTE
+                crate::command_type::DoCommandFlags::from_element(
+                    crate::command_type::DoCommandFlag::Execute,
+                )
+                .0
             } else {
                 0
             };
@@ -1502,7 +1505,9 @@ mod startup_tests {
     }
     fn control_frame(cca: CompanyCtrlAction, client: ClientID) -> Control {
         Control::new(
-            crate::command_type::DoCommandFlags(crate::command_type::DoCommandFlag::EXECUTE),
+            crate::command_type::DoCommandFlags::from_element(
+                crate::command_type::DoCommandFlag::Execute,
+            ),
             CmdCompanyCtrl {
                 cca,
                 company_id: CompanyID::INVALID,

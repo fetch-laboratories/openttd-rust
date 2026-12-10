@@ -883,7 +883,7 @@ mod tests {
             true
         }
         extern "C" fn command_flags(_: u8) -> u16 {
-            CommandFlag::OFFLINE
+            CommandFlags::from_element(CommandFlag::Offline).0
         }
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             command_flags,

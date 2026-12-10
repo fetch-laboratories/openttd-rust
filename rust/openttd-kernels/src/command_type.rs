@@ -8,48 +8,6 @@
 //! `command_type.h` command identifiers, flags, types and pause levels.
 //! `services.cpp` asserts every value.
 
-/// Primitive mask adapters retained for existing consumers.
-impl CommandFlag {
-    /// `CommandFlag::Offline`.
-    pub const OFFLINE: u16 = CommandFlags::from_element(Self::Offline).0;
-    /// `CommandFlag::Auto`.
-    pub const AUTO: u16 = CommandFlags::from_element(Self::Auto).0;
-    /// `CommandFlag::NoWater`.
-    pub const NO_WATER: u16 = CommandFlags::from_element(Self::NoWater).0;
-    /// `CommandFlag::NoTest`.
-    pub const NO_TEST: u16 = CommandFlags::from_element(Self::NoTest).0;
-}
-
-/// Primitive mask adapters retained for existing consumers.
-impl DoCommandFlag {
-    /// `DoCommandFlag::Execute`.
-    pub const EXECUTE: u16 = DoCommandFlags::from_element(Self::Execute).0;
-    /// `DoCommandFlag::Auto`.
-    /// `CommandFlag::Auto`.
-    pub const AUTO: u16 = DoCommandFlags::from_element(Self::Auto).0;
-    /// `DoCommandFlag::QueryCost`.
-    pub const QUERY_COST: u16 = DoCommandFlags::from_element(Self::QueryCost).0;
-    /// `DoCommandFlag::NoWater`.
-    /// `CommandFlag::NoWater`.
-    pub const NO_WATER: u16 = DoCommandFlags::from_element(Self::NoWater).0;
-    /// `DoCommandFlag::NoTestTownRating`.
-    pub const NO_TEST_TOWN_RATING: u16 = DoCommandFlags::from_element(Self::NoTestTownRating).0;
-    /// `DoCommandFlag::Bankrupt`.
-    pub const BANKRUPT: u16 = DoCommandFlags::from_element(Self::Bankrupt).0;
-    /// `DoCommandFlag::AutoReplace`.
-    pub const AUTO_REPLACE: u16 = DoCommandFlags::from_element(Self::AutoReplace).0;
-    /// `DoCommandFlag::NoCargoCapacityCheck`.
-    pub const NO_CARGO_CAPACITY_CHECK: u16 =
-        DoCommandFlags::from_element(Self::NoCargoCapacityCheck).0;
-    /// `DoCommandFlag::AllTiles`.
-    /// `CommandFlag::AllTiles`.
-    pub const ALL_TILES: u16 = DoCommandFlags::from_element(Self::AllTiles).0;
-    /// `DoCommandFlag::NoModifyTownRating`.
-    pub const NO_MODIFY_TOWN_RATING: u16 = DoCommandFlags::from_element(Self::NoModifyTownRating).0;
-    /// `DoCommandFlag::ForceClearTile`.
-    pub const FORCE_CLEAR_TILE: u16 = DoCommandFlags::from_element(Self::ForceClearTile).0;
-}
-
 /// Native `DoCommandFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
