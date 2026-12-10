@@ -8397,6 +8397,163 @@ class CommentTests(unittest.TestCase):
         )
         self.assertIn("Show it again: python3 tools/ci.py comment 170 --repo", out)
 
+    def test_a_resumed_agent_takes_over_the_stopped_agents_comment(self) -> None:
+        """A resumed task keeps one status comment (#1142, #1143, #1144): the
+        new agent takes the stopped one's over, and the comment says whose it
+        was through every later write."""
+        old = (
+            "<!-- status comment: /root/a -->\nStatus: review fixes\n\n"
+            + attribution("/root/a")
+        )
+        github = FakeComments([("unrelated", "someone"), (old, ACCOUNT)])
+        flags = ("170", "--agent", "/root/b", "--take-over", "1001")
+        code, out, _ = self.run_comment(
+            github, *flags, "--model", "m-1", "--effort", "high"
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("Took over /root/a's status comment", out)
+        self.assertEqual(
+            [w[:2] for w in github.writes],
+            [("PATCH", "repos/example/fork/issues/comments/1001")],
+        )
+        taken = (
+            "<!-- status comment: /root/b -->\nTaken over from /root/a.\n\n"
+            "Status: review fixes\n\n" + attribution("/root/b")
+        )
+        self.assertEqual(github.store[1]["body"], taken)
+        # --show leaves the line out and names it; a later write puts it back,
+        # once, whether or not the body brings it.
+        code, out, err = self.run_comment(github, "170", "--agent", "/root/b", "--show")
+        self.assertEqual(
+            out.strip(), "Status: review fixes\n\n" + attribution("/root/b")
+        )
+        self.assertIn("Taken over from /root/a", err)
+        for label, body in (
+            ("--show's body", out),
+            ("a body with the line", "Taken over from /root/a.\n\n" + out),
+        ):
+            with self.subTest(label):
+                code, _, _ = self.run_comment(
+                    github, "170", "--agent", "/root/b", body=body
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(github.store[1]["body"], taken)
+        # With --body-file, that body.
+        github = FakeComments([(old, ACCOUNT)])
+        code, _, _ = self.run_comment(
+            github,
+            *flags[:-1],
+            "1000",
+            body="Status: resumed\n" + attribution("/root/b"),
+        )
+        self.assertEqual(
+            github.store[0]["body"],
+            "<!-- status comment: /root/b -->\nTaken over from /root/a.\n\n"
+            "Status: resumed\n" + attribution("/root/b"),
+        )
+
+    def test_a_take_over_refuses_what_it_may_not_take(self) -> None:
+        old = "<!-- status comment: /root/a -->\nStatus\n\n" + attribution("/root/a")
+        mine = "<!-- status comment: /root/b -->\nMine\n\n" + attribution("/root/b")
+        report = review(HEAD, "/root/a", "Disposition: accepted, whole PR")
+        elsewhere = FakeComments.comment(1000, old, issue=171)
+        options = ("--model", "m-1", "--effort", "high")
+        cases: list[tuple[str, list[tuple[str, str]], tuple[str, ...], str]] = [
+            (
+                "another account's",
+                [(old, "someone")],
+                options,
+                "was written by someone",
+            ),
+            (
+                "unmarked",
+                [("Status\n" + attribution("/root/a"), ACCOUNT)],
+                options,
+                "no status-comment marker",
+            ),
+            (
+                "already this agent's",
+                [(mine, ACCOUNT)],
+                options,
+                "is already /root/b's",
+            ),
+            (
+                "a report",
+                [("<!-- status comment: /root/a -->\n" + report, ACCOUNT)],
+                options,
+                "review report",
+            ),
+            (
+                "this agent has one",
+                [(old, ACCOUNT), (mine, ACCOUNT)],
+                options,
+                "would leave two",
+            ),
+            (
+                "no attribution for the new agent",
+                [(old, ACCOUNT)],
+                (),
+                "pass --model and --effort",
+            ),
+        ]
+        for label, bodies, extra, reason in cases:
+            with self.subTest(label):
+                github = FakeComments(bodies)
+                code, _, err = self.run_comment(
+                    github, "170", "--agent", "/root/b", "--take-over", "1000", *extra
+                )
+                self.assertEqual(code, 1)
+                self.assertIn(reason, err)
+                self.assertEqual(github.writes, [])
+        with self.subTest("on another PR"):
+            github = FakeComments([(old, ACCOUNT)])
+            github.reads_by_id[1000] = elsewhere
+            code, _, err = self.run_comment(
+                github, "170", "--agent", "/root/b", "--take-over", "1000", *options
+            )
+            self.assertIn("not PR #170", err)
+            self.assertEqual(github.writes, [])
+        with self.subTest("the earlier agent's attribution in the body"):
+            github = FakeComments([(old, ACCOUNT)])
+            code, _, err = self.run_comment(
+                github,
+                "170",
+                "--agent",
+                "/root/b",
+                "--take-over",
+                "1000",
+                body="Status\n" + attribution("/root/a"),
+            )
+            self.assertIn("attribution names /root/a, not /root/b", err)
+            self.assertEqual(github.writes, [])
+        with self.subTest("a comment of the new agent's appears before the write"):
+            github = FakeComments([(old, ACCOUNT)])
+            listings = 0
+            plain = github.gh
+
+            def racing(*args: str, **kwargs: str | float | None) -> str:
+                nonlocal listings
+                if args[-1].endswith("/comments?per_page=100"):
+                    listings += 1
+                    if listings == 2:
+                        github.store.append(FakeComments.comment(1001, mine))
+                return plain(*args, **kwargs)
+
+            github.gh = racing  # type: ignore[method-assign]
+            code, _, err = self.run_comment(
+                github, "170", "--agent", "/root/b", "--take-over", "1000", *options
+            )
+            self.assertEqual((code, listings), (1, 2))
+            self.assertIn("would leave two", err)
+            self.assertEqual(github.writes, [])
+        for flag in (("--show",), ("--comment-id", "1000")):
+            with self.subTest(f"beside {flag[0]}"):
+                github = FakeComments([(old, ACCOUNT)])
+                code, _, err = self.run_comment(
+                    github, "170", "--agent", "/root/b", "--take-over", "1000", *flag
+                )
+                self.assertEqual((code, github.writes), (1, []))
+
     def test_marked_comment_is_replaced_and_found_again(self) -> None:
         marked = "<!-- status comment: /root/a -->\nStatus: old\n\n" + attribution(
             "/root/a"

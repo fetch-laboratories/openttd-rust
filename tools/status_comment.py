@@ -4,7 +4,9 @@ A status comment is one whose first line is the hidden marker MARKER naming the
 agent's exact path. Only such comments are read as status comments, edited or
 created; an attribution line names an author, not a status comment, and a
 reviewer's report carries one too. A legacy comment becomes a status comment
-only through --comment-id, after checks that it is not a report.
+only through --comment-id, after checks that it is not a report. Another
+agent's status comment becomes this agent's only through --take-over, which
+records whom it was taken from in a line the command keeps (TAKEN).
 """
 
 from __future__ import annotations
@@ -25,6 +27,11 @@ MARKER = "<!-- status comment: {agent} -->"
 MARKED = re.compile(r"\A<!-- status comment: (\S+) -->[ \t]*(?:\r?\n|\Z)")
 ANY_MARKER = re.compile(r"<!-- status comment:")
 LOOSE_ATTRIBUTION = re.compile(r"^\W*Agent:\s")
+# The first line under the marker of a comment taken over from another agent.
+# The command owns it as it owns the marker: a status comment is replaced whole
+# at each edit (docs/workflow.md#records), so each write carries it forward.
+TAKEN = "Taken over from {agent}."
+TAKEN_LINE = re.compile(r"\ATaken over from (\S+)\.[ \t]*(?:\r?\n|\Z)\s*")
 ACCEPTANCE = "```cleanup-acceptance"
 API = "https://api.github.com/repos/"
 # A create that has not answered in this time is looked up, not repeated.
@@ -34,7 +41,14 @@ It is found by a hidden first-line marker naming the exact agent path, never by
 its attribution or by being the newest. The body keeps or gains one attribution
 line for the agent. Before replacing it, the command reads the comment again
 and refuses if it changed since the first read; GitHub has no compare-and-swap,
-so this narrows the window for a lost edit but cannot close it."""
+so this narrows the window for a lost edit but cannot close it.
+
+--take-over ID makes another agent's status comment, written by this account,
+this agent's: a resumed task keeps one status comment. It rewrites the marker,
+puts `Taken over from OLD.` under it, and drops OLD's attribution line; the
+body is --body-file's, or the comment's own. It refuses when this agent already
+has a status comment on the PR, checked again just before the write; a comment
+created between that check and the write is still possible."""
 
 
 @dataclass(frozen=True)
@@ -98,6 +112,17 @@ def marked_for(body: str) -> str | None:
 
 def unmarked(body: str) -> str:
     return MARKED.sub("", body, count=1)
+
+
+def taken_from(body: str) -> str | None:
+    """The agent a marked body records it was taken over from, if any."""
+    match = TAKEN_LINE.match(unmarked(body))
+    return match[1] if match else None
+
+
+def untaken(body: str) -> str:
+    """A body without its marker and take-over line."""
+    return TAKEN_LINE.sub("", unmarked(body), count=1)
 
 
 def ours(found: list[Comment], agent: str, author: str) -> list[Comment]:
@@ -168,10 +193,18 @@ def attributed(body: str, agent: str, model: str | None, effort: str | None) -> 
     return f"{body}\n\nAgent: {agent} | Model: {model} | Reasoning effort: {effort}"
 
 
-def prepared(body: str, agent: str, model: str | None, effort: str | None) -> str:
-    """The comment's full text: the marker, then the attributed body."""
+def prepared(
+    body: str,
+    agent: str,
+    model: str | None,
+    effort: str | None,
+    taken: str | None = None,
+) -> str:
+    """The comment's full text: the marker, the take-over line when the comment
+    was `taken` from another agent, then the attributed body."""
     if marked_for(body) == agent:
         body = unmarked(body)
+    body = TAKEN_LINE.sub("", body.lstrip("\n"), count=1)
     if ANY_MARKER.search(body):
         raise ValueError(
             "the body carries a status-comment marker for another agent or in "
@@ -181,7 +214,8 @@ def prepared(body: str, agent: str, model: str | None, effort: str | None) -> st
     if not body.strip():
         raise ValueError("the body is empty; write the status to a file and pass it")
     body = attributed(body, agent, model, effort)
-    return MARKER.format(agent=agent) + "\n" + body
+    taken_line = TAKEN.format(agent=taken) + "\n\n" if taken else ""
+    return MARKER.format(agent=agent) + "\n" + taken_line + body
 
 
 def check_kind(target: Target) -> None:
@@ -307,12 +341,76 @@ def write(args: argparse.Namespace, target: Target, body: str | None) -> None:
     comment = chosen(target, args.agent, author, args.comment_id)
     if body is None:
         body = (comment or {}).get("body") or ""
-    text = prepared(body, args.agent, args.model, args.effort)
+    taken = taken_from(comment.get("body") or "") if comment else None
+    text = prepared(body, args.agent, args.model, args.effort, taken)
     if comment is None:
         result = create(target, args.agent, author, text)
     else:
         result = update(target, comment, text)
     print(result["html_url"])
+    print("Show it again: " + command(target, args.agent, "--show"))
+
+
+def takeable(target: Target, comment: Comment, agent: str, author: str) -> str:
+    """The agent whose status comment this is, refusing one this agent may not
+    take over."""
+    where = f"{API}{target.repository}/issues/{target.number}".lower()
+    body = comment.get("body") or ""
+    holder = marked_for(body)
+    writer = (comment.get("user") or {}).get("login")
+    refusals = [
+        (
+            (comment.get("issue_url") or "").lower() != where,
+            f"is on {comment.get('issue_url')}, not {target.kind} #{target.number}",
+        ),
+        (writer != author, f"was written by {writer}, not {author}"),
+        (
+            holder is None,
+            "has no status-comment marker (adopt your own with --comment-id)",
+        ),
+        (holder == agent, f"is already {agent}'s status comment"),
+        (is_report(body), "is a review report or cleanup acceptance"),
+    ]
+    reasons = [reason for refused, reason in refusals if refused]
+    if reasons or holder is None:
+        raise ValueError(
+            f"comment {comment['id']} cannot be taken over by {agent}: it "
+            + "; it ".join(reasons)
+        )
+    return holder
+
+
+def none_yet(target: Target, agent: str, author: str, taking: Comment) -> None:
+    """Refuse a take-over that would leave this agent two status comments."""
+    mine = ours(comments(target), agent, author)
+    if mine:
+        raise ValueError(
+            f"{agent} already has a status comment on {target.kind} "
+            f"#{target.number} ({listed(mine)}), so taking over {taking['id']} "
+            f"({taking['html_url']}) would leave two; edit yours, or delete it on "
+            "GitHub and take the other over"
+        )
+
+
+def take_over(args: argparse.Namespace, target: Target, body: str | None) -> None:
+    """Make another agent's status comment this agent's (#1144's two comments)."""
+    check_kind(target)
+    author = login()
+    comment = by_id(target, args.take_over)
+    old = takeable(target, comment, args.agent, author)
+    none_yet(target, args.agent, author, comment)
+    if body is None:
+        kept = untaken(comment.get("body") or "").splitlines()
+        body = "\n".join(
+            line
+            for line in kept
+            if not any(found[1] == old for found in ATTRIBUTION.finditer(line))
+        )
+    text = prepared(body, args.agent, args.model, args.effort, old)
+    # GitHub has no atomic check: look once more just before the write.
+    none_yet(target, args.agent, author, comment)
+    result = update(target, comment, text)
+    print(f"Took over {old}'s status comment: {result['html_url']}")
     print("Show it again: " + command(target, args.agent, "--show"))
 
 
@@ -324,8 +422,13 @@ def show(target: Target, agent: str) -> None:
     found = comments(target)
     mine = one(ours(found, agent, author), target, agent)
     if mine:
-        print(unmarked(mine["body"]))
+        print(untaken(mine["body"]))
         print(f"Status comment: {mine['html_url']}", file=sys.stderr)
+        if taken := taken_from(mine["body"]):
+            print(
+                f"Taken over from {taken}; the command keeps that line",
+                file=sys.stderr,
+            )
         print(
             "Replace it: " + command(target, agent, "--body-file FILE"), file=sys.stderr
         )
@@ -382,9 +485,22 @@ def run(args: argparse.Namespace, repository: str) -> None:
         again += f" --repo {repository}"
     target = Target(repository, number, "issue" if args.pr is None else "PR", again)
     if args.show:
-        if args.body_file or args.comment_id or args.model or args.effort:
+        if (
+            args.body_file
+            or args.comment_id
+            or args.take_over
+            or args.model
+            or args.effort
+        ):
             raise ValueError("--show only reads; drop the other options")
         show(target, args.agent)
+    elif args.take_over is not None:
+        if args.comment_id is not None:
+            raise ValueError(
+                "--take-over takes another agent's comment, --comment-id adopts "
+                "your own unmarked one; pass one of them"
+            )
+        take_over(args, target, read_body(args.body_file))
     elif args.body_file is None and args.comment_id is None:
         raise ValueError(
             "pass the status with --body-file FILE (or - for stdin), or read it with "
@@ -420,5 +536,11 @@ def register(commands: argparse._SubParsersAction) -> None:
         type=int,
         metavar="ID",
         help="adopt your legacy status comment ID by adding the marker",
+    )
+    parser.add_argument(
+        "--take-over",
+        type=int,
+        metavar="ID",
+        help="make another agent's status comment ID yours, recording whose it was",
     )
     parser.add_argument("--repo")
