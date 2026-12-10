@@ -1661,19 +1661,34 @@ def is_bootstrap(repository: str, run: ci_log.Run) -> bool:
     )
 
 
+class CommitParent(TypedDict):
+    sha: str
+
+
+class CommitText(TypedDict):
+    message: str
+
+
+class CommitRow(TypedDict):
+    """A commit as GitHub's comparison lists it, with the fields read here."""
+
+    sha: str
+    commit: CommitText
+    parents: list[CommitParent]
+
+
 @dataclass
 class Comparison:
-    """One read of `compare/BASE...HEAD`: the PR's commit rows as GitHub gives
-    them (`sha`, `commit.message`, `parents`), oldest first, and whether it
-    returned every one."""
+    """One read of `compare/BASE...HEAD`: the PR's commit rows, oldest first,
+    and whether it returned every one."""
 
-    rows: list[dict[str, Any]]
+    rows: list[CommitRow]
     complete: bool
 
 
 def pr_comparison(repository: str, head: str) -> Comparison:
     compare = api(repository, f"compare/{PROTECTED_REF}...{head}")
-    rows = compare.get("commits", [])
+    rows = cast(list[CommitRow], compare.get("commits", []))
     return Comparison(rows, bool(rows) and compare.get("total_commits", 0) <= len(rows))
 
 
@@ -2341,7 +2356,27 @@ def checked(
 # The repository this checkout holds, where base updates are classified.
 CHECKOUT = Path(__file__).resolve().parents[1]
 BASE_REF = f"origin/{PROTECTED_REF}"
-FOUND_BY = re.compile(r"^Found-by:", re.M)
+TRAILER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*:\s")
+
+
+def has_found_by(message: str) -> bool:
+    """Whether a commit message's trailer block holds a `Found-by:` trailer: its
+    last paragraph, after comment lines are dropped, when every line of it is a
+    trailer or a trailer's indented continuation, as `git interpret-trailers`
+    reads a block with no trailer of Git's own. A `Found-by:` line in the body
+    with prose after it is no trailer."""
+    # `git commit --verbose` appends the diff below a scissors line.
+    message = message.split("# ------------------------ >8 ------------------------")[0]
+    lines = [line for line in message.splitlines() if not line.startswith("#")]
+    paragraphs = "\n".join(lines).strip().split("\n\n")
+    block = paragraphs[-1].splitlines() if len(paragraphs) > 1 else []
+    return (
+        bool(block)
+        and all(TRAILER.match(line) or line[:1] in " \t" for line in block)
+        and any(line.startswith("Found-by:") for line in block)
+    )
+
+
 SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 
 
@@ -2355,21 +2390,26 @@ class PostedReport:
     agent: str
     posted: str
     scope: str | None
-    void: bool
 
 
 def posted_reports(comments: Sequence[Mapping[str, Any]]) -> list[PostedReport]:
-    """The PR's attributed review reports with a disposition, earliest first."""
+    """The PR's review reports, earliest first, as review_start counts them: one
+    attribution, a disposition and signed on the review row. Any other text
+    under a header is no review, so it neither starts the checks nor covers."""
     found = []
     for comment in comments:
         body = comment.get("body") or ""
         sha = review_report.reviewed_sha(body)
-        agent = review_report.agent(body)
         disposition, scope = review_report.disposition(body)
-        if not sha or review_report.UNKNOWN in (agent, disposition):
+        if (
+            not sha
+            or disposition == review_report.UNKNOWN
+            or len(review_report.attributions(body)) != 1
+            or review_start.off_row(body)
+        ):
             continue
-        void = bool(review_start.off_row(body))
-        found.append(PostedReport(sha, agent, comment["created_at"], scope, void))
+        agent = review_report.agent(body)
+        found.append(PostedReport(sha, agent, comment["created_at"], scope))
     return sorted(found, key=lambda report: report.posted)
 
 
@@ -2396,7 +2436,7 @@ def found_by_lines(
         row
         for row in rows[at + 1 :]
         if len(row.get("parents", [])) < 2
-        and not FOUND_BY.search(row["commit"]["message"])
+        and not has_found_by(row["commit"]["message"])
     ]
     if not missing:
         return [
@@ -2407,7 +2447,7 @@ def found_by_lines(
         f"({first[:10]}) have no `Found-by:` trailer; a review fix ends with "
         "`Found-by: review` (docs/workflow.md#commits-and-pushes):",
         *(
-            f"  {row['sha'][:10]} {row['commit']['message'].splitlines()[0]}"
+            f"  {row['sha'][:10]} {(row['commit']['message'].splitlines() or ['(no message)'])[0]}"
             for row in missing
         ),
     ]
@@ -2455,7 +2495,7 @@ def covered(
     merge needing review before that commit on the first-parent line."""
     found: set[str] = set()
     for report in reports:
-        if report.void or review_start.stage(pr, report.agent) != "base":
+        if review_start.stage(pr, report.agent) != "base":
             continue
         if named := SHA.findall(report.scope or ""):
             found |= {m.sha for m in needing if any(m.sha.startswith(n) for n in named)}

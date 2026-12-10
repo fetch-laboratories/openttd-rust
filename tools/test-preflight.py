@@ -2777,6 +2777,8 @@ class CommitMsgTests(unittest.TestCase):
     def test_a_merge_or_a_trailered_message_gets_no_notice(self) -> None:
         marked = "Fix: A finding\n\nFound-by: review\n"
         self.assertEqual(self.notice(marked, self.START), (0, ""))
+        prose = "Fix: A finding\n\nFound-by: review\n\nProse after it.\n"
+        self.assertIn("no `Found-by:` trailer", self.notice(prose, self.START)[1])
         merge = "Update: Merge rust-migration into work\n"
         self.assertEqual(self.notice(merge, self.START, merging=True), (0, ""))
 

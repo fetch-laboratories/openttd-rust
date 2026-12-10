@@ -6017,7 +6017,7 @@ class EnqueueTests(unittest.TestCase):
     def test_enqueue_lists_unmarked_commits_and_still_queues(self) -> None:
         rows = [row(PREVIOUS, "Feature: Reviewed"), row(HEAD, "Fix: Unmarked")]
         reports = [
-            comment(1, review(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
+            comment(1, on_row(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
         ]
         entry = {"state": "QUEUED", "position": 1}
         with patch.object(ci, "unreviewed_base_updates") as refusal:
@@ -6030,7 +6030,7 @@ class EnqueueTests(unittest.TestCase):
 
     def test_an_unreviewed_base_update_refuses_before_any_write(self) -> None:
         reports = [
-            comment(1, review(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
+            comment(1, on_row(PREVIOUS, "/root/r", "Disposition: accepted"), "t")
         ]
         with (
             patch.object(
@@ -6941,7 +6941,7 @@ class FoundByTests(unittest.TestCase):
 
     def reports(self, *shas: str) -> list[ci.PostedReport]:
         return [
-            ci.PostedReport(sha, "/root/review-170-behaviour", f"t{n}", None, False)
+            ci.PostedReport(sha, "/root/review-170-behaviour", f"t{n}", None)
             for n, sha in enumerate(shas)
         ]
 
@@ -6979,6 +6979,40 @@ class FoundByTests(unittest.TestCase):
         self.assertEqual([r.sha for r in reports], [self.FIRST, "4" * 40])
         lines = ci.found_by_lines(ci.Comparison(self.ROWS, True), reports)
         self.assertIn(f"({self.FIRST[:10]})", lines[0])
+
+
+class FoundByReviewTests(unittest.TestCase):
+    """What counts as a report and as a trailer (#1197's review)."""
+
+    def test_a_void_or_unattributed_report_starts_nothing(self) -> None:
+        void = comment(1, review("1" * 40, "/root/old", "Disposition: accepted"), "t")
+        void.update(created_at="2026-12-01T01:00:00Z")
+        twice = comment(2, on_row("2" * 40, "/root/a", "Disposition: accepted"), "t")
+        twice["body"] += "\nAgent: /root/b | Model: m | Reasoning effort: high"
+        twice.update(created_at="2026-12-01T02:00:00Z")
+        valid = comment(3, on_row("3" * 40, "/root/c", "Disposition: accepted"), "t")
+        valid.update(created_at="2026-12-01T03:00:00Z")
+        self.assertEqual(
+            [r.sha for r in ci.posted_reports([void, twice, valid])], ["3" * 40]
+        )
+
+    def test_only_the_trailer_block_holds_found_by(self) -> None:
+        for message, found in (
+            ("Fix: X\n\nFound-by: review\n", True),
+            ("Fix: X\n\nBody.\n\nFound-by: review\nCo-Authored-By: A <a@b>\n", True),
+            ("Fix: X\n\nFound-by: review\n\nMore prose after it.\n", False),
+            ("Fix: X\n\nFound-by: review\nand a prose line\n", False),
+            ("Found-by: review\n", False),
+            ("Fix: X\n\nFound-by: review\n# Please enter the message\n", True),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(ci.has_found_by(message), found)
+
+    def test_an_empty_message_is_listed_not_raised(self) -> None:
+        rows = [row("1" * 40, "Feature: Reviewed"), row("2" * 40, "")]
+        reports = [ci.PostedReport("1" * 40, "/root/r", "t", None)]
+        lines = ci.found_by_lines(ci.Comparison(rows, True), reports)
+        self.assertEqual(lines[1:], [f"  {'2' * 10} (no message)"])
 
 
 class BaseReviewTests(unittest.TestCase):

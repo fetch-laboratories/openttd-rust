@@ -336,7 +336,6 @@ def message_remedies(checker: Path, text: str) -> list[str]:
     return remedies + character_remedy(lines)
 
 
-FOUND_BY = re.compile(r"^Found-by:", re.M)
 FOUND_BY_NOTICE = (
     "a review has started in this checkout, and this message has no `Found-by:` "
     "trailer. A fidelity or crash fix ends with one naming the check: `review`, "
@@ -364,7 +363,7 @@ def found_by_notice(text: str) -> str | None:
     a merge and its message has no `Found-by:` trailer. It never refuses:
     recording speed medians or correcting a record's wording after review are
     no fixes. It reads the ledger file only, never the network."""
-    if FOUND_BY.search(text) or merge_heads() or not reviews_started():
+    if ci.has_found_by(text) or merge_heads() or not reviews_started():
         return None
     return FOUND_BY_NOTICE
 
