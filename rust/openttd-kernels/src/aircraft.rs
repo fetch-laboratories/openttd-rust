@@ -234,7 +234,7 @@ macro_rules! aircraft_fields {
                     let raw = crate::raw_field::read_field!(self.state, $field);
                     $wrap(raw)
                 }
-                fn $set(self, value: $ty) {
+                pub(crate) fn $set(self, value: $ty) {
                     crate::raw_field::write_field!(self.state, $field, $raw(value));
                 }
             )*

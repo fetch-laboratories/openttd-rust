@@ -2142,7 +2142,7 @@ fn update_load_unload_ticks(
     if front.vehicle_type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(crate::raw_field::read_field!(
-            front.ground_cache(),
+            front.get_ground_vehicle_cache(),
             cached_total_length
         ));
         let tile = front.tile();

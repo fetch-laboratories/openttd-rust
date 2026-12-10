@@ -907,10 +907,14 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn ground(self) -> *mut crate::ground_vehicle::GroundState {
         read_field!(self.0.as_ptr(), ground)
     }
-    /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache of a live train or road
-    /// vehicle, with the original's `IsGroundVehicle` assertion.
-    pub(crate) fn ground_cache(self) -> *mut crate::ground_vehicle::GroundCache {
+    /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
+    /// `IsGroundVehicle` assertion.
+    pub(crate) fn get_ground_vehicle_cache(self) -> *mut crate::ground_vehicle::GroundCache {
         crate::services_assert::assert_with(|| self.is_ground_vehicle());
+        self.ground_cache()
+    }
+    /// `GroundVehicle::gcache` of a live train or road vehicle, the member itself.
+    pub(crate) fn ground_cache(self) -> *mut crate::ground_vehicle::GroundCache {
         let ground = self.ground();
         // SAFETY: Ground shells bind a live owner before controller entries.
         unsafe { std::ptr::addr_of_mut!((*ground).cache) }

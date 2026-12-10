@@ -33,7 +33,6 @@ pub struct Services {
     pub aircraft_place: extern "C" fn(*mut (), *mut (), u32),
     pub aircraft_properties: extern "C" fn(*mut (), *mut (), u8, u16, u8),
     pub rotor: extern "C" fn(*mut (), *mut (), *mut ()),
-    pub road_capacity: extern "C" fn(*mut (), *mut (), u16),
     pub service_dates: extern "C" fn(*mut (), u16),
     pub build_stamp: extern "C" fn(*mut ()),
     pub service_flags: extern "C" fn(*mut (), bool, bool),
@@ -119,7 +118,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
         b.interval_is_percent(company),
     );
     unsafe { articulated::add_articulated_parts(a, v) };
-    (r.invalidate_chain)(v.0.as_ptr());
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     /* Call various callbacks after the whole consist has been constructed */
     let mut part = Some(v);
     while let Some(u) = part {
@@ -129,7 +128,10 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
             Some(u),
             None,
         );
-        (k.road_capacity)(shell, u.shell().cast(), capacity as u16);
+        u.set_cargo_cap(capacity as u16);
+        u.set_refit_cap(0);
+        crate::newgrf_vehicle::invalidate_newgrf_cache(v);
+        crate::newgrf_vehicle::invalidate_newgrf_cache(u);
         part = u.next();
     }
     unsafe {
@@ -244,17 +246,12 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let hv = crate::aircraft::Vehicle::of(v, v.index(c.vehicles.newgrf()));
     let pos =
         crate::airport::get_vehicle_pos_on_build(TileIndex(tile), crate::newgrf_airport::runtime());
-    let target = crate::map_func::World::new(b.shared)
-        .get_station_index(TileIndex(tile))
-        .0;
-    // SAFETY: The new aircraft's sole private owner; no callback runs meanwhile.
-    unsafe {
-        (*hv.state).pos = pos;
-        (*hv.state).state = HANGAR;
-        (*hv.state).previous_pos = pos;
-        (*hv.state).targetairport = target;
-    }
-    unsafe { c.vehicles.set_next_shell(v_shell.cast(), u_shell.cast()) };
+    hv.set_pos(pos);
+    hv.set_state(HANGAR);
+    hv.set_previous_pos(hv.pos());
+    hv.set_targetairport(crate::map_func::World::new(b.shared).get_station_index(TileIndex(tile)));
+    // SAFETY: The new aircraft and shadow records are live.
+    unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), u.0.as_ptr()) };
     (k.service_dates)(
         v_shell,
         b.interval_default(company, VehicleType::VEH_AIRCRAFT) as u16,
@@ -270,7 +267,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
             .test(crate::engine_type::EngineFlag::ExclusivePreview),
         b.interval_is_percent(company),
     );
-    (r.invalidate_chain)(v.0.as_ptr());
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     // Source passes the live mail shell field, so callbacks see each optional write immediately.
     let mail_capacity = std::ptr::NonNull::new(u.cargo_cap_address());
     let capacity = crate::engine_capabilities::determine_capacity(
@@ -280,7 +277,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         mail_capacity,
     );
     v.set_cargo_cap(capacity as u16);
-    (r.invalidate_chain)(v.0.as_ptr());
+    crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v);
     unsafe { crate::aircraft::update_aircraft_cache(r.aircraft, hv, true) };
     a.position(v);
     a.position(u);
@@ -289,15 +286,13 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::witness::hit(crate::witness::VT_ROTOR);
         let w_shell = (k.new_aircraft)();
         (k.rotor)(w_shell, v_shell, u_shell);
-        unsafe { c.vehicles.set_next_shell(u_shell.cast(), w_shell.cast()) };
         let w = unsafe { vehicle_ref(w_shell, c.vehicles) };
+        // SAFETY: The shadow and the new rotor records are live.
+        unsafe { crate::vehicle_base::set_next(u.0.as_ptr(), w.0.as_ptr()) };
         (a.random_bits)(w_shell, b.shared.random() as u16);
         let hw = crate::aircraft::Vehicle::of(w, w.index(c.vehicles.newgrf()));
-        // SAFETY: As above, for the new rotor's private owner.
-        unsafe {
-            /* Use rotor's air.state to store the rotor animation frame */
-            (*hw.state).state = HRS_ROTOR_STOPPED;
-        }
+        /* Use rotor's air.state to store the rotor animation frame */
+        hw.set_state(HRS_ROTOR_STOPPED);
         (c.vehicles.update_delta)(w);
         a.position(w);
     }
@@ -309,7 +304,7 @@ crate::abi::layouts! {
     "OpenTTDVehicleConstructServices" ["probe"] => Services {
         articulated, new_road, road_front, station,
         hangar_tile, new_aircraft, aircraft_place, aircraft_properties,
-        rotor, road_capacity, service_dates,
+        rotor, service_dates,
         build_stamp, service_flags,
     };
 }

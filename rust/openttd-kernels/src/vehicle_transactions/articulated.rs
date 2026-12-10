@@ -8,10 +8,8 @@ use crate::vehicle_type::VehicleType;
 #[repr(C)]
 pub struct Services {
     pub refit: &'static refit::Services,
-    pub prepare_previous: extern "C" fn(*mut ()) -> *mut (),
     pub new_train: extern "C" fn() -> *mut (),
     pub new_road: extern "C" fn() -> *mut (),
-    pub road_length: extern "C" fn(*mut ()),
     pub copy_roadtype: extern "C" fn(*mut (), *mut ()),
     pub mark_train: extern "C" fn(*mut ()),
     pub mark_road: extern "C" fn(*mut ()),
@@ -62,16 +60,17 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             return;
         }
         crate::witness::hit(crate::witness::VT_ARTICULATED);
-        // Sets the previous part's cached first engine: needs to be set before first callback.
-        let gcache = (s.prepare_previous)(v.shell().cast());
+        let gcache = v.get_ground_vehicle_cache();
+        crate::raw_field::write_field!(gcache, first_engine, v.engine_type().0); // Needs to be set before first callback
         let e_artic = crate::engine_capabilities::get(r.capabilities, engine_type);
         match kind {
             VehicleType::VEH_TRAIN => {
                 let front = crate::train::Handle::from_vehicle(first);
                 let shell = (s.new_train)();
-                // SAFETY: New and previous shells are live through assembly.
-                unsafe { c.vehicles.set_next_shell(v.shell(), shell.cast()) };
-                v = unsafe { vehicle_ref(shell, c.vehicles) };
+                let t = unsafe { vehicle_ref(shell, c.vehicles) };
+                // SAFETY: New and previous records are live through assembly.
+                unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
+                v = t;
                 v.set_subtype(0);
                 // `Train *t = new Train()`: the new part is a train, so no cast is made.
                 let t = crate::train::Handle::from_record(v.0.as_ptr());
@@ -96,12 +95,17 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                     first.vehicle_type() == VehicleType::VEH_ROAD
                 });
                 let shell = (s.new_road)();
-                // SAFETY: New and previous shells are live through assembly.
-                unsafe { c.vehicles.set_next_shell(v.shell(), shell.cast()) };
-                v = unsafe { vehicle_ref(shell, c.vehicles) };
+                let t = unsafe { vehicle_ref(shell, c.vehicles) };
+                // SAFETY: New and previous records are live through assembly.
+                unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), t.0.as_ptr()) };
+                v = t;
                 v.set_subtype(0);
                 // Callback is called when the consist is finished
-                (s.road_length)(gcache);
+                crate::raw_field::write_field!(
+                    gcache,
+                    cached_veh_length,
+                    crate::vehicle_type::VEHICLE_LENGTH as u8
+                );
                 unsafe { crate::road::set_state(v.road(), crate::roadveh::RVSB_IN_DEPOT) };
                 (s.copy_roadtype)(v.shell().cast(), first.shell().cast());
                 (c.vehicles.write_spritenum)(v, e_artic.road_veh_info().image_index());
@@ -225,8 +229,8 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDVehicleArticulatedServices" ["probe"] => Services {
-        refit, prepare_previous,
-        new_train, new_road, road_length, copy_roadtype, mark_train,
+        refit,
+        new_train, new_road, copy_roadtype, mark_train,
         mark_road, copy_common, random_bits, flip_image,
     };
 }

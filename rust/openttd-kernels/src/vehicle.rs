@@ -134,22 +134,6 @@ fn table<T>(getter: extern "C" fn() -> *const T) -> &'static T {
 }
 
 impl VehicleServices {
-    /// `Vehicle::SetNext` on two native shells.
-    ///
-    /// # Safety
-    /// `shell` and a non-null `next` are live shells.
-    #[allow(unsafe_code)]
-    pub(crate) unsafe fn set_next_shell(
-        &self,
-        shell: *mut std::ffi::c_void,
-        next: *mut std::ffi::c_void,
-    ) {
-        let record = (self.record_from_shell)(shell);
-        let next = (self.record_from_shell)(next);
-        // SAFETY: The caller's live shells name live records.
-        unsafe { crate::vehicle_base::set_next(record, next) };
-    }
-
     /// `SndPlayVehicleFx(sound, v)`: play a sound at a vehicle's position.
     pub(crate) fn snd_play_vehicle_fx(&self, sound: crate::sound_type::SoundID, v: VehicleRef) {
         (self.play_sound)(v, sound.0);
