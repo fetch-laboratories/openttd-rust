@@ -41,11 +41,11 @@ crate::abi::shared_records! {
         /// the frame in which this packet is executed
         pub frame: u32,
         /// string ID of error message to use.
-        pub err_msg: u32,
+        pub err_msg: StringID,
         /// company that is executing the command
         pub company: u8,
         /// command being executed.
-        pub cmd: u8,
+        pub cmd: Commands,
         /// did the command originate from "me"
         pub my_cmd: bool,
     }
@@ -251,9 +251,9 @@ pub(crate) fn send_command(
         data: CommandData::from_vec(bytes),
         callback,
         frame: 0,
-        err_msg: err_message.0,
+        err_msg: err_message,
         company: company.0,
-        cmd: cmd.0,
+        cmd,
         my_cmd: false,
     };
 
@@ -402,10 +402,7 @@ unsafe fn distribute_queue(
             let cp = (*queue).data.add(index);
             /* Do not distribute commands when paused and the command is not allowed while paused. */
             if crate::session::pause_mode().any()
-                && !crate::command::is_command_allowed_while_paused(
-                    commands(s),
-                    Commands((*cp).cmd),
-                )
+                && !crate::command::is_command_allowed_while_paused(commands(s), (*cp).cmd)
             {
                 index += 1;
                 continue;
@@ -498,15 +495,15 @@ fn send_command_packet(
     let s = f.command;
     let check = crate::network_frame::packet_check(f);
     p.send_uint8(cp.company, check);
-    p.send_uint16(u16::from(cp.cmd), check);
-    p.send_uint16(cp.err_msg as u16, check);
+    p.send_uint16(u16::from(cp.cmd.0), check);
+    p.send_uint16(cp.err_msg.0 as u16, check);
     p.send_buffer(cp.data.as_slice(), check);
 
     let mut callback = find_callback_index(s, cp.callback);
-    if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd, callback) {
+    if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd.0, callback) {
         debug!(
             net,
-            0, "Unknown callback for command; no callback sent (command: {})", cp.cmd
+            0, "Unknown callback for command; no callback sent (command: {})", cp.cmd.0
         );
         callback = 0; // _callback_table[0] == nullptr
     }
@@ -525,7 +522,7 @@ fn server_send_command(
         9,
         "client[{}] SendCommand(): cmd={}",
         (f.dispatch.client_id)(cs),
-        cp.cmd
+        cp.cmd.0
     );
 
     let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_COMMAND);
@@ -544,7 +541,7 @@ fn client_send_command(
     cp: &CommandPacket,
 ) -> NetworkRecvStatus {
     use crate::network_frame::{packet_new, packet_send};
-    debug!(net, 9, "Client::SendCommand(): cmd={}", cp.cmd);
+    debug!(net, 9, "Client::SendCommand(): cmd={}", cp.cmd.0);
 
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_COMMAND);
@@ -569,19 +566,19 @@ fn receive_command(
     let commands = commands(s);
     unsafe {
         cp.company = packet::recv_uint8(p, f.packet);
-        cp.cmd = packet::recv_uint16(p, f.packet) as u8;
-        if !(commands.command_valid)(cp.cmd) {
+        cp.cmd = Commands(packet::recv_uint16(p, f.packet) as u8);
+        if !(commands.command_valid)(cp.cmd.0) {
             return Some("invalid command");
         }
-        if CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::Offline) {
+        if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Offline) {
             return Some("single-player only command");
         }
-        cp.err_msg = u32::from(packet::recv_uint16(p, f.packet));
+        cp.err_msg = StringID(u32::from(packet::recv_uint16(p, f.packet)));
         let size = packet::recv_buffer_size(p, f.packet);
         let mut bytes = vec![0; size];
         (*p).read_buffer_data(&mut bytes);
         cp.data = (s.sanitize_strings)(
-            cp.cmd,
+            cp.cmd.0,
             ByteSpan {
                 data: bytes.as_ptr(),
                 size,
@@ -590,7 +587,7 @@ fn receive_command(
         drop(bytes);
 
         let callback = usize::from(packet::recv_uint8(p, f.packet));
-        if callback >= s.callback_count || !(s.has_unpack)(cp.cmd, callback) {
+        if callback >= s.callback_count || !(s.has_unpack)(cp.cmd.0, callback) {
             return Some("invalid callback");
         }
 
@@ -605,9 +602,9 @@ fn empty_packet() -> CommandPacket {
         data: CommandData::EMPTY,
         callback: std::ptr::null(),
         frame: 0,
-        err_msg: 0,
+        err_msg: StringID(0),
         company: CompanyID::INVALID.0,
-        cmd: 0,
+        cmd: Commands(0),
         my_cmd: false,
     }
 }
@@ -630,7 +627,7 @@ pub(crate) fn receive_server(
 
     debug!(
         net,
-        9, "Client::Receive_SERVER_COMMAND(): cmd={}, frame={}", cp.cmd, cp.frame
+        9, "Client::Receive_SERVER_COMMAND(): cmd={}, frame={}", cp.cmd.0, cp.frame
     );
 
     if let Some(err) = err {
@@ -714,7 +711,7 @@ pub(crate) fn receive_client(
     }
 
     let commands = commands(s);
-    if CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::Server)
+    if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Server)
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
@@ -722,12 +719,12 @@ pub(crate) fn receive_client(
             "Kicking client #{} (IP: {}) due to calling a server only command {}.",
             client_id(ci).0,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            cp.cmd
+            cp.cmd.0
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
 
-    if !CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::Spectator)
+    if !CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Spectator)
         && !(s.company.shared.company_valid)(cp.company)
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
@@ -736,7 +733,7 @@ pub(crate) fn receive_client(
             "Kicking client #{} (IP: {}) due to calling a non-spectator command {}.",
             client_id(ci).0,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            cp.cmd
+            cp.cmd.0
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
@@ -746,12 +743,12 @@ pub(crate) fn receive_client(
      * to match the company in the packet. If it doesn't, the client has done
      * something pretty naughty (or a bug), and will be kicked
      */
-    let cca = if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
+    let cca = if cp.cmd == Commands::CMD_COMPANY_CTRL {
         CompanyCtrlAction((s.control_action)(cp.data.span()))
     } else {
         CompanyCtrlAction::CCA_NEW
     };
-    if !(Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL
+    if !(cp.cmd == Commands::CMD_COMPANY_CTRL
         && cca == CompanyCtrlAction::CCA_NEW
         && client_playas(ci) == CompanyID::NEW_COMPANY)
         && client_playas(ci) != CompanyID(cp.company)
@@ -767,7 +764,7 @@ pub(crate) fn receive_client(
         return send_error(NetworkErrorCode::NETWORK_ERROR_COMPANY_MISMATCH);
     }
 
-    if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
+    if cp.cmd == Commands::CMD_COMPANY_CTRL {
         if cca != CompanyCtrlAction::CCA_NEW || CompanyID(cp.company) != CompanyID::SPECTATOR {
             return send_error(NetworkErrorCode::NETWORK_ERROR_CHEATER);
         }
@@ -787,7 +784,7 @@ pub(crate) fn receive_client(
         }
     }
 
-    if Commands(cp.cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL {
+    if cp.cmd == Commands::CMD_COMPANY_ALLOW_LIST_CTRL {
         /* Maybe the client just got moved before allowing? */
         if client_id(ci) != ClientID::CLIENT_ID_SERVER && client_playas(ci) != CompanyID(cp.company)
         {
@@ -816,8 +813,8 @@ pub(crate) fn receive_client(
         }
     }
 
-    if CommandFlags((commands.command_flags)(cp.cmd)).test(CommandFlag::ClientID) {
-        cp.data = (s.replace_client_id)(cp.cmd, cp.data.span(), (f.dispatch.client_id)(game));
+    if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::ClientID) {
+        cp.data = (s.replace_client_id)(cp.cmd.0, cp.data.span(), (f.dispatch.client_id)(game));
     }
     unsafe {
         CommandQueue::edit(socket::incoming(game), |q| q.push(cp));
@@ -939,7 +936,7 @@ mod tests {
             receive_command(&f, &raw mut p, &mut cp),
             Some("single-player only command")
         );
-        assert_eq!((cp.company, cp.cmd, p.position), (3, 0x34, 3));
+        assert_eq!((cp.company, cp.cmd.0, p.position), (3, 0x34, 3));
     }
 
     /// `Receive_SERVER_COMMAND` still reads the frame and `my_cmd` after a decode error, then
@@ -981,9 +978,9 @@ mod tests {
             data: CommandData::from_vec(bytes.to_vec()),
             callback: std::ptr::null(),
             frame,
-            err_msg: 0,
+            err_msg: StringID(0),
             company: 0,
-            cmd: 0,
+            cmd: Commands(0),
             my_cmd: false,
         }
     }
