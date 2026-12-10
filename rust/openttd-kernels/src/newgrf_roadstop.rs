@@ -39,7 +39,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::newgrf_station::{clamp_build_date, commands, stations};
 use crate::road_type::{RoadTramType, RoadType};
-use crate::services::{Services as Shared, TownHandle};
+use crate::services::Services as Shared;
 use crate::station::BaseStation;
 use crate::station_cmd::RoadSpec;
 use crate::station_type::{
@@ -51,6 +51,7 @@ use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
+use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
 /// Maximum number of parts per station.

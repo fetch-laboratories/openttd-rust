@@ -1160,7 +1160,7 @@ mod controller {
         1
     }
     /// `GetRoadTypeInfo(rt)->max_speed` of a followed tile: counted, no limit.
-    extern "C" fn service_road_type_speed(_: crate::services::RoadType) -> u16 {
+    extern "C" fn service_road_type_speed(_: crate::road_type::RoadType) -> u16 {
         FOLLOWED.set(FOLLOWED.get() + 1);
         0
     }

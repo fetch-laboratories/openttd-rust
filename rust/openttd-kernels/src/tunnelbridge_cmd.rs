@@ -37,9 +37,7 @@ use crate::road::{road_build_cost, road_clear_cost, road_type_is_road, road_type
 use crate::road_cmd::RoadCommandServices;
 use crate::road_map::Roadside;
 use crate::road_type::{ROADTRAMTYPES, RoadType};
-use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, Services, TownHandle,
-};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_func::{complement_slope, get_inclined_slope_direction};
 use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::{
@@ -56,6 +54,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::{TileIndex, TileType};
 use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
+use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_MAXIMUM, RATING_TUNNEL_BRIDGE_DOWN_STEP, RATING_TUNNEL_BRIDGE_MINIMUM,
     RATING_TUNNEL_BRIDGE_UP_STEP, TownID,

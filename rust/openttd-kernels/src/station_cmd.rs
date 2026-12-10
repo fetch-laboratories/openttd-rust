@@ -84,6 +84,7 @@ use crate::widgets::station_widget::StationViewWidgets;
 use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_widget_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
 mod waypoint;
+use crate::map_func::Map;
 use crate::newgrf_roadstop::RoadStopAvailabilityType;
 use crate::newgrf_station::station_spec::{TileFlag, TileFlags};
 use crate::rail_cmd::RailCommandServices;
@@ -91,7 +92,7 @@ use crate::road_stop::{
     RoadStopServices, Stop, clear_drive_through, get_by_tile as road_stop_by_tile,
     make_drive_through,
 };
-use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Map, Services};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_func::{get_inclined_slope_direction, get_slope_max_z, is_steep_slope};
 use crate::station::BaseStation;
 use crate::station_map::{GFX_DOCK_BASE_WATER_PART, GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET, StationGfx};
@@ -230,7 +231,7 @@ pub struct CommandServicesTable {
     pub facility_widget: extern "C" fn(*mut BaseStation, u8),
     pub station_available: extern "C" fn() -> bool,
     pub new_station: extern "C" fn(u32) -> *mut BaseStation,
-    pub set_town: extern "C" fn(*mut BaseStation, *const crate::services::TownHandle),
+    pub set_town: extern "C" fn(*mut BaseStation, *const crate::town_type::TownHandle),
     pub lifecycle: *const crate::station_lifecycle::Services,
     pub have_rating: extern "C" fn(*mut BaseStation, u8),
     pub road_waypoint: extern "C" fn(*mut BaseStation) -> bool,
@@ -291,8 +292,8 @@ pub struct CommandServicesTable {
     pub iterator_tile: extern "C" fn(*mut TileIterator) -> u32,
     pub iterator_next: extern "C" fn(*mut TileIterator),
     pub airport_noise: extern "C" fn(*const AirportSpec) -> u8,
-    pub town_max_noise: extern "C" fn(*const crate::services::TownHandle) -> u16,
-    pub station_town: extern "C" fn(*mut BaseStation) -> *const crate::services::TownHandle,
+    pub town_max_noise: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
+    pub station_town: extern "C" fn(*mut BaseStation) -> *const crate::town_type::TownHandle,
     pub airport_tile: extern "C" fn(*const BaseStation) -> u32,
     pub airport_type: extern "C" fn(*const BaseStation) -> u8,
     /// `Station::airport.rotation`.
@@ -305,7 +306,7 @@ pub struct CommandServicesTable {
     pub airport_animated: extern "C" fn(*const crate::newgrf_airport::AirportTileSpec) -> bool,
 
     pub station_view_invalidate: extern "C" fn(*mut BaseStation, i32),
-    pub town_view_dirty: extern "C" fn(*const crate::services::TownHandle),
+    pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
     pub aircraft_vehicle: extern "C" fn(crate::vehicle::VehicleRef) -> crate::aircraft::Vehicle,
     pub hangar_count: extern "C" fn(*mut BaseStation, *const AirportSpec) -> u32,
     pub hangar_tile: extern "C" fn(*const BaseStation, u32, *const AirportSpec) -> u32,
@@ -337,8 +338,8 @@ pub struct CommandServicesTable {
     // Waypoint command leaves; canonical shells and shared map services.
     pub clear_cached_name: extern "C" fn(*mut BaseStation),
     pub clear_name: extern "C" fn(*mut BaseStation),
-    pub make_buoy: extern "C" fn(u32, u16, crate::services::WaterClass),
-    pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::services::RailType),
+    pub make_buoy: extern "C" fn(u32, u16, crate::water_map::WaterClass),
+    pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::rail_type::RailType),
     pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
     pub road_ground: *const crate::ground::RoadServices,
     /// `road_waypoint_area`, in place.
@@ -2237,7 +2238,7 @@ impl Ctx<'_> {
              * in the station's cached copy. */
             (unsafe { &*self.s.rail_association }.rail_triggers)(st, statspec);
         }
-        let track = crate::track_func::axis_to_track(crate::services::Axis(axis.0), |ok| {
+        let track = crate::track_func::axis_to_track(crate::direction_type::Axis(axis.0), |ok| {
             crate::movement::native_assert(self.shared, ok);
         });
         let owner = CompanyID((self.world().station_owner)(st));
@@ -2254,7 +2255,7 @@ impl Ctx<'_> {
                         .get_train_for_reservation(
                             tile,
                             crate::track_func::axis_to_track(
-                                crate::services::Axis(self.get_rail_station_axis(tile).0),
+                                crate::direction_type::Axis(self.get_rail_station_axis(tile).0),
                                 |ok| crate::movement::native_assert(self.shared, ok),
                             ),
                         )
@@ -4175,7 +4176,7 @@ impl Ctx<'_> {
         rotation: Direction,
         tile: TileIndex,
         it: impl Iterator<Item = TileIndex>,
-    ) -> (*const crate::services::TownHandle, u32) {
+    ) -> (*const crate::town_type::TownHandle, u32) {
         let map = self.map();
         let mut nearest = std::ptr::null();
         let size = (self.s.airport_size)(spec);
@@ -4225,7 +4226,7 @@ impl Ctx<'_> {
         &self,
         world: &crate::map_func::World<'_>,
         st: *mut BaseStation,
-    ) -> (*const crate::services::TownHandle, u32) {
+    ) -> (*const crate::town_type::TownHandle, u32) {
         let airport = self.s.airport(st);
         let rotation = Direction((self.s.airport_rotation)(st));
         let id = (self.links().graphs.station_id)(st);
@@ -4305,7 +4306,7 @@ impl Ctx<'_> {
         }
     }
     /// `t->noise_reached`, for immediate access only.
-    fn noise_reached(&self, t: *const crate::services::TownHandle) -> *mut u16 {
+    fn noise_reached(&self, t: *const crate::town_type::TownHandle) -> *mut u16 {
         let owner = (self.shared.town_owner)(t);
         let fields = unsafe { crate::town::openttd_rust_town_simulation(owner) };
         unsafe { &raw mut (*fields).noise_reached }
@@ -4315,9 +4316,9 @@ impl Ctx<'_> {
     fn check_local_authority_allows_airport(
         &self,
         tile: TileIndex,
-        nearest: *const crate::services::TownHandle,
+        nearest: *const crate::town_type::TownHandle,
         newnoise_level: u32,
-    ) -> (StringID, *const crate::services::TownHandle) {
+    ) -> (StringID, *const crate::town_type::TownHandle) {
         let mut authority_refuse_message = STR_NULL;
         let mut authority_refuse_town = std::ptr::null();
         if unsafe { (*self.s.shared).settings() }.station_noise_level() {
@@ -4693,7 +4694,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
     origin: u32,
     iterator: *mut TileIterator,
     distance: *mut u32,
-) -> *const crate::services::TownHandle {
+) -> *const crate::town_type::TownHandle {
     let c = unsafe { Ctx::new(s) };
     let mut started = false;
     let it = std::iter::from_fn(|| {

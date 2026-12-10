@@ -639,9 +639,10 @@ impl Ctx<'_> {
                     CompanyInfrastructure::add_station(infrastructure, 1);
                 };
             }
-            let track = crate::track_func::axis_to_track(crate::services::Axis(axis.0), |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let track =
+                crate::track_func::axis_to_track(crate::direction_type::Axis(axis.0), |ok| {
+                    crate::movement::native_assert(self.shared, ok);
+                });
             let reserved = if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_RAILWAY {
                 crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track.0)
             } else {

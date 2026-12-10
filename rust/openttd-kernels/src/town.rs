@@ -49,6 +49,7 @@ use crate::house::{
 };
 use crate::house_type::{HouseClassID, HouseID};
 use crate::landscape_type::LandscapeType;
+use crate::map_func::Map;
 use crate::map_type::TileIndexDiffC;
 use crate::math::{clamp_to_u8, clamp_to_u16, clamp_to_u32, round_div_su};
 use crate::newgrf_callbacks::{HouseCallbackMask, HouseCallbackMasks};
@@ -56,7 +57,7 @@ use crate::random_func::chance16;
 use crate::road::{RoadTypeFlag, RoadTypeFlags};
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
-use crate::services::{Map, Services};
+use crate::services::Services;
 use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
@@ -222,7 +223,7 @@ pub use crate::town_type::TownId;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TownRef {
-    pub shell: *mut crate::services::TownHandle,
+    pub shell: *mut crate::town_type::TownHandle,
     pub state: *mut State,
     pub id: TownId,
 }
@@ -510,7 +511,7 @@ impl TownDirectoryInvalidateWindowData {
 unsafe fn change_population(
     leaves: &Leaves,
     state: *mut State,
-    shell: impl FnOnce() -> *mut crate::services::TownHandle,
+    shell: impl FnOnce() -> *mut crate::town_type::TownHandle,
     t: TownID,
     amount: i32,
 ) {
@@ -844,7 +845,7 @@ pub struct HousePlacement {
 #[derive(Clone, Copy)]
 pub struct AuthorityServices {
     pub bulldozer: extern "C" fn() -> bool,
-    pub town_index: extern "C" fn(*const crate::services::TownHandle) -> u16,
+    pub town_index: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
 }
 
 /// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
@@ -940,7 +941,7 @@ pub(crate) unsafe fn check_for_town_rating(
     c: &crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
     flags: DoCommandFlags,
-    town: *const crate::services::TownHandle,
+    town: *const crate::town_type::TownHandle,
     kind: TownRatingCheckType,
 ) {
     let owner = OnceCell::new();
@@ -965,7 +966,7 @@ pub(crate) unsafe fn check_for_town_rating(
 /// the entry; it stores the raw pointer and keeps no borrow of the town's state.
 #[derive(Clone, Copy)]
 pub(crate) struct ResolvingTown<'a> {
-    pub town: *const crate::services::TownHandle,
+    pub town: *const crate::town_type::TownHandle,
     pub owner: &'a OnceCell<*mut State>,
 }
 /// [`check_for_town_rating`], resolving the town's owner into `t.owner` at its first access,
@@ -1038,7 +1039,7 @@ pub unsafe extern "C" fn openttd_rust_town_authority_remove(
     services: *const Services,
     costs: *const crate::services::CommandCostServices,
     result: *mut crate::services::CommandCost,
-    town: *const crate::services::TownHandle,
+    town: *const crate::town_type::TownHandle,
     no_test: bool,
     kind: u8,
 ) {
@@ -1081,7 +1082,7 @@ pub struct Leaves {
     pub make_house: extern "C" fn(u32, u32, u32, u32),
 
     /// `Town::UpdateVirtCoord`: resize the sign (label) of the town after it changes.
-    pub update_virt: extern "C" fn(*mut crate::services::TownHandle),
+    pub update_virt: extern "C" fn(*mut crate::town_type::TownHandle),
     pub house_count: extern "C" fn() -> u32,
     pub build_bridge: extern "C" fn(u32, u32, u32, u32, u32) -> bool,
     pub build_tunnel: extern "C" fn(u32, u32, u32) -> bool,
@@ -1174,7 +1175,7 @@ struct Engine<'a> {
     services: &'a Services,
     map: OnceCell<Map>,
     owner: *mut State,
-    house_shell: OnceCell<*mut crate::services::TownHandle>,
+    house_shell: OnceCell<*mut crate::town_type::TownHandle>,
 }
 /// Map geometry and tile accessors in the original vocabulary. Each delegates to
 /// the shared map arithmetic or one native tile service.
@@ -1251,7 +1252,7 @@ impl Engine<'_> {
 impl Engine<'_> {
     /// The town's native shell, resolved at its first use in the entry; the entry
     /// already resolved its owner.
-    fn town_shell(&self, t: TownID) -> *mut crate::services::TownHandle {
+    fn town_shell(&self, t: TownID) -> *mut crate::town_type::TownHandle {
         *self
             .house_shell
             .get_or_init(|| (self.services.town_by_id)(u32::from(t.0)))
@@ -3435,7 +3436,7 @@ pub unsafe extern "C" fn openttd_rust_town_rating_test(shared: *const Services, 
 /// `state` is the live owner of `shell` and `company` is valid.
 pub(crate) unsafe fn get_rating(
     state: *const State,
-    shell: *const crate::services::TownHandle,
+    shell: *const crate::town_type::TownHandle,
     company: CompanyID,
 ) -> i32 {
     // SAFETY: Serialized immediate accesses; native shell address preserves source map keys and reuse.
@@ -3454,7 +3455,7 @@ pub(crate) unsafe fn get_rating(
 pub(crate) struct RatedTown {
     pub state: *mut State,
     pub id: TownId,
-    pub shell: *const crate::services::TownHandle,
+    pub shell: *const crate::town_type::TownHandle,
 }
 /// The arguments of one `ChangeTownRating` call; `company` is `_current_company` and
 /// `bulldozer` the magic bulldozer cheat, both observed by the caller.
@@ -3548,7 +3549,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
             RatedTown {
                 state,
                 id: TownId(town as u16),
-                shell: shell as *const crate::services::TownHandle,
+                shell: shell as *const crate::town_type::TownHandle,
             },
             RatingChange {
                 company: CompanyID(company),
@@ -3806,7 +3807,7 @@ pub(crate) mod tests {
 #[cfg(test)]
 mod policy_tests {
     use super::*;
-    use crate::services::ExpenseType;
+    use crate::economy_type::ExpensesType;
     use crate::services::{CommandCost, CommandCostStorage};
     use std::cell::Cell;
     use std::fmt::Write;
@@ -3841,7 +3842,7 @@ mod policy_tests {
     extern "C" fn bulldozer() -> bool {
         CHEAT.get()
     }
-    extern "C" fn town_index(_: *const crate::services::TownHandle) -> u16 {
+    extern "C" fn town_index(_: *const crate::town_type::TownHandle) -> u16 {
         17
     }
     extern "C" fn tile_type(tile: u32) -> u8 {
@@ -3860,12 +3861,12 @@ mod policy_tests {
         assert_eq!(tile, 129);
         17
     }
-    extern "C" fn by_id(id: u32) -> *mut crate::services::TownHandle {
+    extern "C" fn by_id(id: u32) -> *mut crate::town_type::TownHandle {
         assert_eq!(id, 17);
         assert!(!ABSENT.get());
         OWNER.get().cast()
     }
-    extern "C" fn owner(town: *const crate::services::TownHandle) -> *mut State {
+    extern "C" fn owner(town: *const crate::town_type::TownHandle) -> *mut State {
         assert_eq!(town.cast_mut().cast::<State>(), OWNER.get());
         OWNER.get()
     }
@@ -3941,7 +3942,7 @@ mod policy_tests {
     extern "C" fn unexpected_make_house(_: u32, _: u32, _: u32, _: u32) {
         unreachable!("unexpected Leaves::make_house")
     }
-    extern "C" fn unexpected_update_virt(_: *mut crate::services::TownHandle) {
+    extern "C" fn unexpected_update_virt(_: *mut crate::town_type::TownHandle) {
         unreachable!("unexpected Leaves::update_virt")
     }
     extern "C" fn unexpected_house_count() -> u32 {
@@ -4268,7 +4269,7 @@ mod policy_tests {
         extern "C" fn unexpected_money(_: *const CommandCost) -> i64 {
             unreachable!("unexpected CommandCostServices::money")
         }
-        extern "C" fn unexpected_expense(_: *const CommandCost) -> ExpenseType {
+        extern "C" fn unexpected_expense(_: *const CommandCost) -> ExpensesType {
             unreachable!("unexpected CommandCostServices::expense")
         }
         extern "C" fn unexpected_make_error(_: *mut CommandCost, _: u32) {
@@ -4310,7 +4311,7 @@ mod policy_tests {
         authority: &AuthorityServices,
         services: &Services,
         costs: &crate::services::CommandCostServices,
-        args: (u8, *const crate::services::TownHandle, bool),
+        args: (u8, *const crate::town_type::TownHandle, bool),
     ) -> Cost {
         let (kind, shell, no_test) = args;
         let mut cost = Cost::default();
@@ -4548,7 +4549,7 @@ mod tunnel_tests {
         with(|w| w.draws += 1);
         0
     }
-    extern "C" fn town_by_id(id: u32) -> *mut crate::services::TownHandle {
+    extern "C" fn town_by_id(id: u32) -> *mut crate::town_type::TownHandle {
         assert_eq!(id, TOWN);
         ptr::NonNull::dangling().as_ptr()
     }
@@ -4850,7 +4851,7 @@ mod tunnel_tests {
         let saved_mask = unsafe { mask.replace(1) };
         let saved_date = crate::timer_game_common::calendar_date();
         let saved_year = crate::timer_game_common::calendar_year();
-        crate::timer_game_common::set_calendar_date(crate::services::CalendarDate(0));
+        crate::timer_game_common::set_calendar_date(crate::timer_game_calendar::CalendarDate(0));
         crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
         let oracle = oracle::parse(ORACLE);
         let actual: Vec<_> = cases()
@@ -4873,11 +4874,12 @@ mod tunnel_tests {
 mod protocol_tests {
     use super::house::{HouseEntry, HouseLoopSpec, HouseLoopTile};
     use super::*;
-    use crate::services::{CommandCost, CommandCostStorage, TownHandle};
+    use crate::services::{CommandCost, CommandCostStorage};
     use crate::test_tables::{
         ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSES, LANDSCAPE,
         LANDSCAPE_TILES, MOVEMENT, SHARED, TILE_OWNERS, TOWN_LEAVES, unreachable0,
     };
+    use crate::town_type::TownHandle;
     use crate::window_func::testing::Effect;
     use std::cell::{Cell, RefCell};
     use std::ptr;
@@ -5319,7 +5321,7 @@ mod protocol_tests {
         static REGIONS: Cell<*mut crate::water_regions::Regions> = const { Cell::new(ptr::null_mut()) };
     }
     /// The synthetic map has no docking tiles and no water neighbours.
-    extern "C" fn make_clear(tile: u32, _: crate::services::ClearGroundType, _: u32) {
+    extern "C" fn make_clear(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
         with(|w| w.square_clears += 1);
         with(|w| w.presentation.push(Presentation::ClearSquare(tile)));
     }
@@ -5922,7 +5924,7 @@ mod protocol_tests {
         let saved_year = crate::timer_game_common::calendar_year();
         let saved_date = crate::timer_game_common::calendar_date();
         crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
-        crate::timer_game_common::set_calendar_date(crate::services::CalendarDate(0));
+        crate::timer_game_common::set_calendar_date(crate::timer_game_calendar::CalendarDate(0));
         // Preserve the process-wide game counters around the isolated fixture.
         // SAFETY: Serialized by the lock; no view of the counters is live.
         let saved_counts = unsafe {

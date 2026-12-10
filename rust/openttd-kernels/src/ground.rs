@@ -25,13 +25,20 @@ use crate::direction_type::{DiagDirection, DiagDirections};
 use crate::economy_type::Price;
 use crate::house::HouseZone;
 use crate::industry_type::IndustryID;
+use crate::landscape_type::LandscapeType;
 use crate::map_func::World;
-use crate::services::{
-    Foundation, FoundationSlope, LandscapeType, RailGroundType, RoadBits, RoadTramType, RoadType,
-    Roadside, Services, Slope, TrackBits, WaterClass,
-};
+use crate::rail_map::RailGroundType;
+use crate::road_map::Roadside;
+use crate::road_type::RoadBits;
+use crate::road_type::RoadTramType;
+use crate::road_type::RoadType;
+use crate::services::{FoundationSlope, Services};
 use crate::slope_func::{is_slope_with_three_corners_raised, is_steep_slope};
+use crate::slope_type::Foundation;
+use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
+use crate::track_type::TrackBits;
+use crate::water_map::WaterClass;
 
 /// `CheckBuildAbove_Clear`: can always build above clear tiles.
 pub(crate) fn check_build_above_clear(out: crate::services::Cost<'_>) {
@@ -940,14 +947,14 @@ pub struct ABICalls {
         RailGroundType,
         Slope,
         TrackBits,
-        crate::services::Track,
+        crate::track_type::Track,
         Foundation,
         Roadside,
         RoadBits,
         RoadType,
-        crate::services::TreeGround,
+        crate::tree_map::TreeGround,
         WaterClass,
-        crate::services::FloodingBehaviour,
+        crate::water::FloodingBehaviour,
         DiagDirection,
         LandscapeType,
         crate::vehicle_type::VehicleType,
@@ -969,14 +976,14 @@ pub(crate) unsafe fn abi_calls(calls: *const ABICalls) -> u8 {
                 RailGroundType(239),
                 Slope(238),
                 TrackBits(237),
-                crate::services::Track(227),
+                crate::track_type::Track(227),
                 Foundation(228),
                 Roadside(229),
                 RoadBits(230),
                 RoadType(231),
-                crate::services::TreeGround(232),
+                crate::tree_map::TreeGround(232),
                 WaterClass(233),
-                crate::services::FloodingBehaviour(234),
+                crate::water::FloodingBehaviour(234),
                 DiagDirection(235),
                 LandscapeType(236),
                 crate::vehicle_type::VehicleType(226),

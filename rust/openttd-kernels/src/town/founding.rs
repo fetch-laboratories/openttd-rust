@@ -17,10 +17,11 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::economy_type::EXPENSES_OTHER;
 use crate::landscape_type::LandscapeType;
-use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services, TownHandle};
+use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
 use crate::strings_type::INVALID_STRING_ID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
+use crate::town_type::TownHandle;
 use crate::town_type::{MAX_LENGTH_TOWN_NAME_CHARS, RATING_INITIAL, TownExpandMode, TownID};
 use crate::tree_map::TreeGround;
 use crate::witness as w;
@@ -119,7 +120,7 @@ struct Founding<'a> {
     leaves: &'a Leaves,
     names: &'a names::NameServices,
     cost: &'a CommandCostServices,
-    map: OnceCell<crate::services::Map>,
+    map: OnceCell<crate::map_func::Map>,
 }
 impl<'a> Founding<'a> {
     unsafe fn new(s: &'a FoundingServices) -> Self {
@@ -136,7 +137,7 @@ impl<'a> Founding<'a> {
             map: OnceCell::new(),
         }
     }
-    fn map(&self) -> crate::services::Map {
+    fn map(&self) -> crate::map_func::Map {
         *self.map.get_or_init(|| self.shared.map())
     }
     fn size_y(&self) -> u32 {
@@ -522,7 +523,7 @@ impl<'a> Founding<'a> {
 }
 /// Assign the town layout (`town_cmd.cpp::Town::InitializeLayout`).
 /// `layout` is the desired layout. If `TL_RANDOM`, pick one based on `TileHash`.
-unsafe fn initialize_layout(state: *mut State, layout: TownLayout, map: crate::services::Map) {
+unsafe fn initialize_layout(state: *mut State, layout: TownLayout, map: crate::map_func::Map) {
     let result = if layout == TownLayout::TL_RANDOM {
         let xy = unsafe { super::position(state) };
         let hash = crate::tile_map::tile_hash(map.tile_x(xy), map.tile_y(xy));

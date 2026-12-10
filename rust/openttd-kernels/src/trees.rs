@@ -31,7 +31,7 @@ use crate::map_func::{Map, TileTypeAccess, World};
 use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func::chance16_i;
-use crate::services::{CommandCost, CommandServices, Cost, Services, TownHandle};
+use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::settings_type::TreePlacer;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
@@ -40,6 +40,7 @@ use crate::table::strings::{
     STR_ERROR_TREE_PLANT_LIMIT_REACHED, STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE,
 };
 use crate::tile_type::{TileIndex, TileType, TropicZone};
+use crate::town_type::TownHandle;
 use crate::tree_land::{TREE_BASE_BY_LANDSCAPE, TREE_COUNT_BY_LANDSCAPE};
 use crate::tree_map::{
     TREE_COUNT_RAINFOREST, TREE_COUNT_SUB_ARCTIC, TREE_COUNT_SUB_TROPICAL, TREE_COUNT_TEMPERATE,
@@ -1801,7 +1802,7 @@ mod tests {
     extern "C" fn company_finances(_: u8) -> *mut crate::company::Finances {
         COMPANY.get()
     }
-    extern "C" fn clear_square(tile: u32, _: crate::services::ClearGroundType, _: u32) {
+    extern "C" fn clear_square(tile: u32, _: crate::clear_map::ClearGround, _: u32) {
         log(Event::Write("clear_square", tile));
     }
     extern "C" fn water_services() -> *const crate::water::WaterServices {

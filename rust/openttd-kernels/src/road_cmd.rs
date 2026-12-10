@@ -52,8 +52,7 @@ use crate::road_map::{
 };
 use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services, TownHandle,
-    TransportType,
+    CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
 };
 use crate::slope_func::{
     get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
@@ -72,11 +71,13 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{DiagonalTileArea, OrthogonalTileArea, TileIterator};
 use crate::town::{RatedTown, RatingChange, TownRatingCheckType};
+use crate::town_type::TownHandle;
 use crate::town_type::{
     RATING_ROAD_DOWN_STEP_EDGE, RATING_ROAD_DOWN_STEP_INNER, RATING_ROAD_MINIMUM, TownID,
 };
 use crate::track_func::axis_to_track;
 use crate::track_type::TrackBits;
+use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_func::vehicles_on_tile;

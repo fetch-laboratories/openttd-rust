@@ -652,15 +652,15 @@ extern "C" fn map_town_index(tile: u32) -> u16 {
     assert_eq!(tile, 5);
     3
 }
-extern "C" fn town_by_id(id: u32) -> *mut crate::services::TownHandle {
+extern "C" fn town_by_id(id: u32) -> *mut crate::town_type::TownHandle {
     assert_eq!(id, 3);
     std::ptr::without_provenance_mut(64)
 }
-extern "C" fn town_owner(t: *const crate::services::TownHandle) -> *mut crate::town::State {
+extern "C" fn town_owner(t: *const crate::town_type::TownHandle) -> *mut crate::town::State {
     assert_eq!(t.addr(), 64);
     TOWN.get()
 }
-extern "C" fn authority_town_index(t: *const crate::services::TownHandle) -> u16 {
+extern "C" fn authority_town_index(t: *const crate::town_type::TownHandle) -> u16 {
     assert_eq!(t.addr(), 64);
     3
 }

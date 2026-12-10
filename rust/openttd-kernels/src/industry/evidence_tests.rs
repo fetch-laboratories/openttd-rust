@@ -215,7 +215,7 @@ extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
     with(|w| w.owner) as *mut Industry
 }
 /// `Industry::town`: the fixture's industry has none.
-extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::services::TownHandle {
+extern "C" fn industry_town(_: *mut ShellHandle) -> *const crate::town_type::TownHandle {
     ptr::null()
 }
 /// The root groups of the tile specs the fixture uses, one per gfx: any distinct non-null

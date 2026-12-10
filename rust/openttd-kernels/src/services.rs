@@ -1,6 +1,6 @@
 /*
  * This file is part of OpenTTD.
- * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software crate::slope_type::Foundation, version 2.
  * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
@@ -8,34 +8,6 @@
 //! Copied, synchronous shared-world leaves. C++ wrappers are noexcept: environmental
 //! failures terminate there. No world reference or borrow crosses a leaf call.
 #![allow(unsafe_code, clippy::cast_possible_truncation)]
-pub use crate::clear_map::ClearGround as ClearGroundType;
-pub use crate::direction_type::DiagDirection;
-pub use crate::economy_type::ExpensesType as ExpenseType;
-pub use crate::landscape_type::LandscapeType;
-pub use crate::map_func::Map;
-pub use crate::rail_map::RailGroundType;
-pub use crate::rail_map::RailTileType;
-pub use crate::rail_type::RailType;
-pub use crate::road_map::Roadside;
-pub use crate::road_type::RoadBits;
-pub use crate::road_type::RoadTramType;
-pub use crate::road_type::RoadType;
-pub use crate::signal_type::SignalState;
-pub use crate::signal_type::SignalType;
-pub use crate::signal_type::SignalVariant;
-pub use crate::slope_type::Foundation;
-pub use crate::slope_type::Slope;
-pub use crate::station_type::RoadStopType;
-pub use crate::station_type::StationType;
-pub use crate::timer_game_calendar::CalendarDate;
-pub use crate::timer_game_economy::EconomyDate;
-pub use crate::track_type::Track;
-pub use crate::track_type::TrackBits;
-pub use crate::track_type::Trackdir;
-pub use crate::transport_type::TransportType;
-pub use crate::tree_map::TreeGround;
-pub use crate::water::FloodingBehaviour;
-pub use crate::water_map::WaterClass;
 use std::ffi::c_void;
 
 /// Shared scalar result of `TimerGameCalendar::ConvertDateToYMD`.
@@ -96,7 +68,7 @@ pub struct CommandCostServices {
     /// Query native `GetCost()`.
     pub money: extern "C" fn(*const CommandCost) -> i64,
     /// Original expense category; read only for a nonzero successful execution.
-    pub expense: extern "C" fn(*const CommandCost) -> ExpenseType,
+    pub expense: extern "C" fn(*const CommandCost) -> crate::economy_type::ExpensesType,
     /// Native `MakeError`, keeping owner and encoded message.
     pub make_error: unsafe extern "C" fn(*mut CommandCost, u32),
     /// Native owned-by parameter formatting after the local-company decision.
@@ -161,9 +133,6 @@ impl CommandServices {
     }
 }
 
-/// Opaque native town shell. Its address identifies the shell, not the Rust owner.
-pub use crate::town_type::TownHandle;
-
 /// Synchronous borrowed bytes, including embedded NULs. The producing entry
 /// specifies lifetime; no native callback may retain this view after mutation.
 #[repr(C)]
@@ -197,9 +166,6 @@ impl ByteSpan {
                 })
     }
 }
-
-pub use crate::map_func::TileTypeAllocation;
-pub(crate) use crate::map_func::{BaseTileLayout, ExtendedTileLayout};
 
 /// Opaque native `Train` shell; never dereferenced in Rust.
 #[repr(C)]
@@ -240,7 +206,8 @@ pub struct Services {
     /// `RailTypeInfo::flags`.
     pub rail_type_flags: extern "C" fn(*const crate::rail::RailTypeInfo) -> u8,
     /// `GetRailTypeInfo`, retaining its assertion.
-    pub rail_type_info: extern "C" fn(RailType) -> *const crate::rail::RailTypeInfo,
+    pub rail_type_info:
+        extern "C" fn(crate::rail_type::RailType) -> *const crate::rail::RailTypeInfo,
     /// `RailTypeInfo::introduces_railtypes`.
     pub rail_type_introduces_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
     /// `RailTypeInfo::introduction_date`.
@@ -383,11 +350,11 @@ pub struct Services {
     /// Canonical shared `station_serve_neutral` service.
     pub station_serve_neutral: extern "C" fn() -> bool,
     /// Canonical shared `station_type` service.
-    pub station_type: extern "C" fn(u32) -> StationType,
+    pub station_type: extern "C" fn(u32) -> crate::station_type::StationType,
     /// Canonical shared `town_next_id` service.
     pub town_next_id: extern "C" fn(u32) -> u32,
     /// Canonical native town shell resolver.
-    pub town_by_id: extern "C" fn(u32) -> *mut TownHandle,
+    pub town_by_id: extern "C" fn(u32) -> *mut crate::town_type::TownHandle,
     /// Canonical shared `town_owner_by_id` service.
     pub town_owner_by_id: extern "C" fn(u32) -> *mut crate::town::State,
     /// Canonical shared `utf8_length` service.
@@ -409,7 +376,7 @@ pub struct Services {
     /// Original native `town_index` map observation.
     pub town_index: extern "C" fn(u32) -> u16,
     /// Resolve the single Rust owner of a live native town shell.
-    pub town_owner: extern "C" fn(*const TownHandle) -> *mut crate::town::State,
+    pub town_owner: extern "C" fn(*const crate::town_type::TownHandle) -> *mut crate::town::State,
     /// `GetTropicZone`.
     pub tropic_zone: extern "C" fn(u32) -> u8,
     /// Whether the economy is in recession.
@@ -419,9 +386,10 @@ pub struct Services {
     /// Number of towns in the pool.
     pub town_count: extern "C" fn() -> usize,
     /// `ApplyFoundationToSlope`, returning the height added and the modified slope.
-    pub apply_foundation: extern "C" fn(Foundation, Slope) -> FoundationSlope,
+    pub apply_foundation:
+        extern "C" fn(crate::slope_type::Foundation, crate::slope_type::Slope) -> FoundationSlope,
     /// `GetClearGround`.
-    pub clear_ground: extern "C" fn(u32) -> ClearGroundType,
+    pub clear_ground: extern "C" fn(u32) -> crate::clear_map::ClearGround,
     /// `MakeShore`.
     pub make_shore: extern "C" fn(u32),
     /// `MakeSnow(tile, density)`.
@@ -431,9 +399,9 @@ pub struct Services {
     /// `PlayTileSound(file, sound_id, tile)`.
     pub play_tile_sound: extern "C" fn(*const crate::newgrf::GRFFile, u16, u32),
     /// Canonical clear-field fence write, retaining native enum and integer widths.
-    pub set_fence: extern "C" fn(u32, DiagDirection, u32),
+    pub set_fence: extern "C" fn(u32, crate::direction_type::DiagDirection, u32),
     /// `GetTreeGround`.
-    pub tree_ground: extern "C" fn(u32) -> TreeGround,
+    pub tree_ground: extern "C" fn(u32) -> crate::tree_map::TreeGround,
     /// Immutable water table, resolved lazily to avoid native static-init cycles.
     pub water_services: extern "C" fn() -> *const crate::water::WaterServices,
     /// `for (Station *st : Station::Iterate())`, visiting each station with its
@@ -667,7 +635,7 @@ pub struct FoundationSlope {
     /// Height of the foundation.
     pub z: i32,
     /// Slope after applying the foundation.
-    pub slope: Slope,
+    pub slope: crate::slope_type::Slope,
 }
 impl Services {
     /// Canonical `Map::LogY`, including before the first allocation.
@@ -694,7 +662,7 @@ impl Services {
     }
     /// Capture `Map::LogX()` and native `TileAdd` policy for a synchronous entry.
     #[must_use]
-    pub fn map(&self) -> Map {
+    pub fn map(&self) -> crate::map_func::Map {
         // SAFETY: The immutable table and canonical statics outlive the entry;
         // map reset/load/mutex yield is excluded while its dimensions are used.
         unsafe { (*self.map).dimensions() }
@@ -733,7 +701,7 @@ impl Services {
 }
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDNativeTileTypeAccess::ExtendedTile" ["landscape"] => crate::services::ExtendedTileLayout {
+    "OpenTTDNativeTileTypeAccess::ExtendedTile" ["landscape"] => crate::map_func::ExtendedTileLayout {
         m6,
         m7,
         m8,
@@ -757,7 +725,7 @@ crate::abi::layouts! {
         log_y,
         assertions,
     };
-    "OpenTTDNativeTileTypeAccess::BaseTile" ["landscape"] => BaseTileLayout {
+    "OpenTTDNativeTileTypeAccess::BaseTile" ["landscape"] => crate::map_func::BaseTileLayout {
         kind => type,
         height,
         m2,
@@ -1024,7 +992,7 @@ crate::abi::layouts! {
         data,
         size,
     };
-    "LandscapeType" ["maintenance"] => LandscapeType {
+    "LandscapeType" ["maintenance"] => crate::landscape_type::LandscapeType {
     };
 }
 
@@ -1118,16 +1086,19 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn tick0() -> u64 {
         0
     }
-    extern "C" fn clear_ground(_: u32) -> ClearGroundType {
-        ClearGroundType(0)
+    extern "C" fn clear_ground(_: u32) -> crate::clear_map::ClearGround {
+        crate::clear_map::ClearGround(0)
     }
-    extern "C" fn tree_ground(_: u32) -> TreeGround {
-        TreeGround(0)
+    extern "C" fn tree_ground(_: u32) -> crate::tree_map::TreeGround {
+        crate::tree_map::TreeGround(0)
     }
     extern "C" fn make_snow(_: u32, _: u32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
-    extern "C" fn set_fence(_: u32, _: DiagDirection, _: u32) {}
-    extern "C" fn apply_foundation(_: Foundation, slope: Slope) -> FoundationSlope {
+    extern "C" fn set_fence(_: u32, _: crate::direction_type::DiagDirection, _: u32) {}
+    extern "C" fn apply_foundation(
+        _: crate::slope_type::Foundation,
+        slope: crate::slope_type::Slope,
+    ) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
     }
     extern "C" fn set_reserved(_: u32, _: bool) {}
@@ -1289,7 +1260,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn unexpected_rail_type_info<R>(_: *const crate::rail::RailTypeInfo) -> R {
         std::process::abort()
     }
-    extern "C" fn unexpected_rail_type(_: RailType) -> *const crate::rail::RailTypeInfo {
+    extern "C" fn unexpected_rail_type(
+        _: crate::rail_type::RailType,
+    ) -> *const crate::rail::RailTypeInfo {
         std::process::abort()
     }
     extern "C" fn unexpected_post() -> &'static crate::command_post::Services {
@@ -1526,7 +1499,9 @@ pub(crate) extern "C" fn unused_next_company(_: u8) -> u8 {
 }
 
 #[cfg(test)]
-pub(crate) extern "C" fn unused_town_owner(_: *const TownHandle) -> *mut crate::town::State {
+pub(crate) extern "C" fn unused_town_owner(
+    _: *const crate::town_type::TownHandle,
+) -> *mut crate::town::State {
     std::ptr::null_mut()
 }
 
@@ -1576,8 +1551,6 @@ pub struct RandomServices {
     pub set_seed: unsafe extern "C" fn(u32),
 }
 
-/// Native `Axis` with its unchanged uint8 representation.
-pub use crate::direction_type::Axis;
 /// Canonical shared rail/signal map operations; pointers remain immutable for the call.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -1587,7 +1560,7 @@ pub struct RailMapServices {
     /// Native `set_signal_state` map operation at the original observation point.
     pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
     /// Native `INVALID_RAILTYPE`.
-    pub invalid_rail_type: extern "C" fn() -> RailType,
+    pub invalid_rail_type: extern "C" fn() -> crate::rail_type::RailType,
     /// Native `SetRailType`.
     pub set_rail_type: extern "C" fn(u32, u8),
     /// Native `SetTrackBits`.
@@ -1601,13 +1574,13 @@ pub struct RailMapServices {
     /// Native `SetSignalType`.
     pub set_signal_type: extern "C" fn(u32, u8, u8),
     /// Native `GetSignalVariant`.
-    pub signal_variant: extern "C" fn(u32, u8) -> SignalVariant,
+    pub signal_variant: extern "C" fn(u32, u8) -> crate::signal_type::SignalVariant,
     /// Native `SetSignalVariant`.
     pub set_signal_variant: extern "C" fn(u32, u8, u8),
     /// Native `CycleSignalSide`.
     pub cycle_signal_side: extern "C" fn(u32, u8),
     /// Native `GetRailReservationTrackBits`.
-    pub rail_reservation: extern "C" fn(u32) -> TrackBits,
+    pub rail_reservation: extern "C" fn(u32) -> crate::track_type::TrackBits,
     /// Native `SetTrackReservation`.
     pub set_track_reservation: extern "C" fn(u32, u8),
     /// Native `HasDepotReservation`.
@@ -1704,7 +1677,7 @@ extern "C" fn fixture_road_stops() -> *const crate::road_stop::RoadStopServices 
     panic!("unused road stop table")
 }
 #[cfg(test)]
-extern "C" fn fixture_station_type(_: u32) -> StationType {
+extern "C" fn fixture_station_type(_: u32) -> crate::station_type::StationType {
     panic!("unused station type")
 }
 
@@ -1749,7 +1722,7 @@ extern "C" fn fixture_type_availability() -> *const crate::type_availability::Se
 }
 
 #[cfg(test)]
-extern "C" fn fixture_town_by_id(_: u32) -> *mut TownHandle {
+extern "C" fn fixture_town_by_id(_: u32) -> *mut crate::town_type::TownHandle {
     panic!("unused town shell")
 }
 

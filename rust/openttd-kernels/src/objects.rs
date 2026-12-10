@@ -40,9 +40,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, ObjectID, ObjectType};
 use crate::openttd::GameMode;
-use crate::services::{
-    CommandCost, CommandCostServices, CommandServices, Cost, Services, TownHandle,
-};
+use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::{
     STR_ERROR_ALREADY_BUILT, STR_ERROR_BUILD_OBJECT_LIMIT_REACHED, STR_ERROR_CAN_T_BUILD_ON_WATER,
@@ -55,6 +53,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
 use crate::timer_game_calendar::CalendarDate;
+use crate::town_type::TownHandle;
 use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;

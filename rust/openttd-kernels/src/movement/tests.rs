@@ -11,7 +11,9 @@
 use super::{MovementServices, MovementVehicle, VehicleRef};
 use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, fixture};
 use crate::road_type::RoadBits;
-use crate::services::{RoadTramType, RoadType, Services};
+use crate::road_type::RoadTramType;
+use crate::road_type::RoadType;
+use crate::services::Services;
 use crate::slope_type::Slope;
 use crate::track_type::TrackBits;
 use std::cell::Cell;

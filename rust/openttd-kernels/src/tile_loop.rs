@@ -73,7 +73,7 @@ pub struct GroundServices {
     pub road_command: *const crate::road_cmd::CommandContext,
     pub tunnel: *const ground::TunnelServices,
     pub water: *const water::WaterServices,
-    pub climate: services::LandscapeType,
+    pub climate: crate::landscape_type::LandscapeType,
     pub editor: bool,
     pub rebuild: bool,
 }

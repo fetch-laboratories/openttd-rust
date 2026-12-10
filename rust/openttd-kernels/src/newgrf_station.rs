@@ -39,7 +39,7 @@ use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
     ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
 };
-use crate::services::{CommandCost, Services as Shared, TownHandle};
+use crate::services::{CommandCost, Services as Shared};
 use crate::slope_type::{CORNER_E, CORNER_W, SLOPE_EW};
 use crate::station::BaseStation;
 use crate::station_cmd::RailSpec;
@@ -54,6 +54,7 @@ use crate::tilearea::TileArea;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
+use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
 /// Maximum number of parts per station.
