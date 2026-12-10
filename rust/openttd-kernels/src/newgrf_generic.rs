@@ -562,5 +562,8 @@ pub(crate) fn ambient_sound_effect(enabled: bool, tile: TileIndex) {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDGenericResult" ["probe"] => Result { file, result };
-    "OpenTTDGenericServices" ["probe"] => Services { global, shared };
+    "OpenTTDGenericServices" ["probe"] => Services {
+        global,
+        shared,
+    };
 }

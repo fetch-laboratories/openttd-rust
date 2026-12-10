@@ -174,7 +174,44 @@ pub struct Services {
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDAction2Services" ["act2"] => Services { allocate, allocate_registers, callback_result_sprite_group_new, deterministic_adjusts_emplace_back, deterministic_ranges_emplace_back, deterministic_set_error_group, deterministic_set_size, deterministic_set_var_scope, deterministic_sprite_group_new, dts, get, index, industry_production_sprite_group_new, is_parent_sprite, layout_storage, pal_sprite_storage, randomized_groups_push_back, randomized_groups_reserve, randomized_set_cmp_mode, randomized_set_count, randomized_set_lowest_randbit, randomized_set_triggers, randomized_set_var_scope, randomized_sprite_group_new, real_loaded_push_back, real_loaded_reserve, real_loading_push_back, real_loading_reserve, real_sprite_group_new, registers, registers_empty, result_sprite_group_new, seq, sequence_storage, set_nfo_line, tile_layout_sprite_group_new };
+    "OpenTTDAction2Services" ["act2"] => Services {
+        allocate,
+        allocate_registers,
+        callback_result_sprite_group_new,
+        deterministic_adjusts_emplace_back,
+        deterministic_ranges_emplace_back,
+        deterministic_set_error_group,
+        deterministic_set_size,
+        deterministic_set_var_scope,
+        deterministic_sprite_group_new,
+        dts,
+        get,
+        index,
+        industry_production_sprite_group_new,
+        is_parent_sprite,
+        layout_storage,
+        pal_sprite_storage,
+        randomized_groups_push_back,
+        randomized_groups_reserve,
+        randomized_set_cmp_mode,
+        randomized_set_count,
+        randomized_set_lowest_randbit,
+        randomized_set_triggers,
+        randomized_set_var_scope,
+        randomized_sprite_group_new,
+        real_loaded_push_back,
+        real_loaded_reserve,
+        real_loading_push_back,
+        real_loading_reserve,
+        real_sprite_group_new,
+        registers,
+        registers_empty,
+        result_sprite_group_new,
+        seq,
+        sequence_storage,
+        set_nfo_line,
+        tile_layout_sprite_group_new,
+    };
     "OpenTTDLayoutStorage" ["act2"] => LayoutStorage { ground, consistent_max_offset };
     "OpenTTDPalSpriteStorage" ["act2"] => PalSpriteStorage { sprite, pal };
     "OpenTTDSequenceStorage" ["act2"] => SequenceStorage { image, origin_x, origin_y, origin_z, extent_x, extent_y, extent_z };

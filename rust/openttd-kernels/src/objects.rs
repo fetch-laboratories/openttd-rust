@@ -3227,7 +3227,10 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDObjectHiddenArea" ["landscape"] => HiddenArea { index, first_tile };
-    "OpenTTDObjectResolverServices" ["landscape"] => ResolverServices { existing_town, make_town };
+    "OpenTTDObjectResolverServices" ["landscape"] => ResolverServices {
+        existing_town,
+        make_town,
+    };
     "OpenTTDObjectServices" ["landscape"] => ObjectServices {
         animation_triggers,
         authority,
