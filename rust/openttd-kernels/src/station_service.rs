@@ -27,8 +27,8 @@ use crate::linkgraph_type::NodeID;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
-use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
-use crate::orders::NativeOrderList;
+use crate::order_type::{OrderListID, OrderLoadType, OrderType, OrderUnloadType};
+use crate::orders::{NativeOrderList, OrderListRef};
 use crate::station::{BaseStation, Station};
 use crate::station_base::goods_entry::{
     self, State as GoodsState, States as GoodsStates, convert_state,
@@ -430,13 +430,6 @@ pub struct LoadingPart {
 pub struct LoadingWait {
     pub(crate) lateness: i32,
     pub(crate) wait: u16,
-}
-#[repr(C)]
-pub struct OrderDestination {
-    pub(crate) destination: u16,
-    pub(crate) kind: crate::order_type::OrderType,
-    /// `GetDepotActionType().Test(OrderDepotActionFlag::NearestDepot)`.
-    pub(crate) nearest_depot: bool,
 }
 #[repr(C)]
 pub struct World {
@@ -1219,10 +1212,6 @@ pub struct Links {
     pub(crate) automatic_distribution: extern "C" fn(u8) -> bool,
     pub(crate) order_list: extern "C" fn(u16) -> *mut NativeOrderList,
     pub(crate) order_pool_size: extern "C" fn() -> usize,
-    pub(crate) order_count: extern "C" fn(*mut NativeOrderList) -> usize,
-    pub(crate) order_destination: extern "C" fn(*mut NativeOrderList, usize) -> OrderDestination,
-    pub(crate) order_vehicle: extern "C" fn(*mut NativeOrderList) -> Option<VehicleRef>,
-    pub(crate) next_shared: extern "C" fn(VehicleRef) -> Option<VehicleRef>,
     pub(crate) cargo_type: extern "C" fn(VehicleRef) -> u8,
     pub(crate) goods_entry:
         extern "C" fn(*mut BaseStation, u8) -> *const crate::station_base::GoodsEntry,
@@ -1343,23 +1332,30 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     let mut vehicles = Vec::new();
                     let from_id = StationID((l.graphs.station_id)(from));
                     let to_id = StationID((l.graphs.station_id)(to));
-                    let order_count = (l.order_pool_size)();
-                    for id in 0..order_count {
-                        // OrderList pool IDs are bounded by their u16 representation.
-                        let list = (l.order_list)(id as u16);
-                        if list.is_null() {
+                    // SAFETY: The links' vehicle resolver is installed for every entry that
+                    // holds the links.
+                    let orders = unsafe { &*l.vehicle_resolver }.vehicle.orders();
+                    // `OrderList::Iterate()`: each ID below the pool's size, which is at most
+                    // `End()`.
+                    for id in (OrderListID::BEGIN.0..OrderListID::END.0)
+                        .take((l.order_pool_size)())
+                        .map(OrderListID)
+                    {
+                        let shell = (l.order_list)(id.0);
+                        if shell.is_null() {
                             continue;
                         }
+                        let list = OrderListRef::of(shell.cast(), orders);
                         let mut found_from = false;
                         let mut found_to = false;
-                        for order in 0..(l.order_count)(list) {
-                            let observed = (l.order_destination)(list, order);
-                            if observed.kind != OrderType::OT_GOTO_STATION
-                                && observed.kind != OrderType::OT_IMPLICIT
+                        for index in 0..list.len() {
+                            let order = list.order(index).view();
+                            if !order.is_type(OrderType::OT_GOTO_STATION)
+                                && !order.is_type(OrderType::OT_IMPLICIT)
                             {
                                 continue;
                             }
-                            let destination = StationID(observed.destination);
+                            let destination = order.destination();
                             if destination == from_id {
                                 found_from = true;
                                 if found_to {
@@ -1375,7 +1371,11 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         if !found_to || !found_from {
                             continue;
                         }
-                        vehicles.push(unsafe { (l.order_vehicle)(list).unwrap_unchecked() });
+                        // SAFETY: A live order list has a first shared vehicle, which the
+                        // original pushes unchecked.
+                        vehicles.push(unsafe {
+                            list.get_first_shared_vehicle(orders).unwrap_unchecked()
+                        });
                     }
                     // The ground vehicle table, through the vehicle resolver's scheduler.
                     let physics = unsafe { &*l.vehicle_resolver }
@@ -1401,7 +1401,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                             updated = true;
                             break;
                         }
-                        let next_shared = (l.next_shared)(v);
+                        let next_shared = crate::orders::next_shared(v, orders);
                         if let Some(next_shared) = next_shared {
                             vehicles[iter] = next_shared;
                             iter += 1;
@@ -2782,11 +2782,6 @@ crate::abi::layouts! {
         lateness,
         wait,
     };
-    "OpenTTDOrderDestination" ["probe"] => OrderDestination {
-        destination,
-        kind,
-        nearest_depot,
-    };
     "OpenTTDLoadingControl" ["probe"] => LoadingControl {
         ticks,
         unload_type,
@@ -2852,10 +2847,6 @@ crate::abi::layouts! {
         automatic_distribution,
         order_list,
         order_pool_size,
-        order_count,
-        order_destination,
-        order_vehicle,
-        next_shared,
         cargo_type,
         goods_entry, get_or_create_data_cargo, station_resolver, vehicle_resolver,
     };
