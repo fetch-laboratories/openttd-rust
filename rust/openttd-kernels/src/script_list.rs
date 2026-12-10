@@ -47,31 +47,32 @@ impl SorterType {
 
 /// `ScriptList::ScriptListMap`: list per item.
 type ScriptListMap = BTreeMap<SQInteger, SQInteger>;
+
 /// A node of [`ScriptListSet`]: one `(value, item)` pair.
 #[derive(Clone)]
 struct Node {
     key: (SQInteger, SQInteger),
-    /// The heap order of the treap, a hash of the item, which is unique in the set.
-    priority: u64,
+    /// The height of the node's subtree.
+    height: u8,
     left: usize,
     right: usize,
 }
 
-/// No node: an empty subtree, or the end of the free list.
+/// No node: an empty subtree.
 const NIL: usize = usize::MAX;
 
 /// `ScriptList::ScriptListSet`: list per value, the original's `std::set` of
-/// `(value, item)` pairs. It is a treap over an arena of nodes, so that `SetValue` can
-/// move an item's node to its new value without allocating, as the original's
-/// `extract`/`insert` of the same node does; a `BTreeSet` may allocate on that reinsertion.
-/// A removed node goes on a free list for the next insertion.
+/// `(value, item)` pairs, as an AVL tree over a vector of nodes. `SetValue` moves an
+/// item's node to its new value without allocating, as the original's
+/// `extract`/`insert` of the same node does (a `BTreeSet` may allocate on that
+/// reinsertion). An erased node's slot takes the last node, so the vector holds only live
+/// nodes and a copy copies only them; `clear` releases it, as the original frees its
+/// nodes. The tree's height stays below 1.45 log2 of the node count, which bounds the
+/// recursion of every operation whatever keys a script chooses.
 #[derive(Clone)]
 struct ScriptListSet {
     nodes: Vec<Node>,
     root: usize,
-    /// The first free node, linked through `left`.
-    free: usize,
-    len: usize,
 }
 
 impl ScriptListSet {
@@ -79,20 +80,16 @@ impl ScriptListSet {
         Self {
             nodes: Vec::new(),
             root: NIL,
-            free: NIL,
-            len: 0,
         }
     }
 
     fn is_empty(&self) -> bool {
-        self.len == 0
+        self.nodes.is_empty()
     }
 
     fn clear(&mut self) {
-        self.nodes.clear();
+        self.nodes = Vec::new();
         self.root = NIL;
-        self.free = NIL;
-        self.len = 0;
     }
 
     /// The smallest pair.
@@ -159,122 +156,172 @@ impl ScriptListSet {
         false
     }
 
-    /// Split `t` into the pairs below `key` and the rest.
-    fn split(&mut self, t: usize, key: (SQInteger, SQInteger)) -> (usize, usize) {
-        if t == NIL {
-            return (NIL, NIL);
-        }
-        if self.nodes[t].key < key {
-            let (left, right) = self.split(self.nodes[t].right, key);
-            self.nodes[t].right = left;
-            (t, right)
-        } else {
-            let (left, right) = self.split(self.nodes[t].left, key);
-            self.nodes[t].left = right;
-            (left, t)
-        }
+    fn height(&self, t: usize) -> u8 {
+        if t == NIL { 0 } else { self.nodes[t].height }
     }
 
-    /// Join `a` and `b`, every pair of `a` being below every pair of `b`.
-    fn merge(&mut self, a: usize, b: usize) -> usize {
-        if a == NIL {
-            return b;
-        }
-        if b == NIL {
-            return a;
-        }
-        if self.nodes[a].priority > self.nodes[b].priority {
-            let right = self.merge(self.nodes[a].right, b);
-            self.nodes[a].right = right;
-            a
-        } else {
-            let left = self.merge(a, self.nodes[b].left);
-            self.nodes[b].left = left;
-            b
-        }
+    /// Recompute the height of `t` from its children.
+    fn update(&mut self, t: usize) {
+        let height = self
+            .height(self.nodes[t].left)
+            .max(self.height(self.nodes[t].right));
+        self.nodes[t].height = height + 1;
     }
 
-    /// Link the unlinked node `node` in at its key.
-    fn link(&mut self, node: usize) {
-        let (left, right) = self.split(self.root, self.nodes[node].key);
-        let left = self.merge(left, node);
-        self.root = self.merge(left, right);
-    }
-
-    /// Unlink the node of `key`, if any, and return it.
-    fn unlink(&mut self, key: (SQInteger, SQInteger)) -> Option<usize> {
-        let (left, right) = self.split(self.root, key);
-        let (node, rest) = self.split_first(right, key);
-        self.root = self.merge(left, rest);
-        node
-    }
-
-    /// Take the node of `key` off the front of `t`, whose pairs are all at or above `key`.
-    fn split_first(&mut self, t: usize, key: (SQInteger, SQInteger)) -> (Option<usize>, usize) {
-        if t == NIL {
-            return (None, NIL);
-        }
+    fn rotate_right(&mut self, t: usize) -> usize {
         let left = self.nodes[t].left;
-        if left != NIL {
-            let (node, rest) = self.split_first(left, key);
-            self.nodes[t].left = rest;
-            return (node, t);
+        self.nodes[t].left = self.nodes[left].right;
+        self.nodes[left].right = t;
+        self.update(t);
+        self.update(left);
+        left
+    }
+
+    fn rotate_left(&mut self, t: usize) -> usize {
+        let right = self.nodes[t].right;
+        self.nodes[t].right = self.nodes[right].left;
+        self.nodes[right].left = t;
+        self.update(t);
+        self.update(right);
+        right
+    }
+
+    /// Restore the AVL balance of `t`, whose children differ in height by at most two.
+    fn balance(&mut self, t: usize) -> usize {
+        self.update(t);
+        let (left, right) = (self.nodes[t].left, self.nodes[t].right);
+        if self.height(left) > self.height(right) + 1 {
+            if self.height(self.nodes[left].right) > self.height(self.nodes[left].left) {
+                self.nodes[t].left = self.rotate_left(left);
+            }
+            return self.rotate_right(t);
         }
-        if self.nodes[t].key == key {
-            let right = self.nodes[t].right;
-            self.nodes[t].right = NIL;
-            return (Some(t), right);
+        if self.height(right) > self.height(left) + 1 {
+            if self.height(self.nodes[right].left) > self.height(self.nodes[right].right) {
+                self.nodes[t].right = self.rotate_right(right);
+            }
+            return self.rotate_left(t);
         }
-        (None, t)
+        t
+    }
+
+    /// Link the unlinked node `node` into the subtree `t`; returns the new subtree.
+    fn link(&mut self, t: usize, node: usize) -> usize {
+        if t == NIL {
+            return node;
+        }
+        if self.nodes[node].key < self.nodes[t].key {
+            let left = self.link(self.nodes[t].left, node);
+            self.nodes[t].left = left;
+        } else {
+            let right = self.link(self.nodes[t].right, node);
+            self.nodes[t].right = right;
+        }
+        self.balance(t)
+    }
+
+    /// Unlink the smallest node of the non-empty subtree `t`; returns the new subtree and
+    /// the node.
+    fn unlink_first(&mut self, t: usize) -> (usize, usize) {
+        let left = self.nodes[t].left;
+        if left == NIL {
+            return (self.nodes[t].right, t);
+        }
+        let (left, first) = self.unlink_first(left);
+        self.nodes[t].left = left;
+        (self.balance(t), first)
+    }
+
+    /// Unlink the node of `key` from the subtree `t`; returns the new subtree and the node.
+    fn unlink(&mut self, t: usize, key: (SQInteger, SQInteger)) -> (usize, Option<usize>) {
+        if t == NIL {
+            return (NIL, None);
+        }
+        let node = match key.cmp(&self.nodes[t].key) {
+            Ordering::Less => {
+                let (left, node) = self.unlink(self.nodes[t].left, key);
+                self.nodes[t].left = left;
+                node
+            }
+            Ordering::Greater => {
+                let (right, node) = self.unlink(self.nodes[t].right, key);
+                self.nodes[t].right = right;
+                node
+            }
+            Ordering::Equal => {
+                let (left, right) = (self.nodes[t].left, self.nodes[t].right);
+                if right == NIL {
+                    return (left, Some(t));
+                }
+                let (right, next) = self.unlink_first(right);
+                self.nodes[next].left = left;
+                self.nodes[next].right = right;
+                return (self.balance(next), Some(t));
+            }
+        };
+        (self.balance(t), node)
+    }
+
+    /// Reset the unlinked node `node` to a leaf and link it in at its key.
+    fn relink(&mut self, node: usize) {
+        self.nodes[node].left = NIL;
+        self.nodes[node].right = NIL;
+        self.nodes[node].height = 1;
+        self.root = self.link(self.root, node);
     }
 
     /// `insert`/`emplace` of a pair not in the set.
     fn insert(&mut self, key: (SQInteger, SQInteger)) {
-        let node = Node {
+        self.nodes.push(Node {
             key,
-            priority: priority(key.1),
+            height: 1,
             left: NIL,
             right: NIL,
-        };
-        let index = if self.free == NIL {
-            self.nodes.push(node);
-            self.nodes.len() - 1
-        } else {
-            let index = self.free;
-            self.free = self.nodes[index].left;
-            self.nodes[index] = node;
-            index
-        };
-        self.link(index);
-        self.len += 1;
+        });
+        self.relink(self.nodes.len() - 1);
     }
 
     /// `erase` of the pair `key`, which is in the set.
     fn remove(&mut self, key: (SQInteger, SQInteger)) {
-        if let Some(node) = self.unlink(key) {
-            self.nodes[node].left = self.free;
-            self.free = node;
-            self.len -= 1;
+        let (root, node) = self.unlink(self.root, key);
+        self.root = root;
+        let Some(node) = node else {
+            return;
+        };
+        // The last node moves into the erased node's slot: repoint its parent's link.
+        let last = self.nodes.len() - 1;
+        if node != last {
+            let moved = self.nodes[last].key;
+            let (mut parent, mut t) = (NIL, self.root);
+            while t != last {
+                parent = t;
+                t = if moved < self.nodes[t].key {
+                    self.nodes[t].left
+                } else {
+                    self.nodes[t].right
+                };
+            }
+            if parent == NIL {
+                self.root = node;
+            } else if self.nodes[parent].left == last {
+                self.nodes[parent].left = node;
+            } else {
+                self.nodes[parent].right = node;
+            }
         }
+        self.nodes.swap_remove(node);
     }
 
     /// `extract` of the node of `key`, which is in the set, a change of its value to
     /// `value` and its `insert`: the node moves without an allocation.
     fn set_value(&mut self, key: (SQInteger, SQInteger), value: SQInteger) {
-        if let Some(node) = self.unlink(key) {
+        let (root, node) = self.unlink(self.root, key);
+        self.root = root;
+        if let Some(node) = node {
             self.nodes[node].key.0 = value;
-            self.link(node);
+            self.relink(node);
         }
     }
-}
-
-/// A treap priority for `item`: the `SplitMix64` finaliser of its bits, so runs of items
-/// with equal values still balance. It draws no random number.
-fn priority(item: SQInteger) -> u64 {
-    let mut z = item.cast_unsigned().wrapping_add(0x9e37_79b9_7f4a_7c15);
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
 }
 
 /// `ScriptListSorter`: the iteration state of the list's sorting algorithm. Its class in
@@ -1364,6 +1411,26 @@ mod tests {
         assert_eq!(set.nodes.len(), 100);
         assert_eq!(set.nodes.capacity(), capacity);
         assert_eq!(set.last(), Some((102, 2)));
+    }
+
+    /// Keys in item order, which a script can choose, keep the tree within the AVL height
+    /// bound; erased nodes leave no slot behind, and `clear` releases the storage.
+    #[test]
+    fn value_set_stays_balanced_and_compact() {
+        let mut set = ScriptListSet::new();
+        for item in 0..300_000 {
+            set.insert((item, item));
+        }
+        assert!(set.height(set.root) <= 27);
+        set.set_value((150_000, 150_000), -1);
+        assert_eq!(set.first(), Some((-1, 150_000)));
+        for item in 0..1_000 {
+            set.remove((item, item));
+        }
+        assert_eq!(set.nodes.len(), 299_000);
+        assert!(set.contains((299_999, 299_999)) && !set.contains((999, 999)));
+        set.clear();
+        assert_eq!(set.nodes.capacity(), 0);
     }
 
     #[test]
