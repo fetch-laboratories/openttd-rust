@@ -70,7 +70,7 @@ impl ObjectFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: ObjectFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native `BaseBitSet::Any(const Timpl &other)`: test if any of the given values are set.
     #[must_use]
@@ -97,7 +97,7 @@ static OBJECT_SERVICES: GameState<
     *const crate::newgrf_class::Services<crate::objects::ObjectSpec>,
 > = GameState::new(std::ptr::null());
 impl ClassSpec for crate::objects::ObjectSpec {
-    type Index = crate::newgrf_object::ObjectClassID;
+    type Index = ObjectClassID;
     type Triggers = u16;
     const SPEC_SERVICES: fn(&Specs) -> &SpecServices<Self, Self::Triggers> = Specs::object;
     fn registry() -> *mut Registry<Self> {

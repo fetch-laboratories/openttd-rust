@@ -12,7 +12,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopStatusFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the original enumerators of `RoadStop::RoadStopStatusFlag`"
+)]
 impl RoadStopStatusFlag {
     /// Non-zero when bay 0 is free.
     pub const Bay0Free: Self = Self(0);
@@ -33,7 +36,7 @@ impl RoadStopStatusFlags {
     /// A set containing one status bit position.
     #[must_use]
     pub const fn from_element(element: RoadStopStatusFlag) -> Self {
-        Self(1_u8 << element.0)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 
     /// Native `EnumBitSet::Test`.
@@ -48,15 +51,15 @@ impl RoadStopStatusFlags {
         self.0 & other.0 != 0
     }
 
-    /// Set the named flag, preserving every other status bit.
+    /// Native `BaseBitSet::Set`: set the named flag, preserving every other status bit.
     #[must_use]
-    pub const fn with(self, element: RoadStopStatusFlag) -> Self {
-        Self(self.0 | Self::from_element(element).0)
+    pub const fn set(self, element: RoadStopStatusFlag) -> Self {
+        Self(crate::base_bitset_type::set_u8(self.0, element.0))
     }
 
-    /// Reset the named flag, preserving every other status bit.
+    /// Native `BaseBitSet::Reset`: reset the named flag, preserving every other status bit.
     #[must_use]
-    pub const fn without(self, element: RoadStopStatusFlag) -> Self {
-        Self(self.0 & !Self::from_element(element).0)
+    pub const fn reset(self, element: RoadStopStatusFlag) -> Self {
+        Self(crate::base_bitset_type::reset_u8(self.0, element.0))
     }
 }
