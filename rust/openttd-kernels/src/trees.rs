@@ -91,8 +91,6 @@ pub extern "C" fn openttd_rust_tree_counter() -> *mut u8 {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct LoopSettings {
-    /// `TimerGameTick::counter`, which `tile_loop::run` reads inside its timing scope.
-    pub tick_counter: u64,
     pub size_x: u32,
     pub climate: LandscapeType,
     pub extra: ExtraTreePlacement,
@@ -1225,7 +1223,8 @@ fn trees_on_tile_can_spread(w: &World, tile: TileIndex, settings: &LoopSettings)
     settings.extra == ExtraTreePlacement::ETP_SPREAD_ALL
 }
 
-/// `TileLoop_Trees`. `types` is the tile-loop batch's map descriptor.
+/// `TileLoop_Trees`. `types` is the tile-loop batch's map descriptor; `tick_counter` is the
+/// `TimerGameTick::counter` that `tile_loop::run` read for the batch.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "the uint32_t cycle of a uint64_t sum"
@@ -1235,6 +1234,7 @@ pub(crate) fn tile_loop_trees(
     types: &TileTypeAccess,
     tile: TileIndex,
     settings: &LoopSettings,
+    tick_counter: u64,
 ) {
     /// How many tile updates happen for one tree update
     const TREE_UPDATE_FREQUENCY: u32 = 16;
@@ -1273,7 +1273,7 @@ pub(crate) fn tile_loop_trees(
     // 11 and 9 are just some co-prime numbers for better spread.
     let cycle = (11 * w.dimensions.tile_x(tile))
         .wrapping_add(9 * w.dimensions.tile_y(tile))
-        .wrapping_add((settings.tick_counter >> 8) as u32);
+        .wrapping_add((tick_counter >> 8) as u32);
 
     // Handle growth of grass (under trees/on MP_TREES tiles) at every 8th processings, like
     // it's done for grass on MP_CLEAR tiles.
@@ -1610,7 +1610,6 @@ crate::abi::layouts! {
         town,
     };
     "OpenTTDTreeLoopSettings" ["probe"] => LoopSettings {
-        tick_counter,
         size_x,
         climate,
         extra,
@@ -2069,7 +2068,6 @@ mod tests {
     }
     fn loop_settings(climate: LandscapeType, extra: ExtraTreePlacement) -> LoopSettings {
         LoopSettings {
-            tick_counter: 0,
             size_x: 64,
             climate,
             extra,
@@ -2212,7 +2210,7 @@ mod tests {
         );
         let c = trees();
         let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(0), &s);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(0), &s, 0);
         assert_eq!(events(), []);
     }
 
@@ -2227,11 +2225,9 @@ mod tests {
             TreeGround::TREE_GROUND_GRASS,
         );
         let c = trees();
-        let s = LoopSettings {
-            tick_counter: 2304, // Tile 2: cycle 31.
-            ..loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_NO_SPREAD)
-        };
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(2), &s);
+        let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_NO_SPREAD);
+        // Tile 2: cycle 31.
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(2), &s, 2304);
         assert_eq!(events(), [Event::Write("add_growth", 2), Event::Dirty(2)]);
         assert_eq!(growth(TileIndex(2)), TreeGrowthStage::Growing1);
     }
@@ -2253,7 +2249,7 @@ mod tests {
         let c = trees();
         let s = loop_settings(LandscapeType::Arctic, ExtraTreePlacement::ETP_SPREAD_ALL);
         // Height 8 above snow line 4 is full density: the snow sound is the only effect.
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s, 0);
         assert_eq!(
             events(),
             [
@@ -2263,7 +2259,7 @@ mod tests {
         );
         // Below the snow line, snow turns back into grass.
         SNOW_LINE.set(10);
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s, 0);
         assert_eq!(events(), [Event::Write("ground", 65), Event::Dirty(65)]);
         assert_eq!(tree_ground(TileIndex(65)), TreeGround::TREE_GROUND_GRASS);
         SNOW_LINE.set(4);
@@ -2808,12 +2804,9 @@ mod tests {
                 ..*shared
             })),
         };
-        let s = LoopSettings {
-            // (11 * 1 + 9 * 0 + 4) % 16 is 15: this cycle updates the tree.
-            tick_counter: 4 << 8,
-            ..loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL)
-        };
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(1), &s);
+        let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
+        // (11 * 1 + 9 * 0 + 4) % 16 is 15: this cycle updates the tree.
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(1), &s, 4 << 8);
         unreachable!("tile 4294967233 is off the map");
     }
 }

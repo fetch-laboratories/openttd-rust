@@ -101,6 +101,7 @@ pub struct Services {
 unsafe fn dispatch<const AMBIENT: bool>(
     tile: TileIndex,
     settings: trees::LoopSettings,
+    tick_counter: u64,
     s: &Services,
     ground: &ground::TileLoop<'_>,
 ) {
@@ -126,6 +127,7 @@ unsafe fn dispatch<const AMBIENT: bool>(
                 types,
                 tile,
                 &settings,
+                tick_counter,
             );
         },
         TileType::MP_STATION => unsafe {
@@ -183,16 +185,13 @@ pub(crate) unsafe fn run(settings: trees::LoopSettings, services: *const Service
     // SAFETY: The caller's live immutable table.
     let shared = unsafe { &*(*services).shared };
     let log_y = shared.map_log_y();
-    let settings = trees::LoopSettings {
-        tick_counter: (shared.tick_counter)(),
-        ..settings
-    };
+    let tick_counter = (shared.tick_counter)();
     // SAFETY: Same contract; the gate was read once for the batch.
     unsafe {
         if settings.ambient_callback {
-            run_batch::<true>(log_y, settings, services);
+            run_batch::<true>(log_y, settings, tick_counter, services);
         } else {
-            run_batch::<false>(log_y, settings, services);
+            run_batch::<false>(log_y, settings, tick_counter, services);
         }
     }
 }
@@ -205,6 +204,7 @@ pub(crate) unsafe fn run(settings: trees::LoopSettings, services: *const Service
 unsafe fn run_batch<const AMBIENT: bool>(
     log_y: c_uint,
     settings: trees::LoopSettings,
+    tick_counter: u64,
     services: *const Services,
 ) {
     // SAFETY: The caller supplies a live immutable table; no state borrow spans
@@ -245,17 +245,14 @@ unsafe fn run_batch<const AMBIENT: bool>(
 
     // Manually update tile 0 every TILE_UPDATE_FREQUENCY ticks - the LFSR never iterates
     // over it itself.
-    if settings
-        .tick_counter
-        .is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY))
-    {
-        unsafe { dispatch::<AMBIENT>(TileIndex(0), settings, s, &ground) };
+    if tick_counter.is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY)) {
+        unsafe { dispatch::<AMBIENT>(TileIndex(0), settings, tick_counter, s, &ground) };
         count -= 1;
     }
 
     while count != 0 {
         count -= 1;
-        unsafe { dispatch::<AMBIENT>(tile, settings, s, &ground) };
+        unsafe { dispatch::<AMBIENT>(tile, settings, tick_counter, s, &ground) };
 
         // Get the next tile in sequence using a Galois LFSR.
         tile = TileIndex(
@@ -472,8 +469,6 @@ mod comparison_tests {
             objects: &raw const objects,
         };
         let settings = trees::LoopSettings {
-            // `run` reads the counter through the shared table.
-            tick_counter: 0,
             size_x: 1 << log_x,
             climate: crate::landscape_type::LandscapeType::Temperate,
             extra: trees::ExtraTreePlacement::ETP_NO_SPREAD,

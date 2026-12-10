@@ -14,7 +14,6 @@
 
 /* Settings of one tile-loop batch. climate is a LandscapeType and extra an ExtraTreePlacement. */
 struct OpenTTDTreeLoopSettings {
-	uint64_t tick_counter;
 	uint32_t size_x;
 	uint8_t climate, extra;
 	bool ambient, ambient_callback;
