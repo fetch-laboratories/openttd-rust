@@ -192,9 +192,13 @@ impl Services {
     fn source_tile(&self, source: Source) -> TileIndex {
         unsafe {
             if source.r#type == SourceType::Town {
-                town::position((self.shared().town_owner_by_id)(u32::from(source.id.0)))
+                town::position((self.shared().town_owner_by_id)(u32::from(
+                    source.to_town_id().0,
+                )))
             } else {
-                industry::location_tile((self.industry_owner)((self.industry().get)(source.id.0)))
+                industry::location_tile((self.industry_owner)((self.industry().get)(
+                    source.to_industry_id().0,
+                )))
             }
         }
     }
@@ -721,7 +725,7 @@ impl Services {
                 // SAFETY: The live station owner; each entry is copied before the award.
                 unsafe {
                     crate::station::for_each_industry_near(station_state, |near| {
-                        if near.id == IndustryID(dst.id.0) {
+                        if dst.to_industry_id() == near.id {
                             (self.assert_destination)(dst);
                             subsidised = true;
                             if !(*state).is_awarded() {
@@ -731,11 +735,14 @@ impl Services {
                         true
                     });
                 }
-            } else if towns_near[town_word(TownID(dst.id.0))] & town_bit(TownID(dst.id.0)) != 0 {
-                (self.assert_destination)(dst);
-                subsidised = true;
-                if unsafe { !(*state).is_awarded() } {
-                    self.award_to(id, company);
+            } else {
+                let town = dst.to_town_id();
+                if towns_near[town_word(town)] & town_bit(town) != 0 {
+                    (self.assert_destination)(dst);
+                    subsidised = true;
+                    if unsafe { !(*state).is_awarded() } {
+                        self.award_to(id, company);
+                    }
                 }
             }
         });
