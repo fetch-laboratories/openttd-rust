@@ -24,7 +24,6 @@ use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
-use crate::vehicle_base::{is_articulated_part, is_front_engine};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
 use crate::vehicle_type::VehicleID;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
@@ -107,10 +106,10 @@ impl Ctx {
         gv::is_engine(self.subtype(v))
     }
     fn is_front(self, v: R) -> bool {
-        is_front_engine(true, self.subtype(v))
+        Self::vref(v).is_front_engine()
     }
     fn is_articulated(self, v: R) -> bool {
-        is_articulated_part(true, self.subtype(v))
+        Self::vref(v).is_articulated_part()
     }
     fn is_multiheaded(self, v: R) -> bool {
         gv::is_multiheaded(self.subtype(v))

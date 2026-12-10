@@ -236,6 +236,48 @@ impl Default for Handle {
     }
 }
 
+/// The `Train` members of a vehicle record that is a train.
+impl VehicleRef {
+    /// `Train::GetNextUnit`: get the next real (non-articulated part and non rear
+    /// part of dualheaded engine) vehicle in the consist; this record is a train.
+    pub(crate) fn next_unit(self) -> Option<Self> {
+        let mut v = self.next_vehicle();
+        if let Some(u) = v
+            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
+        {
+            v = u.next_vehicle();
+        }
+
+        v
+    }
+    /// `Train::GetPrevUnit`: get the previous real (non-articulated part and non
+    /// rear part of dualheaded engine) vehicle in the consist; this record is a train.
+    pub(crate) fn previous_unit(self) -> Option<Self> {
+        let mut v = self.previous_vehicle();
+        if let Some(u) = v
+            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
+        {
+            v = u.previous_vehicle();
+        }
+
+        v
+    }
+    /// `Train::other_multiheaded_part`; the record is a live train.
+    pub(crate) fn other_multiheaded_part(self) -> Option<Self> {
+        let train = read_field!(self.0.as_ptr(), train);
+        std::ptr::NonNull::new(read_field!(train, other_multiheaded_part)).map(Self)
+    }
+    /// `Train::SetOtherMultiheadedPart`; both records are live trains.
+    pub(crate) fn set_other_multiheaded_part(self, part: Option<Self>) {
+        let train = read_field!(self.0.as_ptr(), train);
+        write_field!(
+            train,
+            other_multiheaded_part,
+            part.map_or(std::ptr::null_mut(), |v| v.0.as_ptr())
+        );
+    }
+}
+
 impl Handle {
     /// `nullptr`.
     pub(crate) const NONE: Self = Self {

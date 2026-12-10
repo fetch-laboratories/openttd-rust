@@ -7,7 +7,9 @@
 
 //! `vehicle_base.h`: the vehicle state and subtype vocabulary, the movement
 //! distances, the shared `VehicleRecord` with `Vehicle::SetNext`, and the
-//! `Vehicle` members read through `VehicleRef`. `services.cpp` asserts every value.
+//! `Vehicle` members read through `VehicleRef`. The native build asserts the
+//! values it shares: the `GroundVehicleSubtypeFlags` bits in `services.cpp`, the `VehStates`
+//! masks in `vehicle_services.cpp` and the two movement distances in `rail_cmd.cpp`.
 //!
 //! A record lives from its shell's construction until after the base destructor.
 //! Both languages access its fields in place under the game-state mutex. Every
@@ -753,16 +755,11 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::IsFrontEngine`: is the vehicle a front engine?
     pub(crate) fn is_front_engine(self) -> bool {
-        is_ground_vehicle(self.vehicle_type())
-            && has_bit(self.subtype(), GroundVehicleSubtypeFlags::GVSF_FRONT.0)
+        is_front_engine(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::IsArticulatedPart`: is the vehicle an articulated part of an engine?
     pub(crate) fn is_articulated_part(self) -> bool {
-        is_ground_vehicle(self.vehicle_type())
-            && has_bit(
-                self.subtype(),
-                GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.0,
-            )
+        is_articulated_part(self.is_ground_vehicle(), self.subtype())
     }
     /// `Vehicle::HasArticulatedPart`: does the engine have an articulated part?
     pub(crate) fn has_articulated_part(self) -> bool {
@@ -814,30 +811,6 @@ impl crate::vehicle::VehicleRef {
             && part.is_articulated_part()
         {
             v = part.previous();
-        }
-
-        v
-    }
-    /// `Train::GetNextUnit`: get the next real (non-articulated part and non rear
-    /// part of dualheaded engine) vehicle in the consist; this record is a train.
-    pub(crate) fn next_unit(self) -> Option<Self> {
-        let mut v = self.next_vehicle();
-        if let Some(u) = v
-            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
-        {
-            v = u.next_vehicle();
-        }
-
-        v
-    }
-    /// `Train::GetPrevUnit`: get the previous real (non-articulated part and non
-    /// rear part of dualheaded engine) vehicle in the consist; this record is a train.
-    pub(crate) fn previous_unit(self) -> Option<Self> {
-        let mut v = self.previous_vehicle();
-        if let Some(u) = v
-            && crate::ground_vehicle::is_rear_dualheaded(u.subtype())
-        {
-            v = u.previous_vehicle();
         }
 
         v
@@ -934,8 +907,10 @@ impl crate::vehicle::VehicleRef {
     pub(crate) fn ground(self) -> *mut crate::ground_vehicle::GroundState {
         read_field!(self.0.as_ptr(), ground)
     }
-    /// The ground vehicle cache of a live train or road vehicle.
+    /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache of a live train or road
+    /// vehicle, with the original's `IsGroundVehicle` assertion.
     pub(crate) fn ground_cache(self) -> *mut crate::ground_vehicle::GroundCache {
+        crate::services_assert::assert_with(|| self.is_ground_vehicle());
         let ground = self.ground();
         // SAFETY: Ground shells bind a live owner before controller entries.
         unsafe { std::ptr::addr_of_mut!((*ground).cache) }
@@ -972,20 +947,6 @@ impl crate::vehicle::VehicleRef {
     /// The aircraft owner link; the record is a live aircraft.
     pub(crate) fn aircraft_state(self) -> *mut crate::aircraft::AircraftState {
         read_field!(self.0.as_ptr(), aircraft)
-    }
-    /// `Train::other_multiheaded_part`; the record is a live train.
-    pub(crate) fn other_multiheaded_part(self) -> Option<Self> {
-        let train = read_field!(self.0.as_ptr(), train);
-        std::ptr::NonNull::new(read_field!(train, other_multiheaded_part)).map(Self)
-    }
-    /// `Train::SetOtherMultiheadedPart`; both records are live trains.
-    pub(crate) fn set_other_multiheaded_part(self, part: Option<Self>) {
-        let train = read_field!(self.0.as_ptr(), train);
-        write_field!(
-            train,
-            other_multiheaded_part,
-            part.map_or(std::ptr::null_mut(), |v| v.0.as_ptr())
-        );
     }
 
     /// `Vehicle::current_order`: the current order (+ status, like: loading),
