@@ -360,8 +360,6 @@ pub struct Leaves {
         unsafe extern "C" fn(*const Station, u32, *const crate::station_cmd::AirportSpec) -> u8,
     /// `AirportFTAClass::num_helipads`.
     pub helipads: unsafe extern "C" fn(*const c_void) -> u8,
-    /// `MaybeCrashAirplane`'s goods entry reset for one cargo.
-    pub landing_rating: unsafe extern "C" fn(u16, u8),
     /// The depot command's services, for `CMD_SEND_VEHICLE_TO_DEPOT`.
     pub mass: *const crate::vehicle_transactions::mass::Services,
     /// `AirportFTAClass::MovingData(position)`, with its assertion.
@@ -717,10 +715,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `PlayVehicleSound(v, event)`.
     fn vehicle_sound(&self, v: Vehicle, event: crate::newgrf_sound::VehicleSoundEvent) -> bool {
         Self::call(|| (self.vs.play_vehicle_sound)(v.base(), event))
-    }
-    /// `SndPlayVehicleFx(sound, v)`.
-    fn snd_play_vehicle_fx(&self, sound: SoundID, v: Vehicle) {
-        Self::call(|| (self.vs.play_sound)(v.base(), sound.0));
     }
     /// `AircraftVehInfo(v->engine_type)->sfx`.
     fn engine_sfx(&self, v: Vehicle) -> SoundID {
@@ -1139,7 +1133,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `PlayAircraftSound`.
     fn play_aircraft_sound(&self, v: Vehicle) {
         if !self.vehicle_sound(v, VehicleSoundEvent::VSE_START) {
-            self.snd_play_vehicle_fx(self.engine_sfx(v), v);
+            let sfx = self.engine_sfx(v);
+            Self::call(|| self.vs.snd_play_vehicle_fx(sfx, v.base()));
         }
     }
 
@@ -1567,7 +1562,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     if u32::from(sfx.0) < ORIGINAL_SAMPLE_COUNT {
                         sfx = SoundID::from(SoundFx::SND_18_TAKEOFF_HELICOPTER);
                     }
-                    self.snd_play_vehicle_fx(sfx, v);
+                    Self::call(|| self.vs.snd_play_vehicle_fx(sfx, v.base()));
                 }
             } else {
                 u.set_cur_speed(32);
@@ -2158,7 +2153,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         crate::station::spatial::modify_station_rating_around(self.ss, vt, b.owner(), -160, 30);
         if Self::call(|| (self.ss.disaster_sound)()) {
-            self.snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v);
+            Self::call(|| {
+                self.vs
+                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_12_EXPLOSION), v.base())
+            });
         }
     }
 
@@ -2186,10 +2184,26 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* Crash the airplane. Remove all goods stored at the station. */
+        let base = st.cast_mut().cast::<crate::station::BaseStation>();
+        let owner = Self::station_call(|| (crate::newgrf_station::stations(self.ss).owner)(base));
+        let resolver = crate::newgrf_station::services();
         for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.0 {
-            Self::station_call(|| unsafe {
-                (self.leaves.landing_rating)(v.targetairport().0, cargo);
-            });
+            let cargo = crate::cargo_type::CargoType(cargo);
+            // SAFETY: The live station's goods entry, written with no call between.
+            let ge = unsafe { crate::station_service::goods(owner, cargo) };
+            crate::raw_field::write_field!(ge, rating, 1);
+            let list = Self::station_call(|| (resolver.cargo_owner)(base, cargo.0));
+            if !list.is_null() {
+                // SAFETY: The goods entry's live list and the immutable storage table.
+                unsafe {
+                    crate::cargo_storage::StationCargoList::truncate(
+                        list.cast_mut(),
+                        &*resolver.cargo,
+                        u32::MAX,
+                        None,
+                    );
+                }
+            }
         }
 
         self.crash_airplane(v);
@@ -2259,7 +2273,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         );
 
         if !self.vehicle_sound(v, VehicleSoundEvent::VSE_TOUCHDOWN) {
-            self.snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v);
+            Self::call(|| {
+                self.vs
+                    .snd_play_vehicle_fx(SoundID::from(SoundFx::SND_17_SKID_PLANE), v.base())
+            });
         }
     }
 
@@ -3662,7 +3679,6 @@ crate::abi::layouts! {
         fta_position,
         hangar_exit,
         helipads,
-        landing_rating,
         mass,
         moving,
         next_aircraft,

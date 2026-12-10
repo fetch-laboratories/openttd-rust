@@ -775,7 +775,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     fta_position: unreachable1,
     hangar_exit: unreachable3,
     helipads: unreachable1,
-    landing_rating: unreachable2,
     mass: ptr::null(),
     moving: unreachable2,
     next_aircraft: unreachable1,

@@ -944,9 +944,20 @@ impl<'a> Game<'a> {
             DiagDirection::INVALID_DIAGDIR,
         )
     }
-    /// `IsTileType(tile, type)`.
-    fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
-        self.world().is_tile_type(tile, kind)
+    /// The company table, which `Backup<crate::company_type::CompanyID>` writes `_current_company` through.
+    fn company(&self) -> &crate::company::Services {
+        // SAFETY: Base maintenance names the shared static command and company tables.
+        unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() }
+    }
+    /// `Backup<crate::company_type::CompanyID> cur_company(_current_company, company)`: the company it saved.
+    fn backup_current_company(&self, company: Owner) -> crate::company_type::CompanyID {
+        let saved = crate::company_type::CompanyID((self.ss.current_company)());
+        (self.company().finance.set_current_company)(company.0);
+        saved
+    }
+    /// `cur_company.Restore()`.
+    fn restore_current_company(&self, saved: crate::company_type::CompanyID) {
+        (self.company().finance.set_current_company)(saved.0);
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
@@ -1165,7 +1176,9 @@ impl<'a> Game<'a> {
             return false;
         }
 
-        if self.is_tile_type(v.v.tile(), TileType::MP_TUNNELBRIDGE)
+        if self
+            .world()
+            .is_tile_type(v.v.tile(), TileType::MP_TUNNELBRIDGE)
             && dir_to_diag_dir(v.v.direction(), self.check())
                 == self.world().get_tunnel_bridge_direction(v.v.tile())
         {
@@ -1683,8 +1696,8 @@ impl<'a> Game<'a> {
         }
 
         /* Don't overtake in stations */
-        if self.is_tile_type(v.v.tile(), TileType::MP_STATION)
-            || self.is_tile_type(u.v.tile(), TileType::MP_STATION)
+        if self.world().is_tile_type(v.v.tile(), TileType::MP_STATION)
+            || self.world().is_tile_type(u.v.tile(), TileType::MP_STATION)
         {
             return;
         }
@@ -1816,7 +1829,7 @@ impl<'a> Game<'a> {
         let red_signals = track_status_to_red_signals(ts); // crossing
         let mut trackdirs = track_status_to_trackdir_bits(ts);
 
-        if self.is_tile_type(tile, TileType::MP_ROAD) {
+        if self.world().is_tile_type(tile, TileType::MP_ROAD) {
             if self.world().is_road_depot(tile)
                 && (!self.world().is_tile_owner(tile, v.v.owner())
                     || self.world().get_road_depot_direction(tile) == enterdir)
@@ -1824,7 +1837,7 @@ impl<'a> Game<'a> {
                 /* Road depot owned by another company or with the wrong orientation */
                 trackdirs = TrackdirBits::TRACKDIR_BIT_NONE;
             }
-        } else if self.is_tile_type(tile, TileType::MP_STATION)
+        } else if self.world().is_tile_type(tile, TileType::MP_STATION)
             && self.world().is_bay_road_stop_tile(tile)
         {
             /* Standard road stop (drive-through stops are treated as normal road) */
@@ -2053,7 +2066,7 @@ impl<'a> Game<'a> {
         if prev_state == RVSB_WORMHOLE || prev_state == RVSB_IN_DEPOT {
             let mut diag_dir = DiagDirection::INVALID_DIAGDIR;
 
-            if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
+            if self.world().is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 diag_dir = self.world().get_tunnel_bridge_direction(tile);
             } else if self.world().is_road_depot_tile(tile) {
                 diag_dir =
@@ -2157,9 +2170,8 @@ impl<'a> Game<'a> {
         // SAFETY: The leaf constructed a live native stack context and results in the slot.
         unsafe {
             let context = &*road;
-            let town = &*(*context.services).town;
             /* The 'current' company is not necessarily the owner of the vehicle. */
-            let cur_company = (town.exchange_company)(u32::from(c.0));
+            let cur_company = self.backup_current_company(c);
 
             context.do_build(
                 crate::command_type::DoCommandFlags::from_element(
@@ -2172,7 +2184,7 @@ impl<'a> Game<'a> {
                 crate::town_type::TownID::INVALID,
             );
 
-            (town.exchange_company)(cur_company);
+            self.restore_current_company(cur_company);
             let succeeded = context.succeeded();
             crate::witness::hit(if succeeded {
                 crate::witness::ROAD_TRAM_BUILD
@@ -2187,7 +2199,7 @@ impl<'a> Game<'a> {
     #[inline]
     fn individual_road_vehicle_controller(&self, v: Part, prev: Option<Part>) -> bool {
         if v.overtaking() != 0 {
-            if self.is_tile_type(v.v.tile(), TileType::MP_STATION) {
+            if self.world().is_tile_type(v.v.tile(), TileType::MP_STATION) {
                 /* Force us to be not overtaking! */
                 v.set_overtaking(0);
             } else {
@@ -2223,7 +2235,9 @@ impl<'a> Game<'a> {
                 }
             }
 
-            if self.is_tile_type(gp.new_tile, TileType::MP_TUNNELBRIDGE)
+            if self
+                .world()
+                .is_tile_type(gp.new_tile, TileType::MP_TUNNELBRIDGE)
                 && self
                     .vehicle_enter_tile(v.v, gp.new_tile, gp.x, gp.y)
                     .test(VehicleEnterTileState::EnteredWormhole)
@@ -2398,7 +2412,7 @@ impl<'a> Game<'a> {
 
                 let vets = self.vehicle_enter_tile(v.v, tile, x, y);
                 if vets.test(VehicleEnterTileState::CannotEnter) {
-                    if !self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
+                    if !self.world().is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                         v.v.set_cur_speed(0);
                         return false;
                     }
@@ -2411,7 +2425,7 @@ impl<'a> Game<'a> {
                     usize::from(v.state()),
                     usize::from(RVSB_IN_ROAD_STOP),
                     usize::from(RVSB_IN_DT_ROAD_STOP_END),
-                ) && self.is_tile_type(v.v.tile(), TileType::MP_STATION)
+                ) && self.world().is_tile_type(v.v.tile(), TileType::MP_STATION)
                 {
                     if is_reversing_road_trackdir(dir, self.check())
                         && is_inside_mm(
@@ -2443,7 +2457,10 @@ impl<'a> Game<'a> {
                     {
                         /* So, keep 'our' state */
                         dir = Trackdir(v.state());
-                    } else if self.world().is_station_road_stop_tile(v.v.tile()) {
+                    } else if self
+                        .world()
+                        .asserted(|m| crate::station_map::is_station_road_stop(m, v.v.tile()))
+                    {
                         /* We're not continuing our drive through road stop, so leave. */
                         // SAFETY: A live front owner; no owner access spans the stop update.
                         unsafe { crate::road_stop::leave_vehicle(self.ss, v.v, v.s.as_ptr()) };
@@ -3056,10 +3073,8 @@ impl<'a> Game<'a> {
         service!(self.vs.write_profit)(v.v, service!(self.vs.profit)(v.v).saturating_sub(cost));
         v.v.set_running_ticks(0);
 
-        // SAFETY: Base maintenance names the shared static command and company tables.
-        let company = unsafe { &*((*(*(*self.vs.maintenance).transaction).commands).company)() };
         crate::company::subtract_money_from_company_fract(
-            company.finance,
+            self.company().finance,
             v.v.owner(),
             cost,
             crate::economy_type::ExpensesType::EXPENSES_ROADVEH_RUN,

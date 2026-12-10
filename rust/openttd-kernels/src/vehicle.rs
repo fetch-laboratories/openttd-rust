@@ -157,6 +157,11 @@ impl VehicleServices {
         unsafe { crate::vehicle_base::set_next(record, next) };
     }
 
+    /// `SndPlayVehicleFx(sound, v)`: play a sound at a vehicle's position.
+    pub(crate) fn snd_play_vehicle_fx(&self, sound: crate::sound_type::SoundID, v: VehicleRef) {
+        (self.play_sound)(v, sound.0);
+    }
+
     /// The immutable process-wide vehicle resolver services.
     pub(crate) fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
         table(self.newgrf)

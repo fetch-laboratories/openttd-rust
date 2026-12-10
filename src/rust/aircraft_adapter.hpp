@@ -106,11 +106,6 @@ static void OPENTTD_RUST_CALL Aircraft_truncate_cargo(OpenTTDVehicle *vehicle) n
 	VehicleOf(vehicle)->cargo.Truncate();
 }
 
-static void OPENTTD_RUST_CALL Aircraft_landing_rating(uint16_t station_id, uint8_t cargo) noexcept
-{
-	GoodsEntry &ge = Station::Get(station_id)->goods[cargo]; ge.rating = 1; if (ge.HasData()) ge.GetData().cargo.Truncate();
-}
-
 static void OPENTTD_RUST_CALL Aircraft_service_order(OpenTTDAircraftVehicle vehicle, uint16_t station) noexcept
 {
 	Aircraft::From(VehicleOf(vehicle.handle))->current_order.MakeGoToDepot(StationID{static_cast<uint16_t>(station)}, OrderDepotTypeFlag::Service);
@@ -151,7 +146,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.fta_position = Aircraft_fta_position,
 	.hangar_exit = Aircraft_hangar_exit,
 	.helipads = Aircraft_helipads,
-	.landing_rating = Aircraft_landing_rating,
 	.mass = &GetVehicleMassServices(),
 	.moving = Aircraft_moving,
 	.next_aircraft = Aircraft_next_aircraft,
