@@ -303,7 +303,9 @@ mod tests {
             result = INVENTORY.gate("origin/rust-migration", "head")
         return result, [str(call.args[0]) for call in printed.call_args_list]
 
-    def test_a_kept_fixture_call_passes_and_expires_with_its_fixture_or_call(self) -> None:
+    def test_a_kept_fixture_call_passes_and_expires_with_its_fixture_or_call(
+        self,
+    ) -> None:
         kept = FINISHED_BASE.replace(
             "    slope_raw(tile);\n",
             "    slope_raw(tile);\n    unsafe { openttd_rust_kept(tile) };\n",

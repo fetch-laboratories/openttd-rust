@@ -1077,9 +1077,13 @@ def kept_fixture_problems(head: str, files: list[str]) -> list[str]:
     for call in KEPT_FIXTURE_CALLS:
         if call.path not in files:
             continue
-        where = f"{FINISHED}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
+        where = (
+            f"{FINISHED}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
+        )
         if show(head, call.fixture) is None:
-            problems.append(f"{where}: fixture {call.fixture} is gone; delete the entry")
+            problems.append(
+                f"{where}: fixture {call.fixture} is gone; delete the entry"
+            )
             continue
         source = show(head, call.path) or ""
         if not any(
