@@ -54,23 +54,23 @@ def candidate_entries(binary: Path | None) -> tuple[str, ...]:
 # Drawing workloads count C++ drawing, which both builds still share (#566).
 DRAW_ENTRY = "ViewportDoDraw(Viewport const&, int, int, int, int)"
 
-# Quiet speed pass at f80cbafdf4 (merge 75), the first after the host's hardware
-# change of 2026-11-23 (docs/rust-migration.md#hardware): ratio is the median of
-# four three-pair medians; Ir and compatible identity come from profiles of the
-# same build. The three-pass record restarted with this pass, so each scenario
-# has one pass so far and decisions use the mean of the passes it has
-# (docs/speed.md). The drawing workload is anchored for projection only;
-# speed_budget applies no ceiling to it.
-SPEED_HEAD = "f80cbafdf4"
+# Quiet speed pass at 764d26e0b9 (merge 179), the second since the host's
+# hardware change of 2026-11-23 (docs/rust-migration.md#hardware); the first was
+# at f80cbafdf4 (merge 75). A ratio is the median of four three-pair medians; Ir
+# and compatible identity come from profiles of the anchored build. Each scenario
+# has two passes of the three-pass record, and decisions use the mean of the
+# passes it has (docs/speed.md). The drawing workload is anchored for projection
+# only; speed_budget applies no ceiling to it.
+SPEED_HEAD = "764d26e0b9"
 # fmt: off
 SPEED_PASS = (
-    ("generate-tgp-256-1", (1.1724880276447516,), 2787693321, "80a4b78cf914a844b878c8faceeeccef95550eeb19cdf2aac21a9a6d01559cb5"),
-    ("play-opus-55-167-002-manual", (1.3178179039495106,), 26128713751, "f7e4b938a0aba87e6b73b230b1570be9884ddd79c59fcd64a542f2de8da7f011"),
-    ("play-grok-159-001-manual", (1.3355973518446413,), 25061181180, "cf37717b30ad6d3ff1c97d0789c7dcb3993a3dae08e0e114c43b651c0556f58e"),
-    ("play-padhattan-ridge-1996-manual", (1.3192425336396454,), 4424761002, "a398b5efb4723c87f1fdf55d6c8de34d8f9066c8e39df27bb0839783821170e0"),
-    ("play-padhattan-ridge-2000-manual", (1.401372931598286,), 7333932545, "51dcb7d20e1287f3d3b74d0c2a7061b2266428d2480aeed0cd0e6a2a9ecc6e0f"),
-    ("play-padhattan-ridge-2016-manual", (1.3435819383028007,), 13602478108, "4274daefe463ed4d38abe55ea85c249126f7c52f5e8d4a46bc142b760c5a02ab"),
-    ("draw-padhattan-ridge-1996-giant", (1.0045766830044824,), 2154272967, "e13bf4370828875a436868f6b80e921b0ecf47ebdbd71d5785392d6a9e29de94"),
+    ("generate-tgp-256-1", (1.1724880276447516, 1.1576073338925625), 2747844701, "056dcf27959d6322cc470f3e3abac85d169eaa0629faaafd4998faa75286dbfe"),
+    ("play-opus-55-167-002-manual", (1.3178179039495106, 1.227653856191206), 25616501924, "93e65838192708d6b8651c37b7a94c718ce42e56e87e5bf97e47721879b2ae4a"),
+    ("play-grok-159-001-manual", (1.3355973518446413, 1.2532485995290026), 24565348577, "0f70cfb63adb6f31073b2fed7777405a148473704882e054b866b84cf991e649"),
+    ("play-padhattan-ridge-1996-manual", (1.3192425336396454, 1.2856850213044904), 4366696904, "8eacfae40b3226733e8bf35deee540b4a62da4c0dc6f55ccfdeda025015f5b2b"),
+    ("play-padhattan-ridge-2000-manual", (1.401372931598286, 1.3255036459442198), 7184010619, "b7cc64653ec8bfc44cfe8c8d683c07cc928b1f331bdb72a0b1fa7af19ddf300d"),
+    ("play-padhattan-ridge-2016-manual", (1.3435819383028007, 1.30061333660614), 13334684145, "49bf5bb7734bc993a4313faa59f35c0e1a09f0d8bd1f7ae1bb6322bba67867f8"),
+    ("draw-padhattan-ridge-1996-giant", (1.0045766830044824, 1.0091331374736192), 2153982133, "2f8b81c138688523575fc889955660cefd70c6278dd3498e7f4c91716517d46b"),
 )
 # Loop Ir at the anchor, in SPEED_PASS order, for projecting instruction-count growth.
 SPEED_INTEGRATED = SPEED_HEAD, tuple(ir for _, _, ir, _ in SPEED_PASS)
