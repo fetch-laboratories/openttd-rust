@@ -143,10 +143,7 @@ fn spawn_thread(s: &Services, job: *mut Job) {
 /// [`spawn_thread`]'s fallback. The handlers' abort test comes first, so that a job `Clear`
 /// aborted reads nothing more; then the worker observes the cargo's classes and the map's
 /// dimensions and runs the handlers over its job.
-#[allow(
-    unsafe_code,
-    reason = "runs the job's worker"
-)]
+#[allow(unsafe_code, reason = "runs the job's worker")]
 pub(crate) fn run(s: &Services, job: *mut Job) {
     if Job::is_job_aborted(job) {
         return;
