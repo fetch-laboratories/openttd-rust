@@ -1194,12 +1194,13 @@ impl Commands<'_> {
                     );
                 }
             }
-            TownAction::Bribe => {
+            // `TownAction::Bribe`, the last entry of `_town_action_proc`; the bounds check
+            // above leaves no other value.
+            _ => {
                 if execute {
                     self.town_action_bribe(t);
                 }
             }
-            _ => unreachable!(),
         }
         true
     }

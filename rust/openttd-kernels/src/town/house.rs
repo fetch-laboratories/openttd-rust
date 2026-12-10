@@ -899,7 +899,7 @@ impl<'a> House<'a> {
                         self.town_generate_cargo_binomial(t, mail, hs.mail, &stations);
                     }
                 }
-                _ => unreachable!("NOT_REACHED"),
+                _ => crate::services_assert::not_reached(),
             }
         }
         let cur_company = (self.l.exchange_company)(u32::from(CompanyID::TOWN.0));

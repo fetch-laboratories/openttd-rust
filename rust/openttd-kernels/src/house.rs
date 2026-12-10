@@ -32,7 +32,7 @@ pub(crate) fn get_climate_mask_for_landscape(landscape: LandscapeType) -> HouseZ
             )),
         LandscapeType::Tropic => HouseZones::from_element(HouseZone::ClimateSubtropic),
         LandscapeType::Toyland => HouseZones::from_element(HouseZone::ClimateToyland),
-        _ => unreachable!("landscape"),
+        _ => crate::services_assert::not_reached(),
     }
 }
 

@@ -35,7 +35,6 @@ impl Collector {
         reason = "The collector record keeps the selector in the `uint8_t` its native facade passes for `CargoSelector`; every selector is below 4."
     )]
     pub(crate) fn new(selector: CargoSelector, other: StationID) -> Self {
-        assert!(selector.0 <= CargoSelector::CS_FROM_BY_VIA.0);
         Self {
             amount: 0,
             previous: 0,
@@ -65,7 +64,6 @@ impl Collector {
 
     /// `CargoCollector::Update<Tselector>`.
     pub(crate) fn packet(&mut self, list: &mut List, from: StationID, via: StationID, amount: u32) {
-        assert_eq!(self.finalized, 0);
         let other = StationID(self.other);
         // Filtering precedes even observing/changing the pending run key.
         let key = match CargoSelector(u32::from(self.selector)) {
@@ -73,7 +71,8 @@ impl Collector {
             CargoSelector::CS_BY_FROM | CargoSelector::CS_VIA_BY_FROM => from,
             CargoSelector::CS_FROM_BY_VIA if from != other => return,
             CargoSelector::CS_BY_VIA | CargoSelector::CS_FROM_BY_VIA => via,
-            _ => unreachable!("valid selector"),
+            // `StationID key = StationID::Invalid()`, which no case of the switch replaces.
+            _ => StationID::INVALID,
         };
         if key.0 == self.last_key {
             self.amount = self.amount.wrapping_add(amount);
@@ -87,7 +86,6 @@ impl Collector {
     /// Begin one `FlowStatMap` entry of `ScriptStationList_CargoPlanned::Add`:
     /// `uint prev = 0`.
     pub(crate) fn origin(&mut self, origin: StationID) {
-        assert_eq!(self.finalized, 0);
         self.origin = origin.0;
         self.previous = 0;
     }

@@ -1190,8 +1190,9 @@ fn change_industry_production(
                 0x9..=0xC => mul = (res - 0x7) as u8,
                 // decrement production; increment production
                 0xD | 0xE => increment = if res == 0x0D { -1 } else { 1 },
-                // Set production to third byte of register 0x100
-                0xF => {
+                // Set production to third byte of register 0x100: 0xF, the one value of
+                // `GB(res, 0, 4)` left.
+                _ => {
                     unsafe {
                         (*state).prod_level = crate::math::clamp(
                             gb(reg[0] as u32, 16, 8) as i32,
@@ -1202,7 +1203,6 @@ fn change_industry_production(
                     }
                     recalculate_multipliers = true;
                 }
-                _ => unreachable!(),
             }
         }
     } else if monthly == original_economy

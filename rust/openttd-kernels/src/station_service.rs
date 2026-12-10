@@ -2395,7 +2395,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 // Convert to old units.
                 crate::aircraft::speed_old_units(u32::from(front.cached_max_speed())) as i32
             }
-            _ => unreachable!("original NOT_REACHED vehicle type"),
+            _ => crate::services_assert::not_reached(),
         };
         /* if last speed is 0, we treat that as if no vehicle has ever visited the station. */
         unsafe {
