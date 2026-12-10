@@ -1,0 +1,53 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_auth_create_client_to_server_encryption_handler": 1,
+      "rust/expanded.rs | openttd_rust_auth_create_server_to_client_encryption_handler": 1,
+      "rust/expanded.rs | openttd_rust_content_select_upgrade": 1,
+      "rust/expanded.rs | openttd_rust_str_compare_ignore_case": 1,
+      "rust/expanded.rs | openttd_rust_str_contains_ignore_case": 1,
+      "rust/expanded.rs | openttd_rust_str_ends_with_ignore_case": 1,
+      "rust/expanded.rs | openttd_rust_str_equals_ignore_case": 1,
+      "rust/expanded.rs | openttd_rust_str_starts_with_ignore_case": 1
+    },
+    "reason": "One export for each original function in place of a selector argument: StrCompareIgnoreCase, StrEqualsIgnoreCase, StrStartsWithIgnoreCase, StrEndsWithIgnoreCase and StrContainsIgnoreCase replace openttd_rust_bytes_case's mode; SelectAll and SelectUpgrade replace select_all's flag; CreateClientToServerEncryptionHandler and CreateServerToClientEncryptionHandler replace openttd_rust_auth_stream_new's side. Net six exports (#1190 S4-2).",
+    "existing_alternatives": "The selector exports, which are the opcode-dispatch design fault docs/porting.md names.",
+    "retiring_owner": "#3 for src/string.cpp's five case functions; #669's content and encryption-handler parts for the other three",
+    "retirement_condition": "The port of each export's C++ caller: src/string.cpp's case functions, ClientNetworkContentSocketHandler::SelectAll/SelectUpgrade and the RustAuthentication handlers' Create*EncryptionHandler."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-setting_addresses.h": 18
+    },
+    "reason": "Eighteen _settings_client.network fields Rust reads move from single-call service slots (a header row, an inline settings_services.h function and a table initializer each) to addresses in the shared SettingAddresses catalog, read in place as reload_cfg and participate_survey are (#1190 S4-9).",
+    "existing_alternatives": "The nineteen one-call reader slots, which are the reader-per-call-site design fault.",
+    "retiring_owner": "#3",
+    "retirement_condition": "The settings storage moves to Rust and SettingAddresses is no longer needed for these fields."
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/network_connection.cpp": 1
+    },
+    "reason": "The kept ack-exception test stubs the one IConsoleCmdExec slot of a copied session table instead of the deleted on_server_connect slot of the network frame table (#1190 S4-4).",
+    "existing_alternatives": "The deleted per-script slot.",
+    "retiring_owner": "#669's network parts",
+    "retirement_condition": "The port of ServerNetworkGameSocketHandler's native receive path, with which network_connection.cpp's native tests retire."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/migration/windows-abi.cpp": 4
+    },
+    "reason": "The Windows ABI probe calls each of the five case exports that replace openttd_rust_bytes_case's one call (#1190 S4-2).",
+    "existing_alternatives": "One probe call of the selector export.",
+    "retiring_owner": "#3",
+    "retirement_condition": "The port of src/string.cpp's case functions retires the exports and their probe calls."
+  }
+]
