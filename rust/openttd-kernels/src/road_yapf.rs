@@ -1302,15 +1302,15 @@ mod tests {
     }
     /// A search for a road vehicle record that lives for the test process, with no order.
     fn search(s: &Services, input: Input) -> CYapfRoad<'_> {
-        search_to(s, input, OrderType::OT_NOTHING)
+        search_to(s, input, OrderType::OT_NOTHING, 0)
     }
     /// A search for a road vehicle record that lives for the test process, whose current
-    /// order is of `order_type`.
+    /// order's stored type byte is `order_type` and its destination `dest`.
     #[allow(
         unsafe_code,
         reason = "attaches the leaked order state to the live record"
     )]
-    fn search_to(s: &Services, input: Input, order_type: OrderType) -> CYapfRoad<'_> {
+    fn search_to(s: &Services, input: Input, order_type: OrderType, dest: u16) -> CYapfRoad<'_> {
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_ROAD,
@@ -1319,7 +1319,7 @@ mod tests {
             current_order: std::mem::MaybeUninit::new(crate::orders::Order {
                 r#type: order_type.0,
                 flags: 0,
-                dest: 0,
+                dest,
                 refit_cargo: 0,
                 wait_time: 0,
                 travel_time: 0,
@@ -1546,7 +1546,7 @@ mod tests {
             },
             6,
         );
-        let mut pf = search_to(&s, input(), OrderType::OT_GOTO_STATION);
+        let mut pf = search_to(&s, input(), OrderType::OT_GOTO_STATION, 0);
         let mut state = crate::road::State::default();
         // A destination origin node on tile 2, where the vehicle's next tile is
         // tile 3: unreachable from SetOrigin, which places every origin on it.
@@ -1568,6 +1568,37 @@ mod tests {
         assert_eq!(td, Trackdir::TRACKDIR_X_NE);
         assert_eq!(FAILED_ASSERTIONS.get(), 1);
         assert!(state.path.is_empty());
+        // Leave the thread's fixture map empty, as `shared` installs it.
+        shared();
+    }
+
+    thread_local! {
+        static ASKED_STATION: Cell<Option<u16>> = const { Cell::new(None) };
+    }
+    extern "C" fn asked_station(id: u16) -> *mut crate::station::BaseStation {
+        ASKED_STATION.set(Some(id));
+        NonNull::dangling().as_ptr()
+    }
+
+    /// `SetDestination` reads the live order: a waypoint order, whose stored type byte carries
+    /// a flag above the type bits, selects the waypoint of its destination as a road-waypoint
+    /// destination, at the tile `CalcClosestStationTile` gives for an absent area (the sign).
+    #[test]
+    fn a_waypoint_order_selects_its_waypoint_as_the_destination() {
+        let s = Services {
+            base_station: asked_station,
+            ..shared()
+        };
+        ASKED_STATION.set(None);
+        let waypoint = OrderType(OrderType::OT_GOTO_WAYPOINT.0 | 0x40);
+        let mut pf = search_to(&s, input(), waypoint, 4321);
+        pf.set_destination();
+        assert_eq!(ASKED_STATION.get(), Some(4321));
+        assert_eq!(pf.dest_station, crate::station_type::StationID(4321));
+        assert_eq!(pf.station_type, crate::station_type::StationType::RoadWaypoint);
+        assert_eq!(pf.dest_tile, TileIndex(7));
+        assert_eq!(pf.dest_trackdirs, TrackdirBits::INVALID_TRACKDIR_BIT);
+        assert_eq!(FAILED_ASSERTIONS.get(), 0);
         // Leave the thread's fixture map empty, as `shared` installs it.
         shared();
     }
