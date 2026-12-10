@@ -4,9 +4,7 @@
 #define RUST_GRF_BINDINGS_TABLE_H
 #include "service_defaults.hpp"
 #include "../newgrf.h"
-struct OpenTTDEngine;
 struct ObjectSpec;
-#include "../engine_type.h"
 struct OpenTTDGrfBindingServices {
 	bool (*badge_bind)(GRFFile *, uint16_t, uint8_t, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(badge_bind);
 	void (*canal_bind)(uint8_t, const GRFFile *, const SpriteGroup *) noexcept OPENTTD_SERVICE_DEFAULT(canal_bind);
