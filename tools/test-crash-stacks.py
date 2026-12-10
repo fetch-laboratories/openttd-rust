@@ -142,7 +142,10 @@ class CrashStackTests(unittest.TestCase):
             run=run,
             select_role=lambda role: {},
         )
-        with patch.object(migration, "clippy_command", return_value=["clippy"]):
+        with (
+            patch.object(migration, "clippy_command", return_value=["clippy"]),
+            patch.object(migration, "COMMON_LOCAL", self.root),
+        ):
             migration.command_rust_checks(execution)
         tests = ran["rust-tests"]
         stacks = self.root / migration.CRASH_STACKS

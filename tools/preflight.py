@@ -27,13 +27,15 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NamedTuple, TypedDict
+from typing import Any, NamedTuple, TypedDict, cast
 
 import preflight_stamp
 import quick_workflow
+import validation_execution
 import yaml
 from validation_execution import file_lock
 
@@ -94,6 +96,9 @@ STOP_SECONDS = 5
 INF = float("inf")
 STOPS = (signal.SIGTERM, signal.SIGHUP)
 STOPS_AND_INT = {signal.SIGINT, *STOPS}
+# A --step run whose steps last took this long in all, each recorded, takes no
+# build slot: a gate rerun of seconds does not wait out two builds.
+SLOTLESS_SECONDS = 60
 # Set when a parallel run is being stopped: a step launched after it stops at once.
 STOPPING = threading.Event()
 SHELL = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c"]
@@ -317,6 +322,9 @@ def launch(
                     stdout=output,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
+                    # The held build slot stays held until the last step exits,
+                    # even if preflight is killed and skips stopping its steps.
+                    pass_fds=validation_execution.HELD_SLOTS,
                 )
             ACTIVE.add(process)
     except BaseException:
@@ -429,15 +437,21 @@ class Run(TypedDict):
     jobs: int
     seconds: int
     failed: list[str]
+    # Whole seconds waited for a build slot before the run; 0 on lines older
+    # than the slots (#1178).
+    waited: int
 
 
-def record_run(head: str, jobs: int, seconds: float, failed: list[str]) -> None:
+def record_run(
+    head: str, jobs: int, seconds: float, failed: list[str], waited: int = 0
+) -> None:
     entry = Run(
         at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         head=head,
         jobs=jobs,
         seconds=round(seconds),
         failed=failed,
+        waited=waited,
     )
     path = migration.COMMON_LOCAL / RUNS
     try:
@@ -461,8 +475,10 @@ def utc(text: str) -> datetime.datetime:
 
 
 def intact(entry: object) -> bool:
-    """Whether a decoded line has every field of a Run, each of its type."""
-    if not isinstance(entry, dict) or set(entry) != set(Run.__annotations__):
+    """Whether a decoded line has every field of a Run, each of its type; a line
+    from before the slots has no `waited`."""
+    fields = set(Run.__annotations__)
+    if not isinstance(entry, dict) or set(entry) not in (fields, fields - {"waited"}):
         return False
     try:
         utc(entry["at"])
@@ -470,7 +486,9 @@ def intact(entry: object) -> bool:
         return False
     return (
         isinstance(entry["head"], str)
-        and all(isinstance(entry[key], int) for key in ("jobs", "seconds"))
+        and all(
+            isinstance(entry.get(key, 0), int) for key in ("jobs", "seconds", "waited")
+        )
         and isinstance(entry["failed"], list)
         and all(isinstance(name, str) for name in entry["failed"])
     )
@@ -489,7 +507,7 @@ def read_runs(path: Path) -> tuple[list[Run], int]:
         except ValueError:  # UnicodeDecodeError and JSONDecodeError
             entry = None
         if intact(entry):
-            runs.append(entry)
+            runs.append(cast(Run, {"waited": 0, **cast(dict[str, Any], entry)}))
         else:
             unreadable += 1
     return runs, unreadable
@@ -516,10 +534,12 @@ def report_runs(since: str) -> int:
     seconds = sorted(entry["seconds"] for entry in runs)
     failed = sum(bool(entry["failed"]) for entry in runs)
     heads = len({entry["head"] for entry in runs})
+    waited = sum(entry["waited"] for entry in runs)
     print(
         f"{len(runs)} full runs since {since} on {heads} heads, {failed} failed; "
         f"median {statistics.median(seconds):.0f}s, longest {seconds[-1]}s, "
-        f"{sum(seconds) / 60:.0f} minutes in all"
+        f"{sum(seconds) / 60:.0f} minutes in all, "
+        f"{waited / 60:.0f} minutes waited for a build slot"
     )
     return 0
 
@@ -801,18 +821,24 @@ def stale(base: str) -> str:
 def execute(
     options: argparse.Namespace,
     chosen: list[Step],
-    env: dict[str, str],
     logs: Path,
     head: str,
 ) -> Verdicts:
-    """Run the chosen steps, in workflow order with --jobs 1; log a full run."""
-    started = time.monotonic()
-    if options.jobs == 1:
-        verdicts = serial(chosen, env, logs, options.keep_going)
-    else:
-        verdicts = run_steps(chosen, env, logs, options.jobs, options.keep_going)
+    """Run the chosen steps, in workflow order with --jobs 1, under a build
+    slot if the run needs one; log a full run with the seconds it waited for
+    the slot, which its own seconds leave out."""
+    with slot(options, chosen) as waited:
+        # Built inside the slot, so each step's environment names it.
+        env = environment()
+        started = time.monotonic()
+        if options.jobs == 1:
+            verdicts = serial(chosen, env, logs, options.keep_going)
+        else:
+            verdicts = run_steps(chosen, env, logs, options.jobs, options.keep_going)
     if not options.step:
-        record_run(head, options.jobs, time.monotonic() - started, verdicts.failed)
+        record_run(
+            head, options.jobs, time.monotonic() - started, verdicts.failed, waited
+        )
     return verdicts
 
 
@@ -850,6 +876,31 @@ def main() -> int:
             signal.signal(number, handler)
 
 
+def needs_slot(options: argparse.Namespace, chosen: list[Step]) -> bool:
+    """Whether a run takes a build slot: every full run, and a --step run of the
+    Rust checks or the probe compile, whatever their last time, since a failed
+    attempt records its short one. Another --step run takes one unless each of
+    its steps has a recorded time and they sum to under SLOTLESS_SECONDS."""
+    names = [step.name for step in chosen]
+    if not options.step or RUST_CHECKS in names or PROBES in names:
+        return True
+    last = last_timings()
+    if any(not isinstance(last.get(name), (int, float)) for name in names):
+        return True
+    return sum(last[name] for name in names) >= SLOTLESS_SECONDS
+
+
+@contextlib.contextmanager
+def slot(options: argparse.Namespace, chosen: list[Step]) -> Generator[int, None, None]:
+    """Hold a build slot for the run if it needs one, whose descriptor every
+    step inherits; yields the whole seconds waited."""
+    if not needs_slot(options, chosen):
+        yield 0
+        return
+    with migration.build_slot("preflight") as held:
+        yield held.waited if held else 0
+
+
 def check(options: argparse.Namespace) -> int:
     try:
         if options.fast:
@@ -874,10 +925,9 @@ def check(options: argparse.Namespace) -> int:
             print(warning, flush=True)
         logs = migration.LOCAL / "preflight" / time.strftime("%Y%m%d-%H%M%S")
         logs.mkdir(parents=True, exist_ok=True)
-        env = environment()
-        started = time.monotonic()
         chosen = [step for step in steps if step.name in names]
-        verdicts = execute(options, chosen, env, logs, head)
+        started = time.monotonic()
+        verdicts = execute(options, chosen, logs, head)
         # A step can change tracked files; the summary describes the end state too.
         warning = warning or uncommitted()
         if not verdicts.failed:

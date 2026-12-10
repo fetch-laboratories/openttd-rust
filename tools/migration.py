@@ -23,7 +23,8 @@ from typing import Any, Protocol
 import evidence_replacements
 import vcs
 from simulation.configuration import Configuration, configure
-from validation_execution import file_lock, run_logged
+from validation_execution import SLOT_VARIABLE, Slot, file_lock, run_logged
+from validation_execution import build_slot as slot_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
@@ -431,6 +432,27 @@ def git(*args: str, cwd: Path = ROOT) -> str:
     return vcs.git(*args, cwd=cwd).strip()
 
 
+# The clone's build slots, which bound the full preflights and builds that run
+# at once in all its worktrees (#1178).
+BUILD_SLOTS = "build-slots"
+
+
+@contextmanager
+def build_slot(command: str) -> Generator[Slot | None, None, None]:
+    """Hold one of the clone's build slots, labelled with the command and this
+    worktree; taken before any build lock, so the order is the same everywhere."""
+    with slot_lock(COMMON_LOCAL / BUILD_SLOTS, label=f"{command} in {ROOT}") as slot:
+        yield slot
+
+
+def slot_environment(env: Mapping[str, str]) -> dict[str, str]:
+    """A child's environment naming this process's build slot while it is
+    inside one, so the child takes none of its own, and without it after."""
+    held = os.environ.get(SLOT_VARIABLE)
+    child = {key: value for key, value in env.items() if key != SLOT_VARIABLE}
+    return {**child, SLOT_VARIABLE: held} if held else child
+
+
 @contextmanager
 def reference_lock(shared: bool = False) -> Generator[None, None, None]:
     """Serialize reference checkout/build/test across concurrent worktree runs.
@@ -557,107 +579,110 @@ def record_instruction_build(
 
 
 def build_games(execution: Execution) -> None:
-    args, run = execution.args, execution.run
-    builds, report = execution.builds, execution.report
-    cache_executable = execution.cache_executable
-    instruction_mode = execution.instruction_mode
-    select_role = execution.select_role
-    common = [
-        "-G",
-        "Ninja",
-        "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-        "-DOPTION_USE_ASSERTS=ON",
-        "-DOPTION_DEDICATED=OFF",
-        "-DCMAKE_DISABLE_FIND_PACKAGE_Grfcodec=ON",
-        "-DBUILD_TESTING=ON",
-    ]
-    if args.sanitize or args.tsan:
-        common += [
-            f"-DCMAKE_{kind}_FLAGS={TSAN_FLAGS if args.tsan else SANITIZER_FLAGS}"
-            for kind in ("C", "CXX", "EXE_LINKER")
-        ]
-    if args.action == "tools":
-        builds = {"candidate": LOCAL / "build-tools-rust"}
+    """Configure and build each game under a build slot, taken before the
+    build locks; a caller's games run after the slot is released."""
+    with build_slot(f"migration.py {execution.args.action}"):
+        args, run = execution.args, execution.run
+        builds, report = execution.builds, execution.report
+        cache_executable = execution.cache_executable
+        instruction_mode = execution.instruction_mode
+        select_role = execution.select_role
         common = [
             "-G",
             "Ninja",
             "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
-            "-DOPTION_USE_ASSERTS=OFF",
+            "-DOPTION_USE_ASSERTS=ON",
+            "-DOPTION_DEDICATED=OFF",
+            "-DCMAKE_DISABLE_FIND_PACKAGE_Grfcodec=ON",
+            "-DBUILD_TESTING=ON",
         ]
-    if args.action == "coverage":
-        common += [
-            "-DCMAKE_C_COMPILER=gcc",
-            "-DCMAKE_CXX_COMPILER=g++",
-            "-DCMAKE_C_FLAGS=--coverage",
-            "-DCMAKE_CXX_FLAGS=--coverage",
-            "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-            "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
-            "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
-            "-DBUILD_TESTING=OFF",
-        ]
-    common.extend(compiler_cache_options(cache_executable))
-    for name, build in builds.items():
-        with (
-            reference_lock()
-            if name == "reference" and args.action != "coverage"
-            else candidate_lock(build)
-        ):
-            # Other worktrees rebuild the shared pinned reference concurrently;
-            # its record stays bound to the executable digest instead.
-            if name != "reference":
-                (build / "instruction-build.json").unlink(missing_ok=True)
-            env = select_role(name)
-            source = REFERENCE.resolve() if name == "reference" else ROOT
-            extra = (
-                []
-                if name == "reference"
-                else [
-                    "-DBINARY_NAME=openttd-rust",
-                    *deps_build_options(),
-                ]
-            )
-            if args.action == "tools":
-                extra.append("-DOPTION_TOOLS_ONLY=ON")
-            configure = [
-                "cmake",
-                "-S",
-                str(source),
-                "-B",
-                str(build),
-                *common,
-                *extra,
+        if args.sanitize or args.tsan:
+            common += [
+                f"-DCMAKE_{kind}_FLAGS={TSAN_FLAGS if args.tsan else SANITIZER_FLAGS}"
+                for kind in ("C", "CXX", "EXE_LINKER")
             ]
-            # Ninja reruns CMake itself when any CMake input changes, so an
-            # explicit configure is only needed when the cache lacks a requested value.
-            if configured_as(build, source, configure, env):
-                print(
-                    f"{name}-configure: CMakeCache already matches; reusing {build}",
-                    flush=True,
+        if args.action == "tools":
+            builds = {"candidate": LOCAL / "build-tools-rust"}
+            common = [
+                "-G",
+                "Ninja",
+                "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+                "-DOPTION_USE_ASSERTS=OFF",
+            ]
+        if args.action == "coverage":
+            common += [
+                "-DCMAKE_C_COMPILER=gcc",
+                "-DCMAKE_CXX_COMPILER=g++",
+                "-DCMAKE_C_FLAGS=--coverage",
+                "-DCMAKE_CXX_FLAGS=--coverage",
+                "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
+                "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O0 -g -DNDEBUG",
+                "-DCMAKE_EXE_LINKER_FLAGS=--coverage",
+                "-DBUILD_TESTING=OFF",
+            ]
+        common.extend(compiler_cache_options(cache_executable))
+        for name, build in builds.items():
+            with (
+                reference_lock()
+                if name == "reference" and args.action != "coverage"
+                else candidate_lock(build)
+            ):
+                # Other worktrees rebuild the shared pinned reference concurrently;
+                # its record stays bound to the executable digest instead.
+                if name != "reference":
+                    (build / "instruction-build.json").unlink(missing_ok=True)
+                env = select_role(name)
+                source = REFERENCE.resolve() if name == "reference" else ROOT
+                extra = (
+                    []
+                    if name == "reference"
+                    else [
+                        "-DBINARY_NAME=openttd-rust",
+                        *deps_build_options(),
+                    ]
                 )
-            else:
-                run(f"{name}-configure", configure)
-            report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
-                build, cache_executable
-            )
-            if name == "candidate":
-                report["rust_configuration"] = rust_configuration(build)
-            if args.action != "tools":
-                supply_graphics(build)
-            # Sanitized trees build only the game and its runtime data: the test
-            # executables would also run under ASan during test discovery.
-            targets = ["--target", "openttd", "regression_files"]
-            run(
-                f"{name}-build",
-                ["cmake", "--build", str(build), "--parallel", str(args.jobs)]
-                + (
-                    targets
-                    if args.sanitize or args.tsan or args.action == "coverage"
-                    else []
-                ),
-            )
-            sanitized_rust_tests(execution, name, build)
-            if instruction_mode:
-                record_instruction_build(report, build, source, name, env)
+                if args.action == "tools":
+                    extra.append("-DOPTION_TOOLS_ONLY=ON")
+                configure = [
+                    "cmake",
+                    "-S",
+                    str(source),
+                    "-B",
+                    str(build),
+                    *common,
+                    *extra,
+                ]
+                # Ninja reruns CMake itself when any CMake input changes, so an
+                # explicit configure is only needed when the cache lacks a requested value.
+                if configured_as(build, source, configure, env):
+                    print(
+                        f"{name}-configure: CMakeCache already matches; reusing {build}",
+                        flush=True,
+                    )
+                else:
+                    run(f"{name}-configure", configure)
+                report[f"{name}_compiler_settings"] = verify_compiler_cache_options(
+                    build, cache_executable
+                )
+                if name == "candidate":
+                    report["rust_configuration"] = rust_configuration(build)
+                if args.action != "tools":
+                    supply_graphics(build)
+                # Sanitized trees build only the game and its runtime data: the test
+                # executables would also run under ASan during test discovery.
+                targets = ["--target", "openttd", "regression_files"]
+                run(
+                    f"{name}-build",
+                    ["cmake", "--build", str(build), "--parallel", str(args.jobs)]
+                    + (
+                        targets
+                        if args.sanitize or args.tsan or args.action == "coverage"
+                        else []
+                    ),
+                )
+                sanitized_rust_tests(execution, name, build)
+                if instruction_mode:
+                    record_instruction_build(report, build, source, name, env)
 
 
 # Where crash_stacks.py writes a crashed test binary's full stacks.
@@ -691,16 +716,17 @@ def with_crash_stacks(name: str, text: str, evidence: Path) -> str:
 def command_rust_checks(execution: Execution) -> None:
     run = execution.run
     tests = [*crash_runner(execution.evidence / CRASH_STACKS), "test"]
-    for name, command in (
-        ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
-        (
-            "rust-check",
-            ["cargo", "check", "--workspace", "--all-targets", "--locked"],
-        ),
-        ("rust-clippy", clippy_command()),
-        ("rust-tests", [*tests, "--workspace", "--locked"]),
-    ):
-        run(name, command)
+    with build_slot("migration.py rust checks"):
+        for name, command in (
+            ("rust-fmt", ["cargo", "fmt", "--all", "--", "--check"]),
+            (
+                "rust-check",
+                ["cargo", "check", "--workspace", "--all-targets", "--locked"],
+            ),
+            ("rust-clippy", clippy_command()),
+            ("rust-tests", [*tests, "--workspace", "--locked"]),
+        ):
+            run(name, command)
 
 
 def command_build(execution: Execution) -> None:
@@ -1464,7 +1490,12 @@ def main() -> None:
         log = evidence / f"{name}.log"
         start = time.monotonic()
         code = run_logged(
-            command, cwd=cwd, env=env, log=log, phase=name, stream=name == "simulate"
+            command,
+            cwd=cwd,
+            env=slot_environment(env),
+            log=log,
+            phase=name,
+            stream=name == "simulate",
         )
         report["commands"].append(
             {
@@ -1493,12 +1524,13 @@ def main() -> None:
 
     def select_role(role: str) -> dict[str, str]:
         nonlocal env
-        env = (
+        # Its cache commands and builds run inside the slot; name it to them.
+        env = slot_environment(
             compiler_cache_environment(
                 original_environment, role, bypass=args.ccache_bypass
             )
             if args.ccache
-            else original_environment.copy()
+            else original_environment
         )
         if cache_executable:
             settings, text = compiler_cache_settings(cache_executable, env)
