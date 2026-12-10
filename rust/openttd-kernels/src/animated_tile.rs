@@ -191,40 +191,34 @@ pub(crate) fn animate_animated_tiles() {
     let a = services();
     let map = World::new(a.shared());
 
+    let animated_tiles = ANIMATED_TILES.get();
     let mut it = 0;
     loop {
-        // The entry to animate; `None` at the list's end, `Some(None)` after an erase.
-        let step = with_animated_tiles(|list| {
-            if it == list.len() {
-                return None;
-            }
-            let tile = list[it];
-
-            if map.get_animated_tile_state(tile) != AnimatedTileState::Animated {
-                /* Tile should not be animated any more, mark it as not animated and erase it from the list. */
-                map.set_animated_tile_state(tile, AnimatedTileState::None);
-
-                /* Removing the last entry, no need to swap and continue. */
-                if it + 1 == list.len() {
-                    list.pop();
-                    return None;
-                }
-
-                /* Replace the current list entry with the back of the list to avoid moving elements. */
-                list.swap_remove(it);
-                return Some(None);
-            }
-
-            Some(Some(tile))
-        });
-        match step {
-            None => break,
-            Some(None) => {}
-            Some(Some(tile)) => {
-                animate_tile(a, &map, tile);
-                it += 1;
-            }
+        // SAFETY: The module's contract: the game-state mutex is held. This borrow is the
+        // list's only one and ends before `AnimateTile`, the one call that could reach it.
+        let list = unsafe { &mut *animated_tiles };
+        if it == list.len() {
+            break;
         }
+        let tile = list[it];
+
+        if map.get_animated_tile_state(tile) != AnimatedTileState::Animated {
+            /* Tile should not be animated any more, mark it as not animated and erase it from the list. */
+            map.set_animated_tile_state(tile, AnimatedTileState::None);
+
+            /* Removing the last entry, no need to swap and continue. */
+            if it + 1 == list.len() {
+                list.pop();
+                break;
+            }
+
+            /* Replace the current list entry with the back of the list to avoid moving elements. */
+            list.swap_remove(it);
+            continue;
+        }
+
+        animate_tile(a, &map, tile);
+        it += 1;
     }
 }
 

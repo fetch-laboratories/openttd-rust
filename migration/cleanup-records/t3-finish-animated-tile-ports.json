@@ -55,7 +55,7 @@
   "site": "rust/openttd-kernels/src/animated_tile.rs | fn animate_animated_tiles | allow unsafe_code",
   "operation": "animated_tile::animate_animated_tiles",
   "source_contract": "`AnimateAnimatedTiles` (src/animated_tile.cpp)",
-  "reason": "#1108 part 3: `PerformanceAccumulator landscape_framerate(PFE_GL_LANDSCAPE)`: the native framerate guard of the serialized game loop.",
+  "reason": "#1108 part 3: `PerformanceAccumulator landscape_framerate(PFE_GL_LANDSCAPE)`, the native framerate guard of the serialized game loop; and, on the hot path, one borrow of `_animated_tiles` per entry that ends before `AnimateTile`.",
   "retiring_owner": "#669",
   "retirement_condition": "Retires when the framerate measurement is Rust-owned."
  },
