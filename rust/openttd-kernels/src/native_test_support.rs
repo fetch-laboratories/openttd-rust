@@ -21,7 +21,7 @@ use crate::clear_map::{
 use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
 use crate::follow_track::{CFollowTrackT as State, get_speed_limit};
-use crate::genworld::Callback;
+use crate::genworld::GWAbortProc;
 use crate::heightmap::Input as HeightmapInput;
 use crate::landscape_generation::{Frame as GenerationFrame, GenerationServices};
 use crate::map_func::{MapStatics, TileTypeAccess, World};
@@ -346,14 +346,14 @@ pub unsafe extern "C" fn openttd_test_platform_length(
 
 /// `GenerateWorldSetAbortCallback`, for fixtures that replace the registered cleanup.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_world_set_abort_callback(callback: Callback) {
-    crate::genworld::set_abort_callback(callback);
+pub extern "C" fn openttd_test_world_set_abort_callback(callback: Option<GWAbortProc>) {
+    crate::genworld::generate_world_set_abort_callback(callback);
 }
 
 /// The registered `GenWorldInfo::abortp`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_test_world_abort_callback() -> Callback {
-    crate::genworld::abort_callback()
+pub extern "C" fn openttd_test_world_abort_callback() -> Option<GWAbortProc> {
+    crate::genworld::abortp()
 }
 
 /// `GenerateLandscape`.
@@ -373,7 +373,7 @@ pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
             a,
             frame,
             input,
-            crate::genworld::Mode(mode),
+            crate::genworld::GenWorldMode(mode),
         )
     })
 }
@@ -669,16 +669,21 @@ pub unsafe extern "C" fn openttd_test_ground_abi_calls(
     unsafe { crate::ground::abi_calls(calls) }
 }
 
-/// Exercise production object generation through native fixture storage.
+/// Exercise production object generation through native fixture storage, with the
+/// fixture's progress calls in `world` and no world frame.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_object_generate(
     s: *const crate::objects::ObjectServices,
+    world: &crate::genworld::WorldServices,
     out: *mut crate::services::CommandCost,
     tmp: *mut crate::services::CommandCost,
     aux: *mut crate::services::CommandCost,
-    frame: *mut crate::objects::GenerationFrame,
 ) -> u8 {
-    u8::from(unsafe { crate::objects::generate_objects(s, out, tmp, aux, frame) })
+    let world = crate::genworld::GenWorld {
+        s: world,
+        frame: std::ptr::null_mut(),
+    };
+    u8::from(unsafe { crate::objects::generate_objects(s, &world, out, tmp, aux) })
 }
 
 /// Exercise production tree generation with native fixture callbacks.

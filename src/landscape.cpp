@@ -702,8 +702,8 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 		.water_commands = &GetRustWaterCommandServices(),
 		.set_progress = [](OpenTTDGenerationFrame *f, GenWorldProgress stage, uint32_t total) noexcept { return RunGenerationProgress(f, [=] { RustSetGeneratingWorldProgress(stage, total); }); },
 		.increase_progress = [](OpenTTDGenerationFrame *f, GenWorldProgress stage) noexcept { return RunGenerationProgress(f, [=] { RustIncreaseGeneratingWorldProgress(stage); }); },
-		.begin_loop = [](OpenTTDGenerationFrame *f) noexcept -> const OpenTTDGenerationLoop * { return &f->loop.emplace().view; },
-		.end_loop = [](OpenTTDGenerationFrame *f) noexcept { f->loop.reset(); },
+		.begin_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept -> const OpenTTDGenerationLoop * { return &(new (storage) RustGenerationLoop)->view; },
+		.end_loop = [](OpenTTDGenerationLoopStorage *storage) noexcept { reinterpret_cast<RustGenerationLoop *>(storage)->~RustGenerationLoop(); },
 		.terrain_template = [](uint32_t index) noexcept {
 			const Sprite *templ = GetSprite(index, SpriteType::MapGen);
 			if (templ == nullptr) UserError("Map generator sprites could not be loaded");

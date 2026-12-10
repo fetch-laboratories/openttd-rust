@@ -176,8 +176,6 @@ pub(crate) fn hit(branch: Witness) {
 /// Native leaves of `clear_map.h` writes.
 #[repr(C)]
 pub struct ClearServices {
-    /// `SetClearGroundDensity`.
-    pub set_ground: extern "C" fn(u32, ClearGround, u32),
     /// `SetClearCounter`.
     pub set_counter: extern "C" fn(u32, u32),
     /// `ClearSnow`.
@@ -995,7 +993,6 @@ crate::abi::layouts! {
         town,
     };
     "OpenTTDClearServices" ["landscape"] => ClearServices {
-        set_ground,
         set_counter,
         clear_snow,
         make_clear,

@@ -17,27 +17,38 @@ if TYPE_CHECKING:
     from .models import Plan
 
 ENTRIES = ("StateGameLoop()", "_GenerateWorld()")
-# The Rust entry of `StateGameLoop`, which the native facade's export and Rust's own
-# `GameLoop` both call.
+# The Rust entries of `StateGameLoop`, which the native facade's export and Rust's own
+# `GameLoop` both call, and of `_GenerateWorld`.
 CANDIDATE_ENTRIES = (
     "openttd_kernels::session::state_game_loop",
-    "openttd_kernels::genworld::generate",
+    "openttd_kernels::genworld::_generate_world",
 )
 # Candidates built before #1101's fifth part enter the state loop only through its
-# export; a frozen runtime or `--candidate` executable may be one of them.
+# export, and those built before #1109's fourth part enter generation through
+# `generate`; a frozen runtime or `--candidate` executable may be one of them.
 LEGACY_STATE_LOOP = "openttd_rust_session_state_loop_abi"
-# Both Rust symbol manglings spell the free function's path with these lengths.
+LEGACY_GENERATE = "openttd_kernels::genworld::generate"
+# Both Rust symbol manglings spell the free functions' paths with these lengths; v0
+# separates an identifier that starts with `_` from its length with one more `_`.
 STATE_LOOP_SYMBOL = b"7session15state_game_loop"
+GENERATE_SYMBOLS = (b"8genworld15_generate_world", b"8genworld15__generate_world")
+LEGACY_GENERATE_SYMBOL = b"8genworld8generate"
 
 
 def candidate_entries(binary: Path | None) -> tuple[str, ...]:
-    """The candidate's entries, with the state loop named as `binary` defines it: the
-    export only where the binary has it and lacks the Rust entry."""
+    """The candidate's entries, each named as `binary` defines it: the earlier entry
+    only where the binary has it and lacks the current one."""
     # An adapter's executable is linked after its plan, and is current by then.
     data = binary.read_bytes() if binary is not None and binary.is_file() else b""
+    state_loop, generate = CANDIDATE_ENTRIES
     if STATE_LOOP_SYMBOL not in data and LEGACY_STATE_LOOP.encode() in data:
-        return (LEGACY_STATE_LOOP, *CANDIDATE_ENTRIES[1:])
-    return CANDIDATE_ENTRIES
+        state_loop = LEGACY_STATE_LOOP
+    if (
+        not any(symbol in data for symbol in GENERATE_SYMBOLS)
+        and LEGACY_GENERATE_SYMBOL in data
+    ):
+        generate = LEGACY_GENERATE
+    return state_loop, generate
 
 
 # Drawing workloads count C++ drawing, which both builds still share (#566).

@@ -32,7 +32,6 @@ enum VehicleType : uint8_t;
 #include "command_services_ffi.h"
 #include "command_cost_ffi.h"
 struct OpenTTDClearServices {
-	void (*set_ground)(uint32_t, ClearGround, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_ground);
 	void (*set_counter)(uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_counter);
 	void (*clear_snow)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(clear_snow);
 	void (*make_clear)(uint32_t, ClearGround, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_clear);

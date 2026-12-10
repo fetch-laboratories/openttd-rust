@@ -12,12 +12,6 @@ use crate::industry_type::IndustryID;
 use crate::map_func::{TileFields, TileTypeAccess, World};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
-/// `ClearGround::CLEAR_ROUGH`.
-pub(crate) const CLEAR_ROUGH: u8 = ClearGround::CLEAR_ROUGH.0;
-/// `ClearGround::CLEAR_ROCKS`.
-pub(crate) const CLEAR_ROCKS: u8 = ClearGround::CLEAR_ROCKS.0;
-/// `ClearGround::CLEAR_DESERT`.
-pub(crate) const CLEAR_DESERT: u8 = ClearGround::CLEAR_DESERT.0;
 /// `IsSnowTile`.
 #[allow(clippy::inline_always)]
 #[inline(always)]

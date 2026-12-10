@@ -14,5 +14,4 @@
 #include "../newgrf_object.h"
 #include "generation_services.hpp"
 #include <optional>
-struct OpenTTDObjectGenerationFrame { std::exception_ptr cancellation; };
 #endif /* RUST_SERVICES_OBJECT_H */

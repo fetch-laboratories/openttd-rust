@@ -35,8 +35,6 @@ rebound | RustEngineByID | src/rust/engine_capabilities_services.hpp | engine
 rebound | RustEngineByID | src/rust/vehicle_services_newgrf.h | engine_by_id
 rebound | RustHouseSpec | src/animated_tile.cpp | house_spec
 rebound | RustHouseSpec | src/rust/house_definition_services.hpp | get
-rebound | RustIndustryBuilderState | src/genworld.cpp | industry_builder
-rebound | RustIndustryBuilderState | src/rust/newgrf_spritegroup_services.cpp | industry_builder
 rebound | RustIndustryByID | src/industry_cmd.cpp | industry
 rebound | RustIndustryByID | src/station.cpp | industry_by_id
 rebound | RustIndustryCanonicalOwner | src/industry_cmd.cpp | owner

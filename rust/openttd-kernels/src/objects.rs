@@ -26,6 +26,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
 use crate::game_state::GameState;
+use crate::genworld::GenWorldProgress;
 use crate::map_func::Map;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_callbacks::{
@@ -67,12 +68,6 @@ pub struct ObjectSpec {
 /// `Object`: an object, such as transmitter, on the map. Native.
 #[repr(C)]
 pub struct Object {
-    _private: [u8; 0],
-}
-
-/// The native frame of an object generation, which holds its cancellation exception.
-#[repr(C)]
-pub struct GenerationFrame {
     _private: [u8; 0],
 }
 
@@ -371,12 +366,6 @@ pub struct ObjectServices {
     ) -> *mut Object,
     /// `Object::Iterate(from)`'s next object.
     pub next: extern "C" fn(u32) -> crate::company::PoolCursor,
-    /// `IncreaseGeneratingWorldProgress(GWP_OBJECT)` in the generation's frame; false when the
-    /// generation was cancelled.
-    pub progress_increase: extern "C" fn(*mut GenerationFrame) -> bool,
-    /// `SetGeneratingWorldProgress(GWP_OBJECT, total)` in the generation's frame; false when
-    /// the generation was cancelled.
-    pub progress_set: extern "C" fn(*mut GenerationFrame, u32) -> bool,
     /// The resolver table.
     pub resolver: *const ResolverServices,
     /// The water restoration table.
@@ -2033,9 +2022,9 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
     num_water_tiles
 }
 
-/// `GenerateObjects`, for the world generation and the kept objects fixture: `out`, `tmp`
-/// and `aux` are the native results of its `CmdBuildObject` calls, and `frame` holds a
-/// cancellation. Returns false when the generation's progress leaf reports a cancellation.
+/// `GenerateObjects`, for the world generation `world` and the kept objects fixture: `out`,
+/// `tmp` and `aux` are the native results of its `CmdBuildObject` calls. Returns false when a
+/// progress call threw into the generation's frame.
 ///
 /// # Safety
 /// `s` is the installed table, and the results and the frame are the caller's live records.
@@ -2046,10 +2035,10 @@ fn border_water_tiles(c: Ctx<'_>) -> u32 {
 #[allow(unsafe_code, reason = "the caller's live table")]
 pub(crate) unsafe fn generate_objects(
     s: *const ObjectServices,
+    world: &crate::genworld::GenWorld<'_>,
     out: *mut CommandCost,
     tmp: *mut CommandCost,
     aux: *mut CommandCost,
-    frame: *mut GenerationFrame,
 ) -> bool {
     // SAFETY: The caller's contract.
     let c = Ctx::new(unsafe { &*s });
@@ -2060,7 +2049,10 @@ pub(crate) unsafe fn generate_objects(
     };
     let s = c.s;
     // Set a guestimate on how much we progress
-    if !(s.progress_set)(frame, (s.specs_count)() as u32) {
+    if world
+        .set_generating_world_progress(GenWorldProgress::GWP_OBJECT, (s.specs_count)() as u32)
+        .is_err()
+    {
         return false;
     }
 
@@ -2143,7 +2135,10 @@ pub(crate) unsafe fn generate_objects(
             }
             j -= 1;
         }
-        if !(s.progress_increase)(frame) {
+        if world
+            .increase_generating_world_progress(GenWorldProgress::GWP_OBJECT)
+            .is_err()
+        {
             return false;
         }
     }
@@ -3201,8 +3196,6 @@ crate::abi::layouts! {
         make_object,
         new_object,
         next,
-        progress_increase,
-        progress_set,
         resolver,
         restoration,
         shared,
