@@ -25,6 +25,7 @@
 use crate::bitmath_func::{gb, gb_u64, gb_usize};
 use crate::network_crypto_internal::X25519Mac;
 use crate::string_type::StringValidationSettings;
+use std::convert::Infallible;
 use std::mem::ManuallyDrop;
 use std::ptr;
 
@@ -178,11 +179,7 @@ impl State {
         self.size.wrapping_sub(usize::from(self.position))
     }
 
-    /// `TransferOutWithLimit`: transfer from the last stopped position, up to `limit`.
-    /// Transfer functions such as TCP send/recv or UDP sendto/recvfrom access packet
-    /// storage directly without an intermediate buffer. They may process less data
-    /// than requested, so only their returned positive count advances the position.
-    /// Plan before the callback; commit only after its normal return.
+    /// `TransferOutWithLimit`'s amount: the bytes left to transfer, up to `limit`.
     #[must_use]
     pub fn transfer_amount(&self, limit: usize) -> usize {
         self.remaining().min(limit)
@@ -377,31 +374,80 @@ impl State {
         }
     }
 
-    /// Copy the requested bytes with #41's original short-source precondition.
+    /// `Recv_bytes`: copy the requested bytes with #41's original short-source precondition.
     /// # Safety
     /// When source is nonempty, `destination.len()` must not exceed `remaining()`.
     /// Destination is exclusive, live and disjoint from packet storage.
     pub unsafe fn recv_bytes(&mut self, destination: &mut [u8]) -> usize {
-        let remaining = self.transfer_amount(usize::MAX);
-        if remaining == 0 {
-            return 0;
-        }
-        // TransferOutWithLimit checks the entire remaining span before transferring it.
-        crate::services_assert::check(usize::from(self.position) < self.size);
-        crate::services_assert::check(
-            usize::from(self.position).wrapping_add(remaining) <= self.size,
-        );
         let amount = destination.len();
-        // SAFETY: The caller preserves packet.cpp's original span precondition (#41).
-        unsafe {
-            ptr::copy_nonoverlapping(
-                self.data.add(usize::from(self.position)),
-                destination.as_mut_ptr(),
-                amount,
-            );
+        // SAFETY: The callback touches only the destination, which is disjoint from the
+        // packet, and the caller preserves packet.cpp's original span precondition (#41).
+        let Ok(bytes) = unsafe {
+            transfer_out_with_limit(
+                self,
+                crate::services_assert::check,
+                |source, _| {
+                    ptr::copy_nonoverlapping(source, destination.as_mut_ptr(), amount);
+                    Ok::<_, Infallible>(amount.cast_signed())
+                },
+                usize::MAX,
+            )
+        };
+        bytes.cast_unsigned()
+    }
+}
+
+/// `TransferOutWithLimit`: transfer data from the packet to `transfer_function`, starting
+/// at the position the last transfer stopped and passing at most `limit` bytes. Transfer
+/// functions such as TCP send or UDP sendto read packet storage directly without an
+/// intermediate buffer. They may process less data than requested, so only their returned
+/// positive count advances the position. An error the function returns leaves the packet as
+/// the function left it, as an exception does in the original.
+/// # Safety
+/// `packet` is live. No Rust borrow of it spans `transfer_function`, which may reenter the
+/// packet; a positive result is added to the position as it stands after the call.
+pub unsafe fn transfer_out_with_limit<E>(
+    packet: *mut State,
+    check: extern "C" fn(bool),
+    transfer_function: impl FnOnce(*const u8, usize) -> Result<isize, E>,
+    limit: usize,
+) -> Result<isize, E> {
+    unsafe {
+        let amount = (*packet).remaining().min(limit);
+        if amount == 0 {
+            return Ok(0);
         }
-        self.transfer_commit(amount.cast_signed());
-        amount
+        let (position, size) = (usize::from((*packet).position), (*packet).size);
+        check(position < size);
+        check(position.wrapping_add(amount) <= size);
+        let bytes = transfer_function((*packet).data.add(position), amount)?;
+        (*packet).transfer_commit(bytes);
+        Ok(bytes)
+    }
+}
+
+/// `TransferIn`: transfer data from `transfer_function` into the packet, starting at the
+/// position the last transfer stopped. Functions such as TCP recv or UDP recvfrom write
+/// into packet storage directly and may write less than all remaining bytes, so only
+/// their returned positive count advances the position.
+/// # Safety
+/// The contract of `transfer_out_with_limit`.
+pub unsafe fn transfer_in<E>(
+    packet: *mut State,
+    check: extern "C" fn(bool),
+    transfer_function: impl FnOnce(*mut u8, usize) -> Result<isize, E>,
+) -> Result<isize, E> {
+    unsafe {
+        let amount = (*packet).remaining();
+        if amount == 0 {
+            return Ok(0);
+        }
+        let (position, size) = (usize::from((*packet).position), (*packet).size);
+        check(position < size);
+        check(position.wrapping_add(amount) <= size);
+        let bytes = transfer_function((*packet).data.add(position), amount)?;
+        (*packet).transfer_commit(bytes);
+        Ok(bytes)
     }
 }
 
@@ -1321,24 +1367,6 @@ mod comparison_tests {
         }
     }
 
-    /// packet.h's `TransferIn`/`TransferOutWithLimit`: plan, call, then commit a normal return to
-    /// the live cursor, which a reentrant callback may have moved.
-    unsafe fn transfer(
-        packet: *mut State,
-        limit: usize,
-        callback: impl FnOnce(*mut u8, usize) -> Result<isize, Thrown>,
-    ) -> Result<isize, Thrown> {
-        unsafe {
-            let amount = openttd_rust_packet_transfer_amount(packet, limit);
-            if amount == 0 {
-                return Ok(0);
-            }
-            let bytes = callback((*packet).data.add(usize::from((*packet).position)), amount)?;
-            openttd_rust_packet_transfer_commit(packet, bytes);
-            Ok(bytes)
-        }
-    }
-
     /// The probe's `State`: size, remaining, has-size, quit, then the bytes one `TransferOut` of a
     /// copy passes to its callback (absent when no byte remains).
     unsafe fn observe(packet: *mut State, socket: &Socket) -> String {
@@ -1353,12 +1381,17 @@ mod comparison_tests {
             let mut copy = MaybeUninit::uninit();
             openttd_rust_packet_clone(copy.as_mut_ptr(), packet);
             let mut copy = copy.assume_init();
-            let _ = transfer(&raw mut copy, usize::MAX, |data, length| {
-                text.push(' ');
-                text += &hex(span(data, length));
-                text.push('/');
-                Ok(length.cast_signed())
-            });
+            let _ = transfer_out_with_limit(
+                &raw mut copy,
+                asserts,
+                |data, length| {
+                    text.push(' ');
+                    text += &hex(span(data, length));
+                    text.push('/');
+                    Ok::<_, Thrown>(length.cast_signed())
+                },
+                usize::MAX,
+            );
             text
         }
     }
@@ -1368,9 +1401,9 @@ mod comparison_tests {
         let mut packet = receive(socket.handle(), 70000, wire.len(), check);
         unsafe {
             let p = &raw mut packet;
-            let _ = transfer(p, usize::MAX, |data, _| {
+            let _ = transfer_in(p, check, |data, _| {
                 ptr::copy_nonoverlapping(wire.as_ptr(), data, wire.len());
-                Ok(wire.len().cast_signed())
+                Ok::<_, Thrown>(wire.len().cast_signed())
             });
             openttd_rust_packet_prepare_to_read_abi(p, services());
         }
@@ -1589,16 +1622,16 @@ mod comparison_tests {
                 let mut packet = receive(socket.handle(), 8, initial, asserts);
                 let p = &raw mut packet;
                 let output = unsafe {
-                    let _ = transfer(p, usize::MAX, |data, length| {
+                    let _ = transfer_in(p, asserts, |data, length| {
                         ptr::write_bytes(data, 0xAB, length);
                         ptr::copy_nonoverlapping(size.to_le_bytes().as_ptr(), data, 2);
-                        Ok(2)
+                        Ok::<_, Thrown>(2)
                     });
                     let parsed = openttd_rust_packet_parse_size_abi(p);
                     if parsed != 0 {
-                        let _ = transfer(p, usize::MAX, |data, length| {
+                        let _ = transfer_in(p, asserts, |data, length| {
                             ptr::write_bytes(data, 0xCC, length);
-                            Ok(length.cast_signed())
+                            Ok::<_, Thrown>(length.cast_signed())
                         });
                     }
                     format!("{parsed} | {}", observe(p, &socket))
@@ -1620,11 +1653,11 @@ mod comparison_tests {
             let mut packet = receive(socket.handle(), 70000, 65543, asserts);
             let p = &raw mut packet;
             let output = unsafe {
-                let _ = transfer(p, usize::MAX, |data, length| {
+                let _ = transfer_in(p, asserts, |data, length| {
                     for index in 0..length {
                         *data.add(index) = index as u8;
                     }
-                    Ok(65535)
+                    Ok::<_, Thrown>(65535)
                 });
                 let value = match width {
                     1 => u64::from(openttd_rust_packet_recv_uint8(p, services())),
@@ -1916,7 +1949,7 @@ mod comparison_tests {
                 let p = &raw mut packet;
                 let mut events = Vec::new();
                 let mut calls = 0;
-                let callback = |data: *mut u8, length: usize| unsafe {
+                let mut callback = |data: *mut u8, length: usize| unsafe {
                     calls += 1;
                     events.push(length.to_string());
                     if incoming {
@@ -1931,7 +1964,7 @@ mod comparison_tests {
                     }
                     if mode == 5 {
                         let mut other = receive(socket.handle(), 20, 4, asserts);
-                        let _ = transfer(&raw mut other, usize::MAX, |_, _| Ok(1));
+                        let _ = transfer_in(&raw mut other, asserts, |_, _| Ok::<_, Thrown>(1));
                     }
                     Ok(match mode {
                         0 => 0,
@@ -1946,7 +1979,19 @@ mod comparison_tests {
                 } else {
                     4
                 };
-                let (result, threw) = match unsafe { transfer(p, limit, callback) } {
+                let transferred = unsafe {
+                    if incoming {
+                        transfer_in(p, asserts, callback)
+                    } else {
+                        transfer_out_with_limit(
+                            p,
+                            asserts,
+                            |data, length| callback(data.cast_mut(), length),
+                            limit,
+                        )
+                    }
+                };
+                let (result, threw) = match transferred {
                     Ok(result) => (result, 0),
                     Err(Thrown) => (99, 1),
                 };

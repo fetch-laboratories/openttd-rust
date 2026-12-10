@@ -5,6 +5,7 @@
 #![allow(unsafe_code, missing_docs)]
 use crate::debug::{Bytes, debug};
 use crate::packet::{self, State};
+use std::convert::Infallible;
 
 pub struct NetworkTCPSocketHandler {
     _private: [u8; 0],
@@ -114,18 +115,13 @@ pub unsafe fn send_packets(
         if p.is_null() {
             return Send::All;
         }
-        let amount = unsafe { (*p).remaining() };
-        let result = if amount == 0 {
-            0
-        } else {
-            let (position, size, data) = unsafe { ((*p).position, (*p).size, (*p).data) };
-            check(usize::from(position) < size);
-            check(usize::from(position).wrapping_add(amount) <= size);
-            let result = (s.send_bytes)(socket, unsafe { data.add(usize::from(position)) }, amount);
-            unsafe {
-                (*p).transfer_commit(result);
-            }
-            result
+        let Ok(result) = unsafe {
+            packet::transfer_out_with_limit(
+                p,
+                check,
+                |data, amount| Ok::<_, Infallible>((s.send_bytes)(socket, data, amount)),
+                usize::MAX,
+            )
         };
         if result == -1 {
             let mut storage = std::mem::MaybeUninit::<TcpErrorStorage>::uninit();
@@ -195,14 +191,11 @@ unsafe fn read_bytes(
     check: extern "C" fn(bool),
 ) -> Receive {
     while unsafe { (*p).remaining() } != 0 {
-        let (position, size, data) = unsafe { ((*p).position, (*p).size, (*p).data) };
-        let amount = size.wrapping_sub(usize::from(position));
-        check(usize::from(position) < size);
-        check(usize::from(position).wrapping_add(amount) <= size);
-        let result = (s.receive_bytes)(socket, unsafe { data.add(usize::from(position)) }, amount);
-        unsafe {
-            (*p).transfer_commit(result);
-        }
+        let Ok(result) = unsafe {
+            packet::transfer_in(p, check, |data, amount| {
+                Ok::<_, Infallible>((s.receive_bytes)(socket, data, amount))
+            })
+        };
         if result == -1 {
             let mut storage = std::mem::MaybeUninit::<TcpErrorStorage>::uninit();
             let error = (s.error_begin)(storage.as_mut_ptr());

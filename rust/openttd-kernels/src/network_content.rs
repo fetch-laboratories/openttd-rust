@@ -33,6 +33,7 @@ use crate::tcp_content_type::{
     ContentID, ContentInfo, ContentInfoState, ContentType, PacketContentType,
 };
 use std::collections::BTreeMap;
+use std::convert::Infallible;
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -713,16 +714,15 @@ fn receive_content_data(s: &Services, p: *mut PacketState) -> bool {
 
 /// `Packet::TransferOut` into the current file.
 fn transfer_out(s: &Services, p: *mut PacketState) -> isize {
-    let amount = unsafe { (*p).transfer_amount(usize::MAX) };
-    if amount == 0 {
-        return 0;
-    }
-    let (position, size, data) = unsafe { ((*p).position, (*p).size, (*p).data) };
-    check(usize::from(position) < size);
-    check(usize::from(position).wrapping_add(amount) <= size);
     #[allow(clippy::cast_possible_wrap)]
-    let bytes = (s.file_write)(unsafe { data.add(usize::from(position)) }, amount) as isize;
-    unsafe { (*p).transfer_commit(bytes) };
+    let Ok(bytes) = unsafe {
+        packet::transfer_out_with_limit(
+            p,
+            check,
+            |data, amount| Ok::<_, Infallible>((s.file_write)(data, amount) as isize),
+            usize::MAX,
+        )
+    };
     bytes
 }
 
