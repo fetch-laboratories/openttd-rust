@@ -188,8 +188,8 @@
     "operation": "newgrf_act2::evidence_tests::adjusts",
     "retiring_owner": "#669",
     "source_contract": "the test's recording pool and `_cur_gps`, serialized by `town::tests::GLOBAL_LOCK`",
-    "reason": "#1064 part 7 decision 8: the Action 2 evidence tests hold their pool, the loader state and the leaves' raw outputs in one helper each; no borrow lives across a parse.",
-    "retirement_condition": "Retires when the sprite-group pool moves to Rust and the tests build real groups."
+    "reason": "#1064 part 7 decision 8: the mock `adjusts` leaf writes the vector's length to the sprite-group table's `size` output, a live stack `usize` its caller passes; the vector borrow is checked and ends before the store.",
+    "retirement_condition": "Retires when the sprite-group pool moves to Rust (#669) and the test reads real groups in place of the mock leaf."
   },
   {
     "kind": "suppression",
@@ -200,8 +200,8 @@
     "operation": "newgrf_act2::evidence_tests::callback_interner_crosses_serialized_threads",
     "retiring_owner": "#669",
     "source_contract": "the test's recording pool and `_cur_gps`, serialized by `town::tests::GLOBAL_LOCK`",
-    "reason": "#1064 part 7 decision 8: the Action 2 evidence tests hold their pool, the loader state and the leaves' raw outputs in one helper each; no borrow lives across a parse.",
-    "retirement_condition": "Retires when the sprite-group pool moves to Rust and the tests build real groups."
+    "reason": "#1064 part 7 decision 8: the test lends the boxed fixture to each joined worker thread through an exposed-provenance pointer; the fixture outlives both joins under `GLOBAL_LOCK`, and only the worker uses it during its parse.",
+    "retirement_condition": "Retires when the test stops lending the fixture to a worker thread, once it builds a Rust-owned pool and loader state (#669)."
   },
   {
     "kind": "suppression",
