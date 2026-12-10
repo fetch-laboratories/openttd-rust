@@ -96,7 +96,8 @@ pub(crate) fn parse(src: &[u8], base: u8, width: u8, signed: bool, clamp: bool) 
         return parse(src, 10, width, signed, clamp);
     }
 
-    // Base is 8, 10 or 16: we only support these bases when skipping.
+    // We only support these bases when skipping.
+    crate::services_assert::assert_with(|| base == 8 || base == 10 || base == 16);
     let negative = signed && src.starts_with(b"-");
     let start = usize::from(negative);
     let limit = if signed {
@@ -152,8 +153,13 @@ pub(crate) fn skip(src: &[u8], mut base: u8) -> usize {
             base = 10;
         }
     }
-    while src.get(pos).and_then(|byte| digit(*byte, base)).is_some() {
-        pos += 1;
+    match base {
+        8 | 10 | 16 => {
+            while src.get(pos).and_then(|byte| digit(*byte, base)).is_some() {
+                pos += 1;
+            }
+        }
+        _ => crate::services_assert::assert_with(|| false),
     }
     pos
 }
@@ -221,6 +227,30 @@ pub unsafe extern "C" fn openttd_rust_skip_integer(
 #[cfg(test)]
 pub(crate) mod tests {
     use crate::consumer::tests::{Consumer, hex_or_dash, messages, parse_integer};
+
+    /// `ParseIntegerBase` asserts a supported base after the base-0 prefixes.
+    #[test]
+    fn parse_asserts_a_supported_base() {
+        if crate::services_assert::isolate_test_exit(
+            "integer::tests::parse_asserts_a_supported_base",
+        ) {
+            return;
+        }
+        let _ = super::parse(b"12", 7, 32, false, false);
+        unreachable!("base 7 fails the assertion");
+    }
+
+    /// `SkipIntegerBase` reaches `assert(false)` for an unsupported base.
+    #[test]
+    fn skip_asserts_a_supported_base() {
+        if crate::services_assert::isolate_test_exit(
+            "integer::tests::skip_asserts_a_supported_base",
+        ) {
+            return;
+        }
+        let _ = super::skip(b"12", 7);
+        unreachable!("base 7 fails the assertion");
+    }
 
     fn octal(value: u128) -> String {
         format!("{value:o}")

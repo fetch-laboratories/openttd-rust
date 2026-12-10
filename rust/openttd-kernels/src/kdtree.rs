@@ -582,24 +582,7 @@ mod tests {
         if crate::services_assert::isolate_test_check(NAME, fails) {
             return;
         }
-        let on = crate::map_func::fixture::statics();
-        // SAFETY: This thread's fixture statics live for the thread.
-        let off = unsafe {
-            crate::map_func::MapStatics {
-                base: (*on).base,
-                extended: (*on).extended,
-                size: (*on).size,
-                log_x: (*on).log_x,
-                log_y: (*on).log_y,
-                assertions: false,
-            }
-        };
-        let shared = Box::leak(Box::new(crate::services::Services {
-            map: Box::leak(Box::new(off)),
-            ..crate::test_tables::SHARED
-        }));
-        // SAFETY: The leaked statics are never written, and the child runs this test alone.
-        unsafe { crate::services_assert::bind_test_policy(fails, shared) };
+        crate::services_assert::bind_test_policy_off(fails);
         let mut visited = 0;
         tree(&[0, 3]).contained([5, 6], [5, 5], &corner, |_| visited += 1);
         assert_eq!(visited, 0);
