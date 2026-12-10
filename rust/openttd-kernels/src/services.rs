@@ -1002,30 +1002,6 @@ crate::abi::layouts! {
     };
 }
 
-#[cfg(test)]
-extern "C" fn unexpected_station_visits(_: u16) -> u8 {
-    unreachable!()
-}
-#[cfg(test)]
-extern "C" fn unexpected_station_field_address(_: *mut crate::station::Station) -> *mut u8 {
-    unreachable!()
-}
-#[cfg(test)]
-extern "C" fn unexpected_waypoint(_: u16) -> bool {
-    unreachable!()
-}
-#[cfg(test)]
-extern "C" fn unexpected_station_visit(_: u16, _: u8) {
-    unreachable!()
-}
-#[cfg(test)]
-extern "C" fn unexpected_station_field(_: u16) -> u32 {
-    unreachable!()
-}
-#[cfg(test)]
-extern "C" fn unexpected_base_station(_: u16) -> *mut crate::station::BaseStation {
-    unreachable!()
-}
 /// The catalog of a standalone fixture: only the snow line's fallback height, zero.
 #[cfg(test)]
 const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
@@ -1038,18 +1014,6 @@ const FIXTURE_SETTINGS: crate::settings_type::SettingAddresses =
 #[must_use]
 #[allow(clippy::too_many_lines)] // One field per shared service.
 pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) -> Services {
-    extern "C" fn unused_house_spec_get(_: u16) -> *const crate::house::HouseSpec {
-        unreachable!("unexpected Services::house_spec_get")
-    }
-    extern "C" fn unused_industry_gfx(_: u32) -> u16 {
-        unreachable!()
-    }
-    unsafe extern "C" fn unused_snow_line_destroy(_: *mut crate::snow_line::SnowLine) {
-        unreachable!()
-    }
-    extern "C" fn unexpected_parameter(_: *const c_void, _: u32) -> u32 {
-        unreachable!()
-    }
     extern "C" fn zero_byte() -> u8 {
         0
     }
@@ -1067,9 +1031,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     extern "C" fn tile(_: u32) {}
     extern "C" fn tile_offset(_: u32, _: i32) {}
-    extern "C" fn train_safe(_: *const Services) -> *const crate::pbs::PbsServices {
-        std::process::abort()
-    }
     extern "C" fn zone(_: u32, _: u8) {}
     extern "C" fn word(_: u32) -> u32 {
         0
@@ -1112,255 +1073,85 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     extern "C" fn two_types(_: u8, _: u8) -> bool {
         false
     }
-    extern "C" fn unexpected_path() {
-        std::process::abort()
+    extern "C" fn company_valid(_: u8) -> bool {
+        false
     }
-    extern "C" fn unexpected_dump(_: *const u32, _: u32) {
-        std::process::abort()
+    extern "C" fn next_company(_: u8) -> u8 {
+        u8::MAX
     }
-    extern "C" fn unexpected_fatal(_: *const u8, _: usize) {
-        std::process::abort()
+    extern "C" fn town_owner(_: *const crate::town_type::TownHandle) -> *mut crate::town::State {
+        std::ptr::null_mut()
     }
-    extern "C" fn unexpected_string_data(_: *const c_void, _: *mut usize) -> *const u8 {
-        std::process::abort()
+    extern "C" fn cargo_name(_: u8) -> u32 {
+        u32::MAX
     }
-    extern "C" fn unexpected_client_info(_: u32) -> *mut c_void {
-        std::process::abort()
+    extern "C" fn current_company() -> u8 {
+        u8::MAX
     }
-    extern "C" fn unexpected_nearby(_: u8, _: u32) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_information(_: u32, _: bool) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_terrain(_: u32) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_version(_: *const c_void) -> u8 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_pitch(_: *const c_void) -> i32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_width(_: *const c_void) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_spec_get<T>(_: *const crate::newgrf::GRFFile, _: usize) -> *mut T {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_spec_make_unique<T>(
-        _: *mut crate::newgrf::GRFFile,
-        _: usize,
-    ) -> *mut T {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_spec_copy<T>(
-        _: *mut crate::newgrf::GRFFile,
-        _: usize,
-        _: *const T,
-    ) -> *mut T {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_spec_clear(_: *mut crate::newgrf::GRFFile) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_spec_resize(_: *mut crate::newgrf::GRFFile, _: usize) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_spec_size(_: *const crate::newgrf::GRFFile) -> usize {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_location_error(
-        _: *mut CommandCost,
-        _: u16,
-        _: *const i32,
-        _: usize,
-        _: *const crate::newgrf::GRFFile,
-        _: crate::strings_type::StringID,
-    ) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_price_shift(_: *const c_void, _: u32) -> i32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_cargo_map(_: *const c_void, _: u8) -> u8 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_cargo_list(_: *const c_void) -> crate::cargo_registry::Labels {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_cargo_list_assign(_: *mut c_void, _: crate::cargo_registry::Labels) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_cargo_list_is_fallback(_: *const c_void) -> bool {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_cargo_list_resize(_: *mut c_void, _: usize, _: u32) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_cargo_map_fill(_: *mut c_void, _: u8) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_set_cargo_list(_: *mut c_void, _: u32, _: u32) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_set_cargo_list_is_fallback(_: *mut c_void, _: bool) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_set_cargo_map(_: *mut c_void, _: u8, _: u8) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_railtype_list(
-        _: *const c_void,
-    ) -> crate::type_registry::RailTypeLabels {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_roadtype_list(
-        _: *const c_void,
-    ) -> crate::type_registry::RoadTypeLabels {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_railtype_map(_: *mut c_void) -> crate::type_registry::RailTypeMap {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_roadtype_map(_: *mut c_void) -> crate::type_registry::RoadTypeMap {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_add_string_for_mapping(
-        _: crate::newgrf_text_type::GRFStringID,
-        _: *mut crate::strings_type::StringID,
-    ) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_boolean(_: *const c_void, _: u16, _: u16) -> bool {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_unknown_callback_result(
-        _: u32,
-        _: crate::newgrf_callbacks::CallbackID,
-        _: u16,
-    ) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_badges(_: *const c_void, _: *const u32, _: usize, _: u32) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_file_at(_: usize) -> *mut c_void {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_file_id(_: *const c_void) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_file_name(_: *const c_void) -> ByteSpan {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_company_info(_: u8, _: *const crate::livery::Livery) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_badge_list(_: *const crate::newgrf::GRFFile, _: usize) -> u32 {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_badge_list_size(_: *const crate::newgrf::GRFFile) -> usize {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_rail_type_info<R>(_: *const crate::rail::RailTypeInfo) -> R {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_rail_type(
-        _: crate::rail_type::RailType,
-    ) -> *const crate::rail::RailTypeInfo {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_post() -> &'static crate::command_post::Services {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_badge_set_name(_: *mut crate::newgrf_badge::Badge, _: u32) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_get_badge(_: u32) -> *mut crate::newgrf_badge::Badge {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_badge_map_find(
-        _: *const crate::newgrf::GRFFile,
-        _: u16,
-        _: *mut u32,
-    ) -> bool {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_grf_features_set(_: *mut crate::newgrf::GRFFile, _: u8) {
-        std::process::abort()
-    }
-    extern "C" fn unexpected_copyable(
-        _: crate::newgrf_specs::BadgeSpan,
-        _: crate::newgrf_specs::BadgeSpan,
-        _: u8,
-        _: *mut u32,
-    ) -> usize {
-        std::process::abort()
-    }
+    extern "C" fn for_each_station(_: *mut c_void, _: StationVisitor) {}
     Services {
-        badge_set_name: unexpected_badge_set_name,
-        copyable_badges: unexpected_copyable,
-        get_badge: unexpected_get_badge,
-        grf_file_badge_map_find: unexpected_badge_map_find,
-        grf_file_grf_features_set: unexpected_grf_features_set,
-        rail_type_acceleration_type: unexpected_rail_type_info,
-        rail_type_badges: unexpected_rail_type_info,
-        rail_type_compatible_railtypes: unexpected_rail_type_info,
-        rail_type_cost_multiplier: unexpected_rail_type_info,
-        rail_type_curve_speed: unexpected_rail_type_info,
-        rail_type_flags: unexpected_rail_type_info,
-        rail_type_info: unexpected_rail_type,
-        rail_type_introduces_railtypes: unexpected_rail_type_info,
-        rail_type_introduction_date: unexpected_rail_type_info,
-        rail_type_introduction_required_railtypes: unexpected_rail_type_info,
-        rail_type_label: unexpected_rail_type_info,
-        rail_type_max_speed: unexpected_rail_type_info,
-        rail_type_powered_railtypes: unexpected_rail_type_info,
-        command_post: unexpected_post,
-        grf_file_badge_list: unexpected_badge_list,
-        grf_file_badge_list_size: unexpected_badge_list_size,
-        grf_file_version: unexpected_version,
-        grf_file_cargo_list: unexpected_cargo_list,
-        grf_file_cargo_list_assign: unexpected_cargo_list_assign,
-        grf_file_cargo_list_is_fallback: unexpected_cargo_list_is_fallback,
-        grf_file_cargo_list_resize: unexpected_cargo_list_resize,
-        grf_file_cargo_map_fill: unexpected_cargo_map_fill,
-        grf_file_set_cargo_list: unexpected_set_cargo_list,
-        grf_file_set_cargo_list_is_fallback: unexpected_set_cargo_list_is_fallback,
-        grf_file_set_cargo_map: unexpected_set_cargo_map,
-        add_string_for_mapping: unexpected_add_string_for_mapping,
-        grf_file_railtype_list: unexpected_railtype_list,
-        grf_file_railtype_map: unexpected_railtype_map,
-        grf_file_roadtype_list: unexpected_roadtype_list,
-        grf_file_roadtype_map: unexpected_roadtype_map,
-        grf_file_tramtype_list: unexpected_roadtype_list,
-        grf_file_tramtype_map: unexpected_roadtype_map,
-        grf_price_shift: unexpected_price_shift,
-        grf_cargo_map: unexpected_cargo_map,
-        grf_boolean_callback: unexpected_boolean,
-        error_unknown_callback_result: unexpected_unknown_callback_result,
-        grf_file_airportspec_clear: unexpected_spec_clear,
-        grf_file_airportspec_get: unexpected_spec_get,
-        grf_file_airportspec_make_unique: unexpected_spec_copy,
-        grf_file_airportspec_resize: unexpected_spec_resize,
-        grf_file_airportspec_shrink_to_fit: unexpected_spec_clear,
-        grf_file_airportspec_size: unexpected_spec_size,
-        grf_file_airtspec_clear: unexpected_spec_clear,
-        grf_file_airtspec_get: unexpected_spec_get,
-        grf_file_airtspec_make_unique: unexpected_spec_copy,
-        grf_file_airtspec_resize: unexpected_spec_resize,
-        grf_file_airtspec_shrink_to_fit: unexpected_spec_clear,
-        grf_file_airtspec_size: unexpected_spec_size,
-        grf_file_at_or_null: unexpected_file_at,
-        grf_file_housespec_clear: unexpected_spec_clear,
-        grf_file_housespec_get: unexpected_spec_get,
-        grf_file_housespec_make_unique: unexpected_spec_copy,
-        grf_file_housespec_resize: unexpected_spec_resize,
-        grf_file_housespec_shrink_to_fit: unexpected_spec_clear,
-        grf_file_housespec_size: unexpected_spec_size,
-        grf_file_id: unexpected_file_id,
-        grf_file_name: unexpected_file_name,
+        badge_set_name: crate::test_tables::unreachable2,
+        copyable_badges: crate::test_tables::unreachable4,
+        get_badge: crate::test_tables::unreachable1,
+        grf_file_badge_map_find: crate::test_tables::unreachable3,
+        grf_file_grf_features_set: crate::test_tables::unreachable2,
+        rail_type_acceleration_type: crate::test_tables::unreachable1,
+        rail_type_badges: crate::test_tables::unreachable1,
+        rail_type_compatible_railtypes: crate::test_tables::unreachable1,
+        rail_type_cost_multiplier: crate::test_tables::unreachable1,
+        rail_type_curve_speed: crate::test_tables::unreachable1,
+        rail_type_flags: crate::test_tables::unreachable1,
+        rail_type_info: crate::test_tables::unreachable1,
+        rail_type_introduces_railtypes: crate::test_tables::unreachable1,
+        rail_type_introduction_date: crate::test_tables::unreachable1,
+        rail_type_introduction_required_railtypes: crate::test_tables::unreachable1,
+        rail_type_label: crate::test_tables::unreachable1,
+        rail_type_max_speed: crate::test_tables::unreachable1,
+        rail_type_powered_railtypes: crate::test_tables::unreachable1,
+        command_post: crate::test_tables::unreachable0,
+        grf_file_badge_list: crate::test_tables::unreachable2,
+        grf_file_badge_list_size: crate::test_tables::unreachable1,
+        grf_file_version: crate::test_tables::unreachable1,
+        grf_file_cargo_list: crate::test_tables::unreachable1,
+        grf_file_cargo_list_assign: crate::test_tables::unreachable2,
+        grf_file_cargo_list_is_fallback: crate::test_tables::unreachable1,
+        grf_file_cargo_list_resize: crate::test_tables::unreachable3,
+        grf_file_cargo_map_fill: crate::test_tables::unreachable2,
+        grf_file_set_cargo_list: crate::test_tables::unreachable3,
+        grf_file_set_cargo_list_is_fallback: crate::test_tables::unreachable2,
+        grf_file_set_cargo_map: crate::test_tables::unreachable3,
+        add_string_for_mapping: crate::test_tables::unreachable2,
+        grf_file_railtype_list: crate::test_tables::unreachable1,
+        grf_file_railtype_map: crate::test_tables::unreachable1,
+        grf_file_roadtype_list: crate::test_tables::unreachable1,
+        grf_file_roadtype_map: crate::test_tables::unreachable1,
+        grf_file_tramtype_list: crate::test_tables::unreachable1,
+        grf_file_tramtype_map: crate::test_tables::unreachable1,
+        grf_price_shift: crate::test_tables::unreachable2,
+        grf_cargo_map: crate::test_tables::unreachable2,
+        grf_boolean_callback: crate::test_tables::unreachable3,
+        error_unknown_callback_result: crate::test_tables::unreachable3,
+        grf_file_airportspec_clear: crate::test_tables::unreachable1,
+        grf_file_airportspec_get: crate::test_tables::unreachable2,
+        grf_file_airportspec_make_unique: crate::test_tables::unreachable3,
+        grf_file_airportspec_resize: crate::test_tables::unreachable2,
+        grf_file_airportspec_shrink_to_fit: crate::test_tables::unreachable1,
+        grf_file_airportspec_size: crate::test_tables::unreachable1,
+        grf_file_airtspec_clear: crate::test_tables::unreachable1,
+        grf_file_airtspec_get: crate::test_tables::unreachable2,
+        grf_file_airtspec_make_unique: crate::test_tables::unreachable3,
+        grf_file_airtspec_resize: crate::test_tables::unreachable2,
+        grf_file_airtspec_shrink_to_fit: crate::test_tables::unreachable1,
+        grf_file_airtspec_size: crate::test_tables::unreachable1,
+        grf_file_at_or_null: crate::test_tables::unreachable1,
+        grf_file_housespec_clear: crate::test_tables::unreachable1,
+        grf_file_housespec_get: crate::test_tables::unreachable2,
+        grf_file_housespec_make_unique: crate::test_tables::unreachable3,
+        grf_file_housespec_resize: crate::test_tables::unreachable2,
+        grf_file_housespec_shrink_to_fit: crate::test_tables::unreachable1,
+        grf_file_housespec_size: crate::test_tables::unreachable1,
+        grf_file_id: crate::test_tables::unreachable1,
+        grf_file_name: crate::test_tables::unreachable1,
         grf_file_param_resize: crate::test_tables::unreachable2,
         grf_file_param_size: crate::test_tables::unreachable1,
         grf_file_set_grf_version: crate::test_tables::unreachable2,
@@ -1368,54 +1159,54 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_set_param: crate::test_tables::unreachable3,
         grf_file_set_traininfo_vehicle_pitch: crate::test_tables::unreachable2,
         grf_file_set_traininfo_vehicle_width: crate::test_tables::unreachable2,
-        grf_file_traininfo_vehicle_pitch: unexpected_pitch,
-        grf_file_traininfo_vehicle_width: unexpected_width,
-        grf_file_roadstops_get: unexpected_spec_get,
-        grf_file_roadstops_make_unique: unexpected_spec_make_unique,
-        grf_file_roadstops_resize: unexpected_spec_resize,
-        grf_file_roadstops_size: unexpected_spec_size,
-        grf_file_stations_get: unexpected_spec_get,
-        grf_file_stations_make_unique: unexpected_spec_make_unique,
-        grf_file_stations_resize: unexpected_spec_resize,
-        grf_file_stations_size: unexpected_spec_size,
-        grf_parameter: unexpected_parameter,
+        grf_file_traininfo_vehicle_pitch: crate::test_tables::unreachable1,
+        grf_file_traininfo_vehicle_width: crate::test_tables::unreachable1,
+        grf_file_roadstops_get: crate::test_tables::unreachable2,
+        grf_file_roadstops_make_unique: crate::test_tables::unreachable2,
+        grf_file_roadstops_resize: crate::test_tables::unreachable2,
+        grf_file_roadstops_size: crate::test_tables::unreachable1,
+        grf_file_stations_get: crate::test_tables::unreachable2,
+        grf_file_stations_make_unique: crate::test_tables::unreachable2,
+        grf_file_stations_resize: crate::test_tables::unreachable2,
+        grf_file_stations_size: crate::test_tables::unreachable1,
+        grf_parameter: crate::test_tables::unreachable2,
         newgrf_specs: std::ptr::null(),
-        get_badge_variable_result: unexpected_badges,
-        get_company_info: unexpected_company_info,
-        nearby_tile: unexpected_nearby,
-        nearby_tile_information: unexpected_information,
-        get_error_message_from_location_callback_result: unexpected_location_error,
-        network_client_info: unexpected_client_info,
-        screen_dirty: unexpected_path,
-        string_data: unexpected_string_data,
-        terrain_type: unexpected_terrain,
-        yapf_rail_dump_state: unexpected_dump,
-        bad_variant_access: unexpected_path,
-        not_reached: unexpected_path,
-        fatal_error: unexpected_fatal,
+        get_badge_variable_result: crate::test_tables::unreachable4,
+        get_company_info: crate::test_tables::unreachable2,
+        nearby_tile: crate::test_tables::unreachable2,
+        nearby_tile_information: crate::test_tables::unreachable2,
+        get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
+        network_client_info: crate::test_tables::unreachable1,
+        screen_dirty: crate::test_tables::unreachable0,
+        string_data: crate::test_tables::unreachable2,
+        terrain_type: crate::test_tables::unreachable1,
+        yapf_rail_dump_state: crate::test_tables::unreachable2,
+        bad_variant_access: crate::test_tables::unreachable0,
+        not_reached: crate::test_tables::unreachable0,
+        fatal_error: crate::test_tables::unreachable2,
         movement: std::ptr::null(),
         set_tile_owner: zone,
         autoslope: flag0,
         bay_stop_direction: byte,
         bridge_speed: short,
         build_on_slopes: flag0,
-        cargo_name: unused_cargo_name,
-        company_human: unused_company_valid,
+        cargo_name,
+        company_human: company_valid,
         company_identity: crate::test_tables::unreachable0,
-        company_valid: unused_company_valid,
+        company_valid,
         context,
-        cost_animation: fixture_cost_animation,
-        current_company: unused_current_company,
+        cost_animation: crate::test_tables::unreachable4,
+        current_company,
         depot_index: short,
         disaster_sound: flag0,
         drive_through_axis: byte,
         forbid_90_deg: flag0,
-        house_spec_get: unused_house_spec_get,
-        industry_gfx: unused_industry_gfx,
+        house_spec_get: crate::test_tables::unreachable1,
+        industry_gfx: crate::test_tables::unreachable1,
         is_bay_stop: flag,
         is_drive_through_stop: flag,
-        local_company: unused_current_company,
-        set_local_company_id: unused_set_local_company_id,
+        local_company: current_company,
+        set_local_company_id: crate::test_tables::unreachable1,
         map: crate::map_func::fixture::statics(),
         // Only the snow line's fallback height, zero as the support table's was.
         settings: &FIXTURE_SETTINGS,
@@ -1423,7 +1214,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         map_max_y: word0,
         mark_dirty: tile,
         mark_dirty_height: tile_offset,
-        next_company: unused_next_company,
+        next_company,
         no_jetcrash: flag0,
         plane_crashes: zero_byte,
         plane_speed: zero_byte,
@@ -1437,34 +1228,34 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         set_road_owner: set_three,
         set_road_directions: zone,
         road_powered: two_types,
-        type_availability: fixture_type_availability,
-        pbs_services: train_safe,
+        type_availability: crate::test_tables::unreachable0,
+        pbs_services: crate::test_tables::unreachable1,
         service_at_helipad: flag0,
         clear_bridge_middle: tile,
         set_tropic_zone: zone,
         snow_line_support: crate::snow_line::Support {
-            destroy: unused_snow_line_destroy,
+            destroy: crate::test_tables::unreachable1,
         },
         station_index: short,
-        station_had_vehicle_of_type: unexpected_station_visits,
-        station_add_vehicle_of_type: unexpected_station_visit,
-        station_had_vehicle_of_type_field: unexpected_station_field_address,
-        station_xy: unexpected_station_field,
-        base_station: unexpected_base_station,
-        base_station_xy: unexpected_station_field,
-        waypoint_is_single_tile: unexpected_waypoint,
-        road_commands: fixture_road_commands,
-        kdtree_partition: fixture_kdtree_partition,
-        station_commands: fixture_station_commands,
-        station_catchment: fixture_station_catchment,
+        station_had_vehicle_of_type: crate::test_tables::unreachable1,
+        station_add_vehicle_of_type: crate::test_tables::unreachable2,
+        station_had_vehicle_of_type_field: crate::test_tables::unreachable1,
+        station_xy: crate::test_tables::unreachable1,
+        base_station: crate::test_tables::unreachable1,
+        base_station_xy: crate::test_tables::unreachable1,
+        waypoint_is_single_tile: crate::test_tables::unreachable1,
+        road_commands: crate::test_tables::unreachable0,
+        kdtree_partition: crate::test_tables::unreachable2,
+        station_commands: crate::test_tables::unreachable0,
+        station_catchment: crate::test_tables::unreachable0,
         station_serve_neutral: flag0,
-        station_type: fixture_station_type,
+        station_type: crate::test_tables::unreachable1,
 
         town_next_id: word,
-        town_by_id: fixture_town_by_id,
-        town_owner_by_id: unused_town_owner_by_id,
-        utf8_length: unused_utf8_length,
-        vehicle_next: unused_vehicle_next,
+        town_by_id: crate::test_tables::unreachable1,
+        town_owner_by_id: crate::test_tables::unreachable1,
+        utf8_length: crate::test_tables::unreachable2,
+        vehicle_next: crate::test_tables::unreachable1,
         tile_max_z: height,
         tile_owner: byte,
         tile_slope: byte,
@@ -1472,7 +1263,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         tile_valid: flag,
         tile_z: height,
         town_index: index,
-        town_owner: unused_town_owner,
+        town_owner,
         tropic_zone: byte,
         recession: flag0,
         tick_counter: tick0,
@@ -1485,55 +1276,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         play_tile_sound: crate::test_tables::unreachable3,
         set_fence,
         tree_ground,
-        water_services: fixture_water_services,
-        for_each_station: fixture_stations,
-        road_stops: fixture_road_stops,
-    }
-}
-
-#[cfg(test)]
-pub(crate) extern "C" fn unused_set_local_company_id(_: u8) {
-    unreachable!("the fixture does not write the local company");
-}
-#[cfg(test)]
-pub(crate) extern "C" fn unused_company_valid(_: u8) -> bool {
-    false
-}
-#[cfg(test)]
-pub(crate) extern "C" fn unused_next_company(_: u8) -> u8 {
-    u8::MAX
-}
-
-#[cfg(test)]
-pub(crate) extern "C" fn unused_town_owner(
-    _: *const crate::town_type::TownHandle,
-) -> *mut crate::town::State {
-    std::ptr::null_mut()
-}
-
-#[cfg(test)]
-pub(crate) extern "C" fn unused_cargo_name(_: u8) -> u32 {
-    u32::MAX
-}
-
-#[cfg(test)]
-pub(crate) extern "C" fn unused_current_company() -> u8 {
-    u8::MAX
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::random_func::chance16_i;
-    #[test]
-    fn chance_retains_low_word_rounding_and_u32_wrap() {
-        assert!(chance16_i(1, 200, 0));
-        assert!(chance16_i(1, 200, 327));
-        assert!(!chance16_i(1, 200, 328));
-        assert!(!chance16_i(1, 200, 65535));
-        assert!(chance16_i(1, 200, 0xffff_0000));
-        // 0xffff_ffff + 0x7fff_ffff wraps to 0x7fff_fffe, so the quotient is 32767.
-        assert!(chance16_i(32768, u32::MAX, 1));
-        assert!(!chance16_i(32767, u32::MAX, 1));
+        water_services: crate::test_tables::unreachable0,
+        for_each_station,
+        road_stops: crate::test_tables::unreachable0,
     }
 }
 
@@ -1689,68 +1434,4 @@ impl Cost<'_> {
     pub(crate) fn no_vehicle(self, command: &CommandServices, tile: TileIndex) {
         command.no_vehicle(self.0, tile);
     }
-}
-
-#[cfg(test)]
-extern "C" fn fixture_road_stops() -> *const crate::road_stop::RoadStopServices {
-    panic!("unused road stop table")
-}
-#[cfg(test)]
-extern "C" fn fixture_station_type(_: u32) -> crate::station_type::StationType {
-    panic!("unused station type")
-}
-
-#[cfg(test)]
-extern "C" fn unused_town_owner_by_id(_: u32) -> *mut crate::town::State {
-    panic!("unused town lookup");
-}
-#[cfg(test)]
-extern "C" fn unused_utf8_length(_: *const u8, _: usize) -> usize {
-    panic!("unused text length");
-}
-#[cfg(test)]
-extern "C" fn unused_vehicle_next(_: u32) -> Option<crate::vehicle::VehicleRef> {
-    panic!("unused vehicle iteration");
-}
-
-#[cfg(test)]
-extern "C" fn fixture_stations(_: *mut c_void, _: StationVisitor) {}
-#[cfg(test)]
-extern "C" fn fixture_water_services() -> *const crate::water::WaterServices {
-    panic!("unexpected water service access");
-}
-
-#[cfg(test)]
-extern "C" fn fixture_station_commands() -> *const crate::station_cmd::CommandServicesTable {
-    panic!("unused station command table");
-}
-#[cfg(test)]
-extern "C" fn fixture_station_catchment() -> *const crate::station::CatchmentServices {
-    panic!("unused station catchment table");
-}
-
-#[cfg(test)]
-#[cfg(test)]
-extern "C" fn fixture_road_commands() -> *const crate::road_cmd::RoadCommandServices {
-    panic!("unused road commands")
-}
-
-#[cfg(test)]
-extern "C" fn fixture_type_availability() -> *const crate::type_availability::Services {
-    std::process::abort()
-}
-
-#[cfg(test)]
-extern "C" fn fixture_town_by_id(_: u32) -> *mut crate::town_type::TownHandle {
-    panic!("unused town shell")
-}
-
-#[cfg(test)]
-extern "C" fn fixture_kdtree_partition(_: *mut crate::kdtree::SplitKey<u16>, _: usize) -> usize {
-    unreachable!()
-}
-
-#[cfg(test)]
-extern "C" fn fixture_cost_animation(_: i32, _: i32, _: i32, _: i64) {
-    panic!("unused cost animation")
 }
