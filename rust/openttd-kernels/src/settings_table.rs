@@ -20,7 +20,6 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, OpenTTDCompany};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::{Map, World};
-use crate::pool::PoolId;
 use crate::openttd::GameMode;
 use crate::order_func::{
     DEF_SERVINT_DAYS_AIRCRAFT, DEF_SERVINT_DAYS_ROADVEH, DEF_SERVINT_DAYS_SHIPS,
@@ -29,6 +28,7 @@ use crate::order_func::{
     MAX_SERVINT_MINUTES, MAX_SERVINT_PERCENT, MIN_SERVINT_DAYS, MIN_SERVINT_MINUTES,
     MIN_SERVINT_PERCENT,
 };
+use crate::pool::PoolId;
 use crate::raw_field::{read_field, write_field};
 use crate::services::{ByteSpan, CommandCost};
 use crate::session::game_mode;
@@ -170,12 +170,7 @@ fn update_consists(s: &Services) {
         /* Update the consist of all trains so the maximum speed is set correctly. */
         if t.is_front_engine() || t.is_free_wagon() {
             hit(witness::SETTINGS_CONSISTS);
-            crate::train::consist_changed(
-                train_leaves(s),
-                s.shared,
-                t,
-                crate::train::CCF_TRACK,
-            );
+            crate::train::consist_changed(train_leaves(s), s.shared, t, crate::train::CCF_TRACK);
         }
     }
     invalidate_window_classes_data(WindowClass::WC_BUILD_VEHICLE, 0, false);
