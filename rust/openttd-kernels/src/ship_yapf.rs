@@ -138,7 +138,7 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
         canal_speed_frac: svi.canal_speed_frac(),
         ship_curve45_penalty,
         ship_curve90_penalty,
-        unit_number: v.unitnumber(s),
+        unit_number: v.unitnumber(crate::movement::table(s).vehicle().newgrf()),
     }
 }
 
@@ -1595,8 +1595,8 @@ mod tests {
         let newgrf = Box::leak(Box::new(std::mem::MaybeUninit::<
             crate::newgrf_vehicle::Services,
         >::uninit()));
-        // SAFETY: Only `unit` is read from this table.
-        unsafe { (&raw mut (*newgrf.as_mut_ptr()).unit).write(unit) };
+        // SAFETY: Only `unitnumber` is read from this table.
+        unsafe { (&raw mut (*newgrf.as_mut_ptr()).unitnumber).write(unit) };
         let newgrf: *const crate::newgrf_vehicle::Services = newgrf.as_ptr();
         thread_local! {
             static NEWGRF: Cell<*const crate::newgrf_vehicle::Services> = const { Cell::new(ptr::null()) };

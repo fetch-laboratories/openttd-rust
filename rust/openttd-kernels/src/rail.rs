@@ -58,6 +58,11 @@ impl RailTypeInfoRef<'_> {
     pub(crate) fn acceleration_type(self) -> VehicleAccelerationModel {
         VehicleAccelerationModel((self.shared.rail_type_acceleration_type)(self.rti))
     }
+    /// `RailTypeInfo::badges`.
+    #[inline]
+    pub(crate) fn badges(self) -> crate::newgrf_specs::BadgeSpan {
+        (self.shared.rail_type_badges)(self.rti)
+    }
     /// `RailTypeInfo::compatible_railtypes`: bit mask of rail type numbers that are
     /// compatible with this rail type.
     #[inline]
@@ -118,14 +123,16 @@ impl RailTypeInfoRef<'_> {
     }
 }
 
-/// `RailTypeFlag`: enum holding the rail type flags. Rust reads `NoLevelCrossing` and
-/// `Hidden` only.
+/// `RailTypeFlag`: enum holding the rail type flags. Rust reads `Catenary`, `NoLevelCrossing`
+/// and `Hidden` only.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeFlag(pub u8);
 
 #[allow(non_upper_case_globals, reason = "rail.h's RailTypeFlag enumerators")]
 impl RailTypeFlag {
+    /// Bit number for drawing a catenary.
+    pub const Catenary: Self = Self(0);
     /// Bit number for disallowing level crossings.
     pub const NoLevelCrossing: Self = Self(1);
     /// Bit number for hiding from selection.

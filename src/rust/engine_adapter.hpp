@@ -26,6 +26,7 @@ const OpenTTDTypeAvailabilityServices &GetRustTypeAvailabilityServices() noexcep
 		.capabilities = &GetRustEngineCapabilitiesServices(),
 		.environment = &GetRustEnvironmentServices(),
 		.identity = &GetRustCompanyIdentityServices(),
+		.road_badges = [](const RoadTypeInfo *rti) noexcept -> OpenTTDBadgeSpan { return {rti->badges.data(), rti->badges.size()}; },
 		.road_cost_multiplier = [](const RoadTypeInfo *rti) noexcept { return rti->cost_multiplier; },
 		.road_flags = [](const RoadTypeInfo *rti) noexcept { return rti->flags.base(); },
 		.road_info = [](RoadType rt) noexcept { return GetRoadTypeInfo(rt); },

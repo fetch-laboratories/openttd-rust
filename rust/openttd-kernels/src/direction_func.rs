@@ -204,14 +204,6 @@ pub fn reverse_diag_dir_raw(direction: u8, check: impl Fn(bool)) -> u8 {
 pub fn other_axis_raw(axis: u8, check: impl Fn(bool)) -> u8 {
     other_axis(Axis(axis), check).0
 }
-/// Raw adapter: `DirDifference` over base values.
-pub fn dir_difference_raw(a: u8, b: u8, check: impl Fn(bool)) -> u8 {
-    dir_difference(Direction(a), Direction(b), check).0
-}
-/// Raw adapter: `ChangeDirDiff` over base values.
-pub const fn change_dir_diff_raw(a: u8, b: u8) -> u8 {
-    change_dir_diff(DirDiff(a), DirDiff(b)).0
-}
 
 #[cfg(test)]
 mod tests {

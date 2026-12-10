@@ -5675,7 +5675,7 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
     }
 
     /* If all else is equal, use some unique index to sort it the same way. */
-    b.unitnumber(s.shared()) < a.unitnumber(s.shared())
+    b.unitnumber(s.newgrf()) < a.unitnumber(s.newgrf())
 }
 
 /// `CmdSetTimetableStart`'s arguments.

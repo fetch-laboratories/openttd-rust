@@ -102,6 +102,8 @@ pub struct RoadTypeFlag(pub u8);
     reason = "original road.h RoadTypeFlag enumerators"
 )]
 impl RoadTypeFlag {
+    /// Bit number for adding catenary
+    pub const Catenary: Self = Self(0);
     /// Bit number for disabling level crossing
     pub const NoLevelCrossing: Self = Self(1);
     /// Bit number for setting this roadtype as not house friendly
@@ -170,6 +172,11 @@ impl<'a> RoadTypeInfoRef<'a> {
         Self { types, rti }
     }
 
+    /// `RoadTypeInfo::badges`.
+    #[inline]
+    pub(crate) fn badges(self) -> crate::newgrf_specs::BadgeSpan {
+        (self.types.road_badges)(self.rti)
+    }
     /// `RoadTypeInfo::flags`: bit mask of road type flags.
     #[inline]
     pub(crate) fn flags(self) -> RoadTypeFlags {
@@ -880,8 +887,7 @@ impl<'a> Game<'a> {
     }
     /// `v->roadtype`.
     fn roadtype(&self, v: VehicleRef) -> RoadType {
-        // SAFETY: A live record and the immutable binding; one field read.
-        unsafe { ((*(self.vs.newgrf)()).roadtype)(v.0.as_ptr()) }
+        v.roadtype(self.vs.newgrf())
     }
     /// `v->compatible_roadtypes`.
     fn compatible_roadtypes(&self, v: VehicleRef) -> RoadTypes {
@@ -964,6 +970,7 @@ impl<'a> Game<'a> {
                 v,
                 PropertyID::PROP_ROADVEH_SHORTEN_FACTOR,
                 i32::from(crate::newgrf_callbacks::CALLBACK_FAILED),
+                false,
             ) as u16;
             if veh_len != crate::newgrf_callbacks::CALLBACK_FAILED
                 && u32::from(veh_len) >= VEHICLE_LENGTH
@@ -980,6 +987,7 @@ impl<'a> Game<'a> {
                 0,
                 v.engine_type(),
                 Some(v),
+                crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
         }
         if veh_len == crate::newgrf_callbacks::CALLBACK_FAILED {
@@ -1004,10 +1012,7 @@ impl<'a> Game<'a> {
         self.assert(|| v.v.vehicle_type() == VehicleType::VEH_ROAD);
         self.assert(|| v.v.is_front_engine());
 
-        // SAFETY: Serialized live records; the invalidation ends before the length reset.
-        unsafe {
-            crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(&*(self.vs.newgrf)(), v.v);
-        }
+        crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
 
         write_field!(v.v.ground_cache(), cached_total_length, 0);
 
@@ -1047,6 +1052,7 @@ impl<'a> Game<'a> {
                 u,
                 PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD,
                 i32::from(cargo_age_period),
+                false,
             );
             u.set_cached_cargo_age_period(period as u16);
             part = u.next();
@@ -1057,6 +1063,7 @@ impl<'a> Game<'a> {
             v.v,
             PropertyID::PROP_ROADVEH_SPEED,
             0,
+            false,
         ) as u32;
         v.v.set_cached_max_speed(if max_speed != 0 {
             max_speed.wrapping_mul(4) as u16
@@ -2856,6 +2863,7 @@ impl<'a> Game<'a> {
             v.v,
             PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR,
             i32::from(e.road_veh_info().running_cost()),
+            false,
         ) as u32;
         if cost_factor == 0 {
             return 0;

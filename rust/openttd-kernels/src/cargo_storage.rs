@@ -2231,7 +2231,7 @@ pub(crate) unsafe fn check_cargo_capacity(
     s: &crate::newgrf_vehicle::Services,
 ) {
     assert_with(|| v.is_none_or(|v| v.first() == v));
-    let storage = s.storage();
+    let storage = s.cargo_storage();
     let mut src = v;
     while let Some(src_part) = src {
         let source = CargoPart::of(src_part, s);
@@ -2291,7 +2291,7 @@ pub(crate) unsafe fn transfer_cargo(
     s: &crate::newgrf_vehicle::Services,
 ) -> bool {
     assert_with(|| !part_of_chain || new_head.is_primary_vehicle());
-    let storage = s.storage();
+    let storage = s.cargo_storage();
     let mut src = Some(old_veh);
     while let Some(src_part) = src {
         let source = CargoPart::of(src_part, s);
@@ -3891,7 +3891,7 @@ pub(crate) mod tests {
             crate::test_tables::unreachable1,
             capacity_owner,
         )
-        .with_cargo_services(capacity_storage)
+        .with_cargo_storage(capacity_storage)
     }
     // The record keeps the boxed part address as its shell.
     #[allow(clippy::unnecessary_box_returns)]

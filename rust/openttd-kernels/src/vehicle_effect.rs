@@ -34,7 +34,8 @@ use crate::map_func::World;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_config::GRFBug;
 use crate::newgrf_sound::VehicleSoundEvent;
-use crate::newgrf_vehicle::{VehicleCallback, get_vehicle_callback, resolve_vehicle_callback};
+use crate::newgrf_spritegroup::RegisterSpan;
+use crate::newgrf_vehicle::get_vehicle_callback;
 use crate::random_func::chance16;
 use crate::services::Services;
 use crate::services_assert::{assert_with, not_reached};
@@ -63,7 +64,7 @@ pub(crate) fn update_visual_effect(
     allow_power_change: bool,
 ) {
     let powered_before = has_bit(this.cached_vis_effect(), VE_DISABLE_WAGON_POWER);
-    let e = vs.newgrf().engine(this.engine_type());
+    let e = crate::engine_capabilities::get(vs.newgrf().capabilities, this.engine_type());
 
     /* Evaluate properties */
     let visual_effect = match e.r#type() {
@@ -87,6 +88,7 @@ pub(crate) fn update_visual_effect(
             0,
             this.engine_type(),
             Some(this),
+            RegisterSpan::EMPTY,
         );
 
         if callback != CALLBACK_FAILED {
@@ -174,17 +176,14 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
     // `std::array<int32_t, 4> regs100`. The original leaves it uninitialised; it is
     // zero-filled here, and only the `count` registers of a successful callback are read.
     let mut regs100 = [MaybeUninit::new(0_i32); 4];
-    let callback = resolve_vehicle_callback(
+    let callback = get_vehicle_callback(
         vs.newgrf(),
-        VehicleCallback {
-            callback: CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT,
-            param1: 0,
-            param2: shared.random(),
-            engine: v.engine_type(),
-            v: Some(v),
-            parent: None,
-            regs100: &mut regs100,
-        },
+        CallbackID::CBID_VEHICLE_SPAWN_VISUAL_EFFECT,
+        0,
+        shared.random(),
+        v.engine_type(),
+        Some(v),
+        RegisterSpan::from_raw(regs100.as_mut_ptr().cast(), regs100.len()),
     );
     if callback == CALLBACK_FAILED {
         return;
@@ -547,7 +546,6 @@ mod tests {
     use super::*;
     use crate::engine_type::OpenTTDEngine;
     use crate::map_func::TileTypeAllocation;
-    use crate::newgrf_vehicle::State;
     use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
     use std::cell::{Cell, RefCell};
     use std::ffi::c_void;
@@ -630,17 +628,21 @@ mod tests {
     extern "C" fn engine_by_id(_: u16) -> *const OpenTTDEngine {
         ENGINE.get()
     }
-    extern "C" fn resolve_callback(
-        _: *mut State,
-        _: u16,
-        callback: u16,
-        _: u32,
-        _: u32,
-        _: *mut i32,
-        _: usize,
-    ) -> u16 {
-        assert_eq!(callback, CallbackID::CBID_VEHICLE_VISUAL_EFFECT.0);
-        ANSWER.get()
+    /// The engine's sprite group, which answers the visual effect callback.
+    #[allow(unsafe_code, reason = "the evaluating record")]
+    extern "C" fn answer(
+        _: *const crate::newgrf_spritegroup::SpriteGroup,
+        ro: *mut crate::newgrf_spritegroup::ResolverObject,
+    ) -> crate::newgrf_spritegroup::ResultValue {
+        // SAFETY: The evaluator passes its live record.
+        assert_eq!(
+            unsafe { (*ro).callback },
+            CallbackID::CBID_VEHICLE_VISUAL_EFFECT
+        );
+        crate::newgrf_spritegroup::ResolverResult::CallbackResult(ANSWER.get()).into()
+    }
+    extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
+        Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)))
     }
     extern "C" fn unused_member(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
         unreachable!()
@@ -663,11 +665,12 @@ mod tests {
             unused_byte,
             unused_owner,
         );
-        Box::leak(Box::new(crate::newgrf_vehicle::test_table_answering(
-            &members,
-            engine_by_id,
-            resolve_callback,
-        )))
+        let capabilities: &'static _ = Box::leak(Box::new(
+            (crate::engine_capabilities::TEST_TABLE).with_engine(engine_by_id),
+        ));
+        Box::leak(Box::new(
+            members.with_capabilities(capabilities).with_common(common),
+        ))
     }
     extern "C" fn show_newgrf_vehicle_error(
         engine: u16,
@@ -685,6 +688,7 @@ mod tests {
     /// harness compares the cache but not the message.
     #[test]
     fn update_visual_effect_reports_a_power_change_it_may_not_make() {
+        let _lock = crate::newgrf_spritegroup::temp_store_lock();
         let mut ship = crate::engine::Lifecycle::default();
         ship.r#type = VehicleType::VEH_SHIP;
         ship.vehicle_info_type = VehicleType::VEH_SHIP;
@@ -692,7 +696,9 @@ mod tests {
             VehicleCallbackMask::VisualEffect,
         )
         .0;
-        ENGINE.set(Box::leak(Box::new(ship)));
+        let ship: &'static _ = Box::leak(Box::new(ship));
+        crate::newgrf_vehicle::give_test_group(ship);
+        ENGINE.set(ship);
         let vs = VehicleServices {
             newgrf,
             show_newgrf_vehicle_error,

@@ -1196,8 +1196,11 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     entered_depot_this_tick(v, index);
 
     /* After a vehicle trigger, the graphics and properties of the vehicle could change. */
-    // SAFETY: The live vehicle and the static vehicle table.
-    unsafe { crate::newgrf_vehicle::trigger(vs, v, crate::newgrf_vehicle::Trigger::Depot) };
+    crate::newgrf_vehicle::trigger_vehicle_randomisation(
+        vs.newgrf(),
+        v,
+        crate::vehicle_type::VehicleRandomTrigger::Depot,
+    );
     (s.maintenance().mark_dirty)(v);
 
     invalidate_window_data(WindowClass::WC_VEHICLE_VIEW, view, 0, false);

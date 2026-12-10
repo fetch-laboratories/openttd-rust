@@ -191,17 +191,15 @@ impl Ctx {
     }
     /// `TestVehicleBuildProbability(v, v->engine_type, Reversed)` and its flag.
     fn reverse_on_build(self, v: R) {
-        let probability = unsafe {
-            crate::newgrf_vehicle::openttd_rust_vehicle_build_probability(
-                &*(self.c.vehicles.newgrf)(),
-                v,
-                self.engine(v).0,
-                crate::newgrf_vehicle::BUILD_PROBABILITY_REVERSED,
-            )
-        };
-        if probability >= 0 {
+        let prob = crate::newgrf_vehicle::test_vehicle_build_probability(
+            self.c.vehicles.newgrf(),
+            Some(crate::vehicle::VehicleRef::of(v)),
+            self.engine(v),
+            crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+        );
+        if let Some(prob) = prob {
             let train = crate::train::Handle::from_vehicle(crate::vehicle::VehicleRef::of(v));
-            train.set_flags(if probability != 0 {
+            train.set_flags(if prob {
                 train.flags().set(crate::train::VehicleRailFlag::Flipped)
             } else {
                 train.flags().reset(crate::train::VehicleRailFlag::Flipped)
@@ -674,19 +672,21 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
              * the loop and after each callback does not need to be cleared here. */
             (x.s.invalidate_grf)(Ctx::sh(t));
             let mut regs100 = MaybeUninit::<i32>::uninit();
-            let callback = unsafe {
-                crate::newgrf_vehicle::callback(
-                    x.c.vehicles,
-                    Some(Ctx::vref(t)),
-                    x.engine(head).0,
-                    crate::newgrf_callbacks::CallbackID::CBID_TRAIN_ALLOW_WAGON_ATTACH.0,
-                    0,
-                    head,
-                    true,
-                    regs100.as_mut_ptr(),
-                    1,
-                )
-            };
+            let callback = crate::newgrf_vehicle::get_vehicle_callback_parent(
+                x.c.vehicles.newgrf(),
+                &crate::newgrf_vehicle::VehicleCallbackParent {
+                    callback: crate::newgrf_callbacks::CallbackID::CBID_TRAIN_ALLOW_WAGON_ATTACH,
+                    param1: 0,
+                    param2: 0,
+                    engine: x.engine(head),
+                    v: Some(Ctx::vref(t)),
+                    parent: Some(Ctx::vref(head)),
+                    regs100: crate::newgrf_spritegroup::RegisterSpan::from_raw(
+                        regs100.as_mut_ptr(),
+                        1,
+                    ),
+                },
+            );
             /* Restore original first_engine data */
             write_field!(Ctx::vref(t).ground_cache(), first_engine, first_engine);
             /* We do not want to remember any cached variables from the test run */

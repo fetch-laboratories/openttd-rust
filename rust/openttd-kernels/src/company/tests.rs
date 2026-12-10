@@ -1953,7 +1953,7 @@ mod evidence_tests {
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         const TABLE: crate::newgrf_vehicle::Services =
-            crate::newgrf_vehicle::TEST_TABLE.with_id(vehicle_id);
+            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
         std::ptr::from_ref(&TABLE)
     }
     extern "C" fn next_group(from: u32) -> crate::fleet::GroupRecord {
@@ -3003,7 +3003,7 @@ mod evidence_tests {
     type Part = (
         *mut crate::vehicle_base::VehicleRecord,
         Box<crate::orders::Consist>,
-        Box<crate::newgrf_vehicle::Cache>,
+        Box<crate::newgrf_vehicle::NewGRFCache>,
     );
     thread_local! {
         /// A takeover's vehicles, whose native shells carry their pool index.
@@ -3041,14 +3041,6 @@ mod evidence_tests {
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
     }
     extern "C" fn set_colourmap(_: crate::vehicle::VehicleRef, _: crate::gfx_type::PaletteID) {}
-    unsafe extern "C" fn cache(
-        v: *mut crate::vehicle::OpenTTDVehicle,
-    ) -> *mut crate::newgrf_vehicle::Cache {
-        SHELLS.with_borrow_mut(|s| {
-            let entry = s.iter_mut().find(|e| e.0.cast() == v).unwrap();
-            &raw mut *entry.2
-        })
-    }
     extern "C" fn set_interval(shell: *mut (), interval: u16, custom: bool, percent: bool) {
         trace(format!(
             "interval {} {interval} {custom} {percent} current {}",
@@ -3184,9 +3176,8 @@ mod evidence_tests {
         s
     }
     extern "C" fn takeover_newgrf() -> *const crate::newgrf_vehicle::Services {
-        const TABLE: crate::newgrf_vehicle::Services = crate::newgrf_vehicle::TEST_TABLE
-            .with_id(vehicle_id)
-            .with_cache(cache);
+        const TABLE: crate::newgrf_vehicle::Services =
+            crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
         std::ptr::from_ref(&TABLE)
     }
     /// A road vehicle front engine of `owner`, with a custom service interval or not.
@@ -3210,7 +3201,9 @@ mod evidence_tests {
                 subtype,
                 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0
             );
-            s.push((v, consist, Box::default()));
+            let mut cache: Box<crate::newgrf_vehicle::NewGRFCache> = Box::default();
+            write_field!(v, grf_cache, &raw mut *cache);
+            s.push((v, consist, cache));
             VEHICLES.with_borrow_mut(|all| all.push(v));
         });
     }

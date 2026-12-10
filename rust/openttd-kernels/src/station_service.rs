@@ -52,7 +52,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle::visits::{Services as Visits, refresh_links};
 use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates};
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
-use crate::vehicle_type::{VehicleID, VehicleType};
+use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
@@ -1767,6 +1767,7 @@ fn get_load_amount(
                 v,
                 crate::newgrf_properties::PropertyID::PROP_VEHICLE_LOAD_AMOUNT,
                 i32::from(crate::newgrf_callbacks::CALLBACK_FAILED),
+                false,
             ) as u16;
         } else if e
             .info()
@@ -1781,6 +1782,7 @@ fn get_load_amount(
                 0,
                 v.engine_type(),
                 Some(v),
+                crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
         }
         if cb_load_amount != crate::newgrf_callbacks::CALLBACK_FAILED {
@@ -2360,13 +2362,11 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 && may_load_under_exclusive_rights(st, v, w)
             {
                 if v_cargo.stored_count() == 0 {
-                    unsafe {
-                        crate::newgrf_vehicle::trigger(
-                            vehicle,
-                            v,
-                            crate::newgrf_vehicle::Trigger::NewCargo,
-                        );
-                    };
+                    crate::newgrf_vehicle::trigger_vehicle_randomisation(
+                        vehicle.newgrf(),
+                        v,
+                        crate::vehicle_type::VehicleRandomTrigger::NewCargo,
+                    );
                 }
                 if control.gradual {
                     cap_left = cap_left.min(get_load_amount(v, control.gradual, l, unsafe {
@@ -2525,9 +2525,11 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         /* Make sure the vehicle is marked dirty, since we need to update the NewGRF
          * properties such as weight, power and TE whenever the trigger runs. */
         dirty_vehicle = true;
-        unsafe {
-            crate::newgrf_vehicle::trigger(vehicle, front, crate::newgrf_vehicle::Trigger::Empty);
-        };
+        crate::newgrf_vehicle::trigger_vehicle_randomisation(
+            vehicle.newgrf(),
+            front,
+            crate::vehicle_type::VehicleRandomTrigger::Empty,
+        );
     }
     if dirty_vehicle {
         set_window_dirty(
@@ -2535,9 +2537,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             WindowNumber::from(front.owner()),
         );
         let vehicles = unsafe { &*l.vehicle };
-        // SAFETY: The vehicle table's NewGRF table is immutable and process-wide; the
-        // front record is live.
-        let index = VehicleID(unsafe { ((*(vehicles.newgrf)()).id)(front.0.as_ptr()) });
+        let index = front.index(vehicles.newgrf());
         set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from(index));
         (unsafe { &*vehicles.maintenance }.mark_dirty)(front);
     }

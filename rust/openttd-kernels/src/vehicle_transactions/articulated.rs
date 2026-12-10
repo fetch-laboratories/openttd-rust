@@ -159,19 +159,17 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: *mut ()) {
             (s.flip_image)(v);
         }
         if crate::fleet::record(g, v).vehicle_type() == VehicleType::TRAIN {
-            let probability = unsafe {
-                crate::newgrf_vehicle::openttd_rust_vehicle_build_probability(
-                    &*(r.common.vehicles.newgrf)(),
-                    super::vehicle_ref(v, c.vehicles).0.as_ptr(),
-                    crate::fleet::record(g, v).engine_type().0,
-                    crate::newgrf_vehicle::BUILD_PROBABILITY_REVERSED,
-                )
-            };
-            if probability >= 0 {
+            let prob = crate::newgrf_vehicle::test_vehicle_build_probability(
+                r.common.vehicles.newgrf(),
+                Some(unsafe { super::vehicle_ref(v, c.vehicles) }),
+                crate::fleet::record(g, v).engine_type(),
+                crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+            );
+            if let Some(prob) = prob {
                 let train = crate::train::Handle::from_vehicle(unsafe {
                     super::vehicle_ref(v, r.common.vehicles)
                 });
-                train.set_flags(if probability != 0 {
+                train.set_flags(if prob {
                     train.flags().set(crate::train::VehicleRailFlag::Flipped)
                 } else {
                     train.flags().reset(crate::train::VehicleRailFlag::Flipped)

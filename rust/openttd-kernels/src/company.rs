@@ -2609,8 +2609,7 @@ pub(crate) fn change_ownership_of_company_items(
 
                 // Owner changes, clear cache
                 (vehicle.set_colourmap)(v, crate::sprites::PAL_NONE);
-                // SAFETY: A live vehicle of the serialized game.
-                unsafe { crate::newgrf_vehicle::invalidate_newgrf_cache(r, v) };
+                crate::newgrf_vehicle::invalidate_newgrf_cache(v);
 
                 if v.is_engine_countable(groups) {
                     crate::fleet::count_engine(groups, v, 1);

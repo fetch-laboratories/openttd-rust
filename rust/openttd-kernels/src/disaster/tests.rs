@@ -44,7 +44,7 @@ thread_local! {
     static RESOLVER: &'static crate::newgrf_vehicle::Services = {
         let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
         resolver.age = age;
-        resolver.id = vehicle_id;
+        resolver.index = vehicle_id;
         leak(resolver)
     };
     static POST: &'static crate::command_post::Services = leak(crate::command_post::Services {

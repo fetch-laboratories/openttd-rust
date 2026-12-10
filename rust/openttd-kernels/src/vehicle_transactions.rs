@@ -724,19 +724,15 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
     if evaluate_startstop_cb {
         /* Check if this vehicle can be started/stopped. Failure means 'allow'. */
         let mut register100 = std::mem::MaybeUninit::<i32>::uninit();
-        let callback = unsafe {
-            crate::newgrf_vehicle::callback(
-                s.vehicles,
-                Some(handle),
-                handle.engine_type().0,
-                crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_START_STOP_CHECK.0,
-                0,
-                std::ptr::null_mut(),
-                false,
-                register100.as_mut_ptr(),
-                1,
-            )
-        };
+        let callback = crate::newgrf_vehicle::get_vehicle_callback(
+            s.vehicles.newgrf(),
+            crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_START_STOP_CHECK,
+            0,
+            0,
+            handle.engine_type(),
+            Some(handle),
+            crate::newgrf_spritegroup::RegisterSpan::from_raw(register100.as_mut_ptr(), 1),
+        );
         let mut error = STR_NULL;
         if callback != crate::newgrf_callbacks::CALLBACK_FAILED {
             if s.engine_grf_version(handle) < 8 {

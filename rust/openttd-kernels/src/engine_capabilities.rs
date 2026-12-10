@@ -221,6 +221,7 @@ pub(crate) fn determine_capacity(
             0,
             index(s, e),
             v,
+            crate::newgrf_spritegroup::RegisterSpan::EMPTY,
         );
         if callback != CALLBACK_FAILED {
             return u32::from(callback);
@@ -566,6 +567,7 @@ pub(crate) fn get_next_articulated_part(
         0,
         front_type,
         front,
+        crate::newgrf_spritegroup::RegisterSpan::EMPTY,
     );
     if callback == CALLBACK_FAILED {
         return EngineID::INVALID;
@@ -1140,6 +1142,16 @@ pub(crate) const fn test_table_with_loading_and_shared(
         loading,
         shared,
         ..TEST_TABLE
+    }
+}
+#[cfg(test)]
+impl crate::engine_capabilities::Services {
+    /// This table with `Engine::Get`'s slot `engine`, for tests outside this module.
+    pub(crate) const fn with_engine(
+        self,
+        engine: extern "C" fn(u16) -> *const crate::engine::Lifecycle,
+    ) -> Self {
+        Self { engine, ..self }
     }
 }
 /// `TEST_TABLE` over another shared table, for tests outside this module.

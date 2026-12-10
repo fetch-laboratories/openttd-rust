@@ -12,17 +12,14 @@
 //! when it starts an evaluation, and `resolver_binding` binds for a C++-built object at each
 //! C++ entry.
 //!
-//! The scope and resolver classes come in three forms:
+//! The scope and resolver classes come in two forms:
 //! - **Converted** (generic, cargo, house, town, industry, industry tile, object, station,
-//!   road stop, airport, airport tile): the feature's function takes the record and its own
-//!   Rust state. The same body serves a Rust-built and a C++-built object. An industries,
-//!   object, station or road stop resolver's town scope is built on first use: a Rust-built
-//!   object holds it in its own member, which `scopes.state` reaches; a C++-built one in its
-//!   `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`. Only C++
-//!   builds an airport resolver, so its town scope is always the C++ object's.
-//! - **Not yet converted** (vehicle): only C++ builds these objects. Their arms call the
-//!   feature's function with the C++ object, and turn a C++ scope address into a value
-//!   through `scope_binding`. The vehicle moves to the first form in its own file's pass.
+//!   road stop, airport, airport tile, vehicle): the feature's function takes the record and
+//!   its own Rust state. The same body serves a Rust-built and a C++-built object. An
+//!   industries, object, station or road stop resolver's town scope is built on first use: a
+//!   Rust-built object holds it in its own member, which `scopes.state` reaches; a C++-built
+//!   one in its `std::optional<TownScopeResolver>`, through `existing_town` and `make_town`.
+//!   Only C++ builds an airport resolver, so its town scope is always the C++ object's.
 //! - **Unported** (canals, rail and road types, badges and the fixtures' own classes): the
 //!   `scope`, `variable`, `random_bits`, `random_triggers` and `store_psa` slots call the C++
 //!   virtuals. They leave with those classes (#669's `NewGRF` line).
@@ -500,7 +497,7 @@ pub union ScopeData {
     /// No state: the base class and unported classes.
     pub none: *const c_void,
     /// `VehicleScopeResolver`.
-    pub vehicle: *const crate::newgrf_vehicle::Scope,
+    pub vehicle: *mut crate::newgrf_vehicle::VehicleScopeResolver,
     /// `IndustriesScopeResolver` and `IndustryTileScopeResolver`.
     pub industry: *const crate::industry::resolver::ResolverContext,
     /// `StationScopeResolver`.
@@ -619,7 +616,7 @@ impl ScopeResolver {
         unsafe {
             match self.scope_class {
                 ScopeClass::VEHICLE => {
-                    crate::newgrf_vehicle::scope_random(&*s.vehicle, self.data.vehicle, false)
+                    crate::newgrf_vehicle::get_random_bits(&*s.vehicle, self.data.vehicle)
                 }
                 ScopeClass::STATION => crate::newgrf_station::get_random_bits(self.data.station),
                 ScopeClass::INDUSTRIES => (*self.data.industry).random_bits(),
@@ -661,7 +658,7 @@ impl ScopeResolver {
         unsafe {
             match self.scope_class {
                 ScopeClass::VEHICLE => {
-                    crate::newgrf_vehicle::scope_random(&*s.vehicle, self.data.vehicle, true)
+                    crate::newgrf_vehicle::get_random_triggers(&*s.vehicle, self.data.vehicle)
                 }
                 ScopeClass::STATION => {
                     crate::newgrf_station::get_random_triggers(self.data.station)
@@ -705,16 +702,11 @@ impl ScopeResolver {
     ) -> u32 {
         // SAFETY: The module's contract.
         unsafe {
-            let native = (*ro).native.cast::<c_void>();
             match self.scope_class {
                 ScopeClass::VEHICLE => crate::newgrf_vehicle::get_variable(
                     &*s.vehicle,
                     self.data.vehicle,
-                    crate::newgrf_vehicle::VariableObject {
-                        ro: native,
-                        grf: (*ro).grffile.cast(),
-                        callback: (*ro).callback.0,
-                    },
+                    ro,
                     variable,
                     parameter,
                     available,
@@ -1036,7 +1028,7 @@ impl ResolverObject {
                 ResolverClass::VEHICLE => crate::newgrf_vehicle::resolve_real(
                     &*s.vehicle,
                     s,
-                    (*ro).scopes.state.cast(),
+                    (*ro).scopes.self_scope.data.vehicle,
                     group,
                 ),
                 ResolverClass::STATION => {
@@ -1128,11 +1120,13 @@ impl ResolverObject {
                     );
                 }
                 ResolverClass::VEHICLE => {
-                    return match crate::newgrf_vehicle::get_scope(
-                        &*s.vehicle,
-                        (*scopes).state.cast(),
+                    return match crate::newgrf_vehicle::vehicle_get_scope(
                         scope,
                         relative,
+                        (*scopes).self_scope.data.vehicle,
+                        (*scopes).parent_scope.data.vehicle,
+                        (*scopes).relative_scope.data.vehicle,
+                        (*scopes).state.cast(),
                     ) {
                         VarSpriteGroupScope::VSG_SCOPE_SELF => (*scopes).self_scope,
                         VarSpriteGroupScope::VSG_SCOPE_PARENT => (*scopes).parent_scope,
@@ -1368,11 +1362,15 @@ impl ResolverObject {
     /// # Safety
     /// `ro` is a live record whose scopes are bound.
     #[allow(unsafe_code, reason = "the module's contract")]
-    pub(crate) unsafe fn get_feature(ro: *const Self) -> GrfSpecFeature {
+    pub(crate) unsafe fn get_feature(s: &Services, ro: *const Self) -> GrfSpecFeature {
         // SAFETY: The caller's contract.
         unsafe {
             let scopes = &raw const (*ro).scopes;
             match (*scopes).resolver_class {
+                ResolverClass::VEHICLE => crate::newgrf_vehicle::get_feature(
+                    &*s.vehicle,
+                    (*scopes).self_scope.data.vehicle,
+                ),
                 ResolverClass::GENERIC => (*(*scopes).self_scope.data.generic).feature(),
                 ResolverClass::CARGO => GrfSpecFeature::GSF_CARGOES,
                 ResolverClass::HOUSE => GrfSpecFeature::GSF_HOUSES,
@@ -1399,6 +1397,10 @@ impl ResolverObject {
         unsafe {
             let scopes = &raw const (*ro).scopes;
             match (*scopes).resolver_class {
+                ResolverClass::VEHICLE => crate::newgrf_vehicle::get_debug_id(
+                    &*s.vehicle,
+                    (*scopes).self_scope.data.vehicle,
+                ),
                 ResolverClass::CARGO => crate::cargo_registry::get_debug_id((*scopes).state.cast()),
                 ResolverClass::HOUSE => crate::town::resolver::house_get_debug_id(
                     &*s.house,
@@ -2361,9 +2363,12 @@ pub unsafe extern "C" fn openttd_rust_resolver_callback(
 /// `ro` is a live record whose scopes are bound.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_resolver_feature(ro: *const ResolverObject) -> u8 {
+pub unsafe extern "C" fn openttd_rust_resolver_feature(
+    s: &Services,
+    ro: *const ResolverObject,
+) -> u8 {
     // SAFETY: The caller's contract.
-    unsafe { ResolverObject::get_feature(ro).0 }
+    unsafe { ResolverObject::get_feature(s, ro).0 }
 }
 
 /// `GetDebugID` of the C++ view of a Rust-built record.

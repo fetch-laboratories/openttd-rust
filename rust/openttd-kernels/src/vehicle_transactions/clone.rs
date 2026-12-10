@@ -285,13 +285,20 @@ unsafe fn cmd_clone_vehicle(
                     if old_train
                         .flags()
                         .test(crate::train::VehicleRailFlag::Flipped)
-                        && !unsafe {
-                            crate::newgrf_vehicle::reverse_probability(
-                                c.vehicles,
-                                super::vehicle_ref(v, c.vehicles),
-                            )
-                        }
-                        && !unsafe { crate::newgrf_vehicle::reverse_probability(c.vehicles, new) }
+                        && !crate::newgrf_vehicle::test_vehicle_build_probability(
+                            c.vehicles.newgrf(),
+                            Some(unsafe { super::vehicle_ref(v, c.vehicles) }),
+                            unsafe { super::vehicle_ref(v, c.vehicles) }.engine_type(),
+                            crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+                        )
+                        .is_some()
+                        && !crate::newgrf_vehicle::test_vehicle_build_probability(
+                            c.vehicles.newgrf(),
+                            Some(new),
+                            new.engine_type(),
+                            crate::newgrf_vehicle::BuildProbabilityType::Reversed,
+                        )
+                        .is_some()
                     {
                         let new_train = crate::train::Handle::from_vehicle(new);
                         new_train.set_flags(

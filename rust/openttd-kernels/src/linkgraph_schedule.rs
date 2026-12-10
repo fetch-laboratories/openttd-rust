@@ -156,8 +156,9 @@ pub(crate) fn run(s: &Services, job: *mut Job) {
         return;
     }
     let cargo = Job::cargo(job);
-    // SAFETY: The module's contract: the process-lifetime vehicle and resolver tables.
-    let classes = unsafe { ((*((*s.vehicle).newgrf)()).cargo_classes)(cargo.0) };
+    let classes = crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo)
+        .classes()
+        .0;
     // SAFETY: The module's contract: `job` is live from its spawn to its join.
     unsafe {
         job::run(

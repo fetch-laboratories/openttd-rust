@@ -71,7 +71,7 @@ unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
 }
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     const TABLE: crate::newgrf_vehicle::Services =
-        crate::newgrf_vehicle::TEST_TABLE.with_id(vehicle_id);
+        crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
     ptr::from_ref(&TABLE)
 }
 unsafe extern "C" fn list(_: *mut c_void) -> *mut List {

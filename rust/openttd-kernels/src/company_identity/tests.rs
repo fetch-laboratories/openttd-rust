@@ -470,7 +470,7 @@ fn rename_president_resets_and_refuses_a_taken_name() {
 
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
-    static CACHES: RefCell<Vec<crate::newgrf_vehicle::Cache>> = const { RefCell::new(Vec::new()) };
+    static CACHES: RefCell<Vec<crate::newgrf_vehicle::NewGRFCache>> = const { RefCell::new(Vec::new()) };
 }
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
@@ -486,16 +486,9 @@ unsafe extern "C" fn vehicle_id(v: *mut OpenTTDVehicle) -> u32 {
         .unwrap()
     })
 }
-unsafe extern "C" fn vehicle_cache(v: *mut OpenTTDVehicle) -> *mut crate::newgrf_vehicle::Cache {
-    // SAFETY: The fixture's own vehicle.
-    let index = unsafe { vehicle_id(v) };
-    trace(format!("InvalidateNewGRFCache {index}"));
-    CACHES.with(|c| c.borrow_mut().as_mut_ptr().wrapping_add(index as usize))
-}
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     let mut resolver = crate::newgrf_vehicle::TEST_TABLE;
-    resolver.id = vehicle_id;
-    resolver.cache = vehicle_cache;
+    resolver.index = vehicle_id;
     leak(resolver)
 }
 fn capabilities(
@@ -529,10 +522,10 @@ extern "C" fn object_services() -> *const crate::objects::ObjectServices {
     leak(objects)
 }
 /// Every `NewGRFCache` variable valid: `(1 << NCVV_END) - 1`.
-const ALL_VALID: u8 = (1 << crate::vehicle_base::NCVV_END) - 1;
+const ALL_VALID: u8 = (1 << crate::vehicle_base::NewGRFCacheValidValues::NCVV_END.0) - 1;
 /// Fixture vehicles with the given owners, each with a fully valid `NewGRF` cache.
 fn vehicles(owners: &[CompanyID]) {
-    let records = owners
+    let records: Vec<VehicleRef> = owners
         .iter()
         .map(|&owner| {
             let record = crate::vehicle_base::VehicleRecord::new(
@@ -544,12 +537,17 @@ fn vehicles(owners: &[CompanyID]) {
             VehicleRef(std::ptr::NonNull::new(record.cast()).unwrap())
         })
         .collect();
-    VEHICLES.with(|v| *v.borrow_mut() = records);
     CACHES.with(|c| {
         *c.borrow_mut() = (0..owners.len())
-            .map(|_| crate::newgrf_vehicle::Cache::with_valid(ALL_VALID))
+            .map(|_| crate::newgrf_vehicle::NewGRFCache::with_valid(ALL_VALID))
             .collect();
+        // Each record addresses its cache, as the shell's `grf_cache` member does.
+        for (i, record) in records.iter().enumerate() {
+            // SAFETY: The fixture's own new record; the cache vector is not resized again.
+            unsafe { (*record.0.as_ptr()).grf_cache = c.borrow_mut().as_mut_ptr().add(i) };
+        }
     });
+    VEHICLES.with(|v| *v.borrow_mut() = records);
 }
 
 /// `CmdSetCompanyColour` of the default scheme's primary colour: the company colour and its
@@ -606,8 +604,6 @@ fn set_company_colour_invalidates_in_order() {
                 "InvalidateWindowData {} 0 1 false",
                 WindowClass::WC_SMALLMAP.0
             ),
-            "InvalidateNewGRFCache 1".to_owned(),
-            "InvalidateNewGRFCache 2".to_owned(),
             format!("UpdateObjectColours caches {ALL_VALID} 0 0"),
         ]
     );

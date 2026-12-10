@@ -106,6 +106,8 @@ pub struct Services {
     pub(crate) town_production_multiplier: extern "C" fn(*const CargoSpec) -> u16,
     /// The address of `CargoSpec::transit_periods`, whose two bytes the reader loads.
     pub(crate) transit_periods: extern "C" fn(*const CargoSpec) -> *const [u8; 2],
+    /// `CargoSpec::weight`.
+    pub(crate) weight: extern "C" fn(*const CargoSpec) -> u8,
 
     /// Store `CargoSpec::abbrev`.
     pub(crate) set_abbrev: extern "C" fn(*mut CargoSpec, u32),
@@ -160,6 +162,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     town_production_effect: crate::test_tables::unreachable1,
     town_production_multiplier: crate::test_tables::unreachable1,
     transit_periods: crate::test_tables::unreachable1,
+    weight: crate::test_tables::unreachable1,
 
     set_abbrev: crate::test_tables::unreachable2,
     set_grffile: crate::test_tables::unreachable2,
@@ -918,6 +921,7 @@ crate::abi::layouts! {
         town_production_effect,
         town_production_multiplier,
         transit_periods,
+        weight,
 
         set_abbrev,
         set_grffile,

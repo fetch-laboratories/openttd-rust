@@ -123,6 +123,17 @@ pub(crate) fn get_nearby_tile(
     )
 }
 
+/// `GetCompanyInfo`: returns company information like in vehicle var 43 or station var 43.
+/// `owner` is the owner of the entity, and `l` its livery, or null to use the owner's default
+/// livery.
+pub(crate) fn get_company_info(
+    shared: &crate::services::Services,
+    owner: crate::company_type::CompanyID,
+    l: *const c_void,
+) -> u32 {
+    (shared.get_company_info)(owner.0, l)
+}
+
 /// `FixedGRFFileProps::GetFirstSpriteGroupOf` and `VariableGRFFileProps::GetFirstSpriteGroupOf`:
 /// get the first existing `SpriteGroup` from a list of options, or null if none exists. `Tkey`
 /// is the props' key type and `get` its `GetSpriteGroup`, called in the order of `indices`.
@@ -168,10 +179,7 @@ impl CargoGRFFileProps {
 // Raw values of the typed constants for files no pass has finished; each goes with its last
 // user's pass (#734's residue).
 
-/// `CargoGRFFileProps::SG_DEFAULT`, for `newgrf_vehicle.rs` and `newgrf_roadstop.rs`.
-pub(crate) const SG_DEFAULT: u8 = CargoGRFFileProps::SG_DEFAULT.0;
-/// `CargoGRFFileProps::SG_PURCHASE`, for `newgrf_act3.rs`, `newgrf_vehicle.rs` and
-/// `newgrf_roadstop.rs`.
+/// `CargoGRFFileProps::SG_PURCHASE`, for `newgrf_act3.rs` and `newgrf_roadstop.rs`.
 pub(crate) const SG_PURCHASE: u8 = CargoGRFFileProps::SG_PURCHASE.0;
 /// `CargoGRFFileProps::SG_DEFAULT_NA`, for `newgrf_act3.rs` and `newgrf_roadstop.rs`.
 pub(crate) const SG_DEFAULT_NA: u8 = CargoGRFFileProps::SG_DEFAULT_NA.0;
