@@ -71,6 +71,7 @@ rust/openttd-kernels/src/fleet.rs
 rust/openttd-kernels/src/follow_track.rs
 rust/openttd-kernels/src/game_state.rs
 rust/openttd-kernels/src/genland.rs
+rust/openttd-kernels/src/genworld.rs
 rust/openttd-kernels/src/ground_vehicle.rs
 rust/openttd-kernels/src/ground.rs
 rust/openttd-kernels/src/heightmap.rs
