@@ -62,6 +62,7 @@
 
 #include "rust/services_industry.h"
 #include "rust/cargo_registry_ffi.h"
+#include "rust/station_loading_table.h"
 #include "rust/services_cargo.h"
 #include "rust/company_adapter.h"
 #include "rust/presentation_services.h"
