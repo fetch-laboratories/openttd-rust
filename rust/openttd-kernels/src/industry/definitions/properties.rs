@@ -378,7 +378,12 @@ pub(crate) unsafe fn industrytiles_change_info(
                 let cargo = get_cargo_translation(gb(acctp, 0, 8) as u8, grffile, false);
                 unsafe {
                     (*tsp).accepts_cargo[slot] = cargo.0;
-                    (*tsp).acceptance[slot] = gb(acctp, 8, 8).clamp(0, 16) as i8;
+                    (*tsp).acceptance[slot] = crate::math::clamp(
+                        gb(acctp, 8, 8) as i32,
+                        0,
+                        16,
+                        crate::services_assert::native_check,
+                    ) as i8;
                     (*tsp).accepts_cargo_label[slot] = INVALID_LABEL;
                 }
             }

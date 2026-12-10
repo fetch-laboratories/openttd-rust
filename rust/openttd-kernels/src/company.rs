@@ -2305,8 +2305,12 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
             }
             // Check the score
             let info = SCORE_INFO[usize::from(i)];
-            s_i = (score_part(owner, ScoreID(i)).clamp(0, i64::from(info.needed))
-                * i64::from(info.score)
+            s_i = (crate::math::clamp(
+                score_part(owner, ScoreID(i)),
+                0,
+                i64::from(info.needed),
+                crate::services_assert::native_check,
+            ) * i64::from(info.score)
                 / i64::from(info.needed)) as i32;
             score += s_i;
             total_score += info.score;
@@ -3151,7 +3155,12 @@ pub(crate) fn recompute_prices(s: &Services) {
         // changed or not and based on that cause an error. When the price is zero that fails
         // even when things are done.
         if price == 0 {
-            price = (s.price_base_start_price)(i).clamp(-1, 1);
+            price = crate::math::clamp(
+                (s.price_base_start_price)(i),
+                -1,
+                1,
+                crate::services_assert::native_check,
+            );
             // No base price should be zero, but be sure.
             assert_with(|| price != 0);
         }
@@ -3309,7 +3318,12 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
         (&raw mut PRICE_BASE_MULTIPLIER)
             .cast::<i8>()
             .add(usize::from(price.0))
-            .write(factor.clamp(MIN_PRICE_MODIFIER, MAX_PRICE_MODIFIER) as i8);
+            .write(crate::math::clamp(
+                factor,
+                MIN_PRICE_MODIFIER,
+                MAX_PRICE_MODIFIER,
+                crate::services_assert::native_check,
+            ) as i8);
     }
 }
 

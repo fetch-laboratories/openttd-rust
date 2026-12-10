@@ -1197,9 +1197,12 @@ fn change_industry_production(
                 // Set production to third byte of register 0x100
                 0xF => {
                     unsafe {
-                        (*state).prod_level = gb(reg[0] as u32, 16, 8)
-                            .clamp(u32::from(PRODLEVEL_MINIMUM), u32::from(PRODLEVEL_MAXIMUM))
-                            as u8;
+                        (*state).prod_level = crate::math::clamp(
+                            gb(reg[0] as u32, 16, 8) as i32,
+                            i32::from(PRODLEVEL_MINIMUM),
+                            i32::from(PRODLEVEL_MAXIMUM),
+                            crate::services_assert::native_check,
+                        ) as u8;
                     }
                     recalculate_multipliers = true;
                 }
@@ -1278,14 +1281,16 @@ fn change_industry_production(
                     );
                 }
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
-                new_prod = new_prod.clamp(1, i32::from(u8::MAX));
+                new_prod =
+                    crate::math::clamp(new_prod, 1, 255, crate::services_assert::native_check);
                 if crate::cargo_type::CargoType(unsafe { (*p).cargo })
                     == crate::cargo_registry::get_cargo_type_by_label(
                         crate::cargo_type::CargoLabel::CT_PASSENGERS,
                     )
                     && !obs.behaviour.test(IndustryBehaviour::NoPaxProdClamp)
                 {
-                    new_prod = new_prod.clamp(0, 16);
+                    new_prod =
+                        crate::math::clamp(new_prod, 0, 16, crate::services_assert::native_check);
                 }
                 // If override flags are set, prevent actually changing production if any was
                 // decided on
@@ -1384,10 +1389,12 @@ fn change_industry_production(
             closeit = true;
         } else {
             unsafe {
-                (*state).prod_level = ((i32::from((*state).prod_level) + i32::from(increment))
-                    as u32)
-                    .clamp(u32::from(PRODLEVEL_MINIMUM), u32::from(PRODLEVEL_MAXIMUM))
-                    as u8;
+                (*state).prod_level = crate::math::clamp_u(
+                    (i32::from((*state).prod_level) + i32::from(increment)) as u32,
+                    u32::from(PRODLEVEL_MINIMUM),
+                    u32::from(PRODLEVEL_MAXIMUM),
+                    crate::services_assert::native_check,
+                ) as u8;
             }
             recalculate_multipliers = true;
         }
@@ -2250,9 +2257,9 @@ pub(crate) unsafe fn trigger_industry_production(
                 let multiplier = unsafe { (*indspec).input_cargo_multiplier[ita][itp] };
                 let product = i32::from(waiting).wrapping_mul(i32::from(multiplier));
                 unsafe {
-                    (*p).waiting = i32::from(old)
-                        .wrapping_add(product / 256)
-                        .clamp(0, i32::from(u16::MAX)) as u16;
+                    (*p).waiting = crate::math::clamp_to_u16(i64::from(
+                        i32::from(old).wrapping_add(product / 256),
+                    ));
                 };
             }
             unsafe { (*a).waiting = 0 };

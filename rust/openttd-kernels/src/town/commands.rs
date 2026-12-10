@@ -919,7 +919,12 @@ pub(crate) unsafe fn cmd_town_rating(
         c.error(out);
         return;
     }
-    let rating = i32::from(rating).clamp(RATING_MINIMUM, RATING_MAXIMUM) as i16;
+    let rating = crate::math::clamp(
+        i32::from(rating),
+        RATING_MINIMUM,
+        RATING_MAXIMUM,
+        crate::services_assert::native_check,
+    ) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
             (*t.state).simulation.ratings[usize::from(company)] = rating;

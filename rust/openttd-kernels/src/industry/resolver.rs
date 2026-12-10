@@ -503,14 +503,14 @@ pub(crate) fn industries_get_variable(
             }
             // Lowest height of the tile
             0x8A => {
-                return crate::map_func::World::new(s.shared())
+                let z = crate::map_func::World::new(s.shared())
                     .tile_z(c.tile())
                     .wrapping_mul(if s.resolver_grffile(ro).grf_version() >= 8 {
                         1
                     } else {
                         TILE_HEIGHT as i32
-                    })
-                    .clamp(0, i32::from(u8::MAX)) as u32;
+                    });
+                return u32::from(crate::math::clamp_to_u8(i64::from(z)));
             }
             // Distance to the nearest water/land tile
             0x8B => {
@@ -805,18 +805,21 @@ pub(crate) fn industries_get_variable(
         0xA6 => u32::from(unsafe { (*indspec).grf_prop.local_id }),
         0xA7 => u32::from(unsafe { (*i).metadata.founder }),
         0xA8 => u32::from(unsafe { (*i).metadata.random_colour }),
-        0xA9 => (EconomyYear(unsafe { (*i).fields.last_prod_year })
-            - EconomyTime::ORIGINAL_BASE_YEAR)
-            .base()
-            .clamp(0, i32::from(u8::MAX)) as u32,
+        0xA9 => {
+            let year = (EconomyYear(unsafe { (*i).fields.last_prod_year })
+                - EconomyTime::ORIGINAL_BASE_YEAR)
+                .base();
+            u32::from(crate::math::clamp_to_u8(i64::from(year)))
+        }
         0xAA => u32::from(unsafe { (*i).fields.counter }),
         0xAB => gb(u32::from(unsafe { (*i).fields.counter }), 8, 8),
         0xAC => u32::from(unsafe { (*i).fields.was_cargo_delivered }),
         // Date when built since 1920 (in days)
-        0xB0 => (CalendarDate(unsafe { (*i).metadata.construction_date })
-            - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
-            .base()
-            .clamp(0, i32::from(u16::MAX)) as u32,
+        0xB0 => u32::from(crate::math::clamp_to_u16(i64::from(
+            (CalendarDate(unsafe { (*i).metadata.construction_date })
+                - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
+                .base(),
+        ))),
         // Construction type
         0xB3 => u32::from(unsafe { (*i).metadata.construction_type }),
         // Date last cargo accepted since 1920 (in days)
@@ -825,9 +828,9 @@ pub(crate) fn industries_get_variable(
             accepted.iter().map(|a| a.last_accepted).max()
         }
         .map_or(0, |date| {
-            (EconomyDate(date) - EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
-                .base()
-                .clamp(0, i32::from(u16::MAX)) as u32
+            u32::from(crate::math::clamp_to_u16(i64::from(
+                (EconomyDate(date) - EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR).base(),
+            )))
         }),
         _ => unhandled_variable(variable, available, false, false, callback, s),
     }

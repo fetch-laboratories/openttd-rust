@@ -370,7 +370,15 @@ pub(crate) fn town_house_change_info(
                 );
             }
             // Animation speed.
-            0x1b => (s.set_animation_speed)(spec, reader.read_byte()?.clamp(2, 16)),
+            0x1b => (s.set_animation_speed)(
+                spec,
+                crate::math::clamp(
+                    i32::from(reader.read_byte()?),
+                    2,
+                    16,
+                    crate::services_assert::native_check,
+                ) as u8,
+            ),
             // Class of the building type.
             0x1c => {
                 let class = crate::town::resolver::allocate_house_class_id(

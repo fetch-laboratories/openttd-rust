@@ -864,8 +864,13 @@ pub(crate) unsafe fn generate_towns(
             f.get_default_towns_for_map_size()
                 .wrapping_add(f.random() & 7),
         ))
-    }
-    .clamp(1, u32::from(TownID::END.0));
+    };
+    total = crate::math::clamp(
+        total,
+        1,
+        u32::from(TownID::END.0),
+        crate::services_assert::native_check,
+    );
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);

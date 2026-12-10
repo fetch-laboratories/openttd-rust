@@ -933,8 +933,18 @@ impl<'a> House<'a> {
                     let xy = unsafe { super::position(t.state) };
                     // `TileIndexToTileIndexDiffC(t->xy, tile)`, clamped to 0..=1.
                     let grid_pos = map.tile_index_to_tile_index_diff_c(xy, tile);
-                    let x = i32::from(grid_pos.x.clamp(0, 1));
-                    let y = i32::from(grid_pos.y.clamp(0, 1));
+                    let x = crate::math::clamp(
+                        i32::from(grid_pos.x),
+                        0,
+                        1,
+                        crate::services_assert::native_check,
+                    );
+                    let y = crate::math::clamp(
+                        i32::from(grid_pos.y),
+                        0,
+                        1,
+                        crate::services_assert::native_check,
+                    );
                     if flags.test(BuildingFlag::Size2x2) {
                         tile = self.tile_add_xy(tile, x, y);
                     } else if flags.test(BuildingFlag::Size1x2) {

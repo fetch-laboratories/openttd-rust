@@ -3360,7 +3360,12 @@ impl Engine<'_> {
         // SAFETY: All station visitors returned; no callback spans clamping.
         unsafe {
             for rating in &mut (*self.owner).simulation.ratings {
-                *rating = i32::from(*rating).clamp(RATING_MINIMUM, RATING_MAXIMUM) as i16;
+                *rating = crate::math::clamp(
+                    i32::from(*rating),
+                    RATING_MINIMUM,
+                    RATING_MAXIMUM,
+                    crate::services_assert::native_check,
+                ) as i16;
             }
         }
         (self.leaves.dirty_authority)(u32::from(t.0));

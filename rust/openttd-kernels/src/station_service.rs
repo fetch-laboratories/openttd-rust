@@ -917,7 +917,9 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             // old rating
             let or_ = i32::from(unsafe { (*ge).rating });
             /* only modify rating in steps of -2, -1, 0, 1 or 2 */
-            let new_rating = clamp_to_u8(i64::from(or_ + (rating - or_).clamp(-2, 2)));
+            let new_rating = clamp_to_u8(i64::from(
+                or_ + crate::math::clamp(rating - or_, -2, 2, crate::services_assert::native_check),
+            ));
             unsafe {
                 (&raw mut (*ge).rating).write(new_rating);
             }
