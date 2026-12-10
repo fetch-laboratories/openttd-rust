@@ -13,13 +13,19 @@ a row never comes, so the hook cannot trap an agent.
 
     python3 tools/background-wait-guard.py < hook-input.json
     python3 tools/background-wait-guard.py --transcript SESSION.jsonl
+    python3 tools/background-wait-guard.py --audit [--since DAY] [SESSION.jsonl ...]
 
-The second form prints the unheld job IDs, for checking a past session.
+The second form prints the unheld job IDs at a session's end. The third lists
+each turn end of a T3 child's session that left a job unheld, and what became
+of the job: `host-stopped` when its first notice says killed or stopped and the
+agent stopped nothing. With no files it reads every Claude Code session of this
+project's checkouts and worktrees.
 """
 
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -27,9 +33,11 @@ import sys
 from collections.abc import Iterable
 
 STARTED = re.compile(r"running in background with ID: (\w+)")
-NOTICE = re.compile(r"<task-id>(\w+)</task-id>.*?<status>\w+</status>", re.S)
+NOTICE = re.compile(r"<task-id>(\w+)</task-id>.*?<status>(\w+)</status>", re.S)
 STOPPED = re.compile(r"Successfully stopped task: (\w+)")
 WAIT_TOOL = "t3_background_wait"
+CHILD = "[T3 Code: the agent in T3 thread"
+SESSIONS = "~/.claude/projects/*openttd-rust*/*.jsonl"
 
 
 def _text(content: object) -> str:
@@ -44,6 +52,7 @@ class Jobs:
     def __init__(self) -> None:
         self.running: dict[str, None] = {}
         self.held: set[str] = set()
+        self.starts: set[str] = set()
 
     def feed(self, line: str) -> None:
         try:
@@ -70,12 +79,16 @@ class Jobs:
                 continue
             if block.get("type") == "tool_result":
                 result = _text(block.get("content"))
-                for match in STARTED.finditer(result):
-                    self.running[match.group(1)] = None
+                if block.get("tool_use_id") in self.starts:
+                    for match in STARTED.finditer(result[:200]):
+                        self.running[match.group(1)] = None
                 for match in STOPPED.finditer(result):
                     self.running.pop(match.group(1), None)
             elif block.get("type") == "text" and kind == "user":
                 self._notices(_text(block.get("text", "")))
+            elif block.get("type") == "tool_use" and block.get("name") == "Bash":
+                if (block.get("input") or {}).get("run_in_background"):
+                    self.starts.add(str(block.get("id")))
             elif block.get("type") == "tool_use" and str(
                 block.get("name", "")
             ).endswith(WAIT_TOOL):
@@ -100,6 +113,57 @@ def unheld_jobs(lines: Iterable[str]) -> list[str]:
     for line in lines:
         jobs.feed(line)
     return jobs.unheld()
+
+
+def audit(path: str, since: str = "") -> list[tuple[str, str, str]]:
+    """(turn end, job, fate) for each job a T3 child's turn end left unheld."""
+    with open(path, encoding="utf-8", errors="replace") as transcript:
+        lines = transcript.read().splitlines()
+    if not any(CHILD in line for line in lines[:20]):
+        return []
+    jobs = Jobs()
+    ends: list[tuple[str, list[str]]] = []
+    seen: set[str] = set()
+    notices: dict[str, tuple[str, str]] = {}
+    stops: dict[str, str] = {}
+    for line in lines:
+        jobs.feed(line)
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        moment = str(record.get("timestamp") or "")
+        if moment and "<task-id>" in line:
+            for match in NOTICE.finditer(line.replace("\\n", "\n")):
+                notices.setdefault(match.group(1), (moment, match.group(2)))
+        if moment and "Successfully stopped task: " in line:
+            for match in STOPPED.finditer(line):
+                stops.setdefault(match.group(1), moment)
+        message = record.get("message")
+        if record.get("type") != "assistant" or not isinstance(message, dict):
+            continue
+        if message.get("stop_reason") != "end_turn" or message.get("id") in seen:
+            continue
+        seen.add(str(message.get("id")))
+        unheld = jobs.unheld()
+        if unheld and moment >= since:
+            ends.append((moment, unheld))
+    rows = []
+    for moment, unheld in ends:
+        for job in unheld:
+            notice = notices.get(job)
+            if job in stops and stops[job] > moment:
+                fate = "stopped by the agent"
+            elif notice is None:
+                fate = "no notice"
+            elif notice[1] in ("killed", "stopped"):
+                fate = f"host-stopped at {notice[0][11:19]}"
+            else:
+                fate = f"{notice[1]} at {notice[0][11:19]}"
+            rows.append((moment[:19], job, fate))
+    return rows
 
 
 def in_t3() -> bool:
@@ -142,7 +206,27 @@ def main(argv: list[str]) -> int:
         "--transcript",
         help="print the unheld jobs of this session file instead of acting as a hook",
     )
+    parser.add_argument(
+        "--audit",
+        nargs="*",
+        metavar="SESSION",
+        help="list the turn ends of T3 children's sessions that left a job unheld",
+    )
+    parser.add_argument("--since", default="", help="first day the audit counts")
     args = parser.parse_args(argv)
+    if args.audit is not None:
+        paths = args.audit or sorted(glob.glob(os.path.expanduser(SESSIONS)))
+        ends = stopped = 0
+        for path in paths:
+            rows = audit(path, args.since)
+            for moment, job, fate in rows:
+                print(f"{os.path.basename(path)[:8]} {moment} {job} {fate}")
+            ends += len({moment for moment, _, _ in rows})
+            stopped += sum(fate.startswith("host-stopped") for _, _, fate in rows)
+        print(
+            f"{ends} turn ends left a job unheld; the host stopped {stopped} such jobs"
+        )
+        return 0
     if args.transcript:
         with open(args.transcript, encoding="utf-8", errors="replace") as transcript:
             for job in unheld_jobs(transcript):
