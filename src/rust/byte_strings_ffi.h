@@ -23,10 +23,22 @@ typedef struct {
 
 /** Read-only spans are initialized bytes in one live allocation each, empty spans permit NULL, and
  * shared spans may overlap. Case mapping keeps native toupper(char), including negative chars
- * outside portable C's domain; signed_char is the native char sign. mode: 0 compare, 1 equal,
- * 2 prefix, 3 suffix, 4 contains. length_order supplies the C++ library's equal-prefix result.
- * Spans are immutable for the call and <= PTRDIFF_MAX; the native locale cannot change concurrently. */
-int32_t openttd_rust_bytes_case(const uint8_t *left, size_t left_length, const uint8_t *right, size_t right_length, uint8_t mode, uint8_t signed_char, int32_t length_order);
+ * outside portable C's domain; signed_char is the native char sign. length_order supplies the C++
+ * library's equal-prefix result. Spans are immutable for the call and <= PTRDIFF_MAX; the native
+ * locale cannot change concurrently. */
+int32_t openttd_rust_str_compare_ignore_case(const uint8_t *left, size_t left_length, const uint8_t *right, size_t right_length, uint8_t signed_char, int32_t length_order);
+
+/** The span and locale contract of openttd_rust_str_compare_ignore_case. */
+uint8_t openttd_rust_str_contains_ignore_case(const uint8_t *str, size_t str_length, const uint8_t *value, size_t value_length, uint8_t signed_char);
+
+/** The span and locale contract of openttd_rust_str_compare_ignore_case. */
+uint8_t openttd_rust_str_ends_with_ignore_case(const uint8_t *str, size_t str_length, const uint8_t *suffix, size_t suffix_length, uint8_t signed_char);
+
+/** The span and locale contract of openttd_rust_str_compare_ignore_case. */
+uint8_t openttd_rust_str_equals_ignore_case(const uint8_t *left, size_t left_length, const uint8_t *right, size_t right_length, uint8_t signed_char);
+
+/** The span and locale contract of openttd_rust_str_compare_ignore_case. */
+uint8_t openttd_rust_str_starts_with_ignore_case(const uint8_t *str, size_t str_length, const uint8_t *prefix, size_t prefix_length, uint8_t signed_char);
 
 /** Exclusive initialized writable span; offset <= length. Empty permits NULL. */
 uint8_t openttd_rust_bytes_lower(uint8_t *data, size_t length, size_t offset);

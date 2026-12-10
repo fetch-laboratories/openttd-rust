@@ -217,7 +217,11 @@ static void Calls()
 	CHECK(openttd_rust_consumer_find(bytes.data(), bytes.size(), utf8.bytes, 1) == SIZE_MAX);
 	auto trimmed = openttd_rust_bytes_trim(nullptr, 0, nullptr, 0);
 	CHECK(trimmed.offset == 0 && trimmed.length == 0);
-	CHECK(openttd_rust_bytes_case(nullptr, 0, nullptr, 0, 0, std::is_signed_v<char>, 0) == 0);
+	CHECK(openttd_rust_str_compare_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>, 0) == 0);
+	CHECK(openttd_rust_str_contains_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
+	CHECK(openttd_rust_str_ends_with_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
+	CHECK(openttd_rust_str_equals_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
+	CHECK(openttd_rust_str_starts_with_ignore_case(nullptr, 0, nullptr, 0, std::is_signed_v<char>) == 1);
 	auto spiral = openttd_rust_spiral_square(10, 10, 3, 32, 32);
 	CHECK(openttd_rust_spiral_equal(spiral, spiral) == 1 && openttd_rust_spiral_end(spiral) == 0);
 	spiral = openttd_rust_spiral_advance(spiral, 32, 32);

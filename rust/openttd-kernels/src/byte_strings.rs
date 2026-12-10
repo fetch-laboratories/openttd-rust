@@ -49,13 +49,6 @@ fn case_insensitive_char_traits_compare(left: &[u8], right: &[u8], signed_char: 
     0
 }
 
-/// ABI selectors used by the five native case-insensitive string facades.
-const CASE_COMPARE: u8 = 0;
-const CASE_EQUALS: u8 = 1;
-const CASE_STARTS_WITH: u8 = 2;
-const CASE_ENDS_WITH: u8 = 3;
-const CASE_CONTAINS: u8 = 4;
-
 /// `StrCompareIgnoreCase`; length ordering remains the native library's result.
 fn str_compare_ignore_case(left: &[u8], right: &[u8], signed_char: bool, length_order: i32) -> i32 {
     let result = case_insensitive_char_traits_compare(left, right, signed_char);
@@ -94,23 +87,6 @@ fn str_contains_ignore_case(left: &[u8], right: &[u8], signed_char: bool) -> boo
         }
     }
     false
-}
-
-fn case_operation(
-    left: &[u8],
-    right: &[u8],
-    mode: u8,
-    signed_char: bool,
-    length_order: i32,
-) -> i32 {
-    match mode {
-        CASE_COMPARE => str_compare_ignore_case(left, right, signed_char, length_order),
-        CASE_EQUALS => i32::from(str_equals_ignore_case(left, right, signed_char)),
-        CASE_STARTS_WITH => i32::from(str_starts_with_ignore_case(left, right, signed_char)),
-        CASE_ENDS_WITH => i32::from(str_ends_with_ignore_case(left, right, signed_char)),
-        CASE_CONTAINS => i32::from(str_contains_ignore_case(left, right, signed_char)),
-        _ => unreachable!("invalid case operation"),
-    }
 }
 
 /// `strtolower`: lowercase bytes from the original offset, reporting any change.
@@ -206,7 +182,8 @@ pub(crate) unsafe fn borrowed<'a>(data: *const u8, length: usize) -> &'a [u8] {
     }
 }
 
-/// Compare/equal/prefix/suffix/contains using native toupper(char).
+/// `StrCompareIgnoreCase` using native toupper(char); `length_order` is the native
+/// library's result for an equal prefix.
 ///
 /// # Safety
 /// Spans follow `byte_strings_ffi.h`: nonempty spans are readable for the call, empty spans
@@ -214,18 +191,89 @@ pub(crate) unsafe fn borrowed<'a>(data: *const u8, length: usize) -> &'a [u8] {
 /// concurrently.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_bytes_case(
+pub unsafe extern "C" fn openttd_rust_str_compare_ignore_case(
     left: *const u8,
     left_length: usize,
     right: *const u8,
     right_length: usize,
-    mode: u8,
     signed_char: u8,
     length_order: i32,
 ) -> i32 {
     // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
     let (left, right) = unsafe { (borrowed(left, left_length), borrowed(right, right_length)) };
-    case_operation(left, right, mode, signed_char != 0, length_order)
+    str_compare_ignore_case(left, right, signed_char != 0, length_order)
+}
+
+/// `StrEqualsIgnoreCase` using native toupper(char).
+///
+/// # Safety
+/// The spans and locale follow `openttd_rust_str_compare_ignore_case`'s contract.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_str_equals_ignore_case(
+    left: *const u8,
+    left_length: usize,
+    right: *const u8,
+    right_length: usize,
+    signed_char: u8,
+) -> u8 {
+    // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
+    let (left, right) = unsafe { (borrowed(left, left_length), borrowed(right, right_length)) };
+    u8::from(str_equals_ignore_case(left, right, signed_char != 0))
+}
+
+/// `StrStartsWithIgnoreCase` using native toupper(char).
+///
+/// # Safety
+/// The spans and locale follow `openttd_rust_str_compare_ignore_case`'s contract.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_str_starts_with_ignore_case(
+    str: *const u8,
+    str_length: usize,
+    prefix: *const u8,
+    prefix_length: usize,
+    signed_char: u8,
+) -> u8 {
+    // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
+    let (str, prefix) = unsafe { (borrowed(str, str_length), borrowed(prefix, prefix_length)) };
+    u8::from(str_starts_with_ignore_case(str, prefix, signed_char != 0))
+}
+
+/// `StrEndsWithIgnoreCase` using native toupper(char).
+///
+/// # Safety
+/// The spans and locale follow `openttd_rust_str_compare_ignore_case`'s contract.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_str_ends_with_ignore_case(
+    str: *const u8,
+    str_length: usize,
+    suffix: *const u8,
+    suffix_length: usize,
+    signed_char: u8,
+) -> u8 {
+    // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
+    let (str, suffix) = unsafe { (borrowed(str, str_length), borrowed(suffix, suffix_length)) };
+    u8::from(str_ends_with_ignore_case(str, suffix, signed_char != 0))
+}
+
+/// `StrContainsIgnoreCase` using native toupper(char).
+///
+/// # Safety
+/// The spans and locale follow `openttd_rust_str_compare_ignore_case`'s contract.
+#[allow(unsafe_code)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_str_contains_ignore_case(
+    str: *const u8,
+    str_length: usize,
+    value: *const u8,
+    value_length: usize,
+    signed_char: u8,
+) -> u8 {
+    // SAFETY: Both caller-provided spans satisfy the documented shared borrow.
+    let (str, value) = unsafe { (borrowed(str, str_length), borrowed(value, value_length)) };
+    u8::from(str_contains_ignore_case(str, value, signed_char != 0))
 }
 
 /// Lowercase [offset,length), returning one if a byte changed.
@@ -305,7 +353,8 @@ pub unsafe extern "C" fn openttd_rust_bytes_hex_decode(
 /// Return byte-set trim offsets without allocating or retaining views.
 ///
 /// # Safety
-/// Both spans have the readable shared-span contract of `openttd_rust_bytes_case`,
+/// Both spans have the readable shared-span contract of
+/// `openttd_rust_str_compare_ignore_case`,
 /// allowing read-only overlap and null for empty. No pointer is retained; panic
 /// aborts and this ABI never unwinds.
 #[allow(unsafe_code)]
@@ -334,8 +383,10 @@ mod comparison_tests {
     //! Original-only `byte-strings-comparison.cpp` observations (#736 U) through the
     //! production exports, under each captured glibc locale; see the oracle header.
     use super::{
-        openttd_rust_bytes_case, openttd_rust_bytes_hex_decode, openttd_rust_bytes_hex_encode,
-        openttd_rust_bytes_lower, openttd_rust_bytes_trim,
+        openttd_rust_bytes_hex_decode, openttd_rust_bytes_hex_encode, openttd_rust_bytes_lower,
+        openttd_rust_bytes_trim, openttd_rust_str_compare_ignore_case,
+        openttd_rust_str_contains_ignore_case, openttd_rust_str_ends_with_ignore_case,
+        openttd_rust_str_equals_ignore_case, openttd_rust_str_starts_with_ignore_case,
     };
     use crate::oracle;
     use std::collections::HashSet;
@@ -534,15 +585,59 @@ mod comparison_tests {
             };
             // SAFETY: Live immutable spans for the call.
             unsafe {
-                openttd_rust_bytes_case(
+                Self::case_raw(
                     left.as_ptr(),
                     left.len(),
                     right.as_ptr(),
                     right.len(),
                     mode,
-                    u8::from(signed),
+                    signed,
                     length_order,
                 )
+            }
+        }
+
+        /// The recorded mode's export: 0 compare, 1 equal, 2 prefix, 3 suffix, 4 contains.
+        ///
+        /// # Safety
+        /// The spans meet the exports' shared-span contract.
+        unsafe fn case_raw(
+            left: *const u8,
+            left_length: usize,
+            right: *const u8,
+            right_length: usize,
+            mode: u8,
+            signed: bool,
+            length_order: i32,
+        ) -> i32 {
+            type Flag = unsafe extern "C" fn(*const u8, usize, *const u8, usize, u8) -> u8;
+            const FLAGS: [Flag; 4] = [
+                openttd_rust_str_equals_ignore_case,
+                openttd_rust_str_starts_with_ignore_case,
+                openttd_rust_str_ends_with_ignore_case,
+                openttd_rust_str_contains_ignore_case,
+            ];
+            let signed = u8::from(signed);
+            // SAFETY: The caller's spans meet every export's contract.
+            unsafe {
+                if mode == 0 {
+                    openttd_rust_str_compare_ignore_case(
+                        left,
+                        left_length,
+                        right,
+                        right_length,
+                        signed,
+                        length_order,
+                    )
+                } else {
+                    i32::from(FLAGS[usize::from(mode - 1)](
+                        left,
+                        left_length,
+                        right,
+                        right_length,
+                        signed,
+                    ))
+                }
             }
         }
 
@@ -638,10 +733,9 @@ mod comparison_tests {
                     // SAFETY: Null empty spans are permitted by every export.
                     let (cmp, flags, decoded, trim) = unsafe {
                         (
-                            openttd_rust_bytes_case(null, 0, null, 0, 0, u8::from(signed), 0),
-                            [1, 2, 3, 4].map(|mode| {
-                                openttd_rust_bytes_case(null, 0, null, 0, mode, u8::from(signed), 0)
-                            }),
+                            Self::case_raw(null, 0, null, 0, 0, signed, 0),
+                            [1, 2, 3, 4]
+                                .map(|mode| Self::case_raw(null, 0, null, 0, mode, signed, 0)),
                             openttd_rust_bytes_hex_decode(null, 0, std::ptr::null_mut(), 0),
                             openttd_rust_bytes_trim(null, 0, null, 0),
                         )
