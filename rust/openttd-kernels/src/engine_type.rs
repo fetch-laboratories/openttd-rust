@@ -107,7 +107,10 @@ impl EngineClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleAccelerationModel(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class VehicleAccelerationModel` (engine_type.h)"
+)]
 impl VehicleAccelerationModel {
     /// Default acceleration model.
     pub const Normal: Self = Self(0);
@@ -122,7 +125,10 @@ impl VehicleAccelerationModel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExtraEngineFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class ExtraEngineFlag` (engine_type.h)"
+)]
 impl ExtraEngineFlag {
     /// No 'new vehicle' news will be generated.
     pub const NoNews: Self = Self(0);
@@ -139,7 +145,10 @@ impl ExtraEngineFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineMiscFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class EngineMiscFlag` (engine_type.h)"
+)]
 impl EngineMiscFlag {
     /// Rail vehicle tilts in curves
     pub const RailTilts: Self = Self(0);
@@ -166,7 +175,10 @@ impl EngineMiscFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class EngineFlag` (engine_type.h)"
+)]
 impl EngineFlag {
     /// This vehicle is available to everyone.
     pub const Available: Self = Self(0);

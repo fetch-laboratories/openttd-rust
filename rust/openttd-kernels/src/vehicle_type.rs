@@ -66,7 +66,10 @@ impl VehicleType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotCommandFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class DepotCommandFlag` (vehicle_type.h)"
+)]
 impl DepotCommandFlag {
     /// The vehicle will leave the depot right after arrival (service only)
     pub const Service: Self = Self(0);
@@ -81,7 +84,10 @@ impl DepotCommandFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleRandomTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class VehicleRandomTrigger` (vehicle_type.h)"
+)]
 impl VehicleRandomTrigger {
     /// Affected vehicle only: Vehicle is loaded with cargo, after it was empty.
     pub const NewCargo: Self = Self(0);

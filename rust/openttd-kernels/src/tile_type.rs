@@ -82,7 +82,8 @@ impl TileType {
 
 /// `MAX_MAP_HEIGHT_LIMIT`.
 pub const MAX_MAP_HEIGHT_LIMIT: u32 = MAX_TILE_HEIGHT;
-/// `DEF_SNOWLINE_HEIGHT`.
+/// `DEF_SNOWLINE_HEIGHT`: default snowline height. The pin's `uint`, held as `u8` since every
+/// user stores it to a `uint8_t` field.
 pub const DEF_SNOWLINE_HEIGHT: u8 = 10;
 
 /// Native `TropicZone`, retaining every underlying `u8` value.

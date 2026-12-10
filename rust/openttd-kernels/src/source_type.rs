@@ -89,7 +89,10 @@ impl Source {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class SourceType` (source_type.h)"
+)]
 impl SourceType {
     /// Source/destination is an industry
     pub const Industry: Self = Self(0);

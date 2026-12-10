@@ -1,7 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `landscape_type.h` climate identifiers.
 
-/// Number of original climates.
+/// `NUM_LANDSCAPE`: number of original climates. The pin's `uint`, held as `u8` since it is
+/// compared with the `uint8_t` landscape.
 pub const NUM_LANDSCAPE: u8 = 4;
 
 /// Native `LandscapeType : uint8_t`; every underlying byte remains valid.
@@ -9,7 +10,10 @@ pub const NUM_LANDSCAPE: u8 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LandscapeType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class LandscapeType` (landscape_type.h)"
+)]
 impl LandscapeType {
     /// Native `Temperate`.
     pub const Temperate: Self = Self(0);

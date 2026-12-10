@@ -30,9 +30,9 @@ pub const SPECSTR_PRESIDENT_NAME: StringID = StringID(0x70E7);
 pub const TAB_SIZE_BITS: u32 = 11;
 /// `TAB_SIZE`: the number of strings per string tab.
 pub const TAB_SIZE: u32 = 1 << TAB_SIZE_BITS;
-/// `TAB_SIZE_GAMESCRIPT`: the number of strings for GameScripts.
+/// `TAB_SIZE_GAMESCRIPT`: the number of strings for `GameScripts`.
 pub const TAB_SIZE_GAMESCRIPT: u32 = TAB_SIZE * 32;
-/// `TAB_SIZE_NEWGRF`: the number of strings for NewGRFs.
+/// `TAB_SIZE_NEWGRF`: the number of strings for `NewGRFs`.
 pub const TAB_SIZE_NEWGRF: u32 = TAB_SIZE * 256;
 
 /// Native `StringID`, retaining every underlying `u32` value.

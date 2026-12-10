@@ -73,7 +73,10 @@ impl LinkGraphJobID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateMode(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class EdgeUpdateMode` (linkgraph_type.h)"
+)]
 impl EdgeUpdateMode {
     /// Increase capacity.
     pub const Increase: Self = Self(0);

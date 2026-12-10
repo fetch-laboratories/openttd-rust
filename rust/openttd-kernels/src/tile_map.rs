@@ -655,6 +655,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code)] // The raw reader over this test's arrays only.
     fn failed_world_preconditions_assert_then_read_raw_bits() {
+        use crate::slope_type::Slope;
         let (base, extended) = tiles();
         let height_cases: [(&str, Read, [i32; 2], u32); 4] = [
             (
@@ -664,10 +665,7 @@ mod tests {
                     [slope.0.into(), z]
                 },
                 [
-                    (crate::slope_type::Slope::SLOPE_W.0
-                        | crate::slope_type::Slope::SLOPE_S.0
-                        | crate::slope_type::Slope::SLOPE_E.0
-                        | crate::slope_type::Slope::SLOPE_STEEP.0)
+                    (Slope::SLOPE_W.0 | Slope::SLOPE_S.0 | Slope::SLOPE_E.0 | Slope::SLOPE_STEEP.0)
                         .into(),
                     3,
                 ],
@@ -680,10 +678,7 @@ mod tests {
                     [slope.0.into(), z]
                 },
                 [
-                    (crate::slope_type::Slope::SLOPE_W.0
-                        | crate::slope_type::Slope::SLOPE_S.0
-                        | crate::slope_type::Slope::SLOPE_E.0
-                        | crate::slope_type::Slope::SLOPE_STEEP.0)
+                    (Slope::SLOPE_W.0 | Slope::SLOPE_S.0 | Slope::SLOPE_E.0 | Slope::SLOPE_STEEP.0)
                         .into(),
                     24,
                 ],
@@ -701,11 +696,7 @@ mod tests {
                     let (slope, z) = w.tile_pixel_slope_outside_map(0, 64);
                     [slope.0.into(), z]
                 },
-                [
-                    (crate::slope_type::Slope::SLOPE_W.0 | crate::slope_type::Slope::SLOPE_S.0)
-                        .into(),
-                    32,
-                ],
+                [(Slope::SLOPE_W.0 | Slope::SLOPE_S.0).into(), 32],
                 0,
             ),
         ];

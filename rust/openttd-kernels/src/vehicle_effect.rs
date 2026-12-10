@@ -53,6 +53,10 @@ fn grf_of(shared: &Services, e: crate::vehicle::EngineRef) -> crate::newgrf::GRF
 
 /// `Vehicle::UpdateVisualEffect`: update the cached visual effect. `allow_power_change` is
 /// true if the wagon-is-powered-state may change.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one original body, `Vehicle::UpdateVisualEffect`"
+)]
 pub(crate) fn update_visual_effect(
     vs: &VehicleServices,
     shared: &Services,

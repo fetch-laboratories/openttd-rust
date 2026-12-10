@@ -42,7 +42,10 @@ impl OrderType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderLoadType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderLoadType` (order_type.h)"
+)]
 impl OrderLoadType {
     /// Load as long as there is cargo that fits in the train.
     pub const LoadIfPossible: Self = Self(0);
@@ -59,7 +62,10 @@ impl OrderLoadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderUnloadType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderUnloadType` (order_type.h)"
+)]
 impl OrderUnloadType {
     /// Unload all cargo that the station accepts.
     pub const UnloadIfPossible: Self = Self(0);
@@ -76,7 +82,10 @@ impl OrderUnloadType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderNonStopFlag` (order_type.h)"
+)]
 impl OrderNonStopFlag {
     /// The vehicle will not stop at any stations it passes except the destination, aka non-stop.
     pub const NoIntermediate: Self = Self(0);
@@ -103,7 +112,10 @@ impl CloneOptions {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderStopLocation(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderStopLocation` (order_type.h)"
+)]
 impl OrderStopLocation {
     /// Stop at the near end of the platform
     pub const NearEnd: Self = Self(0);
@@ -120,7 +132,10 @@ impl OrderStopLocation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderDepotTypeFlag` (order_type.h)"
+)]
 impl OrderDepotTypeFlag {
     /// This depot order is because of the servicing limit.
     pub const Service: Self = Self(0);
@@ -133,7 +148,10 @@ impl OrderDepotTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlag(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class OrderDepotActionFlag` (order_type.h)"
+)]
 impl OrderDepotActionFlag {
     /// Service the vehicle and then halt it.
     pub const Halt: Self = Self(0);

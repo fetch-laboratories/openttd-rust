@@ -35,7 +35,8 @@ pub struct Station {
     _private: [u8; 0],
 }
 
-/// Maximum modified airport catchment.
+/// `MAX_CATCHMENT`: maximum catchment for airports with "modified catchment" enabled. The pin's
+/// `uint`, held as `u8` since every user stores it to a `uint8_t` field.
 pub const MAX_CATCHMENT: u8 = 10;
 /// `CA_NONE`: catchment without facilities.
 pub const CA_NONE: u32 = 0;
@@ -60,7 +61,10 @@ pub struct StationType(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadStopType(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationType` (station_type.h)"
+)]
 impl StationType {
     /// Native `Rail`.
     pub const Rail: Self = Self(0);
@@ -89,7 +93,10 @@ impl StationType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationFacility(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationFacility` (station_type.h)"
+)]
 impl StationFacility {
     /// Station with train station
     pub const Train: Self = Self(0);
@@ -132,7 +139,10 @@ impl StationHadVehicleOfType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationRandomTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationRandomTrigger` (station_type.h)"
+)]
 impl StationRandomTrigger {
     /// Trigger station on new cargo arrival.
     pub const NewCargo: Self = Self(0);
@@ -153,7 +163,10 @@ impl StationRandomTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class StationAnimationTrigger` (station_type.h)"
+)]
 impl StationAnimationTrigger {
     /// Trigger tile when built.
     pub const Built: Self = Self(0);
@@ -182,7 +195,10 @@ impl StationAnimationTrigger {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class AirportAnimationTrigger` (station_type.h)"
+)]
 impl AirportAnimationTrigger {
     /// Triggered when the airport is built (for all tiles at the same time).
     pub const Built: Self = Self(0);
@@ -353,7 +369,10 @@ crate::base_bitset_type::impl_bitset_ops!(StationAnimationTriggers);
 crate::base_bitset_type::impl_bitset_ops!(AirportAnimationTriggers);
 crate::base_bitset_type::impl_bitset_ops!(StationHadVehicleOfType);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class RoadStopType` (station_type.h)"
+)]
 impl RoadStopType {
     /// A standard stop for buses.
     pub const Bus: Self = Self(0);

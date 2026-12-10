@@ -1,9 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared constants of `industry_type.h`.
 
-/// Native `INDUSTRY_NUM_INPUTS`.
+/// Native `INDUSTRY_NUM_INPUTS`: number of cargo types an industry can accept. The pin's `int`,
+/// held as `usize` since it is a Rust array length.
 pub const INDUSTRY_NUM_INPUTS: usize = 16;
-/// Native `INDUSTRY_NUM_OUTPUTS`.
+/// Native `INDUSTRY_NUM_OUTPUTS`: number of cargo types an industry can produce. The pin's
+/// `int`, held as `usize` since it is a Rust array length.
 pub const INDUSTRY_NUM_OUTPUTS: usize = 16;
 /// Native `INDUSTRY_ORIGINAL_NUM_INPUTS`.
 pub const INDUSTRY_ORIGINAL_NUM_INPUTS: usize = 3;
@@ -71,7 +73,10 @@ pub const INDUSTRY_COMPLETED: i32 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryRandomTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class IndustryRandomTrigger` (industry_type.h)"
+)]
 impl IndustryRandomTrigger {
     /// The tile of the industry has been triggered during the tileloop.
     pub const TileLoop: Self = Self(0);
@@ -112,7 +117,10 @@ crate::base_bitset_type::impl_bitset_ops!(IndustryRandomTriggers);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAnimationTrigger(pub u8);
 
-#[allow(non_upper_case_globals)]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class IndustryAnimationTrigger` (industry_type.h)"
+)]
 impl IndustryAnimationTrigger {
     /// Trigger whenever the construction stage changes.
     pub const ConstructionStageChanged: Self = Self(0);

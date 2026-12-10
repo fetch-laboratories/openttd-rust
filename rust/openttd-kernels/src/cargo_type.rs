@@ -6,14 +6,23 @@
  */
 
 //! Shared inline cargo identities from `cargo_type.h`.
-#![allow(unsafe_code)]
+//!
+//! A native `CargoArray` crosses as a pointer to its `data()`: the pointer names a live
+//! `CargoArray` of `NUM_CARGO` elements, and no callback runs while it is read.
 /// Native `CargoArray`: one amount per cargo type.
 pub type CargoArray = [u32; CargoType::NUM_CARGO.0 as usize];
 
 /// Original `CargoArray::GetCount` over the native stack array's actual `data()`.
-/// SAFETY: The caller supplies `NUM_CARGO` live scalar elements; no callback runs.
+///
+/// # Safety
+/// `data` is a live `CargoArray`'s `data()`, as the module states.
+#[allow(
+    unsafe_code,
+    reason = "reads the elements of a native CargoArray through its data() pointer"
+)]
 pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
     (0..usize::from(CargoType::NUM_CARGO.0))
+        // SAFETY: The module's contract: `data` has `NUM_CARGO` live elements.
         .filter(|i| unsafe { data.add(*i).read() != 0 })
         .count()
         .try_into()

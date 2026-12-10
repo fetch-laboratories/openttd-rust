@@ -118,7 +118,8 @@ pub const MAX_LENGTH_COMPANY_NAME_CHARS: usize = 32;
 /// Native `MAX_LENGTH_PRESIDENT_NAME_CHARS`.
 pub const MAX_LENGTH_PRESIDENT_NAME_CHARS: usize = 32;
 
-/// `MAX_HISTORY_QUARTERS`: the maximum number of quarters kept as performance's history.
+/// `MAX_HISTORY_QUARTERS`: the maximum number of quarters kept as performance's history. The
+/// pin's `uint`, held as `usize` since it is a Rust array length.
 pub const MAX_HISTORY_QUARTERS: usize = 24;
 
 /// `CompanyRemoveReason`: the reason why the company was removed.

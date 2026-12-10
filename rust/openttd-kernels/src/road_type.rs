@@ -7,7 +7,7 @@
 
 //! Shared values from `road_type.h`.
 
-/// `_roadtramtypes`.
+/// `_roadtramtypes` (`road_type.h`): the road and tram types in order.
 pub const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM];
 
 /// Native `RoadTramType : bool`; true denotes the tram mask.

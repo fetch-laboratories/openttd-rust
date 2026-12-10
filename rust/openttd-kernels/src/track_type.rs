@@ -6,7 +6,6 @@
  */
 
 //! Native `track_type.h` values used by movement policies.
-#![allow(missing_docs)]
 
 /// Native `Trackdir` with its unchanged uint8 representation.
 #[repr(transparent)]
