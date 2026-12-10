@@ -319,6 +319,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.initial_interest = &_settings_game.difficulty.initial_interest,
 	.land_generator = &_settings_game.game_creation.land_generator,
 	.line_reverse_mode = &_settings_game.difficulty.line_reverse_mode,
+	.loading_indicators = &_settings_client.gui.loading_indicators,
 	.lost_vehicle_warn = &_settings_client.gui.lost_vehicle_warn,
 	.map_x = &_settings_game.game_creation.map_x,
 	.map_y = &_settings_game.game_creation.map_y,

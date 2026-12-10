@@ -1594,7 +1594,6 @@ pub struct Loading {
     pub(crate) set_loading_finished: extern "C" fn(VehicleRef, bool),
     pub(crate) set_stop: extern "C" fn(VehicleRef, bool),
     pub(crate) set_load_ticks: extern "C" fn(VehicleRef, u16),
-    pub(crate) indicator: extern "C" fn(VehicleRef) -> bool,
     /// `&front->fill_percent_te_id`, for immediate access only.
     pub(crate) fill_percent_te_id: extern "C" fn(VehicleRef) -> *mut crate::texteff::TextEffectID,
     /// `ShowFillingPercent(x, y, z, percent, colour)`.
@@ -2640,7 +2639,13 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
      * if _settings_client.gui.loading_indicators == 1, _local_company must be the owner or must be a spectator to show ind., so 1 > 0
      * if _settings_client.gui.loading_indicators == 0, do not display indicators ... 0 is never greater than anything
      */
-    if (l.indicator)(front) {
+    // SAFETY: The immutable shared table outlives the entry.
+    let shared = unsafe { &*w.shared };
+    let local_company = CompanyID((shared.local_company)());
+    if crate::session::game_mode() != crate::openttd::GameMode::GM_MENU
+        && shared.settings().loading_indicators()
+            > u8::from(front.owner() != local_company && local_company != CompanyID::SPECTATOR)
+    {
         let mut percent_up_down = STR_NULL;
         let percent =
             crate::vehicle::visits::percent_filled(front, Some(&mut percent_up_down), c.visits);
@@ -2904,7 +2909,6 @@ crate::abi::layouts! {
         set_loading_finished,
         set_stop,
         set_load_ticks,
-        indicator,
         fill_percent_te_id,
         show_filling_percent,
         update_filling_percent,

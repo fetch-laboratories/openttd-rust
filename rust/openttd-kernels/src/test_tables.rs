@@ -1914,7 +1914,6 @@ pub(crate) const STATION_LOADING: crate::station_service::Loading =
         set_loading_finished: unreachable2,
         set_stop: unreachable2,
         set_load_ticks: unreachable2,
-        indicator: unreachable1,
         fill_percent_te_id: unreachable1,
         show_filling_percent: unreachable5,
         update_filling_percent: unreachable3,
