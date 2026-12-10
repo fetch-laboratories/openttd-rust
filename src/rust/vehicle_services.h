@@ -154,13 +154,6 @@ static auto OPENTTD_RUST_CALL RustVehicleHandleInvoke(Handle vehicle, Args... ar
 /** Shared legacy opaque-owner adapter; the actual typed read is defined once. */
 template <typename Result, auto Read>
 static Result RustOpaqueVehicleRead(void *shell) noexcept { return Read(static_cast<Vehicle *>(shell)); }
-template <typename Result, auto Read>
-static Result RustOpaqueHandleRead(void *shell) noexcept
-{
-	auto result = Read(RustVehicle(static_cast<Vehicle *>(shell)));
-	if constexpr (std::is_same_v<Result, void *> && std::is_same_v<decltype(result), OpenTTDVehicle *>) return VehicleOf(result);
-	else return result;
-}
 /** Typed legacy-context adapter; the native operation remains defined once. */
 template <auto Operation, typename... Args>
 static auto RustOpaqueVehicleInvoke(void *shell, Args... args) noexcept { return Operation(static_cast<Vehicle *>(shell), args...); }

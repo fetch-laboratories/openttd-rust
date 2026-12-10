@@ -39,6 +39,5 @@ inline OpenTTDNewGRFCargoLabel RustCargoLabel(const std::variant<CargoLabel, Mix
 /* Legacy tables specialize the shared meanings without another native copy. */
 inline uint OpenTTDScaleTownCargo(uint amount) noexcept { return OpenTTDScaleCargo(amount, true); }
 inline uint OpenTTDScaleIndustryCargo(uint amount) noexcept { return OpenTTDScaleCargo(amount, false); }
-inline bool OpenTTDIsValidCargo(CargoType cargo) noexcept { return IsValidCargoType(cargo); }
 inline bool OpenTTDCargoSpecValid(CargoType cargo) noexcept { return RustCargoSpec(cargo)->IsValid(); }
 #endif /* RUST_SERVICES_CARGO_H */
