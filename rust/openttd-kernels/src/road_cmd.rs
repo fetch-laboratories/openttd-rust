@@ -18,7 +18,7 @@ use crate::bitmath_func::{has_bit, has_exactly_one_bit, kill_first_bit};
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::container_func::include;
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{
@@ -2534,12 +2534,12 @@ impl<'a> Ctx<'a> {
         to_type: RoadType,
     ) {
         /* Scenario editor, maybe? Don't touch the owners when converting roadtypes... */
-        if self.current_company() >= CompanyID::END {
+        if self.current_company().0 >= MAX_COMPANIES {
             return;
         }
 
         /* We can't get a company from invalid owners but we can get ownership of roads without an owner */
-        if owner >= CompanyID::END && owner != Owner::NONE {
+        if owner.0 >= MAX_COMPANIES && owner != Owner::NONE {
             return;
         }
 

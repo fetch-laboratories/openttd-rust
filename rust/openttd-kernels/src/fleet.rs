@@ -20,7 +20,7 @@
 
 use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, OpenTTDCompany, Owner};
+use crate::company_type::{CompanyID, MAX_COMPANIES, OpenTTDCompany, Owner};
 use crate::debug::debug;
 use crate::engine_type::EngineID;
 use crate::gfx_type::Colours;
@@ -1115,7 +1115,7 @@ pub(crate) fn cmd_delete_group(
         /* Update backupped orders if needed */
         crate::orders::order_backup_clear_group(g.index(), w.orders());
 
-        if g.owner() < CompanyID::END {
+        if g.owner().0 < MAX_COMPANIES {
             let tables = w.company();
             let c = (tables.identity.company)(g.owner());
 

@@ -8,7 +8,7 @@
 //! and each reader is one field-sized load at its call; none keeps a reference into the
 //! record across a callback, a mutation or the record's destruction.
 use crate::cargo_type::{CargoType, CargoTypes};
-use crate::company_type::{CompanyID, CompanyMask};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES};
 use crate::economy_type::Price;
 use crate::engine::Lifecycle;
 use crate::engine::records::{
@@ -305,7 +305,7 @@ impl EngineRef {
     /// `Engine::IsHidden`: check whether the engine is hidden in the GUI for the given
     /// company.
     pub(crate) fn is_hidden(self, c: CompanyID) -> bool {
-        c < CompanyID::END && self.company_hidden().test(c)
+        c.0 < MAX_COMPANIES && self.company_hidden().test(c)
     }
     /// The handle of a record the original tests for null (`Engine::GetIfValid`), or
     /// `None` for a null record.

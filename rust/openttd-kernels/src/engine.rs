@@ -309,7 +309,7 @@ fn get_display_variant(s: &Services, e: EngineRef) -> EngineRef {
 /// the given company.
 pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> bool {
     /* In case company is spectator. */
-    if c >= CompanyID::END {
+    if c.0 >= MAX_COMPANIES {
         return false;
     }
 
@@ -890,7 +890,7 @@ fn cmd_set_vehicle_visibility(
     let Some(e) = get_if_valid(s.capabilities, engine_id) else {
         return crate::command_func::cmd_error(out);
     };
-    if current_company >= CompanyID::END {
+    if current_company.0 >= MAX_COMPANIES {
         return crate::command_func::cmd_error(out);
     }
     if !is_engine_buildable(s, index(s.capabilities, e), e.r#type(), current_company) {

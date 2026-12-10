@@ -22,7 +22,7 @@
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::debug::debug;
 use crate::economy_type::Price;
 use crate::game_state::GameState;
@@ -1049,7 +1049,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
             || crate::session::game_mode() != GameMode::GM_NORMAL
-            || c.current_company() > CompanyID::END)
+            || c.current_company().0 > MAX_COMPANIES)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
