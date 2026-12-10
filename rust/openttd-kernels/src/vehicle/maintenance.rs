@@ -965,7 +965,6 @@ mod tests {
     };
     use crate::vehicle::EngineRef;
     use crate::vehicle_base::VehicleRecord;
-    use crate::vehicle_type::OpenTTDVehicle;
     use crate::window_func::testing::Effect as Window;
     use std::cell::{Cell, RefCell};
     use std::ptr;
@@ -1025,37 +1024,37 @@ mod tests {
     }
 
     // The resolver's member slots.
-    unsafe extern "C" fn age(_: *mut OpenTTDVehicle) -> i32 {
+    unsafe extern "C" fn age(_: *mut VehicleRecord) -> i32 {
         native().age
     }
-    unsafe extern "C" fn max_age(_: *mut OpenTTDVehicle) -> i32 {
+    unsafe extern "C" fn max_age(_: *mut VehicleRecord) -> i32 {
         native().max_age
     }
-    unsafe extern "C" fn breakdowns(_: *mut OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn breakdowns(_: *mut VehicleRecord) -> u8 {
         native().breakdowns_since_last_service
     }
-    unsafe extern "C" fn breakdown_delay(_: *mut OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn breakdown_delay(_: *mut VehicleRecord) -> u8 {
         native().breakdown_delay
     }
-    unsafe extern "C" fn breakdown_chance(_: *mut OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn breakdown_chance(_: *mut VehicleRecord) -> u8 {
         native().breakdown_chance
     }
-    unsafe extern "C" fn reliability(_: *mut OpenTTDVehicle) -> u16 {
+    unsafe extern "C" fn reliability(_: *mut VehicleRecord) -> u16 {
         native().reliability
     }
-    unsafe extern "C" fn reliability_decay(_: *mut OpenTTDVehicle) -> u16 {
+    unsafe extern "C" fn reliability_decay(_: *mut VehicleRecord) -> u16 {
         native().reliability_spd_dec
     }
-    unsafe extern "C" fn value(_: *mut OpenTTDVehicle) -> i64 {
+    unsafe extern "C" fn value(_: *mut VehicleRecord) -> i64 {
         native().value
     }
-    unsafe extern "C" fn id(_: *mut OpenTTDVehicle) -> u32 {
+    unsafe extern "C" fn id(_: *mut VehicleRecord) -> u32 {
         INDEX
     }
-    unsafe extern "C" fn service_interval(_: *mut OpenTTDVehicle) -> u16 {
+    unsafe extern "C" fn service_interval(_: *mut VehicleRecord) -> u16 {
         native().service_interval
     }
-    unsafe extern "C" fn date_of_last_service(_: *mut OpenTTDVehicle) -> i32 {
+    unsafe extern "C" fn date_of_last_service(_: *mut VehicleRecord) -> i32 {
         0
     }
     /// The new engine's sprite group: its cost factor callback answers `PRICE.factor` and then

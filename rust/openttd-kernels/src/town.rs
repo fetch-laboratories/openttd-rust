@@ -219,13 +219,12 @@ impl TownActions {
     }
 }
 
-pub use crate::town_type::TownId;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TownRef {
     pub shell: *mut crate::town_type::TownHandle,
     pub state: *mut State,
-    pub id: TownId,
+    pub id: TownID,
 }
 use crate::game_state::GameState;
 use crate::raw_field::{read_field, write_field};
@@ -539,8 +538,8 @@ unsafe fn change_population(
 /// `Town::Iterate()`: the valid towns in pool order from `TownID::BEGIN`. `next(from)`
 /// is the pool's next valid index at or after `from`, or `u32::MAX` past the end; it is
 /// called only when the iteration advances, after the previous town's visit.
-pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownId> {
-    let mut from = Some(u32::from(TownId::BEGIN.0));
+pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownID> {
+    let mut from = Some(u32::from(TownID::BEGIN.0));
     std::iter::from_fn(move || {
         let id = next(from?);
         if id == u32::MAX {
@@ -548,12 +547,12 @@ pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = 
             return None;
         }
         from = Some(id.wrapping_add(1));
-        Some(TownId(id as u16))
+        Some(TownID(id as u16))
     })
 }
 /// `Town::Iterate()` over a lookup that resolves each town, ending at a null shell.
 pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterator<Item = TownRef> {
-    let mut from = Some(u32::from(TownId::BEGIN.0));
+    let mut from = Some(u32::from(TownID::BEGIN.0));
     std::iter::from_fn(move || {
         let town = next(from?);
         if town.shell.is_null() {
@@ -3456,7 +3455,7 @@ pub(crate) unsafe fn get_rating(
 #[derive(Clone, Copy)]
 pub(crate) struct RatedTown {
     pub state: *mut State,
-    pub id: TownId,
+    pub id: TownID,
     pub shell: *const crate::town_type::TownHandle,
 }
 /// The arguments of one `ChangeTownRating` call; `company` is `_current_company` and
@@ -3550,7 +3549,7 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
             &*services,
             RatedTown {
                 state,
-                id: TownId(town as u16),
+                id: TownID(town as u16),
                 shell: shell as *const crate::town_type::TownHandle,
             },
             RatingChange {
@@ -5147,7 +5146,7 @@ mod protocol_tests {
         TownRef {
             shell: ptr::null_mut(),
             state: owner(),
-            id: TownId(0),
+            id: TownID(0),
         }
     }
     extern "C" fn loop_tile(_: u32) -> HouseLoopTile {

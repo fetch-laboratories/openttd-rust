@@ -26,6 +26,7 @@ use crate::cargotype::{CargoClass, CargoClasses};
 use crate::container_func::slide;
 use crate::debug::{Bytes, grf_msg};
 use crate::economy_type::Price;
+use crate::engine::Lifecycle;
 use crate::engine::access::EngineInfoRef;
 use crate::engine_capabilities::{get, index, iterate};
 use crate::engine_type::{EngineDisplayFlag, EngineDisplayFlags, EngineID, RailVehicleTypes};
@@ -44,7 +45,7 @@ use crate::services_assert::{assert_with, not_reached};
 use crate::sound_type::SoundID;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
-use crate::vehicle::{EngineRef, OpenTTDEngine, VehicleType};
+use crate::vehicle::{EngineRef, VehicleType};
 use crate::vehicle_func::CustomVehicleSpriteNum;
 use crate::window_type::WindowClass;
 use std::collections::BTreeMap;
@@ -76,7 +77,7 @@ pub struct Services {
     /// `_engine_pool.CleanPool()`.
     clean_pool: extern "C" fn(),
     /// `new Engine(type, internal_id)`: the new engine's record.
-    construct: extern "C" fn(u8, u16) -> *const OpenTTDEngine,
+    construct: extern "C" fn(u8, u16) -> *const Lifecycle,
     /// `new (index) Engine(type, internal_id)`.
     construct_at: extern "C" fn(u8, u16, u16),
     /// `GetFileByGRFID`: `_grf_files` is C++.
@@ -631,7 +632,7 @@ pub unsafe extern "C" fn openttd_rust_get_new_engine(
     r#type: u8,
     internal_id: u16,
     static_access: bool,
-) -> *const OpenTTDEngine {
+) -> *const Lifecycle {
     // SAFETY: The caller's contract.
     let file = unsafe { GRFFileRef::of(s.shared(), file) };
     get_new_engine(s, file, VehicleType(r#type), internal_id, static_access)

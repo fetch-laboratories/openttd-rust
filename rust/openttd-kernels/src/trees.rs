@@ -215,7 +215,7 @@ impl Trees<'_> {
                 self.s,
                 crate::town::RatedTown {
                     state: (self.s.town_owner)(t),
-                    id: crate::town_type::TownId((authority.town_index)(t)),
+                    id: crate::town_type::TownID((authority.town_index)(t)),
                     shell: t,
                 },
                 crate::town::RatingChange {

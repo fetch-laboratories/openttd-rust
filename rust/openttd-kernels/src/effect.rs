@@ -1051,7 +1051,6 @@ crate::abi::layouts! {
 mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
-    use crate::vehicle::OpenTTDVehicle;
     use crate::vehicle_base::VehicleRecord;
     use crate::vehicle_type::VehicleType;
     use std::cell::{Cell, RefCell};
@@ -1101,7 +1100,7 @@ mod tests {
     extern "C" fn write_spritenum(_: VehicleRef, sprite: u8) {
         observe(|o| o.spritenum = sprite);
     }
-    extern "C" fn spritenum(_: *mut OpenTTDVehicle) -> u8 {
+    extern "C" fn spritenum(_: *mut VehicleRecord) -> u8 {
         observe(|o| o.spritenum)
     }
     extern "C" fn resolver() -> *const crate::newgrf_vehicle::Services {
@@ -1251,7 +1250,7 @@ mod tests {
     extern "C" fn unused_check(_: bool) {
         std::process::abort();
     }
-    static ALLOCATED: std::sync::atomic::AtomicPtr<OpenTTDVehicle> =
+    static ALLOCATED: std::sync::atomic::AtomicPtr<VehicleRecord> =
         std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
     static OWNER: std::sync::atomic::AtomicPtr<State> =
         std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());

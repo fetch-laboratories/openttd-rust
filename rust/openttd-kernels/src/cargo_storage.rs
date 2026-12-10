@@ -3860,7 +3860,7 @@ pub(crate) mod tests {
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
-    unsafe fn part_of(v: *mut crate::vehicle::OpenTTDVehicle) -> &'static Part {
+    unsafe fn part_of(v: *mut crate::vehicle_base::VehicleRecord) -> &'static Part {
         unsafe { &*VehicleRef::of(v).shell().cast::<Part>() }
     }
     /// `v->cargo`, the read the typed path makes once for each part it visits.
@@ -3869,7 +3869,7 @@ pub(crate) mod tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     unsafe extern "C" fn capacity_owner(
-        v: *mut crate::vehicle::OpenTTDVehicle,
+        v: *mut crate::vehicle_base::VehicleRecord,
     ) -> *const VehicleCargoList {
         let part = unsafe { part_of(v) };
         CAPACITY_CALLS.with(|calls| calls.borrow_mut().push(("read", part.id)));
@@ -3879,7 +3879,7 @@ pub(crate) mod tests {
         unsafe_code,
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
-    unsafe extern "C" fn capacity_cargo_type(v: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+    unsafe extern "C" fn capacity_cargo_type(v: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         unsafe { part_of(v) }.cargo
     }
     thread_local! {

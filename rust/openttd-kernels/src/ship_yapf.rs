@@ -1635,7 +1635,7 @@ mod tests {
     extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {
         crate::vehicle::EngineRef::of(ENGINE.get())
     }
-    extern "C" fn unit(_: *mut crate::vehicle_type::OpenTTDVehicle) -> u16 {
+    extern "C" fn unit(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
         4242
     }
 

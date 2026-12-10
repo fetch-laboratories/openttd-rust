@@ -66,7 +66,7 @@ use crate::timer_game_calendar::{
 };
 use crate::timer_game_common::{calendar_date, calendar_year};
 use crate::transport_type::TransportType;
-use crate::vehicle::{EngineRef, OpenTTDEngine, VehicleRef, VehicleType};
+use crate::vehicle::{EngineRef, VehicleRef, VehicleType};
 use crate::window_func::{
     close_window_by_id, invalidate_window_classes_data, invalidate_window_data,
     set_window_classes_dirty,
@@ -81,7 +81,7 @@ use crate::witness::{
 crate::abi::shared_records! {
     fn abi_record;
     /// Canonical lifecycle and name, stable through temporary shell relocation.
-    "OpenTTDEngine" ["engine"] => pub struct Lifecycle {
+    "Lifecycle" ["engine"] => pub struct Lifecycle {
         pub shell: *const crate::engine_type::NativeEngine => "const Engine *",
         pub company_avail: u16 => "CompanyMask",
         pub company_hidden: u16 => "CompanyMask",
@@ -1326,7 +1326,7 @@ pub(crate) fn check_engines(s: &Services) {
 /// `Engine::IsEnabled`.
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_enabled_abi(s: &Services, e: *const OpenTTDEngine) -> u8 {
+pub extern "C" fn openttd_rust_engine_enabled_abi(s: &Services, e: *const Lifecycle) -> u8 {
     u8::from(is_enabled(s, EngineRef::of(e)))
 }
 
@@ -1335,7 +1335,7 @@ pub extern "C" fn openttd_rust_engine_enabled_abi(s: &Services, e: *const OpenTT
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
     s: &Services,
-    e: *const OpenTTDEngine,
+    e: *const Lifecycle,
     c: u8,
 ) -> u8 {
     hit(ENGINE_ENTRIES);
@@ -1347,7 +1347,7 @@ pub extern "C" fn openttd_rust_engine_variant_hidden_abi(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_reliability(
     s: &Services,
-    e: *const OpenTTDEngine,
+    e: *const Lifecycle,
     new_month: bool,
 ) {
     hit(ENGINE_ENTRIES);
@@ -1367,7 +1367,7 @@ pub extern "C" fn openttd_rust_engine_aging_stops(s: &Services) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_start_one(
     s: &Services,
-    e: *const OpenTTDEngine,
+    e: *const Lifecycle,
     aging_ymd: CalendarYmd,
     seed: u32,
 ) {

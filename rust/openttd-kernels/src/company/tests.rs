@@ -1888,7 +1888,7 @@ mod evidence_tests {
                 .map(|&p| crate::vehicle::VehicleRef(std::ptr::NonNull::new(p.cast()).unwrap()))
         })
     }
-    unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         VEHICLES.with_borrow(|all| all.iter().position(|&p| p.cast() == v).unwrap() as u32)
     }
     extern "C" fn destroy_vehicle(v: crate::vehicle::VehicleRef) {
@@ -3045,7 +3045,7 @@ mod evidence_tests {
     }
     extern "C" fn record_from_shell(
         shell: *mut std::ffi::c_void,
-    ) -> *mut crate::vehicle::OpenTTDVehicle {
+    ) -> *mut crate::vehicle_base::VehicleRecord {
         trace(format!("resolve {}", shell_index(shell.cast())));
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())
     }

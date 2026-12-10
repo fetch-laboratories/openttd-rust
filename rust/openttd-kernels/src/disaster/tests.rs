@@ -33,7 +33,7 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(DRAWS.get() + 1);
     RANDOM.get()
 }
-extern "C" fn age(_: *mut crate::vehicle_type::OpenTTDVehicle) -> i32 {
+extern "C" fn age(_: *mut crate::vehicle_base::VehicleRecord) -> i32 {
     AGE.get()
 }
 extern "C" fn set_age(_: VehicleRef, value: i32) {
@@ -55,7 +55,7 @@ thread_local! {
 extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
     RESOLVER.with(|r| *r)
 }
-extern "C" fn vehicle_id(_: *mut crate::vehicle_type::OpenTTDVehicle) -> u32 {
+extern "C" fn vehicle_id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
     0
 }
 

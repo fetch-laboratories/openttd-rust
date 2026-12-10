@@ -7,8 +7,8 @@
 use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
+use crate::engine::Lifecycle;
 use crate::engine_type::EngineID;
-use crate::engine_type::OpenTTDEngine;
 use crate::engine_type::RailVehicleTypes;
 use crate::fleet::GroupServices;
 use crate::ground_vehicle as gv;
@@ -23,9 +23,9 @@ use crate::strings_type::StringID;
 use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_base::{is_articulated_part, is_front_engine};
 use crate::vehicle_gui::VehicleInvalidateWindowData;
-use crate::vehicle_type::OpenTTDVehicle;
 use crate::vehicle_type::VehicleID;
 use crate::widgets::vehicle_widget::VehicleViewWidgets;
 use crate::window_func::{
@@ -36,14 +36,14 @@ use std::mem::MaybeUninit;
 use std::ptr;
 
 /// A nullable canonical record; native shell leaves receive `Ctx::sh`.
-type R = *mut OpenTTDVehicle;
+type R = *mut VehicleRecord;
 
 #[repr(C)]
 pub struct Services {
     pub train_if_valid: extern "C" fn(u32) -> *mut (),
-    pub new_wagon: extern "C" fn(u32, *const OpenTTDEngine) -> *mut (),
-    pub new_engine: extern "C" fn(u32, *const OpenTTDEngine) -> *mut (),
-    pub engine_dates: extern "C" fn(*mut (), *const OpenTTDEngine),
+    pub new_wagon: extern "C" fn(u32, *const Lifecycle) -> *mut (),
+    pub new_engine: extern "C" fn(u32, *const Lifecycle) -> *mut (),
+    pub engine_dates: extern "C" fn(*mut (), *const Lifecycle),
     pub new_rear: extern "C" fn(*mut ()) -> *mut (),
     pub invalidate_grf: extern "C" fn(*mut ()),
     pub unit: extern "C" fn(*mut ()) -> u16,
@@ -270,7 +270,7 @@ pub(crate) unsafe fn nested_move_rail_vehicle(
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailWagon {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildRailWagon`: build a railroad wagon. `out` doubles as the scratch
@@ -394,7 +394,7 @@ fn add_rear_engine_to_multiheaded_train(x: Ctx, v: R) {
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRailVehicle {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildRailVehicle`: build a railroad vehicle at the depot `tile`; returns

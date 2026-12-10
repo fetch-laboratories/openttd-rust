@@ -2,7 +2,7 @@
 //! Town commands, authority actions and ordered deletion. Post-destruction code never
 //! resolves an ID.
 use super::founding::FoundingServices;
-use super::{Engine, State, TownAction, TownActions, TownId, TownRef, engine};
+use super::{Engine, State, TownAction, TownActions, TownID, TownRef, engine};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::error::{WarningLevel, show_error_message};
@@ -92,7 +92,7 @@ pub struct CommandServices {
 }
 /// `TownActionRoadRebuild`'s news and script events for `current`'s road works in `town`;
 /// `minutes` is `TimerGameEconomy::UsingWallclockUnits()`.
-fn town_action_road_rebuild_news(minutes: bool, current: CompanyID, town: TownId) {
+fn town_action_road_rebuild_news(minutes: bool, current: CompanyID, town: TownID) {
     let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(current.0))]);
 
     let headline = get_encoded_string(
@@ -128,7 +128,7 @@ fn town_action_buy_rights_news(
     minutes: bool,
     c: *const crate::company_type::OpenTTDCompany,
     current: CompanyID,
-    town: TownId,
+    town: TownID,
 ) {
     let cni = CompanyNewsInformation::new(STR_NEWS_EXCLUSIVE_RIGHTS_TITLE, c, None);
     let company_name = cni.company_name();
@@ -189,7 +189,7 @@ impl<'a> Commands<'a> {
         // SAFETY: Canonical immutable object services outlive the synchronous call.
         unsafe { &*self.s.objects }
     }
-    fn resolve(&self, id: TownId) -> TownRef {
+    fn resolve(&self, id: TownID) -> TownRef {
         (self.f.resolve)(id)
     }
     fn current_company(&self) -> CompanyID {
@@ -224,7 +224,7 @@ impl<'a> Commands<'a> {
     fn error(&self, out: *mut CommandCost) {
         (self.cost.error)(out, StringID::INVALID_STRING_ID.0);
     }
-    fn deity(&self, out: *mut CommandCost, id: TownId) -> Option<TownRef> {
+    fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<TownRef> {
         if self.current_company() != CompanyID::DEITY {
             self.error(out);
             return None;
@@ -544,7 +544,7 @@ impl<'a> Commands<'a> {
                     TileIndex(at.0),
                     crate::company_type::Owner::TOWN,
                 )
-                && TownId((self.shared.town_index)(at.0)) == t.id
+                && TownID((self.shared.town_index)(at.0)) == t.id
         };
         if owns(adjacent) {
             return true;
@@ -622,9 +622,9 @@ impl<'a> Commands<'a> {
             let try_clear = match self.tile_type(current_tile) {
                 TileType::MP_ROAD => {
                     self.town_owned_road(current_tile)
-                        && TownId((self.shared.town_index)(current_tile.0)) == t.id
+                        && TownID((self.shared.town_index)(current_tile.0)) == t.id
                 }
-                TileType::MP_HOUSE => TownId((self.shared.town_index)(current_tile.0)) == t.id,
+                TileType::MP_HOUSE => TownID((self.shared.town_index)(current_tile.0)) == t.id,
                 TileType::MP_INDUSTRY => (self.s.industry_town_by_tile)(current_tile.0) == t.shell,
                 TileType::MP_OBJECT => {
                     if (self.shared.town_count)() == 1 {
@@ -700,7 +700,7 @@ pub unsafe extern "C" fn openttd_rust_town_cargo_goal(
     goal: u32,
 ) {
     let cmd = CmdTownCargoGoal {
-        town_id: TownId(id),
+        town_id: TownID(id),
         tae: crate::cargotype::TownAcceptanceEffect(effect),
         goal,
     };
@@ -709,7 +709,7 @@ pub unsafe extern "C" fn openttd_rust_town_cargo_goal(
 /// Gameplay arguments of `town_cmd.cpp::CmdTownCargoGoal`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownCargoGoal {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub tae: crate::cargotype::TownAcceptanceEffect,
     pub goal: u32,
 }
@@ -750,7 +750,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         unsafe {
             (*t.state).simulation.goal[usize::from(effect.0)] = goal;
         }
-        c.growth(t).update_town_growth(TownId(id));
+        c.growth(t).update_town_growth(TownID(id));
         (s.invalidate_view)(id);
         w::hit(w::TOWN_COMMAND_GOAL);
     }
@@ -793,7 +793,7 @@ pub unsafe extern "C" fn openttd_rust_town_text_command(
     text: ByteSpan,
 ) {
     let cmd = CmdTownSetText {
-        town_id: TownId(id),
+        town_id: TownID(id),
         text,
     };
     unsafe { cmd_town_set_text(s, out, DoCommandFlags(flags), cmd) };
@@ -801,7 +801,7 @@ pub unsafe extern "C" fn openttd_rust_town_text_command(
 /// Gameplay arguments of `town_cmd.cpp::CmdTownSetText`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownSetText {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub text: ByteSpan,
 }
 /// `CmdTownSetText`: set a custom text in the town window.
@@ -816,7 +816,7 @@ pub(crate) unsafe fn cmd_town_set_text(
     let CmdTownSetText { town_id, text } = cmd;
     let id = town_id.0;
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, TownId(id)) else {
+    let Some(t) = c.deity(out, TownID(id)) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
@@ -837,7 +837,7 @@ pub unsafe extern "C" fn openttd_rust_town_growth_command(
     rate: u16,
 ) {
     let cmd = CmdTownGrowthRate {
-        town_id: TownId(id),
+        town_id: TownID(id),
         growth_rate: rate,
     };
     unsafe { cmd_town_growth_rate(s, out, DoCommandFlags(flags), cmd) };
@@ -845,7 +845,7 @@ pub unsafe extern "C" fn openttd_rust_town_growth_command(
 /// Gameplay arguments of `town_cmd.cpp::CmdTownGrowthRate`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownGrowthRate {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub growth_rate: u16,
 }
 /// `CmdTownGrowthRate`: change the growth rate of the town.
@@ -863,11 +863,11 @@ pub(crate) unsafe fn cmd_town_growth_rate(
     } = cmd;
     let id = town_id.0;
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, TownId(id)) else {
+    let Some(t) = c.deity(out, TownID(id)) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
-        c.growth(t).town_growth_rate(TownId(id), rate);
+        c.growth(t).town_growth_rate(TownID(id), rate);
         (s.invalidate_view)(id);
         w::hit(w::TOWN_COMMAND_RATE);
     }
@@ -883,7 +883,7 @@ pub unsafe extern "C" fn openttd_rust_town_rating_command(
     rating: i16,
 ) {
     let cmd = CmdTownRating {
-        town_id: TownId(id),
+        town_id: TownID(id),
         company_id: CompanyID(company),
         rating,
     };
@@ -892,7 +892,7 @@ pub unsafe extern "C" fn openttd_rust_town_rating_command(
 /// Gameplay arguments of `town_cmd.cpp::CmdTownRating`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdTownRating {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub company_id: CompanyID,
     pub rating: i16,
 }
@@ -912,7 +912,7 @@ pub(crate) unsafe fn cmd_town_rating(
     } = cmd;
     let (id, company) = (town_id.0, company_id.0);
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, TownId(id)) else {
+    let Some(t) = c.deity(out, TownID(id)) else {
         return;
     };
     if !(c.shared.company_valid)(company) {
@@ -945,7 +945,7 @@ pub unsafe extern "C" fn openttd_rust_town_expand_command(
     modes: u8,
 ) {
     let cmd = CmdExpandTown {
-        town_id: TownId(id),
+        town_id: TownID(id),
         grow_amount: amount,
         modes: crate::town_type::TownExpandModes(modes),
     };
@@ -954,7 +954,7 @@ pub unsafe extern "C" fn openttd_rust_town_expand_command(
 /// Gameplay arguments of `town_cmd.cpp::CmdExpandTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdExpandTown {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub grow_amount: u32,
     pub modes: crate::town_type::TownExpandModes,
 }
@@ -981,7 +981,7 @@ pub(crate) unsafe fn cmd_expand_town(
         c.error(out);
         return;
     }
-    let t = c.resolve(TownId(id));
+    let t = c.resolve(TownID(id));
     if t.shell.is_null() {
         c.error(out);
         return;
@@ -989,7 +989,7 @@ pub(crate) unsafe fn cmd_expand_town(
     if flags.test(DoCommandFlag::Execute) {
         let mut e = c.growth(t);
         e.road = road;
-        e.expand_town(TownId(id), amount, modes);
+        e.expand_town(TownID(id), amount, modes);
         w::hit(w::TOWN_COMMAND_EXPAND);
     }
     (c.cost.zero)(out);
@@ -1002,14 +1002,14 @@ pub unsafe extern "C" fn openttd_rust_town_delete_command(
     id: u16,
 ) {
     let cmd = CmdDeleteTown {
-        town_id: TownId(id),
+        town_id: TownID(id),
     };
     unsafe { cmd_delete_town(s, out, DoCommandFlags(flags), cmd) };
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdDeleteTown`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDeleteTown {
-    pub town_id: TownId,
+    pub town_id: TownID,
 }
 /// `CmdDeleteTown`: delete a town (scenario editor or worldgen only).
 /// # Safety
@@ -1027,7 +1027,7 @@ pub(crate) unsafe fn cmd_delete_town(
         c.error(out);
         return;
     }
-    let t = c.resolve(TownId(id));
+    let t = c.resolve(TownID(id));
     if t.shell.is_null() {
         c.error(out);
         return;
@@ -1043,7 +1043,7 @@ pub unsafe extern "C" fn openttd_rust_town_action(
     action: u8,
 ) {
     let cmd = CmdDoTownAction {
-        town_id: TownId(id),
+        town_id: TownID(id),
         action: TownAction(action),
     };
     unsafe { cmd_do_town_action(s, out, DoCommandFlags(flags), cmd) };
@@ -1051,7 +1051,7 @@ pub unsafe extern "C" fn openttd_rust_town_action(
 /// Gameplay arguments of `town_cmd.cpp::CmdDoTownAction`, in command order.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdDoTownAction {
-    pub town_id: TownId,
+    pub town_id: TownID,
     pub action: TownAction,
 }
 /// Do a town action (`CmdDoTownAction`). This performs an action such as advertising,
@@ -1241,11 +1241,11 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
                 TileType::MP_HOUSE => {
-                    native_assert(c.shared, TownId((c.shared.town_index)(tile.0)) != t.id);
+                    native_assert(c.shared, TownID((c.shared.town_index)(tile.0)) != t.id);
                 }
                 TileType::MP_ROAD => native_assert(
                     c.shared,
-                    !c.town_owned_road(tile) || TownId((c.shared.town_index)(tile.0)) != t.id,
+                    !c.town_owned_road(tile) || TownID((c.shared.town_index)(tile.0)) != t.id,
                 ),
                 TileType::MP_TUNNELBRIDGE => {
                     native_assert(c.shared, !c.test_town_owns_bridge(tile, t));
@@ -1354,7 +1354,7 @@ crate::abi::layouts! {
 
 #[cfg(test)]
 mod news_tests {
-    use super::{CompanyID, TownId, town_action_buy_rights_news, town_action_road_rebuild_news};
+    use super::{CompanyID, TownID, town_action_buy_rights_news, town_action_road_rebuild_news};
     use crate::news_func::testing::{
         Effect, Param, company, company_news_name, encoded, formatted, take,
     };
@@ -1372,7 +1372,7 @@ mod news_tests {
             r#type: NewsType::General,
             style,
             flags: NewsFlags::default(),
-            ref1: NewsReference::Town(TownId(7)),
+            ref1: NewsReference::Town(TownID(7)),
             ref2: NewsReference::None,
             data,
             advice_type: AdviceType::Invalid,
@@ -1388,9 +1388,9 @@ mod news_tests {
             (true, STR_NEWS_ROAD_REBUILDING_MINUTES.0),
             (false, STR_NEWS_ROAD_REBUILDING_MONTHS.0),
         ] {
-            town_action_road_rebuild_news(minutes, CompanyID(2), TownId(7));
+            town_action_road_rebuild_news(minutes, CompanyID(2), TownID(7));
             let name = formatted(STR_COMPANY_NAME.0, &[2]);
-            let event = ScriptEvent::road_reconstruction(CompanyID(2), TownId(7));
+            let event = ScriptEvent::road_reconstruction(CompanyID(2), TownID(7));
             assert_eq!(
                 take(),
                 [
@@ -1417,9 +1417,9 @@ mod news_tests {
             (true, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES.0),
             (false, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MONTHS.0),
         ] {
-            town_action_buy_rights_news(minutes, company(3), CompanyID(3), TownId(7));
+            town_action_buy_rights_news(minutes, company(3), CompanyID(3), TownID(7));
             let name = company_news_name(company(3));
-            let event = ScriptEvent::exclusive_transport_rights(CompanyID(3), TownId(7));
+            let event = ScriptEvent::exclusive_transport_rights(CompanyID(3), TownID(7));
             assert_eq!(
                 take(),
                 [

@@ -55,9 +55,6 @@ impl AircraftSubTypeBits {
     pub const AIR_FAST: Self = Self(2);
 }
 
-/// Canonical engine record; native shell identity is kept only for remaining native consumers.
-pub use crate::engine::Lifecycle as OpenTTDEngine;
-
 /// Native identity and formatting shell, released with its last native consumer.
 #[repr(C)]
 pub struct NativeEngine {

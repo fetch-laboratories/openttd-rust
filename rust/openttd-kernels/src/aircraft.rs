@@ -53,7 +53,7 @@ use crate::tile_type::{TILE_HEIGHT, TILE_SIZE, TileIndex};
 use crate::vehicle::maintenance;
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehState;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::{DepotCommandFlag, DepotCommandFlags, VehicleID, VehicleType};
 use crate::window_func::{invalidate_window_data, set_window_classes_dirty, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber};
@@ -219,7 +219,7 @@ pub struct AircraftState {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Vehicle {
-    pub handle: *mut OpenTTDVehicle,
+    pub handle: *mut VehicleRecord,
     pub state: *mut AircraftState,
     pub id: u32,
 }

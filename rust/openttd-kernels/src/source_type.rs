@@ -68,7 +68,7 @@ impl Source {
                 crate::industry_type::IndustryID(self.id.0),
             ),
             SourceType::Town => {
-                crate::news_type::NewsReference::Town(crate::town_type::TownId(self.id.0))
+                crate::news_type::NewsReference::Town(crate::town_type::TownID(self.id.0))
             }
             _ => crate::services_assert::not_reached(),
         }

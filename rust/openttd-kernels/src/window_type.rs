@@ -14,7 +14,7 @@ use crate::league_type::LeagueTableID;
 use crate::network_type::DestType;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
-use crate::town_type::TownId;
+use crate::town_type::TownID;
 use crate::vehicle_type::{VehicleID, VehicleType};
 
 /// Native `WindowNumberEnum`: window numbers.
@@ -191,8 +191,8 @@ impl From<WindowNumberEnum> for WindowNumber {
     }
 }
 
-impl From<TownId> for WindowNumber {
-    fn from(value: TownId) -> Self {
+impl From<TownID> for WindowNumber {
+    fn from(value: TownID) -> Self {
         Self(i32::from(value.0))
     }
 }

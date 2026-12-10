@@ -45,7 +45,7 @@ use crate::track_func::{
 use crate::track_type::{Trackdir, TrackdirBits};
 use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::yapf_common::octile_distance_cost;
 use crate::yapf_node::CYapfNodeKeyExitDir;
 use std::cell::OnceCell;
@@ -1103,7 +1103,7 @@ pub unsafe extern "C" fn openttd_rust_road_yapf_choose(
     state: *mut State,
     input: *const Input,
     shared: *const Services,
-    vehicle: *const OpenTTDVehicle,
+    vehicle: *const VehicleRecord,
     tile: u32,
     entry: u8,
     dirs: u16,
@@ -1141,7 +1141,7 @@ pub unsafe extern "C" fn openttd_rust_road_yapf_choose(
 pub unsafe extern "C" fn openttd_rust_road_yapf_depot(
     input: *const Input,
     shared: *const Services,
-    vehicle: *const OpenTTDVehicle,
+    vehicle: *const VehicleRecord,
     max_cost: i32,
 ) -> Result {
     // SAFETY: As this function's contract.

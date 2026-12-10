@@ -73,7 +73,7 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 /// Native `TownID`; all uint16 values remain representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownId(pub u16);
+pub struct TownID(pub u16);
 
 /// Opaque native `Town`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -81,7 +81,7 @@ pub struct TownHandle {
     _private: [u8; 0],
 }
 
-impl TownId {
+impl TownID {
     /// Native `TownID::Invalid()`.
     pub const INVALID: Self = Self(u16::MAX);
 }
@@ -131,7 +131,7 @@ impl std::ops::BitOr for TownExpandMode {
     }
 }
 
-impl TownId {
+impl TownID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);
     /// Native `PoolID::End()`.
@@ -139,7 +139,6 @@ impl TownId {
 }
 
 /// Original header spelling for the existing town identity.
-pub use TownId as TownID;
 
 /// The maximum length of a town name in characters including '\0'.
 pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;

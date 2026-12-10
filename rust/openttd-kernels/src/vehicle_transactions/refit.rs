@@ -16,8 +16,8 @@ use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
 use crate::tile_type::TileIndex;
+use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_gui::get_window_class_for_vehicle_type;
-use crate::vehicle_type::OpenTTDVehicle;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
@@ -56,10 +56,10 @@ pub struct Services {
     pub ship: &'static crate::ship_control::Leaves,
     pub road_ground: &'static crate::vehicle::GroundServices,
     pub(crate) capabilities: &'static crate::engine_capabilities::Services,
-    pub cargo_kind: extern "C" fn(*mut OpenTTDVehicle) -> CargoKind,
-    pub set_cargo_kind: extern "C" fn(*mut OpenTTDVehicle, u8, u8),
-    pub invalidate_chain: extern "C" fn(*mut OpenTTDVehicle),
-    pub aircraft_handle: extern "C" fn(*mut OpenTTDVehicle) -> crate::aircraft::Vehicle,
+    pub cargo_kind: extern "C" fn(*mut VehicleRecord) -> CargoKind,
+    pub set_cargo_kind: extern "C" fn(*mut VehicleRecord, u8, u8),
+    pub invalidate_chain: extern "C" fn(*mut VehicleRecord),
+    pub aircraft_handle: extern "C" fn(*mut VehicleRecord) -> crate::aircraft::Vehicle,
 }
 // Canonical vehicle-table slots for refit callers; no refit copy is bound.
 impl Services {
@@ -69,7 +69,7 @@ impl Services {
         std::process::abort()
     }
     /// `v->GetEngine()`.
-    pub(crate) fn vehicle_engine(&self, v: *mut OpenTTDVehicle) -> crate::vehicle::EngineRef {
+    pub(crate) fn vehicle_engine(&self, v: *mut VehicleRecord) -> crate::vehicle::EngineRef {
         (self.common.vehicles.engine)(crate::vehicle::VehicleRef::of(v))
     }
 }

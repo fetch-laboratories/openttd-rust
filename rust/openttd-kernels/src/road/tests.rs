@@ -183,17 +183,17 @@ mod controller {
         }
     }
 
-    extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         VEHICLE_ID.0
     }
     /// Serviced on day 0 with no interval: due from day 1, since the zero interval has passed.
-    extern "C" fn service_interval(_: *mut crate::vehicle::OpenTTDVehicle) -> u16 {
+    extern "C" fn service_interval(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
         0
     }
-    extern "C" fn last_service(_: *mut crate::vehicle::OpenTTDVehicle) -> i32 {
+    extern "C" fn last_service(_: *mut crate::vehicle_base::VehicleRecord) -> i32 {
         0
     }
-    extern "C" fn roadtype(_: *mut crate::vehicle::OpenTTDVehicle) -> RoadType {
+    extern "C" fn roadtype(_: *mut crate::vehicle_base::VehicleRecord) -> RoadType {
         ROADTYPE.get()
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
@@ -708,7 +708,7 @@ mod controller {
     }
     extern "C" fn record_from_shell(
         shell_ptr: *mut std::ffi::c_void,
-    ) -> *mut crate::vehicle::OpenTTDVehicle {
+    ) -> *mut crate::vehicle_base::VehicleRecord {
         assert_eq!(shell_ptr, shell());
         RECORD.get().cast()
     }
@@ -796,7 +796,7 @@ mod controller {
     extern "C" fn last_loading_tick(_: VehicleRef) -> u64 {
         0
     }
-    extern "C" fn vehicle_index(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn vehicle_index(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         7
     }
     /// `BeginLoading`'s `Station::MarkTilesDirty`, after its orders, unload preparation and

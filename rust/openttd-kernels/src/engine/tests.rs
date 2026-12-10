@@ -98,7 +98,7 @@ extern "C" fn local_company() -> u8 {
 extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
-extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
     VEHICLES.with(|vs| {
         let index = vs
             .borrow()
@@ -108,7 +108,7 @@ extern "C" fn vehicle_id(v: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
         u32::try_from(index).unwrap()
     })
 }
-extern "C" fn vehicle_cargo(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+extern "C" fn vehicle_cargo(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
     0
 }
 extern "C" fn vehicle_engine(_: VehicleRef) -> EngineRef {

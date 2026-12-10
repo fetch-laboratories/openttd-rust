@@ -408,7 +408,7 @@ crate::abi::shared_records! {
     fn abi_record;
     /// Common movement and consist fields of one native shell, read and written
     /// in place by both languages. Widths and defaults are the original members'.
-    "OpenTTDVehicle" ["vehicle"] => pub struct VehicleRecord {
+    "VehicleRecord" ["vehicle"] => pub struct VehicleRecord {
         /// Owning native shell; stable while the record lives.
         pub shell: *mut OpenTTDVehicleShell,
         /// `Vehicle::next`: pointer to the next vehicle in the chain.
@@ -642,7 +642,7 @@ fn record_of(v: Option<crate::vehicle::VehicleRef>) -> *mut VehicleRecord {
 
 /// `Vehicle::orders`: the native `OrderList` shell named by the live record's canonical order
 /// state, read at the caller's observation point.
-pub(crate) fn order_list(v: *mut crate::vehicle_type::OpenTTDVehicle) -> *mut std::ffi::c_void {
+pub(crate) fn order_list(v: *mut crate::vehicle_base::VehicleRecord) -> *mut std::ffi::c_void {
     let state = crate::raw_field::read_field!(v, orders);
     crate::raw_field::read_field!(state, orders)
 }

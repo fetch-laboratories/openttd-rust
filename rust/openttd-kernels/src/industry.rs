@@ -1474,7 +1474,7 @@ pub(crate) fn industry_index(shell: *mut c_void, svc: &Services) -> IndustryID {
     (crate::station::Ctx::from_shared(svc.shared()).c.industry_id)(shell.cast())
 }
 /// `i->town->index` of a live industry.
-pub(crate) fn town_index(shell: *mut c_void, svc: &Services) -> crate::town_type::TownId {
+pub(crate) fn town_index(shell: *mut c_void, svc: &Services) -> crate::town_type::TownID {
     let resolver = svc.resolver();
     resolver::town_index(resolver.town(shell.cast()), resolver)
 }

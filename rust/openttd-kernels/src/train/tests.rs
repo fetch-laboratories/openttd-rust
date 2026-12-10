@@ -80,7 +80,7 @@ mod bodies {
         static ARRIVAL: Cell<*const (Vec<Effect>, Handle)> = const { Cell::new(std::ptr::null()) };
     }
 
-    extern "C" fn id(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         VEHICLE_ID.0
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
@@ -996,7 +996,7 @@ mod bodies {
         /// The shell is the record itself.
         extern "C" fn record_from_shell(
             shell: *mut std::ffi::c_void,
-        ) -> *mut crate::vehicle::OpenTTDVehicle {
+        ) -> *mut crate::vehicle_base::VehicleRecord {
             shell.cast()
         }
         extern "C" fn engine(_: VehicleRef) -> crate::vehicle::EngineRef {

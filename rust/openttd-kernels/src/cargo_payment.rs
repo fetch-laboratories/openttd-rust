@@ -27,7 +27,7 @@ use crate::station_service::LoadingStation;
 use crate::station_type::{Station, StationID};
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 
 /// Opaque live native `CargoPayment`; never dereferenced by Rust.
 #[repr(C)]
@@ -40,7 +40,7 @@ pub struct NativePayment {
 #[derive(Clone, Copy, Default)]
 pub struct Fields {
     /// The front vehicle to do the payment of.
-    pub(crate) front: *mut OpenTTDVehicle,
+    pub(crate) front: *mut VehicleRecord,
     /// The amount of money to add/remove from the bank account.
     pub(crate) route_profit: i64,
     /// The visual profit to show.
@@ -54,7 +54,7 @@ pub struct Fields {
 pub struct Services {
     /// `this->front->cargo_payment = nullptr`: the store into the vehicle's C++ shell, whose
     /// pool #634 owns.
-    pub(crate) detach_payment: extern "C" fn(*mut OpenTTDVehicle),
+    pub(crate) detach_payment: extern "C" fn(*mut VehicleRecord),
     /// `ShowFeederIncomeAnimation`.
     pub(crate) feeder_animation: extern "C" fn(i32, i32, i32, i64, i64),
     pub(crate) finance: *const crate::company::FinanceServices,
@@ -662,7 +662,7 @@ pub(crate) unsafe fn pay_final_delivery(
 /// constructor the loader calls.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
-pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut OpenTTDVehicle) -> *mut CargoPayment {
+pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut VehicleRecord) -> *mut CargoPayment {
     let payment = match std::ptr::NonNull::new(front) {
         Some(front) => CargoPayment::new(VehicleRef(front)),
         None => CargoPayment {
@@ -680,7 +680,7 @@ pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut OpenTTDVehicle) -> 
 #[allow(unsafe_code, reason = "the exported symbol and the caller's payment")]
 pub unsafe extern "C" fn openttd_rust_cargo_payment_front(
     p: *const CargoPayment,
-) -> *mut OpenTTDVehicle {
+) -> *mut VehicleRecord {
     // SAFETY: The caller's live payment.
     unsafe { (*p).fields.front }
 }
@@ -1192,7 +1192,7 @@ mod settlement_tests {
         );
         log(7, 0, 0);
     }
-    extern "C" fn detach_payment(_: *mut OpenTTDVehicle) {
+    extern "C" fn detach_payment(_: *mut VehicleRecord) {
         log(0, 0, 0);
     }
     /// `_local_company`: equal to `_current_company` exactly for a local case.

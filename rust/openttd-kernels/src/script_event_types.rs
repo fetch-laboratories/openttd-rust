@@ -20,7 +20,7 @@ use crate::station_type::StationID;
 use crate::story_type::{StoryPageElementID, StoryPageID};
 use crate::subsidy_type::SubsidyID;
 use crate::tile_type::TileIndex;
-use crate::town_type::TownId;
+use crate::town_type::TownID;
 use crate::vehicle_type::VehicleID;
 
 /// The reasons for vehicle crashes (`ScriptEventVehicleCrashed::CrashReason`).
@@ -274,7 +274,7 @@ impl ScriptEvent {
 
     /// `ScriptEventTownFounded(town)`.
     #[must_use]
-    pub const fn town_founded(town: TownId) -> Self {
+    pub const fn town_founded(town: TownID) -> Self {
         Self {
             town: town.0,
             ..Self::of(ScriptEventType::ET_TOWN_FOUNDED)
@@ -292,7 +292,7 @@ impl ScriptEvent {
 
     /// `ScriptEventExclusiveTransportRights(company, town)`.
     #[must_use]
-    pub const fn exclusive_transport_rights(company: CompanyID, town: TownId) -> Self {
+    pub const fn exclusive_transport_rights(company: CompanyID, town: TownID) -> Self {
         Self {
             company: company.0,
             town: town.0,
@@ -349,7 +349,7 @@ impl ScriptEvent {
 
     /// `ScriptEventRoadReconstruction(company, town)`.
     #[must_use]
-    pub const fn road_reconstruction(company: CompanyID, town: TownId) -> Self {
+    pub const fn road_reconstruction(company: CompanyID, town: TownID) -> Self {
         Self {
             company: company.0,
             town: town.0,

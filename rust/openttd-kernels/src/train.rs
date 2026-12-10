@@ -221,7 +221,7 @@ pub const CCF_ARRANGE: ConsistChangeFlags =
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Handle {
-    pub record: *mut crate::vehicle::OpenTTDVehicle,
+    pub record: *mut crate::vehicle_base::VehicleRecord,
     pub owner: *mut State,
 }
 impl PartialEq for Handle {
@@ -263,7 +263,7 @@ impl Handle {
     }
     /// The handle of a record the original already holds as a `Train *`, or
     /// [`Handle::NONE`] for null.
-    pub(crate) fn from_record(record: *mut crate::vehicle::OpenTTDVehicle) -> Self {
+    pub(crate) fn from_record(record: *mut crate::vehicle_base::VehicleRecord) -> Self {
         if record.is_null() {
             Self::NONE
         } else {

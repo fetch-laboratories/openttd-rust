@@ -919,7 +919,7 @@ mod tests {
             style: NewsStyle::Normal,
             flags: NewsFlags::default(),
             ref1: NewsReference::Industry(crate::industry_type::IndustryID(8)),
-            ref2: NewsReference::Town(crate::town_type::TownId(9)),
+            ref2: NewsReference::Town(crate::town_type::TownID(9)),
             data: None,
             advice_type: AdviceType::Invalid,
         }

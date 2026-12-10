@@ -11,7 +11,7 @@ use crate::engine_type::EngineID;
 use crate::industry_type::IndustryID;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
-use crate::town_type::TownId;
+use crate::town_type::TownID;
 use crate::vehicle_type::VehicleID;
 
 /// Type of news (`NewsType`).
@@ -158,7 +158,7 @@ pub enum NewsReference {
     /// An industry.
     Industry(IndustryID),
     /// A town.
-    Town(TownId),
+    Town(TownID),
     /// An engine.
     Engine(EngineID),
 }

@@ -8,8 +8,8 @@ use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
 use crate::airport::HANGAR;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
+use crate::engine::Lifecycle;
 use crate::engine_type::AircraftSubTypeBits;
-use crate::engine_type::OpenTTDEngine;
 use crate::services::CommandCost;
 use crate::station::Station;
 use crate::strings_type::StringID;
@@ -42,7 +42,7 @@ pub struct Services {
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildRoadVehicle {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildRoadVehicle`: build a road vehicle at the depot `tile`; returns the
@@ -159,7 +159,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildAircraft {
     pub tile: TileIndex,
-    pub e: *const OpenTTDEngine,
+    pub e: *const Lifecycle,
 }
 
 /// `CmdBuildAircraft`: build an aircraft at the hangar `tile`, with its shadow

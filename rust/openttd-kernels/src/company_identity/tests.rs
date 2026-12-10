@@ -490,7 +490,7 @@ extern "C" fn vehicle_next(from: u32) -> Option<VehicleRef> {
     }
     VEHICLES.with(|v| v.borrow().get(from as usize).copied())
 }
-unsafe extern "C" fn vehicle_id(v: *mut OpenTTDVehicle) -> u32 {
+unsafe extern "C" fn vehicle_id(v: *mut VehicleRecord) -> u32 {
     VEHICLES.with(|list| {
         u32::try_from(
             list.borrow()
@@ -784,9 +784,9 @@ fn set_company_manager_face_style_asserts_its_spec() {
 }
 
 /// The livery test's engine; the test holds the global test lock.
-static LIVERY_ENGINE: std::sync::atomic::AtomicPtr<crate::vehicle::OpenTTDEngine> =
+static LIVERY_ENGINE: std::sync::atomic::AtomicPtr<crate::engine::Lifecycle> =
     std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
-extern "C" fn livery_engine(_: u16) -> *const crate::vehicle::OpenTTDEngine {
+extern "C" fn livery_engine(_: u16) -> *const crate::engine::Lifecycle {
     LIVERY_ENGINE.load(std::sync::atomic::Ordering::Relaxed)
 }
 // Cargo 3 is passengers and cargo 4 is goods; each spec pointer is its cargo plus one, which

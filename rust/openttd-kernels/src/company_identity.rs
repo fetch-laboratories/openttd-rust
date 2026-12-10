@@ -34,7 +34,7 @@ use crate::table::strings::{
 };
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
-use crate::vehicle_type::OpenTTDVehicle;
+use crate::vehicle_base::VehicleRecord;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// The tables and the native `Company` members the identity bodies use.
@@ -1078,7 +1078,7 @@ pub extern "C" fn openttd_rust_engine_livery_scheme(
     s: &Services,
     engine_type: u16,
     parent_engine_type: u16,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
 ) -> u8 {
     get_engine_livery_scheme(
         s,

@@ -13,13 +13,15 @@ use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_
 use crate::cargotype::{CargoClass, CargoClasses, cargo_spec_get, is_cargo_in_class};
 use crate::economy_func::get_price;
 use crate::economy_type::Price;
+use crate::engine::Lifecycle;
 use crate::engine_type::{EngineID, EngineMiscFlag, RailVehicleTypes};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
 use crate::services_assert::{assert_with, not_reached};
 use crate::timer_game_calendar::CalendarDate;
-use crate::vehicle::{EngineRef, OpenTTDEngine, OpenTTDVehicle, VehicleRef, VehicleType};
+use crate::vehicle::{EngineRef, VehicleRef, VehicleType};
+use crate::vehicle_base::VehicleRecord;
 use std::ptr::NonNull;
 
 /// Maximum of articulated parts per vehicle, i.e. when to abort calling the articulated
@@ -33,19 +35,19 @@ pub struct Services {
     /// engine and the temporary vehicle's destruction.
     pub(crate) vehicles: &'static crate::vehicle::VehicleServices,
     /// `Engine::Get`.
-    pub(crate) engine: extern "C" fn(u16) -> *const OpenTTDEngine,
+    pub(crate) engine: extern "C" fn(u16) -> *const Lifecycle,
     /// `Engine::GetIfValid`.
-    pub(crate) engine_if_valid: extern "C" fn(u16) -> *const OpenTTDEngine,
+    pub(crate) engine_if_valid: extern "C" fn(u16) -> *const Lifecycle,
     /// `PoolItem::index` of an engine.
-    pub(crate) id: extern "C" fn(*const OpenTTDEngine) -> u16,
+    pub(crate) id: extern "C" fn(*const Lifecycle) -> u16,
     /// The engine loading table, for `GetNewEngineID` and `ErrorUnknownCallbackResult`.
     pub(crate) loading: extern "C" fn() -> *const crate::engine_loading::Services,
     /// `std::make_unique<Vehicle>()` of `CountArticulatedParts`, which the vehicle pool
     /// allocates in C++.
-    new_temporary: extern "C" fn() -> *mut OpenTTDVehicle,
+    new_temporary: extern "C" fn() -> *mut VehicleRecord,
     /// The first engine at or after an index, as `Engine::Iterate` advances; null past the
     /// end.
-    pub(crate) next: extern "C" fn(u32) -> *const OpenTTDEngine,
+    pub(crate) next: extern "C" fn(u32) -> *const Lifecycle,
     /// The shared table.
     pub(crate) shared: &'static crate::services::Services,
 }
@@ -950,14 +952,14 @@ pub(crate) fn error_unknown_callback_result(
 /// [`get_grfid`] for `Engine::GetGRFID`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const OpenTTDEngine) -> u32 {
+pub extern "C" fn openttd_rust_engine_grfid(s: &Services, e: *const Lifecycle) -> u32 {
     get_grfid(s, EngineRef::of(e))
 }
 
 /// [`can_carry_cargo`] for `Engine::CanCarryCargo`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const OpenTTDEngine) -> u8 {
+pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Lifecycle) -> u8 {
     u8::from(can_carry_cargo(EngineRef::of(e)))
 }
 
@@ -970,8 +972,8 @@ pub extern "C" fn openttd_rust_engine_can_carry_abi(_s: &Services, e: *const Ope
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_engine_capacity(
     s: &Services,
-    e: *const OpenTTDEngine,
-    v: *mut OpenTTDVehicle,
+    e: *const Lifecycle,
+    v: *mut VehicleRecord,
     mail_capacity: *mut u16,
 ) -> u32 {
     determine_capacity(
@@ -992,28 +994,28 @@ pub extern "C" fn openttd_rust_engine_refittable_abi(s: &Services, engine: u16) 
 /// [`get_running_cost`] for `Engine::GetRunningCost`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_running_cost(s: &Services, e: *const OpenTTDEngine) -> i64 {
+pub extern "C" fn openttd_rust_engine_running_cost(s: &Services, e: *const Lifecycle) -> i64 {
     get_running_cost(s, EngineRef::of(e))
 }
 
 /// [`get_cost`] for `Engine::GetCost`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const OpenTTDEngine) -> i64 {
+pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) -> i64 {
     get_cost(s, EngineRef::of(e))
 }
 
 /// [`get_life_length_in_days`] for `Engine::GetLifeLengthInDays`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const OpenTTDEngine) -> i32 {
+pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const Lifecycle) -> i32 {
     get_life_length_in_days(s, EngineRef::of(e)).0
 }
 
 /// [`get_range`] for `Engine::GetRange`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const OpenTTDEngine) -> u16 {
+pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -> u16 {
     get_range(s, EngineRef::of(e))
 }
 
@@ -1108,7 +1110,7 @@ pub extern "C" fn openttd_rust_articulated_refit_union(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
     s: &Services,
-    v: *mut OpenTTDVehicle,
+    v: *mut VehicleRecord,
     cargo_type: *mut u8,
 ) -> u64 {
     // SAFETY: A non-null `cargo_type` is writable (the caller's contract).

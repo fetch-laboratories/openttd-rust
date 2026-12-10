@@ -24,9 +24,6 @@ impl AccelerationModel {
     pub const AM_REALISTIC: Self = Self(1);
 }
 
-/// A vehicle's shared record (`VehicleRef`'s target); live while its native shell lives.
-pub use crate::vehicle_base::VehicleRecord as OpenTTDVehicle;
-
 /// Native `VehicleType`, including unnamed uint8 values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

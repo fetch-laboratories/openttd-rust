@@ -564,7 +564,7 @@ pub extern "C" fn openttd_rust_visual_show(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine_type::OpenTTDEngine;
+    use crate::engine::Lifecycle;
     use crate::map_func::TileTypeAllocation;
     use crate::vehicle_base::{GroundVehicleSubtypeFlags, VehicleRecord};
     use std::cell::{Cell, RefCell};
@@ -574,7 +574,7 @@ mod tests {
     type Error = (u16, u32, u32, GRFBug, bool);
     thread_local! {
         static SMOKE_AMOUNT: Cell<u8> = const { Cell::new(0) };
-        static ENGINE: Cell<*const OpenTTDEngine> = const { Cell::new(std::ptr::null()) };
+        static ENGINE: Cell<*const Lifecycle> = const { Cell::new(std::ptr::null()) };
         /// The visual effect callback's answer.
         static ANSWER: Cell<u16> = const { Cell::new(CALLBACK_FAILED) };
         static ERRORS: RefCell<Vec<Error>> = const { RefCell::new(Vec::new()) };
@@ -645,7 +645,7 @@ mod tests {
         }
     }
 
-    extern "C" fn engine_by_id(_: u16) -> *const OpenTTDEngine {
+    extern "C" fn engine_by_id(_: u16) -> *const Lifecycle {
         ENGINE.get()
     }
     /// The engine's sprite group, which answers the visual effect callback.
@@ -664,17 +664,17 @@ mod tests {
     extern "C" fn common() -> *const crate::newgrf_spritegroup::Services {
         Box::leak(Box::new(crate::newgrf_spritegroup::native_table(answer)))
     }
-    extern "C" fn unused_member(_: *mut crate::vehicle::OpenTTDVehicle) -> u32 {
+    extern "C" fn unused_member(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
         unreachable!()
     }
-    extern "C" fn cargo_type(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+    extern "C" fn cargo_type(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         0
     }
-    extern "C" fn unused_byte(_: *mut crate::vehicle::OpenTTDVehicle) -> u8 {
+    extern "C" fn unused_byte(_: *mut crate::vehicle_base::VehicleRecord) -> u8 {
         unreachable!()
     }
     extern "C" fn unused_owner(
-        _: *mut crate::vehicle::OpenTTDVehicle,
+        _: *mut crate::vehicle_base::VehicleRecord,
     ) -> *const crate::cargo_storage::VehicleCargoList {
         unreachable!()
     }

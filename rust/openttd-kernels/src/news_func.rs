@@ -533,7 +533,7 @@ pub(crate) mod testing {
             4 => R::Industry(crate::industry_type::IndustryID(
                 u16::try_from(value).unwrap(),
             )),
-            5 => R::Town(crate::town_type::TownId(u16::try_from(value).unwrap())),
+            5 => R::Town(crate::town_type::TownID(u16::try_from(value).unwrap())),
             6 => R::Engine(crate::engine_type::EngineID(u16::try_from(value).unwrap())),
             _ => unreachable!(),
         }

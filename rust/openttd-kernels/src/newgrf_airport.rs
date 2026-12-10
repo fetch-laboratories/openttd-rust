@@ -1649,7 +1649,7 @@ pub unsafe extern "C" fn openttd_rust_can_engine_use_station_abi(
 #[allow(unsafe_code, reason = "the caller's airport table")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_can_vehicle_use_station_abi(
-    vehicle: *const crate::vehicle::OpenTTDVehicle,
+    vehicle: *const crate::vehicle_base::VehicleRecord,
     station: *const BaseStation,
     s: *const Services,
 ) -> u8 {

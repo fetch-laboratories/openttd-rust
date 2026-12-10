@@ -1360,7 +1360,7 @@ pub(crate) fn set_dest_tile(v: Ship, tile: TileIndex) {
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildShip {
     pub tile: TileIndex,
-    pub e: *const crate::engine_type::OpenTTDEngine,
+    pub e: *const crate::engine::Lifecycle,
 }
 
 /// `CmdBuildShip`: build a ship at the depot `tile`; returns the new ship, or null when
