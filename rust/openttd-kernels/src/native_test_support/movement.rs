@@ -41,6 +41,12 @@ pub(crate) struct MapLeafOracle {
     pub fence_nw: u32,
     pub field_type: u32,
     pub field_industry: u32,
+    pub tile_z: i32,
+    pub tropic_zone: u32,
+    pub clear_ground: u32,
+    pub tile_type: u32,
+    pub may_have_road: u32,
+    pub station_type: u32,
 }
 
 /// Compare the production movement context's map reads with the native header
@@ -52,7 +58,6 @@ pub(crate) fn map_read_probe(
     mutate: extern "C" fn(u32),
     observe: extern "C" fn(u32, *mut MapLeafOracle),
 ) -> bool {
-    let shared = world.shared;
     for pass in 0..2 {
         let mut expected = MapLeafOracle::default();
         observe(tile.0, &raw mut expected);
@@ -60,7 +65,20 @@ pub(crate) fn map_read_probe(
         if u32::from(slope.0) != expected.slope || z != expected.z {
             return false;
         }
-        let kind = TileType((shared.tile_type)(tile.0));
+        let (x, y) = world.size();
+        if crate::tile_map::get_tile_z(&world.types, tile, x, y) != Some(expected.tile_z)
+            || crate::tile_map::get_tropic_zone(&world.types, tile).map(|zone| u32::from(zone.0))
+                != Some(expected.tropic_zone)
+        {
+            return false;
+        }
+        if world.is_tile_type(tile, TileType::MP_CLEAR)
+            && crate::clear_map::get_clear_ground(&world.types, tile).map(|g| u32::from(g.0))
+                != Some(expected.clear_ground)
+        {
+            return false;
+        }
+        let kind = world.kind(tile);
         if kind == TileType::MP_WATER
             && (u32::from(world.get_water_class(tile).0) != expected.water_class
                 || u32::from(world.is_coast(tile)) != expected.coast
@@ -83,7 +101,7 @@ pub(crate) fn map_read_probe(
         {
             return false;
         }
-        if (shared.may_have_road)(tile.0)
+        if expected.may_have_road != 0
             && (u32::from(world.has_tile_road_type(tile, RoadTramType::RTT_ROAD))
                 != expected.has_road
                 || u32::from(world.has_tile_road_type(tile, RoadTramType::RTT_TRAM))
@@ -91,17 +109,17 @@ pub(crate) fn map_read_probe(
         {
             return false;
         }
-        if world.kind(tile) != kind {
+        if u32::from(kind.0) != expected.tile_type {
             return false;
         }
-        if crate::road_map::may_have_road(&world.types, tile)
-            != Some((shared.may_have_road)(tile.0))
+        if crate::road_map::may_have_road(&world.types, tile).map(u32::from)
+            != Some(expected.may_have_road)
         {
             return false;
         }
         let station = crate::station_map::get_station_type(&world.types, tile);
         if kind == TileType::MP_STATION {
-            if station != Some((shared.station_type)(tile.0)) {
+            if station.map(|t| u32::from(t.0)) != Some(expected.station_type) {
                 return false;
             }
         } else if world.types.assertions() == station.is_some() {
@@ -114,7 +132,7 @@ pub(crate) fn map_read_probe(
         {
             return false;
         }
-        if !(shared.may_have_road)(tile.0)
+        if expected.may_have_road == 0
             && world.types.assertions()
             && has_tile_road_type(&world.types, tile, RoadTramType::RTT_ROAD).is_some()
         {

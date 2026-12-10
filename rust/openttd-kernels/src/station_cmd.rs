@@ -711,8 +711,8 @@ impl<'a> Ctx<'a> {
         if !out.ok() {
             return;
         }
-        let tileh = crate::map_func::World::new(self.shared).tile_slope(tile);
-        let z = (self.shared.tile_z)(tile.0);
+        let world = crate::map_func::World::new(self.shared);
+        let (tileh, z) = world.tile_slope_z(tile);
         /* Prohibit building if
          *   1) The tile is "steep" (i.e. stretches two height levels).
          *   2) The tile is non-flat and the build_on_slopes switch is disabled.
@@ -772,10 +772,10 @@ impl<'a> Ctx<'a> {
             );
             return;
         }
-        if (self.shared.tile_max_z)(tile.0) + i32::from(height) > bridge_height {
-            let height_diff = ((self.shared.tile_max_z)(tile.0) + i32::from(height)
-                - bridge_height)
-                * TILE_HEIGHT_STEP;
+        let world = crate::map_func::World::new(self.shared);
+        if world.tile_max_z(tile) + i32::from(height) > bridge_height {
+            let height_diff =
+                (world.tile_max_z(tile) + i32::from(height) - bridge_height) * TILE_HEIGHT_STEP;
             (self.cost.error_param)(
                 out.0,
                 get_bridge_too_low_message_for_station_type(station_type).0,
@@ -1048,10 +1048,11 @@ impl Ctx<'_> {
             let mut closest_station = existing_station;
             /* check around to see if there are any stations there owned by the company */
             for tile_cur in ta.tiles(self.map()) {
-                if TileType((self.shared.tile_type)(tile_cur.0)) != TileType::MP_STATION {
+                let world = crate::map_func::World::new(self.shared);
+                if !world.is_tile_type(tile_cur, TileType::MP_STATION) {
                     continue;
                 }
-                let t = StationID((self.shared.station_index)(tile_cur.0));
+                let t = world.get_station_index(tile_cur);
                 let candidate = get_if_valid(t);
                 if candidate.is_null()
                     || CompanyID((self.world().station_owner)(candidate)) != company
@@ -1331,15 +1332,15 @@ impl Ctx<'_> {
     }
     /// `TileBelongsToShipStation`.
     fn tile_belongs_to_ship_station(&self, st: *mut BaseStation, tile: TileIndex) -> bool {
-        crate::map_func::World::new(self.shared).is_dock_tile(tile)
-            && StationID((self.shared.station_index)(tile.0))
-                == StationID((self.links().graphs.station_id)(st))
+        let world = crate::map_func::World::new(self.shared);
+        world.is_dock_tile(tile)
+            && world.get_station_index(tile) == StationID((self.links().graphs.station_id)(st))
     }
     /// `TileBelongsToRoadWaypointStation`.
     fn tile_belongs_to_road_waypoint_station(&self, st: *mut BaseStation, tile: TileIndex) -> bool {
-        crate::station_map::is_road_waypoint_tile(tile, self.shared)
-            && StationID((self.shared.station_index)(tile.0))
-                == StationID((self.links().graphs.station_id)(st))
+        let world = crate::map_func::World::new(self.shared);
+        world.is_road_waypoint_tile(tile)
+            && world.get_station_index(tile) == StationID((self.links().graphs.station_id)(st))
     }
     /// `MakeStationAreaSmaller`: shrink `ta` while one of its edges has no
     /// tile for which `func` holds.
@@ -1544,7 +1545,7 @@ impl Ctx<'_> {
     /// `!IsValidTile(tile) || TileAddWrap(tile, w - 1, h - 1) == INVALID_TILE`
     /// negated: whether the first tile and the last tile are valid.
     fn first_and_last_tile_valid(&self, tile: TileIndex, w: u16, h: u16) -> bool {
-        (self.shared.tile_valid)(tile.0)
+        crate::map_func::World::new(self.shared).is_valid_tile(tile)
             && self
                 .map()
                 .tile_add_wrap(
@@ -2479,9 +2480,10 @@ impl Ctx<'_> {
         let mut infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         /* read variables before the station tile is removed */
         let specindex = (self.s.custom_rail_index)(tile.0);
-        let track = crate::map_func::World::new(self.shared).get_rail_station_track(tile);
-        let owner = CompanyID((self.shared.tile_owner)(tile.0));
-        let rt = crate::map_func::World::new(self.shared).get_rail_type(tile);
+        let world = crate::map_func::World::new(self.shared);
+        let track = world.get_rail_station_track(tile);
+        let owner = world.owner(tile);
+        let rt = world.get_rail_type(tile);
         let mut v = std::ptr::null_mut();
         if self.has_station_reservation(tile) {
             v = crate::pbs::Pbs::acquire(self.shared)
@@ -2905,7 +2907,7 @@ impl Ctx<'_> {
     }
     /// `CheckBuildAbove_Station`.
     fn check_build_above_station(&self, out: Cost<'_>, tile: TileIndex, height: i32) {
-        let station_type = StationType((self.shared.station_type)(tile.0).0);
+        let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
         let mut bridgeable_info = (self.s.default_bridge_info)(station_type.0);
         match station_type {
             StationType::Rail | StationType::RailWaypoint => {
@@ -3072,11 +3074,11 @@ impl Ctx<'_> {
         /* If station is set, then we have special handling to allow building on top of already existing stations.
          * Station points to StationID::Invalid() if we can build on any station.
          * Or it points to a station if we're only allowed to build on exactly that station. */
-        if TileType((self.shared.tile_type)(cur_tile.0)) == TileType::MP_STATION {
+        if world.is_tile_type(cur_tile, TileType::MP_STATION) {
             if !world.any_road_stop_tile(cur_tile.0) {
                 return self.auto_clear(cost, cur_tile); // Get error message.
             }
-            if station_type != StationType((self.shared.station_type)(cur_tile.0).0)
+            if station_type != world.get_station_type(cur_tile)
                 || is_drive_through != world.drive_through_stop_tile(cur_tile.0)
             {
                 return self.auto_clear(cost, cur_tile); // Get error message.
@@ -3088,7 +3090,7 @@ impl Ctx<'_> {
             {
                 return cost.error(STR_ERROR_DRIVE_THROUGH_DIRECTION);
             }
-            let st = StationID((self.shared.station_index)(cur_tile.0));
+            let st = world.get_station_index(cur_tile);
             if *station == StationID::INVALID {
                 *station = st;
             } else if *station != st {
@@ -3186,9 +3188,9 @@ impl Ctx<'_> {
             }
             let ret_cost = cost.money();
             cost.set(total);
-            let is_preexisting_roadstop = TileType((self.shared.tile_type)(cur_tile.0))
-                == TileType::MP_STATION
-                && crate::map_func::World::new(self.shared).any_road_stop_tile(cur_tile.0);
+            let world = crate::map_func::World::new(self.shared);
+            let is_preexisting_roadstop = world.is_tile_type(cur_tile, TileType::MP_STATION)
+                && world.any_road_stop_tile(cur_tile.0);
             /* Only add costs if a stop doesn't already exist in the location */
             if !is_preexisting_roadstop {
                 cost.add_money(ret_cost);
@@ -3488,11 +3490,8 @@ impl Ctx<'_> {
             /* Get existing road types and owners before any tile clearing */
             let (mut road_rt, mut tram_rt, road_owner, tram_owner) =
                 self.existing_road_types_and_owners(&world, cur_tile);
-            if TileType((self.shared.tile_type)(cur_tile.0)) == TileType::MP_STATION
-                && matches!(
-                    StationType((self.shared.station_type)(cur_tile.0).0),
-                    StationType::Truck | StationType::Bus
-                )
+            if world.is_tile_type(cur_tile, TileType::MP_STATION)
+                && world.asserted(|m| crate::station_map::is_station_road_stop(m, cur_tile))
             {
                 self.remove_road_stop(ret, cur_tile, flags, i32::from(specindex));
             }
@@ -3620,7 +3619,7 @@ impl Ctx<'_> {
     ) {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let world = crate::map_func::World::new(self.shared);
-        let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+        let st = self.full_station(world.get_station_index(tile));
         if CompanyID((self.shared.current_company)()) != CompanyID::WATER {
             unsafe {
                 self.command.ownership(
@@ -3633,7 +3632,7 @@ impl Ctx<'_> {
                 return;
             }
         }
-        let is_truck = StationType((self.shared.station_type)(tile.0).0) == StationType::Truck;
+        let is_truck = world.asserted(|m| crate::station_map::is_truck_stop(m, tile));
         let (cur_stop, cur_stop_state) = road_stop_by_tile(
             self.shared,
             tile,
@@ -3790,7 +3789,7 @@ impl Ctx<'_> {
     ) {
         let road_world = crate::map_func::World::new(self.shared);
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
-        let wp = self.waypoint(StationID((self.shared.station_index)(tile.0)));
+        let wp = self.waypoint(road_world.get_station_index(tile));
         if CompanyID((self.shared.current_company)()) != CompanyID::WATER {
             unsafe {
                 self.command.ownership(
@@ -3886,10 +3885,9 @@ impl Ctx<'_> {
         let mut had_success = false;
         for cur_tile in roadstop_area.tiles(self.map()) {
             /* Make sure the specified tile is a road stop of the correct type */
-            if TileType((self.shared.tile_type)(cur_tile.0)) != TileType::MP_STATION
+            if !world.is_tile_type(cur_tile, TileType::MP_STATION)
                 || !world.any_road_stop_tile(cur_tile.0)
-                || (StationType((self.shared.station_type)(cur_tile.0).0)
-                    == StationType::RoadWaypoint)
+                || world.asserted(|m| crate::station_map::is_road_waypoint(m, cur_tile))
                     != road_waypoint
             {
                 continue;
@@ -4597,7 +4595,7 @@ impl Ctx<'_> {
     ) {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_AIRPORT);
         let world = crate::map_func::World::new(self.shared);
-        let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+        let st = self.full_station(world.get_station_index(tile));
         if CompanyID((self.shared.current_company)()) != CompanyID::WATER {
             unsafe {
                 self.command.ownership(
@@ -4797,7 +4795,7 @@ struct CmdBuildDock {
 impl Ctx<'_> {
     /// `IsPossibleDockingTile`.
     fn is_possible_docking_tile(&self, t: TileIndex) -> bool {
-        match TileType((self.shared.tile_type)(t.0)) {
+        match crate::map_func::World::new(self.shared).kind(t) {
             TileType::MP_WATER => {
                 let world = crate::map_func::World::new(self.shared);
                 if world.is_lock(t) && world.get_lock_part(t) == LockPart::Middle {
@@ -4816,32 +4814,34 @@ impl Ctx<'_> {
         )) != TrackBits::TRACK_BIT_NONE
     }
     /// `CheckForDockingTile`.
+    /// `t + TileOffsByDiagDir(d)`, the neighbour `CheckForDockingTile` tests in direction `d`.
+    fn docking_neighbour(&self, t: TileIndex, d: DiagDirection) -> TileIndex {
+        t + self.map().tile_offs_by_diag_dir(d, |ok| {
+            crate::movement::native_assert(self.shared, ok);
+        })
+    }
     fn check_for_docking_tile(&self, t: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_CHECK_DOCKING);
         for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-            let tile = t + self.map().tile_offs_by_diag_dir(DiagDirection(d), |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
-            if !(self.shared.tile_valid)(tile.0) {
+            let tile = self.docking_neighbour(t, DiagDirection(d));
+            let world = crate::map_func::World::new(self.shared);
+            if !world.is_valid_tile(tile) {
                 continue;
             }
-            let world = crate::map_func::World::new(self.shared);
             if world.is_dock_tile(tile) && world.is_dock_water_part(tile) {
-                let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+                let st = self.full_station(world.get_station_index(tile));
                 self.area_add((self.s.docking_area)(st), t);
                 (self.s.set_docking)(t.0, true);
             }
-            if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_INDUSTRY {
+            if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
                 let st = (self.s.neutral_for_tile)(tile.0);
                 if !st.is_null() {
                     self.area_add((self.s.docking_area)(st), t);
                     (self.s.set_docking)(t.0, true);
                 }
             }
-            if TileType((self.shared.tile_type)(tile.0)) == TileType::MP_STATION
-                && crate::map_func::World::new(self.shared).is_oil_rig(tile)
-            {
-                let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+            if world.is_tile_type(tile, TileType::MP_STATION) && world.is_oil_rig(tile) {
+                let st = self.full_station(world.get_station_index(tile));
                 self.area_add((self.s.docking_area)(st), t);
                 (self.s.set_docking)(t.0, true);
             }
@@ -4877,7 +4877,9 @@ impl Ctx<'_> {
             |ok| crate::movement::native_assert(self.shared, ok),
         );
         for tile in ta.tiles(map) {
-            if (self.shared.tile_valid)(tile.0) && self.is_possible_docking_tile(tile) {
+            if crate::map_func::World::new(self.shared).is_valid_tile(tile)
+                && self.is_possible_docking_tile(tile)
+            {
                 self.check_for_docking_tile(tile);
             }
         }
@@ -4888,12 +4890,13 @@ impl Ctx<'_> {
             let tile = t + self.map().tile_offs_by_diag_dir(DiagDirection(d), |ok| {
                 crate::movement::native_assert(self.shared, ok);
             });
-            if !(self.shared.tile_valid)(tile.0) {
+            let world = crate::map_func::World::new(self.shared);
+            if !world.is_valid_tile(tile) {
                 continue;
             }
-            match TileType((self.shared.tile_type)(tile.0)) {
+            match world.kind(tile) {
                 TileType::MP_STATION => {
-                    let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+                    let st = self.full_station(world.get_station_index(tile));
                     if !st.is_null() {
                         self.update_station_docking_tiles(st);
                     }
@@ -4918,7 +4921,7 @@ impl Ctx<'_> {
                 + self.map().tile_offs_by_diag_dir(DiagDirection(d), |ok| {
                     crate::movement::native_assert(self.shared, ok);
                 });
-            if !(self.shared.tile_valid)(docking_tile.0) {
+            if !crate::map_func::World::new(self.shared).is_valid_tile(docking_tile) {
                 continue;
             }
             if self.is_possible_docking_tile(docking_tile) {
@@ -4959,7 +4962,7 @@ impl Ctx<'_> {
         if wc == WaterClass::Canal
             && !(world.has_tile_water_class(flat_tile)
                 && world.get_water_class(flat_tile) == WaterClass::Canal
-                && (self.shared.tile_owner)(flat_tile.0) == (self.shared.current_company)())
+                && world.is_tile_owner(flat_tile, CompanyID((self.shared.current_company)())))
         {
             unsafe {
                 CompanyInfrastructure::add_water(
@@ -5081,9 +5084,7 @@ impl Ctx<'_> {
             + self.map().tile_offs_by_diag_dir(direction, |ok| {
                 crate::movement::native_assert(self.shared, ok);
             });
-        if TileType((self.shared.tile_type)(tile_cur.0)) != TileType::MP_WATER
-            || !world.tile_flat(tile_cur)
-        {
+        if !world.is_tile_type(tile_cur, TileType::MP_WATER) || !world.tile_flat(tile_cur) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         let (dx, dy) = DOCK_TILEOFFS_CHKAROUND[usize::from(direction.0)];
@@ -5138,7 +5139,7 @@ impl Ctx<'_> {
             let tile = t + self.map().tile_offs_by_diag_dir(DiagDirection(d), |ok| {
                 crate::movement::native_assert(self.shared, ok);
             });
-            if !(self.shared.tile_valid)(tile.0) {
+            if !world.is_valid_tile(tile) {
                 continue;
             }
             if !world.is_dock_tile(tile) {
@@ -5208,7 +5209,8 @@ impl Ctx<'_> {
     /// `RemoveDock`: remove a dock.
     fn remove_dock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_DOCK);
-        let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+        let st =
+            self.full_station(crate::map_func::World::new(self.shared).get_station_index(tile));
         let owner = CompanyID((self.world().station_owner)(st));
         unsafe {
             self.command.ownership(cost.0, owner, TileIndex(0));
@@ -5364,7 +5366,8 @@ impl Ctx<'_> {
     /// `DeleteOilRig`.
     fn delete_oil_rig(&self, tile: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_DELETE_OILRIG);
-        let st = self.full_station(StationID((self.shared.station_index)(tile.0)));
+        let st =
+            self.full_station(crate::map_func::World::new(self.shared).get_station_index(tile));
         unsafe {
             crate::water::make_water_keeping_class(
                 self.shared,
@@ -5553,7 +5556,7 @@ impl Ctx<'_> {
             crate::map_func::World::new(self.shared)
                 .has_tile_road_type(tile, RoadTramType::RTT_TRAM)
         };
-        let error = match StationType((self.shared.station_type)(tile.0).0) {
+        let error = match crate::map_func::World::new(self.shared).get_station_type(tile) {
             StationType::Rail => STR_ERROR_MUST_DEMOLISH_RAILROAD,
             StationType::RailWaypoint | StationType::RoadWaypoint => {
                 STR_ERROR_BUILDING_MUST_BE_DEMOLISHED
@@ -5656,7 +5659,7 @@ impl Ctx<'_> {
         if flags.test(DoCommandFlag::Auto) {
             return self.auto_clear(cost, tile);
         }
-        match StationType((self.shared.station_type)(tile.0).0) {
+        match crate::map_func::World::new(self.shared).get_station_type(tile) {
             StationType::Rail => self.remove_rail_station(cost, ret, error, flags, tile, false),
             StationType::RailWaypoint => {
                 self.remove_rail_station(cost, ret, error, flags, tile, true);
@@ -5698,9 +5701,9 @@ impl Ctx<'_> {
             /* TODO: If you implement newgrf callback 149 'land slope check', you have to decide what to do with it here.
              *       TTDP does not call it.
              */
-            && (self.shared.tile_max_z)(tile.0) == z_new.wrapping_add(get_slope_max_z(tileh_new))
+            && world.tile_max_z(tile) == z_new.wrapping_add(get_slope_max_z(tileh_new))
         {
-            let allowed = match StationType((self.shared.station_type)(tile.0).0) {
+            let allowed = match world.get_station_type(tile) {
                 StationType::RailWaypoint | StationType::Rail => (self.s.autoslope_axis)(
                     tile.0,
                     z_new,
@@ -5743,7 +5746,7 @@ impl Ctx<'_> {
         error: Cost<'_>,
         tile: TileIndex,
     ) {
-        let station_type = StationType((self.shared.station_type)(tile.0).0);
+        let station_type = crate::map_func::World::new(self.shared).get_station_type(tile);
         self.nested(
             cost,
             tile,
@@ -5868,7 +5871,7 @@ impl Ctx<'_> {
                 }
                 new_infrastructure_ptr
             };
-            let station_type = StationType((self.shared.station_type)(tile.0).0);
+            let station_type = world.get_station_type(tile);
             /* Update counts for underlying infrastructure. */
             match station_type {
                 StationType::Rail | StationType::RailWaypoint => {
@@ -5910,8 +5913,7 @@ impl Ctx<'_> {
         } else if world.drive_through_stop_tile(tile.0) {
             /* Remove the drive-through road stop */
             self.remove_drive_through_stop_for_bankrupt(cost, ret, error, tile);
-            crate::map_func::World::new(self.shared)
-                .assert_with(|| TileType((self.shared.tile_type)(tile.0)) == TileType::MP_ROAD);
+            world.assert_with(|| world.is_tile_type(tile, TileType::MP_ROAD));
             /* Change owner of tile and all roadtypes */
             // SAFETY: Nested removal has returned; the native slots can be reused.
             unsafe {
@@ -5928,9 +5930,8 @@ impl Ctx<'_> {
             /* Set tile owner of water under (now removed) buoy and dock to OWNER_NONE.
              * Update owner of buoy if it was not removed (was in orders).
              * Do not update when owned by OWNER_WATER (sea and rivers). */
-            if (TileType((self.shared.tile_type)(tile.0)) == TileType::MP_WATER
-                || world.is_buoy_tile(tile))
-                && crate::tile_map::is_tile_owner(self.shared, tile, old_owner)
+            if (world.is_tile_type(tile, TileType::MP_WATER) || world.is_buoy_tile(tile))
+                && world.is_tile_owner(tile, old_owner)
             {
                 (self.shared.set_tile_owner)(tile.0, CompanyID::NONE.0);
             }
@@ -6256,14 +6257,14 @@ mod docking_tests {
     use std::cell::{Cell, RefCell};
 
     thread_local! {
-        static VALIDITY_READS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+        static INDUSTRY_READS: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
         static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
     }
-    /// `IsValidTile`, recording each neighbour `CheckForDockingTile` observes; no
-    /// neighbour is a dock, industry or oil rig, so no other map read follows.
-    extern "C" fn record_validity(tile: u32) -> bool {
-        VALIDITY_READS.with_borrow_mut(|reads| reads.push(tile));
-        false
+    /// `Industry::GetByTile(tile)->neutral_station`, recording each valid industry
+    /// neighbour `CheckForDockingTile` reaches; none has a neutral station.
+    extern "C" fn record_industry(tile: u32) -> *mut crate::station::BaseStation {
+        INDUSTRY_READS.with_borrow_mut(|reads| reads.push(tile));
+        std::ptr::null_mut()
     }
     extern "C" fn record_assertion(condition: bool) {
         if !condition {
@@ -6275,13 +6276,36 @@ mod docking_tests {
     /// Pinned `water_cmd.cpp:197` adds `TileOffsByDiagDir` by hand, so at the native
     /// `_DEBUG` projection the north-east neighbour of (0, 5) is the void tile
     /// (63, 4) and that of (0, 0) wraps past the map, both without assertions;
-    /// `TileAdd` would assert on the same steps.
+    /// `TileAdd` would assert on the same steps. Each in-range neighbour is an industry
+    /// tile, so `IsValidTile` reads it and the industry read records it; a neighbour past
+    /// the map is not valid and is not read.
     #[test]
     fn docking_neighbours_wrap_at_the_north_edge_under_native_debug() {
+        let mut base: Vec<_> = (0..64 * 64)
+            .map(|_| crate::map_func::BaseTileLayout {
+                kind: crate::tile_type::TileType::MP_INDUSTRY.0 << 4,
+                height: 0,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        let extended: Vec<_> = (0..64 * 64)
+            .map(|_| crate::map_func::ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        // The buoys themselves are clear tiles.
+        base[320].kind = crate::tile_type::TileType::MP_CLEAR.0 << 4;
+        base[0].kind = crate::tile_type::TileType::MP_CLEAR.0 << 4;
         fixture::set(
             TileTypeAllocation {
-                base: std::ptr::null(),
-                extended: std::ptr::null(),
+                base: base.as_ptr(),
+                extended: extended.as_ptr(),
                 count: 64 * 64,
                 assertions: true,
             },
@@ -6291,27 +6315,31 @@ mod docking_tests {
         movement.native_assert = record_assertion;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
-        shared.tile_valid = record_validity;
         shared.movement = Box::leak(Box::new(movement));
         let mut table = crate::test_tables::STATION_COMMANDS;
+        table.neutral_for_tile = record_industry;
         table.shared = Box::leak(Box::new(shared));
         table.cost = &crate::test_tables::COMMAND_COSTS;
         table.command = &crate::test_tables::COMMANDS;
         // SAFETY: Every table outlives the context; no map reset occurs.
         let ctx = unsafe { super::Ctx::new(&raw const table) };
-        let cases: [(u32, [u32; 4]); 2] = [
+        // Each buoy's four neighbours in direction order, then the valid ones the path reads.
+        let cases: [(u32, [u32; 4], &[u32]); 2] = [
             // (0, 5): NE wraps to (63, 4), then SE, SW and NW.
-            (320, [319, 384, 321, 256]),
-            // (0, 0): NE and NW leave the map below tile 0.
-            (0, [u32::MAX, 64, 1, 0xffff_ffc0]),
+            (320, [319, 384, 321, 256], &[319, 384, 321, 256]),
+            // (0, 0): NE and NW leave the map below tile 0 and are not valid.
+            (0, [u32::MAX, 64, 1, 0xffff_ffc0], &[64, 1]),
         ];
-        for (buoy, neighbours) in cases {
-            VALIDITY_READS.with_borrow_mut(Vec::clear);
+        for (buoy, neighbours, read) in cases {
+            INDUSTRY_READS.with_borrow_mut(Vec::clear);
             FAILED_ASSERTIONS.set(0);
             crate::map_func::with_native_debug(true, || {
+                let computed = [0, 1, 2, 3]
+                    .map(|d| ctx.docking_neighbour(TileIndex(buoy), DiagDirection(d)).0);
+                assert_eq!(computed, neighbours, "buoy {buoy}");
                 ctx.check_for_docking_tile(TileIndex(buoy));
             });
-            assert_eq!(VALIDITY_READS.with_borrow(Clone::clone), neighbours);
+            assert_eq!(INDUSTRY_READS.with_borrow(Clone::clone), read);
             assert_eq!(FAILED_ASSERTIONS.get(), 0, "buoy {buoy}");
         }
         // The same north-east step through TileAdd fails its x assertion.
@@ -6323,5 +6351,14 @@ mod docking_tests {
                     });
         });
         assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        fixture::set(
+            TileTypeAllocation {
+                base: std::ptr::null(),
+                extended: std::ptr::null(),
+                count: 0,
+                assertions: true,
+            },
+            6,
+        );
     }
 }

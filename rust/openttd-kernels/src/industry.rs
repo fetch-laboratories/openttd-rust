@@ -2020,7 +2020,7 @@ fn plant_farm_field(
     landscape: &impl Fn() -> LandscapeType,
 ) {
     if landscape() == LandscapeType::Arctic
-        && (svc.shared().tile_z)(tile.0) + 2
+        && crate::map_func::World::new(svc.shared()).tile_z(tile) + 2
             >= i32::from(crate::snow_line::get_snow_line(svc.shared()))
     {
         return;
@@ -2754,7 +2754,6 @@ crate::abi::layouts! {
     "OpenTTDIndustryTilePolicyServices" ["industry"] => crate::industry::TilePolicyServices {
         object_in_way,
         destroy,
-        tile_max_z,
         command_checks,
     };
     "OpenTTDIndustryCostServices" ["industry"] => crate::industry::IndustryCostServices {
@@ -3606,7 +3605,6 @@ mod production_policy_tests {
         let policy = tile::TilePolicyServices {
             object_in_way: unreachable2,
             destroy,
-            tile_max_z: unreachable1,
             command_checks: ptr::null(),
         };
         let costs = IndustryCostServices {

@@ -50,7 +50,7 @@ pub(crate) unsafe fn change_tile_owner(
     // SAFETY: The native outer frame supplies the canonical tables and live slots.
     unsafe {
         let s = &*context.services;
-        match TileType(((*s.shared).tile_type)(tile)) {
+        match crate::map_func::World::new(&*s.shared).kind(TileIndex(tile)) {
             TileType::MP_CLEAR => (s.clear)(tile, old, new),
             TileType::MP_RAILWAY => {
                 rail_cmd::change_tile_owner_track(

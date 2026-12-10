@@ -1137,7 +1137,8 @@ impl<'a> House<'a> {
             // Here we differ from TTDP by checking BuildingFlag::NotSloped.
             if !self.building_flags(house).test(BuildingFlag::NotSloped)
                 && !is_steep_slope(tileh_new)
-                && (self.s.tile_max_z)(tile.0) == z_new + get_slope_max_z(tileh_new)
+                && crate::map_func::World::new(self.s).tile_max_z(tile)
+                    == z_new + get_slope_max_z(tileh_new)
             {
                 let mut allow_terraform = true;
                 // Call the autosloping callback per tile, not for the whole building at once.
@@ -1199,7 +1200,7 @@ impl<'a> House<'a> {
             crate::command_func::cmd_error(crate::services::Cost(call.result, c));
             return;
         }
-        let maxz = (self.s.tile_max_z)(tile.0);
+        let maxz = crate::map_func::World::new(self.s).tile_max_z(tile);
         let building_flags = self.building_flags(house);
         let map = self.map();
         // Check each tile of a multi-tile house.
@@ -1244,12 +1245,13 @@ impl<'a> House<'a> {
                 return;
             }
             // All tiles of a multi-tile house must have the same z-level.
-            if (self.s.tile_max_z)(subtile.0) != maxz {
+            if crate::map_func::World::new(self.s).tile_max_z(subtile) != maxz {
                 (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
                 return;
             }
             // We might be replacing an existing house, otherwise check if we can clear land.
-            if !(replace && TileType((self.s.tile_type)(subtile.0)) == TileType::MP_HOUSE) {
+            if !(replace && crate::map_func::World::new(self.s).kind(subtile) == TileType::MP_HOUSE)
+            {
                 crate::landscape_cmd::clear_command(
                     commands,
                     call.result,
@@ -1269,7 +1271,7 @@ impl<'a> House<'a> {
             // If replacing, clear any existing houses first.
             if replace {
                 for subtile in ta.tiles(map) {
-                    if TileType((self.s.tile_type)(subtile.0)) == TileType::MP_HOUSE {
+                    if crate::map_func::World::new(self.s).kind(subtile) == TileType::MP_HOUSE {
                         self.clear_town_house(
                             (self.h.town)(subtile.0),
                             subtile,

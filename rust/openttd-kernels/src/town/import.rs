@@ -89,7 +89,7 @@ impl ImportServices {
         let s = unsafe { &*self.shared };
         let map = s.map();
         let max_x = map.max_x() as f32;
-        let max_y = (s.map_max_y)() as f32;
+        let max_y = crate::map_func::Map::max_y(crate::map_func::World::new(s).size_y()) as f32;
         match rotation {
             HeightmapRotation::HM_CLOCKWISE => {
                 // Tile coordinates align with what we expect.

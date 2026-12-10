@@ -1146,9 +1146,6 @@ mod controller {
         // SAFETY: The test's live 4096-tile map; `tile` is on it.
         unsafe { (*SERVICE_MAP.get().add(tile as usize)).kind >> 4 }
     }
-    extern "C" fn service_may_have_road(_: u32) -> bool {
-        true
-    }
     extern "C" fn service_depot_index(tile: u32) -> u16 {
         assert_eq!(tile, SERVICE_DEPOT.get().0);
         55
@@ -1309,7 +1306,6 @@ mod controller {
                 settings,
                 movement,
                 tile_type: service_tile_type,
-                may_have_road: service_may_have_road,
                 depot_index: service_depot_index,
                 road_stops,
                 ..SHARED

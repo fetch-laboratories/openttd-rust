@@ -459,7 +459,7 @@ fn make_industry_tile_bigger(
             // (like the default oil rig). Do a proper check to ensure the tiles belong to
             // the same industry and based on that build the oil rig's station.
             let other = TileIndex(tile.0.wrapping_add(map.diff(0, 1).cast_unsigned()));
-            if TileType((s.shared().tile_type)(other.0)) == TileType::MP_INDUSTRY
+            if crate::map_func::World::new(s.shared()).is_tile_type(other, TileType::MP_INDUSTRY)
                 && t.get_industry_gfx(other) == IndustryGfx::GFX_OILRIG_1
                 && unsafe { (t.industry_index)(tile.0) == (t.industry_index)(other.0) }
             {
@@ -537,7 +537,7 @@ pub(crate) unsafe fn tile_loop(
     // Normally this doesn't happen, but if an industry NewGRF is removed an industry that
     // was previously build on water can now be flooded. If this happens the tile is no
     // longer an industry tile after returning from TileLoop_Water.
-    if TileType((prod.shared().tile_type)(tile.0)) != TileType::MP_INDUSTRY {
+    if !world.is_tile_type(tile, TileType::MP_INDUSTRY) {
         return;
     }
     let industry = unsafe { (tiles.industry)(tile.0) };
@@ -811,7 +811,6 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
 pub struct TilePolicyServices {
     pub object_in_way: unsafe extern "C" fn(*mut IndustryCost, *const SpecHandle),
     pub destroy: unsafe extern "C" fn(*mut ShellHandle),
-    pub tile_max_z: unsafe extern "C" fn(u32) -> i32,
     pub command_checks: *const crate::services::CommandServices,
 }
 /// `ClearTile_Industry`.
@@ -944,11 +943,12 @@ pub(crate) unsafe fn terraform_tile_industry(
         //  - TileMaxZ must not be changed.
         //  - Allow autoslope by default.
         //  - Disallow autoslope if callback succeeds and returns non-zero.
-        let tileh_old = crate::map_func::World::new(shared).tile_slope(tile);
+        let world = crate::map_func::World::new(shared);
+        let tileh_old = world.tile_slope(tile);
         // TileMaxZ must not be changed. Slopes must not be steep.
         if !is_steep_slope(tileh_old)
             && !is_steep_slope(tileh_new)
-            && unsafe { (p.tile_max_z)(tile.0) } == z_new.wrapping_add(get_slope_max_z(tileh_new))
+            && world.tile_max_z(tile) == z_new.wrapping_add(get_slope_max_z(tileh_new))
         {
             let gfx = t.get_industry_gfx(tile);
             let itspec: *const IndustryTileSpec = get_industry_tile_spec(gfx);

@@ -46,12 +46,8 @@ OpenTTDTownState *OpenTTDTownOwnerByID(uint32_t id) noexcept;
 OpenTTDTownRef OpenTTDTownResolveByID(uint32_t id) noexcept;
 inline uint OpenTTDMapScaleSize(uint n) noexcept { return Map::ScaleBySize(n); }
 inline uint OpenTTDMapScaleLandProportion(uint n) noexcept { return Map::ScaleByLandProportion(n); }
-enum ClearGround : uint8_t;
-enum TreeGround : uint8_t;
 inline bool RustIsTileFlat(uint32_t tile, int *height = nullptr) noexcept { return IsTileFlat(TileIndex{tile}, height); }
 bool OpenTTDIsTileFlat(uint32_t tile) noexcept;
-ClearGround OpenTTDClearGround(uint32_t tile) noexcept;
-TreeGround OpenTTDTreeGround(uint32_t tile) noexcept;
 inline bool OpenTTDExchangeGeneratingWorld(bool value) noexcept { return std::exchange(_generating_world, value); }
 void OpenTTDAssertTownGenerationContext() noexcept;
 inline uint32_t OpenTTDMapScaleSize1D(uint32_t n) noexcept { return Map::ScaleBySize1D(n); }

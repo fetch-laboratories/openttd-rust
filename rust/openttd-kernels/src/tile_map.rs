@@ -43,7 +43,8 @@ pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<TropicZone> {
-    Some(TropicZone(crate::bitmath_func::gb_u8(m.kind(t)?, 0, 2)))
+    let fields = m.require_range(t)?;
+    Some(TropicZone(crate::bitmath_func::gb_u8(fields.kind(), 0, 2)))
 }
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -564,6 +565,8 @@ mod tests {
         for (tile, height) in [(4096, 3), (4097, 4), (4032, 4), (4033, 5)] {
             base[tile].height = height;
         }
+        // The padded tile past the map is in the tropic zone's desert bits.
+        base[4096].kind |= 1;
         (base, extended)
     }
 
@@ -651,13 +654,20 @@ mod tests {
         ),
     ];
 
+    /// `GetTropicZone` through the entry's assertion handler: past the map it asserts
+    /// `tile < Map::Size()` once, then reads the bits.
+    fn tropic_zone(w: &World<'_>, t: u32) -> [i32; 2] {
+        let zone = w.asserted(|m| super::get_tropic_zone(m, TileIndex(t)));
+        [zone.0.into(), 0]
+    }
+
     /// Returning native assertions preserve nested assertion sites and raw results.
     #[test]
     #[allow(unsafe_code)] // The raw reader over this test's arrays only.
     fn failed_world_preconditions_assert_then_read_raw_bits() {
         use crate::slope_type::Slope;
         let (base, extended) = tiles();
-        let height_cases: [(&str, Read, [i32; 2], u32); 4] = [
+        let height_cases: [(&str, Read, [i32; 2], u32); 5] = [
             (
                 "GetTileSlopeZ",
                 |w, t| {
@@ -699,6 +709,7 @@ mod tests {
                 [(Slope::SLOPE_W.0 | Slope::SLOPE_S.0).into(), 32],
                 0,
             ),
+            ("GetTropicZone", tropic_zone, [1, 0], 1),
         ];
         let shared = crate::services::Services {
             movement: MOVEMENT.with(std::ptr::from_ref),
@@ -747,6 +758,11 @@ mod tests {
                 }
             }
         }
+        reset_fixture_map();
+    }
+
+    /// Leave the thread's fixture map empty, as each test found it.
+    fn reset_fixture_map() {
         crate::map_func::fixture::set(
             TileTypeAllocation {
                 base: std::ptr::null(),

@@ -371,7 +371,7 @@ impl Services {
             crate::map_func::World::new(shared).size_y(),
         );
         for tile in area.tiles(map) {
-            if TileType((shared.tile_type)(tile.0)) != TileType::MP_HOUSE {
+            if !crate::map_func::World::new(shared).is_tile_type(tile, TileType::MP_HOUSE) {
                 continue;
             }
             unsafe {
@@ -695,7 +695,9 @@ impl Services {
                 // SAFETY: The live station owner; the visits read only the map and caches.
                 unsafe {
                     crate::station::for_each_catchment_tile(station_state, &catchment, |tile| {
-                        if TileType((shared.tile_type)(tile.0)) != TileType::MP_HOUSE {
+                        if !crate::map_func::World::new(shared)
+                            .is_tile_type(tile, TileType::MP_HOUSE)
+                        {
                             return;
                         }
                         let town = TownID((shared.town_index)(tile.0));

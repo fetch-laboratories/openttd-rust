@@ -742,7 +742,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     // SAFETY: Live owner; house animation triggers cannot reset its catchment.
     unsafe {
         crate::station::for_each_catchment_tile(state, &c, |tile| {
-            if crate::tile_type::TileType((shared.tile_type)(tile.0))
+            if crate::map_func::World::new(shared).kind(tile)
                 == crate::tile_type::TileType::MP_HOUSE
             {
                 crate::town::house::trigger_house_animation_watched_cargo_accepted(
@@ -2204,11 +2204,10 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         return;
     }
     if front.vehicle_type() == VehicleType::VEH_TRAIN && {
-        let tile = front.tile().0;
-        let shared = unsafe { &*w.shared };
-        crate::tile_type::TileType((shared.tile_type)(tile))
-            != crate::tile_type::TileType::MP_STATION
-            || (shared.station_index)(tile) != (w.graphs.station_id)(st.base)
+        let tile = front.tile();
+        let world = crate::map_func::World::new(unsafe { &*w.shared });
+        !world.is_tile_type(tile, crate::tile_type::TileType::MP_STATION)
+            || world.get_station_index(tile) != StationID((w.graphs.station_id)(st.base))
     } {
         /* The train reversed in the station. Take the "easy" way
          * out and let the train just leave as it always did. */

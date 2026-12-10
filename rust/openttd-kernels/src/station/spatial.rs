@@ -85,7 +85,7 @@ pub(crate) fn for_all_stations_radius(
         ]
     };
     let x = bounds(map.tile_x(center), map.size_x());
-    let y = bounds(map.tile_y(center), (s.map_max_y)().wrapping_add(1));
+    let y = bounds(map.tile_y(center), crate::map_func::World::new(s).size_y());
     unsafe {
         (*TREE.get()).contained(
             [x[0], y[0]],

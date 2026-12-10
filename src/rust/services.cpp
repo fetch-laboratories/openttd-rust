@@ -437,13 +437,9 @@ Town *OpenTTDTownShellByID(uint32_t id) noexcept
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
 
 bool OpenTTDIsTileFlat(uint32_t tile) noexcept { return RustIsTileFlat(tile); }
-ClearGround OpenTTDClearGround(uint32_t tile) noexcept { return RustClearGround(Tile{TileIndex{tile}}); }
-TreeGround OpenTTDTreeGround(uint32_t tile) noexcept { return RustTreeGround(Tile{TileIndex{tile}}); }
 
-static uint8_t SharedTropicZone(uint32_t tile) noexcept { return GetTropicZone(TileIndex{tile}); }
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
 static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }
-static bool Shared_may_have_road(uint32_t tile) noexcept { return MayHaveRoad(TileIndex{tile}); }
 static void Shared_set_road_bits(uint32_t tile, uint8_t bits, uint8_t rtt) noexcept { SetRoadBits(TileIndex{tile}, static_cast<RoadBits>(bits), static_cast<RoadTramType>(rtt)); }
 static void Shared_set_road_type(uint32_t tile, uint8_t rtt, uint8_t rt) noexcept { RustSetRoadType(TileIndex{tile}, static_cast<RoadTramType>(rtt), static_cast<RoadType>(rt)); }
 static void Shared_set_road_directions(uint32_t tile, uint8_t drd) noexcept { SetDisallowedRoadDirections(TileIndex{tile}, static_cast<DisallowedRoadDirections>(drd)); }
@@ -528,7 +524,6 @@ static_assert(PR_BUILD_SIGNALS == 3 && PR_BUILD_DEPOT_TRAIN == 5 && PR_CLEAR_ROU
 static_assert(to_underlying(SourceType::Town) == 1 && to_underlying(SourceType::Headquarters) == 2);
 static_assert(AT_OILRIG == 9 && OBJECT_STATUE == 2 && EXPENSES_CONSTRUCTION == 0 && EXPENSES_OTHER == 12 && COMPANY_SPECTATOR.base() == 0xFF && MP_INDUSTRY == 8 && MP_OBJECT == 10);
 static_assert(RATING_MINIMUM == -1000 && RATING_MAXIMUM == 1000 && RATING_BRIBE_UP_STEP == 200 && RATING_BRIBE_MAXIMUM == 800 && RATING_BRIBE_DOWN_TO == -50);
-static uint8_t Shared_drive_through_axis(uint32_t tile) noexcept { return GetDriveThroughStopAxis(TileIndex{tile}); }
 static uint16_t Shared_town_index(uint32_t tile) noexcept { return GetTownIndex(TileIndex{tile}).base(); }
 static uint8_t Shared_road_bits(uint32_t tile, uint8_t type, bool straight) noexcept { return GetAnyRoadBits(TileIndex{tile}, static_cast<RoadTramType>(type), straight); }
 static uint32_t SharedMapMaxX() noexcept { return Map::MaxX(); }
@@ -613,7 +608,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.apply_foundation = RustApplyFoundation,
 	.bridge_speed = MapSvcBridgeSpeed,
 	.clear_bridge_middle = RustClearBridgeMiddle,
-	.clear_ground = OpenTTDClearGround,
 	.depot_index = MapSvcDepotIndex,
 	.industry_gfx = [](uint32_t tile) noexcept -> uint16_t { return GetIndustryGfx(TileIndex(tile)); },
 	.make_shore = OpenTTDMakeShore,
@@ -624,14 +618,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_tile_owner = RustSetTileOwner,
 	.set_tropic_zone = SharedSetTropicZone,
 	.tile_max_z = Shared_tile_max_z,
-	.tile_owner = RustTileOwnerValue,
 	.tile_slope = SharedTileSlope,
 	.tile_type = SharedTileType,
 	.tile_valid = Shared_tile_valid,
 	.tile_z = SharedTileZ,
 	.town_index = Shared_town_index,
-	.tree_ground = OpenTTDTreeGround,
-	.tropic_zone = SharedTropicZone,
 	/* Rail types. */
 	.rail_type_acceleration_type = [](const RailTypeInfo *rti) noexcept { return to_underlying(rti->acceleration_type); },
 	.rail_type_badges = [](const RailTypeInfo *rti) noexcept { return RustSpecBadgeView(rti); },
@@ -648,7 +639,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
 	/* Road. */
 	.crossing_reserved = RustCrossingReserved,
-	.may_have_road = Shared_may_have_road,
 	.road_bits = Shared_road_bits,
 	.road_powered = Shared_road_powered,
 	.set_crossing_reserved = RustSetCrossingReserved,
@@ -658,13 +648,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.set_road_type = Shared_set_road_type,
 	/* Stations and waypoints. */
 	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
-	.bay_stop_direction = Shared_bay_stop_direction,
-	.drive_through_axis = Shared_drive_through_axis,
 	.for_each_station = SharedForEachStation,
-	.is_bay_stop = Shared_is_bay_stop,
-	.is_drive_through_stop = Shared_is_drive_through_stop,
 	.station_had_vehicle_of_type_field = StationHadVehicleOfTypeField,
-	.station_index = MapSvcStationIndex,
 	.station_type = [](uint32_t tile) noexcept { return GetStationType(TileIndex{tile}); },
 	.waypoint_is_single_tile = RustWaypointSingleTile,
 	/* Towns. */

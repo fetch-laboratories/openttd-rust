@@ -237,12 +237,12 @@ pub(crate) fn is_drive_through_road_stop_continuation(
     rs: TileIndex,
     next: TileIndex,
 ) -> bool {
-    TileType((s.tile_type)(next.0)) == TileType::MP_STATION
-        && (s.station_index)(next.0) == (s.station_index)(rs.0)
-        && (s.station_type)(next.0) == (s.station_type)(rs.0)
-        && crate::map_func::World::new(s).is_drive_through_stop_tile(next)
-        && crate::map_func::World::new(s).get_drive_through_stop_axis(next)
-            == crate::map_func::World::new(s).get_drive_through_stop_axis(rs)
+    let world = crate::map_func::World::new(s);
+    world.is_tile_type(next, TileType::MP_STATION)
+        && world.get_station_index(next) == world.get_station_index(rs)
+        && world.get_station_type(next) == world.get_station_type(rs)
+        && world.is_drive_through_stop_tile(next)
+        && world.get_drive_through_stop_axis(next) == world.get_drive_through_stop_axis(rs)
 }
 
 /// `RoadStop::GetByTile`: find a roadstop at given tile, returning the shell

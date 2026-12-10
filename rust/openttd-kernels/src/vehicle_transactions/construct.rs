@@ -270,7 +270,9 @@ pub(crate) unsafe fn cmd_build_aircraft(
     (r.common.vehicles.update_delta)(crate::vehicle::VehicleRef::of(hu.handle));
     let pos =
         crate::airport::get_vehicle_pos_on_build(TileIndex(tile), crate::newgrf_airport::runtime());
-    let target = (b.shared.station_index)(tile);
+    let target = crate::map_func::World::new(b.shared)
+        .get_station_index(TileIndex(tile))
+        .0;
     // SAFETY: The new aircraft's sole private owner; no callback runs meanwhile.
     unsafe {
         (*hv.state).pos = pos;

@@ -35,6 +35,7 @@
 #include "../water_map.h"
 #include "../tree_map.h"
 #include "../station_type.h"
+#include "../station_map.h"
 #include "../rust/landscape_loop_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/object_resolver_table.h"
@@ -145,6 +146,8 @@ struct MapLeafOracle {
 	uint32_t tree_ground, tree_density, tree_type, tree_count, tree_growth;
 	uint32_t clear_snow, clear_density, clear_counter;
 	uint32_t fence_ne, fence_se, fence_sw, fence_nw, field_type, field_industry;
+	int32_t tile_z;
+	uint32_t tropic_zone, clear_ground, tile_type, may_have_road, station_type;
 };
 static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 {
@@ -152,6 +155,9 @@ static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 	*out = {};
 	auto [slope, z] = GetTileSlopeZ(tile);
 	out->slope = slope; out->z = z;
+	out->tile_z = GetTileZ(tile); out->tropic_zone = GetTropicZone(tile);
+	out->tile_type = GetTileType(tile); out->may_have_road = MayHaveRoad(tile);
+	if (IsTileType(tile, MP_STATION)) out->station_type = to_underlying(GetStationType(tile));
 	if (IsTileType(tile, MP_WATER)) {
 		out->water_class = to_underlying(GetWaterClass(tile));
 		out->coast = IsCoast(tile); out->non_flooding = IsNonFloodingWaterTile(tile);
@@ -169,6 +175,7 @@ static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 	}
 	if (IsTileType(tile, MP_CLEAR)) {
 		out->clear_snow = IsSnowTile(tile); out->clear_density = GetClearDensity(tile); out->clear_counter = GetClearCounter(tile);
+		out->clear_ground = GetClearGround(tile);
 		if (IsClearGround(tile, CLEAR_FIELDS)) {
 			out->fence_ne = GetFence(tile, DIAGDIR_NE); out->fence_se = GetFence(tile, DIAGDIR_SE); out->fence_sw = GetFence(tile, DIAGDIR_SW); out->fence_nw = GetFence(tile, DIAGDIR_NW);
 			out->field_type = GetFieldType(tile); out->field_industry = GetIndustryIndexOfField(tile).base();
@@ -209,10 +216,10 @@ TEST_CASE("Rust movement map context rereads native mutations within an entry")
 			auto statics = _rust_map_statics;
 			statics.assertions = assertions;
 			for (const TileIndex tile : {TileXY(1, 1), TileIndex{Map::Size() - 1}}) {
-				for (const TileType kind : {MP_ROAD, MP_STATION, MP_TUNNELBRIDGE}) {
+				for (const TileType kind : {MP_CLEAR, MP_ROAD, MP_STATION, MP_TUNNELBRIDGE}) { // A clear tile's m5 mutation changes its ground.
 					for (const bool change_type : {false, true}) {
 						Tile t{tile};
-						t.type() = kind << 4;
+						t.type() = kind << 4 | TROPICZONE_DESERT;
 						t.m3() = 3; t.m4() = INVALID_ROADTYPE;
 						t.m5() = kind == MP_TUNNELBRIDGE ? TRANSPORT_ROAD << 2 : 3;
 						t.m6() = kind == MP_STATION ? static_cast<uint8_t>(StationType::Truck) << 3 : 0;
@@ -220,7 +227,7 @@ TEST_CASE("Rust movement map context rereads native mutations within an entry")
 						const auto mutate_fields = [](uint32_t index) noexcept {
 							Tile t{TileIndex{index}};
 							t.m3() = 12; t.m4() = 0; t.m5() = 0x3C;
-							t.m6() = 6 << 3; t.m8() = 0;
+							t.m6() = 6 << 3; t.m8() = 0; const uint x = TileX(TileIndex{index}), y = TileY(TileIndex{index}), x1 = std::min(x + 1, Map::MaxX()), y1 = std::min(y + 1, Map::MaxY()); for (const TileIndex corner : {TileXY(x, y), TileXY(x1, y), TileXY(x, y1), TileXY(x1, y1)}) SetTileHeight(corner, TileHeight(corner) + 1); // Every corner rises: GetTileZ changes.
 						};
 						const auto mutate_type = [](uint32_t index) noexcept {
 							Tile t{TileIndex{index}};

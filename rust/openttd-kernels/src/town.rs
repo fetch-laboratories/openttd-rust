@@ -41,7 +41,7 @@ use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_func::{
     change_diag_dir, diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir,
 };
-use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
+use crate::direction_type::{DiagDirDiff, DiagDirection, Direction};
 use crate::history_type::{HISTORY_RECORDS, LAST_MONTH};
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NO_CLASS, HouseExtraFlag, HouseExtraFlags, HouseZone,
@@ -1205,7 +1205,7 @@ impl Engine<'_> {
         (self.services.tile_valid)(tile.0)
     }
     fn get_tile_type(&self, tile: TileIndex) -> TileType {
-        TileType((self.services.tile_type)(tile.0))
+        crate::map_func::World::new(self.services).kind(tile)
     }
     fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
         self.get_tile_type(tile) == kind
@@ -1228,9 +1228,8 @@ impl Engine<'_> {
     }
     /// Return the `RoadBits` of a tile, ignoring depot and bay road stops (`GetTownRoadBits`).
     fn get_town_road_bits(&self, tile: TileIndex) -> RoadBits {
-        if crate::map_func::World::new(self.services).is_road_depot_tile(tile)
-            || (self.services.is_bay_stop)(tile.0)
-        {
+        let world = crate::map_func::World::new(self.services);
+        if world.is_road_depot_tile(tile) || world.is_bay_road_stop_tile(tile) {
             return RoadBits::ROAD_NONE;
         }
 
@@ -1530,7 +1529,8 @@ impl Engine<'_> {
                         }
                     }
                     TOWN_GROWTH_DESERT => {
-                        if TropicZone((self.services.tropic_zone)(self.xy().0))
+                        if crate::map_func::World::new(self.services)
+                            .asserted(|m| crate::tile_map::get_tropic_zone(m, self.xy()))
                             == TropicZone::TROPICZONE_DESERT
                             && self.received_old_act(i) == 0
                             && self.population() > 60
@@ -1887,12 +1887,13 @@ impl Engine<'_> {
             /* If the next tile is a station, allow if it's a road station facing the proper direction. Otherwise return false. */
             TileType::MP_STATION => {
                 /* If the next tile is a road station, allow if it can be entered by the new tunnel/bridge, otherwise disallow. */
-                if (self.services.is_drive_through_stop)(next_tile.0) {
-                    return Axis((self.services.drive_through_axis)(next_tile.0))
+                let world = crate::map_func::World::new(self.services);
+                if world.is_drive_through_stop_tile(next_tile) {
+                    return world.get_drive_through_stop_axis(next_tile)
                         == diag_dir_to_axis(road_dir, self.check());
                 }
-                if (self.services.is_bay_stop)(next_tile.0) {
-                    return DiagDirection((self.services.bay_stop_direction)(next_tile.0))
+                if world.is_bay_road_stop_tile(next_tile) {
+                    return world.get_bay_road_stop_dir(next_tile)
                         == reverse_diag_dir(road_dir, self.check());
                 }
                 return false;
@@ -2177,7 +2178,8 @@ impl Engine<'_> {
             /* Check whether a road connection exists or can be build. */
             match self.get_tile_type(target_tile) {
                 TileType::MP_ROAD => target_rb != RoadBits::ROAD_NONE,
-                TileType::MP_STATION => (self.services.is_drive_through_stop)(target_tile.0),
+                TileType::MP_STATION => crate::map_func::World::new(self.services)
+                    .is_drive_through_stop_tile(target_tile),
                 TileType::MP_TUNNELBRIDGE => {
                     crate::map_func::World::new(self.services)
                         .get_tunnel_bridge_transport_type(target_tile)
@@ -4570,15 +4572,7 @@ mod tunnel_tests {
         assert!(road_tram == 0 && straight);
         at(id).roads as u8
     }
-    extern "C" fn facing(id: u32) -> u8 {
-        at(id).facing as u8
-    }
-    extern "C" fn drive_through(id: u32) -> bool {
-        at(id).stop == 1
-    }
-    extern "C" fn bay(id: u32) -> bool {
-        at(id).stop == 2
-    }
+
     fn build_road(
         _: *const crate::road_cmd::CommandContext,
         flags: DoCommandFlags,
@@ -4614,7 +4608,10 @@ mod tunnel_tests {
 
     /// Install the map arrays the in-place road readers see: each fixture tile's type and, for
     /// an `MP_ROAD` tile, its `RoadTileType` (`RoadTileType::Depot` where `stop` is 3) and its
-    /// depot facing in m5. Every other field and tile stays zero.
+    /// depot facing in m5. An `MP_STATION` tile whose `stop` is 1 (drive-through) or 2 (bay) is a
+    /// bus stop: `StationType::Bus` in m6, and its facing as the graphics in m5, offset by
+    /// `GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET` for a drive-through stop. Every other field and tile
+    /// stays zero.
     fn install_map(tiles: &HashMap<u32, Tile>) {
         MAP.with(|map| {
             let (base, extended, written) = &mut *map.borrow_mut();
@@ -4639,6 +4636,7 @@ mod tunnel_tests {
             for index in written.drain(..) {
                 base[index as usize].kind = 0;
                 base[index as usize].m5 = 0;
+                extended[index as usize].m6 = 0;
             }
             for (&index, tile) in tiles {
                 let Some(fields) = base.get_mut(index as usize) else {
@@ -4656,6 +4654,15 @@ mod tunnel_tests {
                 if tile.kind == MP_TUNNELBRIDGE {
                     // A tunnel portal, as `MakeRoadTunnel` writes its m5.
                     fields.m5 = (tile.transport as u8) << 2 | tile.facing as u8;
+                }
+                if tile.kind == MP_STATION && matches!(tile.stop, 1 | 2) {
+                    let offset = if tile.stop == 1 {
+                        crate::station_map::GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET
+                    } else {
+                        0
+                    };
+                    fields.m5 = offset + tile.facing as u8;
+                    extended[index as usize].m6 = crate::station_type::StationType::Bus.0 << 3;
                 }
                 written.push(index);
             }
@@ -4699,10 +4706,6 @@ mod tunnel_tests {
         services.tile_slope = tile_slope;
         services.tile_z = tile_z;
         services.road_bits = road_bits;
-        services.is_drive_through_stop = drive_through;
-        services.drive_through_axis = facing;
-        services.is_bay_stop = bay;
-        services.bay_stop_direction = facing;
         let mut engine = engine(&raw const leaves, &raw const services);
         engine.build_road = build_road;
         let t = TownID(TOWN as u16);
@@ -5239,9 +5242,6 @@ mod protocol_tests {
         (spec.addr() - 1) as u16
     }
 
-    extern "C" fn no_tile(_: u32) -> bool {
-        false
-    }
     extern "C" fn yes_tile(_: u32) -> bool {
         true
     }
@@ -5426,7 +5426,7 @@ mod protocol_tests {
             ..crate::settings_type::SettingAddresses::NULL
         });
         services.town_by_id = no_town_shell;
-        services.is_bay_stop = no_tile;
+
         services.road_bits = no_road_bits;
         services.tile_type = clear_type;
         services.tile_slope = flat;
