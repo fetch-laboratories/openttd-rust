@@ -4105,10 +4105,43 @@ pub unsafe extern "C" fn openttd_rust_station_build_road(
     );
 }
 
+/// `CmdRemoveRoadStop`, for the native facade.
 /// # Safety
 /// Tables and three native cost slots are live for the serialized synchronous call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_road_area(
+pub unsafe extern "C" fn openttd_rust_station_remove_road_stop(
+    s: *const CommandServicesTable,
+    cost: *mut CommandCost,
+    ret: *mut CommandCost,
+    error: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    width: u8,
+    height: u8,
+    stop_type: u8,
+    remove_road: bool,
+) {
+    let c = unsafe { Ctx::new(s) };
+    c.cmd_remove_road_stop(
+        c.c(cost),
+        c.c(ret),
+        c.c(error),
+        DoCommandFlags(flags),
+        CmdRemoveRoadStop {
+            tile: TileIndex(tile),
+            width,
+            height,
+            stop_type: RoadStopType(stop_type),
+            remove_road,
+        },
+    );
+}
+
+/// `CmdRemoveFromRoadWaypoint`, for the native facade.
+/// # Safety
+/// Tables and three native cost slots are live for the serialized synchronous call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_station_remove_from_road_waypoint(
     s: *const CommandServicesTable,
     cost: *mut CommandCost,
     ret: *mut CommandCost,
@@ -4116,40 +4149,18 @@ pub unsafe extern "C" fn openttd_rust_station_remove_road_area(
     flags: u16,
     start: u32,
     end: u32,
-    width: u8,
-    height: u8,
-    stop_type: u8,
-    remove_road: bool,
-    waypoint: bool,
 ) {
     let c = unsafe { Ctx::new(s) };
-    let (cost, ret, error, flags) = (c.c(cost), c.c(ret), c.c(error), DoCommandFlags(flags));
-    if waypoint {
-        c.cmd_remove_from_road_waypoint(
-            cost,
-            ret,
-            error,
-            flags,
-            CmdRemoveFromRoadWaypoint {
-                start: TileIndex(start),
-                end: TileIndex(end),
-            },
-        );
-    } else {
-        c.cmd_remove_road_stop(
-            cost,
-            ret,
-            error,
-            flags,
-            CmdRemoveRoadStop {
-                tile: TileIndex(start),
-                width,
-                height,
-                stop_type: RoadStopType(stop_type),
-                remove_road,
-            },
-        );
-    }
+    c.cmd_remove_from_road_waypoint(
+        c.c(cost),
+        c.c(ret),
+        c.c(error),
+        DoCommandFlags(flags),
+        CmdRemoveFromRoadWaypoint {
+            start: TileIndex(start),
+            end: TileIndex(end),
+        },
+    );
 }
 
 /// `CmdBuildAirport`'s arguments.

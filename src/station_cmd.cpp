@@ -521,7 +521,7 @@ CommandCost CmdBuildRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t width
 CommandCost CmdRemoveRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
 {
 	CommandCost cost, ret, error;
-	openttd_rust_station_remove_road_area(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), tile.base(), 0, width, height, to_underlying(stop_type), remove_road, false);
+	openttd_rust_station_remove_road_stop(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), tile.base(), width, height, to_underlying(stop_type), remove_road);
 	return cost;
 }
 
@@ -535,7 +535,7 @@ CommandCost CmdRemoveRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t widt
 CommandCost CmdRemoveFromRoadWaypoint(DoCommandFlags flags, TileIndex start, TileIndex end)
 {
 	CommandCost cost, ret, error;
-	openttd_rust_station_remove_road_area(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base(), 0, 0, 0, false, true);
+	openttd_rust_station_remove_from_road_waypoint(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base());
 	return cost;
 }
 
