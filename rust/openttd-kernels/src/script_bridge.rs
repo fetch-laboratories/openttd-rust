@@ -102,6 +102,7 @@ pub(crate) fn _build_bridge_road1(
     start: TileIndex,
     road_bits: &mut RoadBits,
 ) -> TileIndex {
+    /* Build the piece of road on the 'start' side of the bridge */
     let check = |ok| w.check(ok);
     let dir_1 = w.dimensions.diagdir_between_tiles(end, start);
     let dir_2 = reverse_diag_dir(dir_1, check);
@@ -119,6 +120,7 @@ pub(crate) fn _build_bridge_road2(
     start: TileIndex,
     road_bits: &mut RoadBits,
 ) -> TileIndex {
+    /* Build the piece of road on the 'end' side of the bridge */
     let check = |ok| w.check(ok);
     let dir_1 = w.dimensions.diagdir_between_tiles(end, start);
     let dir_2 = reverse_diag_dir(dir_1, check);
@@ -133,7 +135,7 @@ pub(crate) fn get_max_speed(tb: &TunnelBridgeServices, bridge_type: BridgeType) 
         return -1;
     }
 
-    i64::from((tb.speed)(bridge_type))
+    i64::from((tb.speed)(bridge_type)) // km-ish/h
 }
 
 /// `ScriptBridge::GetPrice`: get the new cost of a bridge, excluding the road and/or rail, in

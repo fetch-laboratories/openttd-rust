@@ -26,6 +26,7 @@ use crate::script_host::{self, Services};
 use crate::script_map;
 use crate::script_tile;
 use crate::slope_type::Slope;
+use crate::station_type::RoadStopType;
 use crate::tile_type::{TileIndex, TileType};
 
 /// `ScriptRoad::RoadType`: types of road known to the game, over the enum's signed `int` (it
@@ -227,8 +228,8 @@ pub(crate) fn are_road_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileInd
     }
 
     let rtt = crate::road::availability::get_road_tram_type(script_host::get_road_type());
-    let r1 = crate::road_map::get_any_road_bits(w.shared, t1, rtt, false);
-    let r2 = crate::road_map::get_any_road_bits(w.shared, t2, rtt, false);
+    let r1 = crate::road_map::get_any_road_bits(w.shared, t1, rtt, false); // TODO
+    let r2 = crate::road_map::get_any_road_bits(w.shared, t2, rtt, false); // TODO
 
     let dir_1: u32 = match m.tile_x(t1).cmp(&m.tile_x(t2)) {
         std::cmp::Ordering::Equal => {
@@ -948,16 +949,21 @@ pub(crate) fn remove_road_depot(w: &World<'_>, tile: TileIndex) -> bool {
     enforce_precondition(w.get_road_tile_type(tile) == RoadTileType::Depot)
 }
 
-/// `ScriptRoad::RemoveRoadStation`'s preconditions after the native company-mode check; the
-/// native wrapper passes `GetRoadStopType(tile)` to the command.
-pub(crate) fn remove_road_station(w: &World<'_>, tile: TileIndex) -> bool {
+/// `ScriptRoad::RemoveRoadStation`'s preconditions after the native company-mode check: the
+/// `GetRoadStopType(tile)` the command takes, or `RoadStopType::End` when a precondition
+/// fails, which `GetRoadStopType` never returns.
+pub(crate) fn remove_road_station(w: &World<'_>, tile: TileIndex) -> RoadStopType {
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return false;
+        return RoadStopType::End;
     }
     if !enforce_precondition(w.is_tile_type(tile, TileType::MP_STATION)) {
-        return false;
+        return RoadStopType::End;
     }
-    enforce_precondition(w.asserted(|m| crate::station_map::is_station_road_stop(m, tile)))
+    if !enforce_precondition(w.asserted(|m| crate::station_map::is_station_road_stop(m, tile))) {
+        return RoadStopType::End;
+    }
+
+    w.get_road_stop_type(tile)
 }
 
 /// `ScriptRoad::GetBuildCost`: get the baseprice of building a road-related object.
@@ -1034,11 +1040,11 @@ pub extern "C" fn openttd_rust_script_road_is_drive_through_tile(
 /// `ScriptRoad::IsRoadTypeAvailable`, as a C byte.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_is_type_available(s: &Services, road_type: u32) -> u8 {
-    u8::from(is_road_type_available(
-        s.command.shared,
-        RoadType(road_type.cast_signed()),
-    ))
+pub extern "C" fn openttd_rust_script_road_is_type_available(
+    s: &Services,
+    road_type: RoadType,
+) -> u8 {
+    u8::from(is_road_type_available(s.command.shared, road_type))
 }
 
 /// `ScriptRoad::GetCurrentRoadType`, as the bits of its `int`.
@@ -1051,8 +1057,8 @@ pub extern "C" fn openttd_rust_script_road_current_type() -> u32 {
 /// `ScriptRoad::SetCurrentRoadType`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_set_current_type(s: &Services, road_type: u32) {
-    set_current_road_type(s.command.shared, RoadType(road_type.cast_signed()));
+pub extern "C" fn openttd_rust_script_road_set_current_type(s: &Services, road_type: RoadType) {
+    set_current_road_type(s.command.shared, road_type);
 }
 
 /// `ScriptRoad::RoadVehHasPowerOnRoad`, as a C byte.
@@ -1060,13 +1066,13 @@ pub extern "C" fn openttd_rust_script_road_set_current_type(s: &Services, road_t
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_powered(
     s: &Services,
-    engine_road_type: u32,
-    road_road_type: u32,
+    engine_road_type: RoadType,
+    road_road_type: RoadType,
 ) -> u8 {
     u8::from(road_veh_has_power_on_road(
         s.command.shared,
-        RoadType(engine_road_type.cast_signed()),
-        RoadType(road_road_type.cast_signed()),
+        engine_road_type,
+        road_road_type,
     ))
 }
 
@@ -1076,13 +1082,9 @@ pub extern "C" fn openttd_rust_script_road_powered(
 pub extern "C" fn openttd_rust_script_road_has_type(
     s: &Services,
     tile: TileIndex,
-    road_type: u32,
+    road_type: RoadType,
 ) -> u8 {
-    u8::from(has_road_type(
-        &script_host::world(s),
-        tile,
-        RoadType(road_type.cast_signed()),
-    ))
+    u8::from(has_road_type(&script_host::world(s), tile, road_type))
 }
 
 /// `ScriptRoad::AreRoadTilesConnected`, as a C byte.
@@ -1103,13 +1105,13 @@ pub extern "C" fn openttd_rust_script_road_convert(
     s: &Services,
     start_tile: TileIndex,
     end_tile: TileIndex,
-    road_type: u32,
+    road_type: RoadType,
 ) -> u8 {
     u8::from(convert_road_type(
         &script_host::world(s),
         start_tile,
         end_tile,
-        RoadType(road_type.cast_signed()),
+        road_type,
     ))
 }
 
@@ -1265,11 +1267,14 @@ pub extern "C" fn openttd_rust_script_road_remove_depot(s: &Services, tile: Tile
     u8::from(remove_road_depot(&script_host::world(s), tile))
 }
 
-/// `ScriptRoad::RemoveRoadStation`'s preconditions, as a C byte.
+/// `ScriptRoad::RemoveRoadStation`'s preconditions; the road stop type, or `RoadStopType::End`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_remove_station(s: &Services, tile: TileIndex) -> u8 {
-    u8::from(remove_road_station(&script_host::world(s), tile))
+pub extern "C" fn openttd_rust_script_road_remove_station(
+    s: &Services,
+    tile: TileIndex,
+) -> RoadStopType {
+    remove_road_station(&script_host::world(s), tile)
 }
 
 /// `ScriptRoad::GetBuildCost`.
@@ -1277,19 +1282,15 @@ pub extern "C" fn openttd_rust_script_road_remove_station(s: &Services, tile: Ti
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_build_cost(
     s: &Services,
-    roadtype: u32,
+    roadtype: RoadType,
     build_type: BuildType,
 ) -> i64 {
-    get_build_cost(
-        s.command.shared,
-        RoadType(roadtype.cast_signed()),
-        build_type,
-    )
+    get_build_cost(s.command.shared, roadtype, build_type)
 }
 
 /// `ScriptRoad::GetMaxSpeed`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_road_max_speed(s: &Services, road_type: u32) -> i64 {
-    get_max_speed(s.command.shared, RoadType(road_type.cast_signed()))
+pub extern "C" fn openttd_rust_script_road_max_speed(s: &Services, road_type: RoadType) -> i64 {
+    get_max_speed(s.command.shared, road_type)
 }

@@ -1037,11 +1037,11 @@ pub extern "C" fn openttd_rust_script_rail_is_waypoint_tile(s: &Services, tile: 
 /// `ScriptRail::IsRailTypeAvailable`, as a C byte.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_is_type_available(s: &Services, rail_type: u32) -> u8 {
-    u8::from(is_rail_type_available(
-        s.command.shared,
-        RailType(rail_type.cast_signed()),
-    ))
+pub extern "C" fn openttd_rust_script_rail_is_type_available(
+    s: &Services,
+    rail_type: RailType,
+) -> u8 {
+    u8::from(is_rail_type_available(s.command.shared, rail_type))
 }
 
 /// `ScriptRail::GetCurrentRailType`, as the bits of its `int`.
@@ -1054,8 +1054,8 @@ pub extern "C" fn openttd_rust_script_rail_current_type() -> u32 {
 /// `ScriptRail::SetCurrentRailType`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_type: u32) {
-    set_current_rail_type(s.command.shared, RailType(rail_type.cast_signed()));
+pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_type: RailType) {
+    set_current_rail_type(s.command.shared, rail_type);
 }
 
 /// `ScriptRail::TrainCanRunOnRail`, as a C byte.
@@ -1063,13 +1063,13 @@ pub extern "C" fn openttd_rust_script_rail_set_current_type(s: &Services, rail_t
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_train_can_run(
     s: &Services,
-    engine_rail_type: u32,
-    track_rail_type: u32,
+    engine_rail_type: RailType,
+    track_rail_type: RailType,
 ) -> u8 {
     u8::from(train_can_run_on_rail(
         s.command.shared,
-        RailType(engine_rail_type.cast_signed()),
-        RailType(track_rail_type.cast_signed()),
+        engine_rail_type,
+        track_rail_type,
     ))
 }
 
@@ -1078,13 +1078,13 @@ pub extern "C" fn openttd_rust_script_rail_train_can_run(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_train_has_power(
     s: &Services,
-    engine_rail_type: u32,
-    track_rail_type: u32,
+    engine_rail_type: RailType,
+    track_rail_type: RailType,
 ) -> u8 {
     u8::from(train_has_power_on_rail(
         s.command.shared,
-        RailType(engine_rail_type.cast_signed()),
-        RailType(track_rail_type.cast_signed()),
+        engine_rail_type,
+        track_rail_type,
     ))
 }
 
@@ -1104,13 +1104,13 @@ pub extern "C" fn openttd_rust_script_rail_convert(
     s: &Services,
     start_tile: TileIndex,
     end_tile: TileIndex,
-    convert_to: u32,
+    convert_to: RailType,
 ) -> u8 {
     u8::from(convert_rail_type(
         &script_host::world(s),
         start_tile,
         end_tile,
-        RailType(convert_to.cast_signed()),
+        convert_to,
     ))
 }
 
@@ -1301,19 +1301,15 @@ pub extern "C" fn openttd_rust_script_rail_remove_signal(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_cost(
     s: &Services,
-    railtype: u32,
+    railtype: RailType,
     build_type: BuildType,
 ) -> i64 {
-    get_build_cost(
-        s.command.shared,
-        RailType(railtype.cast_signed()),
-        build_type,
-    )
+    get_build_cost(s.command.shared, railtype, build_type)
 }
 
 /// `ScriptRail::GetMaxSpeed`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, railtype: u32) -> i64 {
-    get_max_speed(s.command.shared, RailType(railtype.cast_signed()))
+pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, railtype: RailType) -> i64 {
+    get_max_speed(s.command.shared, railtype)
 }

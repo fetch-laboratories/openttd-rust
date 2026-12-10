@@ -103,6 +103,7 @@ pub(crate) fn _build_tunnel_road1(
     end: TileIndex,
     road_bits: &mut RoadBits,
 ) -> TileIndex {
+    /* Build the piece of road on the 'start' side of the tunnel */
     let check = |ok| w.check(ok);
     let start = get_other_tunnel_end(w, end);
 
@@ -121,6 +122,7 @@ pub(crate) fn _build_tunnel_road2(
     end: TileIndex,
     road_bits: &mut RoadBits,
 ) -> TileIndex {
+    /* Build the piece of road on the 'end' side of the tunnel */
     let check = |ok| w.check(ok);
     let start = get_other_tunnel_end(w, end);
 

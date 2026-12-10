@@ -131,9 +131,10 @@
 /* static */ bool ScriptRoad::RemoveRoadStation(TileIndex tile)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_remove_station(&GetRustScriptHostServices(), tile.base())) return false;
+	RoadStopType stop_type = static_cast<RoadStopType>(openttd_rust_script_road_remove_station(&GetRustScriptHostServices(), tile.base()));
+	if (stop_type == RoadStopType::End) return false;
 
-	return ScriptObject::Command<CMD_REMOVE_ROAD_STOP>::Do(tile, 1, 1, GetRoadStopType(tile), false);
+	return ScriptObject::Command<CMD_REMOVE_ROAD_STOP>::Do(tile, 1, 1, stop_type, false);
 }
 
 /* static */ ScriptRoad::RoadTramTypes ScriptRoad::GetRoadTramType(RoadType roadtype)
