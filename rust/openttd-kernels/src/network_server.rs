@@ -4,7 +4,8 @@
 //! `GetClientName`, `NetworkServerSendChat` and `NetworkServerNewCompany`.
 
 use crate::command_type::Commands;
-use crate::company_type::{CompanyID, OpenTTDCompany};
+use crate::company_type::{CompanyAllowListCtrlAction, CompanyID, OpenTTDCompany};
+use crate::endian_buffer::EndianBufferWriter;
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
 use crate::network_lifecycle::Services as LifecycleServices;
@@ -120,7 +121,7 @@ pub(crate) unsafe fn new_company(
     c: *mut OpenTTDCompany,
     ci: ClientInfo,
 ) {
-    crate::network_frame::packet_check(f)(!c.is_null());
+    crate::services_assert::assert_with(|| !c.is_null());
 
     if !(f.command.company.network_server)() {
         return;
@@ -138,26 +139,40 @@ pub(crate) unsafe fn new_company(
          * different state/president/company name in the different clients, we need to
          * circumvent the normal ::Post logic and go directly to sending the command.
          */
-        let allow = (s.pack_company_allow)(ci.as_ptr());
+        // SAFETY: `ci` is not null here, and live by this function's contract; the key is
+        // borrowed only until its bytes are packed, before the send.
+        let public_key = unsafe { ci.public_key(f.connection) };
+        let allow = EndianBufferWriter::from_value(|w| {
+            w.write_u8(CompanyAllowListCtrlAction::CALCA_ADD.0)
+                .write_string(public_key);
+        });
         crate::network_command::send_command(
             f.command,
             Commands::CMD_COMPANY_ALLOW_LIST_CTRL,
             STR_NULL,
             std::ptr::null(),
             index,
-            allow.span(),
+            ByteSpan {
+                data: allow.as_ptr(),
+                size: allow.len(),
+            },
         );
-        drop(allow);
-        let president = (s.pack_president)(ci.as_ptr());
+        // SAFETY: As for the key: the name is borrowed only until its bytes are packed.
+        let client_name = unsafe { ci.client_name(f.connection) };
+        let president = EndianBufferWriter::from_value(|w| {
+            w.write_string(client_name);
+        });
         crate::network_command::send_command(
             f.command,
             Commands::CMD_RENAME_PRESIDENT,
             STR_NULL,
             std::ptr::null(),
             index,
-            president.span(),
+            ByteSpan {
+                data: president.as_ptr(),
+                size: president.len(),
+            },
         );
-        drop(president);
 
         network_server_send_chat(
             NetworkAction::NETWORK_ACTION_COMPANY_NEW,

@@ -1071,17 +1071,6 @@ const OpenTTDNetworkLifecycleServices &GetRustNetworkLifecycleServices() noexcep
 		.listen_clients = [](uint16_t port) noexcept -> bool { return ServerNetworkGameSocketHandler::Listen(port); },
 		.on_dedicated = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/on_dedicated.scr 0"); }); },
 		.on_server = [](OpenTTDSessionFrame *f) noexcept { return SessionException(f, [] { IConsoleCmdExec("exec scripts/on_server.scr 0"); }); },
-		.pack_company_allow = [](void *info) noexcept {
-			const auto action = CALCA_ADD;
-			auto args = std::forward_as_tuple(action, std::as_const(static_cast<NetworkClientInfo *>(info)->public_key));
-			auto data = EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args);
-			return std::exchange(static_cast<OpenTTDCommandData &>(data), {});
-		},
-		.pack_president = [](void *info) noexcept {
-			auto args = std::forward_as_tuple(std::as_const(static_cast<NetworkClientInfo *>(info)->client_name));
-			auto data = EndianBufferWriter<CommandData>::FromValue<decltype(args), CommandData>(args);
-			return std::exchange(static_cast<OpenTTDCommandData &>(data), {});
-		},
 		.parse_connection = [](OpenTTDByteSpan connection, uint8_t *company, void *resolved) noexcept {
 			CompanyID join_as(*company);
 			*static_cast<std::string *>(resolved) = ServerAddress::Parse(std::string_view(reinterpret_cast<const char *>(connection.data), connection.size), NETWORK_DEFAULT_PORT, &join_as).connection_string;

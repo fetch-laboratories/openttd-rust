@@ -19,6 +19,7 @@ struct OpenTTDNetworkConnectionServices {
 	uint32_t (*client_id)(const NetworkClientInfo *) noexcept OPENTTD_SERVICE_DEFAULT(client_id);
 	OpenTTDByteSpan (*client_name)(const NetworkClientInfo *) noexcept OPENTTD_SERVICE_DEFAULT(client_name);
 	uint8_t (*client_playas)(const NetworkClientInfo *) noexcept OPENTTD_SERVICE_DEFAULT(client_playas);
+	OpenTTDByteSpan (*client_public_key)(const NetworkClientInfo *) noexcept OPENTTD_SERVICE_DEFAULT(client_public_key);
 	uint8_t *clients_connected;
 	uint8_t *clients_on;
 	bool (*company_allows_client)(uint8_t, void *) noexcept OPENTTD_SERVICE_DEFAULT(company_allows_client);

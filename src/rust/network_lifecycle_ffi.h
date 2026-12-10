@@ -32,8 +32,6 @@ struct OpenTTDNetworkLifecycleServices {
 	bool (*listen_clients)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(listen_clients);
 	bool (*on_dedicated)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(on_dedicated);
 	bool (*on_server)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(on_server);
-	OpenTTDCommandData (*pack_company_allow)(void *) noexcept OPENTTD_SERVICE_DEFAULT(pack_company_allow);
-	OpenTTDCommandData (*pack_president)(void *) noexcept OPENTTD_SERVICE_DEFAULT(pack_president);
 	void (*parse_connection)(OpenTTDByteSpan, uint8_t *, void *) noexcept OPENTTD_SERVICE_DEFAULT(parse_connection);
 	bool (*pre_dedicated)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(pre_dedicated);
 	bool (*pre_server)(OpenTTDSessionFrame *) noexcept OPENTTD_SERVICE_DEFAULT(pre_server);
