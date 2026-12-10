@@ -74,7 +74,7 @@ pub(crate) unsafe fn change_tile_owner(
             TileType::MP_HOUSE => (s.house)(tile, old, new),
             TileType::MP_TREES => (s.trees)(tile, old, new),
             TileType::MP_STATION => {
-                station_cmd::openttd_rust_station_change_owner(s.station, context, tile, old, new);
+                station_cmd::change_tile_owner_station(s.station, context, tile, old, new);
             }
             TileType::MP_WATER => {
                 water_cmd::change_tile_owner_water(

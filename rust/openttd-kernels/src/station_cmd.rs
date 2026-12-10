@@ -6007,7 +6007,8 @@ pub unsafe extern "C" fn openttd_rust_station_terraform(
 }
 /// # Safety
 /// Tables, native result slots and serialized map/pools remain live.
-pub(crate) unsafe fn openttd_rust_station_change_owner(
+/// `ChangeTileOwner_Station`.
+pub(crate) unsafe fn change_tile_owner_station(
     s: *const CommandServicesTable,
     ownership: &crate::tile_owner::Context,
     tile: u32,

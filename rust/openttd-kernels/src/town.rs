@@ -3371,7 +3371,8 @@ impl Engine<'_> {
         (self.leaves.dirty_authority)(u32::from(t.0));
     }
 }
-pub(crate) unsafe fn openttd_rust_town_monthly_all(
+/// `_economy_towns_monthly`: each town's monthly statistics, growth and rating.
+pub(crate) unsafe fn economy_towns_monthly(
     leaves: *const Leaves,
     services: *const Services,
     month: u8,

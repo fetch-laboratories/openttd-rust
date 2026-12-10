@@ -540,8 +540,9 @@ impl Services {
 }
 
 impl Services {
-    /// Perform the economy monthly update of open subsidies, and try to create a new one.
-    fn monthly(&self, scratch: Cargo) {
+    /// `_economy_subsidies_monthly`: perform the economy monthly update of open subsidies, and
+    /// try to create a new one.
+    pub(crate) fn monthly(&self, scratch: Cargo) {
         let mut modified = false;
         each(|id, state| {
             let remaining = unsafe { (*state).remaining.wrapping_sub(1) };
@@ -815,9 +816,6 @@ pub unsafe extern "C" fn openttd_rust_subsidy_command_abi(
             dst,
         },
     ))
-}
-pub(crate) unsafe fn openttd_rust_subsidy_monthly(s: *const Services, scratch: Cargo) {
-    unsafe { &*s }.monthly(scratch);
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_subsidy_check_abi(

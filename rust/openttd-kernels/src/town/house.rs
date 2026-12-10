@@ -1754,7 +1754,19 @@ pub(crate) unsafe fn add_produced_cargo_town(
 ) {
     house(leaves, services).add_produced_cargo_town(tile, produced);
 }
-/// `AddAcceptedCargo_Town`, for the shared tile dispatch.
+/// `AddAcceptedCargo_Town`.
+/// # Safety
+/// Live immutable tables; `tile` is a house tile.
+pub(crate) unsafe fn add_accepted_cargo_town(
+    leaves: *const Leaves,
+    services: *const Services,
+    tile: TileIndex,
+    acceptance: &mut CargoArray,
+    always: &mut CargoTypes,
+) {
+    house(leaves, services).add_accepted_cargo_town(tile, acceptance, always);
+}
+/// `AddAcceptedCargo_Town`, for the native tile procedure.
 /// # Safety
 /// Live tables; `acceptance` names 64 values and `always` is writable.
 #[unsafe(no_mangle)]
@@ -1765,12 +1777,19 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_tile(
     acceptance: *mut u32,
     always: *mut u64,
 ) {
-    house(leaves, services).add_accepted_cargo_town(
-        TileIndex(tile),
-        unsafe { &mut *acceptance.cast::<CargoArray>() },
-        unsafe { &mut *always.cast::<CargoTypes>() },
-    );
+    unsafe {
+        add_accepted_cargo_town(
+            leaves,
+            services,
+            TileIndex(tile),
+            &mut *acceptance.cast::<CargoArray>(),
+            &mut *always.cast::<CargoTypes>(),
+        );
+    }
 }
+/// `AddProducedCargo_Town`, for the native tile procedure.
+/// # Safety
+/// Live tables; `produced` names 64 values.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_produced(
     leaves: *const Leaves,
@@ -1778,9 +1797,14 @@ pub unsafe extern "C" fn openttd_rust_house_produced(
     tile: u32,
     produced: *mut u32,
 ) {
-    house(leaves, services).add_produced_cargo_town(TileIndex(tile), unsafe {
-        &mut *produced.cast::<CargoArray>()
-    });
+    unsafe {
+        add_produced_cargo_town(
+            leaves,
+            services,
+            TileIndex(tile),
+            &mut *produced.cast::<CargoArray>(),
+        );
+    }
 }
 /// `TriggerHouseAnimation_WatchedCargoAccepted`.
 /// # Safety
@@ -1807,8 +1831,8 @@ pub unsafe extern "C" fn openttd_rust_house_update_all(
 ) {
     house(leaves, services).update_houses_and_towns();
 }
-/// Yearly house ageing for the economy timer.
-pub(crate) unsafe fn openttd_rust_house_age_all(leaves: *const Leaves, services: *const Services) {
+/// `_economy_towns_yearly`: increment house ages.
+pub(crate) unsafe fn economy_towns_yearly(leaves: *const Leaves, services: *const Services) {
     house(leaves, services).increment_house_ages();
 }
 
