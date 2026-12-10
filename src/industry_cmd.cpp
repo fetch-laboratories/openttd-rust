@@ -64,6 +64,7 @@
 #include "rust/services_cargo.h"
 #include "rust/services_newgrf.h"
 #include "rust/industry_resolver_ffi.h"
+#include "rust/industry_lifecycle_table.h"
 #include "rust/command_cost_native_services.h"
 #include "rust/services_map.h"
 #include "rust/tile_animation_services.h"
