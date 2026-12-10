@@ -8,7 +8,7 @@
 //! Shared `station_map.h` helpers for live map fields and remaining typed services.
 use crate::bitmath_func::{gb, has_bit, sb, toggle_bit};
 use crate::direction_type::{Axis, DiagDirection};
-use crate::map_func::TileTypeAccess;
+use crate::map_func::{TileFields, TileTypeAccess, World};
 use crate::services::Services;
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::tile_type::TileType;
@@ -30,10 +30,18 @@ pub const GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET: u8 = 4;
 /// tile-type assertion policy.
 #[allow(clippy::inline_always)]
 #[inline(always)]
-#[allow(clippy::cast_possible_truncation)] // GB returns the original four-bit value.
 pub(crate) fn get_station_type(m: &TileTypeAccess, tile: TileIndex) -> Option<StationType> {
     let fields = m.require_type(tile, TileType::MP_STATION)?;
-    Some(StationType(gb(u32::from(fields.m6()), 3, 4) as u8))
+    Some(get_station_type_from_fields(&fields))
+}
+/// `GetStationType`'s bit extraction after the caller's tile-type check.
+#[inline]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetStationType's (StationType)GB(t.m6(), 3, 4) keeps the original four-bit value"
+)]
+fn get_station_type_from_fields(fields: &TileFields<'_>) -> StationType {
+    StationType(gb(u32::from(fields.m6()), 3, 4) as u8)
 }
 
 /// `IsDock`: is tile `t` a dock tile?
@@ -107,8 +115,53 @@ pub(crate) fn get_airport_gfx(
     airport: &crate::newgrf_airport::Services,
 ) -> StationGfx {
     let world = crate::map_func::World::new(s);
-    world.assert_with(|| world.is_airport(tile));
-    crate::newgrf_airport::get_translated_airport_tile_id(world.get_station_gfx(tile), airport)
+    crate::newgrf_airport::get_translated_airport_tile_id(
+        world.get_airport_station_gfx(tile),
+        airport,
+    )
+}
+
+/// One tile that `IsAirportTile` (`station_map.h`) found to be an airport tile, for the
+/// `GetStationIndex` and `GetAirportGfx` reads that follow it in the same body.
+///
+/// The proof: for a tile below the allocation's count, [`World::airport_tile`] loads the type
+/// byte and `m6` once, without the native assertion, as `IsAirportTile`'s own first reads, and
+/// returns `Some` fields only when the type is `MP_STATION` and `GetStationType`'s bits of `m6`
+/// are `StationType::Airport`. Then the range assertion of `GetTileType` and the type
+/// assertions of `GetStationType` (under `IsAirport`), `GetStationIndex` and `GetStationGfx`
+/// cannot fail on this tile while the proof holds, so each read is one field-sized load
+/// (`m2`, `m5`) at its observation point. `None` fields (an out-of-range tile, or a fixture's
+/// empty backend) prove nothing: each read then calls the asserting accessor, so the native
+/// handler sees every assertion the original makes, in its order.
+///
+/// The proof ends at any write to the tile's type or `m6` and at any call not shown to leave
+/// them. Its users are `station_base::airport_tile_of`, whose window holds only the
+/// `GetStationIndex` comparison, and `TriggerAirportAnimation` and `GetAirportTileIDAtOffset`
+/// (`newgrf_airport.rs`), whose windows add only the gfx load: no call lies in any of them.
+#[derive(Clone, Copy)]
+pub(crate) struct AirportTile<'w> {
+    world: &'w World<'w>,
+    tile: TileIndex,
+    fields: Option<TileFields<'w>>,
+}
+impl AirportTile<'_> {
+    /// `GetStationIndex`: get `StationID` from the tile.
+    #[inline]
+    pub(crate) fn station_index(self) -> StationID {
+        match self.fields {
+            Some(fields) => StationID(fields.m2()),
+            None => self.world.get_station_index(self.tile),
+        }
+    }
+    /// The map half of `GetAirportGfx`: `assert(IsAirport(t))`, then `GetStationGfx`. The
+    /// caller translates it.
+    #[inline]
+    pub(crate) fn station_gfx(self) -> StationGfx {
+        match self.fields {
+            Some(fields) => StationGfx(fields.m5()),
+            None => self.world.get_airport_station_gfx(self.tile),
+        }
+    }
 }
 
 /// `Station::GetByTile`: get the station belonging to a specific tile,
@@ -272,7 +325,35 @@ impl crate::map_func::World<'_> {
     }
     /// `IsAirportTile`: is this tile a station tile and an airport tile?
     pub(crate) fn is_airport_tile(&self, t: TileIndex) -> bool {
-        self.kind(t) == TileType::MP_STATION && self.is_airport(t)
+        self.airport_tile(t).is_some()
+    }
+    /// `IsAirportTile`, with the tile's proof for the reads that follow it ([`AirportTile`]).
+    /// A tile inside the allocation is read once without the native assertion; any other
+    /// tile takes `IsTileType` and the asserting `IsAirport`.
+    #[inline]
+    pub(crate) fn airport_tile(&self, t: TileIndex) -> Option<AirportTile<'_>> {
+        if t.0 < self.types.count() {
+            let fields = self.types.fields(t)?;
+            return (crate::tile_map::get_tile_type_from_fields(&fields) == TileType::MP_STATION
+                && get_station_type_from_fields(&fields) == StationType::Airport)
+                .then_some(AirportTile {
+                    world: self,
+                    tile: t,
+                    fields: Some(fields),
+                });
+        }
+        (self.kind(t) == TileType::MP_STATION && self.is_airport(t)).then_some(AirportTile {
+            world: self,
+            tile: t,
+            fields: None,
+        })
+    }
+    /// The map half of `GetAirportGfx` (`station_map.h`): `assert(IsAirport(t))`, then
+    /// `GetStationGfx`, before the translation.
+    #[inline]
+    pub(crate) fn get_airport_station_gfx(&self, t: TileIndex) -> StationGfx {
+        self.assert_with(|| self.is_airport(t));
+        self.get_station_gfx(t)
     }
     /// `IsOilRig`: is tile `t` part of an oilrig? Keeps `GetStationType`'s
     /// tile-type assertion.
