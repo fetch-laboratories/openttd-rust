@@ -184,9 +184,8 @@ impl ExtraEngineFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: ExtraEngineFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -200,9 +199,8 @@ impl EngineMiscFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: EngineMiscFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -216,9 +214,8 @@ impl EngineFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: EngineFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -233,7 +230,7 @@ impl ExtraEngineFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: ExtraEngineFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -246,7 +243,7 @@ impl EngineMiscFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: EngineMiscFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -259,7 +256,7 @@ impl EngineFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: EngineFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]

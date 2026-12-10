@@ -128,9 +128,8 @@ impl Directions {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: Direction) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -144,9 +143,8 @@ impl DiagDirections {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: DiagDirection) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 
@@ -158,7 +156,7 @@ impl Directions {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: Direction) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -171,7 +169,7 @@ impl DiagDirections {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: DiagDirection) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]

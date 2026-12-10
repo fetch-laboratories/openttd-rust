@@ -111,9 +111,8 @@ impl DoCommandFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: DoCommandFlag) -> Self {
-        Self((1_u64 << element.0) as u16)
+        Self(crate::base_bitset_type::set_u16(0, element.0))
     }
 }
 
@@ -127,9 +126,8 @@ impl CommandFlags {
     pub const EMPTY: Self = Self(0);
     /// Set containing the named element (the element is a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: CommandFlag) -> Self {
-        Self((1_u64 << element.0) as u16)
+        Self(crate::base_bitset_type::set_u16(0, element.0))
     }
 }
 
@@ -137,7 +135,7 @@ impl DoCommandFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: DoCommandFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]
@@ -165,7 +163,7 @@ impl CommandFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.
     #[must_use]
     pub const fn test(self, element: CommandFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit-set union.
     #[must_use]

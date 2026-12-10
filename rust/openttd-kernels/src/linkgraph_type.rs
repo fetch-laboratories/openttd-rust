@@ -109,9 +109,8 @@ impl EdgeUpdateModes {
     pub const EMPTY: Self = Self(0);
     /// Native `EnumBitSet` construction from one element (a bit position).
     #[must_use]
-    #[allow(clippy::cast_possible_truncation)]
     pub const fn from_element(element: EdgeUpdateMode) -> Self {
-        Self((1_u64 << element.0) as u8)
+        Self(crate::base_bitset_type::set_u8(0, element.0))
     }
 }
 

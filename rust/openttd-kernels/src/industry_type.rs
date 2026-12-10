@@ -91,7 +91,7 @@ impl IndustryRandomTriggers {
     /// Native `BaseBitSet::Test`.
     #[must_use]
     pub const fn test(self, element: IndustryRandomTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
     /// Native bit set containing one element.
     #[must_use]
@@ -140,6 +140,6 @@ impl IndustryAnimationTriggers {
     /// Native `BaseBitSet::Test`.
     #[must_use]
     pub const fn test(self, element: IndustryAnimationTrigger) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
 }
