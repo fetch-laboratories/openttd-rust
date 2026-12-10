@@ -100,6 +100,9 @@ impl WindowClass {
     pub const WC_BUILD_VEHICLE: Self = Self(54);
     /// Build industry.
     pub const WC_BUILD_INDUSTRY: Self = Self(62);
+    /// Progress report of landscape generation; window numbers: 0 =
+    /// `GenerationProgressWidgets`, 1 = `ScanProgressWidgets`.
+    pub const WC_MODAL_PROGRESS: Self = Self(66);
     /// Client list.
     pub const WC_CLIENT_LIST: Self = Self(68);
     /// Network status window.

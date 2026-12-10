@@ -26,7 +26,7 @@ struct GRFFile;
 struct OrthogonalTileArea;
 enum class WaterClass : uint8_t;
 enum class ObjectAnimationTrigger : uint8_t;
-struct OpenTTDObjectGenerationFrame;
+struct OpenTTDWorldServices;
 struct OpenTTDCmdBuildObject;
 struct OpenTTDCmdBuildObjectArea;
 struct OpenTTDBuildObjectCosts;
@@ -61,8 +61,6 @@ struct OpenTTDObjectServices {
 	void (*make_object)(uint32_t, uint8_t, uint32_t, WaterClass, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_object);
 	Object *(*new_object)(uint16_t, Town *, const OrthogonalTileArea *, int32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(new_object);
 	OpenTTDCompanyPoolCursor (*next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(next);
-	bool (*progress_increase)(OpenTTDObjectGenerationFrame *) noexcept OPENTTD_SERVICE_DEFAULT(progress_increase);
-	bool (*progress_set)(OpenTTDObjectGenerationFrame *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(progress_set);
 	const OpenTTDObjectResolverServices *resolver;
 	const OpenTTDWaterRestorationServices *restoration;
 	const OpenTTDSharedServices *shared;
@@ -100,7 +98,7 @@ void openttd_rust_object_build_area(const OpenTTDObjectServices *services, const
 void openttd_rust_object_accepted_cargo(const OpenTTDObjectServices *services, uint32_t tile, uint32_t *acceptance, uint64_t *always_accepted);
 void openttd_rust_object_produced_cargo(const OpenTTDObjectServices *services, uint32_t tile, uint32_t *produced);
 void openttd_rust_object_tile_loop(const OpenTTDObjectServices *services, uint32_t tile);
-uint8_t openttd_test_object_generate(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, OpenTTDCommandCost *tmp, OpenTTDCommandCost *aux, OpenTTDObjectGenerationFrame *frame);
+uint8_t openttd_test_object_generate(const OpenTTDObjectServices *services, const OpenTTDWorldServices *world, OpenTTDCommandCost *out, OpenTTDCommandCost *tmp, OpenTTDCommandCost *aux);
 void openttd_rust_object_terraform(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t z_new, Slope tileh_new);
 void openttd_rust_object_build_above(const OpenTTDObjectServices *services, OpenTTDCommandCost *out, uint32_t tile, uint16_t flags, int32_t height);
 }

@@ -758,6 +758,24 @@ class SimulationRuntimeTests(unittest.TestCase):
 
 
 class SimulationSpeedTests(unittest.TestCase):
+    def test_candidate_entries_follow_the_binary(self) -> None:
+        # A frozen candidate built before an entry's rename profiles its earlier name.
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / "openttd"
+            for data, expected in (
+                (b"7session15state_game_loop 8genworld15_generate_world", None),
+                (b"7session15state_game_loop 8genworld15__generate_world", None),
+                (
+                    b"openttd_rust_session_state_loop_abi 8genworld8generate",
+                    (ir.LEGACY_STATE_LOOP, ir.LEGACY_GENERATE),
+                ),
+            ):
+                binary.write_bytes(data)
+                with self.subTest(data=data):
+                    self.assertEqual(
+                        ir.candidate_entries(binary), expected or ir.CANDIDATE_ENTRIES
+                    )
+
     def test_candidate_profile_entries_name_rust_functions(self) -> None:
         # A renamed export toggles no collection, so every profile reports zero loop Ir.
         source = simulate.ROOT / "rust/openttd-kernels/src"
@@ -1021,8 +1039,8 @@ class InstructionSpeedTests(unittest.TestCase):
             rust.write_text(
                 'unsafe extern "C" {fn fixture_state_loop(); fn fixture_generate_world();}\n'
                 "pub mod session {#[inline(never)] pub fn state_game_loop(){unsafe{super::fixture_state_loop();}}}\n"
-                "pub mod genworld {#[inline(never)] pub fn generate(){unsafe{super::fixture_generate_world();}}}\n"
-                "fn main(){genworld::generate(); session::state_game_loop();}\n"
+                "pub mod genworld {#[inline(never)] pub fn _generate_world(){unsafe{super::fixture_generate_world();}}}\n"
+                "fn main(){genworld::_generate_world(); session::state_game_loop();}\n"
             )
             subprocess.run(
                 [

@@ -99,8 +99,6 @@ pub(crate) fn check_town_road_types(leaves: &Leaves) -> bool {
     }
     false
 }
-// Compatibility name for the scalar world-generation caller.
-pub(crate) use check_town_road_types as road_types;
 
 /// Get the cost for removing this house (`HouseSpec::GetRemovalCost`).
 /// Return the cost adjusted for inflation, etc.; `Money` multiplication saturates.

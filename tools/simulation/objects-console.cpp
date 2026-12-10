@@ -18,6 +18,7 @@ void ObjectProbeIncreaseProgress(GenWorldProgress);
 #include "console_internal.h"
 #include "saveload/saveload.h"
 #ifdef WITH_RUST
+#include "rust/world_generation_ffi.h"
 using HiddenObjectArea = OpenTTDObjectHiddenArea;
 static HiddenObjectArea HideObjectForTunnel(TileIndex t) { return openttd_rust_object_tunnel_hide(t.base(), Map::LogX()); }
 static void RestoreObjectFirstTile(HiddenObjectArea h) { openttd_rust_object_restore_first(h); }
@@ -363,9 +364,13 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 			bool caught = false;
 			try {
 #ifdef WITH_RUST
-				OpenTTDObjectGenerationFrame frame;
+				/* The world table's two progress calls reach the probe's injections; there is no world frame. */
+				static std::exception_ptr thrown;
+				OpenTTDWorldServices world{};
+				world.increase_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls) noexcept { try { ObjectProbeIncreaseProgress(cls); } catch (...) { thrown = std::current_exception(); return false; } return true; };
+				world.set_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls, uint32_t total) noexcept { try { ObjectProbeSetProgress(cls, total); } catch (...) { thrown = std::current_exception(); return false; } return true; };
 				CommandCost out, tmp, aux;
-				if (!openttd_test_object_generate(&GetRustObjectServices(), RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux), &frame)) std::rethrow_exception(frame.cancellation);
+				if (!openttd_test_object_generate(&GetRustObjectServices(), &world, RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux))) std::rethrow_exception(thrown);
 #else
 				GenerateObjects();
 #endif

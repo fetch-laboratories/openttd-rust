@@ -73,8 +73,6 @@ inline bool RustStationStopOnTownRoad() noexcept { return _settings_game.constru
 inline bool RustStationStopOnCompetitorRoad() noexcept { return _settings_game.construction.road_stop_on_competitor_road; }
 inline bool RustStationDistantJoin() noexcept { return _settings_game.station.distant_join_stations; }
 inline bool RustExtraDynamite() noexcept { return _settings_game.construction.extra_dynamite; }
-inline void RustSetMapHeightLimit(uint8_t height) noexcept { _settings_game.construction.map_height_limit = height; }
-inline void RustSetGenerationSeed(uint32_t seed) noexcept { _settings_game.game_creation.generation_seed = seed; }
 inline uint16_t OpenTTDSubsidyDuration() noexcept { return _settings_game.difficulty.subsidy_duration; }
 inline uint8_t RustSubsidyMultiplier() noexcept { return _settings_game.difficulty.subsidy_multiplier; }
 inline bool OpenTTDManualCargoDistribution(CargoType cargo) noexcept { return _settings_game.linkgraph.GetDistributionType(cargo) == DT_MANUAL; }
