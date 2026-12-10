@@ -20,7 +20,6 @@ inline uint16_t RustRoadTypeMaxSpeed(RoadType type) noexcept { return GetRoadTyp
 inline RoadType RustRoadVehicleType(const RoadVehicle *v) noexcept { return v->roadtype; }
 inline RoadTramType RustRoadTramType(RoadType type) noexcept { return GetRoadTramType(type); }
 inline void RustSetRoadType(TileIndex tile, RoadTramType kind, RoadType type) noexcept { SetRoadType(tile, kind, type); }
-inline bool RustCrossingReserved(uint32_t tile) noexcept { return HasCrossingReservation(TileIndex{tile}); }
 inline void RustSetCrossingReserved(uint32_t tile, bool reserved) noexcept { SetCrossingReservation(TileIndex{tile}, reserved); }
 inline void RustSetTownIndex(uint32_t tile, uint16_t town) noexcept { SetTownIndex(TileIndex{tile}, TownID(town)); }
 

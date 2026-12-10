@@ -706,7 +706,7 @@ impl<'a> Game<'a> {
     }
     /// `HasCrossingReservation(tile)`.
     fn has_crossing_reservation(&self, tile: TileIndex) -> bool {
-        (self.services.crossing_reserved)(tile.0)
+        self.world().has_crossing_reservation(tile)
     }
     /// `_settings_client.sound.ambient`.
     fn ambient(&self) -> bool {

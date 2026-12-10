@@ -258,7 +258,6 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     rail_type_max_speed: unreachable1,
     rail_type_powered_railtypes: unreachable1,
     // Road.
-    crossing_reserved: unreachable1,
     road_bits: unreachable3,
     road_powered: unreachable2,
     set_crossing_reserved: unreachable2,

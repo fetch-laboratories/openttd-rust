@@ -276,7 +276,7 @@ impl<'a> Pbs<'a> {
                 }
             }
             TileType::MP_ROAD => {
-                if w.is_level_crossing(tile) && !(s.crossing_reserved)(tile.0) {
+                if w.is_level_crossing(tile) && !w.has_crossing_reservation(tile) {
                     (s.set_crossing_reserved)(tile.0, true);
                     crate::train::update_level_crossing(self.train(), s, tile, false, false);
                     return true;

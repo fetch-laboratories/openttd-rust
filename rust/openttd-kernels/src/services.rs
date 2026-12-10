@@ -359,8 +359,6 @@ pub struct Services {
     /// `RailTypeInfo::powered_railtypes`.
     pub rail_type_powered_railtypes: extern "C" fn(*const crate::rail::RailTypeInfo) -> u64,
     // Road.
-    /// `HasCrossingReservation(tile)`.
-    pub crossing_reserved: extern "C" fn(u32) -> bool,
     /// `GetAnyRoadBits(tile, rtt, straight_tunnel_bridge_entrance)`.
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
     /// `HasPowerOnRoad(enginetype, tiletype)`.
@@ -932,7 +930,6 @@ crate::abi::layouts! {
         rail_type_max_speed,
         rail_type_powered_railtypes,
         // Road.
-        crossing_reserved,
         road_bits,
         road_powered,
         set_crossing_reserved,
@@ -1217,7 +1214,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         rail_type_max_speed: crate::test_tables::unreachable1,
         rail_type_powered_railtypes: crate::test_tables::unreachable1,
         // Road.
-        crossing_reserved: flag,
         road_bits: bits,
         road_powered: two_types,
         set_crossing_reserved: set_reserved,

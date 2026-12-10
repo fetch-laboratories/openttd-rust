@@ -638,7 +638,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_max_speed = [](const RailTypeInfo *rti) noexcept { return rti->max_speed; },
 	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
 	/* Road. */
-	.crossing_reserved = RustCrossingReserved,
 	.road_bits = Shared_road_bits,
 	.road_powered = Shared_road_powered,
 	.set_crossing_reserved = RustSetCrossingReserved,
