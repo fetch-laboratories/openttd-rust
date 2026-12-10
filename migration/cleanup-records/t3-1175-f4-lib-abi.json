@@ -568,5 +568,33 @@
   "reason": "#1175: Was under the module-wide `#[allow(unsafe_code)]` on `mod ship_yapf` in lib.rs (decision 5 of the F4 plan). Binds the test assertion policy with `bind_test_policy` and builds a native vehicle record.",
   "retiring_owner": "#3",
   "retirement_condition": "Retires when the assertion policy and vehicle records are Rust-owned, so a test binds and builds them safely. #3 tracks the remaining modules."
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | openttd_rust_admin_conversion_create_from_json": 1,
+   "rust/expanded.rs | openttd_rust_admin_conversion_create_to_json": 1,
+   "rust/expanded.rs | openttd_rust_consumer_char_if_in": 1,
+   "rust/expanded.rs | openttd_rust_consumer_char_if_not_in": 1,
+   "rust/expanded.rs | openttd_rust_consumer_find_char_in": 1,
+   "rust/expanded.rs | openttd_rust_consumer_find_char_not_in": 1,
+   "rust/expanded.rs | openttd_rust_widget_parser_create_window": 1
+  },
+  "reason": "#1175 F4, decisions 8 and 10: four exports chose among original operations by a `mode`, `member`, `direction` or `window` argument, opcode dispatch that porting.md's design faults forbid in a finished file. Each original operation gets its own export: `Find`, `FindCharIn`, `FindCharNotIn`, `PeekCharIfIn` and `PeekCharIfNotIn` replace `openttd_rust_consumer_find` and `_character`; `ScriptAdminConvertToJSON` and `ScriptAdminConvertFromJSON` each create their own admin conversion engine; `MakeNWidgets` and `MakeWindowNWidgetTree` each create their own widget parser. Decision 9 deletes `openttd_rust_cargo_plan`, so the net is four.",
+  "existing_alternatives": "Keeping the selector argument leaves the opcode carrier in the finished files. A typed Rust function behind one export still chooses at run time what the original chooses by calling a different function.",
+  "retiring_owner": "#3",
+  "retirement_condition": "Each export retires with its native caller: the `StringConsumer` members in `src/core/string_consumer.cpp` and `.hpp`, the two admin conversion entries in `src/script/admin_conversion.cpp`, and `MakeNWidgets` and `MakeWindowNWidgetTree` in `src/widget.cpp`, when those bodies are Rust. #3 tracks the remaining modules."
+ },
+ {
+  "kind": "growth",
+  "counter": "tools_cpp",
+  "added": {
+   "tools/migration/admin-conversion-comparison.cpp": 6
+  },
+  "reason": "#1175 F4, decision 10: the admin conversion comparison counts created and destroyed engines by wrapping the create export with the linker. The one create export became two, one per original entry, so the fixture wraps both; the two `openttd_rust_cargo_plan` checks that decision 9 deletes from `tools/migration/windows-abi.cpp` offset two of the six lines.",
+  "existing_alternatives": "Wrapping one constructor would leave the other direction's engines uncounted, and the comparison's owner balance would stop observing it.",
+  "retiring_owner": "#3",
+  "retirement_condition": "Retires with the admin conversion comparison fixture, when the Squirrel admin conversion runs in Rust and its comparison no longer links the native entries. #3 tracks the remaining modules."
  }
 ]
