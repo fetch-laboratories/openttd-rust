@@ -42,7 +42,7 @@ impl RoadStopStatusFlags {
     /// Native `EnumBitSet::Test`.
     #[must_use]
     pub const fn test(self, element: RoadStopStatusFlag) -> bool {
-        self.0 & Self::from_element(element).0 != 0
+        crate::base_bitset_type::test(self.0 as u64, element.0)
     }
 
     /// Native `EnumBitSet::Any`.
