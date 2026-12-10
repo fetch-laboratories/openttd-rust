@@ -195,13 +195,11 @@ const OpenTTDNetworkCommandServices &GetRustNetworkCommandServices() noexcept
 		.callback = [](size_t index) noexcept { return reinterpret_cast<const void *>(_callback_table[index]); },
 		.callback_count = _callback_table.size(),
 		.company = &GetRustCompanyServices(),
-		.control_action = [](OpenTTDByteSpan data) noexcept { return static_cast<uint8_t>(std::get<0>(EndianBufferReader::ToValue<CommandTraits<CMD_COMPANY_CTRL>::Args>(std::span(data.data, data.size)))); },
 		.execute = [](const OpenTTDCommandPacket *cp, size_t cb_index) noexcept {
 			assert(cb_index < _callback_tuple_size);
 			assert(_cmd_dispatch[cp->cmd].Unpack[cb_index] != nullptr);
 			_cmd_dispatch[cp->cmd].Unpack[cb_index](*cp);
 		},
-		.execute_past = []() noexcept { FatalError("[net] Trying to execute a packet in the past!"); },
 		.has_unpack = [](uint8_t cmd, size_t callback) noexcept { return _cmd_dispatch[cmd].Unpack[callback] != nullptr; },
 		.network = GetRustNetworkFrameServices,
 		.next_client = [](size_t from, OpenTTDNetworkCommandClient *client) noexcept {

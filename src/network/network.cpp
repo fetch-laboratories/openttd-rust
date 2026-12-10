@@ -951,7 +951,6 @@ const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept
 		.socket_delete = RustDeleteNetworkSocket,
 		.sync_log = []() noexcept { NetworkSyncLog(); },
 		.tcp = &GetRustNetworkTcpServices(),
-		.text_append = RustStringAppend,
 		.text_reset = [](void *text) noexcept { *static_cast<std::string *>(text) = {}; },
 	};
 	return services;

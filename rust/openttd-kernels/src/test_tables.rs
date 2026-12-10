@@ -1237,9 +1237,7 @@ pub(crate) const NETWORK_COMMAND: crate::network_command::Services =
         callback: unreachable1,
         callback_count: 0,
         company: &COMPANY,
-        control_action: unreachable1,
         execute: unreachable2,
-        execute_past: unreachable0,
         has_unpack: unreachable2,
         network: unreachable0,
         next_client: unreachable2,
@@ -1272,7 +1270,6 @@ pub(crate) const NETWORK_FRAME: crate::network_frame::Services = crate::network_
     socket_delete: unreachable1,
     sync_log: unreachable0,
     tcp: &NETWORK_TCP,
-    text_append: unreachable3,
     text_reset: unreachable1,
 };
 

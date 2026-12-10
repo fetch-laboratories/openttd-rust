@@ -94,7 +94,6 @@ pub struct Services {
     /// The server's daily `sync:` desync log line.
     pub sync_log: extern "C" fn(),
     pub tcp: &'static crate::network_tcp::Services,
-    pub text_append: extern "C" fn(*mut c_void, *const u8, usize),
     pub text_reset: extern "C" fn(*mut c_void),
 }
 
@@ -151,9 +150,7 @@ pub(crate) fn packet_recv_string(
             crate::string_type::StringValidationSettings::from_element(
                 crate::string_type::StringValidationSetting::ReplaceWithQuestionMark,
             ),
-            |bytes| {
-                (s.text_append)(text, bytes.as_ptr(), bytes.len());
-            },
+            |bytes| crate::string_services::append(text, bytes),
         );
     }
 }
@@ -920,7 +917,6 @@ crate::abi::layouts! {
         socket_delete,
         sync_log,
         tcp,
-        text_append,
         text_reset,
     };
 }

@@ -40,7 +40,6 @@ struct OpenTTDNetworkFrameServices {
 	void (*socket_delete)(void *) noexcept OPENTTD_SERVICE_DEFAULT(socket_delete);
 	void (*sync_log)() noexcept OPENTTD_SERVICE_DEFAULT(sync_log);
 	const OpenTTDNetworkTcpServices *tcp;
-	void (*text_append)(void *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(text_append);
 	void (*text_reset)(void *) noexcept OPENTTD_SERVICE_DEFAULT(text_reset);
 };
 const OpenTTDNetworkFrameServices &GetRustNetworkFrameServices() noexcept;

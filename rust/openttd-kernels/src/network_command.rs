@@ -168,9 +168,7 @@ pub struct Services {
     pub callback: extern "C" fn(usize) -> *const c_void,
     pub callback_count: usize,
     pub company: &'static crate::company::Services,
-    pub control_action: extern "C" fn(ByteSpan) -> u8,
     pub execute: extern "C" fn(*const CommandPacket, usize),
-    pub execute_past: extern "C" fn(),
     pub has_unpack: extern "C" fn(u8, usize) -> bool,
     pub network: extern "C" fn() -> &'static crate::network_frame::Services,
     pub next_client: extern "C" fn(usize, *mut Client) -> bool,
@@ -320,7 +318,10 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             if crate::network_frame::frame_counter() > (*cp).frame {
                 /* If we reach here, it means for whatever reason, we've already executed
                  * past the command we need to execute. */
-                (s.execute_past)();
+                crate::error_func::fatal_error(
+                    session.shared(),
+                    "[net] Trying to execute a packet in the past!",
+                );
             }
 
             /* We can execute this command */
@@ -765,7 +766,8 @@ pub(crate) fn receive_client(
      * something pretty naughty (or a bug), and will be kicked
      */
     let cca = if cp.cmd == Commands::CMD_COMPANY_CTRL {
-        CompanyCtrlAction((s.control_action)(cp.data.span()))
+        // `std::get<0>` of `CmdCompanyCtrl`'s arguments.
+        CompanyCtrlAction(EndianBufferReader::new(cp.data.as_slice()).read_u8())
     } else {
         CompanyCtrlAction::CCA_NEW
     };
@@ -859,9 +861,7 @@ crate::abi::layouts! {
         callback,
         callback_count,
         company,
-        control_action,
         execute,
-        execute_past,
         has_unpack,
         network,
         next_client,

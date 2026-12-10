@@ -16,9 +16,7 @@ struct OpenTTDNetworkCommandServices {
 	const void *(*callback)(size_t) noexcept OPENTTD_SERVICE_DEFAULT(callback);
 	size_t callback_count;
 	const OpenTTDCompanyServices *company;
-	uint8_t (*control_action)(OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(control_action);
 	void (*execute)(const OpenTTDCommandPacket *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(execute);
-	void (*execute_past)() noexcept OPENTTD_SERVICE_DEFAULT(execute_past);
 	bool (*has_unpack)(uint8_t, size_t) noexcept OPENTTD_SERVICE_DEFAULT(has_unpack);
 	const OpenTTDNetworkFrameServices &(*network)() noexcept OPENTTD_SERVICE_DEFAULT(network);
 	bool (*next_client)(size_t, OpenTTDNetworkCommandClient *) noexcept OPENTTD_SERVICE_DEFAULT(next_client);
