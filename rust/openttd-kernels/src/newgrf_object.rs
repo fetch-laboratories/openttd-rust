@@ -107,7 +107,10 @@ impl ClassSpec for crate::objects::ObjectSpec {
         &OBJECT_SERVICES
     }
     /// `ObjectClass::IsUIAvailable`.
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "Dereferences the object table the instantiation's service table names."
+    )]
     fn is_ui_available(class: crate::newgrf_class::ClassRef<Self>, index: u32) -> bool {
         // SAFETY: Only the object instantiation's table names the object table.
         crate::objects::is_ever_available(

@@ -12,7 +12,7 @@
 use crate::company_type::CompanyID;
 use crate::rail_type::{RAILTYPE_END, RailType};
 use crate::raw_field::read_field;
-use crate::road_type::{ROADTYPE_END, RoadTramType};
+use crate::road_type::{ROADTYPE_END, RoadTramType, RoadType};
 
 /// `COMPANY_MAX_LOAN_DEFAULT`: the max loan of a company that follows the economy's.
 pub const COMPANY_MAX_LOAN_DEFAULT: i64 = i64::MIN;
@@ -34,10 +34,6 @@ pub struct CompanyInfrastructure {
     pub airport: u32,
 }
 
-#[allow(
-    unsafe_code,
-    reason = "Access the live native CompanyInfrastructure with field-sized raw loads and stores, ending each access before callbacks."
-)]
 impl CompanyInfrastructure {
     /// Resolve `Company::Get(id)->infrastructure` once at the original entry point.
     pub(crate) fn get(shared: &crate::services::Services, id: CompanyID) -> *mut Self {
@@ -46,26 +42,34 @@ impl CompanyInfrastructure {
     /// Add a wrapping count to the original rail field.
     ///
     /// # Safety
-    /// `this` points to live, writable, serialized native infrastructure and `kind` meets the original array subscript precondition.
-    pub(crate) unsafe fn add_rail(this: *mut Self, kind: crate::rail_type::RailType, delta: u32) {
+    /// `this` points to live, writable, serialized native infrastructure and `rt` meets the original array subscript precondition.
+    #[allow(
+        unsafe_code,
+        reason = "Adds to the live native `rail` counter with a field-sized raw load and store, as the original's `c->infrastructure.rail[rt] += n`."
+    )]
+    pub(crate) unsafe fn add_rail(this: *mut Self, rt: RailType, delta: u32) {
         // SAFETY: The caller preserves native lifetime, serialization and indexing contracts.
         unsafe {
             let field = std::ptr::addr_of_mut!((*this).rail)
                 .cast::<u32>()
-                .add(usize::from(kind.0));
+                .add(usize::from(rt.0));
             field.write(field.read().wrapping_add(delta));
         }
     }
     /// Add a wrapping count to the original road field.
     ///
     /// # Safety
-    /// `this` points to live, writable, serialized native infrastructure and `kind` meets the original array subscript precondition.
-    pub(crate) unsafe fn add_road(this: *mut Self, kind: crate::road_type::RoadType, delta: u32) {
+    /// `this` points to live, writable, serialized native infrastructure and `rt` meets the original array subscript precondition.
+    #[allow(
+        unsafe_code,
+        reason = "Adds to the live native `road` counter with a field-sized raw load and store, as the original's `c->infrastructure.road[rt] += n`."
+    )]
+    pub(crate) unsafe fn add_road(this: *mut Self, rt: RoadType, delta: u32) {
         // SAFETY: The caller preserves native lifetime, serialization and indexing contracts.
         unsafe {
             let field = std::ptr::addr_of_mut!((*this).road)
                 .cast::<u32>()
-                .add(usize::from(kind.0));
+                .add(usize::from(rt.0));
             field.write(field.read().wrapping_add(delta));
         }
     }
@@ -73,6 +77,10 @@ impl CompanyInfrastructure {
     ///
     /// # Safety
     /// `this` points to live, writable, serialized native infrastructure.
+    #[allow(
+        unsafe_code,
+        reason = "Adds to the live native `signal` counter with a field-sized raw load and store, as the original's `c->infrastructure.signal += n`."
+    )]
     pub(crate) unsafe fn add_signal(this: *mut Self, delta: u32) {
         // SAFETY: The caller preserves native lifetime, serialization and indexing contracts.
         unsafe {
@@ -84,6 +92,10 @@ impl CompanyInfrastructure {
     ///
     /// # Safety
     /// `this` points to live, writable, serialized native infrastructure.
+    #[allow(
+        unsafe_code,
+        reason = "Adds to the live native `station` counter with a field-sized raw load and store, as the original's `c->infrastructure.station += n`."
+    )]
     pub(crate) unsafe fn add_station(this: *mut Self, delta: u32) {
         // SAFETY: The caller preserves native lifetime, serialization and indexing contracts.
         unsafe {
@@ -95,6 +107,10 @@ impl CompanyInfrastructure {
     ///
     /// # Safety
     /// `this` points to live, writable, serialized native infrastructure.
+    #[allow(
+        unsafe_code,
+        reason = "Adds to the live native `airport` counter with a field-sized raw load and store, as the original's `c->infrastructure.airport += n`."
+    )]
     pub(crate) unsafe fn add_airport(this: *mut Self, delta: u32) {
         // SAFETY: The caller preserves native lifetime, serialization and indexing contracts.
         unsafe {
@@ -106,6 +122,10 @@ impl CompanyInfrastructure {
     ///
     /// # Safety
     /// `this` points to live, writable, serialized native infrastructure.
+    #[allow(
+        unsafe_code,
+        reason = "Adds to the live native `water` counter with a field-sized raw load and store, as the original's `c->infrastructure.water += n`."
+    )]
     pub(crate) unsafe fn add_water(this: *mut Self, delta: u32) {
         // SAFETY: The caller keeps the native record live and serialized; no reference escapes.
         unsafe {
@@ -117,6 +137,10 @@ impl CompanyInfrastructure {
     ///
     /// # Safety
     /// The native record is live and serialized throughout this non-reentrant calculation.
+    #[allow(
+        unsafe_code,
+        reason = "Reads each live native `rail` counter with a field-sized raw load, as the original's `std::accumulate` over `rail`."
+    )]
     pub(crate) unsafe fn get_rail_total(this: *const Self) -> u32 {
         (RailType::RAILTYPE_BEGIN.0..RAILTYPE_END).fold(0_u32, |total, rt| {
             total.wrapping_add(read_field!(this, rail[usize::from(rt)]))
@@ -126,14 +150,24 @@ impl CompanyInfrastructure {
     ///
     /// # Safety
     /// The native record is live and serialized throughout this non-reentrant calculation.
+    #[allow(
+        unsafe_code,
+        reason = "Calls `get_road_tram_total`, whose contract this function's caller meets, as the original's `GetRoadTramTotal(RTT_ROAD)`."
+    )]
     pub(crate) unsafe fn get_road_total(this: *const Self) -> u32 {
+        // SAFETY: This function's caller meets `get_road_tram_total`'s contract, which is its own.
         unsafe { crate::company_cmd::get_road_tram_total(this, RoadTramType::RTT_ROAD) }
     }
     /// `GetTramTotal`.
     ///
     /// # Safety
     /// The native record is live and serialized throughout this non-reentrant calculation.
+    #[allow(
+        unsafe_code,
+        reason = "Calls `get_road_tram_total`, whose contract this function's caller meets, as the original's `GetRoadTramTotal(RTT_TRAM)`."
+    )]
     pub(crate) unsafe fn get_tram_total(this: *const Self) -> u32 {
+        // SAFETY: This function's caller meets `get_road_tram_total`'s contract, which is its own.
         unsafe { crate::company_cmd::get_road_tram_total(this, RoadTramType::RTT_TRAM) }
     }
 }
