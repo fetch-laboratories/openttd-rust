@@ -697,9 +697,7 @@ pub(crate) unsafe fn catchment_covers_town(state: *mut Service, t: TownID, c: &C
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
     while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
-        if TileType((c.s.tile_type)(tile.0)) == TileType::MP_HOUSE
-            && TownID((c.s.town_index)(tile.0)) == t
-        {
+        if TileType((c.s.tile_type)(tile.0)) == TileType::MP_HOUSE && c.town_index(tile) == t {
             return true;
         }
         unsafe { it.advance(bitmap, c.map, check) };
