@@ -13,7 +13,7 @@ A merge is one merged PR, counted from the first-parent history of `origin/rust-
   - It passes review.
 
   A checkpoint that increases fork C++ does not merge; take the [cost decision](planning.md#cost-decisions) first.
-- Cleanup-stage PRs instead pass their stream's proof in the roadmap, grow neither fork C++ nor the boundary, and merge on review and the queue's Full. A #734/#735 PR finishes every file it touches ([work order](roadmap.md#cleanup-work-order)).
+- Cleanup-stage PRs instead pass their stream's proof in the roadmap, grow neither fork C++ nor the boundary, and merge on review and the queue's Full. A #734/#735 file pass finishes the files its work order names, with their test modules ([sizing](planning.md#sizing)); its edits to other files are mechanical caller edits.
   - Callback slots may grow where a pass replaces a carrier written for one call site with shared typed accessors, and fork C++ does not grow with them. The porting reviewer accepts the growth record, and the record names the pass or owner that retires the slots.
 - A completion claim, in a PR or the roadmap, names only the scope delivered.
 - A work order may batch small maintenance items in one PR: cleanups, coverage, speed, tooling and fidelity fixes.
