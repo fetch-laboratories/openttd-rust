@@ -397,7 +397,7 @@ impl<'a> House<'a> {
             || company == CompanyID::WATER
             || company == CompanyID::NONE
             || (self.l.environment.editor)()
-            || self.l.generating_world()
+            || crate::genworld::generating()
         {
             return true;
         }

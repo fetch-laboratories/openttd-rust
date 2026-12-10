@@ -2322,7 +2322,7 @@ impl<'a> Ctx<'a> {
     /// Pre: `invalidate == true` implies `_generating_world == true`.
     fn update_nearest_town_for_road_tiles(&self, invalidate: bool) {
         self.world
-            .assert_with(|| !invalidate || self.town.generating_world());
+            .assert_with(|| !invalidate || crate::genworld::generating());
 
         for t in Map::iterate(self.map_size()) {
             if self.world.is_tile_type(t, TileType::MP_ROAD)

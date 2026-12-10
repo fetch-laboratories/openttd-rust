@@ -1094,9 +1094,6 @@ impl Leaves {
         // SAFETY: Every town table points at its live immutable shared services.
         unsafe { &*self.shared }
     }
-    pub(crate) fn generating_world(&self) -> bool {
-        crate::genworld::generating()
-    }
     pub(crate) fn next_town(&self, from: u32) -> u32 {
         (self.shared().town_next_id)(from)
     }
@@ -1716,7 +1713,7 @@ impl Engine<'_> {
         {
             if chance16(self.services, 1, 8) {
                 let mut res = false;
-                if !self.leaves.generating_world() && chance16(self.services, 1, 10) {
+                if !crate::genworld::generating() && chance16(self.services, 1, 10) {
                     /* Note: Do not replace "^ SLOPE_ELEVATED" with ComplementSlope(). The slope might be steep. */
                     let edges = if chance16(self.services, 1, 16) {
                         cur_slope
@@ -2872,10 +2869,10 @@ impl Engine<'_> {
         self.set_num_houses(self.num_houses().wrapping_add(1));
         let mut construction_counter = 0;
         let mut construction_stage = 0;
-        if self.leaves.generating_world() || (self.leaves.environment.editor)() || house_completed {
+        if crate::genworld::generating() || (self.leaves.environment.editor)() || house_completed {
             let construction_random = self.services.random();
             construction_stage = TOWN_HOUSE_COMPLETED;
-            if self.leaves.generating_world()
+            if crate::genworld::generating()
                 && !HouseExtraFlags((self.leaves.house_extra_flags)(house))
                     .test(HouseExtraFlag::BuildingIsHistorical)
                 && chance16(self.services, 1, 7)
@@ -3036,7 +3033,7 @@ impl Engine<'_> {
             probability_max -= probability;
             let hs = (self.leaves.house_placement)(house);
             let extra_flags = || HouseExtraFlags((self.leaves.house_extra_flags)(house));
-            if !self.leaves.generating_world()
+            if !crate::genworld::generating()
                 && !(self.leaves.environment.editor)()
                 && extra_flags().test(HouseExtraFlag::BuildingIsHistorical)
             {

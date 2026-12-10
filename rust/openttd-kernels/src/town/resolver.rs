@@ -647,7 +647,7 @@ pub(crate) unsafe fn house_get_variable(
             // Construction stage.
             0x40 => u32::from(TOWN_HOUSE_COMPLETED) | (scope.view as u32).wrapping_shl(2),
             0x41..=0x44 | 0x46 | 0x47 | 0x60..=0x65 | 0x67 => 0,
-            0x45 => u32::from(l.generating_world()),
+            0x45 => u32::from(crate::genworld::generating()),
             // Class and ID of nearby house.
             0x66 => u32::MAX,
             0x7A => (s.badges)(scope.house_id).get_badge_variable_result(
@@ -706,7 +706,7 @@ pub(crate) unsafe fn house_get_variable(
             )
         },
         // Whether the town is being created or just expanded.
-        0x45 => u32::from(l.generating_world()),
+        0x45 => u32::from(crate::genworld::generating()),
         // Current animation frame.
         0x46 => {
             if is_house(tile) {
