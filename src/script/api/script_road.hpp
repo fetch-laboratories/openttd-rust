@@ -148,7 +148,7 @@ public:
 	 * @game @pre ScriptCompanyMode::IsValid().
 	 * @return True if this RoadType can be used.
 	 */
-	static bool IsRoadTypeAvailable(RoadType road_type) { return openttd_rust_script_road_is_type_available(&GetRustScriptHostServices(), static_cast<int32_t>(road_type)); }
+	static bool IsRoadTypeAvailable(RoadType road_type) { return openttd_rust_script_road_is_type_available(&GetRustScriptHostServices(), static_cast<int32_t>(road_type)) != 0; }
 
 	/**
 	 * Get the current RoadType set for all ScriptRoad functions.
@@ -180,7 +180,7 @@ public:
 	 * @pre ScriptRoad::IsRoadTypeAvailable(road_road_type).
 	 * @return Whether a road vehicle built for 'engine_road_type' has power on 'road_road_type'.
 	 */
-	static bool RoadVehHasPowerOnRoad(ScriptRoad::RoadType engine_road_type, ScriptRoad::RoadType road_road_type) { return openttd_rust_script_road_powered(&GetRustScriptHostServices(), static_cast<int32_t>(engine_road_type), static_cast<int32_t>(road_road_type)); }
+	static bool RoadVehHasPowerOnRoad(ScriptRoad::RoadType engine_road_type, ScriptRoad::RoadType road_road_type) { return openttd_rust_script_road_powered(&GetRustScriptHostServices(), static_cast<int32_t>(engine_road_type), static_cast<int32_t>(road_road_type)) != 0; }
 
 
 	/**
@@ -205,7 +205,7 @@ public:
 	 * @pre IsRoadTypeAvailable(road_type).
 	 * @return True if the tile contains a RoadType object.
 	 */
-	static bool HasRoadType(TileIndex tile, RoadType road_type) { return openttd_rust_script_road_has_type(&GetRustScriptHostServices(), tile.base(), static_cast<int32_t>(road_type)); }
+	static bool HasRoadType(TileIndex tile, RoadType road_type) { return openttd_rust_script_road_has_type(&GetRustScriptHostServices(), tile.base(), static_cast<int32_t>(road_type)) != 0; }
 
 	/**
 	 * Checks whether the given tiles are directly connected, i.e. whether

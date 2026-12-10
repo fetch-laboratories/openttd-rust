@@ -36,7 +36,7 @@
 /* static */ bool ScriptRoad::ConvertRoadType(TileIndex start_tile, TileIndex end_tile, RoadType road_type)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_road_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(road_type))) return false;
+	if (openttd_rust_script_road_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(road_type)) == 0) return false;
 
 	return ScriptObject::Command<CMD_CONVERT_ROAD>::Do(start_tile, end_tile, (::RoadType)road_type, false);
 }

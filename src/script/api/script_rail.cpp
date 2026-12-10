@@ -34,7 +34,7 @@
 /* static */ bool ScriptRail::ConvertRailType(TileIndex start_tile, TileIndex end_tile, ScriptRail::RailType convert_to)
 {
 	EnforceCompanyModeValid(false);
-	if (!openttd_rust_script_rail_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(convert_to))) return false;
+	if (openttd_rust_script_rail_convert(&GetRustScriptHostServices(), start_tile.base(), end_tile.base(), static_cast<int32_t>(convert_to)) == 0) return false;
 
 	return ScriptObject::Command<CMD_CONVERT_RAIL>::Do(start_tile, end_tile, (::RailType)convert_to, false);
 }

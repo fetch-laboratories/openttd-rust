@@ -153,7 +153,7 @@ public:
 	 * @param rail_type The RailType to check for.
 	 * @return True if this RailType can be used.
 	 */
-	static bool IsRailTypeAvailable(RailType rail_type) { return openttd_rust_script_rail_is_type_available(&GetRustScriptHostServices(), static_cast<int32_t>(rail_type)); }
+	static bool IsRailTypeAvailable(RailType rail_type) { return openttd_rust_script_rail_is_type_available(&GetRustScriptHostServices(), static_cast<int32_t>(rail_type)) != 0; }
 
 	/**
 	 * Get the current RailType set for all ScriptRail functions.
@@ -177,7 +177,7 @@ public:
 	 * @note Even if a train can run on a RailType that doesn't mean that it'll be
 	 *   able to power the train. Use TrainHasPowerOnRail for that.
 	 */
-	static bool TrainCanRunOnRail(ScriptRail::RailType engine_rail_type, ScriptRail::RailType track_rail_type) { return openttd_rust_script_rail_train_can_run(&GetRustScriptHostServices(), static_cast<int32_t>(engine_rail_type), static_cast<int32_t>(track_rail_type)); }
+	static bool TrainCanRunOnRail(ScriptRail::RailType engine_rail_type, ScriptRail::RailType track_rail_type) { return openttd_rust_script_rail_train_can_run(&GetRustScriptHostServices(), static_cast<int32_t>(engine_rail_type), static_cast<int32_t>(track_rail_type)) != 0; }
 
 	/**
 	 * Check if a train build for a rail type has power on another rail type.
@@ -187,7 +187,7 @@ public:
 	 * @pre ScriptRail::IsRailTypeAvailable(track_rail_type).
 	 * @return Whether a train build for 'engine_rail_type' has power on 'track_rail_type'.
 	 */
-	static bool TrainHasPowerOnRail(ScriptRail::RailType engine_rail_type, ScriptRail::RailType track_rail_type) { return openttd_rust_script_rail_train_has_power(&GetRustScriptHostServices(), static_cast<int32_t>(engine_rail_type), static_cast<int32_t>(track_rail_type)); }
+	static bool TrainHasPowerOnRail(ScriptRail::RailType engine_rail_type, ScriptRail::RailType track_rail_type) { return openttd_rust_script_rail_train_has_power(&GetRustScriptHostServices(), static_cast<int32_t>(engine_rail_type), static_cast<int32_t>(track_rail_type)) != 0; }
 
 	/**
 	 * Get the RailType that is used on a tile.
