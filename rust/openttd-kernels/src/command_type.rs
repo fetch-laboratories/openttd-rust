@@ -8,13 +8,6 @@
 //! `command_type.h` command identifiers, flags, types and pause levels.
 //! `services.cpp` asserts every value.
 
-/// `Commands::CMD_COMPANY_ALLOW_LIST_CTRL`.
-pub const CMD_COMPANY_ALLOW_LIST_CTRL: u8 = Commands::CMD_COMPANY_ALLOW_LIST_CTRL.0;
-/// `Commands::CMD_RENAME_PRESIDENT`.
-pub const CMD_RENAME_PRESIDENT: u8 = Commands::CMD_RENAME_PRESIDENT.0;
-/// `Commands::CMD_END`.
-pub const CMD_END: u8 = Commands::CMD_END.0;
-
 /// Primitive mask adapters retained for existing consumers.
 impl CommandFlag {
     /// `CommandFlag::Offline`.

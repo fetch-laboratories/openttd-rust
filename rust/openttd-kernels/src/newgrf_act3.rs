@@ -8,7 +8,7 @@
 )]
 pub(crate) mod loading;
 use crate::cargo_registry::{get_cargo_translation_table_raw, get_cargo_type_by_label};
-use crate::cargo_type::{INVALID_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::debug::{Char, grf_msg};
 use crate::newgrf_commons::{SG_DEFAULT_NA, SG_PURCHASE};
 use std::ffi::c_void;
@@ -29,7 +29,7 @@ pub(crate) fn translate_cargo(feature: u8, cargo: u8, file: *const c_void) -> u8
             cargo,
             (crate::cargo_registry::file_cargo_count_raw(file) as u32).wrapping_sub(1)
         );
-        return INVALID_CARGO;
+        return CargoType::INVALID_CARGO.0;
     }
     let cl = table.as_slice()[usize::from(cargo)];
     if cl == crate::cargo_type::CargoLabel::CT_INVALID {
@@ -38,7 +38,7 @@ pub(crate) fn translate_cargo(feature: u8, cargo: u8, file: *const c_void) -> u8
             "TranslateCargo: Cargo type {} not available in this climate, skipping.",
             cargo
         );
-        return INVALID_CARGO;
+        return CargoType::INVALID_CARGO.0;
     }
     let label = cl.0;
     let result = get_cargo_type_by_label(cl).0;
@@ -51,7 +51,7 @@ pub(crate) fn translate_cargo(feature: u8, cargo: u8, file: *const c_void) -> u8
             Char(label.to_be_bytes()[2]),
             Char(label.to_be_bytes()[3])
         );
-        return INVALID_CARGO;
+        return CargoType::INVALID_CARGO.0;
     }
     grf_msg!(
         6,

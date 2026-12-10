@@ -1,16 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Shared constants of `industry_type.h`.
-/// Native `NUM_INDUSTRYTYPES`.
-pub const NUM_INDUSTRYTYPES: u8 = IndustryType::NUM_INDUSTRYTYPES.0;
-/// Native `IT_INVALID`.
-pub const IT_INVALID: u8 = IndustryType::IT_INVALID.0;
-/// Native `NEW_INDUSTRYTILEOFFSET`.
-pub const NEW_INDUSTRYTILEOFFSET: u16 = IndustryGfx::NEW_INDUSTRYTILEOFFSET.0;
-
-/// Native `NEW_INDUSTRYOFFSET`.
-pub const NEW_INDUSTRYOFFSET: u16 = IndustryType::NEW_INDUSTRYOFFSET.0 as u16;
-/// Native `NUM_INDUSTRYTILES`.
-pub const NUM_INDUSTRYTILES: u16 = IndustryGfx::NUM_INDUSTRYTILES.0;
 
 /// Native `INDUSTRY_NUM_INPUTS`.
 pub const INDUSTRY_NUM_INPUTS: usize = 16;

@@ -4,7 +4,7 @@
 use super::founding::FoundingServices;
 use super::{Engine, State, TownAction, TownActions, TownId, TownRef, engine};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, OWNER_NONE};
+use crate::company_type::{CompanyID, Owner};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::Map;
 use crate::movement::native_assert;
@@ -20,7 +20,7 @@ use crate::station::BaseStation;
 use crate::station::Station;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
-use crate::strings_type::{EncodedString, INVALID_STRING_ID};
+use crate::strings_type::{EncodedString, StringID};
 use crate::table::strings::{
     STR_COMPANY_NAME, STR_ERROR_BRIBE_FAILED, STR_ERROR_STATUE_NO_SUITABLE_PLACE,
     STR_ERROR_TOO_MANY_OBJECTS, STR_NEWS_EXCLUSIVE_RIGHTS_DESCRIPTION_MINUTES,
@@ -222,7 +222,7 @@ impl<'a> Commands<'a> {
         e
     }
     fn error(&self, out: *mut CommandCost) {
-        (self.cost.error)(out, INVALID_STRING_ID);
+        (self.cost.error)(out, StringID::INVALID_STRING_ID.0);
     }
     fn deity(&self, out: *mut CommandCost, id: TownId) -> Option<TownRef> {
         if self.current_company() != CompanyID::DEITY {
@@ -254,7 +254,7 @@ impl<'a> Commands<'a> {
         // SAFETY: Immutable table; original Backup scope restores after the command.
         let command = unsafe { &*self.f.command };
         let old = (command.finance.current_company)();
-        (command.finance.set_current_company)(OWNER_NONE);
+        (command.finance.set_current_company)(Owner::NONE.0);
         let okay = self.clear(out, tile, flags);
         (command.finance.set_current_company)(old);
         okay
@@ -1087,7 +1087,11 @@ pub(crate) unsafe fn cmd_do_town_action(
         (unsafe { &*c.f.growth }.dirty_authority)(u32::from(id));
         w::hit(w::TOWN_COMMAND_ACTION);
     }
-    (c.cost.expense_money)(out, crate::economy_type::EXPENSES_OTHER, price);
+    (c.cost.expense_money)(
+        out,
+        crate::economy_type::ExpensesType::EXPENSES_OTHER.0,
+        price,
+    );
 }
 impl Commands<'_> {
     /// Original `_town_action_proc` dispatch; return false after writing an error.

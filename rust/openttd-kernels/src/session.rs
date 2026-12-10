@@ -14,7 +14,7 @@
 //!
 //! A map save can unwind out of a network call, so where the original runs one in the middle
 //! of a body, the body here is split at the statement `network_action.rs` resumes it at.
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, MAX_COMPANIES};
 use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
 use crate::fileio_type::{AbstractFileType, DetailedFileType, SaveLoadOperation};
@@ -519,7 +519,7 @@ pub extern "C" fn openttd_rust_session_pause_abi(
 
 /// `MakeNewgameSettingsLive`.
 pub(crate) fn make_newgame_settings_live(s: &Services) {
-    for c in CompanyID::BEGIN.0..CompanyID::MAX_COMPANIES.0 {
+    for c in CompanyID::BEGIN.0..MAX_COMPANIES {
         (s.reset_ai_config)(c);
     }
     (s.reset_game_config)();

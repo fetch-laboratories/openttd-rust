@@ -26,9 +26,9 @@ use crate::direction_type::DirDiff;
 use crate::effect::create_effect_vehicle_rel;
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::engine_type::{
-    EC_MONORAIL, EC_STEAM, VE_ADVANCED_EFFECT, VE_DEFAULT, VE_DISABLE_EFFECT,
-    VE_DISABLE_WAGON_POWER, VE_OFFSET_CENTRE, VE_OFFSET_COUNT, VE_OFFSET_START, VE_TYPE_COUNT,
-    VE_TYPE_DEFAULT, VE_TYPE_DIESEL, VE_TYPE_ELECTRIC, VE_TYPE_START, VE_TYPE_STEAM,
+    EngineClass, VE_ADVANCED_EFFECT, VE_DEFAULT, VE_DISABLE_EFFECT, VE_DISABLE_WAGON_POWER,
+    VE_OFFSET_CENTRE, VE_OFFSET_COUNT, VE_OFFSET_START, VE_TYPE_COUNT, VE_TYPE_DEFAULT,
+    VE_TYPE_DIESEL, VE_TYPE_ELECTRIC, VE_TYPE_START, VE_TYPE_STEAM,
 };
 use crate::map_func::World;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
@@ -118,8 +118,8 @@ pub(crate) fn update_visual_effect(
             || e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
             || !crate::math::is_inside_mm(
                 usize::from(e.rail_veh_info().engclass().0),
-                usize::from(EC_STEAM),
-                usize::from(EC_MONORAIL),
+                usize::from(EngineClass::EC_STEAM.0),
+                usize::from(EngineClass::EC_MONORAIL.0),
             )
         {
             if visual_effect == u32::from(VE_DEFAULT) {
@@ -132,7 +132,7 @@ pub(crate) fn update_visual_effect(
                 /* Also set the offset */
                 visual_effect = u32::from(
                     VE_OFFSET_CENTRE
-                        - if e.rail_veh_info().engclass().0 == EC_STEAM {
+                        - if e.rail_veh_info().engclass().0 == EngineClass::EC_STEAM.0 {
                             4
                         } else {
                             0
@@ -143,7 +143,7 @@ pub(crate) fn update_visual_effect(
                 &mut visual_effect,
                 VE_TYPE_START,
                 VE_TYPE_COUNT,
-                u32::from(e.rail_veh_info().engclass().0 - EC_STEAM + VE_TYPE_STEAM),
+                u32::from(e.rail_veh_info().engclass().0 - EngineClass::EC_STEAM.0 + VE_TYPE_STEAM),
             );
         }
     }

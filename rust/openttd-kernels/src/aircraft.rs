@@ -2189,7 +2189,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         /* Crash the airplane. Remove all goods stored at the station. */
-        for cargo in 0..crate::cargo_type::NUM_CARGO {
+        for cargo in 0..crate::cargo_type::CargoType::NUM_CARGO.0 {
             Self::station_call(|| unsafe {
                 (self.leaves.landing_rating)(v.targetairport().0, cargo);
             });

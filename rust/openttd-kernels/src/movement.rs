@@ -1462,7 +1462,7 @@ impl MovementServices {
                         {
                             (self.vehicle().play_sound)(
                                 v,
-                                crate::sound_type::SND_05_TRAIN_THROUGH_TUNNEL,
+                                (crate::sound_type::SoundFx::SND_05_TRAIN_THROUGH_TUNNEL.0 as u16),
                             );
                         }
                         return VehicleEnterTileStates(0);

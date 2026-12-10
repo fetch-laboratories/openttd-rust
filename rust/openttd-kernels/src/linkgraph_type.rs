@@ -7,11 +7,6 @@
 
 //! `linkgraph_type.h` values. `services.cpp` asserts every value.
 
-/// `INVALID_NODE`.
-pub const INVALID_NODE: u16 = NodeID::INVALID_NODE.0;
-/// `LinkGraphID::Invalid()`.
-pub const INVALID_LINK_GRAPH: u16 = LinkGraphID::INVALID.0;
-
 /// `LinkGraphID`, retaining the native u16 coordinate and reuse semantics.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

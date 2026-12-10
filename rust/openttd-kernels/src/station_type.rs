@@ -6,16 +6,6 @@
  */
 
 //! Shared `station_type.h` constants, asserted by native compilation.
-/// Native `NEW_STATION`.
-pub const NEW_STATION: u16 = StationID::NEW.0;
-/// Native `INVALID_STATION`.
-pub const INVALID_STATION: u16 = StationID::INVALID.0;
-/// Native `RAIL_WAYPOINT`.
-pub const RAIL_WAYPOINT: u8 = StationType::RailWaypoint.0;
-/// Native `ROAD_WAYPOINT`.
-pub const ROAD_WAYPOINT: u8 = StationType::RoadWaypoint.0;
-/// Native `BUOY`.
-pub const BUOY: u8 = StationType::Buoy.0;
 /// Native `FACILITY_TRAIN`.
 pub const FACILITY_TRAIN: u8 = StationFacilities::from_element(StationFacility::Train).0;
 /// Native `FACILITY_TRUCK`.
@@ -28,16 +18,6 @@ pub const FACILITY_AIRPORT: u8 = StationFacilities::from_element(StationFacility
 pub const FACILITY_DOCK: u8 = StationFacilities::from_element(StationFacility::Dock).0;
 /// Native `MAX_LENGTH_STATION_NAME_CHARS`.
 pub const MAX_LENGTH_STATION_NAME_CHARS: usize = 32;
-
-/// `StationType::Truck`.
-pub const STATION_TRUCK: u8 = StationType::Truck.0;
-/// `StationType::Airport`.
-pub const STATION_AIRPORT: u8 = StationType::Airport.0;
-/// `StationType::Bus`.
-pub const STATION_BUS: u8 = StationType::Bus.0;
-
-/// `StationHadVehicleOfType::HVOT_WAYPOINT`.
-pub const HVOT_WAYPOINT: u8 = StationHadVehicleOfType::HVOT_WAYPOINT.0;
 
 /// Opaque native `BaseStation`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -79,12 +59,6 @@ pub const CA_TRAIN: u32 = 4;
 pub const CA_DOCK: u32 = 5;
 /// `CA_UNMODIFIED`: every facility without modified catchment.
 pub const CA_UNMODIFIED: u32 = 4;
-/// `StationType::Rail`.
-pub const STATION_RAIL: u8 = StationType::Rail.0;
-/// `StationType::Oilrig`.
-pub const STATION_OILRIG: u8 = StationType::Oilrig.0;
-/// `StationType::Dock`.
-pub const STATION_DOCK: u8 = StationType::Dock.0;
 
 /// Native station tile kind (uint8).
 #[repr(transparent)]

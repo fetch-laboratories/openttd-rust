@@ -506,7 +506,10 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
         && crate::company::is_local_company(shared)
         && !(vehicles.play_vehicle_sound)(front, crate::newgrf_sound::VSE_LOAD_UNLOAD)
     {
-        (vehicles.play_sound)(front, crate::sound_type::SND_14_CASHTILL);
+        (vehicles.play_sound)(
+            front,
+            (crate::sound_type::SoundFx::SND_14_CASHTILL.0 as u16),
+        );
     }
 
     if visual_transfer != 0 {
@@ -1183,7 +1186,10 @@ mod settlement_tests {
         CUSTOM_SOUND.get()
     }
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
-        assert_eq!(sound, crate::sound_type::SND_14_CASHTILL);
+        assert_eq!(
+            sound,
+            (crate::sound_type::SoundFx::SND_14_CASHTILL.0 as u16)
+        );
         log(7, 0, 0);
     }
     extern "C" fn detach_payment(_: *mut OpenTTDVehicle) {

@@ -332,7 +332,7 @@ unsafe fn map_binding(
             }
             GSF_CARGOES => {
                 if cargo.is_none() {
-                    if local >= u16::from(crate::cargo_type::NUM_CARGO) {
+                    if local >= u16::from(crate::cargo_type::CargoType::NUM_CARGO.0) {
                         grf_msg!(
                             1,
                             "CargoMapSpriteGroup: Cargo type {local} out of range, skipping"
@@ -351,9 +351,9 @@ unsafe fn map_binding(
                     let railtype = if usize::from(local) < map.size() {
                         map.at(usize::from(local)).0
                     } else {
-                        crate::rail_type::INVALID_RAILTYPE
+                        crate::rail_type::RailType::INVALID_RAILTYPE.0
                     };
-                    if railtype != crate::rail_type::INVALID_RAILTYPE {
+                    if railtype != crate::rail_type::RailType::INVALID_RAILTYPE.0 {
                         (bindings.rail_bind)(railtype, cargo, file, group);
                     }
                 }
@@ -372,9 +372,9 @@ unsafe fn map_binding(
                     let roadtype = if usize::from(local) < map.size() {
                         map.at(usize::from(local)).0
                     } else {
-                        crate::road_type::INVALID_ROADTYPE
+                        crate::road_type::RoadType::INVALID_ROADTYPE.0
                     };
-                    if roadtype != crate::road_type::INVALID_ROADTYPE {
+                    if roadtype != crate::road_type::RoadType::INVALID_ROADTYPE.0 {
                         (bindings.road_bind)(roadtype, cargo, file, group);
                     }
                 }

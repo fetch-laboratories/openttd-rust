@@ -7,8 +7,6 @@
 
 //! `engine_type.h` values. `services.cpp` asserts every value.
 
-/// `EngineID::Invalid()`.
-pub const INVALID_ENGINE: u16 = EngineID::INVALID.0;
 /// `AIR_CTOL`.
 pub const AIR_CTOL: u8 = 1;
 
@@ -34,10 +32,6 @@ pub const VE_ADVANCED_EFFECT: u8 = 6;
 pub const VE_DISABLE_WAGON_POWER: u8 = 7;
 /// `VE_DEFAULT`.
 pub const VE_DEFAULT: u8 = 255;
-/// `EC_STEAM`.
-pub const EC_STEAM: u8 = EngineClass::EC_STEAM.0;
-/// `EC_MONORAIL`.
-pub const EC_MONORAIL: u8 = EngineClass::EC_MONORAIL.0;
 
 /// `VE_OFFSET_COUNT`.
 pub const VE_OFFSET_COUNT: u8 = 4;

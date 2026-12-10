@@ -7,30 +7,6 @@
 
 //! `order_type.h` values. `services.cpp` asserts every value.
 
-/// `OT_NOTHING`.
-pub const OT_NOTHING: u8 = OrderType::OT_NOTHING.0;
-/// `OT_GOTO_STATION`.
-pub const OT_GOTO_STATION: u8 = OrderType::OT_GOTO_STATION.0;
-/// `OT_GOTO_DEPOT`.
-pub const OT_GOTO_DEPOT: u8 = OrderType::OT_GOTO_DEPOT.0;
-/// `OT_LOADING`.
-pub const OT_LOADING: u8 = OrderType::OT_LOADING.0;
-/// `OT_LEAVESTATION`.
-pub const OT_LEAVESTATION: u8 = OrderType::OT_LEAVESTATION.0;
-/// `OT_DUMMY`.
-pub const OT_DUMMY: u8 = OrderType::OT_DUMMY.0;
-/// `OT_GOTO_WAYPOINT`.
-pub const OT_GOTO_WAYPOINT: u8 = OrderType::OT_GOTO_WAYPOINT.0;
-/// `OT_CONDITIONAL`.
-pub const OT_CONDITIONAL: u8 = OrderType::OT_CONDITIONAL.0;
-/// `OT_IMPLICIT`.
-pub const OT_IMPLICIT: u8 = OrderType::OT_IMPLICIT.0;
-/// `INVALID_VEH_ORDER_ID`.
-pub const INVALID_VEH_ORDER_ID: u8 = VehicleOrderID::INVALID_VEH_ORDER_ID.0;
-/// `OrderLoadType::FullLoad` and `FullLoadAny`.
-pub const OLFB_FULL_LOAD: u8 = OrderLoadType::FullLoad.0;
-/// Native `OLFB_FULL_LOAD_ANY`.
-pub const OLFB_FULL_LOAD_ANY: u8 = OrderLoadType::FullLoadAny.0;
 /// `OrderDepotTypeFlag::PartOfOrders`.
 pub const ODTF_PART_OF_ORDERS: u8 =
     OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::PartOfOrders).0;
@@ -39,14 +15,6 @@ pub const ODATF_HALT: u8 = OrderDepotActionFlags::from_element(OrderDepotActionF
 /// `OrderDepotActionFlag::NearestDepot`.
 pub const ODATF_NEAREST_DEPOT: u8 =
     OrderDepotActionFlags::from_element(OrderDepotActionFlag::NearestDepot).0;
-/// `OrderLoadType::NoLoad`.
-pub const OLFB_NO_LOAD: u8 = OrderLoadType::NoLoad.0;
-/// `OrderUnloadType::Unload`.
-pub const OUFB_UNLOAD: u8 = OrderUnloadType::Unload.0;
-/// `OrderUnloadType::Transfer`.
-pub const OUFB_TRANSFER: u8 = OrderUnloadType::Transfer.0;
-/// `OrderUnloadType::NoUnload`.
-pub const OUFB_NO_UNLOAD: u8 = OrderUnloadType::NoUnload.0;
 
 /// `OrderDepotTypeFlag::Service`.
 pub const ODTF_SERVICE: u8 = OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service).0;

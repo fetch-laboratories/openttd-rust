@@ -655,7 +655,7 @@ pub(crate) fn receive_client(
     frame: *mut crate::session::Frame,
     work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
-    use crate::company_type::{COMPANY_SPECTATOR, CompanyCtrlAction};
+    use crate::company_type::{CompanyCtrlAction, CompanyID};
     use crate::network_type::{ClientID, DestType, NetworkAction};
     let send_error = |error| {
         crate::network_connection::send_error(
@@ -768,7 +768,7 @@ pub(crate) fn receive_client(
     }
 
     if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
-        if cca != CompanyCtrlAction::CCA_NEW || cp.company != COMPANY_SPECTATOR {
+        if cca != CompanyCtrlAction::CCA_NEW || cp.company != CompanyID::SPECTATOR.0 {
             return send_error(NetworkErrorCode::NETWORK_ERROR_CHEATER);
         }
 

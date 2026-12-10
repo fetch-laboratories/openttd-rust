@@ -24,12 +24,12 @@
 
 use crate::base_consist::{VehicleFlag, VehicleFlags};
 use crate::bitmath_func::{assign_bit16, gb_u8, gb_u16, has_bit, sb_u8, sb_u16};
-use crate::cargo_type::{CARGO_AUTO_REFIT, CARGO_NO_REFIT, CargoType, NUM_CARGO};
+use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::ground_vehicle::GVF_SUPPRESS_IMPLICIT_ORDERS;
 use crate::group_type::GroupID;
-use crate::network_type::{CLIENT_ID_SERVER, ClientID};
+use crate::network_type::ClientID;
 use crate::news_type::AdviceType;
 use crate::order_type::{
     CloneOptions, DestinationID, IMPLICIT_ORDER_ONLY_CAP, MAX_VEH_ORDER_ID, ModifyOrderFlags,
@@ -816,7 +816,7 @@ impl Default for Order {
             r#type: 0,
             flags: 0,
             dest: 0,
-            refit_cargo: CARGO_NO_REFIT,
+            refit_cargo: CargoType::CARGO_NO_REFIT.0,
             wait_time: 0,
             travel_time: 0,
             max_speed: u16::MAX,
@@ -881,12 +881,12 @@ impl OrderView<'_> {
     #[inline]
     pub(crate) fn is_refit(self) -> bool {
         let refit_cargo = read_field!(self.0, refit_cargo);
-        refit_cargo < NUM_CARGO || refit_cargo == CARGO_AUTO_REFIT
+        refit_cargo < CargoType::NUM_CARGO.0 || refit_cargo == CargoType::CARGO_AUTO_REFIT.0
     }
     /// `Order::IsAutoRefit`: is this order a auto-refit order.
     #[inline]
     pub(crate) fn is_auto_refit(self) -> bool {
-        read_field!(self.0, refit_cargo) == CARGO_AUTO_REFIT
+        read_field!(self.0, refit_cargo) == CargoType::CARGO_AUTO_REFIT.0
     }
     /// `Order::GetRefitCargo`: get the cargo to to refit to.
     #[inline]
@@ -3853,7 +3853,7 @@ pub(crate) fn cmd_insert_order(
     let list = order_list(v, s);
 
     /* Validate properties we don't want to have different from default as they are set by other commands. */
-    if new_order.refit_cargo() != CargoType(CARGO_NO_REFIT)
+    if new_order.refit_cargo() != CargoType(CargoType::CARGO_NO_REFIT.0)
         || new_order.wait_time() != 0
         || new_order.travel_time() != 0
         || new_order.max_speed() != u16::MAX
@@ -4693,7 +4693,7 @@ pub(crate) fn cmd_modify_order(
                     .non_stop()
                     .test(OrderNonStopFlag::NoDestination)
                 {
-                    order.set_refit(CargoType(CARGO_NO_REFIT));
+                    order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
                     order.set_load_type(OrderLoadType::LoadIfPossible);
                     order.set_unload_type(OrderUnloadType::UnloadIfPossible);
                 }
@@ -4710,7 +4710,7 @@ pub(crate) fn cmd_modify_order(
             ModifyOrderFlags::MOF_LOAD => {
                 order.set_load_type(OrderLoadType(byte));
                 if order.view().load_type() == OrderLoadType::NoLoad {
-                    order.set_refit(CargoType(CARGO_NO_REFIT));
+                    order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
                 }
             }
 
@@ -4742,7 +4742,7 @@ pub(crate) fn cmd_modify_order(
                                 .depot_action_flags()
                                 .reset_all(halt_and_unbunch),
                         );
-                        order.set_refit(CargoType(CARGO_NO_REFIT));
+                        order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
                     }
 
                     OrderDepotAction::Stop => {
@@ -4756,7 +4756,7 @@ pub(crate) fn cmd_modify_order(
                                 .set(OrderDepotActionFlag::Halt)
                                 .reset(OrderDepotActionFlag::Unbunch),
                         );
-                        order.set_refit(CargoType(CARGO_NO_REFIT));
+                        order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
                     }
 
                     OrderDepotAction::Unbunch => {
@@ -5121,7 +5121,10 @@ pub(crate) fn cmd_order_refit(
         order_number,
         cargo,
     } = args;
-    if cargo.0 >= NUM_CARGO && cargo.0 != CARGO_NO_REFIT && cargo.0 != CARGO_AUTO_REFIT {
+    if cargo.0 >= CargoType::NUM_CARGO.0
+        && cargo.0 != CargoType::CARGO_NO_REFIT.0
+        && cargo.0 != CargoType::CARGO_AUTO_REFIT.0
+    {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5141,7 +5144,8 @@ pub(crate) fn cmd_order_refit(
     };
 
     /* Automatic refit cargo is only supported for goto station orders. */
-    if cargo.0 == CARGO_AUTO_REFIT && !order.view().is_type(OrderType::OT_GOTO_STATION) {
+    if cargo.0 == CargoType::CARGO_AUTO_REFIT.0 && !order.view().is_type(OrderType::OT_GOTO_STATION)
+    {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5153,7 +5157,8 @@ pub(crate) fn cmd_order_refit(
         order.set_refit(cargo);
 
         /* Make the depot order an 'always go' order. */
-        if cargo.0 != CARGO_NO_REFIT && order.view().is_type(OrderType::OT_GOTO_DEPOT) {
+        if cargo.0 != CargoType::CARGO_NO_REFIT.0 && order.view().is_type(OrderType::OT_GOTO_DEPOT)
+        {
             order
                 .set_depot_order_type(order.view().depot_type().reset(OrderDepotTypeFlag::Service));
             order.set_depot_action_type(
@@ -6302,7 +6307,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
     let p = (s.shared().command_post)();
     // SAFETY: The command table returns the process-lifetime company table.
     let company = unsafe { &*((p.command)().company)() };
-    /* The user has CLIENT_ID_SERVER as default when network play is not active,
+    /* The user has ClientID::CLIENT_ID_SERVER.0 as default when network play is not active,
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */
@@ -6311,7 +6316,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
         let network = unsafe { &*(p.session)().network };
         crate::network_client::own_client_id(network.client).0
     } else {
-        CLIENT_ID_SERVER
+        ClientID::CLIENT_ID_SERVER.0
     };
 
     for_each_backup(s, |ob| {

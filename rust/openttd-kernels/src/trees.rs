@@ -2535,7 +2535,10 @@ mod tests {
         assert_eq!(
             events(),
             [
-                Event::Expense(crate::economy_type::EXPENSES_CONSTRUCTION, 0),
+                Event::Expense(
+                    crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.0,
+                    0
+                ),
                 Event::Error(STR_ERROR_CLEARING_LIMIT_REACHED.0)
             ]
         );

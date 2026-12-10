@@ -915,7 +915,7 @@ mod controller {
                     r#type: OrderType::OT_GOTO_STATION.0,
                     flags: 0,
                     dest: STATION.0,
-                    refit_cargo: crate::cargo_type::CARGO_NO_REFIT,
+                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.0,
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: u16::MAX,
@@ -1262,7 +1262,10 @@ mod controller {
                 m8: 0,
             })
             .collect();
-        road(&mut base[VEHICLE_TILE.0 as usize], crate::road_type::ROAD_X);
+        road(
+            &mut base[VEHICLE_TILE.0 as usize],
+            crate::road_type::RoadBits::ROAD_X.0,
+        );
         road(&mut base[VEHICLE_TILE.0 as usize - 1], depot);
         let install = |base: &[crate::map_func::BaseTileLayout]| {
             SERVICE_MAP.set(base.as_ptr());
@@ -1412,11 +1415,11 @@ mod controller {
         /* The depot three tiles on costs 300. */
         road(
             &mut base[VEHICLE_TILE.0 as usize - 1],
-            crate::road_type::ROAD_X,
+            crate::road_type::RoadBits::ROAD_X.0,
         );
         road(
             &mut base[VEHICLE_TILE.0 as usize - 2],
-            crate::road_type::ROAD_X,
+            crate::road_type::RoadBits::ROAD_X.0,
         );
         road(&mut base[VEHICLE_TILE.0 as usize - 3], depot);
         install(&base);

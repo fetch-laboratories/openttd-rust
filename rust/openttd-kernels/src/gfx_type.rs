@@ -9,10 +9,6 @@ pub type PaletteID = u32;
 
 /// `MILLISECONDS_PER_TICK`.
 pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
-pub const COLOUR_RED: u8 = Colours::COLOUR_RED.0;
-pub const COLOUR_BLUE: u8 = Colours::COLOUR_BLUE.0;
-pub const COLOUR_ORANGE: u8 = Colours::COLOUR_ORANGE.0;
-pub const COLOUR_GREEN: u8 = Colours::COLOUR_GREEN.0;
 
 /// Native `gfx_type.h::Colours`, retaining every underlying `u8` value.
 #[repr(transparent)]

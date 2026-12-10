@@ -9,7 +9,7 @@
 //! leaf-call order, not the pool or `SpriteGroup` internals. The file-loaded graph and
 //! resolver consumers stay native; `install_test_labels` stands in for the cargo table.
 use super::*;
-use crate::cargo_type::INVALID_CARGO;
+use crate::cargo_type::CargoType;
 use crate::newgrf_bytereader::ByteReader;
 use crate::newgrf_config::{GRFConfig, GRFError, GRFStatus};
 use crate::newgrf_loading::{TEST_TABLE as LOADING_TEST_TABLE, cur_gps};
@@ -454,7 +454,7 @@ fn production_duplicate_and_invalid_cargo() {
     assert!(f.parse(&[10, 208, 2, 1, 255, 9, 0, 0]).0);
     let invalid = production_of(slot(208));
     assert_eq!(invalid.version, 255);
-    assert_eq!(invalid.cargo_input[0], INVALID_CARGO);
+    assert_eq!(invalid.cargo_input[0], CargoType::INVALID_CARGO.0);
     assert_eq!(invalid.subtract_input[0], 9);
     assert_eq!(unsafe { (*cur_gps()).skip_sprites }, 0);
 

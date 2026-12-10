@@ -18,10 +18,10 @@ use crate::base_station_base::xy;
 use crate::bitmath_func::{clr_bit64, gb, has_bit, has_bit64, set_bit64};
 use crate::cargo_payment::NativePayment;
 use crate::cargo_storage::{StationCargoList, VehicleCargoList};
-use crate::cargo_type::{CargoArray, CargoType, CargoTypes, NUM_CARGO};
+use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::cargopacket::MoveToAction;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, OWNER_END, Owner};
+use crate::company_type::{CompanyID, Owner};
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph_type::NodeID;
 use crate::math::{ceil_div, clamp_to_u8, clamp_to_u16};
@@ -118,7 +118,7 @@ pub struct Fields {
 }
 pub struct Service {
     fields: Fields,
-    cargo: [CargoFields; NUM_CARGO as usize],
+    cargo: [CargoFields; CargoType::NUM_CARGO.0 as usize],
     // Each entry is raw-owned: native iterators retain raw pointers, so even a
     // temporary Box/&mut reborrow on a surviving entry would invalidate them.
     queue: Vec<*mut QueueEntry>,
@@ -188,7 +188,7 @@ impl Service {
                 time_since_unload: 255,
                 last_vehicle_type: VehicleType::VEH_INVALID.0,
             },
-            cargo: [CargoFields::default(); NUM_CARGO as usize],
+            cargo: [CargoFields::default(); CargoType::NUM_CARGO.0 as usize],
             queue: Vec::new(),
             catchment: crate::station::Catchment::default(),
         }
@@ -574,7 +574,7 @@ impl CargoFields {
 /// `GetAcceptanceMask`: get a mask of the cargo types that the station accepts.
 pub(crate) unsafe fn acceptance_mask(state: *mut Service) -> CargoTypes {
     let mut mask = 0;
-    for cargo in 0..NUM_CARGO {
+    for cargo in 0..CargoType::NUM_CARGO.0 {
         if unsafe { CargoFields::status(cp(state, CargoType(cargo))) }.test(GoodsState::Acceptance)
         {
             set_bit64(&mut mask, cargo);
@@ -650,7 +650,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
     /* old accepted goods types */
     let old_acc = unsafe { acceptance_mask(state) };
     /* And retrieve the acceptance. */
-    let mut acceptance = [0_u32; NUM_CARGO as usize];
+    let mut acceptance = [0_u32; CargoType::NUM_CARGO.0 as usize];
     // SAFETY: Live owner; the tile procs cannot reset this station's catchment.
     if !unsafe { crate::station::rect_is_empty(state) } {
         let c = crate::station::Ctx::from_shared(unsafe { &*w.shared });
@@ -659,7 +659,7 @@ pub(crate) unsafe fn update_station_acceptance(st: *mut BaseStation, show_msg: b
     }
     /* Adjust in case our station only accepts fewer kinds of goods */
     let facilities = StationFacilities((w.facilities)(st));
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let mut amt = acceptance[usize::from(cargo.0)];
         /* Make sure the station can accept the goods type. */
         let is_passengers = (w.passenger_cargo)(cargo.0);
@@ -724,7 +724,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     let state = (w.owner)(st);
     /* Collect cargoes accepted since the last big tick. */
     let mut cargoes = 0_u64;
-    for cargo_type in 0..NUM_CARGO {
+    for cargo_type in 0..CargoType::NUM_CARGO.0 {
         if unsafe { CargoFields::status(cp(state, CargoType(cargo_type))) }
             .test(GoodsState::AcceptedBigtick)
         {
@@ -742,7 +742,7 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     // SAFETY: Live owner; house animation triggers cannot reset its catchment.
     unsafe {
         crate::station::for_each_catchment_tile(state, &c, |tile| {
-            if (shared.tile_type)(tile.0) == crate::tile_type::MP_HOUSE {
+            if (shared.tile_type)(tile.0) == crate::tile_type::TileType::MP_HOUSE.0 {
                 crate::town::house::trigger_house_animation_watched_cargo_accepted(
                     c.c.town,
                     shared,
@@ -983,7 +983,7 @@ pub(crate) unsafe fn station_monthly_loop(w: &World) {
             continue;
         }
         let state = (w.owner)(st);
-        for cargo in (0..NUM_CARGO).map(CargoType) {
+        for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
             let ge = unsafe { cp(state, cargo) };
             let mut status = unsafe { CargoFields::status(ge) };
             status.set_to(GoodsState::LastMonth, status.test(GoodsState::CurrentMonth));
@@ -1162,8 +1162,8 @@ pub(crate) unsafe fn move_goods_to_station(
         amount = amount.wrapping_mul(rating(first_state) + 1);
         return unsafe { update_station_waiting(first_station, cargo, amount, source, w, visits) };
     }
-    let mut company_best = [0_u32; OWNER_END as usize]; // best rating for each company, including OWNER_NONE
-    let mut company_sum = [0_u32; OWNER_END as usize]; // sum of ratings for each company
+    let mut company_best = [0_u32; Owner::OWNER_END.0 as usize]; // best rating for each company, including OWNER_NONE
+    let mut company_sum = [0_u32; Owner::OWNER_END.0 as usize]; // sum of ratings for each company
     let mut best_rating = 0;
     let mut best_sum = 0_u32; // sum of best ratings for each company
     for &(_, state, owner, _) in &used_stations {
@@ -1305,7 +1305,7 @@ pub(crate) unsafe fn reroute_cargo(
 #[allow(clippy::too_many_lines)]
 unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visits: &Visits) {
     let map = crate::map_func::World::new(unsafe { &*w.shared });
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let auto_distributed = (l.automatic_distribution)(cargo.0);
         let lg = live::station_graph(from, cargo, l.graphs);
         if lg.is_null() {
@@ -1513,7 +1513,7 @@ unsafe fn station_handle_big_tick(st: *mut BaseStation, w: &World) -> bool {
     }
     if (w.is_station)(st) {
         unsafe { trigger_watched_cargo_callbacks(st, w) };
-        for cargo in (0..NUM_CARGO).map(CargoType) {
+        for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
             let ge = unsafe { cp(state, cargo) };
             let mut status = unsafe { CargoFields::status(ge) };
             status.reset(GoodsState::AcceptedBigtick);
@@ -2019,7 +2019,7 @@ fn handle_station_refit(
         }
     }
     /* Refit if given a valid cargo. */
-    if new_cargo_type.0 < NUM_CARGO && new_cargo_type.0 != (l.cargo_type)(v_start) {
+    if new_cargo_type.0 < CargoType::NUM_CARGO.0 && new_cargo_type.0 != (l.cargo_type)(v_start) {
         /* StationID::Invalid() because in the DT_MANUAL case that's correct and in the DT_(A)SYMMETRIC
          * cases the next hop of the vehicle doesn't really tell us anything if the cargo had been
          * "via any station" before reserving. We rather produce some more "any station" cargo than
@@ -2172,7 +2172,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let control = (l.control)(front);
     let use_autorefit =
         control.refit && CargoType(control.refit_cargo) == CargoType::CARGO_AUTO_REFIT;
-    let mut consist_capleft: CargoArray = [0; NUM_CARGO as usize];
+    let mut consist_capleft: CargoArray = [0; CargoType::NUM_CARGO.0 as usize];
     if if control.improved && use_autorefit {
         (l.get_payment)(front).is_null()
     } else {
@@ -2201,7 +2201,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if front.vehicle_type() == VehicleType::TRAIN && {
         let tile = front.tile().0;
         let shared = unsafe { &*w.shared };
-        (shared.tile_type)(tile) != crate::tile_type::MP_STATION
+        (shared.tile_type)(tile) != crate::tile_type::TileType::MP_STATION.0
             || (shared.station_index)(tile) != (w.graphs.station_id)(st.base)
     } {
         /* The train reversed in the station. Take the "easy" way
@@ -2744,7 +2744,7 @@ unsafe fn load_unload_station_queue(
 /// `ModifyStationRatingAround`'s per-station update: change the rating of every goods entry
 /// with any status by `amount`.
 pub(crate) unsafe fn modify_rating(state: *mut Service, amount: i32) {
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let ge = unsafe { cp(state, cargo) };
         if unsafe { CargoFields::status(ge) }.any() {
             unsafe {

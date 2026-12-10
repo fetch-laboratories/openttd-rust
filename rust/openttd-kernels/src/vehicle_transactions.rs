@@ -27,7 +27,6 @@ use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
-use crate::strings_type::INVALID_STRING_ID as ERROR;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_AIRCRAFT_IS_IN_FLIGHT, STR_ERROR_INCOMPATIBLE_RAIL_TYPES,
@@ -87,11 +86,11 @@ unsafe fn owned_primary(
     id: VehicleID,
 ) -> (*mut (), CompanyID, Option<VehicleRef>) {
     let Some(handle) = crate::orders::vehicle_get_if_valid(id, s.groups.vehicles.orders()) else {
-        (s.cost.error)(cost, ERROR);
+        (s.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return (std::ptr::null_mut(), CompanyID(0), None);
     };
     if !handle.is_primary_vehicle() {
-        (s.cost.error)(cost, ERROR);
+        (s.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return (std::ptr::null_mut(), CompanyID(0), None);
     }
     let owner = handle.owner();
@@ -128,7 +127,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
     let reset = text.size == 0;
     if !reset {
         if (s.shared.utf8_length)(text.data, text.size) >= s.max_name {
-            return (s.cost.error)(cost, ERROR);
+            return (s.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         }
         if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {
             return (s.cost.error)(cost, STR_ERROR_NAME_MUST_BE_UNIQUE.0);
@@ -210,7 +209,7 @@ pub(crate) unsafe fn cmd_change_service_int(
     }
     if is_custom {
         if serv_int != (s.interval_clamp)(i32::from(serv_int), is_percent) {
-            return (s.cost.error)(cost, ERROR);
+            return (s.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         }
     } else {
         serv_int = s.interval_default_of(company, handle.vehicle_type()) as u16;
@@ -616,7 +615,7 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     } = cmd;
     let b = s.base;
     let Some(v) = crate::orders::vehicle_get_if_valid(v_id, b.groups.vehicles.orders()) else {
-        return (b.cost.error)(cost, ERROR);
+        return (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
     };
     let front = v.first();
     unsafe { b.commands.ownership(cost, front.owner(), TileIndex(0)) };
@@ -720,7 +719,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
                 return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.0);
             }
         }
-        _ => return (b.cost.error)(cost, ERROR),
+        _ => return (b.cost.error)(cost, StringID::INVALID_STRING_ID.0),
     }
     if evaluate_startstop_cb {
         /* Check if this vehicle can be started/stopped. Failure means 'allow'. */

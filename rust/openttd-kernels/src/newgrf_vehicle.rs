@@ -22,7 +22,7 @@
 //! are read and written through their pointers, field by field, and no Rust reference into
 //! either lives across a call.
 use crate::bitmath_func::{gb, has_bit, set_bit8, set_bit16};
-use crate::cargo_type::{CargoType, INVALID_CARGO, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::cargo_spec_get;
 use crate::debug::debug;
 use crate::direction_func::{change_dir_diff, dir_difference};
@@ -978,7 +978,7 @@ unsafe fn vehicle_get_variable(
                 )
             };
             if !valid {
-                let mut common_cargoes = [0_u8; NUM_CARGO as usize];
+                let mut common_cargoes = [0_u8; CargoType::NUM_CARGO.0 as usize];
                 let mut cargo_classes_bits: u8 = 0;
                 let mut user_def_data: u8 = 0;
 
@@ -1002,9 +1002,9 @@ unsafe fn vehicle_get_variable(
 
                 /* Pick the most common cargo type */
                 let cargo_it = max_element(&common_cargoes);
-                /* Return INVALID_CARGO if nothing is carried */
+                /* Return CargoType::INVALID_CARGO.0 if nothing is carried */
                 let common_cargo_type = if common_cargoes[cargo_it] == 0 {
-                    INVALID_CARGO
+                    CargoType::INVALID_CARGO.0
                 } else {
                     cargo_it as u8
                 };
@@ -1064,7 +1064,7 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile_or_none(s, ro) };
-            let common_bitnum = if common_cargo_type == INVALID_CARGO {
+            let common_bitnum = if common_cargo_type == CargoType::INVALID_CARGO.0 {
                 0xFF
             } else {
                 match grffile {

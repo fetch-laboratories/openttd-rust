@@ -25,7 +25,7 @@ use crate::debug::debug;
 use crate::linkgraph::live::{self, LinkGraph};
 use crate::linkgraph::refresh::{RefreshFlag, RefreshFlags};
 use crate::linkgraph_schedule::{self, Services as ScheduleServices};
-use crate::linkgraph_type::{EdgeUpdateModes, INVALID_LINK_GRAPH, LinkGraphID, NodeID};
+use crate::linkgraph_type::{EdgeUpdateModes, LinkGraphID, NodeID};
 use crate::newgrf_vehicle::trigger_vehicle_randomisation;
 use crate::news_func::add_vehicle_advice_news_item;
 use crate::news_type::AdviceType;
@@ -160,8 +160,8 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let first_id = (l.graphs.graph_id)(st, cargo);
     let second_id = (l.graphs.graph_id)(st2, cargo);
     let mut lg = std::ptr::null_mut();
-    if first_id == INVALID_LINK_GRAPH {
-        if second_id == INVALID_LINK_GRAPH {
+    if first_id == LinkGraphID::INVALID.0 {
+        if second_id == LinkGraphID::INVALID.0 {
             if (l.graphs.available)() {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
@@ -179,7 +179,7 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
             // SAFETY: As above.
             unsafe { live::join(lg, st, l.graphs) };
         }
-    } else if second_id == INVALID_LINK_GRAPH {
+    } else if second_id == LinkGraphID::INVALID.0 {
         lg = l.graphs.get(LinkGraphID(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.

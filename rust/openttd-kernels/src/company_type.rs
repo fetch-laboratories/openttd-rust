@@ -7,23 +7,8 @@
 
 //! `company_type.h` owner values. `services.cpp` asserts every value.
 
-/// `OWNER_TOWN`.
-pub const OWNER_TOWN: u8 = Owner::TOWN.0;
-/// `OWNER_NONE`.
-pub const OWNER_NONE: u8 = Owner::NONE.0;
-/// `OWNER_WATER`.
-pub const OWNER_WATER: u8 = Owner::WATER.0;
-/// `OWNER_DEITY`.
-pub const OWNER_DEITY: u8 = Owner::DEITY.0;
-/// `OWNER_END`.
-pub const OWNER_END: u8 = 0x13;
-/// `MAX_COMPANIES`.
-pub const MAX_COMPANIES: u8 = CompanyID::MAX_COMPANIES.0;
-/// `INVALID_OWNER`.
-pub const INVALID_OWNER: u8 = Owner::INVALID.0;
-
-/// `COMPANY_SPECTATOR`.
-pub const COMPANY_SPECTATOR: u8 = CompanyID::SPECTATOR.0;
+/// `MAX_COMPANIES`: `CompanyID::End().base()`.
+pub const MAX_COMPANIES: u8 = CompanyID::END.0;
 
 /// Opaque native `Company`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -50,8 +35,6 @@ impl CompanyID {
     pub const BEGIN: Self = Self(0);
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u8::MAX);
-    /// Native `MAX_COMPANIES`.
-    pub const MAX_COMPANIES: Self = Self(0x0F);
 }
 
 /// Native `Owner` is the same type as `CompanyID`.
@@ -134,6 +117,8 @@ impl CompanyID {
     pub const WATER: Self = Self(0x11);
     /// Native `OWNER_DEITY`.
     pub const DEITY: Self = Self(0x12);
+    /// Native `OWNER_END`: last + 1 owner.
+    pub const OWNER_END: Self = Self(0x13);
     /// Native `COMPANY_NEW_COMPANY`: the client wants a new company.
     pub const NEW_COMPANY: Self = Self(254);
     /// Native `COMPANY_SPECTATOR`.
@@ -144,9 +129,6 @@ impl CompanyID {
 pub const MAX_LENGTH_COMPANY_NAME_CHARS: usize = 32;
 /// Native `MAX_LENGTH_PRESIDENT_NAME_CHARS`.
 pub const MAX_LENGTH_PRESIDENT_NAME_CHARS: usize = 32;
-
-/// `COMPANY_NEW_COMPANY`.
-pub const COMPANY_NEW_COMPANY: u8 = CompanyID::NEW_COMPANY.0;
 
 /// `MAX_HISTORY_QUARTERS`: the maximum number of quarters kept as performance's history.
 pub const MAX_HISTORY_QUARTERS: usize = 24;

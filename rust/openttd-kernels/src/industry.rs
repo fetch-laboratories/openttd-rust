@@ -656,7 +656,7 @@ fn accepted_count(owner: *mut Industry) -> usize {
 /// `Industry::GetProduced`, including its invalid-cargo empty slot.
 unsafe fn get_produced(owner: *const Industry, slot: usize) -> *const Produced {
     static EMPTY: Produced = Produced {
-        cargo: crate::cargo_type::INVALID_CARGO,
+        cargo: crate::cargo_type::CargoType::INVALID_CARGO.0,
         waiting: 0,
         rate: 0,
         history: [Pair {
@@ -673,7 +673,7 @@ unsafe fn get_accepted(owner: *const Industry, slot: usize) -> *const Accepted {
     // SAFETY: immutable static, null history pointer; no mutation is exposed.
     unsafe impl Sync for Empty {}
     static EMPTY: Empty = Empty(Accepted {
-        cargo: crate::cargo_type::INVALID_CARGO,
+        cargo: crate::cargo_type::CargoType::INVALID_CARGO.0,
         waiting: 0,
         accumulated_waiting: 0,
         last_accepted: 0,

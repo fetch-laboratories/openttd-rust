@@ -23,7 +23,7 @@ use crate::roadveh::{
 use crate::services::Services;
 use crate::station::BaseStation;
 use crate::station_type::{RoadStopID, RoadStopType};
-use crate::tile_type::{MP_STATION, TILE_SIZE, TileIndex};
+use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehState;
 use crate::vehicle_type::VehicleType;
@@ -237,7 +237,7 @@ pub(crate) fn is_drive_through_road_stop_continuation(
     rs: TileIndex,
     next: TileIndex,
 ) -> bool {
-    (s.tile_type)(next.0) == MP_STATION
+    (s.tile_type)(next.0) == TileType::MP_STATION.0
         && (s.station_index)(next.0) == (s.station_index)(rs.0)
         && (s.station_type)(next.0) == (s.station_type)(rs.0)
         && crate::map_func::World::new(s).is_drive_through_stop_tile(next)

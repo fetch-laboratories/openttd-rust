@@ -56,7 +56,7 @@ use crate::table::strings::{
     STR_NEWS_TRAIN_IS_STUCK,
 };
 use crate::tile_cmd::{VehicleEnterTileState, VehicleEnterTileStates};
-use crate::tile_type::{INVALID_TILE, TILE_SIZE, TileIndex, TileType};
+use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
 use crate::train_reservation as reservation;
 use crate::train_state::State;
@@ -1817,13 +1817,13 @@ impl Game<'_> {
         }
 
         /* update crossing we were approaching */
-        if crossing != TileIndex(INVALID_TILE) {
+        if crossing != TileIndex(TileIndex::INVALID.0) {
             self.update_level_crossing(crossing, true, false);
         }
 
         /* maybe we are approaching crossing now, after reversal */
         crossing = self.train_approaching_crossing_tile(v);
-        if crossing != TileIndex(INVALID_TILE) {
+        if crossing != TileIndex(TileIndex::INVALID.0) {
             self.maybe_bar_crossing_with_sound(crossing);
         }
 
@@ -2155,7 +2155,7 @@ impl Game<'_> {
             t.vehicle().tile(),
             crate::track_func::trackdir_to_exitdir(self.get_vehicle_trackdir(t), self.check()),
         );
-        if next_tile == TileIndex(INVALID_TILE)
+        if next_tile == TileIndex(TileIndex::INVALID.0)
             || !self.is_tile_type(next_tile, TileType::MP_RAILWAY)
             || !self.world().has_signals(next_tile)
         {
@@ -2551,7 +2551,7 @@ impl Game<'_> {
             /* we may need to update crossing we were approaching,
              * but must be updated after the train has been marked crashed */
             let crossing = self.train_approaching_crossing_tile(this);
-            if crossing != TileIndex(INVALID_TILE) {
+            if crossing != TileIndex(TileIndex::INVALID.0) {
                 self.update_level_crossing(crossing, true, false);
             }
 
@@ -3178,7 +3178,7 @@ impl Game<'_> {
 
                                 /* If we are approaching a crossing that is reserved, play the sound now. */
                                 let crossing = self.train_approaching_crossing_tile(v);
-                                if crossing != TileIndex(INVALID_TILE)
+                                if crossing != TileIndex(TileIndex::INVALID.0)
                                     && self.has_crossing_reservation(crossing)
                                     && self.ambient()
                                 {
@@ -3649,7 +3649,7 @@ impl Game<'_> {
         crate::services_assert::assert_with(|| !v.vehicle().vehstatus().test(VehState::Crashed));
 
         if !self.train_can_leave_tile(v) {
-            return TileIndex(INVALID_TILE);
+            return TileIndex(TileIndex::INVALID.0);
         }
 
         let dir =
@@ -3661,7 +3661,7 @@ impl Game<'_> {
             || diag_dir_to_axis(dir, self.check()) == self.get_crossing_road_axis(tile)
             || !self.check_compatible_rail(v, tile)
         {
-            return TileIndex(INVALID_TILE);
+            return TileIndex(TileIndex::INVALID.0);
         }
 
         tile
@@ -4144,7 +4144,7 @@ impl Game<'_> {
                 // SAFETY: The shared table names the immutable station command table.
                 let commands = unsafe { &*(self.services.station_commands)() };
                 let tile = (commands.tile_area)(st, StationType::Rail.0).tile;
-                if tile != TileIndex(INVALID_TILE) {
+                if tile != TileIndex(TileIndex::INVALID.0) {
                     this.vehicle().set_dest_tile(tile);
                 }
             }

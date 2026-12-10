@@ -16,7 +16,7 @@
     clippy::comparison_chain,
     clippy::if_not_else
 )]
-use crate::cargo_type::{CargoArray, CargoType, CargoTypes, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::TownProductionEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
@@ -348,7 +348,7 @@ impl Services {
     fn scan(&self, scratch: Cargo, owner: *const town::State, accepted: bool) {
         // SAFETY: Native outer frame owns one actual CargoArray and exposes its
         // own data() address. Only immediate scalar accesses cross that view.
-        for c in 0..usize::from(NUM_CARGO) {
+        for c in 0..usize::from(CargoType::NUM_CARGO.0) {
             unsafe {
                 scratch.data.add(c).write(0);
             }

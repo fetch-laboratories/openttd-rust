@@ -10,9 +10,9 @@
 //! neither a Rust reference nor a copy of the record is retained across reentry.
 
 use crate::company_type::CompanyID;
-use crate::rail_type::{RAILTYPE_END, RailType};
+use crate::rail_type::RailType;
 use crate::raw_field::read_field;
-use crate::road_type::{ROADTYPE_END, RoadTramType, RoadType};
+use crate::road_type::{RoadTramType, RoadType};
 
 /// `COMPANY_MAX_LOAN_DEFAULT`: the max loan of a company that follows the economy's.
 pub const COMPANY_MAX_LOAN_DEFAULT: i64 = i64::MIN;
@@ -21,9 +21,9 @@ pub const COMPANY_MAX_LOAN_DEFAULT: i64 = i64::MIN;
 #[repr(C)]
 pub struct CompanyInfrastructure {
     /// Count of company owned track bits for each rail type.
-    pub rail: [u32; RAILTYPE_END as usize],
+    pub rail: [u32; RailType::RAILTYPE_END.0 as usize],
     /// Count of company owned track bits for each road type.
-    pub road: [u32; ROADTYPE_END as usize],
+    pub road: [u32; RoadType::ROADTYPE_END.0 as usize],
     /// Count of company owned signals.
     pub signal: u32,
     /// Count of company owned track bits for canals.
@@ -148,7 +148,7 @@ impl CompanyInfrastructure {
         reason = "Reads each live native `rail` counter with a field-sized raw load, as the original's `std::accumulate` over `rail`."
     )]
     pub(crate) unsafe fn get_rail_total(this: *const Self) -> u32 {
-        (RailType::RAILTYPE_BEGIN.0..RAILTYPE_END).fold(0_u32, |total, rt| {
+        (RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0).fold(0_u32, |total, rt| {
             total.wrapping_add(read_field!(this, rail[usize::from(rt)]))
         })
     }

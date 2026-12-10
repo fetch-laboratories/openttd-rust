@@ -1,15 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `landscape_type.h` climate identifiers.
-/// `LandscapeType::Arctic`.
-pub const ARCTIC: u8 = LandscapeType::Arctic.0;
-/// `LandscapeType::Tropic`.
-pub const TROPIC: u8 = LandscapeType::Tropic.0;
 
 /// Number of original climates.
 pub const NUM_LANDSCAPE: u8 = 4;
-
-/// `LandscapeType::Toyland`.
-pub const TOYLAND: u8 = LandscapeType::Toyland.0;
 
 /// Native `LandscapeType : uint8_t`; every underlying byte remains valid.
 #[repr(transparent)]

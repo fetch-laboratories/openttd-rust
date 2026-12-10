@@ -237,7 +237,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _world = World::new();
     let w = services();
-    let error = Some(crate::strings_type::INVALID_STRING_ID);
+    let error = Some(crate::strings_type::StringID::INVALID_STRING_ID.0);
     let all = format!("get_if_valid {}", GroupID::ALL_GROUP.0);
 
     // An invalid current company: no group lookup.

@@ -2,7 +2,7 @@
 //! Deferred refit computation and commit. Active frames are owned by their stack
 //! transaction; only cleared inactive frames remain in process-wide scratch.
 #![allow(clippy::too_many_lines, clippy::many_single_char_names)]
-use super::{CommonServices, ERROR, SelectionServices, vehicle_ref, vehicle_set};
+use super::{CommonServices, SelectionServices, vehicle_ref, vehicle_set};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::economy_func::get_price;
@@ -11,6 +11,7 @@ use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::game_state::GameState;
 use crate::services::CommandCost;
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
@@ -35,7 +36,7 @@ impl Default for Capacity {
         Self {
             total: 0,
             mail: 0,
-            cargo: [0; crate::cargo_type::NUM_CARGO as usize],
+            cargo: [0; crate::cargo_type::CargoType::NUM_CARGO.0 as usize],
         }
     }
 }
@@ -527,7 +528,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let b = c.base;
     let Some(record) = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders())
     else {
-        (b.cost.error)(cost, ERROR);
+        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return Capacity::default();
     };
     let v: *mut () = record.shell().cast();
@@ -535,7 +536,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
      * We cannot check for IsPrimaryVehicle as autoreplace also refits in free wagon chains. */
     let kind = record.vehicle_type();
     if !crate::vehicle_func::is_company_buildable_vehicle_type(kind) {
-        (b.cost.error)(cost, ERROR);
+        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return Capacity::default();
     }
     let front_handle = record.first();
@@ -552,7 +553,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         kind == VehicleType::TRAIN && crate::ground_vehicle::is_free_wagon(front_handle.subtype());
     /* Don't allow shadows and such to be refitted. */
     if v != front && matches!(kind, VehicleType::SHIP | VehicleType::AIRCRAFT) {
-        (b.cost.error)(cost, ERROR);
+        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return Capacity::default();
     }
     let loading = || {
@@ -587,7 +588,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     }
     /* Check cargo */
     if new_cargo_type >= CargoType::NUM_CARGO {
-        (b.cost.error)(cost, ERROR);
+        (b.cost.error)(cost, StringID::INVALID_STRING_ID.0);
         return Capacity::default();
     }
     /* For ships and aircraft there is always only one. */

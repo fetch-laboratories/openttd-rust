@@ -18,7 +18,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::newgrf_storage::{self, PersistentStorageRef};
 use crate::services::Services;
-use crate::tile_type::{INVALID_TILE, TileIndex, TileType};
+use crate::tile_type::{TileIndex, TileType};
 use crate::town_type::TownHandle;
 use std::{cell::OnceCell, ffi::c_void};
 
@@ -641,7 +641,7 @@ pub(crate) unsafe fn house_get_variable(
     let scope = unsafe { *scope };
     let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
-    if scope.tile == INVALID_TILE {
+    if scope.tile == TileIndex::INVALID.0 {
         // House does not yet exist, nor is it being planned to exist. Provide some default values instead.
         return match variable {
             // Construction stage.

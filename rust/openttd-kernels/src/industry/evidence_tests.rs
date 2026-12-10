@@ -28,7 +28,7 @@ use crate::test_tables::{
     ANIMATION, CATCHMENT, INDUSTRIES, INDUSTRY_CONSTRUCTION, INDUSTRY_LIFECYCLE, INDUSTRY_RESOLVER,
     INDUSTRY_TILES, SHARED,
 };
-use crate::tile_type::MP_INDUSTRY;
+use crate::tile_type::TileType;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
@@ -116,7 +116,7 @@ extern "C" fn tick_counter() -> u64 {
 }
 extern "C" fn tile_type(tile: u32) -> u8 {
     assert_eq!(tile, 2, "only the animated tile is read");
-    MP_INDUSTRY
+    TileType::MP_INDUSTRY.0
 }
 /// The fixture's shared table, which `tables` leaks; the sound stub reads the map through it.
 static SHARED_TABLE: AtomicPtr<crate::services::Services> = AtomicPtr::new(ptr::null_mut());

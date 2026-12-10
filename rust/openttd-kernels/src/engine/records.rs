@@ -209,7 +209,7 @@ impl Default for EngineInfo {
             callback_mask: 0,
             retire_early: 0,
             extra_flags: 0,
-            string_id: crate::strings_type::INVALID_STRING_ID,
+            string_id: crate::strings_type::StringID::INVALID_STRING_ID.0,
             cargo_age_period: 0,
             variant_id: EngineID(0),
         }

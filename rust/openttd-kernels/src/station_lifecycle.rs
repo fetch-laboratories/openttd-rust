@@ -3,12 +3,12 @@
 //! identities and unmoved fields. All calls run under the game-state mutex; raw
 //! field accesses and owner borrows end before a service can reenter an owner.
 #![allow(unsafe_code, clippy::cast_possible_truncation, clippy::too_many_lines)]
-use crate::cargo_type::{CargoType, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::company_type::CompanyID;
 use crate::house::HouseZone;
 use crate::industry_map::{get_industry_by_tile, get_industry_type};
-use crate::industry_type::{IndustryType, NUM_INDUSTRYTYPES};
+use crate::industry_type::IndustryType;
 use crate::industrytype::{IndustryLifeType, IndustryLifeTypes};
 use crate::landscape_type::LandscapeType;
 use crate::linkgraph_type::NodeID;
@@ -80,7 +80,7 @@ struct NameInformation {
     /// Used default station suffixes.
     used_names: [bool; (STR_SV_STNAME_FALLBACK.0 - STR_SV_STNAME.0) as usize],
     /// Bit set indicating when an industry type has been found.
-    indtypes: [bool; NUM_INDUSTRYTYPES as usize],
+    indtypes: [bool; IndustryType::NUM_INDUSTRYTYPES.0 as usize],
 }
 impl NameInformation {
     fn is_available(&self, str: StringID, s: &Services) -> bool {
@@ -172,7 +172,7 @@ fn station_name_information(
 ) -> NameInformation {
     let mut sni = NameInformation {
         used_names: [false; (STR_SV_STNAME_FALLBACK.0 - STR_SV_STNAME.0) as usize],
-        indtypes: [false; NUM_INDUSTRYTYPES as usize],
+        indtypes: [false; IndustryType::NUM_INDUSTRYTYPES.0 as usize],
     };
     let mut from = 0;
     loop {
@@ -190,7 +190,7 @@ fn station_name_information(
             let name = unsafe { (*Services::spec(indtype)).station_name };
             if name != STR_UNDEFINED.0 {
                 /* Filter for other industrytypes with the same name */
-                for it in 0..NUM_INDUSTRYTYPES {
+                for it in 0..IndustryType::NUM_INDUSTRYTYPES.0 {
                     let indsp = Services::spec(IndustryType(it));
                     if unsafe { (*indsp).enabled && (*indsp).station_name == name } {
                         sni.indtypes[usize::from(it)] = true;
@@ -525,7 +525,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let links = unsafe { &*c.links };
     let state = (w.owner)(st);
     if (s.cleaning_pool)() {
-        for cargo in (0..NUM_CARGO).map(CargoType) {
+        for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
             let list = links.station_cargo(st, cargo);
             if !list.is_null() {
                 // SAFETY: The goods entry's live list; no other reference covers it.
@@ -556,7 +556,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     }
     let graphs = w.graphs;
     let storage = links.storage();
-    for cargo in 0..NUM_CARGO {
+    for cargo in 0..CargoType::NUM_CARGO.0 {
         let graph = graphs.get(crate::linkgraph_type::LinkGraphID((graphs.graph_id)(
             st, cargo,
         )));
@@ -639,7 +639,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     /* Now delete all orders that go to the station */
     unsafe {
         crate::orders::openttd_rust_remove_destination(
-            crate::order_type::OT_GOTO_STATION,
+            crate::order_type::OrderType::OT_GOTO_STATION.0,
             id.0,
             0,
             &*(vehicles.orders)(),
@@ -647,7 +647,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     }
     /* Remove all news items */
     crate::news_func::delete_station_news(id);
-    for cargo in (0..NUM_CARGO).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
         let list = links.station_cargo(st, cargo);
         if !list.is_null() {
             unsafe {

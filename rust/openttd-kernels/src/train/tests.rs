@@ -211,7 +211,7 @@ mod bodies {
                     r#type: OrderType::OT_NOTHING.0,
                     flags: 0,
                     dest: 0,
-                    refit_cargo: crate::cargo_type::CARGO_NO_REFIT,
+                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.0,
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: u16::MAX,

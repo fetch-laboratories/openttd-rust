@@ -60,7 +60,7 @@ impl Default for CargoPacket {
         };
         Self {
             feeder_share: 0,
-            source_xy: crate::tile_type::INVALID_TILE,
+            source_xy: crate::tile_type::TileIndex::INVALID.0,
             count: 0,
             periods_in_transit: 0,
             first_station: StationID::INVALID.0,
@@ -487,7 +487,7 @@ impl CargoPacket {
         shared: &crate::services::Services,
         tile: TileIndex,
     ) {
-        if self.source_xy == crate::tile_type::INVALID_TILE {
+        if self.source_xy == crate::tile_type::TileIndex::INVALID.0 {
             self.source_xy = tile.0;
         }
         // `in_vehicle` and its assertion are `#ifdef WITH_ASSERT` in the original; the record
@@ -574,7 +574,7 @@ impl CargoPacket {
         shared: &crate::services::Services,
         current_tile: TileIndex,
     ) -> u32 {
-        assert_with(|| self.source_xy != crate::tile_type::INVALID_TILE);
+        assert_with(|| self.source_xy != crate::tile_type::TileIndex::INVALID.0);
         assert_with(|| self.in_vehicle != 0);
         let world = crate::map_func::World::new(shared);
         // Distance is always requested when the cargo is still inside the vehicle. So first

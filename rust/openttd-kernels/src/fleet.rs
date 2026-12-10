@@ -1115,7 +1115,7 @@ pub(crate) fn cmd_delete_group(
         /* Update backupped orders if needed */
         crate::orders::order_backup_clear_group(g.index(), w.orders());
 
-        if g.owner() < CompanyID::MAX_COMPANIES {
+        if g.owner() < CompanyID::END {
             let tables = w.company();
             let c = (tables.identity.company)(g.owner());
 

@@ -21,67 +21,6 @@ pub struct Slope(pub u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Foundation(pub u8);
 
-/// `SLOPE_FLAT`.
-pub const SLOPE_FLAT: u8 = Slope::SLOPE_FLAT.0;
-/// `SLOPE_W`.
-pub const SLOPE_W: u8 = Slope::SLOPE_W.0;
-/// `SLOPE_S`.
-pub const SLOPE_S: u8 = Slope::SLOPE_S.0;
-/// `SLOPE_E`.
-pub const SLOPE_E: u8 = Slope::SLOPE_E.0;
-/// `SLOPE_N`.
-pub const SLOPE_N: u8 = Slope::SLOPE_N.0;
-/// `SLOPE_STEEP`.
-pub const SLOPE_STEEP: u8 = Slope::SLOPE_STEEP.0;
-/// `SLOPE_NW`.
-pub const SLOPE_NW: u8 = Slope::SLOPE_NW.0;
-/// `SLOPE_SW`.
-pub const SLOPE_SW: u8 = Slope::SLOPE_SW.0;
-/// `SLOPE_SE`.
-pub const SLOPE_SE: u8 = Slope::SLOPE_SE.0;
-/// `SLOPE_NE`.
-pub const SLOPE_NE: u8 = Slope::SLOPE_NE.0;
-/// `SLOPE_EW`.
-pub const SLOPE_EW: u8 = Slope::SLOPE_EW.0;
-/// `SLOPE_WSE`.
-pub const SLOPE_WSE: u8 = Slope::SLOPE_WSE.0;
-/// `SLOPE_NS`.
-pub const SLOPE_NS: u8 = Slope::SLOPE_NS.0;
-/// `SLOPE_ELEVATED`.
-pub const SLOPE_ELEVATED: u8 = Slope::SLOPE_ELEVATED.0;
-/// `SLOPE_HALFTILE`.
-pub const SLOPE_HALFTILE: u8 = Slope::SLOPE_HALFTILE.0;
-/// `SLOPE_HALFTILE_MASK`.
-pub const SLOPE_HALFTILE_MASK: u8 = Slope::SLOPE_HALFTILE_MASK.0;
-/// `FOUNDATION_NONE`.
-pub const FOUNDATION_NONE: u8 = Foundation::FOUNDATION_NONE.0;
-/// `FOUNDATION_LEVELED`.
-pub const FOUNDATION_LEVELED: u8 = Foundation::FOUNDATION_LEVELED.0;
-/// `FOUNDATION_INCLINED_X`.
-pub const FOUNDATION_INCLINED_X: u8 = Foundation::FOUNDATION_INCLINED_X.0;
-/// `FOUNDATION_INCLINED_Y`.
-pub const FOUNDATION_INCLINED_Y: u8 = Foundation::FOUNDATION_INCLINED_Y.0;
-/// `FOUNDATION_STEEP_LOWER`.
-pub const FOUNDATION_STEEP_LOWER: u8 = Foundation::FOUNDATION_STEEP_LOWER.0;
-/// `FOUNDATION_STEEP_BOTH`.
-pub const FOUNDATION_STEEP_BOTH: u8 = Foundation::FOUNDATION_STEEP_BOTH.0;
-/// `FOUNDATION_INVALID`.
-pub const FOUNDATION_INVALID: u8 = Foundation::FOUNDATION_INVALID.0;
-/// `CORNER_W`.
-pub const CORNER_W: u8 = Corner::CORNER_W.0;
-/// `CORNER_S`.
-pub const CORNER_S: u8 = Corner::CORNER_S.0;
-/// `CORNER_E`.
-pub const CORNER_E: u8 = Corner::CORNER_E.0;
-/// `CORNER_N`.
-pub const CORNER_N: u8 = Corner::CORNER_N.0;
-/// `FOUNDATION_HALFTILE_W`.
-pub const FOUNDATION_HALFTILE_W: u8 = Foundation::FOUNDATION_HALFTILE_W.0;
-/// `FOUNDATION_RAIL_W`.
-pub const FOUNDATION_RAIL_W: u8 = Foundation::FOUNDATION_RAIL_W.0;
-/// `FOUNDATION_RAIL_N`.
-pub const FOUNDATION_RAIL_N: u8 = Foundation::FOUNDATION_RAIL_N.0;
-
 /// `VALID_LEVEL_CROSSING_SLOPES`: constant bitset with safe slopes for building a level
 /// crossing.
 pub const VALID_LEVEL_CROSSING_SLOPES: u32 = (1 << Slope::SLOPE_SEN.0)

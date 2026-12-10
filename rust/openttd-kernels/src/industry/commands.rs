@@ -25,7 +25,7 @@ pub struct IndustryCommandServices {
 /// `_current_company == OWNER_DEITY`.
 fn deity(s: &IndustryCommandServices) -> bool {
     // SAFETY: The shared table is immutable for the process lifetime.
-    (unsafe { &*s.shared }.current_company)() == crate::company_type::OWNER_DEITY
+    (unsafe { &*s.shared }.current_company)() == crate::company_type::Owner::DEITY.0
 }
 /// `CmdIndustrySetFlags`'s arguments.
 #[derive(Clone, Copy)]

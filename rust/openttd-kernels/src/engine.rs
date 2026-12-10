@@ -25,7 +25,7 @@ mod tests;
 
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company::CompanyRef;
-use crate::company_type::{CompanyID, CompanyMask, OpenTTDCompany};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OpenTTDCompany};
 use crate::engine_capabilities::{
     can_carry_cargo, get, get_if_valid, get_union_of_articulated_refit_masks, index, is_valid_id,
     iterate, iterate_type,
@@ -309,7 +309,7 @@ fn get_display_variant(s: &Services, e: EngineRef) -> EngineRef {
 /// the given company.
 pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> bool {
     /* In case company is spectator. */
-    if c >= CompanyID::MAX_COMPANIES {
+    if c >= CompanyID::END {
         return false;
     }
 
@@ -830,7 +830,7 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
                     close_window_by_id(WindowClass::WC_ENGINE_PREVIEW, engine_window(i), true, 0);
                     e.set_preview_company(CompanyID::INVALID);
                 }
-            } else if e.preview_asked().count() < u32::from(CompanyID::MAX_COMPANIES.0) {
+            } else if e.preview_asked().count() < u32::from(MAX_COMPANIES) {
                 e.set_preview_company(get_preview_company(s, e));
 
                 if e.preview_company() == CompanyID::INVALID {
@@ -886,7 +886,7 @@ fn cmd_set_vehicle_visibility(
     let Some(e) = get_if_valid(s.capabilities, engine_id) else {
         return crate::command_func::cmd_error(out);
     };
-    if current_company >= CompanyID::MAX_COMPANIES {
+    if current_company >= CompanyID::END {
         return crate::command_func::cmd_error(out);
     }
     if !is_engine_buildable(s, index(s.capabilities, e), e.r#type(), current_company) {

@@ -233,7 +233,7 @@ mod tests {
     use super::get_nearby_tile;
     use crate::direction_type::Axis;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
-    use crate::tile_type::{MP_CLEAR, MP_STATION, TileIndex};
+    use crate::tile_type::{TileIndex, TileType};
 
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         std::process::abort()
@@ -291,7 +291,7 @@ mod tests {
     fn get_nearby_tile_matches_the_original() {
         let mut base: Vec<BaseTileLayout> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: MP_CLEAR << 4,
+                kind: TileType::MP_CLEAR.0 << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -308,9 +308,9 @@ mod tests {
             })
             .collect();
         // A rail station (type 0) with graphics 0, axis X.
-        base[1300].kind = MP_STATION << 4;
+        base[1300].kind = TileType::MP_STATION.0 << 4;
         // A rail waypoint (type 7) with graphics 1, axis Y.
-        base[1950].kind = MP_STATION << 4;
+        base[1950].kind = TileType::MP_STATION.0 << 4;
         base[1950].m5 = 1;
         extended[1950].m6 = 7 << 3;
         let allocation = TileTypeAllocation {

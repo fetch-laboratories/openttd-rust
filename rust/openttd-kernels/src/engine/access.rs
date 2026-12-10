@@ -305,7 +305,7 @@ impl EngineRef {
     /// `Engine::IsHidden`: check whether the engine is hidden in the GUI for the given
     /// company.
     pub(crate) fn is_hidden(self, c: CompanyID) -> bool {
-        c < CompanyID::MAX_COMPANIES && self.company_hidden().test(c)
+        c < CompanyID::END && self.company_hidden().test(c)
     }
     /// The handle of a record the original tests for null (`Engine::GetIfValid`), or
     /// `None` for a null record.

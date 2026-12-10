@@ -1049,7 +1049,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInGame)
         && (crate::genworld::generating()
             || crate::session::game_mode() != GameMode::GM_NORMAL
-            || c.current_company() > CompanyID::MAX_COMPANIES)
+            || c.current_company() > CompanyID::END)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }

@@ -15,10 +15,10 @@ use crate::cargotype::TownAcceptanceEffect;
 use crate::clear_map::ClearGround;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, MAX_COMPANIES};
-use crate::economy_type::EXPENSES_OTHER;
+use crate::economy_type::ExpensesType;
 use crate::landscape_type::LandscapeType;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
-use crate::strings_type::INVALID_STRING_ID;
+use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::TownHandle;
@@ -638,7 +638,7 @@ pub(crate) unsafe fn cmd_found_town(
     f.road = road;
     w::hit(w::TOWN_ENTRIES);
     let par = unsafe { crate::townname_type::TownNameParams::new(observed!((f.s.name_style)())) };
-    observed!((f.cost.error)(result, INVALID_STRING_ID));
+    observed!((f.cost.error)(result, StringID::INVALID_STRING_ID.0));
     if size.0 >= TownSize::TSZ_END.0 || layout.0 >= TownLayout::NUM_TLS.0 {
         w::hit(w::TOWN_INVALID);
         return;
@@ -717,7 +717,11 @@ pub(crate) unsafe fn cmd_found_town(
         } {
             w::hit(w::TOWN_MONEY);
             observed!((f.s.money_deficit)(frame, result));
-            observed!((f.cost.expense_money)(result, EXPENSES_OTHER, 0));
+            observed!((f.cost.expense_money)(
+                result,
+                ExpensesType::EXPENSES_OTHER.0,
+                0
+            ));
             return;
         }
         let previous = observed!((f.s.exchange_generating)(true));
@@ -985,7 +989,7 @@ pub(crate) unsafe fn cmd_rename_town(
     w::hit(w::TOWN_ENTRIES);
     w::hit(w::TOWN_RENAME);
     let town = observed!((f.s.resolve)(town_id));
-    observed!((f.cost.error)(result, INVALID_STRING_ID));
+    observed!((f.cost.error)(result, StringID::INVALID_STRING_ID.0));
     if town.shell.is_null() {
         return;
     }

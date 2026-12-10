@@ -11,42 +11,10 @@
 pub const TILE_SIZE: u32 = 16;
 /// `TILE_HEIGHT`, shared by raw-to-pixel map consumers.
 pub const TILE_HEIGHT: u32 = 8;
-/// `TileType::MP_CLEAR`.
-pub const MP_CLEAR: u8 = TileType::CLEAR.0;
-/// `TileType::MP_RAILWAY`.
-pub const MP_RAILWAY: u8 = TileType::RAILWAY.0;
-/// `TileType::MP_ROAD`.
-pub const MP_ROAD: u8 = TileType::ROAD.0;
-/// `TileType::MP_HOUSE`.
-pub const MP_HOUSE: u8 = TileType::HOUSE.0;
-/// `TileType::MP_TREES`.
-pub const MP_TREES: u8 = TileType::TREES.0;
-/// `TileType::MP_STATION`.
-pub const MP_STATION: u8 = TileType::STATION.0;
-/// `TileType::MP_WATER`.
-pub const MP_WATER: u8 = TileType::WATER.0;
-/// `TileType::MP_VOID`.
-pub const MP_VOID: u8 = TileType::VOID.0;
-/// `TileType::MP_INDUSTRY`.
-pub const MP_INDUSTRY: u8 = TileType::INDUSTRY.0;
-/// `TileType::MP_OBJECT`.
-pub const MP_OBJECT: u8 = TileType::OBJECT.0;
-/// `TileType::MP_TUNNELBRIDGE`.
-pub const MP_TUNNELBRIDGE: u8 = TileType::TUNNELBRIDGE.0;
-/// `INVALID_TILE`.
-pub const INVALID_TILE: u32 = TileIndex::INVALID.0;
 
 /// `MAX_TILE_HEIGHT`.
 pub const MAX_TILE_HEIGHT: u32 = 255;
 
-/// `TROPICZONE_NORMAL`.
-pub const TROPICZONE_NORMAL: u8 = TropicZone::TROPICZONE_NORMAL.0;
-
-/// `TROPICZONE_DESERT`.
-pub const TROPICZONE_DESERT: u8 = TropicZone::TROPICZONE_DESERT.0;
-
-/// `TROPICZONE_RAINFOREST`.
-pub const TROPICZONE_RAINFOREST: u8 = TropicZone::TROPICZONE_RAINFOREST.0;
 /// `TILE_UNIT_MASK`.
 pub const TILE_UNIT_MASK: u32 = TILE_SIZE - 1;
 

@@ -2534,12 +2534,12 @@ impl<'a> Ctx<'a> {
         to_type: RoadType,
     ) {
         /* Scenario editor, maybe? Don't touch the owners when converting roadtypes... */
-        if self.current_company() >= CompanyID::MAX_COMPANIES {
+        if self.current_company() >= CompanyID::END {
             return;
         }
 
         /* We can't get a company from invalid owners but we can get ownership of roads without an owner */
-        if owner >= CompanyID::MAX_COMPANIES && owner != Owner::NONE {
+        if owner >= CompanyID::END && owner != Owner::NONE {
             return;
         }
 

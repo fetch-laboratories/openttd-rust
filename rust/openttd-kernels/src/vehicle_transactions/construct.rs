@@ -3,7 +3,7 @@
 //! `CmdBuildAircraft`. Native leaves allocate shells and store fields; Rust owns
 //! the checks, RNG draws, articulated assembly, capacities, caches and chain.
 #![allow(clippy::many_single_char_names)]
-use super::{ERROR, articulated, build, vehicle_ref};
+use super::{articulated, build, vehicle_ref};
 use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
 use crate::airport::HANGAR;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -12,6 +12,7 @@ use crate::engine_type::AIR_CTOL;
 use crate::engine_type::OpenTTDEngine;
 use crate::services::CommandCost;
 use crate::station::Station;
+use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleType;
@@ -188,7 +189,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         st.cast(),
         crate::newgrf_airport::runtime(),
     ) {
-        (b.cost.error)(out, ERROR);
+        (b.cost.error)(out, StringID::INVALID_STRING_ID.0);
         return ptr::null_mut();
     }
     let spec = crate::station_base::station_airport_get_spec(

@@ -37,7 +37,7 @@ use crate::bridge::MAX_BRIDGES;
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::cargotype::TownAcceptanceEffect;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OWNER_TOWN, Owner};
+use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, Owner};
 use crate::direction_func::{
     change_diag_dir, diag_dir_to_axis, is_valid_diag_direction, reverse_diag_dir,
 };
@@ -62,7 +62,7 @@ use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
 use crate::slope_type::Slope;
-use crate::tile_type::{TROPICZONE_DESERT, TileIndex, TileType};
+use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -1529,7 +1529,8 @@ impl Engine<'_> {
                         }
                     }
                     TOWN_GROWTH_DESERT => {
-                        if (self.services.tropic_zone)(self.xy().0) == TROPICZONE_DESERT
+                        if (self.services.tropic_zone)(self.xy().0)
+                            == TropicZone::TROPICZONE_DESERT.0
                             && self.received_old_act(i) == 0
                             && self.population() > 60
                         {
@@ -2599,7 +2600,7 @@ impl Engine<'_> {
         /* Current "company" is a town */
         // Ordinary shared commands are noexcept; restore the original company on each return.
         // The exchange service carries the saved `CompanyID` in its base integer.
-        let cur_company = CompanyID((self.leaves.exchange_company)(u32::from(OWNER_TOWN)) as u8);
+        let cur_company = CompanyID((self.leaves.exchange_company)(u32::from(Owner::TOWN.0)) as u8);
         let mut tile = self.xy(); // The tile we are working with ATM
 
         /* Find a road that we can base the construction on. */
@@ -3848,7 +3849,7 @@ mod policy_tests {
         if ABSENT.get() {
             0
         } else {
-            crate::tile_type::MP_HOUSE
+            crate::tile_type::TileType::MP_HOUSE.0
         }
     }
     extern "C" fn no_towns() -> usize {
@@ -5298,7 +5299,7 @@ mod protocol_tests {
     }
     extern "C" fn road_tile_at_centre(tile: u32) -> u8 {
         if tile == 2080 {
-            crate::tile_type::MP_ROAD
+            crate::tile_type::TileType::MP_ROAD.0
         } else {
             0
         }
@@ -5893,7 +5894,7 @@ mod protocol_tests {
         let world = crate::map_func::World::new(unsafe { &*services });
         let _ = world
             .types
-            .set_kind(TileIndex(2080), crate::tile_type::MP_ROAD << 4);
+            .set_kind(TileIndex(2080), crate::tile_type::TileType::MP_ROAD.0 << 4);
         let _ = world.types.set_m4(TileIndex(2080), 0);
         with(|w| {
             w.writes.clear();

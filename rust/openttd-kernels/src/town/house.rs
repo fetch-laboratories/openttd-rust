@@ -19,7 +19,7 @@ use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
-use crate::economy_type::EXPENSES_CONSTRUCTION;
+use crate::economy_type::ExpensesType;
 use crate::history_type::THIS_MONTH;
 use crate::house::{
     BuildingFlag, BuildingFlags, HOUSE_NUM_ACCEPTS, HouseExtraFlag, HouseExtraFlags, HouseSpec,
@@ -40,7 +40,7 @@ use crate::services::{CommandCost, CommandCostServices, CommandServices, Service
 use crate::settings_type::PlaceHouses;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
-use crate::strings_type::INVALID_STRING_ID;
+use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_BUILDING_IS_PROTECTED, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED,
     STR_ERROR_FLAT_LAND_REQUIRED, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
@@ -1037,7 +1037,7 @@ impl<'a> House<'a> {
         let hs = (self.h.removal)(house);
         (c.expense_money)(
             result,
-            EXPENSES_CONSTRUCTION,
+            ExpensesType::EXPENSES_CONSTRUCTION.0,
             super::policy::get_removal_cost(hs.factor),
         );
         let rating = i32::from(hs.rating);
@@ -1170,7 +1170,7 @@ impl<'a> House<'a> {
                     witness::hit(W_AUTOSLOPE);
                     (self.costs().expense_money)(
                         result,
-                        EXPENSES_CONSTRUCTION,
+                        ExpensesType::EXPENSES_CONSTRUCTION.0,
                         crate::company::price(crate::economy_type::Price::PR_BUILD_FOUNDATION),
                     );
                     return;
@@ -1190,7 +1190,7 @@ impl<'a> House<'a> {
             && PlaceHouses((self.h.place_houses)()) == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.
-            (c.error)(call.result, INVALID_STRING_ID);
+            (c.error)(call.result, StringID::INVALID_STRING_ID.0);
             return;
         }
         if (self.s.town_count)() == 0 {
@@ -1200,7 +1200,7 @@ impl<'a> House<'a> {
         if u32::from(house) >= (self.l.house_count)() || !(self.l.house_availability)(house).enabled
         {
             // CMD_ERROR.
-            (c.error)(call.result, INVALID_STRING_ID);
+            (c.error)(call.result, StringID::INVALID_STRING_ID.0);
             return;
         }
         let maxz = (self.s.tile_max_z)(tile.0);
@@ -1916,7 +1916,11 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_prototype(
     acceptance: *mut u32,
 ) {
     unsafe {
-        std::ptr::write_bytes(acceptance, 0, usize::from(crate::cargo_type::NUM_CARGO));
+        std::ptr::write_bytes(
+            acceptance,
+            0,
+            usize::from(crate::cargo_type::CargoType::NUM_CARGO.0),
+        );
     }
     let mut always = CargoTypes(0);
     house(leaves, services).add_accepted_cargo_of_house(

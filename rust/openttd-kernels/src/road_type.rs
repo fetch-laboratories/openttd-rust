@@ -6,63 +6,13 @@
  */
 
 //! Shared values from `road_type.h`.
-/// `INVALID_ROADTYPE`.
-pub const INVALID_ROADTYPE: u8 = RoadType::INVALID_ROADTYPE.0;
 
-/// `ROAD_X`.
-pub const ROAD_X: u8 = RoadBits::ROAD_X.0;
-/// `ROAD_Y`.
-pub const ROAD_Y: u8 = RoadBits::ROAD_Y.0;
-
-/// `ROAD_W`.
-pub const ROAD_W: u8 = RoadBits::ROAD_W.0;
-/// `ROAD_N`.
-pub const ROAD_N: u8 = RoadBits::ROAD_N.0;
-/// `ROAD_E`.
-pub const ROAD_E: u8 = RoadBits::ROAD_E.0;
-/// `ROAD_S`.
-pub const ROAD_S: u8 = RoadBits::ROAD_S.0;
-/// `ROAD_NW`.
-pub const ROAD_NW: u8 = RoadBits::ROAD_NW.0;
-
-/// `ROAD_SW`.
-pub const ROAD_SW: u8 = RoadBits::ROAD_SW.0;
-/// `ROAD_SE`.
-pub const ROAD_SE: u8 = RoadBits::ROAD_SE.0;
-/// `ROAD_NE`.
-pub const ROAD_NE: u8 = RoadBits::ROAD_NE.0;
-
-/// `ROADTYPE_END`.
-pub const ROADTYPE_END: u8 = RoadType::ROADTYPE_END.0;
-
-/// `ROADTYPE_ROAD`.
-pub const ROADTYPE_ROAD: u8 = RoadType::ROADTYPE_ROAD.0;
-/// `ROADTYPE_TRAM`.
-pub const ROADTYPE_TRAM: u8 = RoadType::ROADTYPE_TRAM.0;
-
-/// `ROADTYPE_BEGIN`.
-pub const ROADTYPE_BEGIN: u8 = RoadType::ROADTYPE_BEGIN.0;
 /// `RTT_ROAD`.
 pub const RTT_ROAD: RoadTramType = RoadTramType::RTT_ROAD;
 /// `RTT_TRAM`.
 pub const RTT_TRAM: RoadTramType = RoadTramType::RTT_TRAM;
 /// `_roadtramtypes`.
 pub const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM];
-
-/// `ROAD_NONE`.
-pub const ROAD_NONE: u8 = RoadBits::ROAD_NONE.0;
-
-/// `ROAD_END`.
-pub const ROAD_END: u8 = RoadBits::ROAD_END.0;
-
-/// `DisallowedRoadDirections::DRD_NONE`.
-pub const DRD_NONE: u8 = DisallowedRoadDirections::DRD_NONE.0;
-/// `DisallowedRoadDirections::DRD_SOUTHBOUND`.
-pub const DRD_SOUTHBOUND: u8 = DisallowedRoadDirections::DRD_SOUTHBOUND.0;
-/// `DisallowedRoadDirections::DRD_NORTHBOUND`.
-pub const DRD_NORTHBOUND: u8 = DisallowedRoadDirections::DRD_NORTHBOUND.0;
-/// `DisallowedRoadDirections::DRD_BOTH`.
-pub const DRD_BOTH: u8 = DisallowedRoadDirections::DRD_BOTH.0;
 
 /// Native `RoadTramType : bool`; true denotes the tram mask.
 #[repr(transparent)]

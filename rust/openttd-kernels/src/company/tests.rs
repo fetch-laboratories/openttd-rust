@@ -537,7 +537,7 @@ mod road_price_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod control_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, CompanyMask, OWNER_END, OpenTTDCompany, Owner};
+    use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OpenTTDCompany, Owner};
     use crate::settings_table::VehicleDefaults;
     use crate::test_tables::{COMMAND_COSTS, COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
     use crate::tile_type::TileIndex;
@@ -882,7 +882,7 @@ mod control_tests {
         CURRENT.set(0);
         LOCAL.set(CompanyID::SPECTATOR.0);
         for (owner, tile) in [
-            (CompanyID(OWNER_END), TileIndex(1)),
+            (Owner::OWNER_END, TileIndex(1)),
             (Owner::TOWN, TileIndex(0)),
         ] {
             FAILED.lock().unwrap().clear();

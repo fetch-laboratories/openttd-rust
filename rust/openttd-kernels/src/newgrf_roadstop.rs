@@ -22,7 +22,7 @@
 //! record is read through its pointer and no Rust reference to it lives across a call; a body
 //! that no reentry writes may copy the fields it reads once at its start.
 use crate::base_station_base;
-use crate::cargo_type::{CargoType, CargoTypes, NUM_CARGO, is_valid_cargo_type};
+use crate::cargo_type::{CargoType, CargoTypes, is_valid_cargo_type};
 use crate::game_state::GameState;
 use crate::house::HouseZone;
 use crate::map_func::World;
@@ -822,7 +822,9 @@ unsafe fn road_stop_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(station.spritegroups_size)(grf_prop) {
             let cargo = (station.spritegroups_cargo)(grf_prop, i);
-            if cargo < NUM_CARGO && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0 {
+            if cargo < CargoType::NUM_CARGO.0
+                && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0
+            {
                 ctype = CargoType(cargo);
                 // SAFETY: The caller's contract; a field-sized store to the record.
                 unsafe {

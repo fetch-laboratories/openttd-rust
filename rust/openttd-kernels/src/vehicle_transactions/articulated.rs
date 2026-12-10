@@ -209,7 +209,7 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, mut 
         crate::fleet::record(c.base.groups, v).engine_type(),
     );
     let mut real_union = 0;
-    let mut real_intersection = crate::cargo_type::ALL_CARGOTYPES;
+    let mut real_intersection = crate::cargo_type::CargoTypes::ALL_CARGOTYPES.0;
     let mut real_cargo = 0_u64;
     loop {
         let record = crate::fleet::record(c.base.groups, v);

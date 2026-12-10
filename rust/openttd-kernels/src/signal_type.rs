@@ -6,16 +6,6 @@
  */
 
 //! Signal type values from `signal_type.h`.
-/// `SIGTYPE_BLOCK`.
-pub const SIGTYPE_BLOCK: u8 = SignalType::SIGTYPE_BLOCK.0;
-/// `SIGTYPE_PBS_ONEWAY`.
-pub const SIGTYPE_PBS_ONEWAY: u8 = SignalType::SIGTYPE_PBS_ONEWAY.0;
-/// `SIGTYPE_PBS`.
-pub const SIGTYPE_PBS: u8 = SignalType::SIGTYPE_PBS.0;
-/// `SIGNAL_STATE_RED`.
-pub const SIGNAL_STATE_RED: u8 = SignalState::SIGNAL_STATE_RED.0;
-/// `SIGNAL_STATE_GREEN`.
-pub const SIGNAL_STATE_GREEN: u8 = SignalState::SIGNAL_STATE_GREEN.0;
 
 /// Native `SignalVariant` with its unchanged uint8 representation.
 #[repr(transparent)]

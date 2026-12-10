@@ -19,14 +19,14 @@
 //! deletion, nested commands, `AI::Stop`). `AI::StartNew` and the `CCA_NEW_AI` `Post` can raise
 //! `Script_FatalError` in ordinary play, so `do_startup_new_company`, `cmd_company_ctrl` and
 //! `on_tick_companies` return to a caller-owned C++ frame before them.
-use crate::cargo_type::{CargoType, NUM_CARGO};
+use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::COMPANY_MAX_LOAN_DEFAULT;
 /// Opaque native `Company`, valid while its pool shell lives.
 pub use crate::company_type::OpenTTDCompany;
 use crate::company_type::{
     CompanyAllowListCtrlAction, CompanyCtrlAction, CompanyID, CompanyMask, CompanyRemoveReason,
-    LoanCommand, MAX_COMPANIES, MAX_HISTORY_QUARTERS, OWNER_END, Owner,
+    LoanCommand, MAX_COMPANIES, MAX_HISTORY_QUARTERS, Owner,
 };
 use crate::economy_type::{
     ExpensesType, INITIAL_LOAN, LOAN_INTERVAL, MAX_INFLATION, MAX_LOAN_LIMIT, MAX_PRICE_MODIFIER,
@@ -78,7 +78,7 @@ pub struct CompanyEconomyEntry {
     /// The amount of expenses.
     pub expenses: i64,
     /// The amount of delivered cargo.
-    pub delivered_cargo: [u32; NUM_CARGO as usize],
+    pub delivered_cargo: [u32; CargoType::NUM_CARGO.0 as usize],
     /// Company score (scale 0-1000).
     pub performance_history: i32,
     /// The value of the company.
@@ -920,7 +920,7 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
 /// is 0 then the owner can't be `OWNER_TOWN`. A succeeded command iff it's owned by the
 /// current company, else a failed command.
 pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: TileIndex) {
-    assert_with(|| owner.0 < OWNER_END);
+    assert_with(|| owner < Owner::OWNER_END);
     assert_with(|| owner != Owner::TOWN || tile.0 != 0);
 
     if owner.0 == (s.shared.current_company)() {
@@ -2252,7 +2252,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         if numec != 0 {
             let mut total_delivered = 0_i64;
             for ce in 0..numec {
-                for cargo in 0..usize::from(NUM_CARGO) {
+                for cargo in 0..usize::from(CargoType::NUM_CARGO.0) {
                     total_delivered = total_delivered.saturating_add(i64::from(read_field!(
                         f,
                         old_economy[ce].delivered_cargo[cargo]
@@ -2903,7 +2903,9 @@ fn companies_gen_statistics(s: &Services) {
             let rail_total = unsafe {
                 crate::company_base::CompanyInfrastructure::get_rail_total(infrastructure)
             };
-            for rt in crate::rail_type::RAILTYPE_BEGIN..crate::rail_type::RAILTYPE_END {
+            for rt in crate::rail_type::RailType::RAILTYPE_BEGIN.0
+                ..crate::rail_type::RailType::RAILTYPE_END.0
+            {
                 let rail = read_field!(infrastructure, rail[usize::from(rt)]);
                 if rail != 0 {
                     cost = cost.saturating_add((s.rail_maintenance_cost)(
@@ -2924,7 +2926,9 @@ fn companies_gen_statistics(s: &Services) {
             let tram_total = unsafe {
                 crate::company_base::CompanyInfrastructure::get_tram_total(infrastructure)
             };
-            for rt in crate::road_type::ROADTYPE_BEGIN..crate::road_type::ROADTYPE_END {
+            for rt in crate::road_type::RoadType::ROADTYPE_BEGIN.0
+                ..crate::road_type::RoadType::ROADTYPE_END.0
+            {
                 let road = read_field!(infrastructure, road[usize::from(rt)]);
                 if road != 0 {
                     let rt = crate::road_type::RoadType(rt);

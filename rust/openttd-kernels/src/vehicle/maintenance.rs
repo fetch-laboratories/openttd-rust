@@ -1092,7 +1092,10 @@ mod tests {
         leak(crate::newgrf_spritegroup::native_table(resolve_callback))
     }
     extern "C" fn grf_price_shift(_: *const std::ffi::c_void, index: u32) -> i32 {
-        assert_eq!(index, crate::economy_type::PR_BUILD_VEHICLE_ROAD);
+        assert_eq!(
+            index,
+            (crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.0 as u32)
+        );
         read("shift");
         0
     }

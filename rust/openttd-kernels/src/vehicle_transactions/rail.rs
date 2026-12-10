@@ -4,7 +4,7 @@
 //! and moved fields; shells keep the rest. Rust owns control flow, the temporary backup lists
 //! and the free-wagon order.
 #![allow(clippy::many_single_char_names, clippy::too_many_lines)]
-use super::{CommonServices, ERROR, TransactionServices, build, construct, refit};
+use super::{CommonServices, TransactionServices, build, construct, refit};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::engine_type::EngineID;
@@ -287,7 +287,7 @@ unsafe fn cmd_build_rail_wagon(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::is_compatible_rail_types(x.t.shared, railtypes, tiletype) {
-        (x.t.cost.error)(out, ERROR);
+        (x.t.cost.error)(out, StringID::INVALID_STRING_ID.0);
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -425,7 +425,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
     let railtypes = crate::vehicle::EngineRef::of(e).rail_veh_info().railtypes();
     let tiletype = crate::map_func::World::new(x.t.shared).get_rail_type(tile);
     if !crate::rail::has_power_on_rail_types(x.t.shared, railtypes, tiletype) {
-        (x.t.cost.error)(out, ERROR);
+        (x.t.cost.error)(out, StringID::INVALID_STRING_ID.0);
         return ptr::null_mut();
     }
     let mut v = ptr::null_mut();
@@ -667,7 +667,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
             /* Back up and clear the first_engine data to avoid using wagon override group */
             let cache = Ctx::vref(t).ground_cache();
             let first_engine = read_field!(cache, first_engine);
-            write_field!(cache, first_engine, crate::engine_type::INVALID_ENGINE);
+            write_field!(cache, first_engine, crate::engine_type::EngineID::INVALID.0);
             /* We don't want the cache to interfere. head's cache is cleared before
              * the loop and after each callback does not need to be cleared here. */
             (x.s.invalidate_grf)(Ctx::sh(t));
@@ -911,7 +911,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     let cost = x.t.cost;
     let mut src = x.train(src_veh);
     if src.is_null() {
-        return (cost.error)(out, ERROR);
+        return (cost.error)(out, StringID::INVALID_STRING_ID.0);
     }
     unsafe {
         x.t.commands
@@ -925,7 +925,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         .vehstatus()
         .test(crate::vehicle_base::VehState::Crashed)
     {
-        return (cost.error)(out, ERROR);
+        return (cost.error)(out, StringID::INVALID_STRING_ID.0);
     }
     /* if nothing is selected as destination, try and find a matching vehicle to drag to. */
     let mut dst;
@@ -938,7 +938,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst = x.train(dest_veh);
         if dst.is_null() {
-            return (cost.error)(out, ERROR);
+            return (cost.error)(out, StringID::INVALID_STRING_ID.0);
         }
         unsafe {
             x.t.commands
@@ -952,7 +952,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
             .vehstatus()
             .test(crate::vehicle_base::VehState::Crashed)
         {
-            return (cost.error)(out, ERROR);
+            return (cost.error)(out, StringID::INVALID_STRING_ID.0);
         }
     }
     /* if an articulated part is being handled, deal with its parent vehicle */
@@ -972,7 +972,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     } else {
         dst_head = x.first(dst);
         if x.tile(dst_head) != x.tile(src_head) {
-            return (cost.error)(out, ERROR);
+            return (cost.error)(out, StringID::INVALID_STRING_ID.0);
         }
         /* Now deal with articulated part of destination wagon */
         dst = x.last_engine_part(dst);

@@ -4,7 +4,7 @@
 use super::Services;
 use crate::bitmath_func::{gb, sb};
 use crate::cargo_registry::get_cargo_translation;
-use crate::cargo_type::{CT_INVALID, CargoType};
+use crate::cargo_type::{CargoLabel, CargoType};
 use crate::debug::grf_msg;
 use crate::industry_type::{
     INDUSTRY_NUM_INPUTS, INDUSTRY_NUM_OUTPUTS, INDUSTRY_ORIGINAL_NUM_INPUTS,
@@ -25,7 +25,7 @@ use crate::{newgrf_loading, override_manager};
 use std::ptr;
 /// `CT_INVALID` as a default cargo label.
 const INVALID_LABEL: crate::newgrf::CargoLabelChoice = crate::newgrf::CargoLabelChoice {
-    value: CT_INVALID,
+    value: CargoLabel::CT_INVALID.0,
     mixed: false,
 };
 /// `GRFFilePropsBase::SetGRFFile` with the loader's non-null current file.

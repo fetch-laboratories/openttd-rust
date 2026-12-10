@@ -78,7 +78,6 @@ fn corners(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<[i32; 4]>
 #[allow(clippy::inline_always)]
 #[inline(always)]
 fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
-    use crate::slope_func::{SLOPE_E, SLOPE_FLAT, SLOPE_N, SLOPE_S, SLOPE_STEEP, SLOPE_W};
     /* Due to the fact that tiles must connect with each other without leaving gaps, the
      * biggest difference in height between any corner and 'min' is between 0, 1, or 2.
      *
@@ -86,14 +85,19 @@ fn get_tile_slope_given_height([n, w, e, s]: [i32; 4]) -> (Slope, i32) {
      */
     let low = n.min(w).min(e.min(s));
     let high = n.max(w).max(e.max(s));
-    let mut slope = SLOPE_FLAT;
-    for (h, bit) in [(n, SLOPE_N), (w, SLOPE_W), (e, SLOPE_E), (s, SLOPE_S)] {
+    let mut slope = Slope::SLOPE_FLAT.0;
+    for (h, bit) in [
+        (n, Slope::SLOPE_N.0),
+        (w, Slope::SLOPE_W.0),
+        (e, Slope::SLOPE_E.0),
+        (s, Slope::SLOPE_S.0),
+    ] {
         if h != low {
             slope |= bit;
         }
     }
     if high - low == 2 {
-        slope |= SLOPE_STEEP;
+        slope |= Slope::SLOPE_STEEP.0;
     }
     (Slope(slope), low)
 }
@@ -527,7 +531,7 @@ mod tests {
     fn tiles() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
         let mut base: Vec<BaseTileLayout> = (0..8192)
             .map(|_| BaseTileLayout {
-                kind: crate::tile_type::MP_CLEAR << 4,
+                kind: crate::tile_type::TileType::MP_CLEAR.0 << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -651,7 +655,6 @@ mod tests {
     #[test]
     #[allow(unsafe_code)] // The raw reader over this test's arrays only.
     fn failed_world_preconditions_assert_then_read_raw_bits() {
-        use crate::slope_func::{SLOPE_E, SLOPE_S, SLOPE_STEEP, SLOPE_W};
         let (base, extended) = tiles();
         let height_cases: [(&str, Read, [i32; 2], u32); 4] = [
             (
@@ -660,7 +663,14 @@ mod tests {
                     let (slope, z) = w.tile_slope_z(crate::tile_type::TileIndex(t));
                     [slope.0.into(), z]
                 },
-                [(SLOPE_W | SLOPE_S | SLOPE_E | SLOPE_STEEP).into(), 3],
+                [
+                    (crate::slope_type::Slope::SLOPE_W.0
+                        | crate::slope_type::Slope::SLOPE_S.0
+                        | crate::slope_type::Slope::SLOPE_E.0
+                        | crate::slope_type::Slope::SLOPE_STEEP.0)
+                        .into(),
+                    3,
+                ],
                 2,
             ),
             (
@@ -669,7 +679,14 @@ mod tests {
                     let (slope, z) = w.tile_pixel_slope(crate::tile_type::TileIndex(t));
                     [slope.0.into(), z]
                 },
-                [(SLOPE_W | SLOPE_S | SLOPE_E | SLOPE_STEEP).into(), 24],
+                [
+                    (crate::slope_type::Slope::SLOPE_W.0
+                        | crate::slope_type::Slope::SLOPE_S.0
+                        | crate::slope_type::Slope::SLOPE_E.0
+                        | crate::slope_type::Slope::SLOPE_STEEP.0)
+                        .into(),
+                    24,
+                ],
                 2,
             ),
             (
@@ -684,7 +701,11 @@ mod tests {
                     let (slope, z) = w.tile_pixel_slope_outside_map(0, 64);
                     [slope.0.into(), z]
                 },
-                [(SLOPE_W | SLOPE_S).into(), 32],
+                [
+                    (crate::slope_type::Slope::SLOPE_W.0 | crate::slope_type::Slope::SLOPE_S.0)
+                        .into(),
+                    32,
+                ],
                 0,
             ),
         ];
