@@ -1892,8 +1892,8 @@ impl Engine<'_> {
     /// `GrowTownWithBridge`: at first we check if a bridge is reasonable. If so we
     /// check if we are able to build it.
     fn grow_town_with_bridge(&self, t: TownID, tile: TileIndex, bridge_dir: DiagDirection) -> bool {
-        let world = crate::map_func::World::new(self.services);
         const TOWN_BRIDGE_LENGTH_CAP: u32 = 11;
+        let world = crate::map_func::World::new(self.services);
         let slope = self.get_tile_slope(tile);
         /* Make sure the direction is compatible with the slope.
          * Well we check if the slope has an up bit set in the
@@ -2096,7 +2096,6 @@ impl Engine<'_> {
     /// `RoadTypesAllowHouseHere`: whether at least one surrounding road type
     /// allows building a house here.
     fn road_types_allow_house_here(&self, t: TileIndex) -> bool {
-        let world = crate::map_func::World::new(self.services);
         const TILES: [(i32, i32); 8] = [
             (-1, -1),
             (-1, 0),
@@ -2107,6 +2106,7 @@ impl Engine<'_> {
             (1, 0),
             (1, 1),
         ];
+        let world = crate::map_func::World::new(self.services);
         let mut allow = false;
         for (x, y) in TILES {
             let cur_tile = t + self.map().diff(x, y);
@@ -2568,7 +2568,6 @@ impl Engine<'_> {
     }
     /// `GrowTown`: whether we successfully grew the town with a road or house.
     fn grow_town(&self, t: TownID, modes: TownExpandModes) -> bool {
-        let world = crate::map_func::World::new(self.services);
         const TOWN_COORD_MOD: [TileIndexDiffC; 13] = [
             TileIndexDiffC { x: -1, y: 0 },
             TileIndexDiffC { x: 1, y: 1 },
@@ -2584,6 +2583,7 @@ impl Engine<'_> {
             TileIndexDiffC { x: 2, y: -2 },
             TileIndexDiffC { x: 0, y: 0 },
         ];
+        let world = crate::map_func::World::new(self.services);
         /* Current "company" is a town */
         // Ordinary shared commands are noexcept; restore the original company on each return.
         // The exchange service carries the saved `CompanyID` in its base integer.
