@@ -9,6 +9,8 @@
 //! Coordinates resolve canonical records; queries allocate nothing. Coordinate readers
 //! must not mutate the tree or its records. Rectangle visitors follow node/left/right order.
 
+use crate::services_assert::{assert_with, not_reached};
+
 /// Index value indicating no-such-node
 const INVALID_NODE: usize = usize::MAX;
 /// Arbitrary value for "not worth rebalancing"
@@ -60,6 +62,24 @@ fn key<T>(element: T) -> SplitKey<T> {
         element,
     }
 }
+/// `SelectNearestNodeDistance`: ordering function for a distance and its element; elements
+/// with equal distance are ordered by less-than comparison.
+fn select_nearest_node_distance<T: Ord>(a: (i32, T), b: (i32, T)) -> (i32, T) {
+    if a.0 < b.0 {
+        return a;
+    }
+    if b.0 < a.0 {
+        return b;
+    }
+    if a.1 < b.1 {
+        return a;
+    }
+    if b.1 < a.1 {
+        return b;
+    }
+    // a.first == b.first: same element must not be inserted twice
+    not_reached()
+}
 impl<T: Copy + Ord> Kdtree<T> {
     /// Construct a new Kdtree.
     pub(crate) const fn new() -> Self {
@@ -73,6 +93,7 @@ impl<T: Copy + Ord> Kdtree<T> {
     }
     /// Get number of elements stored in tree
     pub(crate) fn count(&self) -> usize {
+        assert_with(|| self.free.len() <= self.nodes.len());
         self.nodes.len() - self.free.len()
     }
     /// `AddNode`: create one new node in the tree, return its index in the pool
@@ -181,7 +202,8 @@ impl<T: Copy + Ord> Kdtree<T> {
         xy: &impl Fn(T, usize) -> u16,
         split: &impl Fn(&mut [SplitKey<T>]) -> usize,
     ) -> bool {
-        if self.count() < MIN_REBALANCE_THRESHOLD {
+        let mut initial_count = self.count();
+        if initial_count < MIN_REBALANCE_THRESHOLD {
             return false;
         }
         let root = self.nodes[self.root].element;
@@ -191,12 +213,15 @@ impl<T: Copy + Ord> Kdtree<T> {
         keys.push(key(root));
         if let Some(element) = include {
             keys.push(key(element));
+            initial_count += 1;
         }
         if let Some(element) = exclude {
             keys.retain(|k| k.element != element);
+            initial_count -= 1;
         }
         self.build_keys(&mut keys, xy, split);
         self.keys = keys;
+        assert_with(|| initial_count == self.count());
         true
     }
     /// Insert one element in the tree somewhere below `node_idx`
@@ -269,6 +294,8 @@ impl<T: Copy + Ord> Kdtree<T> {
             // the coordinate of the element splitting at this node
             let side = usize::from(xy(element, dim) >= xy(self.nodes[node].element, dim));
             let next = self.nodes[node].children[side];
+            // Node must exist somewhere and must be found before a leaf is reached.
+            assert_with(|| next != INVALID_NODE);
             // Descend
             let branch = self.remove_recursive(element, next, level + 1, xy, split);
             if branch != next {
@@ -323,7 +350,10 @@ impl<T: Copy + Ord> Kdtree<T> {
         if next != INVALID_NODE {
             // Check if there is a better node down the tree
             // Native near-side recursion resets the limit to int's maximum.
-            best = best.min(self.nearest_recursive(target, next, level + 1, i32::MAX, xy));
+            best = select_nearest_node_distance(
+                best,
+                self.nearest_recursive(target, next, level + 1, i32::MAX, xy),
+            );
         }
         limit = limit.min(best.0);
         // Check if the distance from current best is worse than distance from target to
@@ -332,7 +362,10 @@ impl<T: Copy + Ord> Kdtree<T> {
         if opposite != INVALID_NODE
             && limit >= (i32::from(target[dim]) - i32::from(coordinate)).abs()
         {
-            best = best.min(self.nearest_recursive(target, opposite, level + 1, limit, xy));
+            best = select_nearest_node_distance(
+                best,
+                self.nearest_recursive(target, opposite, level + 1, limit, xy),
+            );
         }
         best
     }
@@ -340,6 +373,7 @@ impl<T: Copy + Ord> Kdtree<T> {
     /// For multiple elements with the same distance, the one comparing smaller with a
     /// less-than comparison is chosen.
     pub(crate) fn nearest(&self, target: [u16; 2], xy: &impl Fn(T, usize) -> u16) -> T {
+        assert_with(|| self.count() > 0);
         self.nearest_recursive(target, self.root, 0, i32::MAX, xy).1
     }
     /// `FindContainedRecursive`: visit the elements of a sub-tree inside the rectangle
@@ -383,7 +417,8 @@ impl<T: Copy + Ord> Kdtree<T> {
         xy: &impl Fn(T, usize) -> u16,
         mut visit: impl FnMut(T),
     ) {
-        assert!(p1[0] < p2[0] && p1[1] < p2[1]);
+        assert_with(|| p1[0] < p2[0]);
+        assert_with(|| p1[1] < p2[1]);
         if self.count() != 0 {
             self.contained_recursive(p1, p2, self.root, 0, xy, &mut visit);
         }
@@ -489,5 +524,139 @@ mod tests {
         assert_eq!(tree.count(), 0);
         tree.insert(9, &xy, &split);
         assert_eq!(tree.nearest([0, 0], &xy), 9);
+    }
+
+    /// Corners of a 10 by 10 square, by element.
+    const CORNERS: [[u16; 2]; 4] = [[0, 0], [10, 0], [0, 10], [10, 10]];
+    fn corner(id: u16, dim: usize) -> u16 {
+        CORNERS[usize::from(id)][dim]
+    }
+    /// A split that sorts the keys and takes the middle one; enough for trees under the
+    /// rebalance threshold.
+    fn middle(keys: &mut [SplitKey<u16>]) -> usize {
+        keys.sort_by_key(|k| k.coordinate);
+        keys.len() / 2
+    }
+    fn tree(elements: &[u16]) -> Kdtree<u16> {
+        let mut tree = Kdtree::new();
+        for &element in elements {
+            tree.insert(element, &corner, &middle);
+        }
+        tree
+    }
+    extern "C" fn fails(_: bool) {
+        panic!("an assertion was evaluated and failed");
+    }
+
+    /// `FindContained` asserts `x1 < x2` before `y1 < y2`: an empty x range ends the child.
+    #[test]
+    fn contained_asserts_x1_below_x2() {
+        if crate::services_assert::isolate_test_exit("kdtree::tests::contained_asserts_x1_below_x2")
+        {
+            return;
+        }
+        tree(&[0]).contained([5, 0], [5, 10], &corner, |_| {});
+        unreachable!("x1 == x2 fails the first assertion");
+    }
+
+    /// With the x range valid, an empty y range fails the second assertion.
+    #[test]
+    fn contained_asserts_y1_below_y2() {
+        if crate::services_assert::isolate_test_exit("kdtree::tests::contained_asserts_y1_below_y2")
+        {
+            return;
+        }
+        tree(&[0]).contained([0, 6], [10, 5], &corner, |_| {});
+        unreachable!("y1 > y2 fails the second assertion");
+    }
+
+    /// Where the native build does not assert, an empty rectangle reports nothing and
+    /// visits nothing.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "reads this thread's map statics and binds the shared table"
+    )]
+    fn contained_evaluates_no_assertion_with_the_policy_off() {
+        const NAME: &str = "kdtree::tests::contained_evaluates_no_assertion_with_the_policy_off";
+        if crate::services_assert::isolate_test_check(NAME, fails) {
+            return;
+        }
+        let on = crate::map_func::fixture::statics();
+        // SAFETY: This thread's fixture statics live for the thread.
+        let off = unsafe {
+            crate::map_func::MapStatics {
+                base: (*on).base,
+                extended: (*on).extended,
+                size: (*on).size,
+                log_x: (*on).log_x,
+                log_y: (*on).log_y,
+                assertions: false,
+            }
+        };
+        let shared = Box::leak(Box::new(crate::services::Services {
+            map: Box::leak(Box::new(off)),
+            ..crate::test_tables::SHARED
+        }));
+        // SAFETY: The leaked statics are never written, and the child runs this test alone.
+        unsafe { crate::services_assert::bind_test_policy(fails, shared) };
+        let mut visited = 0;
+        tree(&[0, 3]).contained([5, 6], [5, 5], &corner, |_| visited += 1);
+        assert_eq!(visited, 0);
+    }
+
+    /// `FindNearest` asserts `Count() > 0`.
+    #[test]
+    fn nearest_on_an_empty_tree_asserts() {
+        if crate::services_assert::isolate_test_exit(
+            "kdtree::tests::nearest_on_an_empty_tree_asserts",
+        ) {
+            return;
+        }
+        Kdtree::<u16>::new().nearest([0, 0], &corner);
+        unreachable!("an empty tree fails the assertion");
+    }
+
+    /// `RemoveRecursive` asserts that the descent finds a node before a leaf ends it.
+    #[test]
+    fn removing_an_absent_element_asserts() {
+        if crate::services_assert::isolate_test_exit(
+            "kdtree::tests::removing_an_absent_element_asserts",
+        ) {
+            return;
+        }
+        tree(&[0]).remove(3, &corner, &middle);
+        unreachable!("the root has no child on the absent element's side");
+    }
+
+    /// `SelectNearestNodeDistance` reaches `NOT_REACHED()` for one element inserted twice.
+    #[test]
+    #[allow(unsafe_code, reason = "binds the test's process-lifetime shared table")]
+    fn nearest_over_an_element_inserted_twice_is_not_reached() {
+        const EXIT: i32 = 87;
+        const MARKER: &str = "kdtree test: not reached";
+        extern "C" fn not_reached() {
+            eprintln!("{MARKER}");
+            std::process::exit(EXIT);
+        }
+        extern "C" fn holds(condition: bool) {
+            assert!(condition);
+        }
+        if crate::services_assert::isolate_test_ends(
+            "kdtree::tests::nearest_over_an_element_inserted_twice_is_not_reached",
+            EXIT,
+            MARKER,
+        ) {
+            return;
+        }
+        let shared = Box::leak(Box::new(crate::services::Services {
+            not_reached,
+            map: crate::map_func::fixture::statics(),
+            ..crate::test_tables::SHARED
+        }));
+        // SAFETY: The leaked table and this thread's map statics live through the child.
+        unsafe { crate::services_assert::bind_test_policy(holds, shared) };
+        tree(&[0, 0]).nearest([0, 0], &corner);
+        unreachable!("two equal candidates reach the unreachable binding");
     }
 }
