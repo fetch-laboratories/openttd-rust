@@ -12,6 +12,8 @@ At most two implementers exist at once. An implementer holds its slot from dispa
 
 The user wrote on 2026-11-13: "strict 2 implementer limit for the remainder of the session. when an implementer is idle, its slot is still full." In the 2.4 hours after that, changed lines merged per hour were about the same as before (3,660 against 3,396), a small sample. Asked by the 36th steering review whether to make it the standing rule, the user chose it.
 
+The limit stands for the user's usage allowance, not for the machine alone. On 2026-12-10 a navigation review measured more merged work with the limit lifted and handed the question on, and the user answered: "the implementer limit is dictated by how much usage i have, not by speed. i know more implementers is faster, i cannot afford to run it all the time". The user lifts the limit for a session when usage allows. A measurement that more implementers are faster is no reason to bring it back to them.
+
 The cost is a slot that sits idle while its pull request waits, about half of a pull request's time in that session. Raising the limit crowds the machine again. [docs/team.md](../team.md) holds the working rule.
 
 ## History
