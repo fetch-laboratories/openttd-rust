@@ -1,0 +1,122 @@
+[
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl ByteSpan > fn bytes | allow unsafe_code",
+  "operation": "services::ByteSpan::bytes",
+  "source_contract": "The producing entry states how long a `ByteSpan`'s bytes live (`byte_span_ffi.h`)",
+  "reason": "#1175 F1: Moved from the file-level allow: a slice over native bytes for the lifetime the producing entry states.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when no slot passes bytes through `ByteSpan`, as each byte producer's owner is ported."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl ByteSpan > fn same_bytes | allow unsafe_code",
+  "operation": "services::ByteSpan::same_bytes",
+  "source_contract": "`std::string`/`std::string_view` `==` over two spans the producing entries keep live for the call",
+  "reason": "#1175 F1: Moved from the file-level allow: compares two native spans as their C++ operator does.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires with `ByteSpan::bytes`, when no slot passes bytes through `ByteSpan`."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl CommandServices > fn ownership | allow unsafe_code",
+  "operation": "services::CommandServices::ownership",
+  "source_contract": "`GetRustCompanyServices()` (src/rust/company.cpp), the process-lifetime company table the command table returns",
+  "reason": "#1175 F1: Moved from the file-level allow: dereferences the company table the command table returns for `CheckOwnership`.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the command table holds the company table as a reference in place of its getter."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Cost<'_> > fn ownership | allow unsafe_code",
+  "operation": "services::Cost::ownership",
+  "source_contract": "`GetRustCompanyServices()` (src/rust/company.cpp), the process-lifetime company table the command table returns",
+  "reason": "#1175 F1: Moved from the file-level allow: resolves the company table once for `CheckOwnership`.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the command table holds the company table as a reference in place of its getter."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Cost<'_> > fn tile_ownership | allow unsafe_code",
+  "operation": "services::Cost::tile_ownership",
+  "source_contract": "`GetRustCompanyServices()` (src/rust/company.cpp), the process-lifetime company table the command table returns",
+  "reason": "#1175 F1: Moved from the file-level allow: resolves the company table once for `CheckTileOwnership`.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the command table holds the company table as a reference in place of its getter."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Services > fn map | allow unsafe_code",
+  "operation": "services::Services::map",
+  "source_contract": "The map statics `_rust_map_statics` (src/rust/services.cpp) that `Map::Allocate` fills, live for the process",
+  "reason": "#1175 F1: Moved from the file-level allow: field-sized loads of the map dimensions for `TileAdd`.",
+  "retiring_owner": "#565",
+  "retirement_condition": "Retires when the map statics are a Rust static the shared table does not carry."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Services > fn map_log_y | allow unsafe_code",
+  "operation": "services::Services::map_log_y",
+  "source_contract": "The map statics `_rust_map_statics` (src/rust/services.cpp) that `Map::Allocate` fills, live for the process",
+  "reason": "#1175 F1: Moved from the file-level allow: a field-sized load of `Map::LogY()`.",
+  "retiring_owner": "#565",
+  "retirement_condition": "Retires when the map statics are a Rust static the shared table does not carry."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Services > fn map_size | allow unsafe_code",
+  "operation": "services::Services::map_size",
+  "source_contract": "The map statics `_rust_map_statics` (src/rust/services.cpp) that `Map::Allocate` fills, live for the process",
+  "reason": "#1175 F1: Moved from the file-level allow: a field-sized load of `Map::Size()`.",
+  "retiring_owner": "#565",
+  "retirement_condition": "Retires when the map statics are a Rust static the shared table does not carry."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Services > fn settings | allow unsafe_code",
+  "operation": "services::Services::settings",
+  "source_contract": "`_rust_setting_addresses` (src/rust/services.cpp), the process-lifetime settings address catalog",
+  "reason": "#1175 F1: Moved from the file-level allow: a reference to the settings catalog the shared table points at.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the settings catalog is a Rust static the shared table does not carry."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Services > fn specs | allow unsafe_code",
+  "operation": "services::Services::specs",
+  "source_contract": "`_rust_newgrf_specs` (src/rust/services.cpp), the process-lifetime specification tables",
+  "reason": "#1175 F1: Moved from the file-level allow: a reference to the `NewGRF` specification tables.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when the specification tables are a Rust static the shared table does not carry."
+ }
+]

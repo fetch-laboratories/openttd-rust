@@ -212,6 +212,7 @@ rust/openttd-kernels/src/script_tilelist.rs
 rust/openttd-kernels/src/script_tunnel.rs
 rust/openttd-kernels/src/script_types.rs
 rust/openttd-kernels/src/script_vehicle.rs
+rust/openttd-kernels/src/services.rs
 rust/openttd-kernels/src/session.rs
 rust/openttd-kernels/src/session/evidence_tests.rs
 rust/openttd-kernels/src/settings_table.rs
