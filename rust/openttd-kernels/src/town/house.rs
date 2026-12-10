@@ -751,10 +751,7 @@ impl<'a> House<'a> {
             .get_or_init(|| crate::station::Ctx::from_shared(self.s));
         let mut finder = stations.finder.borrow_mut();
         let list = std::ptr::from_ref(finder.get_stations(c));
-        let source = crate::source_type::Source {
-            id: town.id.0,
-            kind: crate::source_type::Source::TOWN,
-        };
+        let source = crate::source_type::Source::town(town.id);
         // SAFETY: The call-local finder's set outlives the delivery and no
         // service can reach it.
         let moved = unsafe {

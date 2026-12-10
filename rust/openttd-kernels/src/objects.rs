@@ -1611,8 +1611,8 @@ fn clear_tile_object(
                     crate::cargo_storage::CargoPacket::invalidate_all_from_source(
                         table(s.cargo),
                         crate::source_type::Source {
-                            id: u16::from(company.index.0),
-                            kind: crate::source_type::Source::HEADQUARTERS,
+                            id: crate::source_type::SourceID(u16::from(company.index.0)),
+                            r#type: crate::source_type::SourceType::Headquarters,
                         },
                     );
                 }
@@ -1800,8 +1800,8 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
         let ctx = catchment.get_or_init(|| crate::station::Ctx::from_shared(c.shared));
         let all_stations = ptr::from_ref(stations.get_stations(ctx));
         let source = crate::source_type::Source {
-            id: u16::from(c.map().owner(tile).0),
-            kind: crate::source_type::Source::HEADQUARTERS,
+            id: crate::source_type::SourceID(u16::from(c.map().owner(tile).0)),
+            r#type: crate::source_type::SourceType::Headquarters,
         };
         // SAFETY: The call-local finder's set outlives the delivery, and no service reaches it.
         unsafe {

@@ -990,10 +990,7 @@ unsafe fn transport_industry_goods(
                 .wrapping_add(cw as u16);
         }
         let c = catchment.get_or_insert_with(|| crate::station::Ctx::from_shared(s.shared()));
-        let source = crate::source_type::Source {
-            id: (c.c.industry_id)(i.cast()).0,
-            kind: crate::source_type::Source::INDUSTRY,
-        };
+        let source = crate::source_type::Source::industry((c.c.industry_id)(i.cast()));
         // SAFETY: Live owner; the station set is re-read between observations.
         let am = unsafe {
             crate::station::move_goods_to_station(

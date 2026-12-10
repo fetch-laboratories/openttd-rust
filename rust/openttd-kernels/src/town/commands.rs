@@ -1260,13 +1260,13 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
     }
     (s.clear_storage)(t.shell);
     // SAFETY: The canonical subsidy owner table outlives the synchronous call.
-    unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(t.id.0));
+    unsafe { &*s.subsidies }.delete_with(crate::source_type::Source::town(t.id));
     delete_newgrf_inspect_window(GrfSpecFeature::GSF_FAKE_TOWNS, u32::from(t.id.0));
     // SAFETY: Cargo's canonical process owner and native pool remain live; town ID is copied before shell removal.
     unsafe {
         crate::cargo_storage::CargoPacket::invalidate_all_from_source(
             &*s.cargo,
-            crate::source_type::Source::town(t.id.0),
+            crate::source_type::Source::town(t.id),
         );
     }
     (unsafe { &*(*s.founding).shared }.screen_dirty)();

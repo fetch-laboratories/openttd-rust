@@ -291,7 +291,7 @@ fn deliver_goods_to_industry(
                 cargo_type,
                 company,
                 amount,
-                Source::industry(source.0),
+                Source::industry(source),
                 st,
                 i.id,
             );
@@ -356,7 +356,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
         st,
         cargo_type,
         num_pieces as u32,
-        if SourceType(src.kind) == SourceType::Industry {
+        if src.r#type == SourceType::Industry {
             src.to_industry_id()
         } else {
             IndustryID::INVALID

@@ -56,7 +56,7 @@ impl Default for CargoPacket {
     fn default() -> Self {
         let source = Source {
             id: Source::Invalid,
-            kind: crate::source_type::SourceType::Industry.0,
+            r#type: crate::source_type::SourceType::Industry,
         };
         Self {
             feeder_share: 0,
@@ -65,10 +65,10 @@ impl Default for CargoPacket {
             periods_in_transit: 0,
             first_station: StationID::INVALID.0,
             next_hop: StationID::INVALID.0,
-            source_id: source.id,
+            source_id: source.id.0,
             travelled_x: 0,
             travelled_y: 0,
-            source_type: source.kind,
+            source_type: source.r#type.0,
             in_vehicle: 0,
         }
     }
@@ -551,8 +551,8 @@ impl CargoPacket {
     /// `CargoPacket::GetSource`: gets the source of the packet for subsidy purposes.
     pub(crate) fn get_source(&self) -> Source {
         Source {
-            id: self.source_id,
-            kind: self.source_type,
+            id: crate::source_type::SourceID(self.source_id),
+            r#type: crate::source_type::SourceType(self.source_type),
         }
     }
     /// `CargoPacket::GetFirstStation`: gets the ID of the station where the cargo was loaded
@@ -620,7 +620,7 @@ impl CargoPacket {
             if cp.get_source() == src {
                 let mut source = cp.get_source();
                 source.make_invalid();
-                cp.source_id = source.id;
+                cp.source_id = source.id.0;
             }
             shell = (s.packet_next)(shell);
         }
@@ -2364,7 +2364,7 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoSource" ["probe"] => Source {
         id,
-        kind => type,
+        r#type => type,
     };
     "OpenTTDCargoListFields" ["probe"] => Fields {
         cargo_periods_in_transit,
@@ -2452,7 +2452,15 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
 #[allow(unsafe_code, reason = "the exported symbol and the native pool")]
 pub unsafe extern "C" fn openttd_rust_cargo_invalidate(s: *const Services, id: u16, kind: u8) {
     // SAFETY: The caller's live table.
-    unsafe { CargoPacket::invalidate_all_from_source(&*s, Source { id, kind }) };
+    unsafe {
+        CargoPacket::invalidate_all_from_source(
+            &*s,
+            Source {
+                id: crate::source_type::SourceID(id),
+                r#type: crate::source_type::SourceType(kind),
+            },
+        );
+    };
 }
 /// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
 #[unsafe(no_mangle)]
@@ -3288,7 +3296,7 @@ pub(crate) mod tests {
         assert_eq!(observed.source_xy, u32::MAX);
         assert_eq!(observed.first_station, StationID::INVALID.0);
         assert_eq!(observed.next_hop, StationID::INVALID.0);
-        assert_eq!(observed.source_id, Source::Invalid);
+        assert_eq!(observed.source_id, Source::Invalid.0);
         assert_eq!(observed.count, 0);
         assert_eq!(observed.periods_in_transit, 0);
         assert_eq!(observed.feeder_share, 0);
@@ -3747,7 +3755,7 @@ pub(crate) mod tests {
             VehicleCargoList::age_cargo::<false>(vehicle(veh), &s);
             assert_eq!(fields(veh).cargo_periods_in_transit, 51);
             openttd_rust_cargo_invalidate(&raw const s, 9, 0);
-            assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid);
+            assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid.0);
             ALLOCATE.with(|flag| flag.set(false));
             let destination = list(true);
             assert_eq!(
