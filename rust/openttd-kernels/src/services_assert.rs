@@ -26,16 +26,31 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
     check: extern "C" fn(bool),
     shared: *const crate::services::Services,
 ) {
-    // SAFETY: the module contract: a non-null `shared` is the process-lifetime shared table.
-    bind(check, unsafe { shared.as_ref() });
+    // SAFETY: the module contract: a non-null `shared` is the process-lifetime shared table,
+    // whose map statics are immutable.
+    match unsafe { shared.as_ref() } {
+        // SAFETY: as above.
+        Some(shared) => unsafe { bind(check, shared) },
+        None => bind_check(check),
+    }
 }
 
-/// Bind the native invariant policy: `shared`, when given, then `check`. `None` replaces
-/// only the assertion callback, preserving the fatal binding.
-pub(crate) fn bind(check: extern "C" fn(bool), shared: Option<&'static crate::services::Services>) {
-    if let Some(shared) = shared {
-        SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
-    }
+/// Bind the native invariant policy: `shared`, then `check`.
+///
+/// # Safety
+/// `shared.map` points to map statics that stay live and unchanged for the rest of the
+/// process, as the module contract requires of `SHARED`.
+#[allow(
+    unsafe_code,
+    reason = "Publishes a table whose raw map pointer every later assert_with reads"
+)]
+unsafe fn bind(check: extern "C" fn(bool), shared: &'static crate::services::Services) {
+    SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
+    bind_check(check);
+}
+
+/// Replace only the assertion callback, preserving the fatal binding.
+fn bind_check(check: extern "C" fn(bool)) {
     CHECK.store(check as *mut (), Ordering::Release);
 }
 
@@ -118,7 +133,7 @@ fn require_isolated_child() {
 #[cfg(test)]
 pub(crate) fn bind_test_check(check: extern "C" fn(bool)) {
     require_isolated_child();
-    bind(check, None);
+    bind_check(check);
 }
 
 /// Bind the assertion callback and the shared table for a Rust test. The binding
@@ -142,7 +157,8 @@ pub(crate) unsafe fn bind_test_policy(
         !shared.map.is_null(),
         "a test binds a shared table with no map statics"
     );
-    bind(check, Some(shared));
+    // SAFETY: this function's contract: the map statics live through every assertion.
+    unsafe { bind(check, shared) };
 }
 
 /// Run a test with its native assertion policy in a separate process, so binding
