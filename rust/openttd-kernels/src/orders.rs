@@ -881,12 +881,13 @@ impl OrderView<'_> {
     #[inline]
     pub(crate) fn is_refit(self) -> bool {
         let refit_cargo = read_field!(self.0, refit_cargo);
-        refit_cargo < CargoType::NUM_CARGO.0 || refit_cargo == CargoType::CARGO_AUTO_REFIT.0
+        CargoType(refit_cargo) < CargoType::NUM_CARGO
+            || CargoType(refit_cargo) == CargoType::CARGO_AUTO_REFIT
     }
     /// `Order::IsAutoRefit`: is this order a auto-refit order.
     #[inline]
     pub(crate) fn is_auto_refit(self) -> bool {
-        read_field!(self.0, refit_cargo) == CargoType::CARGO_AUTO_REFIT.0
+        CargoType(read_field!(self.0, refit_cargo)) == CargoType::CARGO_AUTO_REFIT
     }
     /// `Order::GetRefitCargo`: get the cargo to to refit to.
     #[inline]
@@ -3853,7 +3854,7 @@ pub(crate) fn cmd_insert_order(
     let list = order_list(v, s);
 
     /* Validate properties we don't want to have different from default as they are set by other commands. */
-    if new_order.refit_cargo() != CargoType(CargoType::CARGO_NO_REFIT.0)
+    if new_order.refit_cargo() != CargoType::CARGO_NO_REFIT
         || new_order.wait_time() != 0
         || new_order.travel_time() != 0
         || new_order.max_speed() != u16::MAX
@@ -4693,7 +4694,7 @@ pub(crate) fn cmd_modify_order(
                     .non_stop()
                     .test(OrderNonStopFlag::NoDestination)
                 {
-                    order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
+                    order.set_refit(CargoType::CARGO_NO_REFIT);
                     order.set_load_type(OrderLoadType::LoadIfPossible);
                     order.set_unload_type(OrderUnloadType::UnloadIfPossible);
                 }
@@ -4710,7 +4711,7 @@ pub(crate) fn cmd_modify_order(
             ModifyOrderFlags::MOF_LOAD => {
                 order.set_load_type(OrderLoadType(byte));
                 if order.view().load_type() == OrderLoadType::NoLoad {
-                    order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
+                    order.set_refit(CargoType::CARGO_NO_REFIT);
                 }
             }
 
@@ -4742,7 +4743,7 @@ pub(crate) fn cmd_modify_order(
                                 .depot_action_flags()
                                 .reset_all(halt_and_unbunch),
                         );
-                        order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
+                        order.set_refit(CargoType::CARGO_NO_REFIT);
                     }
 
                     OrderDepotAction::Stop => {
@@ -4756,7 +4757,7 @@ pub(crate) fn cmd_modify_order(
                                 .set(OrderDepotActionFlag::Halt)
                                 .reset(OrderDepotActionFlag::Unbunch),
                         );
-                        order.set_refit(CargoType(CargoType::CARGO_NO_REFIT.0));
+                        order.set_refit(CargoType::CARGO_NO_REFIT);
                     }
 
                     OrderDepotAction::Unbunch => {
@@ -5121,9 +5122,9 @@ pub(crate) fn cmd_order_refit(
         order_number,
         cargo,
     } = args;
-    if cargo.0 >= CargoType::NUM_CARGO.0
-        && cargo.0 != CargoType::CARGO_NO_REFIT.0
-        && cargo.0 != CargoType::CARGO_AUTO_REFIT.0
+    if cargo >= CargoType::NUM_CARGO
+        && cargo != CargoType::CARGO_NO_REFIT
+        && cargo != CargoType::CARGO_AUTO_REFIT
     {
         return crate::command_func::cmd_error(cost);
     }
@@ -5144,8 +5145,7 @@ pub(crate) fn cmd_order_refit(
     };
 
     /* Automatic refit cargo is only supported for goto station orders. */
-    if cargo.0 == CargoType::CARGO_AUTO_REFIT.0 && !order.view().is_type(OrderType::OT_GOTO_STATION)
-    {
+    if cargo == CargoType::CARGO_AUTO_REFIT && !order.view().is_type(OrderType::OT_GOTO_STATION) {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5157,8 +5157,7 @@ pub(crate) fn cmd_order_refit(
         order.set_refit(cargo);
 
         /* Make the depot order an 'always go' order. */
-        if cargo.0 != CargoType::CARGO_NO_REFIT.0 && order.view().is_type(OrderType::OT_GOTO_DEPOT)
-        {
+        if cargo != CargoType::CARGO_NO_REFIT && order.view().is_type(OrderType::OT_GOTO_DEPOT) {
             order
                 .set_depot_order_type(order.view().depot_type().reset(OrderDepotTypeFlag::Service));
             order.set_depot_action_type(
@@ -6307,7 +6306,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
     let p = (s.shared().command_post)();
     // SAFETY: The command table returns the process-lifetime company table.
     let company = unsafe { &*((p.command)().company)() };
-    /* The user has ClientID::CLIENT_ID_SERVER.0 as default when network play is not active,
+    /* The user has CLIENT_ID_SERVER as default when network play is not active,
      * but compiled it. A network client has its own variable for the unique
      * client/user identifier. Finally if networking isn't compiled in the
      * default is just plain and simple: 0. */

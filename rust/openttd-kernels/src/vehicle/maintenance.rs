@@ -1094,7 +1094,7 @@ mod tests {
     extern "C" fn grf_price_shift(_: *const std::ffi::c_void, index: u32) -> i32 {
         assert_eq!(
             index,
-            (crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.0 as u32)
+            u32::from(crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.0)
         );
         read("shift");
         0

@@ -685,7 +685,7 @@ impl StationScopeResolver {
             tile,
             st,
             statspec,
-            cargo_type: CargoType(CargoType::INVALID_CARGO.0),
+            cargo_type: CargoType::INVALID_CARGO,
             axis: Axis::INVALID_AXIS,
             cache: Cache {
                 v40: CachedVariable::NONE,
@@ -1567,7 +1567,7 @@ impl StationResolverObject {
 
         match cargo_type {
             CargoGRFFileProps::SG_DEFAULT_NA | CargoGRFFileProps::SG_PURCHASE => cargo = 0,
-            _ if cargo_type.0 == CargoType::INVALID_CARGO.0 => cargo = 0,
+            _ if cargo_type == CargoType::INVALID_CARGO => cargo = 0,
 
             CargoGRFFileProps::SG_DEFAULT => {
                 for c in 0..CargoType::NUM_CARGO.0 {
@@ -1639,7 +1639,7 @@ unsafe fn station_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(s.spritegroups_size)(grf_prop) {
             let cargo = (s.spritegroups_cargo)(grf_prop, i);
-            if cargo < CargoType::NUM_CARGO.0 && cargo_count(st, CargoType(cargo)) > 0 {
+            if CargoType(cargo) < CargoType::NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
                 ctype = CargoType(cargo);
                 break;
             }

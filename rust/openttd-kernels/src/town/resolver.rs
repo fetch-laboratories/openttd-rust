@@ -641,7 +641,7 @@ pub(crate) unsafe fn house_get_variable(
     let scope = unsafe { *scope };
     let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
-    if scope.tile == TileIndex::INVALID.0 {
+    if TileIndex(scope.tile) == TileIndex::INVALID {
         // House does not yet exist, nor is it being planned to exist. Provide some default values instead.
         return match variable {
             // Construction stage.

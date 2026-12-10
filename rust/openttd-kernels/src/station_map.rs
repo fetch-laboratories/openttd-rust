@@ -101,7 +101,7 @@ pub(crate) fn is_rail_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
-    (s.tile_type)(tile.0) == TileType::MP_STATION.0
+    TileType((s.tile_type)(tile.0)) == TileType::MP_STATION
         && (s.station_type)(tile.0) == StationType::RoadWaypoint
 }
 

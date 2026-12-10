@@ -508,7 +508,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     {
         (vehicles.play_sound)(
             front,
-            (crate::sound_type::SoundFx::SND_14_CASHTILL.0 as u16),
+            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.0),
         );
     }
 
@@ -1188,7 +1188,7 @@ mod settlement_tests {
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
         assert_eq!(
             sound,
-            (crate::sound_type::SoundFx::SND_14_CASHTILL.0 as u16)
+            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.0)
         );
         log(7, 0, 0);
     }

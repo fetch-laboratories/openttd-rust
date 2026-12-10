@@ -353,7 +353,9 @@ unsafe fn map_binding(
                     } else {
                         crate::rail_type::RailType::INVALID_RAILTYPE.0
                     };
-                    if railtype != crate::rail_type::RailType::INVALID_RAILTYPE.0 {
+                    if crate::rail_type::RailType(railtype)
+                        != crate::rail_type::RailType::INVALID_RAILTYPE
+                    {
                         (bindings.rail_bind)(railtype, cargo, file, group);
                     }
                 }
@@ -374,7 +376,9 @@ unsafe fn map_binding(
                     } else {
                         crate::road_type::RoadType::INVALID_ROADTYPE.0
                     };
-                    if roadtype != crate::road_type::RoadType::INVALID_ROADTYPE.0 {
+                    if crate::road_type::RoadType(roadtype)
+                        != crate::road_type::RoadType::INVALID_ROADTYPE
+                    {
                         (bindings.road_bind)(roadtype, cargo, file, group);
                     }
                 }

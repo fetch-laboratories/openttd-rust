@@ -160,8 +160,8 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let first_id = (l.graphs.graph_id)(st, cargo);
     let second_id = (l.graphs.graph_id)(st2, cargo);
     let mut lg = std::ptr::null_mut();
-    if first_id == LinkGraphID::INVALID.0 {
-        if second_id == LinkGraphID::INVALID.0 {
+    if LinkGraphID(first_id) == LinkGraphID::INVALID {
+        if LinkGraphID(second_id) == LinkGraphID::INVALID {
             if (l.graphs.available)() {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
@@ -179,7 +179,7 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
             // SAFETY: As above.
             unsafe { live::join(lg, st, l.graphs) };
         }
-    } else if second_id == LinkGraphID::INVALID.0 {
+    } else if LinkGraphID(second_id) == LinkGraphID::INVALID {
         lg = l.graphs.get(LinkGraphID(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.

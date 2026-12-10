@@ -742,7 +742,9 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     // SAFETY: Live owner; house animation triggers cannot reset its catchment.
     unsafe {
         crate::station::for_each_catchment_tile(state, &c, |tile| {
-            if (shared.tile_type)(tile.0) == crate::tile_type::TileType::MP_HOUSE.0 {
+            if crate::tile_type::TileType((shared.tile_type)(tile.0))
+                == crate::tile_type::TileType::MP_HOUSE
+            {
                 crate::town::house::trigger_house_animation_watched_cargo_accepted(
                     c.c.town,
                     shared,
@@ -2019,7 +2021,7 @@ fn handle_station_refit(
         }
     }
     /* Refit if given a valid cargo. */
-    if new_cargo_type.0 < CargoType::NUM_CARGO.0 && new_cargo_type.0 != (l.cargo_type)(v_start) {
+    if new_cargo_type < CargoType::NUM_CARGO && new_cargo_type.0 != (l.cargo_type)(v_start) {
         /* StationID::Invalid() because in the DT_MANUAL case that's correct and in the DT_(A)SYMMETRIC
          * cases the next hop of the vehicle doesn't really tell us anything if the cargo had been
          * "via any station" before reserving. We rather produce some more "any station" cargo than
@@ -2201,7 +2203,8 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if front.vehicle_type() == VehicleType::TRAIN && {
         let tile = front.tile().0;
         let shared = unsafe { &*w.shared };
-        (shared.tile_type)(tile) != crate::tile_type::TileType::MP_STATION.0
+        crate::tile_type::TileType((shared.tile_type)(tile))
+            != crate::tile_type::TileType::MP_STATION
             || (shared.station_index)(tile) != (w.graphs.station_id)(st.base)
     } {
         /* The train reversed in the station. Take the "easy" way

@@ -768,7 +768,7 @@ pub(crate) fn receive_client(
     }
 
     if Commands(cp.cmd) == Commands::CMD_COMPANY_CTRL {
-        if cca != CompanyCtrlAction::CCA_NEW || cp.company != CompanyID::SPECTATOR.0 {
+        if cca != CompanyCtrlAction::CCA_NEW || CompanyID(cp.company) != CompanyID::SPECTATOR {
             return send_error(NetworkErrorCode::NETWORK_ERROR_CHEATER);
         }
 

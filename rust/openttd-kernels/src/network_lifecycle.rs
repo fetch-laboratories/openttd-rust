@@ -440,7 +440,7 @@ pub(crate) fn server_start_after_close(
         f.connection.clients_connected.write(0);
     }
     init_game_info(s, f, session);
-    if (s.server_game_type)() != ServerGameType::SERVER_GAME_TYPE_LOCAL.0 {
+    if ServerGameType((s.server_game_type)()) != ServerGameType::SERVER_GAME_TYPE_LOCAL {
         (s.coordinator_register)();
     }
     /* execute server initialization script */

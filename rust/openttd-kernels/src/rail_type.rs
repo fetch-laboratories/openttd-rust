@@ -113,7 +113,7 @@ mod tests {
     /// with no rail; a checked shift would end the game instead.
     #[test]
     fn test_masks_an_out_of_range_rail_type_as_the_processor_does() {
-        let invalid = RailType(RailType::INVALID_RAILTYPE.0);
+        let invalid = RailType::INVALID_RAILTYPE;
         assert!(!RailTypes(0).test(invalid));
         assert!(!RailTypes(u64::MAX >> 1).test(invalid));
         assert!(RailTypes(1 << 63).test(invalid));

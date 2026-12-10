@@ -551,20 +551,20 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
         if f.truck {
             ret = ret.max(CA_TRUCK);
         }
-        if f.train != TileIndex::INVALID.0 {
+        if TileIndex(f.train) != TileIndex::INVALID {
             ret = ret.max(CA_TRAIN);
         }
-        if f.ship != TileIndex::INVALID.0 {
+        if TileIndex(f.ship) != TileIndex::INVALID {
             ret = ret.max(CA_DOCK);
         }
-        if f.airport != TileIndex::INVALID.0 {
+        if TileIndex(f.airport) != TileIndex::INVALID {
             ret = ret.max(airport_catchment(st, c));
         }
     } else if f.bus
         || f.truck
-        || f.train != TileIndex::INVALID.0
-        || f.ship != TileIndex::INVALID.0
-        || f.airport != TileIndex::INVALID.0
+        || TileIndex(f.train) != TileIndex::INVALID
+        || TileIndex(f.ship) != TileIndex::INVALID
+        || TileIndex(f.airport) != TileIndex::INVALID
     {
         ret = CA_UNMODIFIED;
     }

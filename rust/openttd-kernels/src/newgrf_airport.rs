@@ -353,8 +353,8 @@ pub(crate) fn airport_spec_is_within_map_bounds(
     let mut w = size.w;
     let mut h = size.h;
     let rotation = (c.airport_layout)(spec, table).rotation;
-    if rotation == crate::direction_type::Direction::DIR_E.0
-        || rotation == crate::direction_type::Direction::DIR_W.0
+    if crate::direction_type::Direction(rotation) == crate::direction_type::Direction::DIR_E
+        || crate::direction_type::Direction(rotation) == crate::direction_type::Direction::DIR_W
     {
         std::mem::swap(&mut w, &mut h);
     }

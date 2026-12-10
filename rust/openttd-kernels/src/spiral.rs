@@ -46,7 +46,8 @@ impl SpiralState {
     /// End is exactly the radius limit with a non-invalid direction.
     #[must_use]
     pub fn is_end(self) -> bool {
-        self.cur_radius == self.max_radius && self.direction != DiagDirection::INVALID_DIAGDIR.0
+        self.cur_radius == self.max_radius
+            && DiagDirection(self.direction) != DiagDirection::INVALID_DIAGDIR
     }
 
     /// `SpiralTileIterator::InitPosition`: initialise `position` after `direction` was changed.
@@ -73,7 +74,7 @@ impl SpiralState {
             crate::services_assert::check(false);
         }
         /* Special value for first tile in areas with odd diameter */
-        if self.direction == DiagDirection::INVALID_DIAGDIR.0 {
+        if DiagDirection(self.direction) == DiagDirection::INVALID_DIAGDIR {
             self.west();
             self.direction = DiagDirection::DIAGDIR_BEGIN.0;
             self.init_position();
@@ -92,7 +93,7 @@ impl SpiralState {
         // Valid directions are 0..3 before this increment.
         self.direction += 1;
         /* Jump to next circle */
-        if self.direction == DiagDirection::DIAGDIR_END.0 {
+        if DiagDirection(self.direction) == DiagDirection::DIAGDIR_END {
             self.west();
             self.cur_radius = self.cur_radius.wrapping_add(1);
             self.direction = DiagDirection::DIAGDIR_BEGIN.0;

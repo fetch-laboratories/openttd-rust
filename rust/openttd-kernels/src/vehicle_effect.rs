@@ -132,7 +132,7 @@ pub(crate) fn update_visual_effect(
                 /* Also set the offset */
                 visual_effect = u32::from(
                     VE_OFFSET_CENTRE
-                        - if e.rail_veh_info().engclass().0 == EngineClass::EC_STEAM.0 {
+                        - if e.rail_veh_info().engclass() == EngineClass::EC_STEAM {
                             4
                         } else {
                             0

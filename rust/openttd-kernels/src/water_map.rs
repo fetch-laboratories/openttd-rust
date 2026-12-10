@@ -491,7 +491,7 @@ mod tests {
                         m,
                         TileIndex(1)
                     )),
-                    Some(kind != TileType::MP_CLEAR.0)
+                    Some(TileType(kind) != TileType::MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
                 ASSERTS.set(0);
@@ -502,7 +502,7 @@ mod tests {
                 assert_eq!(
                     ASSERTS.get(),
                     if assertions {
-                        checks + u32::from(kind == TileType::MP_CLEAR.0)
+                        checks + u32::from(TileType(kind) == TileType::MP_CLEAR)
                     } else {
                         0
                     }

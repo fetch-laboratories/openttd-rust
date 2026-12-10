@@ -1529,8 +1529,8 @@ impl Engine<'_> {
                         }
                     }
                     TOWN_GROWTH_DESERT => {
-                        if (self.services.tropic_zone)(self.xy().0)
-                            == TropicZone::TROPICZONE_DESERT.0
+                        if TropicZone((self.services.tropic_zone)(self.xy().0))
+                            == TropicZone::TROPICZONE_DESERT
                             && self.received_old_act(i) == 0
                             && self.population() > 60
                         {

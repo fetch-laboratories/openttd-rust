@@ -822,7 +822,7 @@ unsafe fn road_stop_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(station.spritegroups_size)(grf_prop) {
             let cargo = (station.spritegroups_cargo)(grf_prop, i);
-            if cargo < CargoType::NUM_CARGO.0
+            if CargoType(cargo) < CargoType::NUM_CARGO
                 && crate::newgrf_station::cargo_count(st, CargoType(cargo)) > 0
             {
                 ctype = CargoType(cargo);

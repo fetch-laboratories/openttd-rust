@@ -1002,7 +1002,7 @@ unsafe fn vehicle_get_variable(
 
                 /* Pick the most common cargo type */
                 let cargo_it = max_element(&common_cargoes);
-                /* Return CargoType::INVALID_CARGO.0 if nothing is carried */
+                /* Return INVALID_CARGO if nothing is carried */
                 let common_cargo_type = if common_cargoes[cargo_it] == 0 {
                     CargoType::INVALID_CARGO.0
                 } else {
@@ -1064,7 +1064,7 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile_or_none(s, ro) };
-            let common_bitnum = if common_cargo_type == CargoType::INVALID_CARGO.0 {
+            let common_bitnum = if CargoType(common_cargo_type) == CargoType::INVALID_CARGO {
                 0xFF
             } else {
                 match grffile {
