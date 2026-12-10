@@ -46,7 +46,7 @@ from code_lines import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-METRIC_VERSION = 3
+METRIC_VERSION = 4
 METRIC_SCOPE = "src-and-records; tracked-outside-src-and-generated-nonrecord-evidence"
 BASELINE = json.loads((ROOT / "migration/baseline.json").read_text())["commit"]
 # World-state owners and their commands/accessors; excludes GUI, platform, vendor
@@ -215,17 +215,19 @@ def show(rev: str, path: str) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
-def hunks(base: str, head: str, old: str, new: str) -> Iterator[Hunk]:
+def hunks(
+    base: str, head: str, old: str, new: str, renames: bool = True
+) -> Iterator[Hunk]:
     """Yield (old start, old count, new start, new count) of a zero-context diff.
 
     The minimal diff: the default algorithm's alignment of a heavily edited
     file is not minimal and moves when the file is edited, which would move
-    retired and glue while no original line changes.
+    retired and glue while no original line changes. `renames` as in changes().
     """
     for line in git(
         "diff",
         "-U0",
-        "-M",
+        "-M" if renames else "--no-renames",
         "--diff-algorithm=minimal",
         base,
         head,
@@ -264,9 +266,17 @@ def surviving(changes: Sequence[Hunk], length: int) -> dict[int, int]:
     return mapping
 
 
-def changes(base: str, head: str) -> Iterator[tuple[str, str, str]]:
-    """Yield (status, old path, new path) with renames paired, NUL-safe."""
-    fields = git("diff", "--name-status", "-z", "-M", base, head).split("\0")
+def changes(
+    base: str, head: str, renames: bool = True
+) -> Iterator[tuple[str, str, str]]:
+    """Yield (status, old path, new path), NUL-safe, with renames paired if asked.
+
+    A comparison against the pin passes renames=False: Git pairs a deleted
+    original with whichever unrelated fork file shares its licence header, so
+    a path's counts would depend on every other file added at that revision.
+    """
+    rename = "-M" if renames else "--no-renames"
+    fields = git("diff", "--name-status", "-z", rename, base, head).split("\0")
     i = 0
     while i < len(fields) - 1:
         status = fields[i]
@@ -498,7 +508,7 @@ def growth_inventory(head: str) -> dict[str, dict[str, int]]:
     identities = boundary_identities(head)
     evidence = evidence_cpp(head)
     glue: dict[str, set[int]] = {}
-    source_metrics(BASELINE, head, glue_lines=glue)
+    source_metrics(BASELINE, head, glue_lines=glue, renames=False)
     result = {
         "tools_cpp": {
             row["path"]: row["lines"]
@@ -532,8 +542,12 @@ def source_metrics(
     all_lines: bool = False,
     areas: dict[str, AreaMetrics] | None = None,
     retired_lines: dict[str, set[int]] | None = None,
+    renames: bool = True,
 ) -> Metrics:
-    """Raw diff counts; optionally collect compiled added and retired lines."""
+    """Raw diff counts; optionally collect compiled added and retired lines.
+
+    `renames` as in changes(): False for every comparison against the pin.
+    """
     result: Metrics = {
         "rust": 0,
         "tooling": 0,
@@ -542,7 +556,7 @@ def source_metrics(
         "simulation": 0,
     }
     sources = SOURCES
-    for status, old, new in changes(base, head):
+    for status, old, new in changes(base, head, renames):
         if not new.startswith(("rust/", "tools/")) and not (
             (old.startswith("src/") or new.startswith("src/")) and new.endswith(sources)
         ):
@@ -561,7 +575,7 @@ def source_metrics(
             if all_lines
             else code_lines(after, new)
         )
-        diff = [] if status == "D" else list(hunks(base, head, old, new))
+        diff = [] if status == "D" else list(hunks(base, head, old, new, renames))
         # Lines of `new` that do not come from `old` (all of them for an added file).
         numbers = added_lines(diff)
         if new.startswith(("rust/", "tools/")) and status != "D":
@@ -779,11 +793,15 @@ def metrics(
     result = source_metrics(base, head, all_lines=all_lines)
     before_glue: dict[str, set[int]] = {}
     after_glue: dict[str, set[int]] = {}
-    before = source_metrics(BASELINE, base, before_glue, all_lines=all_lines)
+    before = source_metrics(
+        BASELINE, base, before_glue, all_lines=all_lines, renames=False
+    )
     areas: dict[str, AreaMetrics] = {
         name: dict(original=0, retired=0, glue=0) for name in AREAS
     }
-    after = source_metrics(BASELINE, head, after_glue, all_lines, areas, retired_lines)
+    after = source_metrics(
+        BASELINE, head, after_glue, all_lines, areas, retired_lines, renames=False
+    )
     generated_before = generated_glue(base, all_lines)
     generated_after = generated_glue(head, all_lines)
     after["glue"] += generated_after
