@@ -33,7 +33,7 @@ use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_generic::add_generic_callback;
 use crate::newgrf_internal::{ChangeInfoResult, MAX_SPRITEGROUP};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile};
-use crate::newgrf_specs::SpecServices;
+use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::objects::ObjectSpec;
 use crate::rail::RailTypeSpriteGroup;
@@ -46,13 +46,16 @@ use crate::vehicle_type::VehicleType;
 use std::marker::PhantomData;
 use std::ptr;
 
-/// `IsValidGroupID`.
+/// `_cur_gps.spritegroups[groupid]`, of a group ID at most `MAX_SPRITEGROUP`.
 #[allow(unsafe_code, reason = "a read of `_cur_gps`")]
-fn is_valid_group_id(groupid: u16, function: &str) -> bool {
+fn spritegroup(groupid: u16) -> *const SpriteGroup {
     // SAFETY: The module's contract; the read ends with the expression.
-    if u32::from(groupid) > MAX_SPRITEGROUP
-        || unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }.is_null()
-    {
+    unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }
+}
+
+/// `IsValidGroupID`.
+fn is_valid_group_id(groupid: u16, function: &str) -> bool {
+    if u32::from(groupid) > MAX_SPRITEGROUP || spritegroup(groupid).is_null() {
         grf_msg!(
             1,
             "{}: Spritegroup 0x{:04X} out of range or empty, skipping.",
@@ -65,19 +68,19 @@ fn is_valid_group_id(groupid: u16, function: &str) -> bool {
     true
 }
 
-/// `_cur_gps.spritegroups[groupid]` of a valid group ID.
-#[allow(unsafe_code, reason = "a read of `_cur_gps`")]
-fn spritegroup(groupid: u16) -> *const SpriteGroup {
-    // SAFETY: The module's contract; the read ends with the expression.
-    unsafe { (*cur_gps()).spritegroups[usize::from(groupid)] }
-}
-
 /// `VehicleMapSpriteGroup`'s `last_engines`: Engine IDs are remembered in case the next action
 /// is a wagon override.
 static LAST_ENGINES: GameState<Vec<EngineID>> = GameState::new(Vec::new());
 
-/// `VehicleMapSpriteGroup`.
+/// `last_engines`, borrowed until the caller's next engine lookup or loader call.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
+fn last_engines<'a>() -> &'a mut Vec<EngineID> {
+    // SAFETY: The module's contract: the game-state mutex serializes the loader, and each
+    // borrow ends before a call that could reach the static.
+    unsafe { &mut *LAST_ENGINES.get() }
+}
+
+/// `VehicleMapSpriteGroup`.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "idcount = GB(idcount, 0, 7) stores to the uint8_t"
@@ -96,8 +99,7 @@ fn vehicle_map_sprite_group(
         // Strip off the flag
         idcount = gb(u32::from(idcount), 0, 7) as u8;
 
-        // SAFETY: The module's contract; the borrow ends with the statement.
-        let size = unsafe { &*LAST_ENGINES.get() }.len();
+        let size = last_engines().len();
         if size == 0 {
             grf_msg!(
                 0,
@@ -113,8 +115,7 @@ fn vehicle_map_sprite_group(
             idcount
         );
     } else {
-        // SAFETY: As above.
-        unsafe { &mut *LAST_ENGINES.get() }.resize(usize::from(idcount), EngineID(0));
+        last_engines().resize(usize::from(idcount), EngineID(0));
     }
 
     let grffile = cur_grffile(s);
@@ -142,9 +143,7 @@ fn vehicle_map_sprite_group(
 
         engines.push((e, engine_capabilities::index(s.engine().capabilities, e)));
         if !wagover {
-            // SAFETY: As above; the borrow ends with the statement.
-            let last_engines = unsafe { &mut *LAST_ENGINES.get() };
-            last_engines[i] = engines[i].1;
+            last_engines()[i] = engines[i].1;
         }
     }
 
@@ -173,9 +172,8 @@ fn vehicle_map_sprite_group(
             grf_msg!(7, "VehicleMapSpriteGroup: [{}] Engine {}...", i, engine.0);
 
             if wagover {
-                // SAFETY: As above; the callee copies the list and does not reach the static.
-                let last_engines = unsafe { &*LAST_ENGINES.get() };
-                set_wagon_override_sprites(e, cargo_type, spritegroup(groupid), last_engines);
+                // The callee copies the list and does not reach the static.
+                set_wagon_override_sprites(e, cargo_type, spritegroup(groupid), last_engines());
             } else {
                 set_custom_engine_sprites(e, engine, cargo_type, spritegroup(groupid));
             }
@@ -191,13 +189,11 @@ fn vehicle_map_sprite_group(
 
     for &(e, engine) in &engines {
         if wagover {
-            // SAFETY: As above.
-            let last_engines = unsafe { &*LAST_ENGINES.get() };
             set_wagon_override_sprites(
                 e,
                 CargoGRFFileProps::SG_DEFAULT,
                 spritegroup(groupid),
-                last_engines,
+                last_engines(),
             );
         } else {
             set_custom_engine_sprites(
@@ -220,11 +216,80 @@ trait MapSpriteGroupHandler {
     fn map_default(&self, local_id: u16, group: *const SpriteGroup);
 }
 
-/// `GetSpec<T>`, specializable function to retrieve a `NewGRF` spec of a particular type, and the
-/// members of its `grf_prop` that `PurchaseDefaultMapSpriteGroupHandler` writes.
-trait PurchaseDefaultSpec {
-    /// `GetSpec<T>`: the spec of `local_id` in `grffile`, or null.
-    fn get_spec(s: &Services, grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self;
+/// `GetSpec<T>`: specializable function to retrieve a `NewGRF` spec of a particular type.
+trait GetSpec {
+    /// `GetSpec<T>(grffile, local_id)`: the spec of `local_id`, or null.
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self;
+}
+
+impl GetSpec for HouseSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        if usize::from(local_id) < grffile.housespec_size() {
+            grffile.housespec_get(usize::from(local_id))
+        } else {
+            ptr::null_mut()
+        }
+    }
+}
+
+#[allow(unsafe_code, reason = "the Rust-owned specs of the loader's file")]
+impl GetSpec for IndustrySpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        // SAFETY: The module's contract: the file is live, and the borrow of its specs ends
+        // with the expression.
+        unsafe { industrytype::file_specs(grffile.as_ptr()) }
+            .industries
+            .get_mut(usize::from(local_id))
+            .and_then(|spec| spec.as_deref_mut())
+            .map_or(ptr::null_mut(), ptr::from_mut)
+    }
+}
+
+#[allow(unsafe_code, reason = "the Rust-owned specs of the loader's file")]
+impl GetSpec for IndustryTileSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        // SAFETY: The module's contract: the file is live, and the borrow of its specs ends
+        // with the expression.
+        unsafe { industrytype::file_specs(grffile.as_ptr()) }
+            .tiles
+            .get_mut(usize::from(local_id))
+            .and_then(|spec| spec.as_deref_mut())
+            .map_or(ptr::null_mut(), ptr::from_mut)
+    }
+}
+
+impl GetSpec for ObjectSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        if usize::from(local_id) < grffile.objectspec_size() {
+            grffile.objectspec_get(usize::from(local_id))
+        } else {
+            ptr::null_mut()
+        }
+    }
+}
+
+impl GetSpec for AirportSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        if usize::from(local_id) < grffile.airportspec_size() {
+            grffile.airportspec_get(usize::from(local_id))
+        } else {
+            ptr::null_mut()
+        }
+    }
+}
+
+impl GetSpec for AirportTileSpec {
+    fn get_spec(grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
+        if usize::from(local_id) < grffile.airtspec_size() {
+            grffile.airtspec_get(usize::from(local_id))
+        } else {
+            ptr::null_mut()
+        }
+    }
+}
+
+/// The `grf_prop` members of a spec that `PurchaseDefaultMapSpriteGroupHandler` writes.
+trait StandardGrfProps: GetSpec {
     /// `spec->grf_prop.SetSpriteGroup(index, group)`.
     fn set_sprite_group(
         s: &Services,
@@ -238,87 +303,114 @@ trait PurchaseDefaultSpec {
     fn set_local_id(s: &Services, spec: *mut Self, local_id: u16);
 }
 
-/// [`PurchaseDefaultSpec`]'s `grf_prop` writers of a C++ spec, through its shared accessors.
-macro_rules! native_purchase_default_spec {
-    ($($spec:ty: $table:ident, $size:ident, $get:ident;)*) => {$(
-        impl PurchaseDefaultSpec for $spec {
-            fn get_spec(_: &Services, grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
-                if usize::from(local_id) < grffile.$size() {
-                    grffile.$get(usize::from(local_id))
-                } else {
-                    ptr::null_mut()
-                }
-            }
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
-            )]
-            fn set_sprite_group(
-                s: &Services,
-                spec: *mut Self,
-                index: StandardSpriteGroup,
-                group: *const SpriteGroup,
-            ) {
-                let table: &SpecServices<$spec, _> = s.shared().specs().$table();
-                (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
-            }
-            fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
-                (s.shared().specs().$table().set_grf_file)(spec, grffile.as_ptr());
-            }
-            fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
-                (s.shared().specs().$table().set_local_id)(spec, local_id);
-            }
-        }
-    )*};
-}
-native_purchase_default_spec! {
-    HouseSpec: house, housespec_size, housespec_get;
-    AirportSpec: airport, airportspec_size, airportspec_get;
-    AirportTileSpec: airport_tile, airtspec_size, airtspec_get;
-    ObjectSpec: object, objectspec_size, objectspec_get;
+/// A spec stored in C++, whose `grf_prop` members its spec table's shared accessors write.
+trait NativeSpec: Sized {
+    /// The spec's animation trigger storage, which its table names.
+    type Triggers;
+    /// The spec type's table.
+    fn table(specs: &Specs) -> &SpecServices<Self, Self::Triggers>;
 }
 
-/// [`PurchaseDefaultSpec`] of a Rust-owned spec: `GetSpec` over the file's records.
-macro_rules! rust_purchase_default_spec {
-    ($($spec:ty: $field:ident;)*) => {$(
-        #[allow(
-            unsafe_code,
-            reason = "the loader's file and a Rust-owned spec of it, borrowed for one store"
-        )]
-        impl PurchaseDefaultSpec for $spec {
-            fn get_spec(_: &Services, grffile: GRFFileRef<'_>, local_id: u16) -> *mut Self {
-                // SAFETY: The module's contract: the file is live, and the borrow of its
-                // records ends with the expression.
-                unsafe { industrytype::file_specs(grffile.as_ptr()) }
-                    .$field
-                    .get_mut(usize::from(local_id))
-                    .and_then(|spec| spec.as_deref_mut())
-                    .map_or(ptr::null_mut(), ptr::from_mut)
-            }
-            fn set_sprite_group(
-                _: &Services,
-                spec: *mut Self,
-                index: StandardSpriteGroup,
-                group: *const SpriteGroup,
-            ) {
-                // SAFETY: The module's contract: `spec` is a live record of the file's specs.
-                unsafe { (*spec).grf_prop.set_sprite_group(index, group) };
-            }
-            fn set_grf_file(_: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
-                // SAFETY: As above.
-                unsafe { (*spec).grf_prop.set_grf_file(Some(grffile)) };
-            }
-            fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
-                // SAFETY: As above.
-                unsafe { (*spec).grf_prop.local_id = local_id };
-            }
-        }
-    )*};
+impl NativeSpec for HouseSpec {
+    type Triggers = u8;
+    fn table(specs: &Specs) -> &SpecServices<Self, u8> {
+        specs.house()
+    }
 }
-rust_purchase_default_spec! {
-    IndustrySpec: industries;
-    IndustryTileSpec: tiles;
+
+impl NativeSpec for ObjectSpec {
+    type Triggers = u16;
+    fn table(specs: &Specs) -> &SpecServices<Self, u16> {
+        specs.object()
+    }
+}
+
+impl NativeSpec for AirportSpec {
+    type Triggers = u8;
+    fn table(specs: &Specs) -> &SpecServices<Self, u8> {
+        specs.airport()
+    }
+}
+
+impl NativeSpec for AirportTileSpec {
+    type Triggers = u8;
+    fn table(specs: &Specs) -> &SpecServices<Self, u8> {
+        specs.airport_tile()
+    }
+}
+
+impl<T: GetSpec + NativeSpec> StandardGrfProps for T {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the StandardSpriteGroup enum class's int, passed as its uint8_t index"
+    )]
+    fn set_sprite_group(
+        s: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    ) {
+        (T::table(s.shared().specs()).standard().set_sprite_group)(
+            spec,
+            index.0 as u8,
+            group.cast(),
+        );
+    }
+    fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        (T::table(s.shared().specs()).set_grf_file)(spec, grffile.as_ptr());
+    }
+    fn set_local_id(s: &Services, spec: *mut Self, local_id: u16) {
+        (T::table(s.shared().specs()).set_local_id)(spec, local_id);
+    }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "a Rust-owned spec of the loader's file, borrowed for one store"
+)]
+impl StandardGrfProps for IndustrySpec {
+    fn set_sprite_group(
+        _: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    ) {
+        // SAFETY: The module's contract: `spec` is a live record of the file's specs.
+        unsafe { (*spec).grf_prop.set_sprite_group(index, group) };
+    }
+    fn set_grf_file(_: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.set_grf_file(Some(grffile)) };
+    }
+    fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.local_id = local_id };
+    }
+}
+
+#[allow(
+    unsafe_code,
+    reason = "a Rust-owned spec of the loader's file, borrowed for one store"
+)]
+impl StandardGrfProps for IndustryTileSpec {
+    fn set_sprite_group(
+        _: &Services,
+        spec: *mut Self,
+        index: StandardSpriteGroup,
+        group: *const SpriteGroup,
+    ) {
+        // SAFETY: The module's contract: `spec` is a live record of the file's specs.
+        unsafe { (*spec).grf_prop.set_sprite_group(index, group) };
+    }
+    fn set_grf_file(_: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.set_grf_file(Some(grffile)) };
+    }
+    fn set_local_id(_: &Services, spec: *mut Self, local_id: u16) {
+        // SAFETY: As above.
+        unsafe { (*spec).grf_prop.local_id = local_id };
+    }
 }
 
 /// `PurchaseDefaultMapSpriteGroupHandler<T>`: common handler for mapping sprite groups for
@@ -337,14 +429,14 @@ impl<'a, T> PurchaseDefaultMapSpriteGroupHandler<'a, T> {
     }
 }
 
-impl<T: PurchaseDefaultSpec> MapSpriteGroupHandler for PurchaseDefaultMapSpriteGroupHandler<'_, T> {
+impl<T: StandardGrfProps> MapSpriteGroupHandler for PurchaseDefaultMapSpriteGroupHandler<'_, T> {
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
         let s = self.s;
         if cid != 0xFF {
             grf_msg!(1, "MapSpriteGroup: Invalid cargo bitnum {}, skipping.", cid);
             return;
         }
-        let spec = T::get_spec(s, cur_grffile(s), local_id);
+        let spec = T::get_spec(cur_grffile(s), local_id);
         if spec.is_null() {
             grf_msg!(1, "MapSpriteGroup: {} undefined, skipping.", local_id);
         } else {
@@ -355,7 +447,7 @@ impl<T: PurchaseDefaultSpec> MapSpriteGroupHandler for PurchaseDefaultMapSpriteG
     fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
         let s = self.s;
         let grffile = cur_grffile(s);
-        let spec = T::get_spec(s, grffile, local_id);
+        let spec = T::get_spec(grffile, local_id);
         if spec.is_null() {
             grf_msg!(1, "MapSpriteGroup: {} undefined, skipping.", local_id);
         } else {
@@ -784,40 +876,28 @@ mod tests {
 
     /// `last_engines`' resize keeps the leading IDs and fills new slots with zero, on
     /// whichever serialized thread runs the loader.
-    #[allow(unsafe_code, reason = "the test holds the only users of the static")]
     #[test]
     fn last_engines_serialized_threads_and_resize() {
         fn resize(count: u8) {
-            // SAFETY: The test threads run one at a time.
-            unsafe { &mut *LAST_ENGINES.get() }.resize(usize::from(count), EngineID(0));
-        }
-        fn store(index: usize, engine: EngineID) {
-            // SAFETY: As above.
-            let last_engines = unsafe { &mut *LAST_ENGINES.get() };
-            last_engines[index] = engine;
+            last_engines().resize(usize::from(count), EngineID(0));
         }
         resize(0);
         std::thread::spawn(|| {
             resize(2);
-            store(0, EngineID(42));
-            store(1, EngineID(99));
+            last_engines()[0] = EngineID(42);
+            last_engines()[1] = EngineID(99);
         })
         .join()
         .unwrap();
         std::thread::spawn(|| {
             resize(3);
-            // SAFETY: As above.
             assert_eq!(
-                unsafe { &*LAST_ENGINES.get() },
+                last_engines().as_slice(),
                 &[EngineID(42), EngineID(99), EngineID(0)]
             );
             resize(1);
             resize(2);
-            // SAFETY: As above.
-            assert_eq!(
-                unsafe { &*LAST_ENGINES.get() },
-                &[EngineID(42), EngineID(0)]
-            );
+            assert_eq!(last_engines().as_slice(), &[EngineID(42), EngineID(0)]);
         })
         .join()
         .unwrap();

@@ -70,6 +70,12 @@ fn world<'a>() -> &'a mut World {
     // SAFETY: Each test holds GLOBAL_LOCK, and no borrow outlives a leaf call.
     unsafe { &mut *WORLD.get() }
 }
+/// `_cur_gps`, borrowed between parses only.
+#[allow(unsafe_code, reason = "the loader's state, which the test serializes")]
+fn gps<'a>() -> &'a mut crate::newgrf_loading::GrfProcessingState {
+    // SAFETY: Each test holds GLOBAL_LOCK, and no borrow lives across a parse.
+    unsafe { &mut *cur_gps() }
+}
 /// The group of pool index `index`.
 fn handle(index: usize) -> *const SpriteGroup {
     world().nodes[index].address()
@@ -175,29 +181,23 @@ extern "C" fn tile_layout_sprite_group_new() -> *const SpriteGroup {
 extern "C" fn dts(group: *const SpriteGroup) -> *mut NewGRFSpriteLayout {
     ptr::from_mut(layout_of(group)).cast()
 }
-#[allow(unsafe_code, reason = "the test's live layout")]
+/// Each layout is its group, a test's `LayoutNode`.
 extern "C" fn allocate(layout: *mut NewGRFSpriteLayout, count: u32) {
-    // SAFETY: Each layout is a test's `LayoutNode`.
-    unsafe { (*layout.cast::<LayoutNode>()).sequence = count };
+    layout_of(layout.cast()).sequence = count;
 }
-#[allow(unsafe_code, reason = "the test's live layout")]
 extern "C" fn layout_storage(layout: *mut NewGRFSpriteLayout) -> LayoutStorage {
-    let layout = layout.cast::<LayoutNode>();
-    // SAFETY: As above.
-    unsafe {
-        LayoutStorage {
-            ground: (&raw mut (*layout).ground).cast(),
-            consistent_max_offset: &raw mut (*layout).consistent_max_offset,
-        }
+    let layout = layout_of(layout.cast());
+    LayoutStorage {
+        ground: (&raw mut layout.ground).cast(),
+        consistent_max_offset: &raw mut layout.consistent_max_offset,
     }
 }
-#[allow(unsafe_code, reason = "the test's live ground sprite")]
+/// Each image is a layout's `ground`, two words.
 extern "C" fn pal_sprite_storage(image: *mut PalSpriteID) -> PalSpriteStorage {
     let image = image.cast::<u32>();
     PalSpriteStorage {
         sprite: image,
-        // SAFETY: Each image is a layout's `ground`, two words.
-        pal: unsafe { image.add(1) },
+        pal: image.wrapping_add(1),
     }
 }
 extern "C" fn industry_production_sprite_group_new() -> *const SpriteGroup {
@@ -312,10 +312,7 @@ struct Fixture {
     loading: LoadingServices,
     file: Box<u8>,
 }
-#[allow(
-    unsafe_code,
-    reason = "the fields of `_cur_gps`, which the test serializes"
-)]
+#[allow(unsafe_code, reason = "the reader over the test's bytes")]
 impl Fixture {
     fn new() -> Box<Self> {
         let mut shared = SHARED;
@@ -343,14 +340,11 @@ impl Fixture {
         world().error_data.clear();
         world().statuses.clear();
         VERSION.store(8, Ordering::SeqCst);
-        // SAFETY: The test holds GLOBAL_LOCK; each access is by field.
-        unsafe {
-            let state = cur_gps();
-            (*state).grffile = (&raw mut *f.file).cast();
-            (*state).nfo_line = 485;
-            (*state).skip_sprites = 0;
-            (*state).spritegroups.fill(ptr::null());
-        }
+        let state = gps();
+        state.grffile = (&raw mut *f.file).cast();
+        state.nfo_line = 485;
+        state.skip_sprites = 0;
+        state.spritegroups.fill(ptr::null());
         reset_callbacks(false);
         f
     }
@@ -361,47 +355,25 @@ impl Fixture {
         (done, reader.remaining())
     }
 }
-#[allow(
-    unsafe_code,
-    reason = "the fields of `_cur_gps`, which the test serializes"
-)]
 impl Drop for Fixture {
     fn drop(&mut self) {
         reset_callbacks(true);
-        // SAFETY: As in `new`.
-        unsafe {
-            let state = cur_gps();
-            (*state).grffile = ptr::null_mut();
-            (*state).nfo_line = 0;
-            (*state).skip_sprites = 0;
-            (*state).spritegroups.fill(ptr::null());
-        }
+        let state = gps();
+        state.grffile = ptr::null_mut();
+        state.nfo_line = 0;
+        state.skip_sprites = 0;
+        state.spritegroups.fill(ptr::null());
         world().nodes.clear();
     }
 }
-#[allow(
-    unsafe_code,
-    reason = "a field of `_cur_gps`, which the test serializes"
-)]
 fn slot(id: usize) -> *const SpriteGroup {
-    // SAFETY: The test holds GLOBAL_LOCK.
-    unsafe { (*cur_gps()).spritegroups[id] }
+    gps().spritegroups[id]
 }
-#[allow(
-    unsafe_code,
-    reason = "a field of `_cur_gps`, which the test serializes"
-)]
 fn skip_sprites() -> i32 {
-    // SAFETY: The test holds GLOBAL_LOCK.
-    unsafe { (*cur_gps()).skip_sprites }
+    gps().skip_sprites
 }
-#[allow(
-    unsafe_code,
-    reason = "a field of `_cur_gps`, which the test serializes"
-)]
 fn clear_skip_sprites() {
-    // SAFETY: The test holds GLOBAL_LOCK.
-    unsafe { (*cur_gps()).skip_sprites = 0 };
+    gps().skip_sprites = 0;
 }
 fn count() -> usize {
     world().nodes.len()
@@ -548,6 +520,7 @@ fn production_duplicate_and_invalid_cargo() {
 }
 
 #[test]
+#[allow(unsafe_code, reason = "the fixture lent to the serialized thread")]
 fn callback_interner_crosses_serialized_threads() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let f = Fixture::new();
@@ -555,7 +528,6 @@ fn callback_interner_crosses_serialized_threads() {
     let parse = |id: u8| {
         std::thread::spawn(move || {
             // SAFETY: `f` outlives the join below, and this thread is the only one using it.
-            #[allow(unsafe_code, reason = "the fixture lent to the serialized thread")]
             let f = unsafe { &*std::ptr::with_exposed_provenance::<Fixture>(address) };
             f.parse(&[1, id, 0x81, 0x0C, 0, 255, 1, 55, 128, 0, 255, 255, 127])
                 .0

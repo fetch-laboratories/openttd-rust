@@ -207,17 +207,16 @@ impl SubstituteProps {
         self.grfid = grffile.map_or(0, crate::newgrf::GRFFileRef::grfid);
     }
     /// `StandardGRFFileProps::SetSpriteGroup`: set the sprite group of `index`.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
+    )]
     pub(crate) fn set_sprite_group(
         &mut self,
         index: StandardSpriteGroup,
         spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
     ) {
-        #[allow(
-            clippy::cast_sign_loss,
-            reason = "spritegroups[static_cast<size_t>(index)] of the enum class's int"
-        )]
-        let index = index.0 as usize;
-        self.spritegroups[index] = spritegroup.cast();
+        self.spritegroups[index.0 as usize] = spritegroup.cast();
     }
     /// `StandardGRFFileProps::HasSpriteGroups`.
     pub fn has_sprite_groups(&self) -> bool {

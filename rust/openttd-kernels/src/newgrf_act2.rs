@@ -662,19 +662,24 @@ type CachedCallback = (u16, SpriteGroupID);
 /// `_cached_callback_groups`: sorted list of cached callback result spritegroups.
 static CACHED_CALLBACK_GROUPS: GameState<Vec<CachedCallback>> = GameState::new(Vec::new());
 
-/// `ResetCallbacks`.
+/// `_cached_callback_groups`, borrowed until the caller's next leaf call.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
+fn cached_callback_groups<'a>() -> &'a mut Vec<CachedCallback> {
+    // SAFETY: The module's contract: the game-state mutex serializes the loader, and no leaf
+    // reaches the static.
+    unsafe { &mut *CACHED_CALLBACK_GROUPS.get() }
+}
+
+/// `ResetCallbacks`.
 pub(crate) fn reset_callbacks(r#final: bool) {
-    // SAFETY: The module's contract; the borrow ends with the body.
-    let cached_callback_groups = unsafe { &mut *CACHED_CALLBACK_GROUPS.get() };
-    cached_callback_groups.clear();
+    cached_callback_groups().clear();
     if r#final {
-        cached_callback_groups.shrink_to_fit();
+        cached_callback_groups().shrink_to_fit();
     }
 }
 
 /// `GetCallbackResultGroup`.
-#[allow(unsafe_code, reason = "the serialized loader's static")]
+#[allow(unsafe_code, reason = "the pool's constructor and lookup leaves")]
 fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const SpriteGroup {
     let a2 = s.action2();
     // Old style callback results (only valid for version < 8) have the highest byte 0xFF to
@@ -687,10 +692,8 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
     }
 
     // Find position for value within the cached callback list.
-    // SAFETY: The module's contract; the borrow ends with the statement.
-    let it = unsafe { &*CACHED_CALLBACK_GROUPS.get() }.partition_point(|entry| entry.0 < value);
-    // SAFETY: As above.
-    let found = unsafe { &*CACHED_CALLBACK_GROUPS.get() }.get(it).copied();
+    let it = cached_callback_groups().partition_point(|entry| entry.0 < value);
+    let found = cached_callback_groups().get(it).copied();
     if let Some((first, second)) = found
         && first == value
     {
@@ -703,8 +706,7 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
     let group = unsafe { (a2.callback_result_sprite_group_new)(value) };
     // SAFETY: The module's contract.
     let index = SpriteGroupID(unsafe { (a2.index)(group) });
-    // SAFETY: The module's contract; the borrow ends with the statement.
-    unsafe { &mut *CACHED_CALLBACK_GROUPS.get() }.insert(it, (value, index));
+    cached_callback_groups().insert(it, (value, index));
     group
 }
 
