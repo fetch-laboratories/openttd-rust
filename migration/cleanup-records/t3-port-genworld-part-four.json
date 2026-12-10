@@ -185,9 +185,9 @@
     "added": {
       "tools/simulation/objects-console.cpp": 3
     },
-    "reason": "#1109 part 4 decision 6: the kept objects-gaps cancellation probe injects both progress cancellations through a probe-local OpenTTDWorldServices (its include, the cancellation holder, the table and two progress slots) in place of the removed OpenTTDObjectGenerationFrame and the objects table's two progress slots, since the world table's progress callees are compiled in genworld.cpp and no longer pass through the probe's macro substitution. The pass's whole-fork C++ falls by 9 (src -12, tools +3) and its service slots by 12.",
+    "reason": "#1109 part 4 decision 6: the kept objects-gaps cancellation probe injects both progress cancellations through a probe-local OpenTTDWorldServices (its include, the cancellation holder, the table and two progress slots over the shared RunGenerationProgress handoff) in place of the removed OpenTTDObjectGenerationFrame and the objects table's two progress slots, since the world table's progress callees are compiled in genworld.cpp and no longer pass through the probe's macro substitution. The pass's whole-fork C++ falls by 9 (src -12, tools +3) and its service slots by 12.",
     "existing_alternatives": "A real world frame from RustWorldFrameBegin loses both injections and leaves a company backup the probe cannot release (plan decision 6); the probe has no helper the Rust build no longer needs to offset the three lines.",
-    "retiring_owner": "#736",
-    "retirement_condition": "Retires with #736's retirement of the objects-gaps native probe."
+    "retiring_owner": "#638",
+    "retirement_condition": "Retires with the objects-gaps native probe, which #736's classification assigns to the small-pools port (#638/#498)."
   }
 ]

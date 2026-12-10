@@ -927,8 +927,11 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
     let shared = world.s.shared();
 
     /* add rough tiles */
-    let map = crate::map_func::World::new(shared).dimensions;
-    let size_y = crate::map_func::World::new(shared).size_y();
+    // One view for the entry's scale operations, ended before the first progress call.
+    let (map, size_y) = {
+        let view = crate::map_func::World::new(shared);
+        (view.dimensions, view.size_y())
+    };
     let mut i = map.scale_by_size(size_y, gb(shared.random(), 0, 10) + 0x400);
     let gi = map.scale_by_size(size_y, gb(shared.random(), 0, 7) + 0x80);
 

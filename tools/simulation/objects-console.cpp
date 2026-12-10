@@ -364,12 +364,12 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 			bool caught = false;
 			try {
 #ifdef WITH_RUST
-				static std::exception_ptr thrown;
+				static struct { std::exception_ptr cancellation; } thrown;
 				OpenTTDWorldServices world{};
-				world.increase_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls) noexcept { try { ObjectProbeIncreaseProgress(cls); } catch (...) { thrown = std::current_exception(); return false; } return true; };
-				world.set_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls, uint32_t total) noexcept { try { ObjectProbeSetProgress(cls, total); } catch (...) { thrown = std::current_exception(); return false; } return true; };
+				world.increase_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeIncreaseProgress(cls); }); };
+				world.set_progress = [](OpenTTDWorldFrame *, GenWorldProgress cls, uint32_t total) noexcept { return RunGenerationProgress(&thrown, [=] { ObjectProbeSetProgress(cls, total); }); };
 				CommandCost out, tmp, aux;
-				if (!openttd_test_object_generate(&GetRustObjectServices(), &world, RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux))) std::rethrow_exception(thrown);
+				if (!openttd_test_object_generate(&GetRustObjectServices(), &world, RustCommandCost(&out), RustCommandCost(&tmp), RustCommandCost(&aux))) std::rethrow_exception(thrown.cancellation);
 #else
 				GenerateObjects();
 #endif
