@@ -253,8 +253,11 @@ class PortMetricsTests(unittest.TestCase):
         self.write("docs/railtypelist.txt", LICENCE + original)
         moved = self.commit()
         renamed = {
-            rev: {old: new for status, old, new in METRICS.changes(METRICS.BASELINE, rev)
-                  if status == "R"}
+            rev: {
+                old: new
+                for status, old, new in METRICS.changes(METRICS.BASELINE, rev)
+                if status == "R"
+            }
             for rev in (paired, moved)
         }
         self.assertEqual(
