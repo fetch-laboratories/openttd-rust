@@ -729,16 +729,16 @@ impl Services {
         crate::random_func::scale_to_limit(self.random(), limit)
     }
     /// Visit every station in pool order. No owner reference spans a visit.
-    #[allow(
-        unsafe_code,
-        reason = "the native visit's trampoline calls the closure through its context"
-    )]
     pub(crate) fn for_each_station<
         F: FnMut(*const crate::station::Station, *mut crate::station_service::Service, u16),
     >(
         &self,
         mut visit: F,
     ) {
+        #[allow(
+            unsafe_code,
+            reason = "the native visit's trampoline calls the closure through its context"
+        )]
         unsafe extern "C" fn invoke<
             F: FnMut(*const crate::station::Station, *mut crate::station_service::Service, u16),
         >(

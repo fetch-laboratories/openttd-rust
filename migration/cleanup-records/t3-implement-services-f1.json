@@ -130,5 +130,17 @@
   "reason": "#1175 F1: resolves `Company::Get(id)` and `&c->infrastructure` through the company identity table in place of the composed `company_infrastructure` slot.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires when the shared table holds the company identity table as a reference in place of its getter."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/services.rs | impl Services > fn for_each_station > fn invoke | allow unsafe_code",
+  "operation": "services::Services::for_each_station::invoke",
+  "source_contract": "`SharedForEachStation` (src/rust/services.cpp) passes back the context `for_each_station` gave it, for the call, to each `Station::Iterate()` visit",
+  "reason": "#1175 F1: moved from the enclosing `for_each_station`: the trampoline calls the visit closure through its context pointer.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when `Station::Iterate` is a Rust iteration over a Rust-owned station pool."
  }
 ]
