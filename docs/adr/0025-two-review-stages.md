@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0056
 may change: agents
 ---
 # A pull request gets at most two review stages
