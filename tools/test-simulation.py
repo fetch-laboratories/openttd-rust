@@ -2,6 +2,7 @@
 """Exercise simulation determinism, runtime isolation and semantic speed reports."""
 
 import contextlib
+import fcntl
 import gzip
 import hashlib
 import io
@@ -13,9 +14,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -34,6 +37,7 @@ from simulation import (
     newgrf_loading,
     newgrf_sets,
     platform_subset,
+    reference_counts,
     registry,
     runtime,
     savegame,
@@ -757,6 +761,724 @@ class SimulationRuntimeTests(unittest.TestCase):
                 )
 
 
+class Cut(BaseException):
+    """A kill from outside while a scenario runs."""
+
+
+class Stopped(Exception):
+    """`continuation.stop`, which would end the process, in-process."""
+
+
+class ContinuedRunTests(unittest.TestCase):
+    """`tools/simulate.py --run-dir`, the whole-set members' continued run (#893)."""
+
+    SCENARIOS = [
+        {"name": "a"},
+        {"name": "b"},
+        {"name": "c", "trees": "commands"},
+        {"name": "d"},
+        {"name": "e"},
+    ]
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = self.root = Path(scratch.name)
+        (root / "tools").mkdir()
+        (root / "tools/migration.py").write_text(
+            "from contextlib import nullcontext\n"
+            "from pathlib import Path\n"
+            "ROOT = Path(__file__).resolve().parents[1]\n"
+            "LOCAL = COMMON_LOCAL = ROOT / '.local'\n"
+            "REFERENCE = ROOT / 'reference-source'\n"
+            "REFERENCE_BUILD = ROOT / 'reference'\n"
+            "CANDIDATE_BUILD = ROOT / 'build-rust'\n"
+            "SANITIZE = False\n"
+            "def reference_lock(shared=False): return nullcontext()\n"
+            "def environment(): return {}\n"
+            "def git(*args): return 'commit' if args[0] == 'rev-parse' else ''\n"
+        )
+        self.driver = ModuleType("fixture_driver")
+        self.driver.__file__ = str(root / "tools/migration.py")
+        exec((root / "tools/migration.py").read_text(), vars(self.driver))
+        (root / "tools/tree-scenario-ai").mkdir()
+        (root / "tools/tree-scenario-ai/main.nut").write_text("ai")
+        self.binaries = {}
+        for role, build, name in (
+            ("reference", "reference", "openttd"),
+            ("candidate", "build-rust", "openttd-rust"),
+        ):
+            (root / build / "lang").mkdir(parents=True)
+            (root / build / "lang/english.lng").write_text(f"{role} text")
+            self.binaries[role] = root / build / name
+            self.binaries[role].write_text(f"{role} game")
+        self.run_dir = root / ".local/simulation/20261211T000000Z-simulate-soak"
+        self.ran: list[str] = []
+        self.cut_at: int | None = None
+        self.dead = False
+        self.during: Any = None
+
+    def scenario(self, scenario: simulate.Scenario, *args: object) -> dict[str, Any]:
+        out = cast(Path, args[2])
+        if self.dead:  # the process was killed: queued scenarios never start
+            raise Cut
+        self.ran.append(scenario["name"])
+        (out / scenario["name"]).mkdir()
+        if "trees" in scenario:
+            self.assertEqual(
+                (Path(scenario["scenario_ai"]) / "main.nut").read_text(), "ai"
+            )
+        if self.during is not None:
+            self.during()
+        if len(self.ran) == self.cut_at:
+            self.dead = True
+            raise Cut
+        passed = scenario["name"] != "d"
+        return {
+            "scenario": scenario["name"],
+            "plain_speed": {"median_candidate_reference_ratio": None},
+            "passed": passed,
+            "snapshots": 1,
+            "stats": {"chunks": 1, "elements": 1, "masked": {}},
+            "differences": [],
+            "known_failures": [],
+            "problems": [] if passed else ["end moments differ"],
+            "seconds": 1.0,
+        }
+
+    def main(
+        self,
+        *arguments: str,
+        scenarios: Sequence[dict[str, Any]] | None = None,
+        run_dir: Path | None = None,
+    ) -> tuple[int, str]:
+        output = io.StringIO()
+        argv = [
+            "simulate.py",
+            "--jobs",
+            "1",
+            f"--run-dir={run_dir or self.run_dir}",
+            *arguments,
+        ]
+        with (
+            patch.object(simulation_cli, "ROOT", self.root),
+            patch.object(
+                simulation_cli,
+                "scenario_list",
+                return_value=[dict(s) for s in scenarios or self.SCENARIOS],
+            ),
+            patch.object(simulation_cli, "run_scenario", side_effect=self.scenario),
+            patch.object(sys, "argv", argv),
+            patch.object(configuration, "_current", configuration.configuration()),
+            # In-process, the child must not lead the test runner's group.
+            patch.object(simulation_cli.continuation, "own_group"),
+            contextlib.redirect_stdout(output),
+        ):
+            code = simulate.main(self.driver)
+        return code, output.getvalue()
+
+    def cut_after_two(self) -> dict[str, bytes]:
+        self.cut_at = 3
+        with self.assertRaises(Cut):
+            self.main()
+        self.cut_at, self.dead = None, False
+        return self.files()
+
+    def files(self) -> dict[str, bytes]:
+        return {
+            str(path.relative_to(self.run_dir)): path.read_bytes()
+            for path in sorted(self.run_dir.rglob("*"))
+            if path.is_file() and path.name != "run.lock"
+        }
+
+    def test_a_continued_run_reports_what_an_uncut_run_reports(self) -> None:
+        uncut = self.root / ".local/simulation/uncut"
+        self.assertEqual(self.main(run_dir=uncut)[0], 1)
+        first = json.loads((uncut / "report.json").read_text())
+        self.assertFalse((uncut / "results").exists())
+        self.ran.clear()
+        self.cut_after_two()
+        self.assertEqual(
+            sorted(p.name for p in (self.run_dir / "results").iterdir()),
+            ["a.json", "b.json"],
+        )
+        self.assertEqual(self.main()[0], 1)
+        second = json.loads((self.run_dir / "report.json").read_text())
+        self.assertEqual(self.ran, ["a", "b", "c", "c", "d", "e"])
+        self.assertEqual((first["calls"], second["calls"]), (1, 2))
+        for report in (first, second):
+            for key in ("started_at", "seconds", "calls"):
+                del report[key]
+        self.assertEqual(first, second)
+        self.assertFalse((self.run_dir / "results").exists())
+        self.assertFalse((self.run_dir / "candidate-runtime").exists())
+
+    def test_a_held_run_directory_refuses_and_changes_nothing(self) -> None:
+        kept = self.cut_after_two()
+        with (self.run_dir / "run.lock").open("a+b") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, output = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn("Continue refused: another process holds", output)
+        self.assertEqual(self.files(), kept)
+        self.assertEqual(self.ran, ["a", "b", "c"])
+
+    def test_another_build_option_or_list_refuses_and_keeps_the_results(self) -> None:
+        self.cut_after_two()
+        results = {p.name: p.read_bytes() for p in (self.run_dir / "results").iterdir()}
+        asset = self.root / "build-rust/lang/english.lng"
+
+        def replace(path: Path, text: str) -> Callable[[], object]:
+            before = path.read_text()
+            path.write_text(text)
+            return lambda: path.write_text(before)
+
+        cases: list[tuple[str, Any, tuple[str, ...], Any]] = [
+            (
+                "candidate build",
+                lambda: replace(self.binaries["candidate"], "rebuilt"),
+                (),
+                None,
+            ),
+            ("candidate build", lambda: replace(asset, "new text"), (), None),
+            ("options", lambda: lambda: None, ("--timeout", "5"), None),
+            ("scenarios", lambda: lambda: None, (), self.SCENARIOS[:4]),
+        ]
+        for field_name, change, arguments, scenarios in cases:
+            with self.subTest(field_name, arguments=arguments):
+                # A killed call's copy stays until a call passes the checks.
+                leftover = self.run_dir / "reference-runtime/leftover"
+                leftover.parent.mkdir(exist_ok=True)
+                leftover.write_text("from the killed call")
+                undo = change()
+                try:
+                    code, output = self.main(*arguments, scenarios=scenarios)
+                finally:
+                    undo()
+                self.assertEqual(code, 2)
+                self.assertIn(f"Continue refused: {field_name}", output)
+                self.assertTrue(leftover.exists())
+                self.assertFalse(list(self.run_dir.glob(".staging-*")))
+                self.assertEqual(
+                    {
+                        p.name: p.read_bytes()
+                        for p in (self.run_dir / "results").iterdir()
+                    },
+                    results,
+                )
+                self.assertEqual(self.ran, ["a", "b", "c"])
+        from simulation import continuation
+
+        def relink() -> None:
+            continuation.native_inputs(self.root / "reference")
+            self.binaries["reference"].write_text("rebuilt by another worktree")
+            continuation.native_inputs(self.root / "reference")
+
+        lines: list[str] = []
+
+        def stop(line: str) -> None:
+            lines.append(line)
+            raise Stopped
+
+        self.during = relink
+        with patch.object(continuation, "stop", stop), self.assertRaises(Stopped):
+            self.main()
+        self.assertTrue(lines[0].startswith("Continue refused: link input"), lines)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in (self.run_dir / "results").iterdir()},
+            results,
+        )
+
+    def link_refusal(self, during: Callable[[], None]) -> list[str]:
+        from simulation import continuation
+
+        lines: list[str] = []
+
+        def stop(line: str) -> None:
+            lines.append(line)
+            raise Stopped
+
+        self.during = during
+        with patch.object(continuation, "stop", stop), self.assertRaises(Stopped):
+            self.main()
+        return lines
+
+    def test_a_rebuild_before_the_first_link_refuses(self) -> None:
+        """Review finding 5: the first link compares with the frozen copy."""
+        from simulation import continuation
+
+        def rebuilt() -> None:
+            self.binaries["reference"].write_text("rebuilt after the copy")
+            continuation.native_inputs(self.root / "reference")
+
+        lines = self.link_refusal(rebuilt)
+        self.assertTrue(lines[0].startswith("Continue refused: link input"), lines)
+        self.assertIn("reference/openttd", lines[0])
+
+    def test_a_changed_support_archive_refuses_with_the_game_unchanged(self) -> None:
+        """Review finding 5: an adapter's native-test archive is an input."""
+        from simulation import continuation
+
+        archive = self.root / "build-rust/support/libopenttd_kernels.a"
+        archive.parent.mkdir()
+        archive.write_bytes(b"support")
+
+        def rust_archive(build: Path, *, target_dir: Path | None = None) -> Path:
+            if target_dir is None:
+                raise RuntimeError("no production archive in this fixture")
+            return archive
+
+        def changed() -> None:
+            # Between the capture with the runtime copies and the first link.
+            archive.write_bytes(b"support rebuilt")
+            continuation.native_inputs(self.root / "build-rust")
+
+        with patch.object(migration, "rust_archive", side_effect=rust_archive):
+            lines = self.link_refusal(changed)
+            self.assertIn(str(archive), lines[0])
+            # A later call captures it again and refuses before any change.
+            self.during = None
+            kept = self.files()
+            code, output = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn(f"Continue refused: link input {archive}", output)
+        self.assertEqual(self.files(), kept)
+
+    def test_windows_imports_the_child_without_fcntl(self) -> None:
+        """Review finding 1: `simulate.py platform` imports these modules."""
+        code = (
+            "import sys; sys.modules['fcntl'] = None; "
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
+            "import simulation.cli, simulation.reference_counts"
+        )
+        imported = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(imported.returncode, 0, imported.stderr)
+
+    def test_a_published_run_runs_nothing_and_reports_again(self) -> None:
+        self.assertEqual(self.main()[0], 1)
+        self.ran.clear()
+        code, output = self.main()
+        self.assertEqual(code, 1)
+        self.assertIn(f"Report: {self.run_dir / 'report.json'}", output)
+        self.assertEqual(self.ran, [])
+
+    def test_the_deadline_stops_the_call(self) -> None:
+        from simulation import continuation
+
+        lines: list[str] = []
+        stopped = threading.Event()
+
+        def stop(line: str) -> None:
+            lines.append(line)
+            stopped.set()
+
+        def wait() -> None:
+            if len(self.ran) == 2:
+                self.assertTrue(stopped.wait(5))
+
+        self.during = wait
+        with patch.object(continuation, "stop", stop):
+            self.main(f"--deadline={time.time() + 0.5:.3f}")
+        self.assertEqual(lines, ["Unfinished: 4 scenarios"])
+
+    def test_run_dir_refuses_profiles_benchmarks_and_fixtures(self) -> None:
+        for arguments in (
+            ("--instructions",),
+            ("--pass-count", "--candidate-sha256", "x", "a"),
+            ("--benchmark", "2"),
+            ("--prepare-water-save", "ferry"),
+            ("--prepare-aircraft-save",),
+        ):
+            with self.subTest(arguments=arguments):
+                errors = io.StringIO()
+                with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                    self.main(*arguments)
+                self.assertIn("--run-dir takes no", errors.getvalue())
+        errors = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["simulate.py", "--deadline", "1"]),
+            contextlib.redirect_stderr(errors),
+            self.assertRaises(SystemExit),
+        ):
+            simulate.main(self.driver)
+        self.assertIn("--deadline applies only with --run-dir", errors.getvalue())
+        self.assertFalse(self.run_dir.exists())
+
+    def test_pruning_keeps_a_continued_run(self) -> None:
+        root = self.root / "runs"
+        continued = root / "20250101T000000Z-simulate-soak"
+        continued.mkdir(parents=True)
+        (continued / "report.json").write_text("{}")
+        (continued / "run.json").write_text("{}")
+        for day in range(1, 12):
+            run = root / f"202601{day:02}T000000Z-1"
+            run.mkdir()
+            (run / "report.json").write_text("{}")
+        simulate.prune_simulation_runs(root)
+        self.assertTrue(continued.is_dir())
+        self.assertEqual(len(list(root.iterdir())), 11)
+
+
+class ReferenceCountTests(unittest.TestCase):
+    """A reference count is served once two measurements agree (#1213)."""
+
+    IDENTITY = {"compatible": "reference-identity", "executable": "e"}
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.common = self.root / "common"
+        for patcher in (
+            patch.object(migration, "COMMON_LOCAL", self.common),
+            patch.object(ir, "identity", return_value=self.IDENTITY),
+            patch.object(ir, "select_valgrind", return_value=Path("valgrind")),
+            patch.object(ir, "profiled", return_value=["profiled"]),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        key = ir.digest(self.IDENTITY)
+        self.cache = self.common / "instruction-cache" / f"{key}.json"
+        self.entry = self.common / "instruction-counts" / f"{key}.json"
+
+    def prepare(self) -> tuple[bool, dict[str, simulate.Run]]:
+        runs = {}
+        for role in ("reference", "candidate"):
+            folder = self.root / role
+            folder.mkdir(exist_ok=True)
+            command, info = ir.prepare(
+                cast(simulate.Scenario, {"name": "speed"}),
+                [role],
+                Path(role),
+                folder,
+                folder,
+                {},
+                role == "reference",
+            )
+            runs[role] = cast(simulate.Run, {"dir": folder, "instructions": info})
+            if role == "reference":
+                profiled = command == ["profiled"]
+        return profiled, runs
+
+    def finish(self, runs: dict[str, simulate.Run], measured: int) -> dict[str, Any]:
+        def count(path: Path) -> int:
+            return measured if path.parent.name == "reference" else 2000
+
+        clean = dict(scenario="speed", differences=[], known_failures=[], problems=[])
+        with patch.object(ir, "count", side_effect=count):
+            return ir.finish(
+                cast(dict[simulate.Role, simulate.Run], runs),
+                cast(simulate.Result, clean),
+            )
+
+    def profile(self, measured: int) -> tuple[bool, dict[str, Any]]:
+        profiled, runs = self.prepare()
+        record = self.finish(runs, measured)
+        self.assert_base_readable()
+        return profiled, record["reference"]
+
+    def assert_base_readable(self) -> None:
+        """The shared integer an older checkout reads stays absent or one count."""
+        if self.cache.exists():
+            value = json.loads(self.cache.read_text())
+            self.assertIs(type(value), int)
+            self.assertGreater(value, 0)
+
+    def test_an_entry_is_served_once_two_counts_agree(self) -> None:
+        profiled, reference = self.profile(1000)
+        self.assertTrue(profiled)
+        self.assertEqual(
+            (reference["Ir"], reference["reference_measurements"]), (1000, 1)
+        )
+        self.assertEqual(json.loads(self.cache.read_text()), 1000)
+        line = simulation_cli.speed_summary(
+            {
+                "plain_speed": {"median_candidate_reference_ratio": None},
+                "instruction_speed": {"reference": reference},
+            },
+            False,
+        )
+        self.assertIn("reference Ir unconfirmed", line)
+        profiled, reference = self.profile(1001)
+        self.assertTrue(profiled)
+        self.assertEqual(reference["agreed"], [1000, 1001])
+        self.assertEqual(reference["Ir"], 1000)
+        profiled, reference = self.profile(5)
+        self.assertFalse(profiled)
+        self.assertEqual(
+            (reference["Ir"], reference["reference_measurements"]), (1000, 2)
+        )
+        self.assertEqual(json.loads(self.entry.read_text()), [1000, 1001])
+
+    def test_a_base_integer_is_the_first_count(self) -> None:
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_text("500")
+        profiled, reference = self.profile(501)
+        self.assertTrue(profiled)
+        self.assertEqual(json.loads(self.entry.read_text()), [500, 501])
+        self.assertEqual(reference["Ir"], 500)
+
+    def test_counts_that_disagree_raise_until_a_third_agrees(self) -> None:
+        self.profile(1000)
+        profiled, runs = self.prepare()
+        self.assertTrue(profiled)
+        with self.assertRaisesRegex(ValueError, r"\[1000, 1100\]"):
+            self.finish(runs, 1100)
+        self.assertEqual(json.loads(self.entry.read_text()), [1000, 1100])
+        self.assertEqual(json.loads(self.cache.read_text()), 1000)
+        _, reference = self.profile(1099)
+        self.assertEqual(reference["agreed"], [1100, 1099])
+        self.assertEqual(json.loads(self.cache.read_text()), 1100)
+        profiled, reference = self.profile(1)
+        self.assertFalse(profiled)
+        self.assertEqual(reference["Ir"], 1100)
+
+    def test_a_profile_records_what_changed_its_identity(self) -> None:
+        from simulation import reference_counts as counts
+
+        library = {"/lib/libc.so.6": "c1"}
+
+        def identity(*args: object) -> dict[str, Any]:
+            details = cast(dict[str, Any], args[7])
+            details.update(
+                executable=(str(args[1]), "exe"),
+                inputs={},
+                library_digests=dict(library),
+                configuration="-O2",
+                machine="x86_64",
+                tool=("valgrind",),
+                scenario={},
+            )
+            return {"compatible": library["/lib/libc.so.6"], "executable": "e"}
+
+        with patch.object(ir, "identity", side_effect=identity):
+            _, runs = self.prepare()
+            first = self.finish(runs, 1000)
+            library["/lib/libc.so.6"] = "c2"
+            _, runs = self.prepare()
+            with patch.object(
+                counts, "package", side_effect=lambda path: f"{path} (libc6 2)"
+            ):
+                second = self.finish(runs, 1000)
+        self.assertEqual(
+            first["identity_change"],
+            {"reference": counts.NOT_RECORDED, "candidate": counts.NOT_RECORDED},
+        )
+        self.assertEqual(
+            second["identity_change"]["reference"],
+            ["library /lib/libc.so.6 (libc6 2)"],
+        )
+
+    def test_an_executable_only_change_is_named_for_its_role(self) -> None:
+        """Review finding 11: the reference's compatible digest holds no
+        executable, so each role's own identity is compared."""
+
+        executables = {"reference": "exe1", "candidate": "cand"}
+
+        def identity(*args: object) -> dict[str, Any]:
+            role = "reference" if args[6] else "candidate"
+            cast(dict[str, Any], args[7]).update(
+                executable=(str(args[1]), executables[role]),
+                inputs={},
+                library_digests={},
+                configuration="-O2",
+                machine="x86_64",
+                tool=("valgrind",),
+                scenario={},
+            )
+            return {**self.IDENTITY, "executable": executables[role]}
+
+        with patch.object(ir, "identity", side_effect=identity):
+            _, runs = self.prepare()
+            self.finish(runs, 1000)
+            executables["reference"] = "exe2"
+            _, runs = self.prepare()
+            changed = self.finish(runs, 1000)["identity_change"]
+        self.assertEqual(changed["reference"], ["executable reference"])
+
+    def test_a_served_count_repairs_the_shared_integer(self) -> None:
+        """Review finding 12: a cut between the entry and the integer."""
+        self.entry.parent.mkdir(parents=True)
+        self.entry.write_text("[1000, 1100, 1099]")
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_text("1000")
+        profiled, reference = self.profile(1)
+        self.assertFalse(profiled)
+        self.assertEqual(reference["Ir"], 1100)
+        self.assertEqual(json.loads(self.cache.read_text()), 1100)
+
+    def test_two_profiles_that_overlap_each_add_their_count(self) -> None:
+        _, first = self.prepare()
+        _, second = self.prepare()
+        self.finish(first, 1000)
+        self.finish(second, 1001)
+        self.assertEqual(json.loads(self.entry.read_text()), [1000, 1001])
+
+
+class IdentityHistoryTests(unittest.TestCase):
+    """A changed identity names what changed it, for either role (#1213)."""
+
+    def test_the_identity_and_key_of_a_fixed_input_are_base_s(self) -> None:
+        # Taken from base's instructions.identity on this input, whose paths are
+        # relative or fixed so no scratch folder name enters a digest: no
+        # anchor moves.
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(scratch.name)
+        build, run, tools = Path("build"), Path("run"), Path("tools")
+        for folder in (build, run, tools, build / "lang"):
+            folder.mkdir(parents=True)
+        binary = build / "openttd"
+        binary.write_bytes(b"game")
+        (build / "lang/english.lng").write_bytes(b"text")
+        (run / "openttd.cfg").write_bytes(b"cfg")
+        valgrind = tools / "valgrind"
+        valgrind.write_bytes(b"dispatcher")
+        for name in ("callgrind-test", "vgpreload_core-test.so"):
+            (tools / name).write_bytes(b"tool")
+        (build / "instruction-build.json").write_text(
+            json.dumps(
+                dict(
+                    settings="CMAKE_CXX_FLAGS:STRING=-O2\n",
+                    executable=ir.digest(b"game"),
+                )
+            )
+        )
+
+        def output(command: list[str], **kwargs: object) -> str:
+            return "/dev/null (0x1)" if command[0] == "ldd" else "tool-v1"
+
+        details = cast(ir.IdentityDetails, {})
+        with (
+            patch.object(ir.subprocess, "check_output", side_effect=output),
+            patch.object(ir.platform, "machine", return_value="x86_64"),
+        ):
+            measured = ir.identity(
+                cast(simulate.Scenario, dict(kind="generate", ticks=1, seed=3)),
+                binary,
+                build,
+                run,
+                {"VALGRIND_LIB": "tools"},
+                valgrind,
+                True,
+                details,
+            )
+        self.assertEqual(
+            measured,
+            {
+                "compatible": "3e3b34d3844ebe2b876fd834b4a708fcc262422d70ae8130827fa29c870c8e9d",
+                "executable": "6ca5cab77e702c787b4c14b3d3bf26bad43da606be6eed04ab0b9720120ae081",
+            },
+        )
+        self.assertEqual(
+            ir.digest(measured),
+            "08cd60daf8b024a131c6cc042a23c16444bdf2073313a6c176888119f8615701",
+        )
+        self.assertEqual(details["library_digests"], {"/dev/null": ir.digest(b"")})
+        self.assertEqual(details["executable"], (str(binary), measured["executable"]))
+
+    def details(self, **changes: object) -> dict[str, Any]:
+        """One role's identity details, as `instructions.identity` fills them."""
+        base: dict[str, Any] = dict(
+            executable=("/run/reference-runtime/openttd", "exe"),
+            inputs={"lang/english.lng": "text", "libraries": ["z1"]},
+            library_digests={"/lib/libz.so.1": "z1"},
+            configuration="-O2",
+            machine="x86_64",
+            tool=("valgrind",),
+            scenario={"seed": 1},
+        )
+        return base | changes
+
+    def components(self, **changes: object) -> reference_counts.Components:
+        from simulation import reference_counts as counts
+
+        return counts.components(self.details(**changes))
+
+    def test_a_changed_library_names_its_package_through_its_real_path(self) -> None:
+        from simulation import reference_counts as counts
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "libz.so.1.3"
+            target.write_bytes(b"z")
+            link = Path(directory) / "libz.so.1"
+            link.symlink_to(target)
+
+            def query(command: list[str], **kwargs: object) -> SimpleNamespace:
+                if command[1] == "-S" and command[2] == str(target):
+                    return SimpleNamespace(
+                        returncode=0, stdout=f"zlib1g:amd64: {target}\n"
+                    )
+                if command[1] == "-W" and command[-1] == "zlib1g:amd64":
+                    return SimpleNamespace(returncode=0, stdout="1:1.3")
+                return SimpleNamespace(returncode=1, stdout="")
+
+            history = Path(directory) / "components/speed.json"
+            first = {"reference": self.components(), "candidate": self.components()}
+            with patch.object(counts.subprocess, "run", side_effect=query):
+                self.assertEqual(
+                    counts.record(
+                        history, {"reference": "r1", "candidate": "c1"}, "a1", first
+                    ),
+                    {
+                        "reference": counts.NOT_RECORDED,
+                        "candidate": counts.NOT_RECORDED,
+                    },
+                )
+                libraries = {str(link): "z2"}
+                changed = {
+                    "reference": self.components(library_digests=libraries),
+                    "candidate": self.components(),
+                }
+                found = counts.record(
+                    history, {"reference": "r2", "candidate": "c2"}, "a2", changed
+                )
+            self.assertCountEqual(
+                found["reference"],
+                ["library /lib/libz.so.1", f"library {link} (zlib1g:amd64 1:1.3)"],
+            )
+            self.assertEqual(found["candidate"], [])
+            with patch.object(counts.subprocess, "run", side_effect=OSError):
+                self.assertEqual(counts.package(str(link)), str(link))
+
+    def test_speed_prepare_names_the_change_since_the_anchor(self) -> None:
+        from simulation import reference_counts as counts
+
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / "speed.json"
+            self.assertEqual(
+                counts.anchor_lines(history, "anchor", {}),
+                ["  No profile's components are recorded; mismatch cause is unknown."],
+            )
+            anchored = {"reference": self.components(), "candidate": self.components()}
+            # speed prepare passes each role's identity details.
+            counts.record(
+                history, {"reference": "r", "candidate": "c"}, "anchor", anchored
+            )
+            settings = {
+                "reference": self.details(),
+                "candidate": self.details(configuration="-O3"),
+            }
+            lines = counts.anchor_lines(history, "anchor", settings)
+            self.assertEqual(
+                lines,
+                ["  Changed since the anchor's profile:", "    candidate: settings"],
+            )
+            executable = {
+                "reference": self.details(executable=("/other/openttd", "exe2")),
+                "candidate": self.details(),
+            }
+            lines = counts.anchor_lines(history, "anchor", executable)
+            self.assertEqual(lines[1:], ["    reference: executable /other/openttd"])
+            lines = counts.anchor_lines(history, "older-anchor", settings)
+            self.assertIn("anchor's components are not recorded", lines[0])
+            self.assertIn("last profile", lines[0])
+            self.assertEqual(lines[1:], ["    candidate: settings"])
+
+
 class SimulationSpeedTests(unittest.TestCase):
     def test_candidate_entries_follow_the_binary(self) -> None:
         # A frozen candidate built before an entry's rename profiles its earlier name.
@@ -906,6 +1628,10 @@ class SimulationSpeedTests(unittest.TestCase):
                 cache = out / "instruction-cache" / f"{ir.digest(identity)}.json"
                 cache.parent.mkdir()
                 cache.write_text("42")
+                # Two agreeing counts serve the reference (#1213).
+                counts = out / "instruction-counts" / cache.name
+                counts.parent.mkdir()
+                counts.write_text("[42, 42]")
                 with (
                     patch.object(migration, "COMMON_LOCAL", out),
                     patch.object(ir, "identity", return_value=identity),
@@ -1230,13 +1956,19 @@ class InstructionSpeedTests(unittest.TestCase):
                 role: {
                     "dir": run,
                     "instructions": dict(
-                        identity={"compatible": role}, cached=value, cache=cache / "k"
+                        identity={"compatible": role},
+                        cached=None if role == "reference" else 50,
+                        cache=cache / "k",
+                        counts=Path(directory) / "counts/k",
                     ),
                 }
-                for role, value in (("reference", 40), ("candidate", 50))
+                for role in ("reference", "candidate")
             }
             clean = dict(differences=[], known_failures=[], problems=[])
-            with patch.object(Path, "replace", autospec=True, side_effect=same_disk):
+            with (
+                patch.object(Path, "replace", autospec=True, side_effect=same_disk),
+                patch.object(ir, "count", return_value=40),
+            ):
                 self.assertEqual(
                     ir.finish(
                         cast(dict[simulate.Role, simulate.Run], runs),
@@ -1503,6 +2235,7 @@ class SpeedPassTests(unittest.TestCase):
                 return [], identities
 
             with (
+                patch.object(migration, "COMMON_LOCAL", out / "common"),
                 patch.object(migration, "git", side_effect=["head", ""]),
                 patch.object(
                     migration, "reference_lock", return_value=contextlib.nullcontext()

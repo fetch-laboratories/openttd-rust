@@ -355,9 +355,16 @@ def build_exclusion(main: Path, tree: Worktree, references: str) -> str | None:
 
 
 def indexed_refusal(tree: Path) -> str | None:
-    """Ignore rules do not protect files already tracked or staged under build-rust."""
+    """Ignore rules do not protect files already tracked or staged under build-rust.
+
+    A worktree removed since planning, by this run or another agent, refuses
+    its build's row instead of failing the run (#1213)."""
+    if not tree.is_dir():
+        return "worktree gone since planning"
     try:
         listed = git(tree, "ls-files", "--cached", "-z", "--", BUILD)
+    except OSError:
+        return "worktree gone since planning"
     except subprocess.CalledProcessError as error:
         return f"cannot inspect index: {error}"
     return "tracked or staged files under build-rust" if listed.strip("\0") else None
@@ -463,7 +470,18 @@ def retained_refusal(main: Path, path: Path, references: str) -> str | None:
         return "output named by current deep report or speed anchors"
     if any((path / ".local").rglob("provenance.json")):
         return "pinned runtime (provenance.json)"
+    if unfinished_deep_runs(path / ".local"):
+        return "unfinished deep run; deep --continue continues it here"
     return None
+
+
+def unfinished_deep_runs(local: Path) -> list[Path]:
+    """Deep runs with a run record and no report: a later call continues them."""
+    return sorted(
+        record.parent
+        for record in local.glob("deep/*/run.json")
+        if not (record.parent / "report.json").exists()
+    )
 
 
 def cwd_refusal(path: Path) -> str | None:
@@ -675,13 +693,28 @@ def finished(main: Path, report: Path) -> tuple[bool, str]:
     return True, f"finished run of integrated {commit[:12]}"
 
 
-def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
+def retained_runs(local: Path) -> dict[Path, str]:
+    """Run folders kept whatever their age: the current deep report, an
+    unfinished deep run and what either names, and current profiles."""
     keep: dict[Path, str] = {}
     deep = max((r.parent for r in local.glob("deep/*/report.json")), default=None)
+    named = [
+        (run, "run.json", "unfinished deep run", "named by an unfinished deep run")
+        for run in unfinished_deep_runs(local)
+    ]
     if deep is not None:
-        keep[deep] = "current deep report"
-        for folder, name in REFERENCE.findall((deep / "report.json").read_text()):
-            keep.setdefault(local / folder / name, "referenced by the deep report")
+        named.append(
+            (
+                deep,
+                "report.json",
+                "current deep report",
+                "referenced by the deep report",
+            )
+        )
+    for run, record, reason, reference in named:
+        keep[run] = reason
+        for folder, name in REFERENCE.findall((run / record).read_text()):
+            keep.setdefault(local / folder / name, reference)
     profiles: dict[Path, Path] = {}
     simulation = local / "simulation"
     for out in sorted(simulation.glob("*/**/candidate/callgrind.out")):
@@ -689,6 +722,11 @@ def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
         profiles[Path(*relative.parts[1:])] = simulation / relative.parts[0]
     for run in profiles.values():
         keep.setdefault(run, "current candidate profile")
+    return keep
+
+
+def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
+    keep = retained_runs(local)
     items = []
     for entry in sorted(local.iterdir()) if local.is_dir() else []:
         name = entry.name
@@ -728,6 +766,69 @@ def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
         else:
             items.append(Item(entry, False, "unknown; remove by hand if ad hoc output"))
     return protect_outputs(items)
+
+
+def nested_worktrees(trees: list[Worktree], path: Path) -> list[Worktree]:
+    """Worktrees whose folder lies inside PATH: removing PATH deletes them too."""
+    return [
+        tree for tree in trees if tree.path != path and tree.path.is_relative_to(path)
+    ]
+
+
+def hold_kept(main: Path, items: list[Item]) -> list[Item]:
+    """Keep every row whose recursive removal would delete a kept worktree.
+
+    `git worktree remove` and `rmtree` take a nested worktree with its
+    container, locked or dirty, so a container of one that is not removed
+    stays; repeated for nests deeper than two (#1213)."""
+    trees = list_worktrees(main)
+    while True:
+        removed = {item.path for item in items if item.remove and item.worktree}
+        changed = False
+        for index, item in enumerate(items):
+            if not item.remove or item.prune:
+                continue
+            kept = [
+                tree
+                for tree in nested_worktrees(trees, item.path)
+                if tree.path not in removed
+            ]
+            if kept:
+                reason = f"holds kept worktree {kept[0].path.name}"
+                items[index] = replace(item, remove=False, reason=reason)
+                changed = True
+        if not changed:
+            return items
+
+
+def inner_first(items: list[Item]) -> list[Item]:
+    """Each row after the rows that lie under its path, otherwise in order."""
+    placed: list[Item] = []
+    seen: set[int] = set()
+
+    def place(item: Item) -> None:
+        if id(item) in seen:
+            return
+        seen.add(id(item))
+        for other in items:
+            if other is not item and other.path.is_relative_to(item.path):
+                place(other)
+        placed.append(item)
+
+    for item in items:
+        place(item)
+    return placed
+
+
+def contained(item: Item, items: list[Item]) -> bool:
+    """A removed row inside another removed row: the outer row's size holds it."""
+    return any(
+        other is not item
+        and other.remove
+        and other.path != item.path
+        and item.path.is_relative_to(other.path)
+        for other in items
+    )
 
 
 def plan(
@@ -782,25 +883,33 @@ def remove(main: Path, item: Item, references: str = "") -> str | None:
     if refusal := ownership_refusal(main, item, references):
         return refusal
     handles, error = open_outputs()
-    if refusal := output_refusal(item.path, handles, error):
-        return refusal
-    try:
-        info = item.path.lstat()
-        if item.identity is None or item.identity != (info.st_dev, info.st_ino):
-            return "output candidate identity changed since planning"
-    except OSError as error:
-        return f"cannot inspect output candidate: {error}"
+    if refusal := output_refusal(item.path, handles, error) or identity_refusal(item):
+        # A build whose worktree went during the scans is that, not unreadable.
+        owner = item.owner
+        return (
+            "worktree gone since planning" if owner and not owner.is_dir() else refusal
+        )
     if not item.worktree:
-        return delete_output(item)
+        return delete_output(main, item)
     command = ["git", "-C", str(main), "worktree", "remove", str(item.path)]
     writable(item.path)
     # Last, after the slow permission walk: only `worktree remove` itself follows.
-    if refusal := changed_refusal(item):
+    if refusal := changed_refusal(item) or nested_refusal(main, item.path):
         return refusal
     removed = subprocess.run(command, capture_output=True, text=True)
     if removed.returncode:
         return removed.stderr.strip()
     return delete_branch(main, item)
+
+
+def identity_refusal(item: Item) -> str | None:
+    try:
+        info = item.path.lstat()
+    except OSError as error:
+        return f"cannot inspect output candidate: {error}"
+    if item.identity is None or item.identity != (info.st_dev, info.st_ino):
+        return "output candidate identity changed since planning"
+    return None
 
 
 def changed_refusal(item: Item) -> str | None:
@@ -848,13 +957,25 @@ def delete_branch(main: Path, item: Item) -> str | None:
     return None
 
 
-def delete_output(item: Item) -> str | None:
+def nested_refusal(main: Path, path: Path) -> str | None:
+    """Last before a recursive removal: a worktree still listed inside PATH,
+    one this run kept or refused, or one made since planning."""
+    for tree in nested_worktrees(list_worktrees(main), path):
+        if tree.path.exists():
+            return f"holds kept worktree {tree.path.name}"
+    return None
+
+
+def delete_output(main: Path, item: Item) -> str | None:
     """Delete a non-worktree item; a build first rechecks after the output scans."""
     if item.owner is not None and (
         refusal := indexed_refusal(item.owner) or idle_refusal(item)
     ):
         return refusal
     writable(item.path)
+    # Last, after the slow permission walk: only the recursive removal follows.
+    if refusal := nested_refusal(main, item.path):
+        return refusal
     if item.path.is_dir() and not item.path.is_symlink():
         shutil.rmtree(item.path)
     else:
@@ -916,11 +1037,16 @@ def main(
     git(main_root, "fetch", "--prune", "--quiet", "origin")
     references = references_reader(main_root)
     items = plan(args.repo, pr_state, time.time(), references, issue_state)
+    items = hold_kept(main_root, items)
     items = with_builds(main_root, items, pr_state, references, args.idle_hours)
+    items = inner_first(hold_kept(main_root, items))
     total = 0
     for item in items:
         bytes_ = size(item.path) if item.remove and item.path.exists() else 0
-        total += bytes_
+        # Dry, an outer row's size already holds the rows inside it; applied,
+        # the inner rows are gone before the outer row is sized.
+        if args.apply or not contained(item, items):
+            total += bytes_
         shown = human(bytes_) if item.remove else "-"
         label = "remove" if item.remove else "keep  "
         print(f"{label} {shown:>7} {item.path} ({item.reason})", flush=True)

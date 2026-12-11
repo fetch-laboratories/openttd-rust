@@ -30,7 +30,7 @@ A substantive change gets a fork issue, then a branch and worktree from `rust-mi
 
 - Before pushing a change that is not docs-only, run `python3 tools/preflight.py` as a background job. Preflight compares the branch with its merge base, so a base that has moved since the branch forked is no reason for a [base update](#integration); Quick's gates compare the same way. The pre-push hook refuses a push whose tree has no preflight stamp, except a checkpoint push to a draft PR.
 - A commit title starts with a prefix the pinned commit checker accepts; the `commit-msg` hook refuses any other title and says what to use.
-- A fidelity or crash fix ends with `Found-by:` naming the check: `review`, `scenario NAME`, `comparison TOOL`, `unit test`, `CI JOB`, `deep check` or `user`.
+- A fidelity or crash fix ends with `Found-by:` naming the check: `review`, `scenario NAME`, `comparison TOOL`, `unit test`, `CI JOB`, `deep check` or `user`. It stands in the message's last paragraph, with `Co-Authored-By:` and no blank line between them, since Git reads only that paragraph as trailers; the `commit-msg` hook refuses a `Found-by:` line anywhere else.
 
 ## PR lifecycle
 

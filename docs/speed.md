@@ -34,6 +34,8 @@ That is the stocktake's profile of the speed set. A pass counts its plan's scena
 - Before expensive profiling, `python3 tools/migration.py build --instructions` builds the instruction games without profiling, and `python3 tools/simulate.py speed prepare DIR` checks their identity without games.
 - Instruction counts compare across the [hardware change](rust-migration.md#hardware) of 2026-11-23. The anchors' wall ratios `R0` were measured before it and stand until a speed pass on the current hardware replaces them.
 - Anchors carry this host's and toolchain's identity, and `simulate --instructions` rejects a profile under another's. `speed prepare` accepts a profile whose only failure is that mismatch; the next speed pass replaces the anchors.
+- The reference's count is measured until two counts of one identity agree within 0.25% of the smaller, and only then served from the cache: a scenario's record says `reference_measurements`, its line says `unconfirmed` while one count stands, and two counts that disagree leave that scenario without speed evidence until a later profile agrees with one of them.
+- A changed identity is named: a profile's `instruction_speed.identity_change` lists, for each role whose digest changed, the executable, inputs, libraries (with the package and version that own them) and settings that differ from the last profile, and `speed prepare` prints the same difference from the anchor's profile, by role.
 
 ## Wall timing
 
