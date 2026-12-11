@@ -1083,18 +1083,36 @@ WHOLE_FORK = (
 )
 
 
+# The fields main reads inside the whole-fork ones, by type.
+NESTED = {
+    "areas": dict,
+    "totals": dict,
+    "evidence_cpp": dict,
+    "embedded_cpp": dict,
+    "boundary": dict,
+}
+
+
 def complete(
     value: object, whole_fork: bool, functions: object
 ) -> dict[str, Any] | None:
-    """VALUE when it holds every field main prints for these flags."""
+    """VALUE when it holds every field main prints for these flags, each of
+    the type main reads, on both the code-line and the all-line side."""
     if not isinstance(value, dict) or not isinstance(value.get("all_lines"), dict):
         return None
-    needed = [*COUNTS, *(WHOLE_FORK if whole_fork else ())]
-    needed += ["functions"] if functions is not None else []
-    sides = (value, value["all_lines"])
-    if not all(key in side for side in sides for key in COUNTS):
+    fields = [*COUNTS, *(WHOLE_FORK if whole_fork else ())]
+    for side in (value, value["all_lines"]):
+        for key in fields:
+            kind = NESTED.get(key, int | float)
+            if not isinstance(side.get(key), kind) or isinstance(side.get(key), bool):
+                return None
+    if whole_fork and not all(
+        isinstance(row, dict) for row in (*value["areas"].values(), value["totals"])
+    ):
         return None
-    return value if all(key in value for key in needed) else None
+    if functions is not None and not isinstance(value.get("functions"), list):
+        return None
+    return value
 
 
 def read_cached(

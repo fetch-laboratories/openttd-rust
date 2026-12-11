@@ -538,12 +538,15 @@ class PortMetricsTests(unittest.TestCase):
                 stray.unlink()
 
     def test_an_incomplete_result_is_computed_again(self) -> None:
-        """Review finding 10: a stored object lacking a printed field misses."""
+        """Review finding 10: a stored object lacking a printed field misses,
+        also inside the all-line side."""
         self.write("src/town_gui.cpp", "int gui = 2;\n")
         head = self.commit()
         first, _ = self.run_main("--whole-fork", "--head", head)
         (stored,) = self.cache.glob("*.json")
-        for incomplete in ("{}", json.dumps({"all_lines": {}})):
+        nested = json.loads(stored.read_text())
+        del nested["all_lines"]["whole_fork_percent"]
+        for incomplete in ("{}", json.dumps({"all_lines": {}}), json.dumps(nested)):
             with self.subTest(incomplete=incomplete):
                 stored.write_text(incomplete)
                 again, notice = self.run_main("--whole-fork", "--head", head)
