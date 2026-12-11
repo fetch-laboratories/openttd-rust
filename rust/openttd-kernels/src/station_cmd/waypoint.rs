@@ -637,7 +637,7 @@ impl Ctx<'_> {
         for i in 0..count {
             let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
             let old_specindex = if world.has_station_tile_rail(tile) {
-                (self.s.custom_rail_index)(tile.base()) as u8
+                crate::station_map::get_custom_station_spec_index(self.s, tile)
             } else {
                 0
             };

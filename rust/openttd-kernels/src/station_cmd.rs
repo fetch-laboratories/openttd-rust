@@ -2291,7 +2291,7 @@ impl Ctx<'_> {
                 crate::animated_tile::delete_animated_tile(tile, false);
                 let old_specindex =
                     if crate::map_func::World::new(self.shared).has_station_tile_rail(tile) {
-                        (self.s.custom_rail_index)(tile.base()) as u8
+                        crate::station_map::get_custom_station_spec_index(self.s, tile)
                     } else {
                         0
                     };
@@ -2488,7 +2488,7 @@ impl Ctx<'_> {
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         /* read variables before the station tile is removed */
-        let specindex = (self.s.custom_rail_index)(tile.base());
+        let specindex = crate::station_map::get_custom_station_spec_index(self.s, tile);
         let world = crate::map_func::World::new(self.shared);
         let track = world.get_rail_station_track(tile);
         let owner = world.owner(tile);
@@ -2547,7 +2547,7 @@ impl Ctx<'_> {
         self.signals()
             .add_track_to_signal_buffer(tile, track, owner);
         crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
-        crate::station_association::deallocate(self.s.rail_association, st, specindex as u8);
+        crate::station_association::deallocate(self.s.rail_association, st, specindex);
         v
     }
     /// `RemoveFromRailBaseStation`: remove a number of tiles from any rail
@@ -3725,7 +3725,7 @@ impl Ctx<'_> {
                 );
             };
             (self.command.infrastructure_dirty)(owner.base());
-            let specindex = (self.s.custom_road_index)(tile.base());
+            let specindex = crate::station_map::get_custom_road_stop_spec_index(self.s, tile);
             (self.s.close_stop_inspect)(tile.base());
             if world.is_drive_through_stop_tile(tile) {
                 /* Clears the tile for us */
@@ -3841,7 +3841,7 @@ impl Ctx<'_> {
                 );
             };
             (self.command.infrastructure_dirty)(owner.base());
-            let specindex = (self.s.custom_road_index)(tile.base());
+            let specindex = crate::station_map::get_custom_road_stop_spec_index(self.s, tile);
             (self.s.close_stop_inspect)(tile.base());
             crate::ground::do_clear_square(tile, self.shared);
             self.after_remove_tile(wp, tile);

@@ -44,6 +44,7 @@ use crate::services::{CommandCost, Services as Shared};
 use crate::slope_type::{Corner, Slope};
 use crate::station::BaseStation;
 use crate::station_cmd::RailSpec;
+use crate::station_map::get_custom_station_spec_index;
 use crate::station_type::{
     StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
 };
@@ -191,19 +192,9 @@ pub(crate) fn get_platform_info(
     retval
 }
 
-/// `GetCustomStationSpecIndex`: the index of the custom station spec of a rail station or
-/// rail waypoint tile, through the station command table.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the binding returns the uint8_t m4 field widened to uint32_t"
-)]
-fn get_custom_station_spec_index(shared: &Shared, t: TileIndex) -> u8 {
-    (commands(shared).custom_rail_index)(t.base()) as u8
-}
-
 /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
 fn is_custom_station_spec_index(shared: &Shared, t: TileIndex) -> bool {
-    get_custom_station_spec_index(shared, t) != 0
+    get_custom_station_spec_index(commands(shared), t) != 0
 }
 
 /// `FindRailStationEnd`: find the end of a railway station, from the `tile`, in the direction
@@ -221,7 +212,7 @@ fn find_rail_station_end(
     let sid = world.get_station_index(tile);
 
     if check_type {
-        orig_type = get_custom_station_spec_index(world.shared, tile);
+        orig_type = get_custom_station_spec_index(commands(world.shared), tile);
     }
     if check_axis {
         orig_axis = world.get_rail_station_axis(tile);
@@ -240,7 +231,9 @@ fn find_rail_station_end(
         if !world.has_station_rail(new_tile) {
             break;
         }
-        if check_type && get_custom_station_spec_index(world.shared, new_tile) != orig_type {
+        if check_type
+            && get_custom_station_spec_index(commands(world.shared), new_tile) != orig_type
+        {
             break;
         }
         if check_axis && world.get_rail_station_axis(new_tile) != orig_axis {
@@ -1004,7 +997,7 @@ pub(crate) unsafe fn get_variable(
 
             let grfid = (s.speclist_grfid)(
                 st,
-                usize::from(get_custom_station_spec_index(shared, this_tile)),
+                usize::from(get_custom_station_spec_index(commands(shared), this_tile)),
             );
             let perpendicular =
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
@@ -1016,7 +1009,8 @@ pub(crate) unsafe fn get_variable(
 
             if is_custom_station_spec_index(shared, nearby_tile) {
                 let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
-                let index = usize::from(get_custom_station_spec_index(shared, nearby_tile));
+                let index =
+                    usize::from(get_custom_station_spec_index(commands(shared), nearby_tile));
                 let sm_grfid = (s.speclist_grfid)(base, index);
                 let sm_localidx = (s.speclist_localidx)(base, index);
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
@@ -1040,7 +1034,7 @@ pub(crate) unsafe fn get_variable(
             let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
             (s.speclist_grfid)(
                 base,
-                usize::from(get_custom_station_spec_index(shared, nearby_tile)),
+                usize::from(get_custom_station_spec_index(commands(shared), nearby_tile)),
             )
         }
 
@@ -1058,11 +1052,11 @@ pub(crate) unsafe fn get_variable(
 
             let grfid = (s.speclist_grfid)(
                 st,
-                usize::from(get_custom_station_spec_index(shared, this_tile)),
+                usize::from(get_custom_station_spec_index(commands(shared), this_tile)),
             );
 
             let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
-            let index = usize::from(get_custom_station_spec_index(shared, nearby_tile));
+            let index = usize::from(get_custom_station_spec_index(commands(shared), nearby_tile));
             if (s.speclist_grfid)(base, index) == grfid {
                 return u32::from((s.speclist_localidx)(base, index));
             }

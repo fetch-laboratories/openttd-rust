@@ -42,6 +42,7 @@ use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
 use crate::station::BaseStation;
 use crate::station_cmd::RoadSpec;
+use crate::station_map::get_custom_road_stop_spec_index;
 use crate::station_type::{
     StationAnimationTrigger, StationAnimationTriggers, StationID, StationRandomTrigger,
     StationRandomTriggers, StationType,
@@ -216,12 +217,6 @@ impl Services {
 /// `IsCustomRoadStopSpecIndex`: is there a custom road stop spec on this tile?
 fn is_custom_road_stop_spec_index(t: TileIndex) -> bool {
     (services().is_custom_road_stop_spec_index)(t.base())
-}
-
-/// `GetCustomRoadStopSpecIndex`: the index of the custom road stop spec of a road stop tile,
-/// through the station command table.
-fn get_custom_road_stop_spec_index(shared: &Shared, t: TileIndex) -> u32 {
-    (commands(shared).custom_road_index)(t.base())
 }
 
 impl RoadStopScopeResolver {
@@ -550,7 +545,7 @@ pub(crate) unsafe fn get_variable(
 
             let grfid = (s.roadstop_speclist_grfid)(
                 st,
-                get_custom_road_stop_spec_index(shared, this_tile) as usize,
+                get_custom_road_stop_spec_index(commands(shared), this_tile) as usize,
             );
             let same_orientation =
                 world.get_station_gfx(this_tile) == world.get_station_gfx(nearby_tile);
@@ -571,7 +566,7 @@ pub(crate) unsafe fn get_variable(
 
             if is_custom_road_stop_spec_index(nearby_tile) {
                 let base = base_station_base::get_by_tile(shared, nearby_tile);
-                let index = get_custom_road_stop_spec_index(shared, nearby_tile) as usize;
+                let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
                 let sm_grfid = (s.roadstop_speclist_grfid)(base, index);
                 let sm_localidx = (s.roadstop_speclist_localidx)(base, index);
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
@@ -603,7 +598,7 @@ pub(crate) unsafe fn get_variable(
             let base = base_station_base::get_by_tile(shared, nearby_tile);
             return (s.roadstop_speclist_grfid)(
                 base,
-                get_custom_road_stop_spec_index(shared, nearby_tile) as usize,
+                get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize,
             );
         }
 
@@ -629,11 +624,11 @@ pub(crate) unsafe fn get_variable(
 
             let grfid = (s.roadstop_speclist_grfid)(
                 st,
-                get_custom_road_stop_spec_index(shared, this_tile) as usize,
+                get_custom_road_stop_spec_index(commands(shared), this_tile) as usize,
             );
 
             let base = base_station_base::get_by_tile(shared, nearby_tile);
-            let index = get_custom_road_stop_spec_index(shared, nearby_tile) as usize;
+            let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
             if (s.roadstop_speclist_grfid)(base, index) == grfid {
                 return u32::from((s.roadstop_speclist_localidx)(base, index));
             }
@@ -1361,7 +1356,7 @@ pub(crate) fn get_road_stop_spec(t: TileIndex) -> *const RoadSpec {
     let s = services();
     let shared = s.shared();
     let st = base_station_base::get_by_tile(shared, t);
-    let specindex = get_custom_road_stop_spec_index(shared, t) as usize;
+    let specindex = get_custom_road_stop_spec_index(commands(shared), t) as usize;
     if specindex < (s.roadstop_speclist_size)(st) {
         (s.roadstop_speclist_spec)(st, specindex)
     } else {
@@ -1489,7 +1484,7 @@ pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8
     /* Check custom road stop tiles if the specindex is still in use */
     for i in 0..(s.custom_roadstop_tile_data_size)(st) {
         let tile = TileIndex::from_base((s.custom_roadstop_tile_data_tile)(st, i));
-        if get_custom_road_stop_spec_index(shared, tile) == u32::from(specindex) {
+        if get_custom_road_stop_spec_index(commands(shared), tile) == u32::from(specindex) {
             return;
         }
     }
