@@ -260,7 +260,7 @@ impl DestinationID {
 /// `DestinationID::DestinationID(StationID station)`.
 impl From<crate::station_type::StationID> for DestinationID {
     fn from(station: crate::station_type::StationID) -> Self {
-        Self(station.0)
+        Self(station.base())
     }
 }
 
