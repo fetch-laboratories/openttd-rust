@@ -2,6 +2,7 @@
 """Check preflight's reading of Quick and the pinned commit checker checkout."""
 
 import argparse
+import atexit
 import contextlib
 import importlib.util
 import io
@@ -963,14 +964,23 @@ class RunTests(unittest.TestCase):
                         preflight.hooks_checkout(root)
 
 
+# A loaded compile check's scratch tree and lock, apart from the worktree's:
+# a test that reached the real lock waited out preflight's own probe step, which
+# holds it, and so held the Python tests step for that step's length (#1170).
+SCRATCH = Path(tempfile.mkdtemp(prefix="test-preflight-"))
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
+
+
 def tool(name: str) -> ModuleType:
-    """Import a hyphenated tool script."""
+    """Import a hyphenated tool script; a compile check's tree is scratch."""
     spec = importlib.util.spec_from_file_location(
         name.replace("-", "_"), REPO / f"tools/{name}.py"
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if name == "compile-check":
+        vars(module)["OUT"] = Path(tempfile.mkdtemp(dir=SCRATCH)) / "compile-check"
     return module
 
 
@@ -2400,6 +2410,15 @@ class CompileCheckTests(unittest.TestCase):
             self.assertEqual(check.check("base"), 0)
             changed.assert_not_called()
         self.assertIn("no configured build-rust", printed.call_args.args[0])
+
+    def test_a_loaded_check_never_takes_the_worktrees_lock(self) -> None:
+        """A test's check locks a scratch tree, so it does not wait while
+        preflight's probe step holds this worktree's lock (#1170)."""
+        check = tool("compile-check")
+        real = REPO / ".local/preflight/compile-check"
+        self.assertNotEqual(check.OUT, real)
+        self.assertTrue(check.OUT.is_relative_to(SCRATCH))
+        self.assertNotEqual(tool("compile-check").OUT, check.OUT)
 
     def test_seeded_removed_member_fails_the_probe_by_name(self) -> None:
         probe = tool("probe")
