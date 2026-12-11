@@ -1233,8 +1233,8 @@ pub unsafe extern "C" fn openttd_rust_house_resolver_object(
             house_id,
             TileIndex::from_base(tile),
             not_yet_constructed,
-        )
-    };
+        );
+    }
 }
 /// `HouseResolverObject`: resolver object to be used for houses (feature 07 spritegroups).
 pub(crate) struct HouseResolverObject {

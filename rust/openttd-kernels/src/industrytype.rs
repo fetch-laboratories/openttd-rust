@@ -191,7 +191,8 @@ impl SubstituteProps {
             local_id: 0,
             grfid: 0,
             grffile: std::ptr::null(),
-            spritegroups: [std::ptr::null(); StandardSpriteGroup::End.to_underlying() as usize],
+            spritegroups: [std::ptr::null();
+                StandardSpriteGroup::End.to_underlying().cast_unsigned() as usize],
             subst_id,
             override_id: subst_id,
         }
@@ -220,17 +221,20 @@ impl SubstituteProps {
     }
     /// `StandardGRFFileProps::HasSpriteGroups`.
     pub fn has_sprite_groups(&self) -> bool {
-        !self.spritegroups[StandardSpriteGroup::Default.to_underlying() as usize].is_null()
+        !self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
+            .is_null()
     }
     /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`.
     pub fn sprite_group(&self, entity_exists: bool) -> *const c_void {
         let purchase = if entity_exists {
             std::ptr::null()
         } else {
-            self.spritegroups[StandardSpriteGroup::Purchase.to_underlying() as usize]
+            self.spritegroups[StandardSpriteGroup::Purchase
+                .to_underlying()
+                .cast_unsigned() as usize]
         };
         if purchase.is_null() {
-            self.spritegroups[StandardSpriteGroup::Default.to_underlying() as usize]
+            self.spritegroups[StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize]
         } else {
             purchase
         }

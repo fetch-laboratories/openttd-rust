@@ -292,7 +292,7 @@ extern "C" fn resolver() -> *const crate::industry::resolver::ResolverServices {
     reason = "the process-wide spec table, serialized by the test lock"
 )]
 fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
-    let default = StandardSpriteGroup::Default.to_underlying() as usize;
+    let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
     gfx.map(|gfx| {
         let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
         // SAFETY: Serialized by the lock; restored by `restore_roots`.
@@ -306,7 +306,7 @@ fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
     reason = "the process-wide spec table, serialized by the test lock"
 )]
 fn restore_roots(first: u16, saved: Vec<*const c_void>) {
-    let default = StandardSpriteGroup::Default.to_underlying() as usize;
+    let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
     for (gfx, group) in (first..).zip(saved) {
         // SAFETY: Serialized by the lock.
         unsafe {

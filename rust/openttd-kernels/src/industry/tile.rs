@@ -878,8 +878,8 @@ pub(crate) unsafe fn clear_tile_industry(
             out,
             ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
             removal,
-        )
-    };
+        );
+    }
 }
 /// The tables `TerraformTile_Industry` reaches.
 pub(crate) struct TerraformServices<'a> {

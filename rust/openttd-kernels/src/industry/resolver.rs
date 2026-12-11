@@ -2209,38 +2209,21 @@ mod tests {
         // SAFETY (each call): the context's owner lives for the test, and each storage
         // the fixture creates lives for the process.
         // A scope that captured a valid index, of an industry whose index is now invalid.
+        let four = IndustryID::from_base(4);
         INDEX.set(IndustryID::INVALID);
         unsafe {
-            store_psa(
-                &s,
-                &fixture::STORAGE,
-                context(IndustryID::from_base(4)),
-                15,
-                7,
-            )
-        };
+            store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
+        }
         assert_eq!(PSA_READS.get(), 0);
-        INDEX.set(IndustryID::from_base(4));
+        INDEX.set(four);
         unsafe {
-            store_psa(
-                &s,
-                &fixture::STORAGE,
-                context(IndustryID::from_base(4)),
-                15,
-                0,
-            )
-        };
+            store_psa(&s, &fixture::STORAGE, context(four), 15, 0);
+        }
         assert_eq!((PSA_READS.get(), PSA.get()), (1, ptr::null_mut()));
         assert_eq!(fixture::created(), []);
         unsafe {
-            store_psa(
-                &s,
-                &fixture::STORAGE,
-                context(IndustryID::from_base(4)),
-                256,
-                7,
-            )
-        };
+            store_psa(&s, &fixture::STORAGE, context(four), 256, 7);
+        }
         assert_eq!(fixture::created(), [(0x4142_4344, 10, 0x0102)]);
         assert!(!PSA.get().is_null());
         // SAFETY: the storage just created.
@@ -2248,23 +2231,11 @@ mod tests {
             |pos| unsafe { crate::newgrf_storage::openttd_rust_storage256_get(PSA.get(), pos) };
         assert_eq!(get(256), 0);
         unsafe {
-            store_psa(
-                &s,
-                &fixture::STORAGE,
-                context(IndustryID::from_base(4)),
-                15,
-                7,
-            )
-        };
+            store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
+        }
         unsafe {
-            store_psa(
-                &s,
-                &fixture::STORAGE,
-                context(IndustryID::from_base(4)),
-                16,
-                -1,
-            )
-        };
+            store_psa(&s, &fixture::STORAGE, context(four), 16, -1);
+        }
         assert_eq!(fixture::created(), []);
         assert_eq!((get(15), get(16), PSA_READS.get()), (7, -1, 4));
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);

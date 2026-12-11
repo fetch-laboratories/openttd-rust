@@ -1205,8 +1205,8 @@ pub(crate) unsafe fn cmd_build_industry(
             out,
             ExpensesType::EXPENSES_OTHER.to_underlying(),
             construction,
-        )
-    };
+        );
+    }
 }
 /// # Safety
 /// As `cmd_build_industry`; the transaction tables are live.

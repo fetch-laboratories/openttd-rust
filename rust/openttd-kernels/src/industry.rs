@@ -2639,8 +2639,8 @@ pub unsafe extern "C" fn openttd_rust_industry_registry_insert(
             owner,
             IndustryType::from_base(kind),
             IndustryID::from_base(id),
-        )
-    };
+        );
+    }
 }
 /// `Industry::industries[type].insert(index)`: add the industry to its type's sorted
 /// registry.
@@ -2669,8 +2669,8 @@ pub unsafe extern "C" fn openttd_rust_industry_registry_erase(
             owner,
             IndustryType::from_base(kind),
             IndustryID::from_base(id),
-        )
-    };
+        );
+    }
 }
 /// `Industry::industries[type].erase(index)`: remove the industry from its type's
 /// registry.
@@ -3538,14 +3538,17 @@ mod production_policy_tests {
         let close = ScriptEvent::industry_close(IndustryID::from_base(12));
         let tile = NewsReference::Tile(TileIndex::from_base(0x500 + s.shared().map().size_x() + 1));
         let industry = NewsReference::Industry(IndustryID::from_base(12));
+        let news = |text: u32, closing: bool| {
+            change_industry_production_news(
+                ptr::null_mut(),
+                owner,
+                StringID::from_base(text),
+                closing,
+                &s,
+            );
+        };
         take();
-        change_industry_production_news(
-            ptr::null_mut(),
-            owner,
-            StringID::from_base(0x0900),
-            true,
-            &s,
-        );
+        news(0x0900, true);
         assert_eq!(
             take(),
             [
@@ -3565,13 +3568,7 @@ mod production_policy_tests {
                 ),
             ]
         );
-        change_industry_production_news(
-            ptr::null_mut(),
-            owner,
-            StringID::from_base(custom_text()),
-            true,
-            &s,
-        );
+        news(custom_text(), true);
         assert_eq!(
             take(),
             [
@@ -3591,13 +3588,7 @@ mod production_policy_tests {
                 ),
             ]
         );
-        change_industry_production_news(
-            ptr::null_mut(),
-            owner,
-            StringID::from_base(0x0900),
-            false,
-            &s,
-        );
+        news(0x0900, false);
         assert_eq!(
             take(),
             [item(
@@ -3606,13 +3597,7 @@ mod production_policy_tests {
                 industry
             )]
         );
-        change_industry_production_news(
-            ptr::null_mut(),
-            owner,
-            StringID::from_base(custom_text()),
-            false,
-            &s,
-        );
+        news(custom_text(), false);
         assert_eq!(
             take(),
             [item(

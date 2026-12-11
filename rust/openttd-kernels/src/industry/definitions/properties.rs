@@ -450,8 +450,11 @@ pub(crate) unsafe fn industrytiles_change_info(
             0x14 => {
                 let ids = buf.read_badge_list(GrfSpecFeature::GSF_INDUSTRYTILES)?;
                 unsafe {
-                    (*tsp).badges =
-                        NativeVec::from_vec(ids.into_iter().map(|id| id.base()).collect());
+                    (*tsp).badges = NativeVec::from_vec(
+                        ids.into_iter()
+                            .map(crate::newgrf_badge_type::BadgeID::base)
+                            .collect(),
+                    );
                 }
             }
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
@@ -509,8 +512,8 @@ pub(crate) unsafe fn industries_change_info(
                     // Instead of defining a new industry, a substitute industry id
                     // of 0xFF disables the old industry with the current id.
                     unsafe {
-                        (*get_industry_spec(IndustryType::from_base(id as u8))).enabled = false
-                    };
+                        (*get_industry_spec(IndustryType::from_base(id as u8))).enabled = false;
+                    }
                     continue;
                 }
                 if IndustryType::from_base(subs_id) >= IndustryType::NEW_INDUSTRYOFFSET {
@@ -812,8 +815,11 @@ pub(crate) unsafe fn industries_change_info(
             0x29 => {
                 let ids = buf.read_badge_list(GrfSpecFeature::GSF_INDUSTRIES)?;
                 unsafe {
-                    (*indsp).badges =
-                        NativeVec::from_vec(ids.into_iter().map(|id| id.base()).collect());
+                    (*indsp).badges = NativeVec::from_vec(
+                        ids.into_iter()
+                            .map(crate::newgrf_badge_type::BadgeID::base)
+                            .collect(),
+                    );
                 }
             }
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,

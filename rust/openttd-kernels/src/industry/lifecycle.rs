@@ -14,7 +14,7 @@ use crate::industry_type::{
     IndustryAnimationTrigger, IndustryAnimationTriggers, IndustryRandomTrigger,
     IndustryRandomTriggers,
 };
-use crate::industry_type::{IndustryGfx, IndustryID};
+use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
 use crate::industrytype::{IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_animation_base::AnimationBase;
@@ -169,7 +169,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
             (w.clear_docking)(tile_cur.base());
         });
     }
-    let r#type = crate::industry_type::IndustryType::from_base(unsafe { (*owner).metadata.kind });
+    let r#type = IndustryType::from_base(unsafe { (*owner).metadata.kind });
     if IndustryBehaviours::from_base(unsafe {
         (*crate::industrytype::get_industry_spec(r#type)).behaviour
     })
@@ -180,11 +180,8 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
             w: 0,
             h: 0,
         };
-        ta.expand(
-            21,
-            crate::map_func::Map::from_log_x(map.size_x.ilog2()),
-            map.size_y,
-        );
+        let map_x = crate::map_func::Map::from_log_x(map.size_x.ilog2());
+        ta.expand(21, map_x, map.size_y);
         // Remove the farmland and convert it to regular tiles over time.
         tiles(ta, map.size_x, |tile_cur| unsafe {
             if (w.industry_field)(tile_cur.base(), id.base()) {
@@ -198,11 +195,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
         // Clear the persistent storage.
         (w.delete_storage)(industry);
         let kind = ptr::read(ptr::addr_of!((*owner).metadata.kind));
-        super::industry_registry_erase(
-            builder,
-            crate::industry_type::IndustryType::from_base(kind),
-            id,
-        );
+        super::industry_registry_erase(builder, IndustryType::from_base(kind), id);
         crate::news_func::delete_industry_news(id);
         close_window_by_id(
             WindowClass::WC_INDUSTRY_VIEW,
