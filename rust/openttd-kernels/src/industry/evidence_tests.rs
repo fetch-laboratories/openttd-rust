@@ -434,25 +434,23 @@ struct AnimationScope {
     queue: Vec<u32>,
 }
 impl AnimationScope {
-    #[allow(unsafe_code, reason = "swaps the process-wide animation table")]
     fn new(table: &'static crate::animated_tile::Services) -> Self {
         let queue = (0..crate::animated_tile::openttd_rust_animation_count())
             .map(|i| crate::animated_tile::openttd_rust_animation_at(i))
             .collect();
-        // SAFETY: The table is leaked; the caller holds the test lock.
-        let previous = unsafe { crate::animated_tile::openttd_rust_animation_exchange(table) };
+        // The table is leaked; the caller holds the test lock.
+        let previous = crate::animated_tile::exchange(table);
         Self { previous, queue }
     }
 }
 impl Drop for AnimationScope {
-    #[allow(unsafe_code, reason = "restores the process-wide animation table")]
     fn drop(&mut self) {
         crate::animated_tile::initialize_animated_tiles();
         for &tile in &self.queue {
             crate::animated_tile::openttd_rust_animation_append(tile);
         }
-        // SAFETY: Restores the table that was installed before this scope.
-        unsafe { crate::animated_tile::openttd_rust_animation_exchange(self.previous) };
+        // Restores the table that was installed before this scope.
+        crate::animated_tile::exchange(self.previous);
     }
 }
 

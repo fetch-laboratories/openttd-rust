@@ -222,6 +222,12 @@ impl Services {
 pub unsafe extern "C" fn openttd_rust_airport_exchange(
     services: *const Services,
 ) -> *const Services {
+    exchange(services)
+}
+/// Install `services`, returning the previous table; [`openttd_rust_airport_exchange`]'s
+/// body. The previous table is never dereferenced, and `runtime` reads the installed one under
+/// the module's contract.
+pub(crate) fn exchange(services: *const Services) -> *const Services {
     REGISTRY.exchange(services)
 }
 /// The airport table.

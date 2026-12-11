@@ -154,6 +154,13 @@ static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 pub unsafe extern "C" fn openttd_rust_roadstop_resolver_exchange(
     native: *const Services,
 ) -> *const Services {
+    exchange(native)
+}
+
+/// Install `native`, returning the previous table;
+/// [`openttd_rust_roadstop_resolver_exchange`]'s body. The previous table is never
+/// dereferenced, and `services` reads the installed one under the module's contract.
+pub(crate) fn exchange(native: *const Services) -> *const Services {
     REGISTRY.exchange(native)
 }
 
