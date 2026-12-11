@@ -4,17 +4,18 @@
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 from unittest.mock import patch
 
 import deep
@@ -55,6 +56,102 @@ json.dump(dict(nice=os.nice(0), ionice=ionice.stdout, args=sys.argv[2:]),
 print("Report: " + report)
 sys.exit(0 if passed else 1)
 """
+
+
+TOOLS = Path(__file__).resolve().parent
+
+# Stands in for a whole-set member's `tools/simulate.py --run-dir`: one result
+# file per scenario, the deadline through the real `continuation.stop`, a game
+# per scenario that the stop must end, and the published report adopted again.
+FAKE_WHOLE = """
+import json, os, subprocess, sys, time
+from urllib.parse import quote
+sys.path.insert(0, TOOLS)
+from simulation import continuation
+drop = os.environ["FAKE_DROP"]
+value = lambda name: next(a.split("=", 1)[1] for a in sys.argv if a.startswith(name + "="))
+run_dir, deadline = value("--run-dir"), float(value("--deadline"))
+member = os.path.basename(run_dir).split("-", 1)[1]
+path = os.path.join(drop, "control.json")
+control = json.load(open(path)) if os.path.exists(path) else {}
+control = {**control, **control.get(member, {})}
+def note(*row):
+    with open(os.path.join(drop, "events.jsonl"), "a") as log:
+        print(json.dumps([member, *row]), file=log)
+note("pid", os.getpid())
+if control.get("refuse"):
+    print("Continue refused: " + control["refuse"], flush=True)
+    sys.exit(2)
+report = os.path.join(run_dir, "report.json")
+if os.path.exists(report):
+    print("Report: " + report, flush=True)
+    sys.exit(0 if json.load(open(report))["passed"] else 1)
+results = os.path.join(run_dir, "results")
+os.makedirs(results, exist_ok=True)
+names = control.get("scenarios", ["a", "b", "c", "d"])
+if not os.path.exists(os.path.join(run_dir, "run.json")):
+    json.dump(dict(scenarios=names), open(os.path.join(run_dir, "run.json"), "w"))
+result = lambda name: os.path.join(results, quote(name, safe="") + ".json")
+left = lambda: sum(not os.path.exists(result(name)) for name in names)
+def stop():
+    if not control.get("ignore_deadline"):
+        continuation.stop(f"Unfinished: {left()} scenarios")
+ran = 0
+for name in names:
+    if os.path.exists(result(name)):
+        continue
+    if ran == control.get("stop_after") or time.time() >= deadline:
+        stop()
+    note("scenario", name)
+    game = subprocess.Popen(["sleep", "600"])
+    note("game", game.pid)
+    ends = time.time() + control.get("seconds", 0)
+    while time.time() < ends or control.get("hang"):
+        if time.time() >= deadline:
+            stop()
+        time.sleep(0.05)
+    game.kill()
+    game.wait()
+    passed = name not in control.get("fail", ["c"])
+    row = dict(scenario=name, seconds=1.5, passed=passed,
+               problems=[] if passed else ["timeout"], differences=[])
+    json.dump(row, open(result(name) + ".tmp", "w"))
+    os.replace(result(name) + ".tmp", result(name))
+    ran += 1
+head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+status = subprocess.check_output(["git", "status", "--short"], text=True).strip()
+rows = [json.load(open(result(name))) for name in names]
+json.dump(dict(passed=all(r["passed"] for r in rows), results=rows, candidate_commit=head,
+               candidate_status=status, sanitizers=None), open(report + ".tmp", "w"))
+os.replace(report + ".tmp", report)
+for name in names:
+    os.remove(result(name))
+print("Report: " + report, flush=True)
+sys.exit(0 if all(r["passed"] for r in rows) else 1)
+""".replace("TOOLS", repr(str(TOOLS)))
+
+# The real `migration.py simulate` with its reference and build steps faked:
+# deep -> run_logged -> this driver -> its own run_logged -> the fake child.
+FAKE_DRIVER = """
+import os, sys
+from pathlib import Path
+sys.path.insert(0, TOOLS)
+import migration
+root = Path.cwd()
+migration.ROOT, migration.LOCAL = root, root / ".local"
+migration.COMMON_LOCAL = Path(os.environ["FAKE_COMMON"])
+migration.build_games = lambda execution: None
+migration.ensure_reference = lambda: None
+migration.simulate_command = lambda args, child: [sys.executable, os.environ["FAKE_CHILD"], *child]
+with open(os.path.join(os.environ["FAKE_DROP"], "events.jsonl"), "a") as log:
+    print('["driver", "pid", %d]' % os.getpid(), file=log)
+sys.argv = ["migration.py", "simulate", *sys.argv[1:]]
+migration.main()
+""".replace("TOOLS", repr(str(TOOLS)))
+
+
+class Killed(BaseException):
+    """A kill from outside: the call ends without recording its end."""
 
 
 class SourcePayload(TypedDict):
@@ -109,12 +206,30 @@ class DeepTests(unittest.TestCase):
         self.members = (deep.Member("fake", self.command),)
         self.local = self.root / ".local"
         self.common = Path(self.scratch.name) / "common"
+        self.whole = Path(self.scratch.name) / "fake_whole.py"
+        self.whole.write_text(FAKE_WHOLE)
+        self.driver = Path(self.scratch.name) / "fake_driver.py"
+        self.driver.write_text(FAKE_DRIVER)
+        environment = patch.dict(
+            os.environ,
+            FAKE_DROP=str(self.drop),
+            FAKE_COMMON=str(self.common),
+            FAKE_CHILD=str(self.whole),
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def command(self, root: Path, jobs: int, selectors: Sequence[str]) -> list[str]:
         return [sys.executable, str(self.fake), str(self.drop), str(jobs), *selectors]
 
     def run_deep(
-        self, selectors: Sequence[str] = (), member_names: Sequence[str] = ()
+        self,
+        selectors: Sequence[str] = (),
+        member_names: Sequence[str] = (),
+        *,
+        resume: bool = False,
+        call_seconds: float = deep.CALL_SECONDS,
+        jobs: int = 3,
     ) -> tuple[int, str]:
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
@@ -122,12 +237,73 @@ class DeepTests(unittest.TestCase):
                 self.root,
                 self.local,
                 self.common,
-                3,
+                jobs,
                 selectors,
                 self.members,
-                member_names=member_names,
+                options=deep.CallOptions(member_names, resume, call_seconds),
             )
         return code, output.getvalue()
+
+    def continuing(
+        self, name: str = "simulate-soak", driver: bool = False
+    ) -> deep.Member:
+        """A whole-set member: the fake child, or the real driver around it."""
+        script = self.driver if driver else self.whole
+
+        def command(root: Path, jobs: int, selectors: Sequence[str]) -> list[str]:
+            every = ["--all"] if driver and not selectors else []
+            return [
+                sys.executable,
+                str(script),
+                "--jobs",
+                str(jobs),
+                *every,
+                *selectors,
+            ]
+
+        return deep.Member(name, command, continues=True)
+
+    def plain(self, name: str, script: str | None = None) -> deep.Member:
+        drop = self.drop / name
+        drop.mkdir()
+        fake = self.fake
+        if script is not None:
+            fake = Path(self.scratch.name) / f"{name}.py"
+            fake.write_text(script)
+
+        def command(root: Path, jobs: int, selectors: Sequence[str]) -> list[str]:
+            return [sys.executable, str(fake), str(drop), str(jobs), *selectors]
+
+        return deep.Member(name, command)
+
+    def control(self, **values: object) -> None:
+        (self.drop / "control.json").write_text(json.dumps(values))
+
+    def events(self, kind: str, member: str = "simulate-soak") -> list[object]:
+        path = self.drop / "events.jsonl"
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        return [row[2] for row in rows if row[:2] == [member, kind]]
+
+    def invocations(self) -> list[str]:
+        path = self.drop / "invocations.jsonl"
+        if not path.exists():
+            return []
+        return [json.loads(line)[0] for line in path.read_text().splitlines()]
+
+    def record(self) -> dict:
+        (path,) = (self.local / "deep").glob("*/run.json")
+        return cast(dict, json.loads(path.read_text()))
+
+    def kill_before(self, name: str) -> contextlib.AbstractContextManager[object]:
+        """Kill the call from outside as `name` is about to start."""
+        original = deep.DeepCall.member
+
+        def member(call: deep.DeepCall, chosen: deep.Member) -> str:
+            if chosen.name == name:
+                raise Killed
+            return original(call, chosen)
+
+        return patch.object(deep.DeepCall, "member", member)
 
     def fixture_members(self) -> None:
         def member(name: str) -> deep.Member:
@@ -148,6 +324,10 @@ class DeepTests(unittest.TestCase):
         self.members = tuple(member(item.name) for item in deep.DEEP_SET)
 
     def run_cli(self, *arguments: str) -> int:
+        return self.run_cli_output(*arguments)[0]
+
+    def run_cli_output(self, *arguments: str) -> tuple[int, str]:
+        output = io.StringIO()
         with (
             patch.object(migration, "ROOT", self.root),
             patch.object(migration, "LOCAL", self.local),
@@ -156,12 +336,12 @@ class DeepTests(unittest.TestCase):
                 deep, "run_deep", partial(deep.run_deep, members=self.members)
             ),
             patch.object(sys, "argv", ["migration.py", *arguments]),
-            contextlib.redirect_stdout(io.StringIO()),
-            contextlib.redirect_stderr(io.StringIO()),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(output),
             self.assertRaises(SystemExit) as stopped,
         ):
             migration.main()
-        return cast(int, stopped.exception.code)
+        return cast(int, stopped.exception.code), output.getvalue()
 
     def only_report(self) -> ReportPayload:
         (path,) = (self.local / "deep").glob("*/report.json")
@@ -410,6 +590,357 @@ class DeepTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_deep()
         self.assertFalse((self.drop / "priority.json").exists())
+
+    # What differs between an uncut run and a continued one: the clock, the
+    # paths of logs and run directories, and the calls themselves.
+    CLOCK_AND_PATHS = ("started_at", "seconds", "calls", "calls_without_end")
+    RESULT_CLOCK_AND_PATHS = ("seconds", "log", "logs", "simulation_report")
+
+    def comparable(self, report: dict) -> dict:
+        for key in self.CLOCK_AND_PATHS:
+            del report[key]
+        for result in report["results"]:
+            for key in self.RESULT_CLOCK_AND_PATHS:
+                del result[key]
+        return report
+
+    def report_path(self) -> Path:
+        (path,) = (self.local / "deep").glob("*/report.json")
+        return path
+
+    def run_dir(self, member: str = "simulate-soak") -> Path:
+        (path,) = (self.local / "simulation").glob(f"*-{member}")
+        return path
+
+    def reset(self) -> None:
+        shutil.rmtree(self.local)
+        for name in ("events.jsonl", "invocations.jsonl", "control.json"):
+            (self.drop / name).unlink(missing_ok=True)
+
+    def test_continued_run_reports_what_an_uncut_run_reports(self) -> None:
+        self.members = (
+            self.continuing(),
+            self.plain("simulate-threaded"),
+            self.plain("simulate-tsan"),
+        )
+        self.assertEqual(self.run_deep()[0], 1)
+        uncut = json.loads(self.report_path().read_text())
+        self.assertEqual(self.events("scenario"), ["a", "b", "c", "d"])
+        self.reset()
+        self.control(stop_after=2)
+        self.assertEqual(self.run_deep()[0], 3)
+        self.assertFalse(list((self.local / "deep").glob("*/report.json")))
+        self.control()
+        with self.kill_before("simulate-tsan"), self.assertRaises(Killed):
+            self.run_deep(resume=True)
+        code, output = self.run_deep(resume=True)
+        self.assertEqual(code, 1, output)
+        continued = json.loads(self.report_path().read_text())
+        self.assertEqual(self.comparable(continued), self.comparable(uncut))
+        self.assertEqual(self.events("scenario"), ["a", "b", "c", "d"])
+        self.assertEqual(self.invocations(), ["simulate-threaded", "simulate-tsan"])
+        calls = self.record()["calls"]
+        self.assertEqual([c["ended"] for c in calls], ["cut", "killed", "finished"])
+        self.assertIsNone(calls[1]["ended_at"])
+        report = json.loads(self.report_path().read_text())
+        self.assertEqual(report["calls_without_end"], 1)
+        self.assertEqual(report["schema_version"], 2)
+        self.assertEqual(len(report["results"][0]["logs"]), 2)
+
+    def test_refused_continuations_change_nothing_but_the_record(self) -> None:
+        self.members = (self.continuing(driver=True), self.plain("simulate-threaded"))
+        self.control(stop_after=1)
+        self.assertEqual(self.run_deep()[0], 3)
+        results = self.run_dir() / "results"
+        kept = {path.name: path.read_bytes() for path in results.iterdir()}
+        self.assertEqual(len(kept), 1)
+
+        def git(*arguments: str) -> None:
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", *arguments],
+                cwd=self.root,
+                check=True,
+                capture_output=True,
+            )
+
+        def version(value: int) -> None:
+            (path,) = (self.local / "deep").glob("*/run.json")
+            record = json.loads(path.read_text())
+            path.write_text(json.dumps({**record, "version": value}))
+
+        stray = self.root / "stray.txt"
+        cases: dict[str, tuple[Callable[[], object], Callable[[], object], Any]] = {
+            "commit": (
+                lambda: git("commit", "--allow-empty", "-q", "-m", "Add: other tip"),
+                lambda: git("reset", "-q", "--hard", "HEAD~1"),
+                {},
+            ),
+            "checkout": (lambda: stray.write_text("edit"), stray.unlink, {}),
+            "jobs": (lambda: None, lambda: None, {"jobs": 4}),
+            "selectors": (lambda: None, lambda: None, {"selectors": ["x"]}),
+            "selected_members": (
+                lambda: None,
+                lambda: None,
+                {"member_names": ["simulate-soak"]},
+            ),
+            "record version": (lambda: version(99), lambda: version(1), {}),
+            "Continue refused: reference build": (
+                lambda: self.control(refuse="reference build: 1 files differ"),
+                self.control,
+                {},
+            ),
+        }
+        for field_name, (change, undo, options) in cases.items():
+            with self.subTest(field_name):
+                before = len(self.record()["calls"])
+                change()
+                try:
+                    code, output = self.run_deep(resume=True, **options)
+                finally:
+                    undo()
+                self.assertEqual(code, 2, output)
+                self.assertIn(field_name, output)
+                self.assertFalse(list((self.local / "deep").glob("*/report.json")))
+                self.assertFalse((self.run_dir() / "report.json").exists())
+                self.assertEqual(
+                    {path.name: path.read_bytes() for path in results.iterdir()}, kept
+                )
+                calls = self.record()["calls"]
+                self.assertEqual(len(calls), before + 1)
+                self.assertEqual(calls[-1]["ended"], "refused")
+        self.assertEqual(self.invocations(), [])
+        with patch.object(self, "local", self.root / ".local-none"):
+            code, output = self.run_deep(resume=True)
+        self.assertEqual(code, 2)
+        self.assertIn("no run record", output)
+
+    def test_publication_boundaries(self) -> None:
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        with self.subTest("the child published, deep did not save"):
+            self.control(stop_after=2)
+            self.assertEqual(self.run_deep()[0], 3)
+            self.control()
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(self.whole),
+                    f"--run-dir={self.run_dir()}",
+                    "--deadline=1e12",
+                ],
+                cwd=self.root,
+                check=False,
+                capture_output=True,
+            )
+            self.assertTrue((self.run_dir() / "report.json").is_file())
+            ran = self.events("scenario")
+            self.assertEqual(ran, ["a", "b", "c", "d"])
+            (path,) = (self.local / "deep").glob("*/run.json")
+            (path.parent / "report.json.tmp").write_text("{")
+            self.assertEqual(self.run_deep(resume=True)[0], 1)
+            self.assertEqual(self.events("scenario"), ran)
+            report = json.loads(self.report_path().read_text())
+            self.assertEqual(report["results"][0]["scenarios"], 4)
+        self.reset()
+        with self.subTest("a plain member published, deep did not save"):
+            original = deep.summarize
+            killed: list[str] = []
+
+            def summarize(result: deep.Result, commit: str) -> None:
+                if result.name == "simulate-threaded" and not killed:
+                    killed.append(result.log)
+                    raise Killed
+                original(result, commit)
+
+            with patch.object(deep, "summarize", summarize), self.assertRaises(Killed):
+                self.run_deep()
+            self.assertTrue((self.drop / "simulate-threaded/report.json").exists())
+            self.assertEqual(self.run_deep(resume=True)[0], 1)
+            self.assertEqual(
+                self.invocations(), ["simulate-threaded", "simulate-threaded"]
+            )
+            result = json.loads(self.report_path().read_text())["results"][1]
+            self.assertEqual(result["logs"], [result["log"]])
+            self.assertNotEqual(result["log"], killed[0])
+
+    def test_no_progress_in_two_full_calls_ends_the_member(self) -> None:
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        with self.subTest("two full calls without a result"):
+            self.control(stop_after=0)
+            self.assertEqual(self.run_deep()[0], 3)
+            code, _ = self.run_deep(resume=True)
+            self.assertEqual(code, 1)
+            report = json.loads(self.report_path().read_text())
+            whole = report["results"][0]
+            self.assertIsNone(whole["simulation_report"])
+            self.assertIn("a, b, c, d", whole["problems"][0])
+            self.assertFalse(report["complete"])
+            self.assertEqual(self.invocations(), ["simulate-threaded"])
+        self.reset()
+        with self.subTest("one cut; a harness timeout is a failing result"):
+            self.control(stop_after=0)
+            self.assertEqual(self.run_deep()[0], 3)
+            self.control()
+            self.assertEqual(self.run_deep(resume=True)[0], 1)
+            report = json.loads(self.report_path().read_text())
+            self.assertEqual(report["results"][0]["problems"], [])
+            self.assertEqual(
+                report["results"][0]["failures"][0]["problems"], ["timeout"]
+            )
+            self.assertEqual((report["complete"], report["passed"]), (True, False))
+        self.reset()
+        with self.subTest("a killed call does not count"):
+            with self.kill_before("simulate-soak"), self.assertRaises(Killed):
+                self.run_deep()
+            self.control(stop_after=0)
+            self.assertEqual(self.run_deep(resume=True)[0], 3)
+            self.control()
+            self.assertEqual(self.run_deep(resume=True)[0], 1)
+            self.assertTrue(json.loads(self.report_path().read_text())["complete"])
+        self.reset()
+        with self.subTest("a cut in a call the member did not start does not count"):
+            self.members = (self.plain("simulate-sanitized"), self.continuing())
+            self.control(stop_after=0)
+            self.assertEqual(self.run_deep()[0], 3)
+            self.assertEqual(self.run_deep(resume=True)[0], 3)
+            self.control()
+            self.assertEqual(self.run_deep(resume=True)[0], 1)
+            report = json.loads(self.report_path().read_text())
+            self.assertTrue(report["complete"])
+
+    def test_continued_selection_keeps_its_partial_mark(self) -> None:
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        for selectors, names in ((["pass"], []), ([], ["simulate-soak"])):
+            with self.subTest(selectors=selectors, names=names):
+                self.control(stop_after=1)
+                code, output = self.run_deep(selectors, names)
+                self.assertEqual(code, 3, output)
+                self.control()
+                code, output = self.run_deep(selectors, names, resume=True)
+                self.assertIn(code, (0, 1), output)
+                report = json.loads(self.report_path().read_text())
+                self.assertEqual((report["partial"], report["complete"]), (True, False))
+                self.reset()
+        shutil.rmtree(self.drop / "simulate-threaded")
+        self.members = (
+            self.continuing("simulate-soak"),
+            self.continuing("simulate-sanitized"),
+            *(self.plain(name) for name in ("simulate-threaded", "simulate-tsan")),
+            self.plain("simulate-multiplayer"),
+        )
+        names = [member.name for member in reversed(self.members)]
+        self.control(**{"simulate-sanitized": {"stop_after": 1}})
+        self.assertEqual(self.run_deep(member_names=names)[0], 3)
+        self.control()
+        self.assertEqual(self.run_deep(member_names=names, resume=True)[0], 1)
+        report = json.loads(self.report_path().read_text())
+        self.assertEqual(
+            (report["rotation"], report["partial"], report["complete"]),
+            (False, False, True),
+        )
+
+    def assert_ended(self, pids: Sequence[object]) -> None:
+        def alive(pid: object) -> bool:
+            try:
+                stat = Path(f"/proc/{pid}/stat").read_text()
+            except OSError:
+                return False
+            return stat.rsplit(")", 1)[1].split()[0] != "Z"
+
+        for _ in range(100):
+            if not any(map(alive, pids)):
+                return
+            threading.Event().wait(0.05)
+        self.fail(f"still alive: {[pid for pid in pids if alive(pid)]}")
+
+    def test_budget_ends_the_call_through_the_real_nesting(self) -> None:
+        self.members = (self.continuing(driver=True), self.plain("simulate-threaded"))
+        arguments = (
+            "deep",
+            "--jobs",
+            "2",
+            "--member",
+            "simulate-soak",
+            "--member",
+            "simulate-threaded",
+        )
+        self.assertEqual(self.run_cli(*arguments, "--call-seconds", "6601"), 2)
+        self.assertFalse((self.local / "deep").exists())
+        with patch.object(deep, "DEADLINE_MARGIN", 2):
+            with self.subTest("the child stops at its deadline"):
+                self.control(seconds=1)
+                code, output = self.run_cli_output(
+                    *arguments, "--call-seconds", "4", "sel"
+                )
+                self.assertEqual(code, 3, output)
+                self.assertIn(
+                    "deep --continue --jobs 2 --member simulate-soak --member "
+                    "simulate-threaded --call-seconds 4 sel",
+                    output,
+                )
+                log = Path(self.record()["members"]["simulate-soak"]["logs"][0])
+                self.assertIn("Unfinished: ", log.read_text())
+                self.assert_ended(
+                    self.events("pid")
+                    + self.events("game")
+                    + self.events("pid", "driver")
+                )
+                ran = len(self.events("scenario"))
+                self.assertLess(ran, 4)
+            with self.subTest("the budget stops a child that ignores its deadline"):
+                self.control(seconds=1, ignore_deadline=True, hang=True)
+                code, output = self.run_cli_output(
+                    *arguments, "--continue", "--call-seconds", "4", "sel"
+                )
+                self.assertEqual(code, 3, output)
+                self.assert_ended(
+                    self.events("pid")
+                    + self.events("game")
+                    + self.events("pid", "driver")
+                )
+                calls = self.record()["calls"]
+                self.assertEqual([c["ended"] for c in calls], ["cut", "cut"])
+                self.assertTrue(all(c["ended_at"] for c in calls))
+                self.assertLess(calls[1]["seconds"], 6)
+            self.control()
+            code, output = self.run_cli_output(*arguments, "--continue", "sel")
+            self.assertEqual(code, 1, output)
+        report = json.loads(self.report_path().read_text())
+        self.assertEqual(report["results"][0]["scenarios"], 4)
+        self.assertEqual(self.invocations(), ["simulate-threaded"])
+
+    def test_continue_chooses_the_newest_run_and_waits_for_the_lock(self) -> None:
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(stop_after=1)
+        self.assertEqual(self.run_cli("deep", "--jobs", "2"), 3)
+        with deep.single_run(self.common / deep.LOCK_NAME) as held:
+            self.assertTrue(held)
+            code, output = self.run_cli_output(
+                "deep", "--continue", "--jobs", "2", "--call-seconds", "1"
+            )
+            self.assertEqual(code, 3, output)
+            self.assertEqual(self.run_cli("deep", "--jobs", "2"), 0)
+        threading.Event().wait(1.1)  # the next run's directory has a later name
+        self.control()
+        self.assertEqual(self.run_cli("deep", "--jobs", "2"), 1)
+        code, output = self.run_cli_output("deep", "--continue", "--jobs", "2")
+        self.assertEqual(code, 2)
+        self.assertIn("has its report", output)
+
+    def test_source_drift_in_a_later_call_ends_the_run(self) -> None:
+        self.members = (
+            self.continuing(),
+            self.plain("simulate-threaded"),
+            deep.Member("simulate-tsan", self.sentinel),
+        )
+        self.control(stop_after=1)
+        self.assertEqual(self.run_deep(["dirty"])[0], 3)
+        self.control()
+        code, _ = self.run_deep(["dirty"], resume=True)
+        self.assertEqual(code, 1)
+        report = json.loads(self.report_path().read_text())
+        self.assertFalse(report["complete"])
+        self.assertEqual(len(report["results"]), 2)
+        self.assertIn("dirty after", report["results"][1]["problems"][0])
 
 
 if __name__ == "__main__":

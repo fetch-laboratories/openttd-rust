@@ -1155,7 +1155,7 @@ def run_agent_command(argv: Sequence[str]) -> int | None:
 def command_deep(
     args: argparse.Namespace, simulate_args: list[str], parser: argparse.ArgumentParser
 ) -> None:
-    from deep import run_deep
+    from deep import CallOptions, run_deep
 
     try:
         code = run_deep(
@@ -1164,7 +1164,7 @@ def command_deep(
             COMMON_LOCAL,
             args.jobs,
             simulate_args,
-            member_names=args.member,
+            options=CallOptions(args.member, args.resume, args.call_seconds),
         )
     except ValueError as error:
         parser.error(str(error))
@@ -1253,6 +1253,23 @@ def arguments(
             "at the same source revision for ordinary reference-gap probe linkage"
         ),
     )
+    parser.add_argument(
+        "--continue",
+        dest="resume",
+        action="store_true",
+        help=(
+            "deep only: continue the newest run where its last call stopped, with "
+            "the run's own --jobs, --member and selectors; exit status 3 means "
+            "unfinished, so call again"
+        ),
+    )
+    parser.add_argument(
+        "--call-seconds",
+        type=float,
+        default=6600,
+        metavar="SECONDS",
+        help="deep only: end this call within SECONDS (default and maximum 6600)",
+    )
     # simulate forwards any further arguments to tools/simulate.py; deep, scenario selectors.
     args, simulate_args = parser.parse_known_args(argv)
     if args.action in AGENT_COMMANDS:
@@ -1270,6 +1287,8 @@ def arguments(
         parser.error("--all applies only to simulate without --threaded/--multiplayer")
     if args.member and args.action != "deep":
         parser.error("--member applies only to deep")
+    if args.action != "deep" and (args.resume or args.call_seconds != 6600):
+        parser.error("--continue and --call-seconds apply only to deep")
     if args.no_ccache and (args.ccache or args.ccache_bypass):
         parser.error("--no-ccache conflicts with --ccache/--ccache-bypass")
     if args.jobs < 1:
