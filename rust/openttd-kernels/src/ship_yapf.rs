@@ -1619,21 +1619,13 @@ mod tests {
             unit_number: 0,
         }
     }
-    /// A ship whose current order is the default, `OT_NOTHING`; no test's search reads it.
-    #[allow(unsafe_code, reason = "a store to the test's own record")]
+    /// A ship record, which the test leaks. It has no orders: no test's search reaches a
+    /// read of the current order.
     fn ship() -> VehicleRef {
-        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),
-            orders: ptr::null_mut(),
-            next_shared: ptr::null_mut(),
-            previous_shared: ptr::null_mut(),
-        }));
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_SHIP,
         );
-        // SAFETY: The fresh record, which the test leaks with its orders.
-        unsafe { (*record).orders = orders };
         VehicleRef(NonNull::new(record).unwrap())
     }
     fn vehicle(s: &Services) -> Vehicle<'_> {

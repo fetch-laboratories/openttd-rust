@@ -16,11 +16,5 @@
     "tool": "rust",
     "from": "rust/openttd-kernels/src/newgrf_station.rs | impl StationResolverObject > fn get_reseed_sum | allow unsafe_code",
     "to": "rust/openttd-kernels/src/newgrf_spritegroup.rs | trait ResolverObjectMethods > fn get_reseed_sum | allow unsafe_code"
-  },
-  {
-    "kind": "carry",
-    "tool": "rust",
-    "from": "rust/openttd-kernels/src/road/tests.rs | mod controller > impl StationIndexReader > fn install | allow unsafe_code",
-    "to": "rust/openttd-kernels/src/ship_yapf.rs | mod tests > fn ship | allow unsafe_code"
   }
 ]
