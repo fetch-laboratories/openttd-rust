@@ -99,7 +99,6 @@ IndustryPool _industry_pool("Industry");
 INSTANTIATE_POOL_METHODS(Industry)
 
 void ShowIndustryViewWindow(IndustryID industry);
-void BuildOilRig(TileIndex tile);
 extern bool _ignore_industry_restrictions;
 
 #	define _industry_sound_ctr _industry_builder.sound_ctr
@@ -740,7 +739,6 @@ static const OpenTTDIndustryLifecycleServices _industry_lifecycle_services = {
 		return {type == MP_INDUSTRY ? RustIndustryTileIndex(index) : uint16_t{0xFFFF}, static_cast<uint8_t>(type), type == MP_STATION && IsOilRig(tile)};
 	},
 	.restoration = &GetRustWaterRestorationServices(),
-	.delete_oilrig = [](uint32_t tile) noexcept { DeleteOilRig(TileIndex(tile)); },
 	.clear_docking = [](uint32_t tile) noexcept { ClearDockingTilesCheckingNeighbours(TileIndex(tile)); },
 	.industry_field = RustFieldOfIndustryValue,
 	.disassociate_field = [](uint32_t tile) noexcept { SetIndustryIndexOfField(TileIndex(tile), IndustryID::Invalid()); },
@@ -800,11 +798,8 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 		.set_completed = [](uint32_t tile) noexcept { SetIndustryCompleted(TileIndex(tile)); },
 		.reset_construction = RustResetIndustryConstruction,
 		.industry = [](uint32_t tile) noexcept -> OpenTTDIndustryTileOwner { Industry *i = RustIndustryByTile(tile); return {i, i == nullptr ? nullptr : RustIndustryCanonicalOwner(i)}; },
-		.industry_index = RustIndustryTileIndex,
 		.toffee_offset = [](uint8_t frame) noexcept -> uint8_t { return _industry_anim_offs_toffee[frame]; },
 		.transport = [](uint32_t tile) noexcept -> bool { return TransportIndustryGoods(TileIndex(tile)); },
-		.build_oilrig = [](uint32_t tile) noexcept { BuildOilRig(TileIndex(tile)); },
-		.pixel_max_z = OpenTTDTileMaxPixelZ,
 		.resolver = []() noexcept { return &GetIndustryResolverServices(); },
 	};
 	return services;
@@ -848,7 +843,6 @@ static const OpenTTDIndustryTransactionServices &GetIndustryTransactionServices(
 		.town_position = OpenTTDTownTile,
 		.industry = RustIndustryByID<uint32_t>,
 		.edge_distance = [](uint32_t tile, uint8_t direction) noexcept -> uint32_t { return DistanceFromEdgeDir(TileIndex(tile), static_cast<DiagDirection>(direction)); },
-		.tile_height = [](uint32_t tile) noexcept -> uint32_t { return TileHeight(TileIndex(tile)); },
 		.set_company = [](uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); },
 		.temporary_shell = [](OpenTTDIndustry *owner, void *context, OpenTTDIndustryTemporaryVisit visit) noexcept { Industry industry(owner); industry.index = IndustryID::Invalid(); visit(context, &industry); },
 		.ignore_restrictions = []() noexcept -> bool { return _ignore_industry_restrictions; },

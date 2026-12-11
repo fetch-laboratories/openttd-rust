@@ -1058,7 +1058,7 @@ fn disaster_tick_aircraft(
             return true;
         }
 
-        let ind: IndustryID = world.asserted(|m| crate::industry_map::get_industry_index(m, tile));
+        let ind: IndustryID = world.get_industry_index(tile);
         v.v.set_dest_tile(TileIndex::from_base(u32::from(ind.base())));
 
         if spec_behaviour(get_industry_spec(crate::industry::industry_type(

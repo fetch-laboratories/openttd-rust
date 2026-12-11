@@ -106,6 +106,27 @@ pub(crate) fn is_road_waypoint_tile(tile: TileIndex, s: &Services) -> bool {
     crate::map_func::World::new(s).is_road_waypoint_tile(tile)
 }
 
+/// `GetCustomStationSpecIndex`: the index of the custom station spec of a rail station or
+/// rail waypoint tile, through the station command table `s` (#565).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the binding returns the uint8_t m4 field widened to uint32_t"
+)]
+pub(crate) fn get_custom_station_spec_index(
+    s: &crate::station_cmd::CommandServicesTable,
+    t: TileIndex,
+) -> u8 {
+    (s.custom_rail_index)(t.base()) as u8
+}
+/// `GetCustomRoadStopSpecIndex`: the index of the custom road stop spec of a road stop tile,
+/// through the station command table `s` (#565).
+pub(crate) fn get_custom_road_stop_spec_index(
+    s: &crate::station_cmd::CommandServicesTable,
+    t: TileIndex,
+) -> u32 {
+    (s.custom_road_index)(t.base())
+}
+
 /// `GetAirportGfx`: get the station graphics of this airport tile.
 /// `GetStationGfx` retains its native station assertion; translation calls
 /// the Rust owner directly.

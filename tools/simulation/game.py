@@ -16,7 +16,7 @@ from typing import IO, Any, Literal, cast
 from validation_execution import file_lock
 
 from .configuration import configuration
-from .instructions import Profiling, prepare_role
+from .instructions import PROFILED_SCREEN, Profiling, prepare_role
 from .models import (
     ROLES,
     ROOT,
@@ -32,6 +32,10 @@ from .models import (
     Scenario,
 )
 from .registry import hook_modules, sanitized
+from .savegame import viewport_input
+
+# The game's screen when neither its configuration nor `-r` sets one.
+DEFAULT_SCREEN = (640, 480)
 
 
 def set_option(text: str, section: str, line: str) -> str:
@@ -197,6 +201,32 @@ def run_game(
     )
 
 
+# The game's short options by kind (`ParseCommandLine` in src/openttd.cpp).
+VALUED_OPTIONS, OPTIONAL_OPTIONS = "GIMSbcmnpqrstv", "Ddg"
+
+
+def sets_resolution(args: list[str]) -> bool:
+    """Whether the game's option parser (`GetOptData::GetOpt`) would read `-r`
+    from these arguments, including grouped forms such as `-xr64x64`."""
+    index = 0
+    while index < len(args):
+        arg, index = args[index], index + 1
+        if not arg.startswith("-") or arg.startswith("--"):
+            continue  # A value, or a long option, which uses the whole argument.
+        for position, option in enumerate(arg[1:], 1):
+            if option == "r":
+                return True
+            if option in VALUED_OPTIONS + OPTIONAL_OPTIONS:
+                # The rest of the argument is the value, or else the next one.
+                takes_next = option in VALUED_OPTIONS or (
+                    index < len(args) and not args[index].startswith("-")
+                )
+                if position == len(arg) - 1 and takes_next:
+                    index += 1
+                break
+    return False
+
+
 def prepare_game(
     scenario: Scenario,
     binary: Path,
@@ -213,15 +243,33 @@ def prepare_game(
     """Prepare a launch without executing or decoding a game."""
     prepare_run_dir(scenario, build, run_dir)
     if scenario["kind"] == "save":
+        # An input whose main viewport is off its map makes both games' exit
+        # saves depend on host timing (#1216): launch a copy moved onto the map.
+        source = build / scenario["save"]  # The game's working directory.
+        save = viewport_input(
+            source,
+            run_dir / "input-viewport.sav",
+            PROFILED_SCREEN if instructions else DEFAULT_SCREEN,
+        )
         # A saved AI or GameScript missing from the runtime is replaced by the
         # idle dummy AI or dropped; the logs show it in both runs.
-        game = ["-g", scenario["save"], "-d", "script=2"]
+        game = [
+            "-g",
+            scenario["save"] if save == source else str(save),
+            "-d",
+            "script=2",
+        ]
     elif scenario["kind"] == "regression":
         game = ["-g", f"ai/{scenario['test']}/test.sav", "-d", "script=2", "-Q"]
     else:
         game = ["-g", "-G", str(scenario["seed"])]
     for module in hook_modules(scenario, "game_args"):
         game += cast(GameArgs, module.game_args)(scenario)
+    if "resolution" in scenario.get("settings", {}).get("misc", {}) or sets_resolution(
+        game
+    ):
+        # The viewport check above assumed the screen this would change.
+        raise RuntimeError(f"{scenario.get('name', 'scenario')} sets a resolution")
     command = [
         str(binary),
         "-x",

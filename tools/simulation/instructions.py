@@ -552,6 +552,11 @@ def profiled(
     return [str(valgrind), *flags(scenario, reference, candidate), *outputs, *command]
 
 
+# The screen every profiled game runs at; `prepare_game` puts the input's main
+# viewport inside the map for the same size (#1216).
+PROFILED_SCREEN = (64, 64)
+
+
 def prepare_role(
     mode: Profiling, scenario: "Scenario", plan: "Plan", binary: Path
 ) -> None:
@@ -559,7 +564,7 @@ def prepare_role(
     resolution; the role is the run folder's name."""
     command, folder = plan["command"], plan["dir"]
     reference = folder.name == "reference"
-    command += ["-r", "64x64"]
+    command += ["-r", "x".join(map(str, PROFILED_SCREEN))]
     if mode == Profiling.STOCKTAKE:
         plan["command"], plan["instructions"] = prepare(
             scenario,

@@ -65,7 +65,6 @@ pub struct TransactionServices {
     pub town_position: unsafe extern "C" fn(*const TownHandle) -> u32,
     pub industry: unsafe extern "C" fn(u32) -> *mut ShellHandle,
     pub edge_distance: unsafe extern "C" fn(u32, u8) -> u32,
-    pub tile_height: unsafe extern "C" fn(u32) -> u32,
     pub set_company: unsafe extern "C" fn(u8),
     pub temporary_shell: unsafe extern "C" fn(
         *mut Industry,
@@ -111,6 +110,8 @@ struct Engine<'a> {
     m: &'a IndustryCommandServices,
     cost: &'a IndustryCostServices,
     x: &'a TransactionServices,
+    /// The entry's map view, for the height reads of the platform and terraform checks.
+    world: crate::map_func::World<'a>,
     out: *mut IndustryCost,
 }
 impl Engine<'_> {
@@ -162,7 +163,7 @@ impl Engine<'_> {
         crate::map_func::World::new(self.s.shared()).kind(tile)
     }
     fn tile_height(&self, tile: TileIndex) -> u32 {
-        unsafe { (self.x.tile_height)(tile.base()) }
+        crate::tile_map::tile_height_in(&self.world, tile)
     }
     fn tile_slope(&self, tile: TileIndex) -> Slope {
         crate::map_func::World::new(self.s.shared()).tile_slope(tile)
@@ -967,15 +968,17 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
 unsafe fn engine<'a>(context: *const TransactionContext, out: *mut IndustryCost) -> Engine<'a> {
     let context = unsafe { &*context };
     unsafe {
+        let s: &Services = &*context.production;
         Engine {
             context,
             coordinates: OnceCell::new(),
-            s: &*context.production,
+            s,
             g: &*context.generation,
             c: &*context.construction,
             m: &*context.commands,
             cost: &*context.costs,
             x: &*context.transaction,
+            world: crate::map_func::World::new(s.shared()),
             out,
         }
     }

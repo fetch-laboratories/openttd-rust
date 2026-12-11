@@ -167,7 +167,7 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
     // Check all tiles over the station to check if the specindex is still in use
     for tile in area.tiles(map) {
         if belongs.tile_belongs_to_rail_station(tile)
-            && (command.custom_rail_index)(tile.base()) == u32::from(index)
+            && crate::station_map::get_custom_station_spec_index(command, tile) == index
         {
             return;
         }

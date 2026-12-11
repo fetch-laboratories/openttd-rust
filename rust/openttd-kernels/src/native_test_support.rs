@@ -143,9 +143,9 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     let x = world.dimensions.size_x();
     let y = world.size_y();
     let index = TileIndex::from_base(tile);
-    if crate::tile_map::is_tile_flat(map, index, x, y)
-        != Some((unsafe { &*(s.station_commands)() }.tile_flat)(tile))
-    {
+    let mut flat = MapLeafOracle::default();
+    observe(tile, &raw mut flat);
+    if crate::tile_map::is_tile_flat(map, index, x, y) != Some(flat.tile_flat != 0) {
         return u8::from(false);
     }
     match map.read(index) {

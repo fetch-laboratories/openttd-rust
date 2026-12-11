@@ -339,7 +339,6 @@ pub struct CommandServicesTable {
     pub make_buoy: extern "C" fn(u32, u16, crate::water_map::WaterClass),
     pub make_rail_waypoint: extern "C" fn(u32, u8, u16, u8, u8, crate::rail_type::RailType),
     pub new_waypoint: extern "C" fn(u32) -> *mut BaseStation,
-    pub road_ground: *const crate::ground::RoadServices,
     /// `road_waypoint_area`, in place.
     pub road_waypoint_tile_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
     pub set_facility_bits: extern "C" fn(*mut BaseStation, u8),
@@ -347,7 +346,6 @@ pub struct CommandServicesTable {
     pub set_road_waypoint: extern "C" fn(*mut BaseStation),
     pub set_string_id: extern "C" fn(*mut BaseStation, u32),
     pub string_id: extern "C" fn(*mut BaseStation) -> u32,
-    pub tile_flat: extern "C" fn(u32) -> bool,
     pub waypoint_available: extern "C" fn() -> bool,
     pub waypoint_default_name: extern "C" fn(*mut BaseStation),
     pub waypoint_layout_gfx: extern "C" fn(*mut WaypointLayout, bool) -> u8,
@@ -2260,7 +2258,7 @@ impl Ctx<'_> {
                 crate::animated_tile::delete_animated_tile(tile, false);
                 let old_specindex =
                     if crate::map_func::World::new(self.shared).has_station_tile_rail(tile) {
-                        (self.s.custom_rail_index)(tile.base()) as u8
+                        crate::station_map::get_custom_station_spec_index(self.s, tile)
                     } else {
                         0
                     };
@@ -2457,7 +2455,7 @@ impl Ctx<'_> {
         // Resolve at the first original access; the raw pointer retains no Rust borrow.
         let mut infrastructure_ptr: *mut CompanyInfrastructure = std::ptr::null_mut();
         /* read variables before the station tile is removed */
-        let specindex = (self.s.custom_rail_index)(tile.base());
+        let specindex = crate::station_map::get_custom_station_spec_index(self.s, tile);
         let world = crate::map_func::World::new(self.shared);
         let track = world.get_rail_station_track(tile);
         let owner = world.owner(tile);
@@ -2513,7 +2511,7 @@ impl Ctx<'_> {
         self.signals()
             .add_track_to_signal_buffer(tile, track, owner);
         crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
-        crate::station_association::deallocate(self.s.rail_association, st, specindex as u8);
+        crate::station_association::deallocate(self.s.rail_association, st, specindex);
         v
     }
     /// `RemoveFromRailBaseStation`: remove a number of tiles from any rail
@@ -3682,7 +3680,7 @@ impl Ctx<'_> {
                 );
             };
             (self.command.infrastructure_dirty)(owner.base());
-            let specindex = (self.s.custom_road_index)(tile.base());
+            let specindex = crate::station_map::get_custom_road_stop_spec_index(self.s, tile);
             (self.s.close_stop_inspect)(tile.base());
             if world.is_drive_through_stop_tile(tile) {
                 /* Clears the tile for us */
@@ -3798,7 +3796,7 @@ impl Ctx<'_> {
                 );
             };
             (self.command.infrastructure_dirty)(owner.base());
-            let specindex = (self.s.custom_road_index)(tile.base());
+            let specindex = crate::station_map::get_custom_road_stop_spec_index(self.s, tile);
             (self.s.close_stop_inspect)(tile.base());
             crate::ground::do_clear_square(tile, self.shared);
             self.after_remove_tile(wp, tile);
@@ -5508,25 +5506,39 @@ pub unsafe extern "C" fn openttd_rust_station_check_docking(
 ) {
     unsafe { Ctx::new(s) }.check_for_docking_tile(TileIndex::from_base(tile));
 }
+/// `BuildOilRig`. The station rectangle's `BeforeAddTile` result is discarded in a
+/// cost of its own, as the original's temporary is.
 /// # Safety
-/// Tables and caller-owned ignored result slot remain live for this entry.
+/// Tables and serialized map/pools remain live for this call, which can reenter
+/// industry and station state.
+pub(crate) unsafe fn build_oil_rig(s: *const CommandServicesTable, tile: TileIndex) {
+    let c = unsafe { Ctx::new(s) };
+    // SAFETY: The cost lives for the synchronous body only.
+    unsafe { crate::command::with_cost(c.cost, |ret| c.build_oil_rig(ret, tile)) };
+}
+/// `DeleteOilRig`.
+/// # Safety
+/// Tables remain live; the canonical oilrig shell is destroyed during this call.
+pub(crate) unsafe fn delete_oil_rig(s: *const CommandServicesTable, tile: TileIndex) {
+    unsafe { Ctx::new(s) }.delete_oil_rig(tile);
+}
+/// # Safety
+/// As `build_oil_rig`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_build_oilrig(
     s: *const CommandServicesTable,
-    ret: *mut CommandCost,
     tile: u32,
 ) {
-    let c = unsafe { Ctx::new(s) };
-    c.build_oil_rig(c.c(ret), TileIndex::from_base(tile));
+    unsafe { build_oil_rig(s, TileIndex::from_base(tile)) };
 }
 /// # Safety
-/// Tables remain live; the canonical oilrig shell is destroyed during this call.
+/// As `delete_oil_rig`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_delete_oilrig(
     s: *const CommandServicesTable,
     tile: u32,
 ) {
-    unsafe { Ctx::new(s) }.delete_oil_rig(TileIndex::from_base(tile));
+    unsafe { delete_oil_rig(s, TileIndex::from_base(tile)) };
 }
 /// # Safety
 /// Tables and order/vehicle pools remain live under the game-state mutex.
@@ -6197,14 +6209,12 @@ crate::abi::layouts! {
         make_buoy,
         make_rail_waypoint,
         new_waypoint,
-        road_ground,
         road_waypoint_tile_area,
         set_facility_bits,
         set_location,
         set_road_waypoint,
         set_string_id,
         string_id,
-        tile_flat,
         waypoint_available,
         waypoint_default_name,
         waypoint_layout_gfx,
