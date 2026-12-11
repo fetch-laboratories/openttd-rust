@@ -49,9 +49,10 @@ POLICIES = (
 # `FatalError`'s line for a failed assertion, which the probe's sink writes to stderr.
 FATAL_ASSERTION = re.compile(rb"Assertion failed at line (\d+) of (\S+): ([^\n]*)")
 # `SetDate`'s failed assertion as each build reports it: the file that holds the
-# assertion and the text of its predicate (#997).
+# assertion and the text of its predicate (#997). The reference probe compiles the
+# original's `timer_game_calendar.cpp` body from `clock-bodies.inc`.
 SETDATE_CALENDAR = {
-    "reference": ("timer_game_calendar.cpp", b"fract < Ticks::DAY_TICKS"),
+    "reference": ("clock-bodies.inc", b"fract < Ticks::DAY_TICKS"),
     "candidate": ("timer_game_calendar.rs", b"i32::from(fract) < DAY_TICKS"),
 }
 

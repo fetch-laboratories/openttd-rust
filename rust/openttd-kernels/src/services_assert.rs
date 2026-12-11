@@ -517,7 +517,6 @@ fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, 
 
 #[cfg(test)]
 mod tests {
-    use super::{native_assert, native_check};
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     /// The parent test process has no marker, so the binder panics before binding.
