@@ -159,6 +159,7 @@ def prepared_console(
     """Reuse a prepared console, or relink under its existing native build lock."""
     import migration
 
+    from . import continuation
     from .core import RUNTIME_DIRECTORIES
     from .runtime import prepared_adapter
 
@@ -175,6 +176,7 @@ def prepared_console(
             if reference:
                 lock = migration.reference_lock(shared=True)
             with lock:
+                continuation.native_inputs(native)
                 executable = build_adapter(native, target, env)
         executables[role] = executable
         for name in RUNTIME_DIRECTORIES:

@@ -2,6 +2,7 @@
 """Exercise simulation determinism, runtime isolation and semantic speed reports."""
 
 import contextlib
+import fcntl
 import gzip
 import hashlib
 import io
@@ -13,9 +14,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 import unittest.mock
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -755,6 +758,291 @@ class SimulationRuntimeTests(unittest.TestCase):
                     (run / "failing-scenario/output.log").read_text(),
                     "failure evidence",
                 )
+
+
+class Cut(BaseException):
+    """A kill from outside while a scenario runs."""
+
+
+class Stopped(Exception):
+    """`continuation.stop`, which would end the process, in-process."""
+
+
+class ContinuedRunTests(unittest.TestCase):
+    """`tools/simulate.py --run-dir`, the whole-set members' continued run (#893)."""
+
+    SCENARIOS = [
+        {"name": "a"},
+        {"name": "b"},
+        {"name": "c", "trees": "commands"},
+        {"name": "d"},
+        {"name": "e"},
+    ]
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        root = self.root = Path(scratch.name)
+        (root / "tools").mkdir()
+        (root / "tools/migration.py").write_text(
+            "from contextlib import nullcontext\n"
+            "from pathlib import Path\n"
+            "ROOT = Path(__file__).resolve().parents[1]\n"
+            "LOCAL = COMMON_LOCAL = ROOT / '.local'\n"
+            "REFERENCE = ROOT / 'reference-source'\n"
+            "REFERENCE_BUILD = ROOT / 'reference'\n"
+            "CANDIDATE_BUILD = ROOT / 'build-rust'\n"
+            "SANITIZE = False\n"
+            "def reference_lock(shared=False): return nullcontext()\n"
+            "def environment(): return {}\n"
+            "def git(*args): return 'commit' if args[0] == 'rev-parse' else ''\n"
+        )
+        self.driver = ModuleType("fixture_driver")
+        self.driver.__file__ = str(root / "tools/migration.py")
+        exec((root / "tools/migration.py").read_text(), vars(self.driver))
+        (root / "tools/tree-scenario-ai").mkdir()
+        (root / "tools/tree-scenario-ai/main.nut").write_text("ai")
+        self.binaries = {}
+        for role, build, name in (
+            ("reference", "reference", "openttd"),
+            ("candidate", "build-rust", "openttd-rust"),
+        ):
+            (root / build / "lang").mkdir(parents=True)
+            (root / build / "lang/english.lng").write_text(f"{role} text")
+            self.binaries[role] = root / build / name
+            self.binaries[role].write_text(f"{role} game")
+        self.run_dir = root / ".local/simulation/20261211T000000Z-simulate-soak"
+        self.ran: list[str] = []
+        self.cut_at: int | None = None
+        self.dead = False
+        self.during: Any = None
+
+    def scenario(self, scenario: simulate.Scenario, *args: object) -> dict[str, Any]:
+        out = cast(Path, args[2])
+        if self.dead:  # the process was killed: queued scenarios never start
+            raise Cut
+        self.ran.append(scenario["name"])
+        (out / scenario["name"]).mkdir()
+        if "trees" in scenario:
+            self.assertEqual(
+                (Path(scenario["scenario_ai"]) / "main.nut").read_text(), "ai"
+            )
+        if self.during is not None:
+            self.during()
+        if len(self.ran) == self.cut_at:
+            self.dead = True
+            raise Cut
+        passed = scenario["name"] != "d"
+        return {
+            "scenario": scenario["name"],
+            "plain_speed": {"median_candidate_reference_ratio": None},
+            "passed": passed,
+            "snapshots": 1,
+            "stats": {"chunks": 1, "elements": 1, "masked": {}},
+            "differences": [],
+            "known_failures": [],
+            "problems": [] if passed else ["end moments differ"],
+            "seconds": 1.0,
+        }
+
+    def main(
+        self,
+        *arguments: str,
+        scenarios: Sequence[dict[str, Any]] | None = None,
+        run_dir: Path | None = None,
+    ) -> tuple[int, str]:
+        output = io.StringIO()
+        argv = [
+            "simulate.py",
+            "--jobs",
+            "1",
+            f"--run-dir={run_dir or self.run_dir}",
+            *arguments,
+        ]
+        with (
+            patch.object(simulation_cli, "ROOT", self.root),
+            patch.object(
+                simulation_cli,
+                "scenario_list",
+                return_value=[dict(s) for s in scenarios or self.SCENARIOS],
+            ),
+            patch.object(simulation_cli, "run_scenario", side_effect=self.scenario),
+            patch.object(sys, "argv", argv),
+            patch.object(configuration, "_current", configuration.configuration()),
+            contextlib.redirect_stdout(output),
+        ):
+            code = simulate.main(self.driver)
+        return code, output.getvalue()
+
+    def cut_after_two(self) -> dict[str, bytes]:
+        self.cut_at = 3
+        with self.assertRaises(Cut):
+            self.main()
+        self.cut_at, self.dead = None, False
+        return self.files()
+
+    def files(self) -> dict[str, bytes]:
+        return {
+            str(path.relative_to(self.run_dir)): path.read_bytes()
+            for path in sorted(self.run_dir.rglob("*"))
+            if path.is_file() and path.name != "run.lock"
+        }
+
+    def test_a_continued_run_reports_what_an_uncut_run_reports(self) -> None:
+        uncut = self.root / ".local/simulation/uncut"
+        self.assertEqual(self.main(run_dir=uncut)[0], 1)
+        first = json.loads((uncut / "report.json").read_text())
+        self.assertFalse((uncut / "results").exists())
+        self.ran.clear()
+        self.cut_after_two()
+        self.assertEqual(
+            sorted(p.name for p in (self.run_dir / "results").iterdir()),
+            ["a.json", "b.json"],
+        )
+        self.assertEqual(self.main()[0], 1)
+        second = json.loads((self.run_dir / "report.json").read_text())
+        self.assertEqual(self.ran, ["a", "b", "c", "c", "d", "e"])
+        self.assertEqual((first["calls"], second["calls"]), (1, 2))
+        for report in (first, second):
+            for key in ("started_at", "seconds", "calls"):
+                del report[key]
+        self.assertEqual(first, second)
+        self.assertFalse((self.run_dir / "results").exists())
+        self.assertFalse((self.run_dir / "candidate-runtime").exists())
+
+    def test_a_held_run_directory_refuses_and_changes_nothing(self) -> None:
+        kept = self.cut_after_two()
+        with (self.run_dir / "run.lock").open("a+b") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            code, output = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn("Continue refused: another process holds", output)
+        self.assertEqual(self.files(), kept)
+        self.assertEqual(self.ran, ["a", "b", "c"])
+
+    def test_another_build_option_or_list_refuses_and_keeps_the_results(self) -> None:
+        self.cut_after_two()
+        results = {p.name: p.read_bytes() for p in (self.run_dir / "results").iterdir()}
+        asset = self.root / "build-rust/lang/english.lng"
+
+        def replace(path: Path, text: str) -> Callable[[], object]:
+            before = path.read_text()
+            path.write_text(text)
+            return lambda: path.write_text(before)
+
+        cases: list[tuple[str, Any, tuple[str, ...], Any]] = [
+            (
+                "candidate build",
+                lambda: replace(self.binaries["candidate"], "rebuilt"),
+                (),
+                None,
+            ),
+            ("candidate build", lambda: replace(asset, "new text"), (), None),
+            ("options", lambda: lambda: None, ("--timeout", "5"), None),
+            ("scenarios", lambda: lambda: None, (), self.SCENARIOS[:4]),
+        ]
+        for field_name, change, arguments, scenarios in cases:
+            with self.subTest(field_name, arguments=arguments):
+                undo = change()
+                try:
+                    code, output = self.main(*arguments, scenarios=scenarios)
+                finally:
+                    undo()
+                self.assertEqual(code, 2)
+                self.assertIn(f"Continue refused: {field_name}", output)
+                self.assertEqual(
+                    {
+                        p.name: p.read_bytes()
+                        for p in (self.run_dir / "results").iterdir()
+                    },
+                    results,
+                )
+                self.assertEqual(self.ran, ["a", "b", "c"])
+        from simulation import continuation
+
+        def relink() -> None:
+            continuation.native_inputs(self.root / "reference")
+            self.binaries["reference"].write_text("rebuilt by another worktree")
+            continuation.native_inputs(self.root / "reference")
+
+        lines: list[str] = []
+
+        def stop(line: str) -> None:
+            lines.append(line)
+            raise Stopped
+
+        self.during = relink
+        with patch.object(continuation, "stop", stop), self.assertRaises(Stopped):
+            self.main()
+        self.assertTrue(lines[0].startswith("Continue refused: link input"), lines)
+        self.assertEqual(
+            {p.name: p.read_bytes() for p in (self.run_dir / "results").iterdir()},
+            results,
+        )
+
+    def test_a_published_run_runs_nothing_and_reports_again(self) -> None:
+        self.assertEqual(self.main()[0], 1)
+        self.ran.clear()
+        code, output = self.main()
+        self.assertEqual(code, 1)
+        self.assertIn(f"Report: {self.run_dir / 'report.json'}", output)
+        self.assertEqual(self.ran, [])
+
+    def test_the_deadline_stops_the_call(self) -> None:
+        from simulation import continuation
+
+        lines: list[str] = []
+        stopped = threading.Event()
+
+        def stop(line: str) -> None:
+            lines.append(line)
+            stopped.set()
+
+        def wait() -> None:
+            if len(self.ran) == 2:
+                self.assertTrue(stopped.wait(5))
+
+        self.during = wait
+        with patch.object(continuation, "stop", stop):
+            self.main(f"--deadline={time.time() + 0.5:.3f}")
+        self.assertEqual(lines, ["Unfinished: 4 scenarios"])
+
+    def test_run_dir_refuses_profiles_benchmarks_and_fixtures(self) -> None:
+        for arguments in (
+            ("--instructions",),
+            ("--pass-count", "--candidate-sha256", "x", "a"),
+            ("--benchmark", "2"),
+            ("--prepare-water-save", "ferry"),
+            ("--prepare-aircraft-save",),
+        ):
+            with self.subTest(arguments=arguments):
+                errors = io.StringIO()
+                with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+                    self.main(*arguments)
+                self.assertIn("--run-dir takes no", errors.getvalue())
+        errors = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["simulate.py", "--deadline", "1"]),
+            contextlib.redirect_stderr(errors),
+            self.assertRaises(SystemExit),
+        ):
+            simulate.main(self.driver)
+        self.assertIn("--deadline applies only with --run-dir", errors.getvalue())
+        self.assertFalse(self.run_dir.exists())
+
+    def test_pruning_keeps_a_continued_run(self) -> None:
+        root = self.root / "runs"
+        continued = root / "20250101T000000Z-simulate-soak"
+        continued.mkdir(parents=True)
+        (continued / "report.json").write_text("{}")
+        (continued / "run.json").write_text("{}")
+        for day in range(1, 12):
+            run = root / f"202601{day:02}T000000Z-1"
+            run.mkdir()
+            (run / "report.json").write_text("{}")
+        simulate.prune_simulation_runs(root)
+        self.assertTrue(continued.is_dir())
+        self.assertEqual(len(list(root.iterdir())), 11)
 
 
 class SimulationSpeedTests(unittest.TestCase):

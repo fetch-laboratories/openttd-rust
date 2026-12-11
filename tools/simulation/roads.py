@@ -9,7 +9,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, NotRequired, cast
 
-from . import core, signals
+from . import continuation, core, signals
 from .core import ROOT, copy_runtime, decode_element, patch, read_save, run_game
 
 ROAD = "roadveh[0]/"
@@ -873,6 +873,7 @@ def prepare_crossing(
     """Freeze reference-built road crash fixtures through ordinary commands."""
     runtime = out / "reference-runtime"
     with migration.reference_lock(shared=True):
+        continuation.native_inputs(migration.REFERENCE_BUILD)
         binary = copy_runtime(
             migration.REFERENCE_BUILD, migration.REFERENCE_BUILD / "openttd", runtime
         )

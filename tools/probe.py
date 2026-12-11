@@ -129,7 +129,13 @@ def compile(
     *,
     cwd: Path | None = None,
 ) -> None:
-    """Run a compile or link command, retaining its combined output in log."""
+    """Run a compile or link command, retaining its combined output in log.
+
+    In a continued simulation run, a link from the live candidate tree first
+    compares the tree's game with the one the run recorded."""
+    from simulation import continuation
+
+    continuation.native_inputs(BUILD)
     argv = compile_only(command) if GENERATED else list(map(str, command))
     if argv is None:
         Path(log).write_text("compile-only: not a compile; not run\n")
