@@ -1595,14 +1595,8 @@ pub extern "C" fn openttd_rust_network_server_close(
     result: u8,
     work: Actions,
 ) -> u8 {
-    server_close(
-        s,
-        f,
-        socket,
-        NetworkRecvStatus::from_underlying(result),
-        work,
-    )
-    .to_underlying()
+    let status = NetworkRecvStatus::from_underlying(result);
+    server_close(s, f, socket, status, work).to_underlying()
 }
 
 #[cfg(test)]
