@@ -96,14 +96,13 @@ impl ShipPathCache {
 
 /// What a search reads from the ship, its engine and `_settings_game.pf.yapf`,
 /// filled once per entry by [`ship_input`] or by a native test. Nothing a search
-/// does can change them.
+/// does can change them. The search reads the ship's current order itself, where
+/// the original does.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Input {
     pub tile: u32,
     pub dest_tile: u32,
-    pub order_type: u8,
-    pub order_destination: u16,
     pub direction: u8,
     pub max_speed: u16,
     pub ocean_speed_frac: u8,
@@ -114,8 +113,8 @@ pub struct Input {
 }
 
 /// What `ShipInput` reads, in the order the original first reads it: the ship's
-/// tile and destination, its current order, its direction, its engine's speed
-/// and speed fractions, the two curve penalties and its unit number.
+/// tile and destination, its direction, its engine's speed and speed fractions,
+/// the two curve penalties and its unit number.
 #[allow(
     unsafe_code,
     reason = "reads the settings catalog's process-lifetime addresses"
@@ -123,8 +122,6 @@ pub struct Input {
 fn ship_input(s: &Services, v: VehicleRef) -> Input {
     let tile = v.tile().0;
     let dest_tile = v.dest_tile().0;
-    let order = v.current_order();
-    let (order_type, order_destination) = (order.kind().0, order.destination().0);
     let direction = v.direction().0;
     let svi = (crate::movement::table(s).vehicle().engine)(v).ship_veh_info();
     let settings = s.settings();
@@ -138,8 +135,6 @@ fn ship_input(s: &Services, v: VehicleRef) -> Input {
     Input {
         tile,
         dest_tile,
-        order_type,
-        order_destination,
         direction,
         max_speed: svi.max_speed(),
         ocean_speed_frac: svi.ocean_speed_frac(),
@@ -156,6 +151,8 @@ pub(crate) struct Vehicle<'a> {
     s: &'a Services,
     world: World<'a>,
     regions: *mut Regions,
+    /// The ship, whose current order the search reads.
+    v: VehicleRef,
     input: Input,
     state: TrackBits,
     trackdir: Trackdir,
@@ -165,7 +162,13 @@ impl<'a> Vehicle<'a> {
         unsafe_code,
         reason = "resolves the water region owner through the shared service table"
     )]
-    pub(crate) fn new(s: &'a Services, input: Input, state: TrackBits, trackdir: Trackdir) -> Self {
+    pub(crate) fn new(
+        s: &'a Services,
+        v: VehicleRef,
+        input: Input,
+        state: TrackBits,
+        trackdir: Trackdir,
+    ) -> Self {
         // SAFETY: The shared table returns the static water table, whose service
         // returns the current map's region owner.
         let regions = unsafe { ((*(s.water_services)()).water_regions)() };
@@ -173,6 +176,7 @@ impl<'a> Vehicle<'a> {
             s,
             world: World::new(s),
             regions,
+            v,
             input,
             state,
             trackdir,
@@ -588,8 +592,8 @@ impl<'v> CYapfShip<'v> {
     #[allow(unsafe_code, reason = "borrows the static station command table")]
     fn set_destination(&mut self) {
         let v = self.v();
-        if OrderType(v.input.order_type) == OrderType::OT_GOTO_STATION {
-            self.dest_station = StationID(v.input.order_destination);
+        if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
+            self.dest_station = v.v.current_order().destination().to_station_id();
             // SAFETY: The shared table returns the static station command table.
             let commands = unsafe { &*(v.s.station_commands)() };
             self.dest_tile = calc_closest_station_tile(
@@ -1178,7 +1182,7 @@ pub(crate) fn yapf_ship_check_reverse(
 /// `v->GetVehicleTrackdir()`.
 fn search_vehicle(s: &Services, v: Ship) -> Vehicle<'_> {
     let trackdir = crate::ship_control::get_vehicle_trackdir(&World::new(s), v);
-    Vehicle::new(s, ship_input(s, v.v), v.state(), trackdir)
+    Vehicle::new(s, v.v, ship_input(s, v.v), v.state(), trackdir)
 }
 
 /// `WaterRegionPatchKey`: yapf node key that represents a single patch of
@@ -1415,8 +1419,8 @@ pub(crate) fn find_water_region_path(
     let mut pf = YapfShipRegions::new(v, node_limit);
     pf.set_destination(start_water_region_patch);
 
-    if OrderType(v.input.order_type) == OrderType::OT_GOTO_STATION {
-        let station_id = StationID(v.input.order_destination);
+    if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
+        let station_id = v.v.current_order().destination().to_station_id();
         let station = (v.s.base_station)(station_id.0);
         // SAFETY: The shared table returns the static station command table.
         let commands = unsafe { &*(v.s.station_commands)() };
@@ -1514,8 +1518,6 @@ crate::abi::layouts! {
     "OpenTTDShipYapfInput" ["probe"] => Input {
         tile,
         dest_tile,
-        order_type,
-        order_destination,
         direction,
         max_speed,
         ocean_speed_frac,
@@ -1530,7 +1532,6 @@ crate::abi::layouts! {
 mod tests {
     use super::{CYapfBaseT, CYapfShip, CYapfShipNode, Input, NodeList, Vehicle, Yapf, ship_input};
     use crate::map_func::TileTypeAllocation;
-    use crate::order_type::OrderType;
     use crate::services::Services;
     use crate::tile_type::TileIndex;
     use crate::track_type::{TrackBits, Trackdir};
@@ -1609,8 +1610,6 @@ mod tests {
         Input {
             tile: 0,
             dest_tile: 0,
-            order_type: OrderType::OT_NOTHING.0,
-            order_destination: 0,
             direction: 0,
             max_speed: 0,
             ocean_speed_frac: 0,
@@ -1620,9 +1619,27 @@ mod tests {
             unit_number: 0,
         }
     }
+    /// A ship whose current order is the default, `OT_NOTHING`; no test's search reads it.
+    #[allow(unsafe_code, reason = "a store to the test's own record")]
+    fn ship() -> VehicleRef {
+        let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
+            current_order: std::mem::MaybeUninit::new(crate::orders::Order::default()),
+            orders: ptr::null_mut(),
+            next_shared: ptr::null_mut(),
+            previous_shared: ptr::null_mut(),
+        }));
+        let record = crate::vehicle_base::VehicleRecord::new(
+            ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_SHIP,
+        );
+        // SAFETY: The fresh record, which the test leaks with its orders.
+        unsafe { (*record).orders = orders };
+        VehicleRef(NonNull::new(record).unwrap())
+    }
     fn vehicle(s: &Services) -> Vehicle<'_> {
         Vehicle::new(
             s,
+            ship(),
             input(),
             TrackBits::TRACK_BIT_NONE,
             Trackdir::TRACKDIR_X_NE,
@@ -1678,20 +1695,6 @@ mod tests {
             ..Default::default()
         };
         ENGINE.set(&raw mut lifecycle);
-        let mut orders = crate::orders::VehicleOrders {
-            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                r#type: OrderType::OT_GOTO_STATION.0 | 0x40,
-                flags: 0,
-                dest: 4321,
-                refit_cargo: 0,
-                wait_time: 0,
-                travel_time: 0,
-                max_speed: 0,
-            }),
-            orders: ptr::null_mut(),
-            next_shared: ptr::null_mut(),
-            previous_shared: ptr::null_mut(),
-        };
         let record = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_SHIP,
@@ -1701,18 +1704,12 @@ mod tests {
             (*record).tile = TileIndex(1111);
             (*record).dest_tile = TileIndex(2222);
             (*record).direction = crate::direction_type::Direction(5);
-            (*record).orders = &raw mut orders;
         }
         let input = ship_input(&s, VehicleRef(NonNull::new(record).unwrap()));
         assert_eq!(
             (input.tile, input.dest_tile),
             (1111, 2222),
             "tile and destination"
-        );
-        assert_eq!(
-            (input.order_type, input.order_destination),
-            (OrderType::OT_GOTO_STATION.0, 4321),
-            "the current order's type and destination"
         );
         assert_eq!(input.direction, 5, "direction");
         assert_eq!(

@@ -786,24 +786,70 @@ pub unsafe extern "C" fn openttd_test_engine_override(
     );
 }
 
-/// A ship search's input and the ship facts the controller supplies, with the
-/// search's `path_found` and `best_origin_dir`, for the native ship tests.
+/// A ship search's input, the ship's current order and the ship facts the controller
+/// supplies, with the search's `path_found` and `best_origin_dir`, for the native ship
+/// tests.
 #[repr(C)]
 pub struct ShipYapfProbe {
     pub input: crate::ship_yapf::Input,
+    pub order_type: u8,
+    pub order_destination: u16,
     pub state: u8,
     pub trackdir: u8,
     pub path_found: u8,
     pub best_origin_dir: u8,
 }
 impl ShipYapfProbe {
-    fn vehicle<'a>(&self, s: &'a Services) -> crate::ship_yapf::Vehicle<'a> {
+    fn vehicle<'a>(&self, s: &'a Services, ship: &ProbeShip) -> crate::ship_yapf::Vehicle<'a> {
         crate::ship_yapf::Vehicle::new(
             s,
+            ship.vehicle(),
             self.input,
             crate::track_type::TrackBits(self.state),
             Trackdir(self.trackdir),
         )
+    }
+}
+
+/// The ship a probe's search runs over: a vehicle record whose live current order holds the
+/// probe's order type and destination. An entry holds it for the search and drops it, which
+/// deletes the record, after the search returns.
+struct ProbeShip {
+    /// The record's orders, which outlive the record.
+    _orders: Box<crate::orders::VehicleOrders>,
+    record: *mut crate::vehicle_base::VehicleRecord,
+}
+impl ProbeShip {
+    fn new(probe: &ShipYapfProbe) -> Self {
+        let mut orders = Box::new(crate::orders::VehicleOrders {
+            current_order: std::mem::MaybeUninit::new(crate::orders::Order {
+                r#type: probe.order_type,
+                dest: probe.order_destination,
+                ..crate::orders::Order::default()
+            }),
+            orders: std::ptr::null_mut(),
+            next_shared: std::ptr::null_mut(),
+            previous_shared: std::ptr::null_mut(),
+        });
+        let record = crate::vehicle_base::VehicleRecord::new(
+            std::ptr::null_mut(),
+            crate::vehicle_type::VehicleType::VEH_SHIP,
+        );
+        // SAFETY: The fresh record; the boxed orders keep their address while it lives.
+        unsafe { (*record).orders = &raw mut *orders };
+        Self {
+            _orders: orders,
+            record,
+        }
+    }
+    fn vehicle(&self) -> crate::vehicle::VehicleRef {
+        crate::vehicle::VehicleRef(std::ptr::NonNull::new(self.record).unwrap())
+    }
+}
+impl Drop for ProbeShip {
+    fn drop(&mut self) {
+        // SAFETY: The record came from `VehicleRecord::new` and is released once.
+        unsafe { crate::vehicle_base::VehicleRecord::delete(self.record) };
     }
 }
 
@@ -820,7 +866,8 @@ pub unsafe extern "C" fn openttd_test_ship_choose_ship_track(
     path_cache: *mut crate::ship_yapf::ShipPathCache,
 ) -> u8 {
     let (s, probe, path_cache) = unsafe { (&*shared, &mut *probe, &mut *path_cache) };
-    let v = probe.vehicle(s);
+    let ship = ProbeShip::new(probe);
+    let v = probe.vehicle(s, &ship);
     let mut path_found = false;
     let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
     let td = crate::ship_yapf::choose_ship_track(
@@ -848,7 +895,8 @@ pub unsafe extern "C" fn openttd_test_ship_check_ship_reverse(
     trackdir: *mut u8,
 ) -> u8 {
     let (s, probe) = unsafe { (&*shared, &*probe) };
-    let v = probe.vehicle(s);
+    let ship = ProbeShip::new(probe);
+    let v = probe.vehicle(s, &ship);
     let mut out = Trackdir::INVALID_TRACKDIR;
     let reverse =
         crate::ship_yapf::check_ship_reverse(&v, (!trackdir.is_null()).then_some(&mut out));
@@ -872,7 +920,8 @@ pub unsafe extern "C" fn openttd_test_ship_find_water_region_path(
     capacity: usize,
 ) -> usize {
     let (s, probe) = unsafe { (&*shared, &*probe) };
-    let v = probe.vehicle(s);
+    let ship = ProbeShip::new(probe);
+    let v = probe.vehicle(s, &ship);
     let path = crate::ship_yapf::find_water_region_path(
         &v,
         TileIndex(start_tile),
@@ -935,6 +984,8 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDShipYapfProbe" ["probe"] => ShipYapfProbe {
         input,
+        order_type,
+        order_destination,
         state,
         trackdir,
         path_found,

@@ -55,10 +55,10 @@ struct Stats {
 	}
 };
 
-/** The cases' search input: a ship with no order at `tile` facing `direction`, bound for `dest_tile`, at speed 100 with the cases' curve penalties. */
+/** The cases' search input: a ship at `tile` facing `direction`, bound for `dest_tile`, at speed 100 with the cases' curve penalties. Each case's probe is value-initialised, so its ship has no order (`OT_NOTHING`). */
 inline OpenTTDShipYapfInput Input(uint32_t tile, uint32_t dest_tile, uint8_t direction)
 {
-	return {.tile = tile, .dest_tile = dest_tile, .order_type = OT_NOTHING, .order_destination = 0, .direction = direction, .max_speed = 100,
+	return {.tile = tile, .dest_tile = dest_tile, .direction = direction, .max_speed = 100,
 		.ocean_speed_frac = 0, .canal_speed_frac = 0, .ship_curve45_penalty = 20, .ship_curve90_penalty = 100, .unit_number = 0};
 }
 
