@@ -560,6 +560,22 @@ TILE_SIZE, TILE_HEIGHT = 16, 8
 ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom in it.
 
 
+def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
+    """VIEW and MAPS rows of a save from before table chunks, whose VIEW and MAPS
+    are untabled (`_view_desc` and `_map_desc` at that version). PATS there is
+    positional, so `freeform_edges` is taken as on: its box is the smaller one,
+    inside the other, and the viewport is copied only from a table save."""
+    if version < 6:  # SLV_6 widened VIEW's x and y to 32 bits.
+        raise Corrupt(f"save version {version} has a 16-bit VIEW")
+    x, y, zoom = struct.unpack(">iiB", chunks["VIEW"]["raw"])
+    dim_x, dim_y = struct.unpack(">II", chunks["MAPS"]["raw"])
+    return [
+        {"x": x, "y": y, "zoom": zoom},
+        {"dim_x": dim_x, "dim_y": dim_y},
+        {"construction.freeform_edges": 1, "legacy": True},
+    ]
+
+
 def read_viewport(
     source: Path, refuse: Callable[[str], RuntimeError]
 ) -> tuple[Buffer, Chunks, tuple[Row, Row, Row], Buffer]:
@@ -573,12 +589,16 @@ def read_viewport(
         else:
             raise refuse(f"container {bytes(packed[:4])!r} is neither OTTX nor OTTN")
         chunks = parse_save(data, source.name)
-        fields = [
-            decode_element(chunks[cid], chunks[cid]["elements"][0][1])
-            for cid in ("VIEW", "MAPS", "PATS")
-        ]
+        fields = (
+            legacy_viewport(chunks, int.from_bytes(data[4:6], "big"))
+            if chunks["VIEW"]["kind"] == 0
+            else [
+                decode_element(chunks[cid], chunks[cid]["elements"][0][1])
+                for cid in ("VIEW", "MAPS", "PATS")
+            ]
+        )
         heights = chunks["MAPH"]["raw"]
-    except (Corrupt, lzma.LZMAError, KeyError, IndexError) as error:
+    except (Corrupt, lzma.LZMAError, KeyError, IndexError, struct.error) as error:
         raise refuse(f"{type(error).__name__}: {error}") from error
     required = (
         ("x", "y", "zoom"),
@@ -630,6 +650,8 @@ def viewport_input(source: Path, target: Path, screen: tuple[int, int]) -> Path:
     x, y = (min(max(value, low), top) for value, top in zip(flat, high, strict=True))
     if (x, y) == flat:
         return source
+    if settings.get("legacy"):
+        raise refuse("a save from before table chunks has its viewport off the map")
     work = bytearray(data)
     begin = chunks["VIEW"]["span"][0]
     reader = Reader(data, begin + 5)  # Chunk id and type, then the header's length.

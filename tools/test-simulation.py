@@ -3491,10 +3491,17 @@ class InputViewportTests(unittest.TestCase):
     def test_on_map_saves_launch_as_they_are(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory) / "copy.sav"
-            for name in ("padhattan-ridge-2006.sav", "road-crossing.sav"):
+            # The original's two regression saves; stationlist's (version 211)
+            # predates table chunks and is read by its untabled layout.
+            regression = migration.ROOT / "regression"
+            for source in (
+                self.SAVES / "padhattan-ridge-2006.sav",
+                self.SAVES / "road-crossing.sav",
+                regression / "stationlist/test.sav",
+                regression / "regression/test.sav",
+            ):
                 for screen in self.SCREENS:
-                    with self.subTest(save=name, screen=screen):
-                        source = self.SAVES / name
+                    with self.subTest(save=source, screen=screen):
                         self.assertEqual(
                             savegame.viewport_input(source, target, screen), source
                         )
@@ -3586,7 +3593,20 @@ class InputViewportTests(unittest.TestCase):
             renamed = root / "renamed-view.sav"
             view = data[begin:end].replace(b"\x05\x01x", b"\x05\x01q", 1)
             renamed.write_bytes(data[:begin] + view + data[end:])
+            legacy = self.unpacked(
+                regression := migration.ROOT / "regression/stationlist/test.sav"
+            )
+            packed = regression.read_bytes()
+            unpacked = b"OTTN" + packed[4:8] + savegame.lzma.decompress(packed[8:])
+            begin = legacy["VIEW"]["span"][0] + 8  # Id, type and 24-bit length.
+            off_map = root / "legacy-off-map.sav"
+            off_map.write_bytes(
+                unpacked[:begin]
+                + (-60000).to_bytes(4, "big", signed=True)
+                + unpacked[begin + 4 :]
+            )
             for path, cause in (
+                (off_map, "legacy-off-map.sav: a save from before table chunks"),
                 (short, "short-heights.sav: MAPH holds 1 heights for 256x256"),
                 (renamed, "renamed-view.sav: VIEW, MAPS or PATS lacks a field"),
             ):
