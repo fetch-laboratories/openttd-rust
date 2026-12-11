@@ -7,6 +7,7 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -417,6 +418,72 @@ def ready_waits(repository: str, since: str) -> int:
     return 0
 
 
+# GitHub's list of a PR's commits ends here; a longer PR cannot be read whole.
+PULL_COMMITS = 250
+
+
+def found_by_rows(
+    number: int, reports: list[ci.PostedReport], commits: list[dict[str, Any]]
+) -> list[str]:
+    """The stocktake's row for one PR: the non-merge commits after its first
+    review report, by the form of their `Found-by:` (#1213). The commits are
+    the PR's own list, which a merged PR keeps, not the comparison with the
+    protected branch, which is empty once the PR merged."""
+    if not reports:
+        return [f"#{number}: no review report"]
+    first = reports[0]
+    if len(commits) >= PULL_COMMITS:
+        return [
+            f"#{number}: not checked: GitHub lists at most {PULL_COMMITS} of a "
+            "PR's commits"
+        ]
+    shas = [commit["sha"] for commit in commits]
+    at = next((i for i, sha in enumerate(shas) if sha.startswith(first.sha)), None)
+    if at is None:
+        return [
+            f"#{number}: not checked: the reported commit {first.sha[:10]} is not "
+            "among the PR's commits"
+        ]
+    after = [c for c in commits[at + 1 :] if len(c.get("parents", [])) < 2]
+    forms: dict[str, list[dict[str, Any]]] = {
+        ci.FOUND_BY_TRAILER: [],
+        ci.FOUND_BY_OUTSIDE: [],
+        ci.FOUND_BY_NONE: [],
+    }
+    for commit in after:
+        forms[ci.found_by_form(commit["commit"]["message"])].append(commit)
+    lines = [
+        f"#{number}: first report {first.posted} at {first.sha[:10]}; "
+        f"{len(after)} commits after it: {len(forms[ci.FOUND_BY_TRAILER])} with "
+        f"the trailer, {len(forms[ci.FOUND_BY_OUTSIDE])} outside the block, "
+        f"{len(forms[ci.FOUND_BY_NONE])} with none"
+    ]
+    for form, label in (
+        (ci.FOUND_BY_OUTSIDE, "outside the block (a fix Git does not read)"),
+        (ci.FOUND_BY_NONE, "no Found-by"),
+    ):
+        lines += [f"  {label}: {ci.commit_title(commit)}" for commit in forms[form]]
+    return lines
+
+
+def found_by(repository: str, numbers: list[int]) -> int:
+    for number in dict.fromkeys(numbers):
+        reports = ci.posted_reports(
+            ci.listing(repository, f"issues/{number}/comments?per_page=100")
+        )
+        commits = ci.listing(repository, f"pulls/{number}/commits?per_page=100")
+        for line in found_by_rows(number, reports, commits):
+            print(line)
+    return 0
+
+
+def repository_of(given: str | None) -> str:
+    """The `--repo` given, or the checkout's own GitHub repository."""
+    if given:
+        return given
+    return json.loads(ci.gh("repo", "view", "--json", "nameWithOwner"))["nameWithOwner"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -443,29 +510,26 @@ def main() -> None:
     )
     command.add_argument("--since", required=True, help="first day, YYYY-MM-DD")
     command.add_argument("--repo")
+    command = commands.add_parser(
+        "found-by",
+        help="each PR's commits after its first review report, by Found-by form",
+    )
+    command.add_argument("prs", nargs="+", type=int)
+    command.add_argument("--repo")
     args = parser.parse_args()
-    if args.command == "ready-wait":
-        repository = (
-            args.repo
-            or json.loads(ci.gh("repo", "view", "--json", "nameWithOwner"))[
-                "nameWithOwner"
-            ]
-        )
-        sys.exit(ready_waits(repository, args.since))
-    if args.command == "base-update":
-        sys.exit(base_update.run(args, Path.cwd()))
-    if args.command == "rebuilds":
-        sys.exit(rebuild_reach.run(args, Path.cwd()))
+    runners: dict[str, Callable[[], int]] = {
+        "found-by": lambda: found_by(repository_of(args.repo), args.prs),
+        "ready-wait": lambda: ready_waits(repository_of(args.repo), args.since),
+        "base-update": lambda: base_update.run(args, Path.cwd()),
+        "rebuilds": lambda: rebuild_reach.run(args, Path.cwd()),
+    }
+    if args.command in runners:
+        sys.exit(runners[args.command]())
     result: dict[str, Any]
     if args.command == "stocktake":
         result = stocktake(args.start, args.end)
     else:
-        repository = (
-            args.repo
-            or json.loads(ci.gh("repo", "view", "--json", "nameWithOwner"))[
-                "nameWithOwner"
-            ]
-        )
+        repository = repository_of(args.repo)
         pulls = [
             collect_pull(repository, n, latency=args.command == "latency")
             for n in dict.fromkeys(args.prs)
