@@ -659,10 +659,40 @@ def again(pr: int, kind: str, earlier: list[Review], name: str | None) -> None:
             f"PR #{pr} has {len(waiting)} {kind} starts without a report ({names}); "
             "name the one whose dispatch failed: --again NAME"
         )
+    if kind == "recheck" and (found := source_refusal(waiting[0], earlier)):
+        print(f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr)
+        raise SystemExit(1)
     print(json.dumps(waiting[0]["call"], indent=1))
     print(
         "The same start, again: pass it to delegate_task as written.", file=sys.stderr
     )
+
+
+REPORT_URL = re.compile(r"https://\S+?#(?:issuecomment|pullrequestreview)-\d+")
+
+
+def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> Refusal | None:
+    """Why a re-check start cannot be printed again, or None. Each report its
+    message names must still be a review on the review row; a re-check's, which
+    makes the start a closure check, must still report findings to remediate
+    (ADR 0056)."""
+    current = {r.url: r for r in earlier if r.url and not r.void}
+    for url in REPORT_URL.findall(entry["call"]["task"]):
+        source = current.get(url)
+        if source is None:
+            return Refusal(
+                f"a re-check whose source report {url} no longer records a "
+                "disposition on the review row: start one anew, or --release "
+                f"{entry['name']}",
+                True,
+            )
+        if source.stage == "recheck" and source.disposition != "findings to remediate":
+            return Refusal(
+                "a second re-check after an accepted one: it is the PR's last "
+                "review (ADR 0056). Queue (docs/workflow.md, Review)",
+                True,
+            )
+    return None
 
 
 def refuse(
@@ -691,12 +721,7 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         head, earlier = facts.head, facts.earlier
         if args.again:
             # A start printed again is held by an open re-check as a new one is.
-            valid = [r for r in earlier if not r.void]
-            found = recheck_open(kind, valid)
-            if kind == "recheck" and not found:
-                # A closure check printed again still needs its re-check's
-                # findings; the pending start does not count against itself.
-                found = closure_refusal([r for r in valid if r.url])
+            found = recheck_open(kind, [r for r in earlier if not r.void])
             if found:
                 print(
                     f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr

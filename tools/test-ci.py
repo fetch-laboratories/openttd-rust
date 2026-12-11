@@ -9745,13 +9745,19 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(code, 0, err)
             # The re-check's reviewer corrects its report to accepted.
             corrected = ReviewerFixture(
-                extra=[self.report(1009, "review-170-recheck", disposition="accepted")]
+                extra=[self.report(1002, "review-170-recheck", disposition="accepted")]
             )
             code, out, err = self.run_reviewer(
                 agents[:2], "recheck", "--again", ledger=ledger, pr=corrected
             )
             self.assertEqual((code, out), (1, ""))
             self.assertIn("after an accepted one", err)
+            # Or withdraws its disposition, so the report is no review at all.
+            code, out, err = self.run_reviewer(
+                agents[:2], "recheck", "--again", ledger=ledger
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("#issuecomment-1002 no longer records a disposition", err)
             # Still with findings, the same start prints again.
             code, out, err = self.run_reviewer(
                 agents, "recheck", "--again", ledger=ledger
