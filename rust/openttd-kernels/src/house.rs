@@ -46,7 +46,6 @@ pub struct HouseSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BuildingFlag(u8);
-crate::enum_type::impl_underlying!(BuildingFlag, u8);
 
 #[allow(non_upper_case_globals)]
 impl BuildingFlag {
@@ -125,7 +124,7 @@ crate::base_bitset_type::impl_bitset_ops!(BuildingFlags);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseZone(u8);
-crate::enum_type::impl_underlying!(HouseZone, u8);
+crate::enum_type::impl_underlying!(HouseZone, u8; to_underlying, #[cfg(test)] from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl HouseZone {
@@ -223,7 +222,6 @@ pub const NUM_HOUSE_ZONES: u32 = HouseZone::TownEnd.0 as u32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseExtraFlag(u8);
-crate::enum_type::impl_underlying!(HouseExtraFlag, u8);
 
 #[allow(non_upper_case_globals)]
 impl HouseExtraFlag {

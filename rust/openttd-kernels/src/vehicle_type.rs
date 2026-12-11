@@ -16,7 +16,7 @@ pub const VEHICLE_LENGTH: u32 = 8;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AccelerationModel(u8);
-crate::enum_type::impl_underlying!(AccelerationModel, u8);
+crate::enum_type::impl_underlying!(AccelerationModel, u8; #[cfg(test)] to_underlying, from_underlying);
 
 impl AccelerationModel {
     /// Native `AM_ORIGINAL`.
@@ -182,5 +182,5 @@ impl VehicleRandomTriggers {
     }
 }
 
-crate::base_bitset_type::impl_bitset_ops!(DepotCommandFlags);
-crate::base_bitset_type::impl_bitset_ops!(VehicleRandomTriggers);
+crate::base_bitset_type::impl_bitset_ops!(DepotCommandFlags; union, intersection, complement);
+crate::base_bitset_type::impl_bitset_ops!(VehicleRandomTriggers; union, intersection, complement);

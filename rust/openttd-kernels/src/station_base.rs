@@ -15,7 +15,6 @@ pub mod goods_entry {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct State(u8);
-    crate::enum_type::impl_underlying!(State, u8);
     #[allow(non_upper_case_globals)]
     impl State {
         /// Currently accepts final deliveries; refreshed from surrounding-tile

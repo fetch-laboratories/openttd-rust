@@ -17,7 +17,6 @@ use crate::table::strings::{STR_OBJECT_CLASS_LTHS, STR_OBJECT_CLASS_TRNS};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectFlag(u8);
-crate::enum_type::impl_underlying!(ObjectFlag, u8);
 
 #[allow(non_upper_case_globals, reason = "ObjectFlag enumerator spelling")]
 impl ObjectFlag {
@@ -60,7 +59,7 @@ pub const OBJECT_SIZE_1X1: u8 = 0x11;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectFlags(u16);
-crate::strong_typedef_type::impl_base!(ObjectFlags, u16);
+crate::strong_typedef_type::impl_base!(ObjectFlags, u16; #[cfg(test)] from_base);
 
 impl ObjectFlags {
     /// Native `EnumBitSet(Tenum value)`: the set holding one element.

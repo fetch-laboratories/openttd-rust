@@ -10,7 +10,7 @@ use crate::linkgraph_type::DistributionType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsProfile(u8);
-crate::enum_type::impl_underlying!(SettingsProfile, u8);
+crate::enum_type::impl_underlying!(SettingsProfile, u8; to_underlying);
 impl SettingsProfile {
     /// No profile, special "custom" highscore.
     pub const SP_CUSTOM: Self = Self(3);
@@ -872,7 +872,7 @@ impl SettingAddresses {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceHouses(u8);
-crate::enum_type::impl_underlying!(PlaceHouses, u8);
+crate::enum_type::impl_underlying!(PlaceHouses, u8; from_underlying);
 impl PlaceHouses {
     /// Placing houses is forbidden.
     pub const PH_FORBIDDEN: Self = Self(0);
@@ -885,7 +885,6 @@ impl PlaceHouses {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TimekeepingUnits(u8);
-crate::enum_type::impl_underlying!(TimekeepingUnits, u8);
 impl TimekeepingUnits {
     /// `TKU_CALENDAR`.
     pub const TKU_CALENDAR: Self = Self(0);
@@ -901,7 +900,6 @@ impl TimekeepingUnits {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TreePlacer(u8);
-crate::enum_type::impl_underlying!(TreePlacer, u8);
 impl TreePlacer {
     /// No tree placer algorithm
     pub const TP_NONE: Self = Self(0);
@@ -939,7 +937,6 @@ impl IndustryDensity {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParticipateSurvey(u8);
-crate::enum_type::impl_underlying!(ParticipateSurvey, u8);
 impl ParticipateSurvey {
     /// Ask whether the user wants to participate.
     pub const PS_ASK: Self = Self(0);

@@ -11,7 +11,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoPacketID(u32);
-crate::strong_typedef_type::impl_base!(CargoPacketID, u32);
 
 impl CargoPacketID {
     /// Native `PoolID::Begin()`.

@@ -5,7 +5,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectID(u32);
-crate::strong_typedef_type::impl_base!(ObjectID, u32);
 
 impl ObjectID {
     /// Native `PoolID::Begin()`.
@@ -20,7 +19,7 @@ impl ObjectID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAnimationTrigger(u8);
-crate::enum_type::impl_underlying!(ObjectAnimationTrigger, u8);
+crate::enum_type::impl_underlying!(ObjectAnimationTrigger, u8; to_underlying);
 
 #[allow(
     non_upper_case_globals,
@@ -39,7 +38,6 @@ impl ObjectAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAnimationTriggers(u16);
-crate::strong_typedef_type::impl_base!(ObjectAnimationTriggers, u16);
 
 impl ObjectAnimationTriggers {
     /// Empty native bit set.

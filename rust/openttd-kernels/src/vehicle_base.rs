@@ -42,7 +42,6 @@ pub const TILE_CORNER_DISTANCE: u32 = 128;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehState(u8);
-crate::enum_type::impl_underlying!(VehState, u8);
 
 #[allow(non_upper_case_globals)]
 impl VehState {
@@ -69,7 +68,7 @@ impl VehState {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehStates(u8);
-crate::strong_typedef_type::impl_base!(VehStates, u8);
+crate::strong_typedef_type::impl_base!(VehStates, u8; base, #[cfg(test)] from_base);
 
 impl VehStates {
     /// Set containing the named state (the element is a bit position).
@@ -123,7 +122,7 @@ impl VehStates {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NewGRFCacheValidValues(u8);
-crate::enum_type::impl_underlying!(NewGRFCacheValidValues, u8);
+crate::enum_type::impl_underlying!(NewGRFCacheValidValues, u8; to_underlying);
 
 impl NewGRFCacheValidValues {
     /// Set if the `NewGRF` var 40 currently stored is valid.
@@ -164,7 +163,7 @@ impl VisualEffectSpawnModel {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroundVehicleSubtypeFlags(u8);
-crate::enum_type::impl_underlying!(GroundVehicleSubtypeFlags, u8);
+crate::enum_type::impl_underlying!(GroundVehicleSubtypeFlags, u8; to_underlying);
 
 impl GroundVehicleSubtypeFlags {
     /// Leading engine of a consist.

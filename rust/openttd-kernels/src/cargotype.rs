@@ -270,7 +270,7 @@ impl TownAcceptanceEffect {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TownProductionEffect(u8);
-crate::enum_type::impl_underlying!(TownProductionEffect, u8);
+crate::enum_type::impl_underlying!(TownProductionEffect, u8; to_underlying, #[cfg(test)] from_underlying);
 
 impl TownProductionEffect {
     /// Town will not produce this cargo type.
@@ -290,7 +290,6 @@ impl TownProductionEffect {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoClass(u8);
-crate::enum_type::impl_underlying!(CargoClass, u8);
 
 #[allow(non_upper_case_globals)]
 impl CargoClass {

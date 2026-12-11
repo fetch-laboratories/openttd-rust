@@ -93,7 +93,6 @@ impl TownID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownExpandMode(u8);
-crate::enum_type::impl_underlying!(TownExpandMode, u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town_type.h TownExpandMode enumerators"
@@ -155,7 +154,7 @@ pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TownSize(u8);
-crate::enum_type::impl_underlying!(TownSize, u8);
+crate::enum_type::impl_underlying!(TownSize, u8; to_underlying);
 impl TownSize {
     /// Small town.
     pub const TSZ_SMALL: Self = Self(0);
@@ -195,7 +194,6 @@ impl TownLayout {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownFounding(u8);
-crate::enum_type::impl_underlying!(TownFounding, u8);
 impl TownFounding {
     /// Used for iterations and limit testing.
     pub const TF_BEGIN: Self = Self(0);
@@ -213,7 +211,7 @@ impl TownFounding {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownCargoGenMode(u8);
-crate::enum_type::impl_underlying!(TownCargoGenMode, u8);
+crate::enum_type::impl_underlying!(TownCargoGenMode, u8; from_underlying);
 impl TownCargoGenMode {
     /// First cargo generation mode.
     pub const TCGM_BEGIN: Self = Self(0);

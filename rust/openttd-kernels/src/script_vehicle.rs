@@ -13,7 +13,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VehicleType(u32);
-crate::enum_type::impl_underlying!(VehicleType, u32);
 impl VehicleType {
     /// Rail type vehicle.
     pub const VT_RAIL: Self = Self(0);

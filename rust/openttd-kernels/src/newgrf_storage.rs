@@ -20,7 +20,6 @@ use std::ptr::NonNull;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PersistentStorageMode(u8);
-crate::enum_type::impl_underlying!(PersistentStorageMode, u8);
 impl PersistentStorageMode {
     /// Enter the gameloop, changes will be permanent.
     pub const PSM_ENTER_GAMELOOP: Self = Self(0);

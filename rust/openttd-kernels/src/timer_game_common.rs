@@ -43,7 +43,6 @@ pub type TElapsed = u32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Trigger(u8);
-crate::enum_type::impl_underlying!(Trigger, u8);
 impl Trigger {
     /// `DAY`.
     pub const DAY: Self = Self(0);
@@ -61,7 +60,6 @@ impl Trigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Priority(u8);
-crate::enum_type::impl_underlying!(Priority, u8);
 #[allow(
     dead_code,
     reason = "TimerGame<T>::Priority's whole set: the native registrations name the priorities"

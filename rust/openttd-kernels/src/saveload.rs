@@ -34,7 +34,6 @@ use std::ffi::c_void;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SaveOrLoadResult(u8);
-crate::enum_type::impl_underlying!(SaveOrLoadResult, u8);
 impl SaveOrLoadResult {
     /// Completed successfully.
     pub(crate) const SL_OK: Self = Self(0);

@@ -11,7 +11,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopStatusFlag(u8);
-crate::enum_type::impl_underlying!(RoadStopStatusFlag, u8);
 
 #[allow(
     non_upper_case_globals,

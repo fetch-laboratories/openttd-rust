@@ -30,7 +30,6 @@ use crate::track_type::{Track, TrackBits, Trackdir};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RailType(i32);
-crate::enum_type::impl_underlying!(RailType, i32);
 impl RailType {
     /// Invalid `RailType`.
     pub const RAILTYPE_INVALID: Self = Self(-1);
@@ -41,7 +40,6 @@ impl RailType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RailTrack(u32);
-crate::enum_type::impl_underlying!(RailTrack, u32);
 impl RailTrack {
     /// Track along the x-axis (north-east to south-west).
     pub const RAILTRACK_NE_SW: Self = Self(TrackBits::TRACK_BIT_X.to_underlying() as u32);
@@ -64,7 +62,6 @@ impl RailTrack {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SignalType(u32);
-crate::enum_type::impl_underlying!(SignalType, u32);
 impl SignalType {
     /// Block signal.
     pub const SIGNALTYPE_NORMAL: Self =
@@ -94,7 +91,6 @@ impl SignalType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuildType(u32);
-crate::enum_type::impl_underlying!(BuildType, u32);
 impl BuildType {
     /// Build a track.
     pub const BT_TRACK: Self = Self(0);

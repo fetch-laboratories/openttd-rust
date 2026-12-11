@@ -10,7 +10,6 @@ pub type HouseClassID = u16;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseRandomTrigger(u8);
-crate::enum_type::impl_underlying!(HouseRandomTrigger, u8);
 
 #[allow(
     non_upper_case_globals,

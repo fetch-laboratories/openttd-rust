@@ -77,7 +77,6 @@ impl LiveryScheme {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LiveryFlag(u8);
-crate::enum_type::impl_underlying!(LiveryFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -94,7 +93,6 @@ impl LiveryFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LiveryFlags(u8);
-crate::strong_typedef_type::impl_base!(LiveryFlags, u8);
 
 impl LiveryFlags {
     /// Empty native bit set.

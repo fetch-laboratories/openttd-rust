@@ -104,7 +104,6 @@ use waypoint::WaypointLayout;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StationNaming(u8);
-crate::enum_type::impl_underlying!(StationNaming, u8);
 impl StationNaming {
     pub(crate) const STATIONNAMING_RAIL: Self = Self(0);
     pub(crate) const STATIONNAMING_ROAD: Self = Self(1);

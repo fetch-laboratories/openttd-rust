@@ -6,7 +6,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GameMode(u8);
-crate::enum_type::impl_underlying!(GameMode, u8);
+crate::enum_type::impl_underlying!(GameMode, u8; to_underlying, #[cfg(test)] from_underlying);
 impl GameMode {
     /// `GM_MENU`.
     pub const GM_MENU: Self = Self(0);
@@ -23,7 +23,6 @@ impl GameMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SwitchMode(u8);
-crate::enum_type::impl_underlying!(SwitchMode, u8);
 impl SwitchMode {
     /// `SM_NONE`.
     pub const SM_NONE: Self = Self(0);
@@ -61,7 +60,7 @@ impl SwitchMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayOptions(u8);
-crate::enum_type::impl_underlying!(DisplayOptions, u8);
+crate::enum_type::impl_underlying!(DisplayOptions, u8; to_underlying);
 impl DisplayOptions {
     /// Perform palette animation.
     pub const DO_FULL_ANIMATION: Self = Self(3);
@@ -72,7 +71,7 @@ impl DisplayOptions {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PauseMode(u8);
-crate::enum_type::impl_underlying!(PauseMode, u8);
+crate::enum_type::impl_underlying!(PauseMode, u8; to_underlying, #[cfg(test)] from_underlying);
 #[allow(
     non_upper_case_globals,
     reason = "enum class PauseMode (openttd.h) names its values in CamelCase"

@@ -53,7 +53,6 @@ impl AirportTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportMovingDataFlag(u8);
-crate::enum_type::impl_underlying!(AirportMovingDataFlag, u8);
 impl AirportMovingDataFlag {
     /// No speed restrictions.
     pub const NO_SPEED_CLAMP: Self = Self(0);
@@ -79,7 +78,7 @@ impl AirportMovingDataFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AirportMovingDataFlags(u16);
-crate::strong_typedef_type::impl_base!(AirportMovingDataFlags, u16);
+crate::strong_typedef_type::impl_base!(AirportMovingDataFlags, u16; #[cfg(test)] from_base);
 impl AirportMovingDataFlags {
     /// `Test`: whether the flag is set.
     #[must_use]
@@ -158,7 +157,6 @@ impl AirportMovementStates {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportBlock(u8);
-crate::enum_type::impl_underlying!(AirportBlock, u8);
 impl AirportBlock {
     /// Block belonging to terminal 1.
     pub const TERM1: Self = Self(0);
@@ -321,7 +319,6 @@ pub(crate) fn rotate_airport_moving_data(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportFTAClassFlag(u8);
-crate::enum_type::impl_underlying!(AirportFTAClassFlag, u8);
 impl AirportFTAClassFlag {
     /// Can planes land on this airport type?
     pub const AIRPLANES: Self = Self(0);
@@ -335,7 +332,7 @@ impl AirportFTAClassFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportFTAClassFlags(u8);
-crate::strong_typedef_type::impl_base!(AirportFTAClassFlags, u8);
+crate::strong_typedef_type::impl_base!(AirportFTAClassFlags, u8; from_base);
 impl AirportFTAClassFlags {
     /// Native `EnumBitSet::Test`: is the named flag set?
     #[must_use]

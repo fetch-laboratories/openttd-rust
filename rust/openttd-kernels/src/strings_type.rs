@@ -57,7 +57,6 @@ impl StringID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextDirection(u8);
-crate::enum_type::impl_underlying!(TextDirection, u8);
 
 impl TextDirection {
     /// Text is written left-to-right by default
@@ -70,7 +69,7 @@ impl TextDirection {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringTab(u8);
-crate::enum_type::impl_underlying!(StringTab, u8);
+crate::enum_type::impl_underlying!(StringTab, u8; to_underlying);
 
 impl StringTab {
     /// Native `TEXT_TAB_TOWN`.

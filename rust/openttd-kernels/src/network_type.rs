@@ -39,7 +39,6 @@ impl NetworkRecvStatus {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientPoolID(u16);
-crate::strong_typedef_type::impl_base!(ClientPoolID, u16);
 
 impl ClientPoolID {
     /// Native `PoolID::Begin()`.
@@ -54,7 +53,6 @@ impl ClientPoolID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AdminID(u8);
-crate::strong_typedef_type::impl_base!(AdminID, u8);
 
 impl AdminID {
     /// Native `PoolID::Begin()`.
@@ -69,7 +67,6 @@ impl AdminID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkVehicleType(u8);
-crate::enum_type::impl_underlying!(NetworkVehicleType, u8);
 
 impl NetworkVehicleType {
     /// Native `NETWORK_VEH_TRAIN`.
@@ -90,7 +87,7 @@ impl NetworkVehicleType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerGameType(u8);
-crate::enum_type::impl_underlying!(ServerGameType, u8);
+crate::enum_type::impl_underlying!(ServerGameType, u8; from_underlying);
 
 impl ServerGameType {
     /// Native `SERVER_GAME_TYPE_LOCAL`.
@@ -106,7 +103,7 @@ impl ServerGameType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientID(u32);
 crate::enum_type::impl_underlying!(ClientID, u32);
-crate::enum_type::impl_increment!(ClientID, u32);
+crate::enum_type::impl_increment!(ClientID, u32; increment);
 
 impl ClientID {
     /// Client is not part of anything
@@ -121,7 +118,7 @@ impl ClientID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DestType(u8);
-crate::enum_type::impl_underlying!(DestType, u8);
+crate::enum_type::impl_underlying!(DestType, u8; to_underlying);
 
 impl DestType {
     /// Send message/notice to all clients (All)
@@ -136,7 +133,7 @@ impl DestType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkAction(u8);
-crate::enum_type::impl_underlying!(NetworkAction, u8);
+crate::enum_type::impl_underlying!(NetworkAction, u8; to_underlying);
 
 impl NetworkAction {
     /// Native `NETWORK_ACTION_JOIN`.

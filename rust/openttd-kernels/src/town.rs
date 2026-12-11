@@ -97,7 +97,6 @@ pub const MAX_TOWN_GROWTH_TICKS: u16 = 930;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownFlag(u8);
-crate::enum_type::impl_underlying!(TownFlag, u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownFlag enumerators"
@@ -152,7 +151,7 @@ crate::base_bitset_type::impl_bitset_ops!(TownFlags);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownCouncilAttitudes(u8);
-crate::enum_type::impl_underlying!(TownCouncilAttitudes, u8);
+crate::enum_type::impl_underlying!(TownCouncilAttitudes, u8; from_underlying);
 impl TownCouncilAttitudes {
     /// Permissive (local authority disabled).
     pub const TOWN_COUNCIL_PERMISSIVE: Self = Self(3);
@@ -163,7 +162,6 @@ impl TownCouncilAttitudes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownRatingCheckType(u8);
-crate::enum_type::impl_underlying!(TownRatingCheckType, u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownRatingCheckType enumerators"
@@ -182,7 +180,7 @@ impl TownRatingCheckType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownAction(u8);
 crate::enum_type::impl_underlying!(TownAction, u8);
-crate::enum_type::impl_increment!(TownAction, u8);
+crate::enum_type::impl_increment!(TownAction, u8; range);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownAction enumerators"
@@ -212,7 +210,7 @@ impl TownAction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownActions(u8);
-crate::strong_typedef_type::impl_base!(TownActions, u8);
+crate::strong_typedef_type::impl_base!(TownActions, u8; base);
 impl TownActions {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);
@@ -508,7 +506,7 @@ pub unsafe extern "C" fn openttd_rust_town_update_radius(state: *mut State) {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TownDirectoryInvalidateWindowData(i32);
-crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32);
+crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32; to_underlying);
 impl TownDirectoryInvalidateWindowData {
     /// The population of a town changed.
     pub const TDIWD_POPULATION_CHANGE: Self = Self(1);

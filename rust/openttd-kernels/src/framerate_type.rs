@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerformanceElement(u8);
-crate::enum_type::impl_underlying!(PerformanceElement, u8);
+crate::enum_type::impl_underlying!(PerformanceElement, u8; to_underlying);
 impl PerformanceElement {
     /// Speed of gameloop processing.
     pub const PFE_GAMELOOP: Self = Self(0);

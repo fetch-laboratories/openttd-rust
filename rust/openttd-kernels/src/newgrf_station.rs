@@ -65,7 +65,7 @@ pub(crate) const NUM_STATIONSSPECS_PER_STATION: usize = 255;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TriggerArea(u8);
-crate::enum_type::impl_underlying!(TriggerArea, u8);
+crate::enum_type::impl_underlying!(TriggerArea, u8; #[cfg(feature = "native-test-support")] from_underlying);
 impl TriggerArea {
     /// The trigger tile.
     pub(crate) const TA_TILE: Self = Self(0);

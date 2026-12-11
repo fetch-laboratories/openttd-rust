@@ -19,7 +19,7 @@ use crate::window_type::WindowNumber;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleListType(u8);
-crate::enum_type::impl_underlying!(VehicleListType, u8);
+crate::enum_type::impl_underlying!(VehicleListType, u8; #[cfg(test)] to_underlying, from_underlying);
 
 impl VehicleListType {
     /// Index is the company.

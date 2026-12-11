@@ -14,50 +14,64 @@
 /// enum's underlying type `$underlying`.
 ///
 /// `to_underlying` is the original's `to_underlying(e)`; `from_underlying` stands where the
-/// original writes `static_cast<E>(raw)`. The anonymous constants name both functions, so each
-/// has a use from the start.
+/// original writes `static_cast<E>(raw)`. A wrapper names after `;` the functions it has callers
+/// for, each with the configuration that calls it where that is not every build
+/// (`impl_underlying!(X, u8; #[cfg(test)] from_underlying, to_underlying)`); with no list it
+/// has both.
 macro_rules! impl_underlying {
     ($name:ident, $underlying:ty) => {
+        $crate::enum_type::impl_underlying!($name, $underlying; to_underlying, from_underlying);
+    };
+    ($name:ident, $underlying:ty; $($(#[$meta:meta])* $function:ident),+) => {
         impl $name {
-            /// `to_underlying(e)`: the underlying integer.
-            #[must_use]
-            pub const fn to_underlying(self) -> $underlying {
-                self.0
-            }
-            /// `static_cast<E>(raw)`: the value whose underlying integer is `raw`.
-            #[must_use]
-            pub const fn from_underlying(raw: $underlying) -> Self {
-                Self(raw)
-            }
+            $($crate::enum_type::impl_underlying!(@$function $(#[$meta])* $underlying);)+
         }
-        const _: fn($name) -> $underlying = $name::to_underlying;
-        const _: fn($underlying) -> $name = $name::from_underlying;
+    };
+    (@to_underlying $(#[$meta:meta])* $underlying:ty) => {
+        /// `to_underlying(e)`: the underlying integer.
+        $(#[$meta])*
+        #[must_use]
+        pub const fn to_underlying(self) -> $underlying {
+            self.0
+        }
+    };
+    (@from_underlying $(#[$meta:meta])* $underlying:ty) => {
+        /// `static_cast<E>(raw)`: the value whose underlying integer is `raw`.
+        $(#[$meta])*
+        #[must_use]
+        pub const fn from_underlying(raw: $underlying) -> Self {
+            Self(raw)
+        }
     };
 }
 pub(crate) use impl_underlying;
 
 /// `DECLARE_INCREMENT_DECREMENT_OPERATORS`' `++e` (and `PoolID::operator++`), and the loop
-/// `for (E e = begin; e < end; e++)` it serves.
+/// `for (E e = begin; e < end; e++)` it serves. A wrapper names after `;` the functions it has
+/// callers for; with no list it has both.
 macro_rules! impl_increment {
     ($name:ident, $underlying:ty) => {
+        $crate::enum_type::impl_increment!($name, $underlying; increment, range);
+    };
+    ($name:ident, $underlying:ty; $($function:ident),+) => {
         impl $name {
-            /// `++e`: `e = static_cast<E>(to_underlying(e) + 1)`.
-            pub const fn increment(&mut self) {
-                self.0 = self.0.wrapping_add(1);
-            }
-            /// `for (E e = begin; e < end; e++)`.
-            pub fn range(
-                begin: Self,
-                end: Self,
-            ) -> std::iter::Map<std::ops::Range<$underlying>, fn($underlying) -> Self> {
-                (begin.0..end.0).map(Self as fn($underlying) -> Self)
-            }
+            $($crate::enum_type::impl_increment!(@$function $underlying);)+
         }
-        const _: fn(&mut $name) = $name::increment;
-        const _: fn(
-            $name,
-            $name,
-        ) -> std::iter::Map<std::ops::Range<$underlying>, fn($underlying) -> $name> = $name::range;
+    };
+    (@increment $underlying:ty) => {
+        /// `++e`: `e = static_cast<E>(to_underlying(e) + 1)`.
+        pub const fn increment(&mut self) {
+            self.0 = self.0.wrapping_add(1);
+        }
+    };
+    (@range $underlying:ty) => {
+        /// `for (E e = begin; e < end; e++)`.
+        pub fn range(
+            begin: Self,
+            end: Self,
+        ) -> std::iter::Map<std::ops::Range<$underlying>, fn($underlying) -> Self> {
+            (begin.0..end.0).map(Self as fn($underlying) -> Self)
+        }
     };
 }
 pub(crate) use impl_increment;

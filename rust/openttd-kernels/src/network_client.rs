@@ -98,7 +98,7 @@ crate::abi::layouts! {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerStatus(u8);
-crate::enum_type::impl_underlying!(ServerStatus, u8);
+crate::enum_type::impl_underlying!(ServerStatus, u8; #[cfg(test)] to_underlying);
 
 #[allow(
     dead_code,

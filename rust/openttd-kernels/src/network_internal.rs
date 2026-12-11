@@ -33,7 +33,7 @@ use crate::table::strings::{
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkJoinStatus(u8);
-crate::enum_type::impl_underlying!(NetworkJoinStatus, u8);
+crate::enum_type::impl_underlying!(NetworkJoinStatus, u8; to_underlying);
 
 impl NetworkJoinStatus {
     /// Native `NETWORK_JOIN_STATUS_CONNECTING`.

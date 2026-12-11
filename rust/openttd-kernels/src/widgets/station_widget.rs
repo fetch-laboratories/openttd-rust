@@ -13,7 +13,7 @@ use crate::window_type::WidgetID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationViewWidgets(WidgetID);
-crate::enum_type::impl_underlying!(StationViewWidgets, WidgetID);
+crate::enum_type::impl_underlying!(StationViewWidgets, WidgetID; to_underlying);
 
 impl StationViewWidgets {
     /// 'Close airport' button.

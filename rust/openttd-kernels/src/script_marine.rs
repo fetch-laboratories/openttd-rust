@@ -23,7 +23,6 @@ use crate::water_map::WaterTileType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuildType(u32);
-crate::enum_type::impl_underlying!(BuildType, u32);
 impl BuildType {
     /// Build a dock.
     pub const BT_DOCK: Self = Self(0);

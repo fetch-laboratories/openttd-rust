@@ -12,4 +12,4 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptErrorType(u32);
-crate::strong_typedef_type::impl_base!(ScriptErrorType, u32);
+crate::strong_typedef_type::impl_base!(ScriptErrorType, u32; from_base);

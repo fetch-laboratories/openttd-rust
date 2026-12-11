@@ -10,7 +10,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartOfSubsidy(u8);
-crate::enum_type::impl_underlying!(PartOfSubsidy, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -27,7 +26,6 @@ impl PartOfSubsidy {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PartsOfSubsidy(u8);
-crate::strong_typedef_type::impl_base!(PartsOfSubsidy, u8);
 
 impl PartsOfSubsidy {
     /// Empty native bit set.

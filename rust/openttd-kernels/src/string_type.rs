@@ -4,7 +4,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringValidationSetting(u8);
-crate::enum_type::impl_underlying!(StringValidationSetting, u8);
+crate::enum_type::impl_underlying!(StringValidationSetting, u8; #[cfg(test)] to_underlying);
 
 #[allow(
     non_upper_case_globals,
@@ -25,7 +25,7 @@ impl StringValidationSetting {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringValidationSettings(u8);
-crate::strong_typedef_type::impl_base!(StringValidationSettings, u8);
+crate::strong_typedef_type::impl_base!(StringValidationSettings, u8; #[cfg(test)] base, from_base);
 
 impl StringValidationSettings {
     /// Empty native bit set.
@@ -53,7 +53,6 @@ crate::base_bitset_type::impl_bitset_ops!(StringValidationSettings);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CharSetFilter(u8);
-crate::enum_type::impl_underlying!(CharSetFilter, u8);
 
 impl CharSetFilter {
     /// Both numeric and alphabetic and spaces and stuff

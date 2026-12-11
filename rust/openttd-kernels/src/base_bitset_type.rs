@@ -103,39 +103,21 @@ pub trait BaseBitSet: Copy {
 }
 
 /// Bitwise operators shared by native bit-mask enums and unmasked `EnumBitSet`s.
-/// Each wrapper keeps its original storage width, including unnamed high bits.
+/// Each wrapper keeps its original storage width, including unnamed high bits. A set whose
+/// operators a constant expression uses, where the operator traits are not usable, names their
+/// `const fn` forms after `;` (`impl_bitset_ops!(X; union, complement)`).
 macro_rules! impl_bitset_ops {
     ($name:ty) => {
-        impl $name {
-            /// `operator |` in a constant expression, where the operator traits are not usable.
-            #[must_use]
-            pub const fn union(self, other: Self) -> Self {
-                Self(self.0 | other.0)
-            }
-            /// `operator &` in a constant expression, where the operator traits are not usable.
-            #[must_use]
-            pub const fn intersection(self, other: Self) -> Self {
-                Self(self.0 & other.0)
-            }
-            /// `operator ~` in a constant expression, where the operator traits are not usable.
-            #[must_use]
-            pub const fn complement(self) -> Self {
-                Self(!self.0)
-            }
-        }
-        const _: fn($name, $name) -> $name = <$name>::union;
-        const _: fn($name, $name) -> $name = <$name>::intersection;
-        const _: fn($name) -> $name = <$name>::complement;
         impl std::ops::BitOr for $name {
             type Output = Self;
             fn bitor(self, other: Self) -> Self {
-                self.union(other)
+                Self(self.0 | other.0)
             }
         }
         impl std::ops::BitAnd for $name {
             type Output = Self;
             fn bitand(self, other: Self) -> Self {
-                self.intersection(other)
+                Self(self.0 & other.0)
             }
         }
         impl std::ops::BitXor for $name {
@@ -147,7 +129,7 @@ macro_rules! impl_bitset_ops {
         impl std::ops::Not for $name {
             type Output = Self;
             fn not(self) -> Self {
-                self.complement()
+                Self(!self.0)
             }
         }
         impl std::ops::BitOrAssign for $name {
@@ -164,6 +146,33 @@ macro_rules! impl_bitset_ops {
             fn bitxor_assign(&mut self, other: Self) {
                 self.0 ^= other.0;
             }
+        }
+    };
+    ($name:ty; $($function:ident),+) => {
+        $crate::base_bitset_type::impl_bitset_ops!($name);
+        impl $name {
+            $($crate::base_bitset_type::impl_bitset_ops!(@$function);)+
+        }
+    };
+    (@union) => {
+        /// `operator |` in a constant expression, where the operator traits are not usable.
+        #[must_use]
+        pub const fn union(self, other: Self) -> Self {
+            Self(self.0 | other.0)
+        }
+    };
+    (@intersection) => {
+        /// `operator &` in a constant expression, where the operator traits are not usable.
+        #[must_use]
+        pub const fn intersection(self, other: Self) -> Self {
+            Self(self.0 & other.0)
+        }
+    };
+    (@complement) => {
+        /// `operator ~` in a constant expression, where the operator traits are not usable.
+        #[must_use]
+        pub const fn complement(self) -> Self {
+            Self(!self.0)
         }
     };
 }

@@ -79,7 +79,7 @@ impl AirportClassID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TTDPAirportType(u8);
-crate::enum_type::impl_underlying!(TTDPAirportType, u8);
+crate::enum_type::impl_underlying!(TTDPAirportType, u8; to_underlying);
 #[allow(
     dead_code,
     reason = "newgrf_airport.h's whole enum; Rust reads ATP_TTDP_LARGE only"

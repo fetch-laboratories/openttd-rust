@@ -61,7 +61,6 @@ crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BorderFlag(u8);
-crate::enum_type::impl_underlying!(BorderFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -85,7 +84,7 @@ impl BorderFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BorderFlags(u8);
-crate::strong_typedef_type::impl_base!(BorderFlags, u8);
+crate::strong_typedef_type::impl_base!(BorderFlags, u8; from_base);
 
 impl BorderFlags {
     /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.

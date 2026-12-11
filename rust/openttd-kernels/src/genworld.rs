@@ -26,7 +26,7 @@ use std::cell::Cell;
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LandscapeGenerator(u8);
-crate::enum_type::impl_underlying!(LandscapeGenerator, u8);
+crate::enum_type::impl_underlying!(LandscapeGenerator, u8; from_underlying);
 impl LandscapeGenerator {
     /// The original landscape generator
     pub const LG_ORIGINAL: Self = Self(0);
@@ -41,7 +41,7 @@ pub const GENERATE_NEW_SEED: u32 = u32::MAX;
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct GenWorldMode(u8);
-crate::enum_type::impl_underlying!(GenWorldMode, u8);
+crate::enum_type::impl_underlying!(GenWorldMode, u8; #[cfg(feature = "native-test-support")] from_underlying);
 impl GenWorldMode {
     /// Generate a map for a new game
     pub const GWM_NEWGAME: Self = Self(0);
@@ -84,7 +84,6 @@ pub type GWAbortProc = extern "C" fn();
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct GenWorldProgress(u8);
-crate::enum_type::impl_underlying!(GenWorldProgress, u8);
 impl GenWorldProgress {
     /// Initialize/allocate the map, start economy
     pub const GWP_MAP_INIT: Self = Self(0);

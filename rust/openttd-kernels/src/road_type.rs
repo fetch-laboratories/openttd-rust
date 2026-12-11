@@ -21,7 +21,7 @@ crate::enum_type::impl_underlying!(RoadTramType, bool);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadType(u8);
 crate::enum_type::impl_underlying!(RoadType, u8);
-crate::enum_type::impl_increment!(RoadType, u8);
+crate::enum_type::impl_increment!(RoadType, u8; range);
 
 /// Native `RoadBits` with its unchanged uint8 representation.
 #[repr(transparent)]
@@ -53,7 +53,6 @@ impl RoadTramType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTramTypes(u8);
-crate::enum_type::impl_underlying!(RoadTramTypes, u8);
 
 impl RoadTramTypes {
     /// Road road type bit.
@@ -182,7 +181,7 @@ pub struct RoadTypeLabel(u32);
 crate::strong_typedef_type::impl_base!(RoadTypeLabel, u32);
 
 crate::base_bitset_type::impl_bitset_ops!(RoadTypes);
-crate::base_bitset_type::impl_bitset_ops!(RoadBits);
+crate::base_bitset_type::impl_bitset_ops!(RoadBits; union);
 crate::base_bitset_type::impl_bitset_ops!(RoadTramTypes);
 crate::base_bitset_type::impl_bitset_ops!(DisallowedRoadDirections);
 

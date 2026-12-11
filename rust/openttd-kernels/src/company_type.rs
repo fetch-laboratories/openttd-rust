@@ -31,7 +31,7 @@ pub struct CompanyManagerFace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CompanyID(u8);
 crate::strong_typedef_type::impl_base!(CompanyID, u8);
-crate::enum_type::impl_increment!(CompanyID, u8);
+crate::enum_type::impl_increment!(CompanyID, u8; increment);
 crate::strong_typedef_type::impl_base_compare!(CompanyID, u8);
 impl CompanyID {
     /// Native first company ID.
@@ -130,7 +130,7 @@ pub const MAX_HISTORY_QUARTERS: usize = 24;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CompanyRemoveReason(u8);
-crate::enum_type::impl_underlying!(CompanyRemoveReason, u8);
+crate::enum_type::impl_underlying!(CompanyRemoveReason, u8; to_underlying);
 impl CompanyRemoveReason {
     /// The company is manually removed.
     pub const CRR_MANUAL: Self = Self(0);

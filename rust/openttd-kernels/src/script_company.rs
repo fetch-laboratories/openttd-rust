@@ -15,7 +15,7 @@ use crate::services::Services;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompanyID(i32);
-crate::enum_type::impl_underlying!(CompanyID, i32);
+crate::enum_type::impl_underlying!(CompanyID, i32; to_underlying);
 impl CompanyID {
     /// An invalid company.
     pub const COMPANY_INVALID: Self = Self(-1);

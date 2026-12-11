@@ -11,7 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VisualEffect(u8);
-crate::enum_type::impl_underlying!(VisualEffect, u8);
+crate::enum_type::impl_underlying!(VisualEffect, u8; to_underlying);
 impl VisualEffect {
     /// First bit that contains the offset (0 = front, 8 = centre, 15 = rear)
     pub const VE_OFFSET_START: Self = Self(0);
@@ -290,16 +290,15 @@ impl EngineFlags {
     }
 }
 
-crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags);
-crate::base_bitset_type::impl_bitset_ops!(EngineMiscFlags);
-crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
+crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags; union, intersection, complement);
+crate::base_bitset_type::impl_bitset_ops!(EngineMiscFlags; union, intersection, complement);
+crate::base_bitset_type::impl_bitset_ops!(EngineFlags; union, intersection, complement);
 
 /// Native `EngineDisplayFlag` (`engine_base.h`): flags used client-side in the
 /// purchase/autorenew engine list.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineDisplayFlag(u8);
-crate::enum_type::impl_underlying!(EngineDisplayFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -337,7 +336,6 @@ crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineNameContext(u8);
-crate::enum_type::impl_underlying!(EngineNameContext, u8);
 
 #[allow(
     non_upper_case_globals,

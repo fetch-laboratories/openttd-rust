@@ -206,7 +206,7 @@ pub(crate) fn get_first_sprite_group_of<Tkey: Copy, const N: usize>(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StandardSpriteGroup(i32);
-crate::enum_type::impl_underlying!(StandardSpriteGroup, i32);
+crate::enum_type::impl_underlying!(StandardSpriteGroup, i32; to_underlying);
 
 #[allow(non_upper_case_globals)]
 impl StandardSpriteGroup {

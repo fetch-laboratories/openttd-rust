@@ -11,7 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleFlag(u8);
-crate::enum_type::impl_underlying!(VehicleFlag, u8);
+crate::enum_type::impl_underlying!(VehicleFlag, u8; #[cfg(test)] to_underlying);
 impl VehicleFlag {
     /// Vehicle has finished loading.
     pub const LOADING_FINISHED: Self = Self(0);

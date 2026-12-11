@@ -62,7 +62,7 @@ impl Colours {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextColour(u16);
-crate::enum_type::impl_underlying!(TextColour, u16);
+crate::enum_type::impl_underlying!(TextColour, u16; to_underlying, #[cfg(test)] from_underlying);
 
 impl TextColour {
     /// `TC_SILVER`.

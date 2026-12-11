@@ -41,8 +41,8 @@ impl CanalFeature {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GrfLoadingStage(u8);
-crate::enum_type::impl_underlying!(GrfLoadingStage, u8);
-crate::enum_type::impl_increment!(GrfLoadingStage, u8);
+crate::enum_type::impl_underlying!(GrfLoadingStage, u8; to_underlying);
+crate::enum_type::impl_increment!(GrfLoadingStage, u8; increment);
 impl GrfLoadingStage {
     /// `GLS_FILESCAN`.
     pub const GLS_FILESCAN: Self = Self(0);
@@ -64,7 +64,6 @@ impl GrfLoadingStage {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBit(u8);
-crate::enum_type::impl_underlying!(GrfMiscBit, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerator names of the original GrfMiscBit (newgrf.h)"
@@ -122,7 +121,7 @@ impl std::ops::BitAnd for GrfMiscBits {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShoreReplacement(u8);
-crate::enum_type::impl_underlying!(ShoreReplacement, u8);
+crate::enum_type::impl_underlying!(ShoreReplacement, u8; to_underlying);
 impl ShoreReplacement {
     /// No shore sprites were replaced.
     pub const SHORE_REPLACE_NONE: Self = Self(0);
@@ -131,7 +130,7 @@ impl ShoreReplacement {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TramReplacement(u8);
-crate::enum_type::impl_underlying!(TramReplacement, u8);
+crate::enum_type::impl_underlying!(TramReplacement, u8; to_underlying);
 impl TramReplacement {
     /// No tram depot graphics were loaded.
     pub const TRAMWAY_REPLACE_DEPOT_NONE: Self = Self(0);
@@ -209,7 +208,7 @@ impl GrfSpecFeature {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GrfSpecFeatures(u32);
-crate::strong_typedef_type::impl_base!(GrfSpecFeatures, u32);
+crate::strong_typedef_type::impl_base!(GrfSpecFeatures, u32; base);
 
 impl GrfSpecFeatures {
     /// Empty bit set.

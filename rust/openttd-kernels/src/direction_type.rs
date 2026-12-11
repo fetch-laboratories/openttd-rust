@@ -28,7 +28,7 @@ crate::enum_type::impl_increment!(DiagDirection, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Direction(u8);
 crate::enum_type::impl_underlying!(Direction, u8);
-crate::enum_type::impl_increment!(Direction, u8);
+crate::enum_type::impl_increment!(Direction, u8; range);
 
 impl Direction {
     /// Used to iterate
@@ -98,7 +98,7 @@ impl DiagDirection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirDiff(u8);
 crate::enum_type::impl_underlying!(DiagDirDiff, u8);
-crate::enum_type::impl_increment!(DiagDirDiff, u8);
+crate::enum_type::impl_increment!(DiagDirDiff, u8; range);
 
 impl DiagDirDiff {
     /// Used for iterations
@@ -130,7 +130,6 @@ impl Axis {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Directions(u8);
-crate::strong_typedef_type::impl_base!(Directions, u8);
 
 impl Directions {
     /// Empty native bit set.
@@ -146,7 +145,7 @@ impl Directions {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirections(u8);
-crate::strong_typedef_type::impl_base!(DiagDirections, u8);
+crate::strong_typedef_type::impl_base!(DiagDirections, u8; base);
 
 impl DiagDirections {
     /// Empty native bit set.

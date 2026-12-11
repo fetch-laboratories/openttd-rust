@@ -53,7 +53,6 @@ pub struct Services {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct SendPacketsState(u8);
-crate::enum_type::impl_underlying!(SendPacketsState, u8);
 impl SendPacketsState {
     /// The connection got closed.
     pub const SPS_CLOSED: Self = Self(0);

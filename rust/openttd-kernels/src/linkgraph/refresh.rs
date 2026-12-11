@@ -12,7 +12,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RefreshFlag(u8);
-crate::enum_type::impl_underlying!(RefreshFlag, u8);
 
 #[allow(non_upper_case_globals, reason = "RefreshFlag enumerator spelling")]
 impl RefreshFlag {
@@ -33,7 +32,6 @@ impl RefreshFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RefreshFlags(u8);
-crate::strong_typedef_type::impl_base!(RefreshFlags, u8);
 
 impl From<RefreshFlag> for RefreshFlags {
     /// The set containing only `element`.

@@ -29,7 +29,7 @@ pub extern "C" fn openttd_rust_may_animate_abi(tile: u32) -> u8 {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleEnterTileState(u8);
-crate::enum_type::impl_underlying!(VehicleEnterTileState, u8);
+crate::enum_type::impl_underlying!(VehicleEnterTileState, u8; #[cfg(test)] from_underlying);
 #[allow(
     non_upper_case_globals,
     reason = "VehicleEnterTileState enumerator spelling"

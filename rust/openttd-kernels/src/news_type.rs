@@ -18,7 +18,6 @@ use crate::vehicle_type::VehicleID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsType(u8);
-crate::enum_type::impl_underlying!(NewsType, u8);
 #[allow(non_upper_case_globals, reason = "NewsType enumerator spelling")]
 impl NewsType {
     /// First vehicle arrived for company
@@ -59,7 +58,7 @@ impl NewsType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdviceType(u8);
-crate::enum_type::impl_underlying!(AdviceType, u8);
+crate::enum_type::impl_underlying!(AdviceType, u8; to_underlying);
 #[allow(non_upper_case_globals, reason = "AdviceType enumerator spelling")]
 impl AdviceType {
     /// Next (order) destination is too far for the aircraft type.
@@ -84,7 +83,6 @@ impl AdviceType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsStyle(u8);
-crate::enum_type::impl_underlying!(NewsStyle, u8);
 #[allow(non_upper_case_globals, reason = "NewsStyle enumerator spelling")]
 impl NewsStyle {
     /// Thin news item. (Newspaper with headline and viewport)
@@ -105,7 +103,6 @@ impl NewsStyle {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsFlag(u8);
-crate::enum_type::impl_underlying!(NewsFlag, u8);
 #[allow(non_upper_case_globals, reason = "NewsFlag enumerator spelling")]
 impl NewsFlag {
     /// News item is shown in colour (otherwise it is shown in black & white).
@@ -122,7 +119,6 @@ impl NewsFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NewsFlags(u8);
-crate::strong_typedef_type::impl_base!(NewsFlags, u8);
 impl NewsFlags {
     /// The set `{flags...}`.
     #[must_use]

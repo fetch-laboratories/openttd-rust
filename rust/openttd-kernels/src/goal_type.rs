@@ -5,7 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GoalID(u16);
-crate::strong_typedef_type::impl_base!(GoalID, u16);
+crate::strong_typedef_type::impl_base!(GoalID, u16; from_base);
 impl GoalID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);
@@ -26,7 +26,7 @@ pub const GOAL_QUESTION_BUTTON_COUNT: u32 = 18;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GoalQuestionType(u8);
-crate::enum_type::impl_underlying!(GoalQuestionType, u8);
+crate::enum_type::impl_underlying!(GoalQuestionType, u8; #[cfg(test)] from_underlying);
 impl GoalQuestionType {
     /// Native `GQT_QUESTION`.
     pub const GQT_QUESTION: Self = Self(0);
@@ -44,7 +44,6 @@ impl GoalQuestionType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GoalType(u8);
-crate::enum_type::impl_underlying!(GoalType, u8);
 impl GoalType {
     /// Destination is not linked
     pub const GT_NONE: Self = Self(0);

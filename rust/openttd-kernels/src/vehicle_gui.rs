@@ -16,7 +16,7 @@ use crate::window_type::WindowClass;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleInvalidateWindowData(i32);
-crate::enum_type::impl_underlying!(VehicleInvalidateWindowData, i32);
+crate::enum_type::impl_underlying!(VehicleInvalidateWindowData, i32; to_underlying);
 
 impl VehicleInvalidateWindowData {
     /// Removed / replaced all orders (after deleting / sharing).

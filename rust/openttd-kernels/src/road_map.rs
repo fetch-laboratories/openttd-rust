@@ -52,7 +52,7 @@ fn road_owner_of(field: u8) -> Owner {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTileType(u8);
-crate::enum_type::impl_underlying!(RoadTileType, u8);
+crate::enum_type::impl_underlying!(RoadTileType, u8; #[cfg(test)] to_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RoadTileType {

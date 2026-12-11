@@ -22,7 +22,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadVehicleStates(u8);
-crate::enum_type::impl_underlying!(RoadVehicleStates, u8);
+crate::enum_type::impl_underlying!(RoadVehicleStates, u8; to_underlying);
 impl RoadVehicleStates {
     /* Numeric values */
     /// The vehicle is in a depot

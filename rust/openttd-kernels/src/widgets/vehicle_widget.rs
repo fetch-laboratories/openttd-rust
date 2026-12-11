@@ -13,7 +13,7 @@ use crate::window_type::WidgetID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleViewWidgets(WidgetID);
-crate::enum_type::impl_underlying!(VehicleViewWidgets, WidgetID);
+crate::enum_type::impl_underlying!(VehicleViewWidgets, WidgetID; to_underlying);
 
 impl VehicleViewWidgets {
     /// Start or stop this vehicle, and show information about the current state.

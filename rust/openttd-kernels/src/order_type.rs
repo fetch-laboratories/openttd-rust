@@ -84,7 +84,6 @@ impl OrderUnloadType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlag(u8);
-crate::enum_type::impl_underlying!(OrderNonStopFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -101,7 +100,7 @@ impl OrderNonStopFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CloneOptions(u8);
-crate::enum_type::impl_underlying!(CloneOptions, u8);
+crate::enum_type::impl_underlying!(CloneOptions, u8; from_underlying);
 
 impl CloneOptions {
     /// Share the source's order list.
@@ -137,7 +136,6 @@ impl OrderStopLocation {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlag(u8);
-crate::enum_type::impl_underlying!(OrderDepotTypeFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -154,7 +152,6 @@ impl OrderDepotTypeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlag(u8);
-crate::enum_type::impl_underlying!(OrderDepotActionFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -446,7 +443,7 @@ impl OrderConditionComparator {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifyOrderFlags(u8);
-crate::enum_type::impl_underlying!(ModifyOrderFlags, u8);
+crate::enum_type::impl_underlying!(ModifyOrderFlags, u8; from_underlying);
 
 impl ModifyOrderFlags {
     /// Passes an `OrderNonStopFlags`.
@@ -475,7 +472,7 @@ impl ModifyOrderFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotAction(u8);
-crate::enum_type::impl_underlying!(OrderDepotAction, u8);
+crate::enum_type::impl_underlying!(OrderDepotAction, u8; from_underlying);
 
 #[allow(
     non_upper_case_globals,
@@ -498,7 +495,7 @@ impl OrderDepotAction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifyTimetableFlags(u8);
-crate::enum_type::impl_underlying!(ModifyTimetableFlags, u8);
+crate::enum_type::impl_underlying!(ModifyTimetableFlags, u8; from_underlying);
 
 impl ModifyTimetableFlags {
     /// Set wait time.

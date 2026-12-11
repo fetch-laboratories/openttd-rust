@@ -94,7 +94,7 @@ impl AircraftSubType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirVehicleFlags(u8);
-crate::enum_type::impl_underlying!(AirVehicleFlags, u8);
+crate::enum_type::impl_underlying!(AirVehicleFlags, u8; to_underlying);
 impl AirVehicleFlags {
     /// Next destination is too far away.
     pub const VAF_DEST_TOO_FAR: Self = Self(0);

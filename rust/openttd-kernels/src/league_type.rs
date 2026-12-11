@@ -5,7 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeagueTableID(u8);
-crate::strong_typedef_type::impl_base!(LeagueTableID, u8);
+crate::strong_typedef_type::impl_base!(LeagueTableID, u8; base);
 impl LeagueTableID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);
@@ -18,7 +18,6 @@ impl LeagueTableID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LeagueTableElementID(u16);
-crate::strong_typedef_type::impl_base!(LeagueTableElementID, u16);
 impl LeagueTableElementID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);
@@ -36,7 +35,6 @@ pub struct LeagueTableElement {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkType(u8);
-crate::enum_type::impl_underlying!(LinkType, u8);
 impl LinkType {
     /// No link
     pub const LT_NONE: Self = Self(0);

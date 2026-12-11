@@ -12,7 +12,6 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DoCommandFlag(u8);
-crate::enum_type::impl_underlying!(DoCommandFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -47,7 +46,6 @@ impl DoCommandFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlag(u8);
-crate::enum_type::impl_underlying!(CommandFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -133,7 +131,7 @@ impl DoCommandFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlags(u16);
-crate::strong_typedef_type::impl_base!(CommandFlags, u16);
+crate::strong_typedef_type::impl_base!(CommandFlags, u16; #[cfg(test)] base, from_base);
 
 impl CommandFlags {
     /// Empty native bit set.
@@ -496,7 +494,7 @@ impl Commands {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandPauseLevel(u8);
-crate::enum_type::impl_underlying!(CommandPauseLevel, u8);
+crate::enum_type::impl_underlying!(CommandPauseLevel, u8; #[cfg(test)] to_underlying, from_underlying);
 
 #[allow(
     non_upper_case_globals,

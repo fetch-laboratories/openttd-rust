@@ -54,7 +54,7 @@ use crate::tree_map::{
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtraTreePlacement(u8);
-crate::enum_type::impl_underlying!(ExtraTreePlacement, u8);
+crate::enum_type::impl_underlying!(ExtraTreePlacement, u8; #[cfg(test)] from_underlying);
 impl ExtraTreePlacement {
     /// Grow trees on tiles that have them but don't spread to new ones
     pub const ETP_NO_SPREAD: Self = Self(0);

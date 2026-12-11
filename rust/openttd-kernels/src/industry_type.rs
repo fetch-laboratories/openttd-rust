@@ -76,7 +76,7 @@ pub const INDUSTRY_COMPLETED: i32 = 3;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryRandomTrigger(u8);
-crate::enum_type::impl_underlying!(IndustryRandomTrigger, u8);
+crate::enum_type::impl_underlying!(IndustryRandomTrigger, u8; from_underlying);
 
 #[allow(
     non_upper_case_globals,
@@ -145,7 +145,7 @@ impl IndustryAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAnimationTriggers(u8);
-crate::strong_typedef_type::impl_base!(IndustryAnimationTriggers, u8);
+crate::strong_typedef_type::impl_base!(IndustryAnimationTriggers, u8; from_base);
 impl IndustryAnimationTriggers {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);

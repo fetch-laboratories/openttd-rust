@@ -25,7 +25,7 @@ pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CustomVehicleSpriteNum(u32);
-crate::enum_type::impl_underlying!(CustomVehicleSpriteNum, u32);
+crate::enum_type::impl_underlying!(CustomVehicleSpriteNum, u32; to_underlying);
 
 impl CustomVehicleSpriteNum {
     /// Vehicle sprite from `NewGRF`.

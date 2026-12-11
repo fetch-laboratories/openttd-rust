@@ -146,4 +146,4 @@ impl Foundation {
     pub const FOUNDATION_INVALID: Self = Self(255);
 }
 
-crate::base_bitset_type::impl_bitset_ops!(Slope);
+crate::base_bitset_type::impl_bitset_ops!(Slope; intersection, complement);

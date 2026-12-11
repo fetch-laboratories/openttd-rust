@@ -36,7 +36,7 @@ pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MixedCargoType(u8);
-crate::enum_type::impl_underlying!(MixedCargoType, u8);
+crate::enum_type::impl_underlying!(MixedCargoType, u8; from_underlying);
 impl MixedCargoType {
     /// Cargo can be livestock or fruit.
     pub const MCT_LIVESTOCK_FRUIT: Self = Self(0);

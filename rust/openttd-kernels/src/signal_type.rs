@@ -23,7 +23,7 @@ crate::enum_type::impl_underlying!(SignalType, u8);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignalState(u8);
-crate::enum_type::impl_underlying!(SignalState, u8);
+crate::enum_type::impl_underlying!(SignalState, u8; to_underlying);
 
 impl SignalVariant {
     /// Light signal

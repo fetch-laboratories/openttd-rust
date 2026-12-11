@@ -27,7 +27,7 @@ use crate::track_type::{Track, TrackBits, Trackdir};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTileType(u8);
-crate::enum_type::impl_underlying!(RailTileType, u8);
+crate::enum_type::impl_underlying!(RailTileType, u8; #[cfg(test)] to_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RailTileType {
@@ -43,7 +43,7 @@ impl RailTileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailGroundType(u8);
-crate::enum_type::impl_underlying!(RailGroundType, u8);
+crate::enum_type::impl_underlying!(RailGroundType, u8; #[cfg(test)] to_underlying, #[cfg(feature = "native-test-support")] from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RailGroundType {
