@@ -18,6 +18,8 @@ Both guard forms are understood: `#ifdef WITH_RUST ... #else <original>
 
 import argparse
 import ast
+import contextlib
+import fcntl
 import hashlib
 import io
 import json
@@ -25,15 +27,17 @@ import os
 import re
 import runpy
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
-from typing import NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
+import code_lines as code_lines_module
 import vcs
 from code_lines import (
     RUST_EXPORT,
@@ -149,6 +153,38 @@ def git(*args: str) -> str:
     return vcs.git(*args, cwd=ROOT, errors="replace")
 
 
+# Git's empty tree: as the attribute source it gives no path an attribute.
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def diff(*args: str) -> str:
+    """`git diff` reading nothing a cached result's key does not hold: no
+    working-tree, user or system attributes file, no external diff or textconv
+    and no diff environment (#1213). The clone's `info/attributes` is still
+    read, so its bytes are in the key."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name not in ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
+    }
+    return subprocess.check_output(
+        [
+            "git",
+            f"--attr-source={EMPTY_TREE}",
+            "-c",
+            "core.attributesFile=/dev/null",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            *args,
+        ],
+        cwd=ROOT,
+        env=env | {"GIT_ATTR_NOSYSTEM": "1"},
+        text=True,
+        errors="replace",
+    )
+
+
 def classify(text: str) -> list[str]:
     """Tag every line 'cpp' (only without WITH_RUST), 'rust' or 'common'."""
     stack: list[Guard] = []
@@ -224,8 +260,7 @@ def hunks(
     file is not minimal and moves when the file is edited, which would move
     retired and glue while no original line changes. `renames` as in changes().
     """
-    for line in git(
-        "diff",
+    for line in diff(
         "-U0",
         "-M" if renames else "--no-renames",
         "--diff-algorithm=minimal",
@@ -276,7 +311,7 @@ def changes(
     a path's counts would depend on every other file added at that revision.
     """
     rename = "-M" if renames else "--no-renames"
-    fields = git("diff", "--name-status", "-z", rename, base, head).split("\0")
+    fields = diff("--name-status", "-z", rename, base, head).split("\0")
     i = 0
     while i < len(fields) - 1:
         status = fields[i]
@@ -987,6 +1022,95 @@ def function_rows(
     return rows
 
 
+def cache_directory() -> Path:
+    """Shared by every worktree of the clone, as the code-line store is."""
+    import migration
+
+    return migration.COMMON_LOCAL / "growth-inputs"
+
+
+def tool_sources() -> list[Path]:
+    return sorted(Path(__file__).resolve().parent.rglob("*.py"))
+
+
+def cache_key(base: str, head: str, whole_fork: bool, functions: object) -> str:
+    """A result is a function of the pin, the two commits, the flags, the tools,
+    Pygments, Git and the Git settings its diffs still read (#1213)."""
+    key = hashlib.sha256()
+    for part in (BASELINE, base, head, str(whole_fork), json.dumps(functions)):
+        key.update(f"{part}\0".encode())
+    key.update(code_lines_module.pygments.__version__.encode() + b"\0")
+    for path in tool_sources():
+        key.update(hashlib.sha256(path.read_bytes()).digest())
+    regexp = subprocess.run(
+        ["git", "config", "--get-regexp", "^diff\\."],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+    ).stdout
+    common = Path(ROOT, git("rev-parse", "--git-common-dir").strip())
+    attributes = common / "info/attributes"
+    for part in (
+        git("--version").encode(),
+        regexp,
+        attributes.read_bytes() if attributes.is_file() else b"",
+    ):
+        key.update(hashlib.sha256(part).digest())
+    return key.hexdigest()
+
+
+def read_cached(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def cached(key: str, compute: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    """The stored result for KEY, or one computed under the key's lock and
+    stored. A cache that cannot be read, parsed or written costs time and never
+    a result."""
+    directory = cache_directory()
+    path = directory / f"{key}.json"
+    if (value := read_cached(path)) is not None:
+        print(f"port-metrics: result from the cache, {path}", file=sys.stderr)
+        return value
+    with contextlib.ExitStack() as stack:
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            lock = stack.enter_context((directory / f"{key}.lock").open("a+b"))
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        except OSError:
+            pass
+        if (value := read_cached(path)) is not None:
+            print(f"port-metrics: result from the cache, {path}", file=sys.stderr)
+            return value
+        value = json.loads(json.dumps(compute()))
+        temporary = path.with_name(f"{path.name}.{os.getpid()}")
+        try:
+            temporary.write_text(json.dumps(value))
+            os.replace(temporary, path)
+        except OSError:
+            with contextlib.suppress(OSError):
+                temporary.unlink()
+        return value
+
+
+def compute(
+    base: str, head: str, whole_fork: bool, functions: list[str] | None
+) -> dict[str, Any]:
+    keep_code_lines()
+    retired: dict[str, set[int]] = {}
+    result: dict[str, Any] = dict(
+        metrics(base, head, whole_fork, retired_lines=retired)
+    )
+    if functions is not None:
+        result["functions"] = function_rows(functions or AREAS, retired)
+    result["all_lines"] = metrics(base, head, whole_fork, all_lines=True)
+    return result
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument(
@@ -1011,25 +1135,24 @@ def main() -> None:
         "implies --whole-fork",
     )
     args = parser.parse_args()
-    keep_code_lines()
     args.whole_fork |= args.functions is not None
     base = (
         BASELINE
         if args.whole_fork
         else git("merge-base", args.target, args.head).strip()
     )
-    retired: dict[str, set[int]] = {}
-    result = metrics(base, args.head, args.whole_fork, retired_lines=retired)
-    if args.functions is not None:
-        result["functions"] = function_rows(args.functions or AREAS, retired)
-    result["all_lines"] = metrics(base, args.head, args.whole_fork, all_lines=True)
+    head = git("rev-parse", f"{args.head}^{{commit}}").strip()
+    result = cached(
+        cache_key(base, head, args.whole_fork, args.functions),
+        lambda: compute(base, head, args.whole_fork, args.functions),
+    )
     if args.json:
         print(
             json.dumps(
                 dict(
                     result,
                     base=base,
-                    head=git("rev-parse", args.head).strip(),
+                    head=head,
                     metric_version=METRIC_VERSION,
                     metric_implementation=hashlib.sha256(
                         Path(__file__).read_bytes()

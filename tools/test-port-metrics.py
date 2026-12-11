@@ -7,6 +7,8 @@ import io
 import json
 import random
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -36,9 +38,13 @@ class PortMetricsTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        self.cache = Path(cache.name)
         for patch in (
             mock.patch.object(METRICS, "ROOT", self.root),
             mock.patch.object(METRICS, "BASELINE", None),
+            mock.patch.object(METRICS, "cache_directory", return_value=self.cache),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -454,6 +460,115 @@ class PortMetricsTests(unittest.TestCase):
             sum(row["remaining"] for row in result["functions"]),
             result["areas"]["Simulation logic"]["remaining"],
         )
+
+    def run_main(self, *arguments: str) -> tuple[str, str]:
+        output, errors = io.StringIO(), io.StringIO()
+        with (
+            mock.patch("sys.argv", ["port-metrics.py", *arguments]),
+            contextlib.redirect_stdout(output),
+            contextlib.redirect_stderr(errors),
+        ):
+            METRICS.main()
+        return output.getvalue(), errors.getvalue()
+
+    def test_a_result_is_cached_by_revision_and_inputs(self) -> None:
+        """#1213: a second call at the same revisions computes nothing."""
+        self.write(
+            "src/town_cmd.cpp",
+            "#ifdef WITH_RUST\nrust();\n#else\n" + ORIGINAL + "#endif\n",
+        )
+        head = self.commit()
+        tools = self.root / "tools-under-test"
+        tools.mkdir()
+        (tools / "tool.py").write_text("one = 1\n")
+        calls: list[object] = []
+        original = METRICS.metrics
+
+        def counted(*args: object, **kwargs: object) -> object:
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        with (
+            mock.patch.object(METRICS, "metrics", side_effect=counted),
+            mock.patch.object(
+                METRICS, "tool_sources", side_effect=lambda: sorted(tools.glob("*.py"))
+            ),
+        ):
+            for flags in (("--whole-fork",), ("--whole-fork", "--json")):
+                with self.subTest(flags=flags):
+                    first, _ = self.run_main(*flags, "--head", head)
+                    computed = len(calls)
+                    second, notice = self.run_main(*flags, "--head", head)
+                    self.assertEqual(second, first)
+                    self.assertEqual(len(calls), computed)
+                    self.assertIn("result from the cache", notice)
+
+            def misses(*arguments: str) -> bool:
+                before = len(calls)
+                self.run_main(*arguments)
+                return len(calls) > before
+
+            (tools / "tool.py").write_text("one = 2\n")
+            self.assertTrue(misses("--whole-fork", "--head", head))
+            self.assertTrue(misses("--whole-fork", "--head", f"{head}~1"))
+            self.assertTrue(misses("--functions", "Simulation logic", "--head", head))
+            self.assertFalse(misses("--functions", "Simulation logic", "--head", head))
+            self.assertTrue(misses("--functions", "Support", "--head", head))
+            path = "src/town_cmd.cpp"
+            plain = list(METRICS.hunks(METRICS.BASELINE, head, path, path))
+            self.assertTrue(plain)
+            attributes = self.root / ".git/info/attributes"
+            attributes.write_text("*.cpp -diff\n")
+            self.assertNotEqual(
+                list(METRICS.hunks(METRICS.BASELINE, head, path, path)), plain
+            )
+            self.assertTrue(misses("--whole-fork", "--head", head))
+            attributes.unlink()
+        with mock.patch.dict("os.environ", {"GIT_DIFF_OPTS": "--unified=3"}):
+            self.assertEqual(
+                list(METRICS.hunks(METRICS.BASELINE, head, path, path)), plain
+            )
+        for folder in ("", "src/"):
+            with self.subTest(gitattributes=folder):
+                stray = self.root / folder / ".gitattributes"
+                stray.write_text("*.cpp -diff\n")
+                self.assertEqual(
+                    list(METRICS.hunks(METRICS.BASELINE, head, path, path)), plain
+                )
+                stray.unlink()
+
+    def test_calls_together_compute_once_and_a_bad_file_is_replaced(self) -> None:
+        computed: list[int] = []
+        started = threading.Event()
+
+        def compute() -> dict[str, Any]:
+            started.set()
+            computed.append(1)
+            time.sleep(0.3)
+            return {"value": 1}
+
+        results: list[dict[str, Any]] = []
+        threads = [
+            threading.Thread(
+                target=lambda: results.append(METRICS.cached("k", compute))
+            )
+            for _ in range(2)
+        ]
+        with contextlib.redirect_stderr(io.StringIO()):
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(computed, [1])
+            self.assertEqual(results, [{"value": 1}, {"value": 1}])
+            for bad in ("{not json", "[1, 2]"):
+                with self.subTest(bad=bad):
+                    (self.cache / "k.json").write_text(bad)
+                    self.assertEqual(METRICS.cached("k", compute), {"value": 1})
+                    self.assertEqual(
+                        json.loads((self.cache / "k.json").read_text()), {"value": 1}
+                    )
+            self.assertEqual(len(computed), 3)
 
     def test_function_spans_separate_arguments_and_data(self) -> None:
         for text, expected in (
