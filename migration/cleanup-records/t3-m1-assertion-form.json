@@ -30,12 +30,6 @@
     "to": "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess > fn report | allow clippy::inline_always"
   },
   {
-    "kind": "carry",
-    "tool": "rust",
-    "from": "rust/openttd-kernels/src/map_func.rs | impl<'a> World<'a> > fn check | allow clippy::inline_always",
-    "to": "rust/openttd-kernels/src/map_func.rs | impl<'a> World<'a> > fn assertions | allow clippy::inline_always"
-  },
-  {
     "kind": "suppression",
     "tool": "rust",
     "before": 0,
@@ -57,5 +51,17 @@
     "existing_alternatives": "Linking src/openttd.cpp's FatalErrorI, which pulls the game into the probe; or observing only the game's crash reason, which no game run reaches through a failed Rust assertion (#1040).",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the clock native probe, when the timer bodies and their registration are Rust's."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/services_assert.rs | mod tests > fn write_not_reached | allow unsafe_code",
+    "operation": "services_assert::tests::write_not_reached",
+    "source_contract": "`not_reached` passes its caller's `static` file name by pointer and length, which is `record`'s contract for its spans",
+    "reason": "#1190 M1 (#997, root's ruling 1): the test's NOT_REACHED stand-in hands the site it receives to the recorder, so the test observes the caller's file and line; calling the unsafe recorder needs the allow.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with `record`, when no Rust test binds a native assertion entry."
   }
 ]

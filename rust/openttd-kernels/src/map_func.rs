@@ -816,8 +816,7 @@ impl<'a> World<'a> {
         }
     }
     /// Whether the native build asserts: the policy of `native_assert!(world.assertions() => …)`.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
+    #[inline]
     pub(crate) fn assertions(&self) -> bool {
         self.types.assertions()
     }
@@ -926,7 +925,6 @@ mod assertion_tests {
     use super::{Map, tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
     use crate::direction_type::{Axis, DiagDirection, Direction};
     use std::cell::Cell;
-    use std::panic::{AssertUnwindSafe, catch_unwind};
 
     thread_local! {
         static TILE_ADD_ASSERTS: Cell<u32> = const { Cell::new(0) };
@@ -996,13 +994,17 @@ mod assertion_tests {
     #[test]
     fn zero_backend_native_debug_uses_map_geometry() {
         use crate::tile_type::TileIndex;
+        if crate::services_assert::isolate_test_record(
+            "map_func::assertion_tests::zero_backend_native_debug_uses_map_geometry",
+        ) {
+            return;
+        }
         for debug in [false, true] {
             let map = native_map(&0, &7);
-            let calls = Cell::new(0);
             let result =
                 super::with_native_debug(debug, || map.tile_add(TileIndex::from_base(4042), 64));
             assert_eq!(result, TileIndex::from_base(4106));
-            assert_eq!(calls.get(), 0);
+            assert_eq!(crate::services_assert::failure_count(), 0);
         }
     }
 
@@ -1033,36 +1035,34 @@ mod assertion_tests {
         }
     }
 
-    /// The native assertion stops before an invalid table index is used. The
-    /// recording mock stops in test code; production helpers contain no test trap.
+    /// The native assertion stops each direction helper before its invalid table index is
+    /// used: the isolated child's policy ends the process at the failed assertion.
     #[test]
-    fn direction_preconditions_dispatch_the_original_assertion() {
-        if crate::services_assert::isolate_test_record(
-            "map_func::assertion_tests::direction_preconditions_dispatch_the_original_assertion",
+    fn axis_offset_stops_at_its_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "map_func::assertion_tests::axis_offset_stops_at_its_assertion",
         ) {
             return;
         }
-        // Each operation fails its direction assertion once and then indexes past its table,
-        // which the asserting build never reaches.
-        let operations: [fn(); 3] = [
-            || {
-                let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END);
-            },
-            || {
-                let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END);
-            },
-            || {
-                let _ = tile_index_diff_c_by_dir(Direction::DIR_END);
-            },
-        ];
-        for operation in operations {
-            crate::services_assert::clear_failures();
-            let result = catch_unwind(AssertUnwindSafe(operation));
-            assert!(result.is_err());
-            let failures = crate::services_assert::failures();
-            assert_eq!(failures.len(), 1);
-            assert!(failures[0].file.ends_with("map_func.rs"), "{failures:?}");
+        let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END);
+    }
+    #[test]
+    fn diag_direction_offset_stops_at_its_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "map_func::assertion_tests::diag_direction_offset_stops_at_its_assertion",
+        ) {
+            return;
         }
+        let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END);
+    }
+    #[test]
+    fn direction_offset_stops_at_its_assertion() {
+        if crate::services_assert::isolate_test_exit(
+            "map_func::assertion_tests::direction_offset_stops_at_its_assertion",
+        ) {
+            return;
+        }
+        let _ = tile_index_diff_c_by_dir(Direction::DIR_END);
     }
 }
 
@@ -1181,8 +1181,9 @@ mod reporting_tests {
     }
 
     /// Test 7: a reader whose table has no movement table keeps the `live map scalar` panic
-    /// while a returning entry is bound, and reports nothing; a reader with one reports once at
-    /// the failed check and reads on.
+    /// while a returning entry is bound, through `World::kind` and `World::asserted`, and
+    /// reports nothing; a reader with one, or its stripped copy that retries, reports once at
+    /// each failed check and reads on.
     #[test]
     fn only_a_reader_with_a_movement_table_reports() {
         if crate::services_assert::isolate_test_record(
@@ -1201,10 +1202,28 @@ mod reporting_tests {
             .or_else(|| panic.downcast_ref::<&str>().copied());
         assert_eq!(message, Some("live map scalar"));
         assert_eq!(crate::services_assert::failure_count(), 0);
+        // `World::asserted` keeps the same retry condition as `World::kind`.
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            bare.asserted(|m| crate::tile_map::get_tile_type(m, TileIndex::from_base(4)))
+        }));
+        assert!(
+            read.is_err(),
+            "a reader with no movement table has no retry"
+        );
+        assert_eq!(crate::services_assert::failure_count(), 0);
         let reporting = world(&crate::test_tables::MOVEMENT);
         assert_eq!(reporting.kind(TileIndex::from_base(4)), TileType::MP_CLEAR);
+        let stripped = World {
+            types: reporting.types.without_native_assert(),
+            shared: reporting.shared,
+            dimensions: reporting.dimensions,
+        };
+        assert_eq!(
+            stripped.asserted(|m| crate::tile_map::get_tile_type(m, TileIndex::from_base(4))),
+            TileType::MP_CLEAR
+        );
         let failures = crate::services_assert::failures();
-        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert_eq!(failures.len(), 2, "{failures:?}");
         assert_eq!(failures[0].expression, "tile < self.count()");
     }
 }

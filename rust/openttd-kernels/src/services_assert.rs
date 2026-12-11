@@ -15,7 +15,11 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// The native entry of a failed assertion: the predicate's text and the file, each as
 /// pointer and length, and the line. It returns where the build's policy continues.
-pub type Failed = extern "C" fn(*const u8, usize, *const u8, usize, u32);
+///
+/// # Safety
+/// Each pointer addresses its length of initialized bytes, readable for the call; `report`
+/// passes the `static` text of a [`Site`] or of a caller's `Location`.
+pub type Failed = unsafe extern "C" fn(*const u8, usize, *const u8, usize, u32);
 /// The native `NOT_REACHED` at a Rust site: the file as pointer and length, and the line.
 pub type NotReached = extern "C" fn(*const u8, usize, u32);
 
@@ -89,13 +93,16 @@ fn bind_failed(failed: Failed) {
 fn report(expression: &str, file: &str, line: u32) {
     // SAFETY: the module contract: `FAILED` holds only functions of this signature.
     let failed: Failed = unsafe { std::mem::transmute(FAILED.load(Ordering::Acquire)) };
-    failed(
-        expression.as_ptr(),
-        expression.len(),
-        file.as_ptr(),
-        file.len(),
-        line,
-    );
+    // SAFETY: `Failed`'s contract: each span is the whole of a live `&str`.
+    unsafe {
+        failed(
+            expression.as_ptr(),
+            expression.len(),
+            file.as_ptr(),
+            file.len(),
+            line,
+        );
+    }
 }
 
 /// The failure of the assertion at `site`, handed to the native policy.
@@ -273,19 +280,22 @@ static FAILURES: std::sync::Mutex<Vec<Failure>> = std::sync::Mutex::new(Vec::new
 
 /// A failure entry that records each failure and returns, as a build whose policy
 /// continues. Bound in an isolated child, where the test is the only one running.
+///
+/// # Safety
+/// [`Failed`]'s contract: each pointer addresses its length of initialized bytes.
 #[cfg(test)]
 #[allow(
     unsafe_code,
     reason = "Reads the text the failing site passes by pointer"
 )]
-pub(crate) extern "C" fn record(
+pub(crate) unsafe extern "C" fn record(
     expression: *const u8,
     expression_length: usize,
     file: *const u8,
     file_length: usize,
     line: u32,
 ) {
-    // SAFETY: a site passes its `static` text by pointer and length.
+    // SAFETY: this function's contract.
     let text = |data, length| unsafe {
         String::from_utf8_lossy(std::slice::from_raw_parts(data, length)).into_owned()
     };
@@ -566,9 +576,14 @@ mod tests {
 
     /// The `NOT_REACHED` stand-in of the located test: it writes the site it was given, then
     /// ends the child.
+    #[allow(
+        unsafe_code,
+        reason = "Hands the recorder the file span the caller passes by pointer"
+    )]
     extern "C" fn write_not_reached(file: *const u8, file_length: usize, line: u32) {
         // The recorder reads the site's text; the file stands for the expression too.
-        super::record(file, file_length, file, file_length, line);
+        // SAFETY: `not_reached` passes its caller's `static` file name by pointer and length.
+        unsafe { super::record(file, file_length, file, file_length, line) };
         let site = super::failures().pop().expect("the recorded site");
         eprintln!("NOT_REACHED at {}:{}", site.file, site.line);
         std::process::exit(NOT_REACHED_EXIT);

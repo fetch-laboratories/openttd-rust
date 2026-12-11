@@ -47,7 +47,7 @@ POLICIES = (
     ("asserting-release", ("-DNDEBUG", "-DWITH_ASSERT")),
 )
 # `FatalError`'s line for a failed assertion, which the probe's sink writes to stderr.
-FATAL_ASSERTION = re.compile(rb"Assertion failed at line (\d+) of (\S+): ([^\n]*)")
+FATAL_ASSERTION = re.compile(rb"Assertion failed at line (\d+) of (.+?): ([^\n]*)")
 # `SetDate`'s failed assertion as each build reports it: the file that holds the
 # assertion and the text of its predicate (#997). The reference probe compiles the
 # original's `timer_game_calendar.cpp` body from `clock-bodies.inc`.

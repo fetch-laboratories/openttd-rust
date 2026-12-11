@@ -121,7 +121,7 @@ def prepare(
         # original's inline `slope_func.h` helper, and the candidate's Rust site in
         # `script_road.rs` (#997).
         reason = re.search(
-            rb"Reason: NOT_REACHED triggered at line \d+ of (\S+)", run["stdout"]
+            rb"Reason: NOT_REACHED triggered at line \d+ of ([^\r\n]+)", run["stdout"]
         )
         site = b"slope_func.h" if role == "reference" else b"script_road.rs"
         if reason is None or not reason.group(1).endswith(site):
