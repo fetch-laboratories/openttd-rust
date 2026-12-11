@@ -967,16 +967,23 @@ class DeepTests(unittest.TestCase):
         )
         self.assertEqual(self.run_cli(*arguments, "--call-seconds", "6601"), 2)
         self.assertFalse((self.local / "deep").exists())
-        with patch.object(deep, "DEADLINE_MARGIN", 2):
+        # A timing test: the child runs at normal priority, not idle disk and
+        # nice 19, which on a busy host held its start past the budget, and has
+        # 10 s between its deadline and the budget's end; its four scenarios
+        # outlast the deadline (#1170).
+        with (
+            patch.object(deep, "low_priority", lambda command: command),
+            patch.object(deep, "DEADLINE_MARGIN", 10),
+        ):
             with self.subTest("the child stops at its deadline"):
-                self.control(seconds=1)
+                self.control(seconds=3)
                 code, output = self.run_cli_output(
-                    *arguments, "--call-seconds", "4", "sel"
+                    *arguments, "--call-seconds", "14", "sel"
                 )
                 self.assertEqual(code, 3, output)
                 self.assertIn(
                     "deep --continue --jobs 2 --member simulate-soak --member "
-                    "simulate-threaded --call-seconds 4 sel",
+                    "simulate-threaded --call-seconds 14 sel",
                     output,
                 )
                 log = Path(self.record()["members"]["simulate-soak"]["logs"][0])
