@@ -16,7 +16,7 @@ use crate::direction_type::{Axis, DiagDirection};
 /// `IsValidCorner`: rangecheck for `Corner` enumeration.
 #[must_use]
 pub const fn is_valid_corner(corner: Corner) -> bool {
-    corner.to_underlying() < Corner::CORNER_END.to_underlying()
+    corner.lt(Corner::CORNER_END)
 }
 /// `IsSteepSlope`: checks if a slope is steep.
 #[must_use]
@@ -32,7 +32,7 @@ pub fn is_halftile_slope(s: Slope) -> bool {
 /// Non-halftile slopes remain unmodified.
 #[must_use]
 pub const fn remove_halftile_slope(s: Slope) -> Slope {
-    Slope::from_underlying(s.to_underlying() & !Slope::SLOPE_HALFTILE_MASK.to_underlying())
+    s.intersection(Slope::SLOPE_HALFTILE_MASK.complement())
 }
 /// `GetHalftileSlopeCorner`: returns the leveled halftile of a halftile slope.
 ///

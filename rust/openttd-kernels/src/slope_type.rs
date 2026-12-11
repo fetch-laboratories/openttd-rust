@@ -53,9 +53,28 @@ impl Corner {
     pub const CORNER_END: Self = Self(4);
     /// Native `CORNER_INVALID`.
     pub const CORNER_INVALID: Self = Self(255);
+
+    /// `operator <` in a constant expression (`IsValidCorner` is `constexpr`), where the
+    /// `PartialOrd` trait is not usable.
+    #[must_use]
+    pub const fn lt(self, other: Self) -> bool {
+        self.0 < other.0
+    }
 }
 
 impl Slope {
+    /// `operator &` in a constant expression (`RemoveHalftileSlope` is `constexpr`), where
+    /// the operator traits are not usable.
+    #[must_use]
+    pub const fn intersection(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+    /// `operator ~` in a constant expression, where the operator traits are not usable.
+    #[must_use]
+    pub const fn complement(self) -> Self {
+        Self(!self.0)
+    }
+
     /// a flat tile
     pub const SLOPE_FLAT: Self = Self(0);
     /// the west corner of the tile is raised

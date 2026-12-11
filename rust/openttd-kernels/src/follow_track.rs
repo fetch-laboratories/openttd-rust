@@ -55,7 +55,7 @@ impl ErrorCode {
 /// Vehicle facts invariant during a synchronous road search. No search callback
 /// changes road kind or compatible types, owner, display speed or order speed.
 pub(crate) struct RoadContext {
-    pub tram: bool,
+    pub road_tram_type: RoadTramType,
     pub compatible: RoadTypes,
 }
 
@@ -171,16 +171,22 @@ impl CFollowTrackT {
         }
     }
 
+    /// `GetRoadTramType(v->roadtype)`: the road context's road kind where the caller supplies
+    /// one.
+    fn road_tram_type(
+        w: &World<'_>,
+        veh: Option<VehicleRef>,
+        road: Option<&RoadContext>,
+    ) -> RoadTramType {
+        road.map_or_else(
+            || (crate::movement::table(w.shared).road_kind)(deref_veh(veh)),
+            |r| r.road_tram_type,
+        )
+    }
+
     /// `IsTram()`: the road context's road kind where the caller supplies one.
     fn is_tram(&self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
-        self.mode == ROAD
-            && road.map_or_else(
-                || {
-                    (crate::movement::table(w.shared).road_kind)(deref_veh(self.veh))
-                        .to_underlying()
-                },
-                |r| r.tram,
-            )
+        self.mode == ROAD && Self::road_tram_type(w, self.veh, road) == RoadTramType::RTT_TRAM
     }
 
     /// Tests if a tile is a road tile with a single tramtrack (tram can reverse)
@@ -519,10 +525,7 @@ impl CFollowTrackT {
 
         /* road transport is possible only on compatible road types */
         if self.mode == ROAD {
-            let roadtype = w.get_road_type(
-                self.new_tile,
-                RoadTramType::from_underlying(self.is_tram(w, road)),
-            );
+            let roadtype = w.get_road_type(self.new_tile, Self::road_tram_type(w, self.veh, road));
             let compatible_roadtypes = road.map_or_else(
                 || {
                     RoadTypes::from_base((crate::movement::table(w.shared).road_compatible)(

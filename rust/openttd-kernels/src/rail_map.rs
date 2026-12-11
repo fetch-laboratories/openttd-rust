@@ -92,9 +92,8 @@ pub(crate) fn get_rail_ground_type(m: &TileTypeAccess, t: TileIndex) -> Option<R
 
 /// `IsPbsSignal`: is the signal a path based signal?
 #[inline]
-pub const fn is_pbs_signal(s: SignalType) -> bool {
-    s.to_underlying() == SignalType::SIGTYPE_PBS.to_underlying()
-        || s.to_underlying() == SignalType::SIGTYPE_PBS_ONEWAY.to_underlying()
+pub fn is_pbs_signal(s: SignalType) -> bool {
+    s == SignalType::SIGTYPE_PBS || s == SignalType::SIGTYPE_PBS_ONEWAY
 }
 
 #[allow(

@@ -607,7 +607,9 @@ impl<'a> Ctx<'a> {
         }
 
         let b = (self.s.availability)(bridge_type);
-        if b.avail_year > crate::timer_game_common::calendar_year().base() {
+        if crate::timer_game_calendar::CalendarYear::from_base(b.avail_year)
+            > crate::timer_game_common::calendar_year()
+        {
             return cmd_error(out);
         }
 

@@ -9,12 +9,7 @@ pub(crate) fn make_void(
     t: TileIndex,
     freeform_edges: impl FnOnce() -> bool,
 ) {
-    crate::tile_map::set_tile_type(
-        w,
-        TileIndex::from_base(t.base()),
-        crate::tile_type::TileType::MP_VOID,
-        freeform_edges,
-    );
+    crate::tile_map::set_tile_type(w, t, crate::tile_type::TileType::MP_VOID, freeform_edges);
     crate::tile_map::set_tile_height(w, t, 0);
     let m = &w.types;
     let _ = (

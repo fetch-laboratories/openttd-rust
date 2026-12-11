@@ -12,16 +12,16 @@
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, DiagDirections, DirDiff, Direction};
 
 /// `IsValidDiagDirection`: checks if an integer value is a valid `DiagDirection`.
-pub const fn is_valid_diag_direction(d: DiagDirection) -> bool {
-    d.to_underlying() < DiagDirection::DIAGDIR_END.to_underlying()
+pub fn is_valid_diag_direction(d: DiagDirection) -> bool {
+    d < DiagDirection::DIAGDIR_END
 }
 /// `IsValidDirection`: checks if an integer value is a valid `Direction`.
-pub const fn is_valid_direction(d: Direction) -> bool {
-    d.to_underlying() < Direction::DIR_END.to_underlying()
+pub fn is_valid_direction(d: Direction) -> bool {
+    d < Direction::DIR_END
 }
 /// `IsValidAxis`: checks if an integer value is a valid `Axis`.
-pub const fn is_valid_axis(d: Axis) -> bool {
-    d.to_underlying() < Axis::AXIS_END.to_underlying()
+pub fn is_valid_axis(d: Axis) -> bool {
+    d < Axis::AXIS_END
 }
 /// `IsDiagonalDirection`: checks if a given `Direction` is diagonal.
 pub fn is_diagonal_direction(dir: Direction, check: impl Fn(bool)) -> bool {

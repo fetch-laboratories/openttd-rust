@@ -236,7 +236,7 @@ impl<'a> CYapfRoad<'a> {
     #[inline]
     fn road_context(&self) -> &RoadContext {
         self.road.get_or_init(|| RoadContext {
-            tram: self.road_tram_type().to_underlying(),
+            road_tram_type: self.road_tram_type(),
             compatible: RoadTypes::from_base((crate::movement::table(self.s).road_compatible)(
                 self.vehicle,
             )),
@@ -303,8 +303,9 @@ impl<'a> CYapfRoad<'a> {
 
     /// `SetOrigin`: set origin tile / trackdir mask.
     fn set_origin(&mut self, tile: TileIndex, trackdirs: TrackdirBits) {
-        let is_choice = kill_first_bit_u16(trackdirs.to_underlying())
-            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying();
+        let is_choice =
+            TrackdirBits::from_underlying(kill_first_bit_u16(trackdirs.to_underlying()))
+                != TrackdirBits::TRACKDIR_BIT_NONE;
         let mut tdb = trackdirs;
         while tdb != TrackdirBits::TRACKDIR_BIT_NONE {
             let td = Trackdir::from_underlying(find_first_bit(u64::from(tdb.to_underlying())));
@@ -332,8 +333,9 @@ impl<'a> CYapfRoad<'a> {
     /// `AddMultipleNodes`: add multiple nodes - direct children of the given node.
     #[inline]
     fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
-        let is_choice = kill_first_bit_u16(tf.new_td_bits.to_underlying())
-            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying();
+        let is_choice =
+            TrackdirBits::from_underlying(kill_first_bit_u16(tf.new_td_bits.to_underlying()))
+                != TrackdirBits::TRACKDIR_BIT_NONE;
         let mut rtds = tf.new_td_bits;
         while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
             let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
@@ -619,8 +621,8 @@ impl<'a> CYapfRoad<'a> {
             }
 
             /* if there are more trackdirs available & reachable, we are at the end of segment */
-            if kill_first_bit_u16(f.new_td_bits.to_underlying())
-                != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+            if TrackdirBits::from_underlying(kill_first_bit_u16(f.new_td_bits.to_underlying()))
+                != TrackdirBits::TRACKDIR_BIT_NONE
             {
                 break;
             }
@@ -832,7 +834,7 @@ impl<'a> CYapfRoad<'a> {
          * However, when going to a station the (initial) destination
          * tile might not be a station, but a junction, in which case
          * this method forces the vehicle to jump in circles. */
-        if tile == self.settings.dest_tile
+        if tile == TileIndex::from_base(self.settings.dest_tile)
             && !self
                 .vehicle
                 .current_order()

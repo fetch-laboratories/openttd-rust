@@ -1501,12 +1501,8 @@ impl MovementServices {
                         if !(self.vehicle().play_vehicle_sound)(
                             v,
                             crate::newgrf_sound::VehicleSoundEvent::VSE_TUNNEL,
-                        ) && crate::engine_type::EngineClass::from_underlying(
-                            (self.vehicle().engine)(v)
-                                .rail_veh_info()
-                                .engclass()
-                                .to_underlying(),
-                        ) == crate::engine_type::EngineClass::EC_STEAM
+                        ) && (self.vehicle().engine)(v).rail_veh_info().engclass()
+                            == crate::engine_type::EngineClass::EC_STEAM
                         {
                             (self.vehicle().play_sound)(
                                 v,
@@ -1720,11 +1716,7 @@ impl MovementServices {
     /// depot. Negative means next wagon should have left depot n ticks before.
     pub(crate) fn ticks_to_leave_depot(&self, v: crate::train::Handle) -> i32 {
         w::hit(w::MOVE_DEPOT_TICKS);
-        let dir = DiagDirection::from_underlying(
-            World::new(self.shared())
-                .get_rail_depot_direction(v.vehicle().tile())
-                .to_underlying(),
-        );
+        let dir = World::new(self.shared()).get_rail_depot_direction(v.vehicle().tile());
         let length = v.calc_next_vehicle_offset();
         let enter = FRACTCOORDS_ENTER[usize::from(dir.to_underlying())];
         let x_pos = v.vehicle().x_pos();

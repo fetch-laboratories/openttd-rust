@@ -10,7 +10,7 @@
 //! in C++. No world reference survives a call.
 // The `switch` cases keep the original's `if` inside each `case`.
 #![allow(unsafe_code, clippy::collapsible_match)]
-use crate::bitmath_func::{has_bit, kill_first_bit_u32};
+use crate::bitmath_func::{has_bit, kill_first_bit_u16};
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_func::diag_dir_to_axis;
@@ -737,8 +737,8 @@ impl<'a> Pbs<'a> {
         }
 
         if ft.new_td_bits != TrackdirBits::TRACKDIR_BIT_NONE
-            && kill_first_bit_u32(u32::from(ft.new_td_bits.to_underlying()))
-                == u32::from(TrackdirBits::TRACKDIR_BIT_NONE.to_underlying())
+            && TrackdirBits::from_underlying(kill_first_bit_u16(ft.new_td_bits.to_underlying()))
+                == TrackdirBits::TRACKDIR_BIT_NONE
         {
             let td = find_first_trackdir(ft.new_td_bits, |ok| self.check(ok));
             /* PBS signal on next trackdir? Safe position. */

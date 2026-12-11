@@ -955,8 +955,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     /// `AddMultipleNodes`: add multiple nodes - direct children of the given node.
     #[inline]
     fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
-        let is_choice = kill_first_bit_u16(tf.new_td_bits.to_underlying())
-            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying();
+        let is_choice =
+            TrackdirBits::from_underlying(kill_first_bit_u16(tf.new_td_bits.to_underlying()))
+                != TrackdirBits::TRACKDIR_BIT_NONE;
         let mut rtds = tf.new_td_bits;
         while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
             let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
@@ -1132,7 +1133,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     #[inline]
     fn switch_cost(&self, tile1: TileIndex, tile2: TileIndex, exitdir: DiagDirection) -> i32 {
         if self.world.is_plain_rail_tile(tile1) && self.world.is_plain_rail_tile(tile2) {
-            let t1 = kill_first_bit(
+            let t1 = TrackBits::from_underlying(kill_first_bit(
                 (self.world.get_track_bits(tile1)
                     & diagdir_reaches_tracks(
                         reverse_diag_dir(exitdir, |ok| self.check(ok)),
@@ -1141,12 +1142,12 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                         },
                     ))
                 .to_underlying(),
-            ) != TrackBits::TRACK_BIT_NONE.to_underlying();
-            let t2 = kill_first_bit(
+            )) != TrackBits::TRACK_BIT_NONE;
+            let t2 = TrackBits::from_underlying(kill_first_bit(
                 (self.world.get_track_bits(tile2)
                     & diagdir_reaches_tracks(exitdir, |ok| self.check(ok)))
                 .to_underlying(),
-            ) != TrackBits::TRACK_BIT_NONE.to_underlying();
+            )) != TrackBits::TRACK_BIT_NONE;
             if t1 && t2 {
                 return self.penalty(|s| s.rail_doubleslip_penalty);
             }
@@ -1614,8 +1615,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                             td = Trackdir::INVALID_TRACKDIR;
                             break;
                         }
-                        if kill_first_bit_u16(ft.new_td_bits.to_underlying())
-                            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+                        if TrackdirBits::from_underlying(kill_first_bit_u16(
+                            ft.new_td_bits.to_underlying(),
+                        )) != TrackdirBits::TRACKDIR_BIT_NONE
                         {
                             /* We encountered a junction; it's going to be too complex to
                              * handle this perfectly, so just bail out. There is no simple
@@ -1750,8 +1752,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
 
             /* Check if the next tile is not a choice. */
-            if kill_first_bit_u16(follower_local.new_td_bits.to_underlying())
-                != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+            if TrackdirBits::from_underlying(kill_first_bit_u16(
+                follower_local.new_td_bits.to_underlying(),
+            )) != TrackdirBits::TRACKDIR_BIT_NONE
             {
                 /* More than one segment will follow. Close this one. */
                 end_segment_reason.set(EndSegmentReason::CHOICE_FOLLOWS);
@@ -2303,8 +2306,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
             cur = follower.new_tile;
             self.world.assert_with(|| {
-                kill_first_bit_u16(follower.new_td_bits.to_underlying())
-                    == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+                TrackdirBits::from_underlying(kill_first_bit_u16(
+                    follower.new_td_bits.to_underlying(),
+                )) == TrackdirBits::TRACKDIR_BIT_NONE
             });
             cur_td = find_first_trackdir(follower.new_td_bits, |ok| self.check(ok));
         }

@@ -35,23 +35,23 @@ pub fn set_trackdir_bit_iterator(bits: TrackdirBits) -> impl Iterator<Item = Tra
 }
 
 /// `IsValidTrack`: checks if a Track is valid. Use this in an `assert()`.
-pub const fn is_valid_track(track: Track) -> bool {
-    track.to_underlying() < Track::TRACK_END.to_underlying()
+pub fn is_valid_track(track: Track) -> bool {
+    track < Track::TRACK_END
 }
 
 /// `IsValidTrackdirForRoadVehicle`: checks if a Trackdir is valid for road vehicles.
 /// Use this in an `assert()`.
-pub const fn is_valid_trackdir_for_road_vehicle(trackdir: Trackdir) -> bool {
-    trackdir.to_underlying() < Trackdir::TRACKDIR_END.to_underlying()
+pub fn is_valid_trackdir_for_road_vehicle(trackdir: Trackdir) -> bool {
+    trackdir < Trackdir::TRACKDIR_END
 }
 
 /// `IsValidTrackdir`: checks if a Trackdir is valid for non-road vehicles.
 /// Use this in an `assert()`.
-pub const fn is_valid_trackdir(trackdir: Trackdir) -> bool {
-    trackdir.to_underlying() != Trackdir::INVALID_TRACKDIR.to_underlying()
-        && (1_u32.wrapping_shl(trackdir.to_underlying() as u32)
-            & TrackdirBits::TRACKDIR_BIT_MASK.to_underlying() as u32)
-            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying() as u32
+pub fn is_valid_trackdir(trackdir: Trackdir) -> bool {
+    trackdir != Trackdir::INVALID_TRACKDIR
+        && (1_u32.wrapping_shl(u32::from(trackdir.to_underlying()))
+            & u32::from(TrackdirBits::TRACKDIR_BIT_MASK.to_underlying()))
+            != u32::from(TrackdirBits::TRACKDIR_BIT_NONE.to_underlying())
 }
 
 /// `AxisToTrack`: convert an Axis to the corresponding Track. `AXIS_X` -> `TRACK_X`,
@@ -160,11 +160,11 @@ pub fn remove_first_trackdir(
 ///
 /// This function returns the first Track found in the `TrackBits` value as Track-value.
 /// It returns `INVALID_TRACK` if the parameter is `TRACK_BIT_NONE`.
-pub const fn find_first_track(tracks: TrackBits) -> Track {
-    if tracks.to_underlying() == TrackBits::TRACK_BIT_NONE.to_underlying() {
+pub fn find_first_track(tracks: TrackBits) -> Track {
+    if tracks == TrackBits::TRACK_BIT_NONE {
         Track::INVALID_TRACK
     } else {
-        Track::from_underlying(find_first_bit(tracks.to_underlying() as u64))
+        Track::from_underlying(find_first_bit(u64::from(tracks.to_underlying())))
     }
 }
 
@@ -185,8 +185,9 @@ pub fn track_to_opposite_track(t: Track, check: impl Fn(bool) + Copy) -> Track {
 /// convert two or more tracks to one track the parameter must contain only one track.
 pub fn track_bits_to_track(tracks: TrackBits, check: impl Fn(bool) + Copy) -> Track {
     if !(tracks != TrackBits::TRACK_BIT_NONE
-        && kill_first_bit((tracks & TrackBits::TRACK_BIT_MASK).to_underlying())
-            == TrackBits::TRACK_BIT_NONE.to_underlying())
+        && TrackBits::from_underlying(kill_first_bit(
+            (tracks & TrackBits::TRACK_BIT_MASK).to_underlying(),
+        )) == TrackBits::TRACK_BIT_NONE)
     {
         check(false);
     }
@@ -689,18 +690,18 @@ pub fn is_diagonal_trackdir(trackdir: Trackdir, check: impl Fn(bool) + Copy) -> 
 /// `TracksOverlap`: checks if the given tracks overlap, ie form a crossing. Basically this
 /// means when there is more than one track on the tile, except when there are two parallel
 /// tracks.
-pub const fn tracks_overlap(bits: TrackBits) -> bool {
+pub fn tracks_overlap(bits: TrackBits) -> bool {
     /* With no, or only one track, there is no overlap */
-    if bits.to_underlying() == TrackBits::TRACK_BIT_NONE.to_underlying()
-        || kill_first_bit(bits.to_underlying()) == TrackBits::TRACK_BIT_NONE.to_underlying()
+    if bits == TrackBits::TRACK_BIT_NONE
+        || TrackBits::from_underlying(kill_first_bit(bits.to_underlying()))
+            == TrackBits::TRACK_BIT_NONE
     {
         return false;
     }
     /* We know that there are at least two tracks present. When there are more
      * than 2 tracks, they will surely overlap. When there are two, they will
      * always overlap unless they are lower & upper or right & left. */
-    bits.to_underlying() != TrackBits::TRACK_BIT_HORZ.to_underlying()
-        && bits.to_underlying() != TrackBits::TRACK_BIT_VERT.to_underlying()
+    bits != TrackBits::TRACK_BIT_HORZ && bits != TrackBits::TRACK_BIT_VERT
 }
 
 /// `TrackOverlapsTracks`: check if a given track is contained within or overlaps some other

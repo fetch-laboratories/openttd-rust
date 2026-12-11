@@ -965,9 +965,8 @@ impl<'a> Ctx<'a> {
                  * @li if build on slopes is disabled */
                 if (is_straight_road(other, self.check())
                     && (other
-                        & INVALID_TILEH_SLOPES_ROAD[0][usize::from(
-                            tileh.to_underlying() & Slope::SLOPE_ELEVATED.to_underlying(),
-                        )])
+                        & INVALID_TILEH_SLOPES_ROAD[0]
+                            [usize::from((tileh & Slope::SLOPE_ELEVATED).to_underlying())])
                         != RoadBits::ROAD_NONE)
                     || (tileh != Slope::SLOPE_FLAT && !(self.shared.build_on_slopes)())
                 {
@@ -987,9 +986,8 @@ impl<'a> Ctx<'a> {
                 if tileh != Slope::SLOPE_FLAT
                     && present != RoadBits::ROAD_NONE
                     && (present
-                        & INVALID_TILEH_SLOPES_ROAD[0][usize::from(
-                            tileh.to_underlying() & Slope::SLOPE_ELEVATED.to_underlying(),
-                        )])
+                        & INVALID_TILEH_SLOPES_ROAD[0]
+                            [usize::from((tileh & Slope::SLOPE_ELEVATED).to_underlying())])
                         == present
                 {
                     return cmd_error(cost);
