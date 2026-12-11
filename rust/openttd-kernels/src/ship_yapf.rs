@@ -120,9 +120,9 @@ pub struct Input {
     reason = "reads the settings catalog's process-lifetime addresses"
 )]
 fn ship_input(s: &Services, v: VehicleRef) -> Input {
-    let tile = v.tile().0;
-    let dest_tile = v.dest_tile().0;
-    let direction = v.direction().0;
+    let tile = v.tile().base();
+    let dest_tile = v.dest_tile().base();
+    let direction = v.direction().to_underlying();
     let svi = (crate::movement::table(s).vehicle().engine)(v).ship_veh_info();
     let settings = s.settings();
     // SAFETY: The settings catalog holds canonical process-lifetime addresses.
@@ -1428,7 +1428,7 @@ pub(crate) fn find_water_region_path(
 
     if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
         let station_id = v.v.current_order().destination().to_station_id();
-        let station = (v.s.base_station)(station_id.0);
+        let station = (v.s.base_station)(station_id.base());
         // SAFETY: The shared table returns the static station command table.
         let commands = unsafe { &*(v.s.station_commands)() };
         for tile in (commands.tile_area)(station, StationType::Dock.to_underlying())
@@ -1702,9 +1702,9 @@ mod tests {
         );
         // SAFETY: The record is live and owned by this test.
         unsafe {
-            (*record).tile = TileIndex(1111);
-            (*record).dest_tile = TileIndex(2222);
-            (*record).direction = crate::direction_type::Direction(5);
+            (*record).tile = TileIndex::from_base(1111);
+            (*record).dest_tile = TileIndex::from_base(2222);
+            (*record).direction = crate::direction_type::Direction::from_underlying(5);
         }
         let input = ship_input(&s, VehicleRef(NonNull::new(record).unwrap()));
         assert_eq!(
