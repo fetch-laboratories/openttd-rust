@@ -797,10 +797,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
         /* num_dests is at least 1 if there is any cargo as
          * StationID::Invalid() is also a destination.
          */
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "the original's static_cast<uint> of the map size"
-        )]
+        // The original's `static_cast<uint>` of the map size.
         let num_dests = list.map_or(0, |list| list.map_size() as u32);
         /* Average amount of cargo per next hop, but prefer solitary stations
          * with only one or two next hops. They are allowed to have more
