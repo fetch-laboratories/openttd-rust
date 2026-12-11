@@ -62,14 +62,17 @@ fn tile_height(m: &TileTypeAccess, t: TileIndex) -> Option<i32> {
 #[inline(always)]
 #[allow(clippy::cast_possible_truncation)] // trailing_zeros is in 0..=32.
 fn corners(m: &TileTypeAccess, t: TileIndex, x: u32, y: u32) -> Option<[i32; 4]> {
-    m.available(t)?;
+    // The original reads `TileHeight(tile)` first of the four; its range assertion is the
+    // first that can fail, since the coordinate arithmetic asserts nothing, and its
+    // `require_range` refuses an empty allocation before `Map::MaxY`'s subtraction.
+    let north = tile_height(m, t)?;
     let map = crate::map_func::Map::from_log_x(x.trailing_zeros());
     let x1 = map.tile_x(t);
     let y1 = map.tile_y(t);
     let x2 = (x1 + 1).min(map.max_x());
     let y2 = (y1 + 1).min(crate::map_func::Map::max_y(y));
     Some([
-        tile_height(m, t)?,                   // N corner
+        north,                                // N corner
         tile_height(m, map.tile_xy(x2, y1))?, // W corner
         tile_height(m, map.tile_xy(x1, y2))?, // E corner
         tile_height(m, map.tile_xy(x2, y2))?, // S corner
