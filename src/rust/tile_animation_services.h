@@ -12,6 +12,5 @@
 #include "../tile_cmd.h"
 #include "../map_func.h"
 #include "../landscape.h"
-inline int32_t OpenTTDTileMaxPixelZ(uint32_t tile) noexcept { return GetTileMaxPixelZ(TileIndex(tile)); }
 inline int OpenTTDTileMaxZ(TileIndex tile) noexcept { return GetTileMaxZ(tile); }
 #endif

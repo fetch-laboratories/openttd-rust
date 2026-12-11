@@ -495,11 +495,6 @@ impl<'a> Ctx<'a> {
     fn town_index(&self, tile: TileIndex) -> TownID {
         TownID::from_base((self.s.town_index)(tile.base()))
     }
-    /// `GetIndustryIndex`.
-    fn industry_index(&self, tile: TileIndex) -> IndustryID {
-        // SAFETY: Live immutable table.
-        IndustryID::from_base(unsafe { ((*self.c.industry_tile).industry_index)(tile.base()) })
-    }
     fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
         crate::industry::stations_near((self.c.industry_owner)(industry))
     }
@@ -676,7 +671,7 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, state: *mut Ser
         if kind == TileType::MP_HOUSE {
             flat_insert(&mut towns, c.town_index(tile));
         } else if kind == TileType::MP_INDUSTRY {
-            flat_insert(&mut industries, c.industry_index(tile));
+            flat_insert(&mut industries, world.get_industry_index(tile));
         }
     }
     let id = (c.c.id)(st);
@@ -731,7 +726,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         let world = crate::map_func::World::new(c.s);
         for tile in location.tiles(c.map) {
             if world.is_tile_type(tile, TileType::MP_INDUSTRY)
-                && c.industry_index(tile) == industry_id
+                && world.get_industry_index(tile) == industry_id
             {
                 // SAFETY: Live owner; immediate mutation.
                 unsafe {
@@ -815,7 +810,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
         }
         if kind == TileType::MP_INDUSTRY {
-            let i = (c.c.industry_by_id)(c.industry_index(tile));
+            let i = (c.c.industry_by_id)(world.get_industry_index(tile));
             // An industry with a neutral station cannot be served by this station.
             if (c.s.station_serve_neutral)() || (c.c.industry_neutral)(i).is_null() {
                 // SAFETY: Live industry owner; immediate mutation.
@@ -978,7 +973,7 @@ pub(crate) fn production_around_tiles(
     // everything except industries.
     for tile in ta.tiles(c.map) {
         if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
-            flat_insert(&mut industries, c.industry_index(tile));
+            flat_insert(&mut industries, world.get_industry_index(tile));
         }
         crate::tile_cmd::add_produced_cargo(&world, tile, &mut produced, c);
     }
@@ -1026,7 +1021,7 @@ pub(crate) fn acceptance_around_tiles(
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)((c.c.industry_by_id)(c.industry_index(tile))).is_null()
+            && !(c.c.industry_neutral)((c.c.industry_by_id)(world.get_industry_index(tile))).is_null()
         {
             continue;
         }

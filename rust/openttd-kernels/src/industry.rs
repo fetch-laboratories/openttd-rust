@@ -243,7 +243,7 @@ pub(crate) fn tile_belongs_to_industry(
     index: IndustryID,
 ) -> bool {
     world.is_tile_type(tile, TileType::MP_INDUSTRY)
-        && world.asserted(|m| crate::industry_map::get_industry_index(m, tile)) == index
+        && world.get_industry_index(tile) == index
 }
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(owner: *mut Industry) -> bool {
@@ -944,18 +944,6 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
         }
     }
 }
-/// # Safety
-/// As `transport_industry_goods`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_transport_abi(
-    i: *mut c_void,
-    owner: *mut Industry,
-    minimal_cargo: u8,
-    recession: bool,
-    services: *const Services,
-) -> u8 {
-    u8::from(unsafe { transport_industry_goods(i, owner, minimal_cargo, recession, &*services) })
-}
 /// `TransportIndustryGoods`: move the waiting produced cargo of an industry to its
 /// stations; whether any cargo moved.
 /// # Safety
@@ -965,19 +953,14 @@ pub unsafe extern "C" fn openttd_rust_industry_transport_abi(
     clippy::cast_possible_truncation,
     reason = "TransportIndustryGoods keeps the original's implicit C++ integer conversions"
 )]
-unsafe fn transport_industry_goods(
-    i: *mut c_void,
-    owner: *mut Industry,
-    minimal_cargo: u8,
-    recession: bool,
-    s: &Services,
-) -> bool {
+unsafe fn transport_industry_goods(i: *mut c_void, owner: *mut Industry, s: &Services) -> bool {
+    let indspec = spec_of(owner);
     let mut moved_cargo = false;
     let mut catchment = None;
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         let mut cw = unsafe { u32::from((*p).waiting).min(u32::from(u8::MAX)) };
-        if cw <= u32::from(minimal_cargo)
+        if cw <= u32::from(unsafe { (*indspec).minimal_cargo })
             || unsafe { !is_valid_cargo_type(CargoType::from_base((*p).cargo)) }
         {
             continue;
@@ -986,7 +969,7 @@ unsafe fn transport_industry_goods(
             (*p).waiting = (*p).waiting.wrapping_sub(cw as u16);
         }
         // fluctuating economy?
-        if recession {
+        if crate::economy_func::economy_is_in_recession() {
             cw = cw.div_ceil(2);
         }
         unsafe {
@@ -2762,7 +2745,6 @@ crate::abi::layouts! {
         industry,
 
         edge_distance,
-        tile_height,
         set_company,
         temporary_shell,
         ignore_restrictions,
@@ -2821,11 +2803,7 @@ crate::abi::layouts! {
         set_completed,
         reset_construction,
         industry,
-        industry_index,
         toffee_offset,
-        transport,
-        build_oilrig,
-        pixel_max_z,
         resolver,
     };
     "OpenTTDIndustryPair" ["industry"] => Pair { first, second, };
@@ -2894,7 +2872,6 @@ crate::abi::layouts! {
         neutral_station,
         cleanup_tile,
         restoration,
-        delete_oilrig,
         clear_docking,
         industry_field,
         disassociate_field,
@@ -3392,7 +3369,6 @@ mod production_policy_tests {
             town_position: unreachable1,
             industry: unreachable1,
             edge_distance: unreachable2,
-            tile_height: unreachable1,
             set_company: unreachable1,
             temporary_shell: unreachable3,
             ignore_restrictions: crate::test_tables::unreachable0,

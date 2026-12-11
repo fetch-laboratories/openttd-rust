@@ -733,11 +733,7 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
         set_completed: unreachable1,
         reset_construction: unreachable1,
         industry: unreachable1,
-        industry_index: unreachable1,
         toffee_offset: unreachable1,
-        transport: unreachable1,
-        build_oilrig: unreachable1,
-        pixel_max_z: unreachable1,
         resolver: unreachable0,
     };
 
@@ -1740,7 +1736,6 @@ pub(crate) const INDUSTRY_LIFECYCLE: crate::industry::LifecycleServices =
         neutral_station: unreachable1,
         cleanup_tile: unreachable1,
         restoration: ptr::null(),
-        delete_oilrig: unreachable1,
         clear_docking: unreachable1,
         industry_field: unreachable2,
         disassociate_field: unreachable1,

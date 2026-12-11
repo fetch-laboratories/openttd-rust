@@ -1290,8 +1290,7 @@ void UpdateStationDockingTiles(Station *st)
 
 void BuildOilRig(TileIndex tile)
 {
-	CommandCost ignored;
-	openttd_rust_station_build_oilrig(&GetRustStationCommandServices(), RustCommandCost(&ignored), tile.base());
+	openttd_rust_station_build_oilrig(&GetRustStationCommandServices(), tile.base());
 }
 
 void DeleteOilRig(TileIndex tile)

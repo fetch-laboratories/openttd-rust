@@ -68,11 +68,7 @@ pub struct TileServices {
     pub set_completed: unsafe extern "C" fn(u32),
     pub reset_construction: unsafe extern "C" fn(u32),
     pub industry: unsafe extern "C" fn(u32) -> TileIndustry,
-    pub industry_index: unsafe extern "C" fn(u32) -> u16,
     pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
-    pub transport: unsafe extern "C" fn(u32) -> bool,
-    pub build_oilrig: unsafe extern "C" fn(u32),
-    pub pixel_max_z: unsafe extern "C" fn(u32) -> i32,
     /// The industry resolver table, which points at this table.
     pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
 }
@@ -402,10 +398,14 @@ pub(crate) fn animate_tile_industry(
     clippy::cast_possible_wrap,
     reason = "CreateChimneySmoke keeps the original's implicit C++ integer conversions"
 )]
-fn create_chimney_smoke(tile: TileIndex, map: crate::map_func::Map, t: &TileServices) {
+fn create_chimney_smoke(
+    tile: TileIndex,
+    map: crate::map_func::Map,
+    world: &crate::map_func::World<'_>,
+) {
     let x = map.tile_x(tile).wrapping_mul(TILE_SIZE);
     let y = map.tile_y(tile).wrapping_mul(TILE_SIZE);
-    let z = unsafe { (t.pixel_max_z)(tile.base()) };
+    let z = world.tile_max_pixel_z(tile);
     let _ = crate::effect::create_effect_vehicle(
         x.wrapping_add(15) as i32,
         y.wrapping_add(14) as i32,
@@ -413,10 +413,11 @@ fn create_chimney_smoke(tile: TileIndex, map: crate::map_func::Map, t: &TileServ
         EffectVehicleType::EV_CHIMNEY_SMOKE,
     );
 }
-/// `MakeIndustryTileBigger`.
+/// `MakeIndustryTileBigger`, on the tile loop's map view `world`.
 fn make_industry_tile_bigger(
     tile: TileIndex,
     map: crate::map_func::Map,
+    world: &crate::map_func::World<'_>,
     s: &Services,
     c: &ConstructionServices,
     t: &TileServices,
@@ -451,17 +452,19 @@ fn make_industry_tile_bigger(
         return;
     }
     match gfx {
-        IndustryGfx::GFX_POWERPLANT_CHIMNEY => create_chimney_smoke(tile, map, t),
+        IndustryGfx::GFX_POWERPLANT_CHIMNEY => create_chimney_smoke(tile, map, world),
         IndustryGfx::GFX_OILRIG_1 => {
             // Do not require an industry tile to be after the first two GFX_OILRIG_1 tiles
             // (like the default oil rig). Do a proper check to ensure the tiles belong to
             // the same industry and based on that build the oil rig's station.
             let other = tile + map.diff(0, 1);
-            if crate::map_func::World::new(s.shared()).is_tile_type(other, TileType::MP_INDUSTRY)
+            if world.is_tile_type(other, TileType::MP_INDUSTRY)
                 && t.get_industry_gfx(other) == IndustryGfx::GFX_OILRIG_1
-                && unsafe { (t.industry_index)(tile.base()) == (t.industry_index)(other.base()) }
+                && world.get_industry_index(tile) == world.get_industry_index(other)
             {
-                unsafe { (t.build_oilrig)(tile.base()) };
+                // SAFETY: The station command table lives for the process; no borrow
+                // is held across the call.
+                unsafe { crate::station_cmd::build_oil_rig((s.shared().station_commands)(), tile) };
             }
         }
         IndustryGfx::GFX_TOY_FACTORY
@@ -550,18 +553,30 @@ pub(crate) unsafe fn tile_loop(
         );
     };
     if !unsafe { (tiles.completed)(tile.base()) } {
-        make_industry_tile_bigger(tile, map, prod, cons, tiles);
+        make_industry_tile_bigger(tile, map, &world, prod, cons, tiles);
         return;
     }
     if (generation.environment.editor)() {
         return;
     }
-    if unsafe { (tiles.transport)(tile.base()) } {
+    // `TransportIndustryGoods(tile)` begins with `Industry::GetByTile(tile)`.
+    let shared = prod.shared();
+    // SAFETY: The catchment table lives for the process.
+    let catchment = unsafe { &*(shared.station_catchment)() };
+    let shell = crate::industry_map::get_industry_by_tile(
+        &world.types,
+        tile,
+        catchment.industry_by_id,
+        crate::movement::table(shared).native_assert,
+    );
+    if unsafe {
+        super::transport_industry_goods(shell.cast(), (catchment.industry_owner)(shell), prod)
+    } {
         let industry = unsafe { (tiles.industry)(tile.base()) };
         if !unsafe {
             super::trigger_industry_animation(
                 industry.owner,
-                crate::industry_type::IndustryID::from_base((tiles.industry_index)(tile.base())),
+                world.get_industry_index(tile),
                 IndustryAnimationTrigger::CargoDistributed,
                 map.size_x(),
                 prod,

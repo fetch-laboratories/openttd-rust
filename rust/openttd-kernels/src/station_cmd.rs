@@ -5584,25 +5584,39 @@ pub unsafe extern "C" fn openttd_rust_station_check_docking(
 ) {
     unsafe { Ctx::new(s) }.check_for_docking_tile(TileIndex::from_base(tile));
 }
+/// `BuildOilRig`. The station rectangle's `BeforeAddTile` result is discarded in a
+/// cost of its own, as the original's temporary is.
 /// # Safety
-/// Tables and caller-owned ignored result slot remain live for this entry.
+/// Tables and serialized map/pools remain live for this call, which can reenter
+/// industry and station state.
+pub(crate) unsafe fn build_oil_rig(s: *const CommandServicesTable, tile: TileIndex) {
+    let c = unsafe { Ctx::new(s) };
+    // SAFETY: The cost lives for the synchronous body only.
+    unsafe { crate::command::with_cost(c.cost, |ret| c.build_oil_rig(ret, tile)) };
+}
+/// `DeleteOilRig`.
+/// # Safety
+/// Tables remain live; the canonical oilrig shell is destroyed during this call.
+pub(crate) unsafe fn delete_oil_rig(s: *const CommandServicesTable, tile: TileIndex) {
+    unsafe { Ctx::new(s) }.delete_oil_rig(tile);
+}
+/// # Safety
+/// As `build_oil_rig`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_build_oilrig(
     s: *const CommandServicesTable,
-    ret: *mut CommandCost,
     tile: u32,
 ) {
-    let c = unsafe { Ctx::new(s) };
-    c.build_oil_rig(c.c(ret), TileIndex::from_base(tile));
+    unsafe { build_oil_rig(s, TileIndex::from_base(tile)) };
 }
 /// # Safety
-/// Tables remain live; the canonical oilrig shell is destroyed during this call.
+/// As `delete_oil_rig`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_delete_oilrig(
     s: *const CommandServicesTable,
     tile: u32,
 ) {
-    unsafe { Ctx::new(s) }.delete_oil_rig(TileIndex::from_base(tile));
+    unsafe { delete_oil_rig(s, TileIndex::from_base(tile)) };
 }
 /// # Safety
 /// Tables and order/vehicle pools remain live under the game-state mutex.

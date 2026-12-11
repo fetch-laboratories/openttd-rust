@@ -42,7 +42,6 @@ pub struct LifecycleServices {
     pub neutral_station: unsafe extern "C" fn(*mut c_void) -> *mut super::StationHandle,
     pub cleanup_tile: unsafe extern "C" fn(u32) -> CleanupTile,
     pub restoration: *const crate::water::RestorationServices,
-    pub delete_oilrig: unsafe extern "C" fn(u32),
     pub clear_docking: unsafe extern "C" fn(u32),
     pub industry_field: unsafe extern "C" fn(u32, u16) -> bool,
     pub disassociate_field: unsafe extern "C" fn(u32),
@@ -160,7 +159,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
         } else if TileType::from_underlying(observation.kind) == TileType::MP_STATION
             && observation.oilrig
         {
-            (w.delete_oilrig)(tile_cur.base());
+            crate::station_cmd::delete_oil_rig((s.shared().station_commands)(), tile_cur);
         }
     });
     if has_neutral_station {
