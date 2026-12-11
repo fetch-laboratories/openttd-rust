@@ -93,8 +93,7 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     unreachable!()
 }
-/// The shared table of the map [`install_map`] installs, with `native_assert` as its
-/// movement table's assertion handler.
+/// The shared table of the map [`install_map`] installs.
 fn shared() -> Services {
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         ..crate::test_tables::MOVEMENT

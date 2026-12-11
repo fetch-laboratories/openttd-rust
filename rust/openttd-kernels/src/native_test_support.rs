@@ -103,8 +103,8 @@ pub extern "C" fn openttd_test_industry_removal_cost(multiplier: u32) -> i64 {
 /// `GetTileType` through the shared map descriptor.
 /// # Safety
 /// `TileTypeAccess::raw`'s contract holds for the call, and `tile` is on the
-/// map: the reader has no native assertion handler, so a tile off the map
-/// panics where assertions are on.
+/// map: the reader does not report, so a tile off the map panics where
+/// assertions are on.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_shared_tile_type(
     statics: *const MapStatics,

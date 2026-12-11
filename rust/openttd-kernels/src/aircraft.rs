@@ -528,9 +528,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 .cast_signed(),
         )
     }
-    fn clamp(a: i32, min: i32, max: i32) -> i32 {
-        crate::math::clamp(a, min, max)
-    }
     /// `TileVirtXY(x, y)` of `int` coordinates.
     fn tile_virt_xy(&self, x: i32, y: i32) -> TileIndex {
         self.dims()
@@ -1108,8 +1105,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let u = next_part(b);
 
         let (max_x, max_y) = self.map_max_xy();
-        let safe_x = Self::clamp(x, 0, max_x);
-        let mut safe_y = Self::clamp(y.wrapping_sub(1), 0, max_y);
+        let safe_x = crate::math::clamp(x, 0, max_x);
+        let mut safe_y = crate::math::clamp(y.wrapping_sub(1), 0, max_y);
         u.set_x_pos(x);
         u.set_y_pos(
             y.wrapping_sub(
@@ -1119,7 +1116,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             ),
         );
 
-        safe_y = Self::clamp(u.y_pos(), 0, max_y);
+        safe_y = crate::math::clamp(u.y_pos(), 0, max_y);
         u.set_z_pos(self.get_slope_pixel_z(safe_x, safe_y));
         Self::call(|| unsafe { (self.leaves.copy_sprite)(u, b) }); // the shadow is never coloured
 
@@ -1297,8 +1294,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// This function is needed because aircraft can leave the mapborders.
     fn get_tile_height_below_aircraft(&self, v: VehicleRef) -> i32 {
         let (max_x, max_y) = self.map_max_xy();
-        let safe_x = Self::clamp(v.x_pos(), 0, max_x);
-        let safe_y = Self::clamp(v.y_pos(), 0, max_y);
+        let safe_x = crate::math::clamp(v.x_pos(), 0, max_x);
+        let safe_y = crate::math::clamp(v.y_pos(), 0, max_y);
         crate::tile_map::tile_height_in(&self.map, self.tile_virt_xy(safe_x, safe_y))
             .wrapping_mul(TILE_HEIGHT)
             .cast_signed()
@@ -1957,8 +1954,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if v.crashed_counter() < 500 && st.is_null() && v.crashed_counter().is_multiple_of(3) {
             let (max_x, max_y) = self.map_max_xy();
             let z = self.get_slope_pixel_z(
-                Self::clamp(b.x_pos(), 0, max_x),
-                Self::clamp(b.y_pos(), 0, max_y),
+                crate::math::clamp(b.x_pos(), 0, max_x),
+                crate::math::clamp(b.y_pos(), 0, max_y),
             );
             b.set_z_pos(b.z_pos() - 1);
             if b.z_pos() <= z {

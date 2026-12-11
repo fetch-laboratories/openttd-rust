@@ -1412,7 +1412,7 @@ mod tests {
 
     #[test]
     fn each_newgrf_checksum_starts_empty() {
-        extern "C" fn assert_condition(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        extern "C" fn no_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("a native assertion failed");
         }
         extern "C" fn check(id: u32, hash: *const u8) -> bool {
@@ -1431,7 +1431,7 @@ mod tests {
         }
         if crate::services_assert::isolate_test_check(
             "network_client::tests::each_newgrf_checksum_starts_empty",
-            assert_condition,
+            no_failure,
         ) {
             return;
         }

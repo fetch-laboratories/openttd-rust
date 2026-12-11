@@ -517,6 +517,7 @@ fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, 
 
 #[cfg(test)]
 mod tests {
+    use super::{native_assert, native_check};
     extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     /// The parent test process has no marker, so the binder panics before binding.
@@ -562,5 +563,149 @@ mod tests {
             return;
         }
         std::process::exit(super::ASSERT_EXIT_CODE);
+    }
+
+    /// The `NOT_REACHED` stand-in of the located test: it writes the site it was given, then
+    /// ends the child.
+    extern "C" fn write_not_reached(file: *const u8, file_length: usize, line: u32) {
+        // SAFETY: `not_reached` passes its caller's `static` file name by pointer and length.
+        #[allow(
+            unsafe_code,
+            reason = "Reads the file name the caller passes by pointer"
+        )]
+        let file = unsafe { std::slice::from_raw_parts(file, file_length) };
+        eprintln!("NOT_REACHED at {}:{line}", String::from_utf8_lossy(file));
+        std::process::exit(NOT_REACHED_EXIT);
+    }
+    const NOT_REACHED_EXIT: i32 = 89;
+    extern "C" fn unused_not_reached(_: *const u8, _: usize, _: u32) {
+        std::process::abort();
+    }
+
+    /// Test 1 (#997): a failed `native_assert!` hands the entry the text of its own
+    /// predicate, its own file and its own line.
+    #[test]
+    fn a_failed_native_assert_reports_its_own_text_file_and_line() {
+        if super::isolate_test_record(
+            "services_assert::tests::a_failed_native_assert_reports_its_own_text_file_and_line",
+        ) {
+            return;
+        }
+        let (one, two) = (1, 2);
+        let line = line!() + 1;
+        native_assert!(one + 1 == two + 1);
+        assert_eq!(
+            super::failures(),
+            vec![super::Failure {
+                expression: String::from("one + 1 == two + 1"),
+                file: String::from(file!()),
+                line,
+            }]
+        );
+    }
+
+    /// Test 2: with the policy off, `native_assert!` evaluates no predicate, in either arm,
+    /// and reports nothing.
+    #[test]
+    fn native_assert_evaluates_nothing_with_the_policy_off() {
+        if super::isolate_test_record(
+            "services_assert::tests::native_assert_evaluates_nothing_with_the_policy_off",
+        ) {
+            return;
+        }
+        super::bind_test_table(super::record, unused_not_reached, false);
+        let evaluated = std::cell::Cell::new(0);
+        let fails = || {
+            evaluated.set(evaluated.get() + 1);
+            false
+        };
+        native_assert!(fails());
+        native_assert!(false => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (0, 0));
+        super::bind_test_table(super::record, unused_not_reached, true);
+        native_assert!(fails());
+        native_assert!(true => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (2, 2));
+    }
+
+    /// Test 3: `native_check!` evaluates its predicate with the policy off, and only a failure
+    /// crosses to the entry.
+    #[test]
+    fn native_check_evaluates_with_the_policy_off_and_crosses_only_on_failure() {
+        if super::isolate_test_record(
+            "services_assert::tests::native_check_evaluates_with_the_policy_off_and_crosses_only_on_failure",
+        ) {
+            return;
+        }
+        super::bind_test_table(super::record, unused_not_reached, false);
+        let evaluated = std::cell::Cell::new(0);
+        let holds = |value| {
+            evaluated.set(evaluated.get() + 1);
+            value
+        };
+        native_check!(holds(true));
+        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
+        native_check!(holds(false));
+        assert_eq!((evaluated.get(), super::failure_count()), (2, 1));
+        assert_eq!(super::failures()[0].expression, "holds(false)");
+    }
+
+    /// Test 4: a header helper that lost its closure reports its own file and predicate, not
+    /// its caller's: `ReverseTrackdir` asserts `IsValidTrackdirForRoadVehicle(trackdir)`.
+    #[test]
+    fn a_header_helper_reports_its_own_site() {
+        if super::isolate_test_record(
+            "services_assert::tests::a_header_helper_reports_its_own_site",
+        ) {
+            return;
+        }
+        let _ = crate::track_func::reverse_trackdir(crate::track_type::Trackdir::INVALID_TRACKDIR);
+        let failures = super::failures();
+        assert_eq!(failures.len(), 1);
+        assert!(failures[0].file.ends_with("track_func.rs"), "{failures:?}");
+        assert_eq!(
+            failures[0].expression,
+            "is_valid_trackdir_for_road_vehicle(trackdir)"
+        );
+    }
+
+    /// Test 5: the gated forms. `native_check!(POLICY => EXPR)` evaluates with the gate off and
+    /// does not cross; `native_assert!(POLICY => EXPR)` does not evaluate. With the gate on,
+    /// both cross.
+    #[test]
+    fn gated_forms_keep_their_evaluation_and_their_gate() {
+        if super::isolate_test_record(
+            "services_assert::tests::gated_forms_keep_their_evaluation_and_their_gate",
+        ) {
+            return;
+        }
+        let evaluated = std::cell::Cell::new(0);
+        let fails = || {
+            evaluated.set(evaluated.get() + 1);
+            false
+        };
+        native_check!(false => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
+        native_assert!(false => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
+        native_check!(true => fails());
+        native_assert!(true => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (3, 2));
+    }
+
+    /// `NOT_REACHED` reports its Rust caller's file and line to the bound slot (#997).
+    #[test]
+    fn not_reached_reports_its_caller() {
+        const CALL_LINE: u32 = line!() + 10;
+        let marker = format!("NOT_REACHED at {}:{CALL_LINE}", file!());
+        if super::isolate_test_ends(
+            "services_assert::tests::not_reached_reports_its_caller",
+            NOT_REACHED_EXIT,
+            &marker,
+        ) {
+            return;
+        }
+        super::bind_test_table(super::record, write_not_reached, true);
+        super::not_reached();
     }
 }

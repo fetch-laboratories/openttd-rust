@@ -22,7 +22,7 @@ pub(crate) fn get_industry_gfx(shared: &crate::services::Services, t: TileIndex)
 }
 /// `Industry::GetByTile` (`industry.h`): get the industry of the given tile,
 /// `Industry::Get(GetIndustryIndex(tile))`. `GetIndustryIndex` holds the one tile-type
-/// assertion, which `check` takes.
+/// assertion, which a reporting reader reports.
 pub(crate) fn get_industry_by_tile(
     m: &crate::map_func::TileTypeAccess,
     tile: TileIndex,

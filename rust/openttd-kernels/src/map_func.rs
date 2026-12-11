@@ -534,11 +534,6 @@ pub struct ExtendedTileLayout {
     pub m8: u16,
 }
 
-/// The predicate [`TileTypeAccess::require_range`] reports.
-const RANGE_REQUIREMENT: &str = "tile < self.count()";
-/// The predicate [`TileTypeAccess::require_type`] reports.
-const TYPE_REQUIREMENT: &str = "crate::tile_map::get_tile_type_from_fields(&fields) == kind";
-
 /// One shared reader over the audited entry-resolved raw backend.
 /// No clone/copy implementation: allocation validity covers this entry-local
 /// reader's entire lifetime. No map reference or slice is ever formed.
@@ -737,7 +732,10 @@ impl TileTypeAccess {
     pub(crate) fn require_type(&self, tile: TileIndex, kind: TileType) -> Option<TileFields<'_>> {
         let fields = self.require_range(tile)?;
         if self.assertions() && crate::tile_map::get_tile_type_from_fields(&fields) != kind {
-            self.failed_requirement(TYPE_REQUIREMENT, Location::caller())?;
+            self.failed_requirement(
+                "crate::tile_map::get_tile_type_from_fields(&fields) == kind",
+                Location::caller(),
+            )?;
         }
         Some(fields)
     }
@@ -755,7 +753,7 @@ impl TileTypeAccess {
             return None;
         }
         if self.assertions() {
-            self.failed_requirement(RANGE_REQUIREMENT, location)?;
+            self.failed_requirement("tile < self.count()", location)?;
         }
         Some(self.field_addresses(tile))
     }
@@ -1089,5 +1087,118 @@ mod offset_tests {
             ),
             (0x34, 0x12)
         );
+    }
+}
+
+/// How a map reader reports a failed source assertion (#997): at the helper that required the
+/// tile, with the requirer's predicate, once; and not at all where it has no reporting reader.
+#[cfg(test)]
+mod reporting_tests {
+    use super::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::tile_type::{TileIndex, TileType};
+
+    /// A four-tile map of clear tiles but water tile 1, over backing one tile longer than its
+    /// count, and a shared table with `movement` as its movement table.
+    fn world(movement: *const crate::movement::MovementServices) -> World<'static> {
+        let base: Box<[BaseTileLayout]> = (0..5)
+            .map(|tile| BaseTileLayout {
+                kind: if tile == 1 {
+                    TileType::MP_WATER
+                } else {
+                    TileType::MP_CLEAR
+                }
+                .to_underlying()
+                    << 4,
+                height: 0,
+                m2: 0,
+                m1: 0,
+                m3: 0,
+                m4: 0,
+                m5: 0,
+            })
+            .collect();
+        let extended: Box<[ExtendedTileLayout]> = (0..5)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 4,
+                assertions: true,
+            },
+            1,
+        );
+        World::new(Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            movement,
+            ..crate::test_tables::SHARED
+        })))
+    }
+
+    /// Test 6: a failed `require_type` reports the calling helper's file and the requirer's
+    /// predicate, once; a failed `require_range` reports its own predicate, not the type's.
+    #[test]
+    fn requirements_report_the_requiring_helper_and_their_own_predicate() {
+        if crate::services_assert::isolate_test_record(
+            "map_func::reporting_tests::requirements_report_the_requiring_helper_and_their_own_predicate",
+        ) {
+            return;
+        }
+        let w = world(&crate::test_tables::MOVEMENT);
+        // Tile 0 is clear; tile 1 is water, so `IsSnowTile`'s `IsTileType(t, MP_CLEAR)` fails
+        // in the clear-tile reader.
+        assert_eq!(
+            crate::clear_map::is_snow_tile(&w.types, TileIndex::from_base(0)),
+            Some(false)
+        );
+        assert_eq!(crate::services_assert::failure_count(), 0);
+        let _ = crate::clear_map::is_snow_tile(&w.types, TileIndex::from_base(1));
+        let failures = crate::services_assert::failures();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].file.ends_with("clear_map.rs"), "{failures:?}");
+        assert_eq!(
+            failures[0].expression,
+            "crate::tile_map::get_tile_type_from_fields(&fields) == kind"
+        );
+        crate::services_assert::clear_failures();
+        // Tile 4 lies past the map: `GetTileType`'s bounds assertion fails in its own reader.
+        let _ = crate::tile_map::get_tile_type(&w.types, TileIndex::from_base(4));
+        let failures = crate::services_assert::failures();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert!(failures[0].file.ends_with("tile_map.rs"), "{failures:?}");
+        assert_eq!(failures[0].expression, "tile < self.count()");
+    }
+
+    /// Test 7: a reader whose table has no movement table keeps the `live map scalar` panic
+    /// while a returning entry is bound, and reports nothing; a reader with one reports once at
+    /// the failed check and reads on.
+    #[test]
+    fn only_a_reader_with_a_movement_table_reports() {
+        if crate::services_assert::isolate_test_record(
+            "map_func::reporting_tests::only_a_reader_with_a_movement_table_reports",
+        ) {
+            return;
+        }
+        let bare = world(std::ptr::null());
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            bare.kind(TileIndex::from_base(4))
+        }));
+        let panic = read.expect_err("a reader with no movement table has no retry");
+        let message = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        assert_eq!(message, Some("live map scalar"));
+        assert_eq!(crate::services_assert::failure_count(), 0);
+        let reporting = world(&crate::test_tables::MOVEMENT);
+        assert_eq!(reporting.kind(TileIndex::from_base(4)), TileType::MP_CLEAR);
+        let failures = crate::services_assert::failures();
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert_eq!(failures[0].expression, "tile < self.count()");
     }
 }

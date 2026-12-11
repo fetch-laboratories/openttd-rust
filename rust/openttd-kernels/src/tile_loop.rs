@@ -555,9 +555,9 @@ mod comparison_tests {
     }
 
     /// A tile type read with no storage panics, as `World::byte` does: no game reads an
-    /// empty allocation, or a tile off the map under assertions with no native handler,
-    /// whether the bare reader or `World::kind` reads it.
-    /// On the map, the reader with no handler returns each tile's own type.
+    /// empty allocation, or a tile off the map under assertions by a reader that does not
+    /// report, whether the bare reader or `World::kind` reads it.
+    /// On the map, the reader that does not report returns each tile's own type.
     #[test]
     fn tile_type_reader_without_storage_panics() {
         let mut tiles = map_tiles(4096);

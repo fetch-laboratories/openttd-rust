@@ -261,8 +261,8 @@ pub struct AirportMovingData {
 
 /// Original `RotateAirportMovingData`: rotate the airport moving data to another rotation.
 /// `orig` is the original moving data, `rotation` the rotation to apply and `num_tiles_x`
-/// and `num_tiles_y` the size of the airport in tiles. `check` is the native assertion of
-/// `ChangeDir`.
+/// and `num_tiles_y` the size of the airport in tiles. `ChangeDir` keeps its native
+/// assertion.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "RotateAirportMovingData stores each uint expression in the int16_t x or y"

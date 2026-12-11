@@ -341,7 +341,7 @@ impl crate::map_func::World<'_> {
     pub(crate) fn size(&self) -> (u32, u32) {
         (self.dimensions.size_x(), self.size_y())
     }
-    /// Run a header helper with the entry's native handler at each source assertion.
+    /// Run a header helper with the entry's reporting reader at each source assertion.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
@@ -503,7 +503,7 @@ mod tests {
         static MOVEMENT: crate::movement::MovementServices = const { crate::test_tables::MOVEMENT };
     }
     /// A native assertion that returns, counting each failure.
-    extern "C" fn native_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+    extern "C" fn count_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         ASSERTS.set(ASSERTS.get() + 1);
     }
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
@@ -686,7 +686,7 @@ mod tests {
         use crate::slope_type::Slope;
         if crate::services_assert::isolate_test_check(
             "tile_map::tests::failed_world_preconditions_assert_then_read_raw_bits",
-            native_assert,
+            count_failure,
         ) {
             return;
         }
@@ -887,7 +887,7 @@ mod tests {
     fn setters_assert_the_map_size_range() {
         if crate::services_assert::isolate_test_check(
             "tile_map::tests::setters_assert_the_map_size_range",
-            native_assert,
+            count_failure,
         ) {
             return;
         }

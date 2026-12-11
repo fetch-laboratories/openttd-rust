@@ -6,9 +6,9 @@
  */
 
 //! Inline direction helpers from `direction_func.h`.
-//! A failed header precondition calls the native assertion handler. The caller
-//! supplies it lazily; valid inputs cross no boundary and asserts-off keeps the
-//! original computation. No Rust debug/release assertion setting is consulted.
+//! A failed header precondition reports this file's site through the native assertion
+//! policy; valid inputs cross no boundary and asserts-off keeps the original computation.
+//! No Rust debug/release assertion setting is consulted.
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, DiagDirections, DirDiff, Direction};
 use crate::services_assert::native_check;
 

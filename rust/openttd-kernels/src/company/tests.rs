@@ -611,7 +611,7 @@ mod control_tests {
     extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
         log(format!("owner {}", owner.base()));
     }
-    extern "C" fn native_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED.lock().unwrap().push(false);
     }
 
@@ -875,7 +875,7 @@ mod control_tests {
     fn ownership_assertions_precede_error_selection() {
         if crate::services_assert::isolate_test_check(
             "company::tests::control_tests::ownership_assertions_precede_error_selection",
-            native_assert,
+            record_failure,
         ) {
             return;
         }

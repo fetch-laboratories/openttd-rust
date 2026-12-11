@@ -236,8 +236,8 @@ static NEW_DIRECTION_TABLE: [Direction; 9] = [
 ];
 
 /// `GetDirectionTowards`: the direction a vehicle at its position turns to on its way to
-/// `(x, y)`, at most 45 degrees from the direction it faces. `check` is the native
-/// assertion of `DirDifference` and `ChangeDir`.
+/// `(x, y)`, at most 45 degrees from the direction it faces. `DirDifference` and
+/// `ChangeDir` keep their native assertions.
 pub(crate) fn get_direction_towards(v: VehicleRef, x: i32, y: i32) -> Direction {
     let mut i = 0;
 

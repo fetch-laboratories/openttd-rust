@@ -3141,9 +3141,9 @@ pub(crate) mod tests {
         clippy::too_many_lines,
         reason = "one case for each restored assertion, in the plan's order"
     )]
-    fn list_assertions_reach_the_native_check() {
+    fn list_assertions_reach_the_native_policy() {
         if crate::services_assert::isolate_test_check(
-            "cargo_storage::tests::list_assertions_reach_the_native_check",
+            "cargo_storage::tests::list_assertions_reach_the_native_policy",
             record_failed_check,
         ) {
             return;

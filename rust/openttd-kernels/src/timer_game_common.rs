@@ -674,7 +674,7 @@ fn unregister_timer(registry: &mut Registry, timer: *const NativeClockTimer, per
 }
 
 /// `TimerManager<T>::ChangeRegisteredTimerPeriod`: change the period of a registered timer.
-/// `assert_valid` is the native assertion of `RegisterTimer`'s `Validate`.
+/// The native assertion of `RegisterTimer`'s `Validate` is evaluated here in every build.
 #[allow(unsafe_code, reason = "writes the timer's live period")]
 fn change_registered_timer_period(
     registry: &mut Registry,

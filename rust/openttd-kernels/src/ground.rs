@@ -242,9 +242,9 @@ pub(crate) struct TileLoop<'a> {
     pub settings: crate::trees::LoopSettings,
 }
 impl<'a> TileLoop<'a> {
-    /// The batch's context over `world`, whose reader is stripped of its native handler: the
-    /// bodies probe preconditions without assertions ([`ClearTile`]) and report a failed one
-    /// through `World::asserted`, which retries with the shared table's handler.
+    /// The batch's context over `world`, whose reader does not report: the bodies probe
+    /// preconditions without assertions ([`ClearTile`]) and report a failed one through
+    /// `World::asserted`, which retries as a reporting reader.
     #[inline]
     pub(crate) fn new(
         world: &World<'a>,

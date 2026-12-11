@@ -8,9 +8,9 @@
 //! The inline track helpers of `track_func.h`, with their tables from `table/track_data.h`.
 //!
 //! Each helper takes and returns the original's types. A helper whose original asserts, or
-//! calls a helper that asserts, takes the caller's native assertion policy `check` as its
-//! last parameter and reports each failed `assert` there, at the original's position; with
-//! assertions off the original's computation follows.
+//! calls a helper that asserts, reports each failed `assert` with its own site through the
+//! native assertion policy, at the original's position; with assertions off the original's
+//! computation follows.
 use crate::bitmath_func::{clr_bit8, clr_bit16, find_first_bit, has_bit, kill_first_bit};
 use crate::direction_func::{
     change_diag_dir, dir_to_diag_dir, is_valid_axis, is_valid_diag_direction, is_valid_direction,
