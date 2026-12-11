@@ -1853,9 +1853,9 @@ impl Ctx<'_> {
         /* Default stations do not draw pylons under roofs (gfx >= 4) */
         if statspec.is_null() || usize::from(gfx.base()) >= (self.s.tile_flag_count)(statspec) {
             return if gfx.base() < 4 {
-                TileFlags::from_base(1 << TileFlag::Pylons.to_underlying())
+                TileFlags::from_element(TileFlag::Pylons)
             } else {
-                TileFlags::from_base(0)
+                TileFlags::EMPTY
             };
         }
         TileFlags::from_base((self.s.tile_flags)(statspec, gfx.base()))
