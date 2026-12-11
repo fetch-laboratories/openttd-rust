@@ -24,7 +24,7 @@ use crate::engine_type::EngineMiscFlag;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
 use crate::gfx_type::SpriteID;
-use crate::landscape_type::{LandscapeType, LandscapeTypes};
+use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
 use crate::newgrf::{
     GRFFile, GRFFileRef, GrfLoadingStage, GrfMiscBit, GrfMiscBits, GrfSpecFeature,
@@ -878,10 +878,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
 
     // Reset the industries structures
     unsafe {
-        crate::industry::definitions::reset(
-            LandscapeType::from_underlying(s.shared().settings().climate.read()),
-            &*s.industry,
-        );
+        crate::industry::definitions::reset(s.shared().settings().landscape(), &*s.industry);
     }
 
     // Reset the objects.
@@ -916,10 +913,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     reset_new_grf_errors(s);
 
     // Set up the default cargo types
-    crate::cargo_registry::setup_cargo_for_climate(
-        s.cargo(),
-        LandscapeType::from_underlying(unsafe { s.shared().settings().climate.read() }),
-    );
+    crate::cargo_registry::setup_cargo_for_climate(s.cargo(), s.shared().settings().landscape());
 
     // Reset misc GRF features and train list display variables
     (s.global().set_misc_grf_features)(GrfMiscBits::from_base(0).base());

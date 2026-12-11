@@ -42,7 +42,13 @@ impl BadgeSpan {
             return false;
         }
         // SAFETY: The span borrows `len` live badge IDs for this synchronous call.
-        unsafe { std::slice::from_raw_parts(self.data, self.len) }.contains(&index.base())
+        unsafe {
+            std::slice::from_raw_parts(
+                self.data.cast::<crate::newgrf_badge_type::BadgeID>(),
+                self.len,
+            )
+        }
+        .contains(&index)
     }
 }
 

@@ -1268,7 +1268,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 store(location_of_hq, tile);
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
-                    WindowNumber::from_base(i32::from(company.index.base())),
+                    WindowNumber::from(company.index),
                 );
             }
         }
@@ -1613,7 +1613,7 @@ fn clear_tile_object(
                 );
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
-                    WindowNumber::from_base(i32::from(company.index.base())),
+                    WindowNumber::from(company.index),
                 );
                 // SAFETY: The cargo packet table is live.
                 unsafe {

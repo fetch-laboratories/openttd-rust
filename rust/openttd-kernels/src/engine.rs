@@ -287,7 +287,7 @@ fn transport_window(transport: TransportType) -> WindowNumber {
 
 /// `IsInteractiveCompany`: is the user representing `company`?
 fn is_interactive_company(s: &Services, company: CompanyID) -> bool {
-    company.base() == (s.shared().local_company)()
+    company == CompanyID::from_base((s.shared().local_company)())
 }
 
 /// `Engine::IsEnabled`: checks whether the engine is a valid (non-articulated part of an)
@@ -666,7 +666,7 @@ fn enable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
         (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
     }
 
-    if company.base() == (s.shared().local_company)() {
+    if company == CompanyID::from_base((s.shared().local_company)()) {
         (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
 
         /* Update the toolbar. */
@@ -692,7 +692,7 @@ fn disable_engine_for_company(s: &Services, eid: EngineID, company: CompanyID) {
         (s.company.set_avail_roadtypes)(c.company, get_company_road_types(s.types, c.index, true));
     }
 
-    if company.base() == (s.shared().local_company)() {
+    if company == CompanyID::from_base((s.shared().local_company)()) {
         clear_last_variant(s, index(s.capabilities, e), e.r#type());
         (s.add_remove_engine_from_autoreplace_and_build_windows)(e.r#type());
     }

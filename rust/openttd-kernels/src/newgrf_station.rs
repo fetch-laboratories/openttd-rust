@@ -379,13 +379,12 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
             }
 
             /* If any track reaches our exit direction, set the bit in the lower byte */
-            if trackbits.to_underlying()
+            if (trackbits
                 & crate::track_func::diagdir_reaches_tracks(
                     diagdir[i],
                     crate::map_func::native_check,
-                )
-                .to_underlying()
-                != 0
+                ))
+                != crate::track_type::TrackBits::TRACK_BIT_NONE
             {
                 set_bit(&mut res, i as u8);
             }
@@ -1187,7 +1186,7 @@ unsafe fn station_get_newgrf_variable(
             });
         }
         0xF1 => {
-            return if (c.airport_tile)(st) == TileIndex::INVALID.base() {
+            return if TileIndex::from_base((c.airport_tile)(st)) == TileIndex::INVALID {
                 u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying())
             } else {
                 // SAFETY: The command table's airport table lives for the process.
