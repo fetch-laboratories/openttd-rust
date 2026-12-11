@@ -24,6 +24,30 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{axis_to_track, axis_to_track_bits};
 use crate::track_type::{Track, TrackBits};
 
+/// `GetRoadTileType`'s bits of `m5`, shared by the asserting readers and the proofs.
+#[inline]
+fn road_tile_type_of(m5: u8) -> RoadTileType {
+    RoadTileType(gb_u8(m5, 6, 2))
+}
+
+/// `GetRoadBits`' bits of `m5` (`RTT_ROAD`) or `m3` (`RTT_TRAM`).
+#[inline]
+fn road_bits_of(field: u8) -> RoadBits {
+    RoadBits(gb_u8(field, 0, 4))
+}
+
+/// `GetRoadTypeRoad`'s bits of `m4`.
+#[inline]
+fn road_type_road_of(m4: u8) -> RoadType {
+    RoadType(gb_u8(m4, 0, 6))
+}
+
+/// `GetRoadOwner`'s `RTT_ROAD` bits of `m1` (a normal road) or `m7` (any other road tile).
+#[inline]
+fn road_owner_of(field: u8) -> Owner {
+    CompanyID(gb_u8(field, 0, 5))
+}
+
 /// The different types of road tiles.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -70,7 +94,7 @@ impl Roadside {
 #[inline(always)]
 fn get_road_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<RoadTileType> {
     let fields = m.require_type(t, TileType::MP_ROAD)?;
-    Some(RoadTileType(gb_u8(fields.m5(), 6, 2)))
+    Some(road_tile_type_of(fields.m5()))
 }
 
 /// `IsNormalRoad`: return whether a tile is a normal road. Requires
@@ -79,6 +103,21 @@ fn get_road_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<RoadTileType> 
 #[inline(always)]
 fn is_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(get_road_tile_type(m, t)? == RoadTileType::Normal)
+}
+
+/// `IsNormalRoad`'s bits of `m5`, for a tile whose caller has shown it below the allocation's
+/// count and of type `MP_ROAD`, where `GetRoadTileType`'s assertions cannot fail.
+#[inline]
+pub(crate) fn is_normal_road_from_fields(fields: &crate::map_func::TileFields<'_>) -> bool {
+    road_tile_type_of(fields.m5()) == RoadTileType::Normal
+}
+
+/// `GetAllRoadBits`' loads (`GetRoadBits` of `RTT_ROAD` from `m5`, then of `RTT_TRAM` from
+/// `m3`), for a tile whose caller has shown it below the allocation's count and a normal road,
+/// where `GetRoadBits`' `assert(IsNormalRoad(t))` cannot fail.
+#[inline]
+pub(crate) fn get_all_road_bits_from_fields(fields: &crate::map_func::TileFields<'_>) -> RoadBits {
+    road_bits_of(fields.m5()) | road_bits_of(fields.m3())
 }
 
 /// `assert(IsNormalRoad(t))`, the precondition of `GetRoadBits` and
@@ -104,9 +143,9 @@ pub(crate) fn get_road_bits(
 ) -> Option<RoadBits> {
     require_normal_road(m, t)?;
     if rtt == RoadTramType::RTT_TRAM {
-        return Some(RoadBits::from_underlying(gb_u8(m.m3(t)?, 0, 4)));
+        return Some(road_bits_of(m.m3(t)?));
     }
-    Some(RoadBits::from_underlying(gb_u8(m.m5(t)?, 0, 4)))
+    Some(road_bits_of(m.m5(t)?))
 }
 
 /// `GetDisallowedRoadDirections`: gets the disallowed directions. Requires `IsNormalRoad(t)`.
@@ -156,7 +195,7 @@ fn require_may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
 #[inline(always)]
 fn get_road_type_road(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
     require_may_have_road(m, t)?;
-    Some(RoadType::from_underlying(gb_u8(m.m4(t)?, 0, 6)))
+    Some(road_type_road_of(m.m4(t)?))
 }
 
 /// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
@@ -193,6 +232,15 @@ pub(crate) fn has_tile_road_type(
     rtt: RoadTramType,
 ) -> Option<bool> {
     Some(get_road_type(m, t, rtt)? != RoadType::INVALID_ROADTYPE)
+}
+
+/// `HasTownOwnedRoad` for a tile no proof covers, kept out of line so the proof's caller
+/// stays a compare and its loads.
+#[cold]
+#[inline(never)]
+fn has_town_owned_road_asserted(world: &World<'_>, t: TileIndex) -> bool {
+    world.has_tile_road_type(t, RoadTramType::RTT_ROAD)
+        && world.is_road_owner(t, RoadTramType::RTT_ROAD, Owner::TOWN)
 }
 
 impl World<'_> {
@@ -339,7 +387,7 @@ impl World<'_> {
             } else {
                 Self::byte(self.types.m7(t))
             };
-            return CompanyID::from_base(gb_u8(field, 0, 5));
+            return road_owner_of(field);
         }
 
         /* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
@@ -359,10 +407,33 @@ impl World<'_> {
 
     /// `HasTownOwnedRoad`: checks if given tile has town owned road. Requires
     /// `IsTileType(t, MP_ROAD)`.
+    ///
+    /// The proof: for a tile below the allocation's count whose type byte is `MP_ROAD`,
+    /// `MayHaveRoad` is true, so neither `GetRoadTypeRoad`'s `assert(MayHaveRoad(t))` under
+    /// `HasTileRoadType`, nor `IsRoadOwner`'s `assert(HasTileRoadType(t, rtt))` after that
+    /// call returned true, nor `GetRoadOwner`'s `assert(MayHaveRoad(t))` can fail, and the
+    /// reads (`m4`, `m5`'s road tile type, then `m1` or `m7`) are field-sized loads from the
+    /// tile's fields. The window holds no call and no write. Any other tile takes
+    /// `HasTileRoadType` and the asserting `IsRoadOwner` out of line: off the map, or on a
+    /// tile that may have no road, a returning handler sees each failed assertion the
+    /// original makes, the nested `HasTileRoadType`'s included.
     #[inline]
     pub(crate) fn has_town_owned_road(&self, t: TileIndex) -> bool {
-        self.has_tile_road_type(t, RoadTramType::RTT_ROAD)
-            && self.is_road_owner(t, RoadTramType::RTT_ROAD, Owner::TOWN)
+        if t.0 < self.types.count()
+            && let Some(fields) = self.types.require_range(t)
+            && crate::tile_map::get_tile_type_from_fields(&fields) == TileType::MP_ROAD
+        {
+            if road_type_road_of(fields.m4()) == RoadType::INVALID_ROADTYPE {
+                return false;
+            }
+            let owner = if is_normal_road_from_fields(&fields) {
+                fields.m1()
+            } else {
+                fields.m7()
+            };
+            return road_owner_of(owner) == Owner::TOWN;
+        }
+        has_town_owned_road_asserted(self, t)
     }
 
     /// `GetDisallowedRoadDirections`: gets the disallowed directions.
@@ -744,5 +815,80 @@ mod crossing_tests {
             TrackBits::TRACK_BIT_NONE
         );
         assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);
+    }
+
+    /// `HasTownOwnedRoad` over a four-tile map of road tiles with one tile of real padding
+    /// past the count: normal roads of road type 0 owned by `OWNER_TOWN` in `m1` (tile 0) and
+    /// by company 1 (tile 1), a normal road with no road type (tile 2, `INVALID_ROADTYPE`),
+    /// a level crossing whose road owner in `m7` is the town and whose `m1` is company 1
+    /// (tile 3), and on the padded tile 4 the town road of tile 0. Inside the map the proof reads the fields with no assertion
+    /// call; on the padded tile it returns true after as many failed assertions as the
+    /// original's `HasTileRoadType(t, RTT_ROAD) && IsRoadOwner(t, RTT_ROAD, OWNER_TOWN)`,
+    /// written out here, makes there.
+    #[test]
+    fn town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
+        use crate::company_type::Owner;
+        use crate::road_type::RoadTramType;
+        let road = crate::tile_type::TileType::MP_ROAD.0 << 4;
+        let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.0;
+        // `GetRoadTileType`'s bits 6 and 7 of `m5`.
+        let crossing = super::RoadTileType::Crossing.0 << 6;
+        let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
+            kind: road,
+            height: 0,
+            m2: 0,
+            m1,
+            m3: 0,
+            m4,
+            m5,
+        };
+        let base: Box<[BaseTileLayout]> = Box::new([
+            tile(Owner::TOWN.0, 0, 0),
+            tile(1, 0, 0),
+            tile(Owner::TOWN.0, invalid, 0),
+            tile(1, 0, crossing),
+            tile(Owner::TOWN.0, 0, 0),
+        ]);
+        // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
+        // owner in `m1`.
+        let extended: Box<[ExtendedTileLayout]> = (0..5)
+            .map(|t| ExtendedTileLayout {
+                m6: 0,
+                m7: if t == 3 { Owner::TOWN.0 } else { 1 },
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 4,
+                assertions: true,
+            },
+            1,
+        );
+        let world = World::new(Box::leak(Box::new(crate::services::Services {
+            map: crate::map_func::fixture::statics(),
+            movement: Box::leak(Box::new(crate::movement::MovementServices {
+                native_assert: record_check,
+                ..crate::test_tables::MOVEMENT
+            })),
+            ..crate::test_tables::SHARED
+        })));
+        take_checks();
+        assert!(world.has_town_owned_road(TileIndex(0)));
+        assert!(!world.has_town_owned_road(TileIndex(1)));
+        assert!(!world.has_town_owned_road(TileIndex(2)));
+        assert!(world.has_town_owned_road(TileIndex(3)));
+        assert_eq!(take_checks(), Vec::<bool>::new());
+        let padded = TileIndex(4);
+        assert!(
+            world.has_tile_road_type(padded, RoadTramType::RTT_ROAD)
+                && world.is_road_owner(padded, RoadTramType::RTT_ROAD, Owner::TOWN)
+        );
+        let original = take_checks();
+        assert!(world.has_town_owned_road(padded));
+        assert_eq!(take_checks(), original);
+        assert_eq!(original.iter().filter(|&&ok| !ok).count(), 5);
     }
 }

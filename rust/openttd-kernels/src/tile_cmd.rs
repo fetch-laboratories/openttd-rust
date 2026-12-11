@@ -63,14 +63,15 @@ impl VehicleEnterTileStates {
 
 /// `AddAcceptedCargo`: the tile type's `add_accepted_cargo_proc`, with a fresh
 /// dummy mask when the caller passes none. Only houses, industries and objects
-/// have one.
+/// have one. The type is read through the caller's entry descriptor.
 pub(crate) fn add_accepted_cargo(
+    world: &crate::map_func::World<'_>,
     tile: TileIndex,
     acceptance: &mut CargoArray,
     always_accepted: *mut CargoTypes,
     c: &crate::station::Ctx<'_>,
 ) {
-    let kind = crate::map_func::World::new(c.s).kind(tile);
+    let kind = world.kind(tile);
     if !matches!(
         kind,
         TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_OBJECT
@@ -108,15 +109,16 @@ pub(crate) fn add_accepted_cargo(
 }
 
 /// `AddProducedCargo`: the tile type's `add_produced_cargo_proc`. Only houses
-/// and objects have one.
+/// and objects have one. The type is read through the caller's entry descriptor.
 pub(crate) fn add_produced_cargo(
+    world: &crate::map_func::World<'_>,
     tile: TileIndex,
     produced: &mut CargoArray,
     c: &crate::station::Ctx<'_>,
 ) {
     // SAFETY: Live immutable tables; the output outlives the synchronous procs.
     unsafe {
-        match crate::map_func::World::new(c.s).kind(tile) {
+        match world.kind(tile) {
             TileType::MP_HOUSE => {
                 crate::town::house::add_produced_cargo_town(c.c.town, c.s, tile, produced);
             }
