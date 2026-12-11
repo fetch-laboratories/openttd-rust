@@ -615,8 +615,8 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     let front = v.first();
     unsafe {
         b.commands
-            .ownership(cost, front.owner(), TileIndex::from_base(0))
-    };
+            .ownership(cost, front.owner(), TileIndex::from_base(0));
+    }
     if !(b.cost.success)(cost) {
         return;
     }

@@ -2089,8 +2089,8 @@ impl CommandContext<'_> {
         // SAFETY: The command's live native result.
         unsafe {
             base.commands
-                .ownership(self.out, owner, TileIndex::from_base(0))
-        };
+                .ownership(self.out, owner, TileIndex::from_base(0));
+        }
         (base.cost.success)(self.out)
     }
     /// `flags.Test(DoCommandFlag::Execute)`.

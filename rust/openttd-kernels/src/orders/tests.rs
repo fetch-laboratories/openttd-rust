@@ -288,7 +288,7 @@ fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
         );
     }));
     push(order_with(|o| {
-        o.make_go_to_station(StationID::from_base(1))
+        o.make_go_to_station(StationID::from_base(1));
     }));
     TICK.set(100);
     let c = consist(v);
@@ -349,7 +349,7 @@ fn move_order_rotates_the_order_into_place_both_ways() {
     let s = leaves();
     for i in 0..6 {
         push(order_with(|o| {
-            o.make_go_to_station(StationID::from_base(i))
+            o.make_go_to_station(StationID::from_base(i));
         }));
     }
     let list = super::OrderListRef::of(ptr::without_provenance_mut(1), s);
@@ -810,7 +810,7 @@ fn change_timetable_updates_only_matching_current_orders() {
         o.set_wait_timetabled(true);
     });
     push(order_with(|o| {
-        o.make_go_to_station(StationID::from_base(4))
+        o.make_go_to_station(StationID::from_base(4));
     }));
     push(target);
     for (v, index, current) in [
@@ -873,7 +873,7 @@ fn change_timetable_past_the_last_flag_is_not_reached() {
             let v = vehicle(0, VehicleType::VEH_TRAIN);
             share(&[v]);
             push(order_with(|o| {
-                o.make_go_to_station(StationID::from_base(4))
+                o.make_go_to_station(StationID::from_base(4));
             }));
             change_timetable(
                 v,
