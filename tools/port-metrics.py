@@ -19,7 +19,6 @@ Both guard forms are understood: `#ifdef WITH_RUST ... #else <original>
 import argparse
 import ast
 import contextlib
-import fcntl
 import hashlib
 import io
 import json
@@ -173,6 +172,9 @@ def diff(*args: str) -> str:
             f"--attr-source={EMPTY_TREE}",
             "-c",
             "core.attributesFile=/dev/null",
+            # Git's default, so a clone's setting cannot turn a source binary.
+            "-c",
+            "core.bigFileThreshold=512m",
             "diff",
             "--no-ext-diff",
             "--no-textconv",
@@ -1059,31 +1061,77 @@ def cache_key(base: str, head: str, whole_fork: bool, functions: object) -> str:
     return key.hexdigest()
 
 
-def read_cached(path: Path) -> dict[str, Any] | None:
+# What main prints, by the flags that add it: a stored result lacking any is
+# computed again.
+COUNTS = ("rust", "tooling", "glue", "retired", "glue_removed", "net_glue")
+WHOLE_FORK = (
+    "whole_fork_retired",
+    "original_total",
+    "whole_fork_percent",
+    "simulation_retired",
+    "simulation_total",
+    "simulation_percent",
+    "areas",
+    "totals",
+    "compiled_cpp",
+    "compiled_percent",
+    "evidence_cpp",
+    "embedded_cpp",
+    "fork_cpp",
+    "candidate_cpp_upper_bound",
+    "boundary",
+)
+
+
+def complete(
+    value: object, whole_fork: bool, functions: object
+) -> dict[str, Any] | None:
+    """VALUE when it holds every field main prints for these flags."""
+    if not isinstance(value, dict) or not isinstance(value.get("all_lines"), dict):
+        return None
+    needed = [*COUNTS, *(WHOLE_FORK if whole_fork else ())]
+    needed += ["functions"] if functions is not None else []
+    sides = (value, value["all_lines"])
+    if not all(key in side for side in sides for key in COUNTS):
+        return None
+    return value if all(key in value for key in needed) else None
+
+
+def read_cached(
+    path: Path, check: Callable[[object], dict[str, Any] | None]
+) -> dict[str, Any] | None:
     try:
         value = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    return value if isinstance(value, dict) else None
+    return check(value)
 
 
-def cached(key: str, compute: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+def cached(
+    key: str,
+    compute: Callable[[], dict[str, Any]],
+    check: Callable[[object], dict[str, Any] | None] = lambda value: (
+        value if isinstance(value, dict) else None
+    ),
+) -> dict[str, Any]:
     """The stored result for KEY, or one computed under the key's lock and
     stored. A cache that cannot be read, parsed or written costs time and never
     a result."""
     directory = cache_directory()
     path = directory / f"{key}.json"
-    if (value := read_cached(path)) is not None:
+    if (value := read_cached(path, check)) is not None:
         print(f"port-metrics: result from the cache, {path}", file=sys.stderr)
         return value
     with contextlib.ExitStack() as stack:
         try:
+            import fcntl  # Unix only: elsewhere the cache works unlocked
+
             directory.mkdir(parents=True, exist_ok=True)
             lock = stack.enter_context((directory / f"{key}.lock").open("a+b"))
             fcntl.flock(lock, fcntl.LOCK_EX)
-        except OSError:
+        except (OSError, ImportError):
             pass
-        if (value := read_cached(path)) is not None:
+        if (value := read_cached(path, check)) is not None:
             print(f"port-metrics: result from the cache, {path}", file=sys.stderr)
             return value
         value = json.loads(json.dumps(compute()))
@@ -1145,6 +1193,7 @@ def main() -> None:
     result = cached(
         cache_key(base, head, args.whole_fork, args.functions),
         lambda: compute(base, head, args.whole_fork, args.functions),
+        lambda value: complete(value, args.whole_fork, args.functions),
     )
     if args.json:
         print(

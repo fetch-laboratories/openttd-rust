@@ -537,6 +537,33 @@ class PortMetricsTests(unittest.TestCase):
                 )
                 stray.unlink()
 
+    def test_an_incomplete_result_is_computed_again(self) -> None:
+        """Review finding 10: a stored object lacking a printed field misses."""
+        self.write("src/town_gui.cpp", "int gui = 2;\n")
+        head = self.commit()
+        first, _ = self.run_main("--whole-fork", "--head", head)
+        (stored,) = self.cache.glob("*.json")
+        for incomplete in ("{}", json.dumps({"all_lines": {}})):
+            with self.subTest(incomplete=incomplete):
+                stored.write_text(incomplete)
+                again, notice = self.run_main("--whole-fork", "--head", head)
+                self.assertEqual(again, first)
+                self.assertNotIn("from the cache", notice)
+        self.assertIn(
+            "from the cache", self.run_main("--whole-fork", "--head", head)[1]
+        )
+
+    def test_a_big_file_threshold_does_not_change_the_hunks(self) -> None:
+        """Review finding 9: the setting no key holds reaches no count."""
+        base = METRICS.BASELINE
+        self.write("src/town_cmd.cpp", ORIGINAL.replace("int b = 2;", "int b = 3;"))
+        head = self.commit()
+        path = "src/town_cmd.cpp"
+        plain = list(METRICS.hunks(base, head, path, path))
+        self.assertEqual(plain, [(2, 1, 2, 1)])
+        METRICS.git("config", "core.bigFileThreshold", "1")
+        self.assertEqual(list(METRICS.hunks(base, head, path, path)), plain)
+
     def test_calls_together_compute_once_and_a_bad_file_is_replaced(self) -> None:
         computed: list[int] = []
         started = threading.Event()
