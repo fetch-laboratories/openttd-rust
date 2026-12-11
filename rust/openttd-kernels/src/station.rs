@@ -909,7 +909,8 @@ impl StationFinder {
             let tile = self.area.tile;
             if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE) {
                 // Only one tile is supported: town nearby stations are
-                // filtered per native_check!(self.area.w == 1 && self.area.h == 1);
+                // filtered per tile.
+                native_check!(self.area.w == 1 && self.area.h == 1);
                 let nearby = crate::town::stations_near(c.town_by_tile(tile));
                 add_nearby_stations_by_catchment(tile, &mut self.stations, nearby, c);
             } else {
