@@ -63,6 +63,7 @@ use crate::slope_func::{
 };
 use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
+use crate::timer_game_calendar::CalendarYear;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -77,7 +78,7 @@ use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
 /// `NUM_TAE`, as the length of the per-effect town arrays.
-const NUM_TAE: usize = TownAcceptanceEffect::NUM_TAE.0 as usize;
+const NUM_TAE: usize = TownAcceptanceEffect::NUM_TAE.to_underlying() as usize;
 
 /// Value for custom town number in difficulty settings (`town.h`).
 pub const CUSTOM_TOWN_NUMBER_DIFFICULTY: u32 = 4;
@@ -181,6 +182,7 @@ impl TownRatingCheckType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownAction(pub u8);
 crate::enum_type::impl_underlying!(TownAction, u8);
+crate::enum_type::impl_increment!(TownAction, u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownAction enumerators"
@@ -273,7 +275,7 @@ impl Default for SimulationFields {
     fn default() -> Self {
         Self {
             valid_history: 0,
-            xy: TileIndex::INVALID.0,
+            xy: TileIndex::INVALID.base(),
             num_houses: 0,
             population: 0,
             radius: [0; NUM_HOUSE_ZONES as usize],
@@ -285,7 +287,7 @@ impl Default for SimulationFields {
             statues: 0,
             have_ratings: 0,
             unwanted: [0; MAX_COMPANIES as usize],
-            exclusivity: CompanyID::INVALID.0,
+            exclusivity: CompanyID::INVALID.base(),
             exclusive_counter: 0,
             larger_town: false,
             layout: 0,
@@ -310,7 +312,7 @@ pub struct Supplied {
 impl Default for Supplied {
     fn default() -> Self {
         Self {
-            cargo: CargoType::INVALID_CARGO.0,
+            cargo: CargoType::INVALID_CARGO.base(),
             history: [SuppliedHistory::default(); HISTORY_RECORDS],
         }
     }
@@ -344,7 +346,7 @@ pub struct State {
 /// SAFETY: Live serialized town owner and original cargo acceptance effect.
 pub(crate) unsafe fn add_received(owner: *mut State, effect: TownAcceptanceEffect, amount: u32) {
     unsafe {
-        let count = &mut (*owner).simulation.received[usize::from(effect.0)].new_act;
+        let count = &mut (*owner).simulation.received[usize::from(effect.to_underlying())].new_act;
         *count = count.wrapping_add(amount as u16);
     }
 }
@@ -382,13 +384,13 @@ unsafe fn supplied_history(
 /// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn position(state: *const State) -> TileIndex {
     // SAFETY: Caller establishes owner lifetime and serialized access.
-    TileIndex(unsafe { (*state).simulation.xy })
+    TileIndex::from_base(unsafe { (*state).simulation.xy })
 }
 /// Read only `Town::cache.squared_town_zone_radius[zone]` at the original observation point.
 /// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn squared_town_zone_radius(state: *const State, zone: HouseZone) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
-    unsafe { (*state).simulation.radius[usize::from(zone.0)] }
+    unsafe { (*state).simulation.radius[usize::from(zone.to_underlying())] }
 }
 /// Read only the canonical population at the original observation point.
 /// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
@@ -410,13 +412,13 @@ pub(crate) unsafe fn get_town_radius_group(
     map: crate::map_func::Map,
 ) -> HouseZone {
     let state = unsafe { &*state };
-    let dist = map.distance_square(tile, TileIndex(state.simulation.xy));
+    let dist = map.distance_square(tile, TileIndex::from_base(state.simulation.xy));
     if state.growth.funding != 0 && dist <= 25 {
         return HouseZone::TownCentre;
     }
     let mut smallest = HouseZone::TownEdge;
     for i in HouseZones::HZ_ZONE_ALL.iter() {
-        if dist < state.simulation.radius[usize::from(i.0)] {
+        if dist < state.simulation.radius[usize::from(i.to_underlying())] {
             smallest = i;
         }
     }
@@ -479,13 +481,15 @@ unsafe fn update_town_radius(state: *mut State) {
          * The offsets are to make sure the radii do not decrease in size when going from the table
          * to the calculated value.*/
         let mut radius = [0; NUM_HOUSE_ZONES as usize];
-        radius[usize::from(HouseZone::TownEdge.0)] = mass.wrapping_mul(15).wrapping_sub(40) as u32;
-        radius[usize::from(HouseZone::TownOutskirt.0)] =
+        radius[usize::from(HouseZone::TownEdge.to_underlying())] =
+            mass.wrapping_mul(15).wrapping_sub(40) as u32;
+        radius[usize::from(HouseZone::TownOutskirt.to_underlying())] =
             mass.wrapping_mul(9).wrapping_sub(15) as u32;
-        radius[usize::from(HouseZone::TownOuterSuburb.0)] = 0;
-        radius[usize::from(HouseZone::TownInnerSuburb.0)] =
+        radius[usize::from(HouseZone::TownOuterSuburb.to_underlying())] = 0;
+        radius[usize::from(HouseZone::TownInnerSuburb.to_underlying())] =
             mass.wrapping_mul(5).wrapping_sub(5) as u32;
-        radius[usize::from(HouseZone::TownCentre.0)] = mass.wrapping_mul(3).wrapping_add(5) as u32;
+        radius[usize::from(HouseZone::TownCentre.to_underlying())] =
+            mass.wrapping_mul(3).wrapping_add(5) as u32;
         radius
     };
     // SAFETY: No callback or competing native access during this owner mutation.
@@ -538,7 +542,7 @@ unsafe fn change_population(
     }
     invalidate_window_data(
         WindowClass::WC_TOWN_DIRECTORY,
-        WindowNumber(0),
+        WindowNumber::from_base(0),
         TownDirectoryInvalidateWindowData::TDIWD_POPULATION_CHANGE.0,
         false,
     );
@@ -547,7 +551,7 @@ unsafe fn change_population(
 /// is the pool's next valid index at or after `from`, or `u32::MAX` past the end; it is
 /// called only when the iteration advances, after the previous town's visit.
 pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownID> {
-    let mut from = Some(u32::from(TownID::BEGIN.0));
+    let mut from = Some(u32::from(TownID::BEGIN.base()));
     std::iter::from_fn(move || {
         let id = next(from?);
         if id == u32::MAX {
@@ -555,19 +559,19 @@ pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = 
             return None;
         }
         from = Some(id.wrapping_add(1));
-        Some(TownID(id as u16))
+        Some(TownID::from_base(id as u16))
     })
 }
 /// `Town::Iterate()` over a lookup that resolves each town, ending at a null shell.
 pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterator<Item = TownRef> {
-    let mut from = Some(u32::from(TownID::BEGIN.0));
+    let mut from = Some(u32::from(TownID::BEGIN.base()));
     std::iter::from_fn(move || {
         let town = next(from?);
         if town.shell.is_null() {
             from = None;
             return None;
         }
-        from = Some(u32::from(town.id.0).wrapping_add(1));
+        from = Some(u32::from(town.id.base()).wrapping_add(1));
         Some(town)
     })
 }
@@ -576,7 +580,7 @@ pub(crate) fn get_world_population(leaves: &Leaves) -> u32 {
     let mut total = 0_u32;
     for town in iterate(|from| leaves.next_town(from)) {
         // SAFETY: The leaves' immutable shared table.
-        let owner = (unsafe { &*leaves.shared }.town_owner_by_id)(u32::from(town.0));
+        let owner = (unsafe { &*leaves.shared }.town_owner_by_id)(u32::from(town.base()));
         // SAFETY: Iterator supplied a live shell; copy read ends before next callback.
         total = total.wrapping_add(unsafe { population(owner) });
     }
@@ -658,13 +662,13 @@ pub struct SuppliedEntry {
 pub(crate) unsafe fn supplied_entry(state: *mut State, cargo: CargoType) -> SuppliedEntry {
     // SAFETY: Live sole owner, no native vector views survive its mutation.
     let rows = unsafe { &mut (*state).supplied };
-    let at = rows.partition_point(|row| row.cargo < cargo.0);
-    let created = at == rows.len() || rows[at].cargo != cargo.0;
+    let at = rows.partition_point(|row| row.cargo < cargo.base());
+    let created = at == rows.len() || rows[at].cargo != cargo.base();
     if created {
         rows.insert(
             at,
             Supplied {
-                cargo: cargo.0,
+                cargo: cargo.base(),
                 ..Supplied::default()
             },
         );
@@ -680,7 +684,7 @@ pub unsafe extern "C" fn openttd_rust_town_supplied_entry(
     cargo: u8,
 ) -> SuppliedEntry {
     // SAFETY: Native facade has ended every vector view before this call.
-    unsafe { supplied_entry(state, CargoType(cargo)) }
+    unsafe { supplied_entry(state, CargoType::from_base(cargo)) }
 }
 /// `Town::GetCargoSupplied`'s lookup: the index of the cargo's supplied row, or the
 /// row count when the town supplies none of it.
@@ -688,8 +692,8 @@ pub unsafe extern "C" fn openttd_rust_town_supplied_entry(
 pub(crate) unsafe fn find_supplied(state: *const State, cargo: CargoType) -> usize {
     // SAFETY: Immediate shared owner access, with no callbacks or mutation.
     let rows = unsafe { &(*state).supplied };
-    let at = rows.partition_point(|row| row.cargo < cargo.0);
-    if at == rows.len() || rows[at].cargo != cargo.0 {
+    let at = rows.partition_point(|row| row.cargo < cargo.base());
+    if at == rows.len() || rows[at].cargo != cargo.base() {
         rows.len()
     } else {
         at
@@ -697,7 +701,7 @@ pub(crate) unsafe fn find_supplied(state: *const State, cargo: CargoType) -> usi
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_supplied_find(state: *const State, cargo: u8) -> usize {
-    unsafe { find_supplied(state, CargoType(cargo)) }
+    unsafe { find_supplied(state, CargoType::from_base(cargo)) }
 }
 impl SuppliedHistory {
     /// `Town::SuppliedHistory::PercentTransported`.
@@ -903,7 +907,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
     } else {
         (c.error_param)(
             result,
-            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0,
+            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
             u64::from((a.town_index)(town)),
         );
     }
@@ -913,7 +917,7 @@ fn no_test_flags(no_test: bool) -> DoCommandFlags {
     if no_test {
         DoCommandFlags::from_element(DoCommandFlag::NoTestTownRating)
     } else {
-        DoCommandFlags(0)
+        DoCommandFlags::from_base(0)
     }
 }
 /// Native stack result and immutable tables remain live through this invocation.
@@ -933,7 +937,7 @@ pub unsafe extern "C" fn openttd_rust_town_authority_station(
             &*services,
             &*costs,
             result,
-            TileIndex(tile),
+            TileIndex::from_base(tile),
             no_test_flags(no_test),
         );
     }
@@ -1029,11 +1033,11 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
     let needed = NEEDED_RATING[usize::from(council_tolerance(s))][usize::from(kind.0)];
     let owner = *owner.get_or_init(|| (s.town_owner)(town));
     // SAFETY: Live owner, valid company; scratch/native rating access ends here.
-    let rating = unsafe { get_rating(owner, town, CompanyID(company)) };
+    let rating = unsafe { get_rating(owner, town, CompanyID::from_base(company)) };
     if rating < needed {
         (c.error_param)(
             result,
-            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0,
+            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
             u64::from((a.town_index)(town)),
         );
     } else {
@@ -1205,16 +1209,16 @@ impl Engine<'_> {
         |ok| crate::movement::native_assert(self.services, ok)
     }
     fn is_valid_tile(&self, tile: TileIndex) -> bool {
-        (self.services.tile_valid)(tile.0)
+        (self.services.tile_valid)(tile.base())
     }
     fn get_tile_slope(&self, tile: TileIndex) -> Slope {
-        Slope((self.services.tile_slope)(tile.0))
+        Slope::from_underlying((self.services.tile_slope)(tile.base()))
     }
     fn get_tile_z(&self, tile: TileIndex) -> i32 {
-        (self.services.tile_z)(tile.0)
+        (self.services.tile_z)(tile.base())
     }
     fn get_tile_max_z(&self, tile: TileIndex) -> i32 {
-        (self.services.tile_max_z)(tile.0)
+        (self.services.tile_max_z)(tile.base())
     }
     /// Return the `RoadBits` of a tile, ignoring depot and bay road stops (`GetTownRoadBits`).
     fn get_town_road_bits(&self, tile: TileIndex) -> RoadBits {
@@ -1227,9 +1231,10 @@ impl Engine<'_> {
     }
     /// `RandomDiagDir`.
     fn random_diag_dir(&self) -> DiagDirection {
-        DiagDirection(
+        DiagDirection::from_underlying(
             self.services
-                .random_range(u32::from(DiagDirection::DIAGDIR_END.0)) as u8,
+                .random_range(u32::from(DiagDirection::DIAGDIR_END.to_underlying()))
+                as u8,
         )
     }
 }
@@ -1240,10 +1245,10 @@ impl Engine<'_> {
     fn town_shell(&self, t: TownID) -> *mut crate::town_type::TownHandle {
         *self
             .house_shell
-            .get_or_init(|| (self.services.town_by_id)(u32::from(t.0)))
+            .get_or_init(|| (self.services.town_by_id)(u32::from(t.base())))
     }
     fn bind(mut self, town: TownID) -> Self {
-        self.owner = (self.services.town_owner_by_id)(u32::from(town.0));
+        self.owner = (self.services.town_owner_by_id)(u32::from(town.base()));
         self
     }
     /// `Town::xy`.
@@ -1265,7 +1270,7 @@ impl Engine<'_> {
         unsafe { population(self.owner) }
     }
     fn layout(&self) -> TownLayout {
-        TownLayout(read_field!(self.owner, simulation.layout))
+        TownLayout::from_underlying(read_field!(self.owner, simulation.layout))
     }
     fn larger_town(&self) -> bool {
         read_field!(self.owner, simulation.larger_town)
@@ -1482,20 +1487,22 @@ impl Engine<'_> {
         let old_rate = self.growth_rate();
         self.set_growth_rate(self.get_normal_growth_rate());
         self.update_town_grow_counter(old_rate);
-        (self.leaves.dirty_town)(u32::from(t.0));
+        (self.leaves.dirty_town)(u32::from(t.base()));
     }
     /// `UpdateTownGrowth`: update the growth state (whether the town is growing or not).
     fn update_town_growth(&self, t: TownID) {
         let world = crate::map_func::World::new(self.services);
         self.update_town_growth_rate(t);
         self.flags_reset(TownFlag::IsGrowing);
-        (self.leaves.dirty_town)(u32::from(t.0));
+        (self.leaves.dirty_town)(u32::from(t.base()));
         if u32::from(self.growth_rate_setting()) == 0 && self.fund_buildings_months() == 0 {
             return;
         }
         if self.fund_buildings_months() == 0 {
             /* Check if all goals are reached for this town to grow (given we are not funding it) */
-            for tae in TownAcceptanceEffect::TAE_BEGIN.0..TownAcceptanceEffect::TAE_END.0 {
+            for tae in TownAcceptanceEffect::TAE_BEGIN.to_underlying()
+                ..TownAcceptanceEffect::TAE_END.to_underlying()
+            {
                 let i = usize::from(tae);
                 match self.goal()[i] {
                     TOWN_GROWTH_WINTER => {
@@ -1528,7 +1535,7 @@ impl Engine<'_> {
             if self.growth_rate() != TOWN_GROWTH_RATE_NONE {
                 self.flags_set(TownFlag::IsGrowing);
             }
-            (self.leaves.dirty_town)(u32::from(t.0));
+            (self.leaves.dirty_town)(u32::from(t.base()));
             return;
         }
         if self.fund_buildings_months() == 0
@@ -1538,7 +1545,7 @@ impl Engine<'_> {
             return;
         }
         self.flags_set(TownFlag::IsGrowing);
-        (self.leaves.dirty_town)(u32::from(t.0));
+        (self.leaves.dirty_town)(u32::from(t.base()));
     }
 }
 fn engine<'a>(leaves: *const Leaves, services: *const Services) -> Engine<'a> {
@@ -1566,7 +1573,7 @@ impl Engine<'_> {
         for rt in crate::road::get_mask_for_road_tram_type(crate::road_type::RoadTramType::RTT_ROAD)
             .iter()
         {
-            let rti = (self.leaves.road_info)(rt.0);
+            let rti = (self.leaves.road_info)(rt.to_underlying());
             /* Can town build this road. */
             if !rti.town_build {
                 continue;
@@ -1717,8 +1724,7 @@ impl Engine<'_> {
     }
     /// `TerraformTownTile`.
     fn terraform_town_tile(&self, tile: TileIndex, edges: Slope, dir: bool) -> bool {
-        crate::map_func::World::new(self.services)
-            .assert_with(|| tile.0 < self.services.map_size());
+        crate::map_func::World::new(self.services).assert_with(|| tile < self.services.map_size());
 
         let r = self.cmd_terraform_land(DC_AUTO_NO_WATER, tile, edges, dir);
         if !r.success || r.cost >= ((self.leaves.terraform_price)() + 2) * 8 {
@@ -1730,7 +1736,7 @@ impl Engine<'_> {
     /// `LevelTownLand`.
     fn level_town_land(&self, tile: TileIndex) {
         let world = crate::map_func::World::new(self.services);
-        world.assert_with(|| tile.0 < self.services.map_size());
+        world.assert_with(|| tile < self.services.map_size());
 
         /* Don't terraform if land is plain or if there's a house there. */
         if world.is_tile_type(tile, TileType::MP_HOUSE) {
@@ -1815,15 +1821,12 @@ impl Engine<'_> {
         let mut counter = 0; // counts the house neighbour tiles
 
         /* Check the tiles E,N,W and S of the current tile for houses */
-        for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+        for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             /* Count both void and house tiles for checking whether there
              * are enough houses in the area. This to make it likely that
              * houses get build up to the edge of the map. */
             if matches!(
-                world.kind(
-                    self.map()
-                        .tile_add_by_diag_dir(tile, DiagDirection(dir), self.check())
-                ),
+                world.kind(self.map().tile_add_by_diag_dir(tile, dir, self.check())),
                 TileType::MP_HOUSE | TileType::MP_VOID
             ) {
                 counter += 1;
@@ -1851,7 +1854,7 @@ impl Engine<'_> {
     ) -> bool {
         let world = crate::map_func::World::new(self.services);
         let delta = self.map().tile_offs_by_diag_dir(road_dir, self.check()); // +1 tile in the direction of the road
-        let next_tile = TileIndex(tile.0.wrapping_add_signed(delta)); // The tile beyond which must be connectable to the target tile
+        let next_tile = tile + delta; // The tile beyond which must be connectable to the target tile
         let rt = self.get_town_road_type();
         /* Before we try anything, make sure the tile is on the map and not the void. */
         if !self.is_valid_tile(next_tile) {
@@ -2014,8 +2017,20 @@ impl Engine<'_> {
             let bridge_type = self.services.random_range(MAX_BRIDGES - 1);
             /* Can we actually build the bridge? */
             let rt = self.get_town_road_type();
-            if (self.leaves.build_bridge)(tile.0, bridge_tile.0, bridge_type, u32::from(rt.0), 0) {
-                (self.leaves.build_bridge)(tile.0, bridge_tile.0, bridge_type, u32::from(rt.0), 1);
+            if (self.leaves.build_bridge)(
+                tile.base(),
+                bridge_tile.base(),
+                bridge_type,
+                u32::from(rt.to_underlying()),
+                0,
+            ) {
+                (self.leaves.build_bridge)(
+                    tile.base(),
+                    bridge_tile.base(),
+                    bridge_type,
+                    u32::from(rt.to_underlying()),
+                    1,
+                );
                 return true;
             }
         }
@@ -2094,8 +2109,8 @@ impl Engine<'_> {
         }
         /* Attempt to build the tunnel. Return false if it fails to let the town build a road instead. */
         let rt = self.get_town_road_type();
-        if (self.leaves.build_tunnel)(tile.0, u32::from(rt.0), 0) {
-            (self.leaves.build_tunnel)(tile.0, u32::from(rt.0), 1);
+        if (self.leaves.build_tunnel)(tile.base(), u32::from(rt.to_underlying()), 0) {
+            (self.leaves.build_tunnel)(tile.base(), u32::from(rt.to_underlying()), 1);
             return true;
         }
         false
@@ -2212,7 +2227,7 @@ impl Engine<'_> {
         let mut rcmd; // RoadBits for the road construction command
         let tile = *tile_ptr; // The main tile on which we base our growth
 
-        world.assert_with(|| tile.0 < self.services.map_size());
+        world.assert_with(|| tile < self.services.map_size());
 
         let layout = self.layout();
         if cur_rb == RoadBits::ROAD_NONE {
@@ -2286,7 +2301,7 @@ impl Engine<'_> {
                 }
                 _ => crate::services_assert::not_reached(),
             }
-        } else if target_dir.0 < DiagDirection::DIAGDIR_END.0
+        } else if target_dir < DiagDirection::DIAGDIR_END
             && cur_rb
                 & diag_dir_to_road_bits(reverse_diag_dir(target_dir, self.check()), self.check())
                 == RoadBits::ROAD_NONE
@@ -2476,7 +2491,7 @@ impl Engine<'_> {
          */
         let mut target_dir = DiagDirection::DIAGDIR_END; // The direction in which we want to extend the town
 
-        world.assert_with(|| tile.0 < self.services.map_size());
+        world.assert_with(|| tile < self.services.map_size());
 
         /* Number of times to search.
          * Better roads, 2X2 and 3X3 grid grow quite fast so we give
@@ -2541,7 +2556,7 @@ impl Engine<'_> {
             {
                 /* Don't allow building over roads of other cities */
                 if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::TOWN)
-                    && TownID((self.services.town_index)(tile.0)) != t
+                    && TownID::from_base((self.services.town_index)(tile.base())) != t
                 {
                     return false;
                 } else if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::NONE)
@@ -2549,7 +2564,7 @@ impl Engine<'_> {
                 {
                     /* If we are in the SE, and this road-piece has no town owner yet, it just found an
                      * owner :) (happy happy happy road now) */
-                    (self.leaves.set_road_town)(tile.0, u32::from(t.0));
+                    (self.leaves.set_road_town)(tile.base(), u32::from(t.base()));
                 }
             }
             /* Max number of times is checked. */
@@ -2569,8 +2584,9 @@ impl Engine<'_> {
         if a == b {
             b ^= 2;
         }
-        RoadBits(
-            ((u32::from(RoadBits::ROAD_NW.0) << a) + (u32::from(RoadBits::ROAD_NW.0) << b)) as u8,
+        RoadBits::from_underlying(
+            ((u32::from(RoadBits::ROAD_NW.to_underlying()) << a)
+                + (u32::from(RoadBits::ROAD_NW.to_underlying()) << b)) as u8,
         )
     }
     /// `GrowTown`: whether we successfully grew the town with a road or house.
@@ -2594,14 +2610,16 @@ impl Engine<'_> {
         /* Current "company" is a town */
         // Ordinary shared commands are noexcept; restore the original company on each return.
         // The exchange service carries the saved `CompanyID` in its base integer.
-        let cur_company = CompanyID((self.leaves.exchange_company)(u32::from(Owner::TOWN.0)) as u8);
+        let cur_company = CompanyID::from_base((self.leaves.exchange_company)(u32::from(
+            Owner::TOWN.base(),
+        )) as u8);
         let mut tile = self.xy(); // The tile we are working with ATM
 
         /* Find a road that we can base the construction on. */
         for ptr in TOWN_COORD_MOD {
             if self.get_town_road_bits(tile) != RoadBits::ROAD_NONE {
                 let success = self.grow_town_at_road(t, tile, modes);
-                (self.leaves.exchange_company)(u32::from(cur_company.0));
+                (self.leaves.exchange_company)(u32::from(cur_company.base()));
                 return success;
             }
             tile = self
@@ -2620,7 +2638,7 @@ impl Engine<'_> {
                 {
                     let rt = self.get_town_road_type();
                     self.cmd_build_road(DC_EXECUTE_AUTO, tile, self.gen_random_road_bits(), rt, t);
-                    (self.leaves.exchange_company)(u32::from(cur_company.0));
+                    (self.leaves.exchange_company)(u32::from(cur_company.base()));
                     return true;
                 }
                 tile = self
@@ -2628,7 +2646,7 @@ impl Engine<'_> {
                     .tile_add_xy(tile, i32::from(ptr.x), i32::from(ptr.y));
             }
         }
-        (self.leaves.exchange_company)(u32::from(cur_company.0));
+        (self.leaves.exchange_company)(u32::from(cur_company.base()));
         false
     }
 }
@@ -2704,10 +2722,8 @@ impl Engine<'_> {
         if !self.check_build_house_same_z(tile, z, noslope) {
             return false;
         }
-        for d in DiagDirection::DIAGDIR_SE.0..DiagDirection::DIAGDIR_END.0 {
-            tile += self
-                .map()
-                .tile_offs_by_diag_dir(DiagDirection(d), self.check());
+        for d in DiagDirection::range(DiagDirection::DIAGDIR_SE, DiagDirection::DIAGDIR_END) {
+            tile += self.map().tile_offs_by_diag_dir(d, self.check());
             if !self.check_build_house_same_z(tile, z, noslope) {
                 return false;
             }
@@ -2756,20 +2772,21 @@ impl Engine<'_> {
     ) -> bool {
         let mut tile2 = *tile;
         // 'd' goes through DIAGDIR_SE, DIAGDIR_SW, DIAGDIR_NW, DIAGDIR_END
-        for d in DiagDirection::DIAGDIR_SE.0..=DiagDirection::DIAGDIR_END.0 {
+        let mut d = DiagDirection::DIAGDIR_SE;
+        loop {
             if self.town_layout_allows_2x2_house_here(tile2, modes)
                 && self.check_free_2x2_area(tile2, maxz, noslope)
             {
                 *tile = tile2;
                 return true;
             }
-            if d == DiagDirection::DIAGDIR_END.0 {
+            if d == DiagDirection::DIAGDIR_END {
                 break;
             }
-            tile2 += self.map().tile_offs_by_diag_dir(
-                reverse_diag_dir(DiagDirection(d), self.check()),
-                self.check(),
-            ); // go clockwise
+            tile2 += self
+                .map()
+                .tile_offs_by_diag_dir(reverse_diag_dir(d, self.check()), self.check()); // go clockwise
+            d.increment();
         }
         false
     }
@@ -2790,8 +2807,8 @@ impl Engine<'_> {
         // before map writes or callbacks can reenter and mutate the owner.
         unsafe { increase_building(self.owner, house, class) };
         (self.leaves.make_house)(
-            tile.0,
-            u32::from(t.0),
+            tile.base(),
+            u32::from(t.base()),
             u32::from(house),
             u32::from(c.counter)
                 | (u32::from(c.stage) << 8)
@@ -2801,7 +2818,7 @@ impl Engine<'_> {
         if house::building_flags(self.leaves, house).test(BuildingFlag::IsAnimated) {
             crate::animated_tile::add_animated_tile(tile, false);
         }
-        (self.services.mark_dirty)(tile.0);
+        (self.services.mark_dirty)(tile.base());
     }
     /// `MakeTownHouse`: write house information into the map. For multi-tile
     /// houses, all tiles are marked; `tile` is the northern-most tile.
@@ -2868,7 +2885,7 @@ impl Engine<'_> {
             let construction_random = self.services.random();
             construction_stage = TOWN_HOUSE_COMPLETED;
             if crate::genworld::generating()
-                && !HouseExtraFlags((self.leaves.house_extra_flags)(house))
+                && !HouseExtraFlags::from_base((self.leaves.house_extra_flags)(house))
                     .test(HouseExtraFlag::BuildingIsHistorical)
                 && chance16(self.services, 1, 7)
             {
@@ -2944,7 +2961,7 @@ impl Engine<'_> {
             get_town_radius_group(self.owner, tile, self.map())
         });
         zones = zones.with(HouseZones::from_element(
-            match LandscapeType((self.leaves.climate)()) {
+            match LandscapeType::from_underlying((self.leaves.climate)()) {
                 LandscapeType::Temperate => HouseZone::ClimateTemperate,
                 LandscapeType::Arctic => {
                     if maxz > i32::from(crate::snow_line::highest_snow_line(self.services)) {
@@ -2970,7 +2987,9 @@ impl Engine<'_> {
             let house = index as HouseID;
             let hs = (self.leaves.house_availability)(house);
             /* Verify that the candidate house spec matches the current tile status */
-            if !HouseZones(hs.zones).all(zones) || !hs.enabled || hs.override_id != INVALID_HOUSE_ID
+            if !HouseZones::from_base(hs.zones).all(zones)
+                || !hs.enabled
+                || hs.override_id != INVALID_HOUSE_ID
             {
                 continue;
             }
@@ -3027,15 +3046,17 @@ impl Engine<'_> {
                 take_house_candidate(self.services.random_range(probability_max));
             probability_max -= probability;
             let hs = (self.leaves.house_placement)(house);
-            let extra_flags = || HouseExtraFlags((self.leaves.house_extra_flags)(house));
+            let extra_flags = || HouseExtraFlags::from_base((self.leaves.house_extra_flags)(house));
             if !crate::genworld::generating()
                 && !(self.leaves.environment.editor)()
                 && extra_flags().test(HouseExtraFlag::BuildingIsHistorical)
             {
                 continue;
             }
-            let year = crate::timer_game_common::calendar_year().0;
-            if year < hs.min_year || year > hs.max_year {
+            let year = crate::timer_game_common::calendar_year();
+            if year < CalendarYear::from_base(hs.min_year)
+                || year > CalendarYear::from_base(hs.max_year)
+            {
                 continue;
             }
             /* Special houses that there can be only one of. */
@@ -3082,7 +3103,7 @@ impl Engine<'_> {
                 /* 1x1 house checks are already done */
             }
             let random_bits = self.services.random() as u8;
-            if HouseCallbackMasks((self.leaves.house_callbacks)(house))
+            if HouseCallbackMasks::from_base((self.leaves.house_callbacks)(house))
                 .test(HouseCallbackMask::AllowConstruction)
                 && !unsafe {
                     resolver::allow_construction(self.leaves, t, tile, house, random_bits)
@@ -3167,7 +3188,7 @@ impl Engine<'_> {
             // Each town starts with an empty map and shell cache.
             self.map.take();
             self.house_shell.take();
-            self.owner = (self.services.town_owner_by_id)(u32::from(id.0));
+            self.owner = (self.services.town_owner_by_id)(u32::from(id.base()));
             self.town_tick_handler(id);
         }
     }
@@ -3227,7 +3248,7 @@ pub unsafe extern "C" fn openttd_rust_town_road_type(
     leaves: *const Leaves,
     services: *const Services,
 ) -> u32 {
-    u32::from(unsafe { get_town_road_type(leaves, services) }.0)
+    u32::from(unsafe { get_town_road_type(leaves, services) }.to_underlying())
 }
 /// `GetTownRoadType`: the direct Rust entry.
 /// # Safety
@@ -3271,13 +3292,13 @@ impl Engine<'_> {
         if state.simulation.exclusive_counter != 0 {
             state.simulation.exclusive_counter -= 1;
             if state.simulation.exclusive_counter == 0 {
-                state.simulation.exclusivity = CompanyID::INVALID.0;
+                state.simulation.exclusivity = CompanyID::INVALID.base();
             }
         }
         /* Check for active failed bribe cooloff periods and decrement them. */
         // Company traversal is external, so this borrow ends before it.
         let mut company = (self.services.next_company)(0);
-        while company != CompanyID::INVALID.0 {
+        while company != CompanyID::INVALID.base() {
             // SAFETY: Live canonical owner; no reference spans the next pool callback.
             unsafe {
                 let unwanted = &mut (*self.owner).simulation.unwanted[usize::from(company)];
@@ -3314,7 +3335,7 @@ impl Engine<'_> {
     fn update_town_rating(&self, t: TownID) {
         /* Increase company ratings if they're low */
         let mut company = (self.services.next_company)(0);
-        while company != CompanyID::INVALID.0 {
+        while company != CompanyID::INVALID.base() {
             // SAFETY: Immediate field update; borrow ends before pool traversal.
             unsafe {
                 let rating = &mut (*self.owner).simulation.ratings[usize::from(company)];
@@ -3357,7 +3378,7 @@ impl Engine<'_> {
                 ) as i16;
             }
         }
-        (self.leaves.dirty_authority)(u32::from(t.0));
+        (self.leaves.dirty_authority)(u32::from(t.base()));
     }
 }
 /// `_economy_towns_monthly`: each town's monthly statistics, growth and rating.
@@ -3372,7 +3393,7 @@ pub(crate) unsafe fn economy_towns_monthly(
         owner.monthly_statistics(month);
         owner.update_town_growth(t);
         owner.update_town_rating(t);
-        (owner.leaves.dirty_town)(u32::from(t.0));
+        (owner.leaves.dirty_town)(u32::from(t.base()));
     }
 }
 /// Native fixture observes the real station-count and monthly-rating consumers.
@@ -3383,7 +3404,7 @@ pub unsafe extern "C" fn openttd_test_town_stations(
     services: *const Services,
     town: u32,
 ) -> u32 {
-    let t = TownID(town as u16);
+    let t = TownID::from_base(town as u16);
     let e = engine(leaves, services).bind(t);
     let count = e.count_active_stations();
     e.update_town_rating(t);
@@ -3445,7 +3466,7 @@ pub(crate) unsafe fn get_rating(
         }
     }
     // SAFETY: Original source invokes this only with live owner and valid company.
-    unsafe { i32::from((*state).simulation.ratings[usize::from(company.0)]) }
+    unsafe { i32::from((*state).simulation.ratings[usize::from(company.base())]) }
 }
 /// The town of a `ChangeTownRating` call: its owner (null for no town), its index and
 /// the shell address that keys the test-mode ratings.
@@ -3486,14 +3507,13 @@ pub(crate) unsafe fn change_town_rating(
     /* if magic_bulldozer cheat is active, town doesn't penalize for removing stuff */
     if state.is_null()
         || flags.test(DoCommandFlag::NoModifyTownRating)
-        || !(services.company_valid)(company.0)
+        || !(services.company_valid)(company.base())
         || (bulldozer && add < 0)
     {
         return;
     }
-    let company = company.0;
     // SAFETY: Valid company, immediate read through original scratch precedence.
-    let mut rating = unsafe { get_rating(state, t.shell, CompanyID(company)) };
+    let mut rating = unsafe { get_rating(state, t.shell, company) };
     if add < 0 {
         if rating > maximum {
             rating = rating.wrapping_add(add).max(maximum);
@@ -3514,12 +3534,12 @@ pub(crate) unsafe fn change_town_rating(
     if !testing {
         // SAFETY: Field writes finish before native window invalidation.
         unsafe {
-            let mut have_ratings = CompanyMask((*state).simulation.have_ratings);
-            have_ratings.set(CompanyID(company));
-            (*state).simulation.have_ratings = have_ratings.0;
-            (*state).simulation.ratings[usize::from(company)] = rating as i16;
+            let mut have_ratings = CompanyMask::from_base((*state).simulation.have_ratings);
+            have_ratings.set(company);
+            (*state).simulation.have_ratings = have_ratings.base();
+            (*state).simulation.ratings[usize::from(company.base())] = rating as i16;
         }
-        (leaves.dirty_authority)(u32::from(t.id.0));
+        (leaves.dirty_authority)(u32::from(t.id.base()));
     }
 }
 #[unsafe(no_mangle)]
@@ -3535,18 +3555,18 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
     flags: u16,
     bulldozer: bool,
 ) {
-    let flags = DoCommandFlags(flags);
+    let flags = DoCommandFlags::from_base(flags);
     unsafe {
         change_town_rating(
             &*leaves,
             &*services,
             RatedTown {
                 state,
-                id: TownID(town as u16),
+                id: TownID::from_base(town as u16),
                 shell: shell as *const crate::town_type::TownHandle,
             },
             RatingChange {
-                company: CompanyID(company),
+                company: CompanyID::from_base(company),
                 add,
                 maximum,
                 flags,
@@ -3742,8 +3762,13 @@ pub(crate) mod tests {
                 test.ratings.insert(42, -99);
             };
             // SAFETY: The parent does not touch its live owner until this join.
-            let rating =
-                unsafe { get_rating(owner, std::ptr::without_provenance(42), CompanyID(0)) };
+            let rating = unsafe {
+                get_rating(
+                    owner,
+                    std::ptr::without_provenance(42),
+                    CompanyID::from_base(0),
+                )
+            };
             (
                 openttd_rust_town_global_id_counts().data as usize,
                 // SAFETY: The parent does not touch the counts until this join.
@@ -3766,7 +3791,7 @@ pub(crate) mod tests {
                 get_rating(
                     &raw const owner,
                     std::ptr::without_provenance(42),
-                    CompanyID(0)
+                    CompanyID::from_base(0)
                 ),
                 -99
             );
@@ -3782,7 +3807,7 @@ pub(crate) mod tests {
                 get_rating(
                     &raw const owner,
                     std::ptr::without_provenance(42),
-                    CompanyID(0),
+                    CompanyID::from_base(0),
                 )
             },
             77
@@ -4112,7 +4137,7 @@ mod policy_tests {
                     add,
                     maximum,
                     if no_modify {
-                        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating).0
+                        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating).base()
                     } else {
                         0
                     },
@@ -4139,7 +4164,7 @@ mod policy_tests {
                     get_rating(
                         &raw const *self.town,
                         std::ptr::without_provenance(42),
-                        CompanyID(company),
+                        CompanyID::from_base(company),
                     )
                 }
             } else {
@@ -4210,7 +4235,10 @@ mod policy_tests {
         /* Both authority entries fail only with the local authority's refusal. The policy
          * oracle records it as its reference fixture's token 19, so the raw ID is checked
          * before it is written as that token. */
-        assert_eq!(error, STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0);
+        assert_eq!(
+            error,
+            STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base()
+        );
         let error = 19;
         // SAFETY: Same typed result lifetime as zero.
         unsafe {
@@ -4342,9 +4370,9 @@ mod policy_tests {
         // SAFETY: Tile 129 of the test's live 64 by 64 map; no reader is live.
         unsafe {
             (*TILES.get().add(129)).kind = if absent {
-                crate::tile_type::TileType::MP_CLEAR.0 << 4
+                crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4
             } else {
-                crate::tile_type::TileType::MP_HOUSE.0 << 4
+                crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4
             };
         }
         // SAFETY: Serialized local canonical owner; the field borrow ends here.
@@ -4407,7 +4435,7 @@ mod policy_tests {
         // type, so a lookup of any other tile reaches `index`'s tile check.
         let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {
-                kind: crate::tile_type::TileType::MP_HOUSE.0 << 4,
+                kind: crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -4547,7 +4575,7 @@ mod tunnel_tests {
     extern "C" fn road_info(id: u8) -> RoadChoice {
         trace([24, u32::from(id), 0, 0, 0, 0, 0]);
         RoadChoice {
-            introduction_date: crate::timer_game_calendar::CalendarDate(0),
+            introduction_date: crate::timer_game_calendar::CalendarDate::from_base(0),
             max_speed: 50,
             town_build: true,
         }
@@ -4599,13 +4627,13 @@ mod tunnel_tests {
         rt: RoadType,
         town: TownID,
     ) -> bool {
-        assert_eq!(flags.0, 10);
+        assert_eq!(flags.base(), 10);
         trace([
             1,
-            u32::from(town.0),
-            tile.0,
-            u32::from(rcmd.0),
-            u32::from(rt.0),
+            u32::from(town.base()),
+            tile.base(),
+            u32::from(rcmd.to_underlying()),
+            u32::from(rt.to_underlying()),
             0,
             0,
         ]);
@@ -4637,7 +4665,7 @@ mod tunnel_tests {
                 // Every tile starts `Deleted`, so an animation start leaves the
                 // process-wide animated-tile list as it is.
                 extended.resize_with(1 << 20, || crate::map_func::ExtendedTileLayout {
-                    m6: crate::animated_tile_map::AnimatedTileState::Deleted.0,
+                    m6: crate::animated_tile_map::AnimatedTileState::Deleted.to_underlying(),
                     m7: 0,
                     m8: 0,
                 });
@@ -4667,7 +4695,7 @@ mod tunnel_tests {
                     } else {
                         crate::road_map::RoadTileType::Normal
                     };
-                    fields.m5 = road_tile_type.0 << 6 | tile.facing as u8;
+                    fields.m5 = road_tile_type.to_underlying() << 6 | tile.facing as u8;
                 }
                 if tile.kind == MP_TUNNELBRIDGE {
                     // A tunnel portal, as `MakeRoadTunnel` writes its m5.
@@ -4680,7 +4708,8 @@ mod tunnel_tests {
                         0
                     };
                     fields.m5 = offset + tile.facing as u8;
-                    extended[index as usize].m6 = crate::station_type::StationType::Bus.0 << 3;
+                    extended[index as usize].m6 =
+                        crate::station_type::StationType::Bus.to_underlying() << 3;
                 }
                 written.push(index);
             }
@@ -4725,11 +4754,11 @@ mod tunnel_tests {
         services.road_bits = road_bits;
         let mut engine = engine(&raw const leaves, &raw const services);
         engine.build_road = build_road;
-        let t = TownID(TOWN as u16);
+        let t = TownID::from_base(TOWN as u16);
         let result = engine.bind(t).grow_town_with_tunnel(
             t,
-            TileIndex(START),
-            DiagDirection(direction as u8),
+            TileIndex::from_base(START),
+            DiagDirection::from_underlying(direction as u8),
         );
         let world = WORLD.with(|slot| slot.borrow_mut().take().expect("fixture world"));
         let mut text = format!("{} {} {}", u8::from(result), world.effects, world.draws);
@@ -4873,8 +4902,12 @@ mod tunnel_tests {
         ));
         let saved_date = crate::timer_game_common::calendar_date();
         let saved_year = crate::timer_game_common::calendar_year();
-        crate::timer_game_common::set_calendar_date(crate::timer_game_calendar::CalendarDate(0));
-        crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
+        crate::timer_game_common::set_calendar_date(
+            crate::timer_game_calendar::CalendarDate::from_base(0),
+        );
+        crate::timer_game_common::set_calendar_year(
+            crate::timer_game_calendar::CalendarYear::from_base(1950),
+        );
         let oracle = oracle::parse(ORACLE);
         let actual: Vec<_> = cases()
             .into_iter()
@@ -4981,7 +5014,7 @@ mod protocol_tests {
     }
     extern "C" fn road_info(_: u8) -> RoadChoice {
         RoadChoice {
-            introduction_date: crate::timer_game_calendar::CalendarDate(0),
+            introduction_date: crate::timer_game_calendar::CalendarDate::from_base(0),
             max_speed: 0,
             town_build: false,
         }
@@ -5013,13 +5046,13 @@ mod protocol_tests {
     /// `SetTileType`, which the house resolver's tile assertion reads.
     extern "C" fn make_house(tile: u32, town: u32, house: u32, construction: u32) {
         with(|w| w.writes.push([tile, town, house, construction]));
-        let tile = TileIndex(tile);
+        let tile = TileIndex::from_base(tile);
         let previous = with_map(|map| {
             let previous = map.types.kind(tile).expect("a tile of the fixture map");
             crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
             previous
         });
-        with(|w| w.houses_made.push((tile.0, previous)));
+        with(|w| w.houses_made.push((tile.base(), previous)));
     }
     /// Give the tiles `make_house` made houses their previous type bytes again, in reverse, so
     /// that the next check starts on the map the fixture's checks were written for.
@@ -5027,7 +5060,7 @@ mod protocol_tests {
         let made = with(|w| std::mem::take(&mut w.houses_made));
         with_map(|map| {
             for (tile, previous) in made.into_iter().rev() {
-                let _ = map.types.set_kind(TileIndex(tile), previous);
+                let _ = map.types.set_kind(TileIndex::from_base(tile), previous);
             }
         });
     }
@@ -5164,7 +5197,7 @@ mod protocol_tests {
         TownRef {
             shell: ptr::null_mut(),
             state: owner(),
-            id: TownID(0),
+            id: TownID::from_base(0),
         }
     }
     extern "C" fn loop_tile(_: u32) -> HouseLoopTile {
@@ -5469,7 +5502,7 @@ mod protocol_tests {
     extern "C" fn no_road_type_flags(
         _: *const crate::road::RoadTypeInfo,
     ) -> crate::road::RoadTypeFlags {
-        crate::road::RoadTypeFlags(0)
+        crate::road::RoadTypeFlags::from_base(0)
     }
     extern "C" fn road_types() -> *const crate::type_availability::Services {
         leak(crate::type_availability::Services {
@@ -5708,7 +5741,7 @@ mod protocol_tests {
             }
             with(|w| (w.owner_reads, w.map_reads) = (0, 0));
             // SAFETY: Live fixture tables and owner.
-            unsafe { house::tile_loop(leaves, services, TileIndex(2080)) };
+            unsafe { house::tile_loop(leaves, services, TileIndex::from_base(2080)) };
             assert_eq!(
                 with(|w| (w.owner_reads, w.map_reads)),
                 (1, 1),
@@ -5759,13 +5792,13 @@ mod protocol_tests {
         let removal = [
             Presentation::Window(Effect::InvalidateWindowData(
                 WindowClass::WC_TOWN_VIEW,
-                WindowNumber(0),
+                WindowNumber::from_base(0),
                 0,
                 false,
             )),
             Presentation::Window(Effect::InvalidateWindowData(
                 WindowClass::WC_TOWN_DIRECTORY,
-                WindowNumber(0),
+                WindowNumber::from_base(0),
                 1,
                 false,
             )),
@@ -5860,14 +5893,14 @@ mod protocol_tests {
             [
                 Presentation::Window(Effect::InvalidateWindowData(
                     WindowClass::WC_TOWN_VIEW,
-                    WindowNumber(0),
+                    WindowNumber::from_base(0),
                     0,
                     false
                 )),
                 Presentation::UpdateVirtCoord(town_shell()),
                 Presentation::Window(Effect::InvalidateWindowData(
                     WindowClass::WC_TOWN_DIRECTORY,
-                    WindowNumber(0),
+                    WindowNumber::from_base(0),
                     1,
                     false
                 )),
@@ -5888,7 +5921,7 @@ mod protocol_tests {
         unsafe { (*services).tick_counter = second_tick };
         with(|w| (w.owner_reads, w.map_reads) = (0, 0));
         // SAFETY: Live fixture tables and owner.
-        unsafe { house::animate(leaves, services, TileIndex(2080)) };
+        unsafe { house::animate(leaves, services, TileIndex::from_base(2080)) };
         assert_eq!(
             with(|w| (w.owner_reads, w.map_reads)),
             (0, 0),
@@ -5908,10 +5941,11 @@ mod protocol_tests {
         // road readers see: `MP_ROAD`, `RoadTileType::Normal` and road type 0 in m4.
         // SAFETY: As above.
         let world = crate::map_func::World::new(unsafe { &*services });
-        let _ = world
-            .types
-            .set_kind(TileIndex(2080), crate::tile_type::TileType::MP_ROAD.0 << 4);
-        let _ = world.types.set_m4(TileIndex(2080), 0);
+        let _ = world.types.set_kind(
+            TileIndex::from_base(2080),
+            crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
+        );
+        let _ = world.types.set_m4(TileIndex::from_base(2080), 0);
         with(|w| {
             w.writes.clear();
             w.animations = 0;
@@ -5936,8 +5970,12 @@ mod protocol_tests {
         let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::EMPTY);
         let saved_year = crate::timer_game_common::calendar_year();
         let saved_date = crate::timer_game_common::calendar_date();
-        crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
-        crate::timer_game_common::set_calendar_date(crate::timer_game_calendar::CalendarDate(0));
+        crate::timer_game_common::set_calendar_year(
+            crate::timer_game_calendar::CalendarYear::from_base(1950),
+        );
+        crate::timer_game_common::set_calendar_date(
+            crate::timer_game_calendar::CalendarDate::from_base(0),
+        );
         // Preserve the process-wide game counters around the isolated fixture.
         // SAFETY: Serialized by the lock; no view of the counters is live.
         let saved_counts = unsafe {
@@ -5959,8 +5997,10 @@ mod protocol_tests {
         let expand = |modes: u8| {
             let mut engine = engine(leaves, services);
             engine.build_road = build_road;
-            let t = TownID(0);
-            engine.bind(t).expand_town(t, 1, TownExpandModes(modes));
+            let t = TownID::from_base(0);
+            engine
+                .bind(t)
+                .expand_town(t, 1, TownExpandModes::from_base(modes));
         };
 
         check_expansions(owner, expand);

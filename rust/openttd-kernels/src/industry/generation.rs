@@ -46,7 +46,7 @@ fn get_scaled_industry_generation_probability(
     g: &GenerationServices,
 ) -> u32 {
     let ind_spc = industrytype::get_industry_spec(it);
-    let behaviour = water.map(|_| IndustryBehaviours(unsafe { (*ind_spc).behaviour }));
+    let behaviour = water.map(|_| IndustryBehaviours::from_base(unsafe { (*ind_spc).behaviour }));
     if water.is_some_and(|water| {
         (behaviour
             .unwrap_or(IndustryBehaviours::EMPTY)
@@ -57,7 +57,7 @@ fn get_scaled_industry_generation_probability(
     }
     let (enabled, layouts) = unsafe { ((*ind_spc).enabled, !(*ind_spc).layouts.is_empty()) };
     let landscape = s.shared().settings().landscape();
-    let chance = unsafe { (*ind_spc).appear_creation[usize::from(landscape.0)] };
+    let chance = unsafe { (*ind_spc).appear_creation[usize::from(landscape.to_underlying())] };
     if !enabled
         || !layouts
         || (!(g.environment.editor)() && s.industry_density() == IndustryDensity::ID_FUND_ONLY)
@@ -81,7 +81,7 @@ fn get_scaled_industry_generation_probability(
     // We want industries appearing at coast to appear less often on bigger maps, as length of coast increases slower than map area.
     // For simplicity we scale in both cases, though scaling the probabilities of all industries has no effect.
     let chance = if matches!(
-        CheckProc(unsafe { (*ind_spc).check_proc }),
+        CheckProc::from_underlying(unsafe { (*ind_spc).check_proc }),
         CheckProc::CHECK_REFINERY | CheckProc::CHECK_OIL_RIG
     ) {
         let world = crate::map_func::World::new(s.shared());
@@ -91,7 +91,7 @@ fn get_scaled_industry_generation_probability(
     };
     *force_at_least_one = chance > 0
         && !behaviour
-            .unwrap_or_else(|| IndustryBehaviours(unsafe { (*ind_spc).behaviour }))
+            .unwrap_or_else(|| IndustryBehaviours::from_base(unsafe { (*ind_spc).behaviour }))
             .test(IndustryBehaviour::NoBuildMapCreation)
         && !(g.environment.editor)();
     chance
@@ -116,10 +116,10 @@ fn get_scaled_probabilities(
         total: 0,
         num_forced: 0,
     };
-    for it in 0..IndustryType::NUM_INDUSTRYTYPES.0 {
+    for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
         let index = usize::from(it);
         p.probs[index] = get_scaled_industry_generation_probability(
-            IndustryType(it),
+            IndustryType::from_base(it),
             Some(water),
             &mut p.force_one[index],
             s,
@@ -135,7 +135,7 @@ fn get_scaled_probabilities(
 /// Original `GetNumberOfIndustries`: get wanted number of industries on the map.
 fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
     // Number of industries on a 256x256 map.
-    const NUMOF_INDUSTRY_TABLE: [u16; IndustryDensity::ID_END.0 as usize] = [
+    const NUMOF_INDUSTRY_TABLE: [u16; IndustryDensity::ID_END.to_underlying() as usize] = [
         0,  // none
         0,  // minimal
         10, // very low
@@ -150,10 +150,12 @@ fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
         s.industry_density()
     };
     if difficulty == IndustryDensity::ID_CUSTOM {
-        u32::from(s.custom_industry_number()).min(u32::from(IndustryID::END.0))
+        u32::from(s.custom_industry_number()).min(u32::from(IndustryID::END.base()))
     } else {
-        s.scale_by_map_size(u32::from(NUMOF_INDUSTRY_TABLE[usize::from(difficulty.0)]))
-            .min(u32::from(IndustryID::END.0))
+        s.scale_by_map_size(u32::from(
+            NUMOF_INDUSTRY_TABLE[usize::from(difficulty.to_underlying())],
+        ))
+        .min(u32::from(IndustryID::END.base()))
     }
 }
 /// Original `PlaceInitialIndustry`: try to build a industry on the map. `try_hard` tries very
@@ -241,11 +243,12 @@ pub(crate) unsafe fn generate_industries(
             return false;
         }
         // Try to build one industry per type independent of any probabilities
-        for it in 0..IndustryType::NUM_INDUSTRYTYPES.0 {
+        for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
             if p.force_one[usize::from(it)] {
                 s.assert_with(|| total_amount > 0);
                 total_amount = total_amount.wrapping_sub(1);
-                if !place_initial_industry(IndustryType(it), water, true, context, s, g) {
+                if !place_initial_industry(IndustryType::from_base(it), water, true, context, s, g)
+                {
                     return false;
                 }
             }
@@ -253,13 +256,13 @@ pub(crate) unsafe fn generate_industries(
         // Add the remaining industries according to their probabilities
         for _ in 0..total_amount {
             let mut r = s.shared().random_range(p.total as u32);
-            let mut it = IndustryType(0);
-            while r >= p.probs[usize::from(it.0)] {
-                r = r.wrapping_sub(p.probs[usize::from(it.0)]);
-                it.0 += 1;
-                s.assert_with(|| it.0 < IndustryType::NUM_INDUSTRYTYPES.0);
+            let mut it = IndustryType::from_base(0);
+            while r >= p.probs[usize::from(it.base())] {
+                r = r.wrapping_sub(p.probs[usize::from(it.base())]);
+                it = IndustryType::from_base(it.base() + 1);
+                s.assert_with(|| it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
             }
-            s.assert_with(|| p.probs[usize::from(it.0)] > 0);
+            s.assert_with(|| p.probs[usize::from(it.base())] > 0);
             if !place_initial_industry(it, water, false, context, s, g) {
                 return false;
             }
@@ -277,13 +280,13 @@ pub(crate) fn check_industries(
     g: &GenerationServices,
 ) {
     let mut count = 0;
-    for it in 0..IndustryType::NUM_INDUSTRYTYPES.0 {
-        if super::get_industry_type_count(builder, IndustryType(it), s) > 0 {
+    for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
+        if super::get_industry_type_count(builder, IndustryType::from_base(it), s) > 0 {
             continue; // Types of existing industries can be skipped.
         }
         let mut force_at_least_one = false;
         let chance = get_scaled_industry_generation_probability(
-            IndustryType(it),
+            IndustryType::from_base(it),
             None,
             &mut force_at_least_one,
             s,
@@ -292,7 +295,7 @@ pub(crate) fn check_industries(
         if chance == 0 || !force_at_least_one {
             continue; // Types that are not available can be skipped.
         }
-        let is = industrytype::get_industry_spec(IndustryType(it));
+        let is = industrytype::get_industry_spec(IndustryType::from_base(it));
         show_error_message(
             &get_encoded_string(
                 STR_ERROR_NO_SUITABLE_PLACES_FOR_INDUSTRIES,

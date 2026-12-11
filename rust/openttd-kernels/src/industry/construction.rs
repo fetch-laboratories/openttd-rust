@@ -168,7 +168,7 @@ fn cargo_callbacks(
         }
     }
     // Query actual types.
-    let unlimited = IndustryBehaviours(unsafe { (*indspec).behaviour })
+    let unlimited = IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })
         .test(IndustryBehaviour::CargoTypesUnlimited);
     let maxcargoes = if unlimited {
         if output {
@@ -210,12 +210,12 @@ fn cargo_callbacks(
             unsafe {
                 if output {
                     (*owner).produced.push(Produced {
-                        cargo: CargoType::INVALID_CARGO.0,
+                        cargo: CargoType::INVALID_CARGO.base(),
                         ..Produced::default()
                     });
                 } else {
                     (*owner).accepted.push(Accepted {
-                        cargo: CargoType::INVALID_CARGO.0,
+                        cargo: CargoType::INVALID_CARGO.base(),
                         ..Accepted::default()
                     });
                 }
@@ -224,9 +224,9 @@ fn cargo_callbacks(
         }
         // Verify valid cargo.
         let is_listed = if output {
-            lists.produced.contains(&cargo.0)
+            lists.produced.contains(&cargo.base())
         } else {
-            lists.accepted.contains(&cargo.0)
+            lists.accepted.contains(&cargo.base())
         };
         if !is_listed {
             // Cargo not in spec, error in NewGRF.
@@ -237,9 +237,9 @@ fn cargo_callbacks(
         }
         let duplicate = unsafe {
             if output {
-                (0..j).any(|n| (*produced(owner, n)).cargo == cargo.0)
+                (0..j).any(|n| (*produced(owner, n)).cargo == cargo.base())
             } else {
-                (0..j).any(|n| (*accepted(owner, n)).cargo == cargo.0)
+                (0..j).any(|n| (*accepted(owner, n)).cargo == cargo.base())
             }
         };
         if duplicate {
@@ -252,12 +252,12 @@ fn cargo_callbacks(
         unsafe {
             if output {
                 (*owner).produced.push(Produced {
-                    cargo: cargo.0,
+                    cargo: cargo.base(),
                     ..Produced::default()
                 });
             } else {
                 (*owner).accepted.push(Accepted {
-                    cargo: cargo.0,
+                    cargo: cargo.base(),
                     ..Accepted::default()
                 });
             }
@@ -291,17 +291,17 @@ pub(crate) unsafe fn do_create_new_industry(
     let generation: &GenerationServices = unsafe { &*context.generation };
     let cons = unsafe { &*context.construction };
     let (tile, kind, id) = (
-        TileIndex(req.tile),
-        IndustryType(req.kind),
-        IndustryID(req.id),
+        TileIndex::from_base(req.tile),
+        IndustryType::from_base(req.kind),
+        IndustryID::from_base(req.id),
     );
     let map = crate::map_func::Map::from_log_x(req.size_x.ilog2());
     let indspec = get_industry_spec(kind);
     unsafe {
-        (*owner).metadata.tile = tile.0;
+        (*owner).metadata.tile = tile.base();
         (*owner).metadata.width = 1;
         (*owner).metadata.height = 1;
-        (*owner).metadata.kind = kind.0;
+        (*owner).metadata.kind = kind.base();
         super::industry_registry_insert(context.builder, kind, id);
     }
     let lists = unsafe {
@@ -312,7 +312,7 @@ pub(crate) unsafe fn do_create_new_industry(
     };
     let mut produced_count = 0;
     for (index, cargo) in lists.produced.iter().enumerate() {
-        if is_valid_cargo_type(CargoType(*cargo)) {
+        if is_valid_cargo_type(CargoType::from_base(*cargo)) {
             produced_count = index + 1;
         }
     }
@@ -327,7 +327,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     let mut accepted_count = 0;
     for (index, cargo) in lists.accepted.iter().enumerate() {
-        if is_valid_cargo_type(CargoType(*cargo)) {
+        if is_valid_cargo_type(CargoType::from_base(*cargo)) {
             accepted_count = index + 1;
         }
     }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn do_create_new_industry(
             });
         }
     }
-    let callbacks = IndustryCallbackMasks(unsafe { (*indspec).callback_mask });
+    let callbacks = IndustryCallbackMasks::from_base(unsafe { (*indspec).callback_mask });
     // Randomize initial production if non-original economy is used and there are no
     // production related callbacks.
     if !super::uses_original_economy(callbacks, prod.economy_type()) {
@@ -355,7 +355,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     unsafe {
         (cons.set_town)(industry, req.town);
-        (*owner).metadata.owner = Owner::NONE.0;
+        (*owner).metadata.owner = Owner::NONE.base();
     }
     let random = prod.shared().random() as u16;
     let state = fields(owner);
@@ -370,7 +370,7 @@ pub(crate) unsafe fn do_create_new_industry(
         (*owner).metadata.founder = req.founder;
         (*state).ctlflags = 0;
     }
-    let date = crate::timer_game_common::calendar_date().0;
+    let date = crate::timer_game_common::calendar_date().base();
     unsafe { (*owner).metadata.construction_date = date };
     let construction_type = if (generation.environment.editor)() {
         IndustryConstructionType::ICT_SCENARIO_EDITOR
@@ -380,12 +380,12 @@ pub(crate) unsafe fn do_create_new_industry(
         IndustryConstructionType::ICT_NORMAL_GAMEPLAY
     };
     unsafe {
-        (*owner).metadata.construction_type = construction_type.0;
+        (*owner).metadata.construction_type = construction_type.to_underlying();
         // Adding 1 here makes it conform to specs of var44 of varaction2 for industries:
         // 0 = created prior of newindustries, else chosen layout + 1.
         (*owner).metadata.selected_layout = req.layout_index.wrapping_add(1) as u8;
-        (*owner).metadata.exclusive_supplier = Owner::INVALID.0;
-        (*owner).metadata.exclusive_consumer = Owner::INVALID.0;
+        (*owner).metadata.exclusive_supplier = Owner::INVALID.base();
+        (*owner).metadata.exclusive_consumer = Owner::INVALID.base();
         (*state).prod_level = super::PRODLEVEL_DEFAULT;
     }
     // Call callbacks after the regular fields got initialised.
@@ -423,7 +423,7 @@ pub(crate) unsafe fn do_create_new_industry(
             super::industry_production_callback(industry, owner, 1, prod);
             for slot in 0..super::produced_count(owner) {
                 let p = produced(owner, slot);
-                if is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
+                if is_valid_cargo_type(CargoType::from_base(unsafe { (*p).cargo })) {
                     let waiting = unsafe { u32::from((*p).waiting) };
                     let production = unsafe { (prod.scale_cargo)(waiting.wrapping_mul(8)) };
                     unsafe {
@@ -438,7 +438,7 @@ pub(crate) unsafe fn do_create_new_industry(
         }
         for slot in 0..super::produced_count(owner) {
             let p = produced(owner, slot);
-            if is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
+            if is_valid_cargo_type(CargoType::from_base(unsafe { (*p).cargo })) {
                 let rate = unsafe { u32::from((*p).rate) };
                 let production = unsafe { (prod.scale_cargo)(rate.wrapping_mul(8)) };
                 let p = produced(owner, slot);
@@ -488,11 +488,11 @@ pub(crate) unsafe fn do_create_new_industry(
     let count = unsafe { (*req.layout).len() };
     for slot in 0..count {
         let it = layout_tile(req.layout, slot);
-        let cur_tile = TileIndex(
-            tile.0
+        let cur_tile = TileIndex::from_base(
+            tile.base()
                 .wrapping_add(map.diff(i32::from(it.x), i32::from(it.y)).cast_unsigned()),
         );
-        if IndustryGfx(it.gfx) != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
+        if IndustryGfx::from_base(it.gfx) != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
             let mut location = super::location(owner);
             location.add(cur_tile, map);
             set_location(owner, location);
@@ -504,7 +504,7 @@ pub(crate) unsafe fn do_create_new_industry(
             };
             unsafe {
                 (cons.clear_tile)(
-                    cur_tile.0,
+                    cur_tile.base(),
                     DoCommandFlags::from_element(DoCommandFlag::Execute)
                         .with(DoCommandFlags::from_element(
                             DoCommandFlag::NoTestTownRating,
@@ -512,24 +512,32 @@ pub(crate) unsafe fn do_create_new_industry(
                         .with(DoCommandFlags::from_element(
                             DoCommandFlag::NoModifyTownRating,
                         ))
-                        .0,
+                        .base(),
                 );
             }
             let random = prod.shared().random();
             unsafe {
-                (cons.make_industry)(cur_tile.0, id.0, it.gfx, random, wc.0);
+                (cons.make_industry)(
+                    cur_tile.base(),
+                    id.base(),
+                    it.gfx,
+                    random,
+                    wc.to_underlying(),
+                );
             }
             if crate::genworld::generating() {
                 unsafe {
-                    (cons.set_construction_counter)(cur_tile.0, 3);
-                    (cons.set_construction_stage)(cur_tile.0, 2);
+                    (cons.set_construction_counter)(cur_tile.base(), 3);
+                    (cons.set_construction_stage)(cur_tile.base(), 2);
                 }
             }
             // `it.gfx` is stored in the map. But the translated ID `cur_gfx` is the
             // interesting one.
-            let cur_gfx = IndustryGfx(unsafe { (cons.translated_gfx)(it.gfx) });
+            let cur_gfx = IndustryGfx::from_base(unsafe { (cons.translated_gfx)(it.gfx) });
             let its = get_industry_tile_spec(cur_gfx);
-            if unsafe { (*its).animation.status != AnimationStatus::NoAnimation.0 } {
+            if AnimationStatus::from_underlying(unsafe { (*its).animation.status })
+                != AnimationStatus::NoAnimation
+            {
                 crate::animated_tile::add_animated_tile(cur_tile, true);
             }
         }
@@ -551,8 +559,8 @@ pub(crate) unsafe fn do_create_new_industry(
             );
         }
     });
-    let kind = IndustryType(unsafe { (*owner).metadata.kind });
-    let behaviour = IndustryBehaviours(unsafe { (*get_industry_spec(kind)).behaviour });
+    let kind = IndustryType::from_base(unsafe { (*owner).metadata.kind });
+    let behaviour = IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour });
     if behaviour.test(IndustryBehaviour::PlantOnBuild) {
         let map = super::Map {
             size_x: req.size_x,
@@ -568,8 +576,10 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     unsafe {
-        (prod.directory_dirty)(super::IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.0);
-        set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber(0));
+        (prod.directory_dirty)(
+            super::IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.to_underlying(),
+        );
+        set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber::from_base(0));
     }
     if !crate::genworld::generating() {
         populate(industry, id, owner, prod);
@@ -579,7 +589,7 @@ pub(crate) unsafe fn do_create_new_industry(
 fn set_location(owner: *mut Industry, location: TileArea) {
     // SAFETY: Live owner supplied by the caller's resolved shell; immediate writes.
     unsafe {
-        (*owner).metadata.tile = location.tile.0;
+        (*owner).metadata.tile = location.tile.base();
         (*owner).metadata.width = location.w;
         (*owner).metadata.height = location.h;
     }

@@ -69,7 +69,7 @@ mod evidence_tests;
 mod lifecycle;
 pub use lifecycle::*;
 const RECORDS: usize = crate::history_type::HISTORY_RECORDS;
-const TYPES: usize = IndustryType::NUM_INDUSTRYTYPES.0 as usize;
+const TYPES: usize = IndustryType::NUM_INDUSTRYTYPES.base() as usize;
 /// `Industry::ProducedHistory` (`first` is `production`, `second` is `transported`) and
 /// `Industry::AcceptedHistory` (`first` is `accepted`, `second` is the average `waiting`).
 #[repr(C)]
@@ -191,19 +191,19 @@ pub struct Metadata {
 impl Default for Metadata {
     fn default() -> Self {
         Self {
-            tile: TileIndex::INVALID.0,
+            tile: TileIndex::INVALID.base(),
             width: 0,
             height: 0,
             construction_date: 0,
             random: 0,
             kind: 0,
-            owner: Owner::INVALID.0,
-            random_colour: crate::gfx_type::Colours::COLOUR_BEGIN.0,
-            founder: CompanyID::INVALID.0,
+            owner: Owner::INVALID.base(),
+            random_colour: crate::gfx_type::Colours::COLOUR_BEGIN.to_underlying(),
+            founder: CompanyID::INVALID.base(),
             construction_type: 0,
             selected_layout: 0,
-            exclusive_supplier: CompanyID::INVALID.0,
-            exclusive_consumer: CompanyID::INVALID.0,
+            exclusive_supplier: CompanyID::INVALID.base(),
+            exclusive_consumer: CompanyID::INVALID.base(),
         }
     }
 }
@@ -247,14 +247,19 @@ pub(crate) fn tile_belongs_to_industry(
 }
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(owner: *mut Industry) -> bool {
-    (0..accepted_count(owner))
-        .any(|slot| is_valid_cargo_type(CargoType(unsafe { (*accepted(owner, slot)).cargo })))
+    (0..accepted_count(owner)).any(|slot| {
+        is_valid_cargo_type(CargoType::from_base(unsafe {
+            (*accepted(owner, slot)).cargo
+        }))
+    })
 }
 /// `for (const auto &p : i->produced)`: visit each produced slot's cargo in slot order.
 pub(crate) fn for_each_cargo_produced(owner: *mut Industry, mut visit: impl FnMut(CargoType)) {
     for slot in 0..produced_count(owner) {
         // SAFETY: Live owner; immediate copy before the visit.
-        visit(CargoType(unsafe { (*produced(owner, slot)).cargo }));
+        visit(CargoType::from_base(unsafe {
+            (*produced(owner, slot)).cargo
+        }));
     }
 }
 /// `IndustryTypeBuildData`.
@@ -544,11 +549,11 @@ impl Services {
     }
     /// `_settings_game.economy.type`.
     pub(crate) fn economy_type(&self) -> EconomyType {
-        EconomyType(self.setting(|s| s.economy_type))
+        EconomyType::from_underlying(self.setting(|s| s.economy_type))
     }
     /// `_settings_game.difficulty.industry_density`.
     pub(crate) fn industry_density(&self) -> crate::settings_type::IndustryDensity {
-        crate::settings_type::IndustryDensity(self.setting(|s| s.industry_density))
+        crate::settings_type::IndustryDensity::from_underlying(self.setting(|s| s.industry_density))
     }
     /// `_settings_game.game_creation.custom_industry_number`.
     pub(crate) fn custom_industry_number(&self) -> u16 {
@@ -593,7 +598,7 @@ use crate::landscape_type::LandscapeType;
 use crate::tree_map::TreeGround;
 /// `Industry::type`.
 pub(crate) fn industry_type(owner: *const Industry) -> IndustryType {
-    IndustryType(unsafe { (*owner).metadata.kind })
+    IndustryType::from_base(unsafe { (*owner).metadata.kind })
 }
 /// `GetIndustrySpec(i->type)` through the owner's type.
 pub(crate) fn spec_of(owner: *mut Industry) -> *const IndustrySpec {
@@ -608,13 +613,13 @@ fn observe(owner: *mut Industry) -> Observation {
     unsafe {
         Observation {
             owner,
-            behaviour: IndustryBehaviours((*spec).behaviour),
-            callbacks: IndustryCallbackMasks((*spec).callback_mask),
-            life: IndustryLifeTypes((*spec).life_type),
+            behaviour: IndustryBehaviours::from_base((*spec).behaviour),
+            callbacks: IndustryCallbackMasks::from_base((*spec).callback_mask),
+            life: IndustryLifeTypes::from_base((*spec).life_type),
             kind: industry_type(owner),
-            up_text: StringID((*spec).production_up_text),
-            down_text: StringID((*spec).production_down_text),
-            closure_text: StringID((*spec).closure_text),
+            up_text: StringID::from_base((*spec).production_up_text),
+            down_text: StringID::from_base((*spec).production_down_text),
+            closure_text: StringID::from_base((*spec).closure_text),
         }
     }
 }
@@ -635,7 +640,7 @@ pub(crate) fn set_last_prod_year(
     year: crate::timer_game_economy::EconomyYear,
 ) {
     // SAFETY: The caller's live industry; one field-sized store.
-    unsafe { (*fields(owner)).last_prod_year = year.0 };
+    unsafe { (*fields(owner)).last_prod_year = year.base() };
 }
 fn produced(owner: *mut Industry, slot: usize) -> *mut Produced {
     unsafe { (*owner).produced.as_mut_ptr().add(slot) }
@@ -652,7 +657,7 @@ fn accepted_count(owner: *mut Industry) -> usize {
 /// `Industry::GetProduced`, including its invalid-cargo empty slot.
 unsafe fn get_produced(owner: *const Industry, slot: usize) -> *const Produced {
     static EMPTY: Produced = Produced {
-        cargo: crate::cargo_type::CargoType::INVALID_CARGO.0,
+        cargo: crate::cargo_type::CargoType::INVALID_CARGO.base(),
         waiting: 0,
         rate: 0,
         history: [Pair {
@@ -669,7 +674,7 @@ unsafe fn get_accepted(owner: *const Industry, slot: usize) -> *const Accepted {
     // SAFETY: immutable static, null history pointer; no mutation is exposed.
     unsafe impl Sync for Empty {}
     static EMPTY: Empty = Empty(Accepted {
-        cargo: crate::cargo_type::CargoType::INVALID_CARGO.0,
+        cargo: crate::cargo_type::CargoType::INVALID_CARGO.base(),
         waiting: 0,
         accumulated_waiting: 0,
         last_accepted: 0,
@@ -686,7 +691,7 @@ unsafe fn get_cargo_produced(owner: *const Industry, cargo: CargoType) -> Option
     }
     unsafe { &(*owner).produced }
         .iter()
-        .position(|p| p.cargo == cargo.0)
+        .position(|p| p.cargo == cargo.base())
 }
 /// `Industry::GetCargoAccepted`, with the same validity and ordering contract.
 pub(crate) unsafe fn get_cargo_accepted(owner: *const Industry, cargo: CargoType) -> Option<usize> {
@@ -695,13 +700,13 @@ pub(crate) unsafe fn get_cargo_accepted(owner: *const Industry, cargo: CargoType
     }
     unsafe { &(*owner).accepted }
         .iter()
-        .position(|a| a.cargo == cargo.0)
+        .position(|a| a.cargo == cargo.base())
 }
 /// `Industry::exclusive_supplier`.
 ///
 /// SAFETY: Live serialized industry owner; observe after the refusal callback.
 pub(crate) unsafe fn exclusive_supplier(owner: *const Industry) -> Owner {
-    unsafe { CompanyID((*owner).metadata.exclusive_supplier) }
+    unsafe { CompanyID::from_base((*owner).metadata.exclusive_supplier) }
 }
 /// The accepted-cargo bookkeeping of `DeliverGoodsToIndustry`: add up to the room left in
 /// the slot, count it as accepted this month, and record the delivery date.
@@ -726,7 +731,7 @@ pub(crate) unsafe fn accept_delivery(
         *count = count.wrapping_add(amount as u16);
     }
     let now = date();
-    unsafe { (*a).last_accepted = now.0 };
+    unsafe { (*a).last_accepted = now.base() };
     amount
 }
 impl Pair {
@@ -755,7 +760,7 @@ fn produce_industry_goods_helper(owner: *mut Industry, s: &Services, scale: bool
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         unsafe {
-            if !is_valid_cargo_type(CargoType((*p).cargo)) {
+            if !is_valid_cargo_type(CargoType::from_base((*p).cargo)) {
                 continue;
             }
         }
@@ -791,8 +796,11 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             {
                 // Play sound since last month had production
                 let index = (((r >> 16) * u32::from(sounds)) >> 16) as usize;
-                let sound = SoundFx(unsafe { (&(*indsp).random_sounds)[index] });
-                (svc.shared().play_sound)(unsafe { (*owner).metadata.tile }, u16::from(sound.0));
+                let sound = SoundFx::from_underlying(unsafe { (&(*indsp).random_sounds)[index] });
+                (svc.shared().play_sound)(
+                    unsafe { (*owner).metadata.tile },
+                    u16::from(sound.to_underlying()),
+                );
             }
         }
     }
@@ -859,7 +867,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
         let act = if cb_res != CALLBACK_FAILED {
             (svc.shared().grf_boolean_callback)(
                 unsafe { (*spec_of(owner)).grf_prop.grffile },
-                CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT.0,
+                CallbackID::CBID_INDUSTRY_SPECIAL_EFFECT.to_underlying(),
                 cb_res,
             )
         } else if parameter == 0 {
@@ -871,7 +879,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
             if parameter == 0 {
                 plant_random_farm_field_with_settings(
                     owner,
-                    IndustryID(entry.id),
+                    IndustryID::from_base(entry.id),
                     tick_map(svc),
                     svc,
                 );
@@ -899,7 +907,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
                 if s.shared().settings().ambient() {
                     (s.shared().play_sound)(
                         (*b).sound_tile,
-                        u16::from(SoundFx::SND_37_LUMBER_MILL_2.0),
+                        u16::from(SoundFx::SND_37_LUMBER_MILL_2.to_underlying()),
                     );
                 }
             } else if (*b).sound_ctr == 160 {
@@ -907,7 +915,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
                 if s.shared().settings().ambient() {
                     (s.shared().play_sound)(
                         (*b).sound_tile,
-                        u16::from(SoundFx::SND_36_LUMBER_MILL_3.0),
+                        u16::from(SoundFx::SND_36_LUMBER_MILL_3.to_underlying()),
                     );
                 }
             }
@@ -916,7 +924,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
     if crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR {
         return;
     }
-    let mut from = u32::from(IndustryID::BEGIN.0);
+    let mut from = u32::from(IndustryID::BEGIN.base());
     loop {
         let e = unsafe { (s.next_tick)(from) };
         if e.industry.is_null() {
@@ -969,7 +977,8 @@ unsafe fn transport_industry_goods(
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         let mut cw = unsafe { u32::from((*p).waiting).min(u32::from(u8::MAX)) };
-        if cw <= u32::from(minimal_cargo) || unsafe { !is_valid_cargo_type(CargoType((*p).cargo)) }
+        if cw <= u32::from(minimal_cargo)
+            || unsafe { !is_valid_cargo_type(CargoType::from_base((*p).cargo)) }
         {
             continue;
         }
@@ -990,11 +999,11 @@ unsafe fn transport_industry_goods(
         // SAFETY: Live owner; the station set is re-read between observations.
         let am = unsafe {
             crate::station::move_goods_to_station(
-                crate::cargo_type::CargoType((*p).cargo),
+                crate::cargo_type::CargoType::from_base((*p).cargo),
                 cw,
                 source,
                 stations_near(owner),
-                crate::company_type::CompanyID((*owner).metadata.exclusive_consumer),
+                crate::company_type::CompanyID::from_base((*owner).metadata.exclusive_consumer),
                 c,
             )
         };
@@ -1013,7 +1022,9 @@ fn recompute_production_multipliers(owner: *mut Industry, svc: &Services) {
     let indspec = spec_of(owner);
     svc.assert_with(|| {
         uses_original_economy(
-            crate::newgrf_callbacks::IndustryCallbackMasks(unsafe { (*indspec).callback_mask }),
+            crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
+                (*indspec).callback_mask
+            }),
             svc.economy_type(),
         )
     });
@@ -1055,7 +1066,7 @@ fn update_industry_statistics(owner: *mut Industry) {
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         unsafe {
-            if !is_valid_cargo_type(CargoType((*p).cargo)) {
+            if !is_valid_cargo_type(CargoType::from_base((*p).cargo)) {
                 continue;
             }
             if (*p).history[usize::from(THIS_MONTH)].first != 0 {
@@ -1067,7 +1078,7 @@ fn update_industry_statistics(owner: *mut Industry) {
     for n in 0..accepted_count(owner) {
         let a = accepted(owner, n);
         unsafe {
-            if !is_valid_cargo_type(CargoType((*a).cargo)) || (*a).history.is_null() {
+            if !is_valid_cargo_type(CargoType::from_base((*a).cargo)) || (*a).history.is_null() {
                 continue;
             }
             let history = (*a).history;
@@ -1165,7 +1176,7 @@ fn change_industry_production(
                 str = crate::newgrf_stringmapping::map_grf_string_id(
                     unsafe { &*svc.text },
                     grfid,
-                    crate::newgrf_text_type::GRFStringID(gb(reg[0] as u32, 0, 16)),
+                    crate::newgrf_text_type::GRFStringID::from_base(gb(reg[0] as u32, 0, 16)),
                 );
             }
             res = gb(res, 0, 4);
@@ -1248,7 +1259,7 @@ fn change_industry_production(
             );
             for slot in 0..produced_count(obs.owner) {
                 let p = produced(obs.owner, slot);
-                if unsafe { !is_valid_cargo_type(CargoType((*p).cargo)) } {
+                if unsafe { !is_valid_cargo_type(CargoType::from_base((*p).cargo)) } {
                     continue;
                 }
                 let r = random(svc);
@@ -1279,7 +1290,7 @@ fn change_industry_production(
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
                 new_prod =
                     crate::math::clamp(new_prod, 1, 255, crate::services_assert::native_check);
-                if crate::cargo_type::CargoType(unsafe { (*p).cargo })
+                if crate::cargo_type::CargoType::from_base(unsafe { (*p).cargo })
                     == crate::cargo_registry::get_cargo_type_by_label(
                         crate::cargo_type::CargoLabel::CT_PASSENGERS,
                     )
@@ -1319,7 +1330,7 @@ fn change_industry_production(
                     report_news_production_change_industry(
                         i,
                         obs.owner,
-                        CargoType(unsafe { (*p).cargo }),
+                        CargoType::from_base(unsafe { (*p).cargo }),
                         percent,
                         svc,
                     );
@@ -1344,9 +1355,8 @@ fn change_industry_production(
         && obs.life.test(IndustryLifeType::Processing)
         && unsafe {
             crate::timer_game_common::economy_year()
-                .0
-                .wrapping_sub((*state).last_prod_year)
-                >= PROCESSING_INDUSTRY_ABANDONMENT_YEARS.0
+                - crate::timer_game_economy::EconomyYear::from_base((*state).last_prod_year)
+                >= PROCESSING_INDUSTRY_ABANDONMENT_YEARS
         }
         && crate::random_func::chance16(svc.shared(), 1, if original_economy { 2 } else { 180 })
     {
@@ -1435,20 +1445,23 @@ fn change_industry_production_news(
     };
     /* Set parameters of news string */
     let name = || Integer(u64::from(unsafe { (*spec_of(owner)).name }));
-    let town = || Integer(u64::from(town_index(i, svc).0));
+    let town = || Integer(u64::from(town_index(i, svc).base()));
     let headline = if str > STR_LAST_STRINGID {
-        get_encoded_string(str, &[Integer(u64::from(STR_TOWN_NAME.0)), town(), name()])
+        get_encoded_string(
+            str,
+            &[Integer(u64::from(STR_TOWN_NAME.base())), town(), name()],
+        )
     } else if closeit {
         get_encoded_string(
             str,
             &[
-                Integer(u64::from(STR_FORMAT_INDUSTRY_NAME.0)),
+                Integer(u64::from(STR_FORMAT_INDUSTRY_NAME.base())),
                 town(),
                 name(),
             ],
         )
     } else {
-        get_encoded_string(str, &[Integer(u64::from(index.0))])
+        get_encoded_string(str, &[Integer(u64::from(index.base()))])
     };
     /* and report the news to the user */
     if closeit {
@@ -1457,7 +1470,7 @@ fn change_industry_production_news(
         add_tile_news_item(
             &headline,
             nt,
-            TileIndex(tile.0.wrapping_add_signed(diff)),
+            tile + diff,
             crate::station_type::StationID::INVALID,
         );
     } else {
@@ -1501,8 +1514,8 @@ fn report_news_production_change_industry(
                 STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH
             },
             &[
-                Integer(u64::from((svc.shared().cargo_name)(cargo.0))),
-                Integer(u64::from(index.0)),
+                Integer(u64::from((svc.shared().cargo_name)(cargo.base()))),
+                Integer(u64::from(index.base())),
                 Integer(u64::from(percent.unsigned_abs())),
             ],
         ),
@@ -1534,16 +1547,16 @@ fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u
         return (0, 0);
     }
     let ind_spc = get_industry_spec(it);
-    let climate = s.shared().settings().landscape().0;
+    let climate = s.shared().settings().landscape().to_underlying();
     let (behaviour, enabled, layouts, chance) = unsafe {
         (
-            IndustryBehaviours((*ind_spc).behaviour),
+            IndustryBehaviours::from_base((*ind_spc).behaviour),
             (*ind_spc).enabled,
             !(*ind_spc).layouts.is_empty(),
             (*ind_spc).appear_ingame[usize::from(climate)],
         )
     };
-    let year = crate::timer_game_common::calendar_year().0;
+    let year = crate::timer_game_common::calendar_year();
     if !enabled
         || !layouts
         || (behaviour.test(IndustryBehaviour::Before1950) && year > 1950)
@@ -1570,11 +1583,11 @@ fn build_fields(builder: *mut Builder) -> *mut BuilderFields {
 }
 /// `IndustryBuildData::builddata[it]`.
 fn builddata(b: *mut BuilderFields, it: IndustryType) -> *mut BuildFields {
-    unsafe { ptr::addr_of_mut!((*b).builddata[usize::from(it.0)]) }
+    unsafe { ptr::addr_of_mut!((*b).builddata[usize::from(it.base())]) }
 }
 /// Every industry type, `0..NUM_INDUSTRYTYPES`.
 fn industry_types() -> impl Iterator<Item = IndustryType> {
-    (0..IndustryType::NUM_INDUSTRYTYPES.0).map(IndustryType)
+    (0..IndustryType::NUM_INDUSTRYTYPES.base()).map(IndustryType::from_base)
 }
 impl BuildFields {
     /// `IndustryTypeBuildData::Reset`: reset the entry.
@@ -1664,11 +1677,11 @@ fn setup_target_count(builder: *mut Builder, s: &Services) {
     // weight.
     while total_amount > 0 {
         let mut r = random_range(s, total_prob);
-        let mut it = IndustryType(0);
+        let mut it = IndustryType::from_base(0);
         while r >= unsafe { (*builddata(b, it)).probability } {
             r -= unsafe { (*builddata(b, it)).probability };
-            it.0 += 1;
-            s.assert_with(|| it.0 < IndustryType::NUM_INDUSTRYTYPES.0);
+            it = IndustryType::from_base(it.base() + 1);
+            s.assert_with(|| it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
         }
         s.assert_with(|| unsafe { (*builddata(b, it)).probability } > 0);
         unsafe {
@@ -1687,9 +1700,9 @@ pub(crate) fn get_industry_type_count(
     it: IndustryType,
     s: &Services,
 ) -> u16 {
-    s.assert_with(|| it.0 < IndustryType::NUM_INDUSTRYTYPES.0);
+    s.assert_with(|| it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
     // SAFETY: The live builder owns the per-type registry; immediate length read.
-    unsafe { (&(*builder).registry)[usize::from(it.0)].len() as u16 }
+    unsafe { (&(*builder).registry)[usize::from(it.base())].len() as u16 }
 }
 /// Try to place the industry in the game. Since there is no feedback why placement fails,
 /// there is no other option than to try a few times before concluding it does not work.
@@ -1703,7 +1716,7 @@ fn place_industry(
 ) -> *mut c_void {
     for _ in 0..if try_hard { 10000 } else { 2000 } {
         // CreateNewIndustry(RandomTile(), type, creation_type)
-        let ind = unsafe { (s.create)(kind.0, creation_type.0) };
+        let ind = unsafe { (s.create)(kind.base(), creation_type.to_underlying()) };
         if !ind.is_null() {
             return ind;
         }
@@ -1768,8 +1781,8 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
             } else {
                 0
             };
-            let mut it = IndustryType(0);
-            while it.0 < IndustryType::NUM_INDUSTRYTYPES.0 {
+            let mut it = IndustryType::from_base(0);
+            while it.base() < IndustryType::NUM_INDUSTRYTYPES.base() {
                 let f = builddata(b, it);
                 // Type may not be built now.
                 if unsafe { (*f).wait_count == 0 } {
@@ -1783,10 +1796,10 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
                         r -= difference as u32;
                     }
                 }
-                it.0 += 1;
+                it = IndustryType::from_base(it.base() + 1);
             }
             s.assert_with(|| {
-                it.0 < IndustryType::NUM_INDUSTRYTYPES.0
+                it.base() < IndustryType::NUM_INDUSTRYTYPES.base()
                     && unsafe { (*builddata(b, it)).target_count }
                         > get_industry_type_count(builder, it, s)
             });
@@ -1888,7 +1901,7 @@ pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services:
     let s = unsafe { &*services };
     let cur_company = unsafe { (s.company_none)() };
     industry_build_data_economy_monthly_loop(builder, s);
-    let mut from = u32::from(IndustryID::BEGIN.0);
+    let mut from = u32::from(IndustryID::BEGIN.base());
     loop {
         let e = unsafe { (s.next_tick)(from) };
         if e.industry.is_null() {
@@ -1924,14 +1937,14 @@ unsafe fn trim_industry_accepted_produced(i: *mut Industry) {
         let a = &mut (*i).accepted;
         let n = a
             .iter()
-            .rposition(|a| is_valid_cargo_type(CargoType(a.cargo)))
+            .rposition(|a| is_valid_cargo_type(CargoType::from_base(a.cargo)))
             .map_or(0, |n| n + 1);
         a.truncate(n);
         a.shrink_to_fit();
         let p = &mut (*i).produced;
         let n = p
             .iter()
-            .rposition(|p| is_valid_cargo_type(CargoType(p.cargo)))
+            .rposition(|p| is_valid_cargo_type(CargoType::from_base(p.cargo)))
             .map_or(0, |n| n + 1);
         p.truncate(n);
         p.shrink_to_fit();
@@ -1945,13 +1958,13 @@ fn is_suitable_for_farm_field(
     allow_rough: bool,
     s: &Services,
 ) -> bool {
-    let info = unsafe { (s.farm_tile)(tile.0) };
-    match TileType(info.kind) {
+    let info = unsafe { (s.farm_tile)(tile.base()) };
+    match TileType::from_underlying(info.kind) {
         TileType::MP_CLEAR => {
             if info.snow != 0 {
                 return false;
             }
-            match ClearGround(info.ground) {
+            match ClearGround::from_underlying(info.ground) {
                 ClearGround::CLEAR_DESERT => false,
                 ClearGround::CLEAR_ROUGH => allow_rough,
                 ClearGround::CLEAR_FIELDS => allow_fields,
@@ -1959,8 +1972,9 @@ fn is_suitable_for_farm_field(
             }
         }
         TileType::MP_TREES => {
-            TreeGround(info.ground) != TreeGround::TREE_GROUND_SHORE
-                && (allow_rough || TreeGround(info.ground) != TreeGround::TREE_GROUND_ROUGH)
+            TreeGround::from_underlying(info.ground) != TreeGround::TREE_GROUND_SHORE
+                && (allow_rough
+                    || TreeGround::from_underlying(info.ground) != TreeGround::TREE_GROUND_ROUGH)
         }
         _ => false,
     }
@@ -1982,26 +1996,25 @@ fn setup_farm_field_fence(
 ) {
     let world = crate::map_func::World::new(s.shared());
     let check = |ok| world.check(ok);
-    let diff = map
-        .coordinates()
-        .offs_by_axis(other_axis(diag_dir_to_axis(side, check), check), |ok| {
-            crate::services_assert::check(ok);
-        })
-        .cast_unsigned();
+    let diff =
+        map.coordinates()
+            .offs_by_axis(other_axis(diag_dir_to_axis(side, check), check), |ok| {
+                crate::services_assert::check(ok);
+            });
     loop {
         tile = map.coordinates().wrap_to_map(tile, map.size_y);
         // The tile is a field whose neighbour in `side` is not a field with a fence in the
         // same position.
-        if unsafe { (s.fence_wanted)(tile.0, side.0) } {
+        if unsafe { (s.fence_wanted)(tile.base(), side.to_underlying()) } {
             // Add fence as long as neighbouring tile does not already have a fence in the
             // same position.
             let mut or = kind;
             if or == 1 && crate::random_func::chance16(s.shared(), 1, 7) {
                 or = 2;
             }
-            (s.shared().set_fence)(tile.0, side, u32::from(or));
+            (s.shared().set_fence)(tile.base(), side, u32::from(or));
         }
-        tile = TileIndex(tile.0.wrapping_add(diff));
+        tile += diff;
         size -= 1;
         if size == 0 {
             break;
@@ -2067,7 +2080,7 @@ fn plant_farm_field(
     // make field
     for cur_tile in ta.tiles(tiles) {
         if is_suitable_for_farm_field(cur_tile, true, true, svc) {
-            unsafe { (svc.make_field)(cur_tile.0, field_type, counter, industry.0) };
+            unsafe { (svc.make_field)(cur_tile.base(), field_type, counter, industry.base()) };
         }
     }
     let mut kind = 3;
@@ -2129,7 +2142,7 @@ fn tick_map(s: &Services) -> Map {
     Map {
         size_x: world.dimensions.size_x(),
         size_y: world.size_y(),
-        landscape: s.shared().settings().landscape().0,
+        landscape: s.shared().settings().landscape().to_underlying(),
     }
 }
 /// `PlantRandomFarmField`, reading the landscape from the game settings.
@@ -2150,7 +2163,7 @@ pub unsafe extern "C" fn openttd_rust_industry_farm(
     s: *const Services,
 ) {
     let s = unsafe { &*s };
-    plant_random_farm_field_with_settings(owner, IndustryID(id), tick_map(s), s);
+    plant_random_farm_field_with_settings(owner, IndustryID::from_base(id), tick_map(s), s);
 }
 /// Perform a circular search around the Lumber Mill in order to find trees to cut.
 #[allow(
@@ -2166,7 +2179,7 @@ fn chop_lumber_mill_trees(
 ) {
     // Don't process lumber mill if cargo is not set up correctly.
     if produced_count(owner) == 0
-        || unsafe { !is_valid_cargo_type(CargoType((*produced(owner, 0)).cargo)) }
+        || unsafe { !is_valid_cargo_type(CargoType::from_base((*produced(owner, 0)).cargo)) }
     {
         return;
     }
@@ -2175,7 +2188,7 @@ fn chop_lumber_mill_trees(
     // We only want to cut trees if all tiles are completed.
     for tile_cur in location.tiles(tiles) {
         // TileBelongsToIndustry(tile_cur) && !IsIndustryCompleted(tile_cur)
-        if unsafe { !(s.tile_completed)(i, tile_cur.0) } {
+        if unsafe { !(s.tile_completed)(i, tile_cur.base()) } {
             return;
         }
     }
@@ -2189,9 +2202,9 @@ fn chop_lumber_mill_trees(
         map.size_y,
     );
     while !spiral.is_end() {
-        let tile = tiles.tile_xy(spiral.x, spiral.y).0;
+        let tile = tiles.tile_xy(spiral.x, spiral.y).base();
         let info = unsafe { (s.farm_tile)(tile) };
-        if TileType(info.kind) == TileType::MP_TREES && info.grown != 0 {
+        if TileType::from_underlying(info.kind) == TileType::MP_TREES && info.grown != 0 {
             // found a tree
             let b = build_fields(builder);
             unsafe {
@@ -2241,12 +2254,12 @@ pub(crate) unsafe fn trigger_industry_production(
         for ita in 0..accepted_count(owner) {
             let a = accepted(owner, ita);
             let waiting = unsafe { (*a).waiting };
-            if waiting == 0 || !is_valid_cargo_type(CargoType(unsafe { (*a).cargo })) {
+            if waiting == 0 || !is_valid_cargo_type(CargoType::from_base(unsafe { (*a).cargo })) {
                 continue;
             }
             for itp in 0..produced_count(owner) {
                 let p = produced(owner, itp);
-                if !is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
+                if !is_valid_cargo_type(CargoType::from_base(unsafe { (*p).cargo })) {
                     continue;
                 }
                 let old = unsafe { (*p).waiting };
@@ -2352,7 +2365,12 @@ fn invalid_cargo_production_callback_error(
     s: &Services,
 ) {
     // SAFETY: A live spec and owner.
-    let (name, tile) = unsafe { (u64::from((*spec).name), u64::from(location_tile(owner).0)) };
+    let (name, tile) = unsafe {
+        (
+            u64::from((*spec).name),
+            u64::from(location_tile(owner).base()),
+        )
+    };
     show_production_callback_error(
         spec,
         &get_encoded_string(
@@ -2443,7 +2461,7 @@ pub(crate) fn industry_production_callback(
                     break;
                 }
                 let a = accepted(owner, n);
-                if !is_valid_cargo_type(CargoType(unsafe { (*a).cargo })) {
+                if !is_valid_cargo_type(CargoType::from_base(unsafe { (*a).cargo })) {
                     continue;
                 }
                 take_cargo(
@@ -2457,7 +2475,7 @@ pub(crate) fn industry_production_callback(
                     break;
                 }
                 let p = produced(owner, n);
-                if !is_valid_cargo_type(CargoType(unsafe { (*p).cargo })) {
+                if !is_valid_cargo_type(CargoType::from_base(unsafe { (*p).cargo })) {
                     continue;
                 }
                 give_cargo(
@@ -2616,7 +2634,13 @@ pub unsafe extern "C" fn openttd_rust_industry_registry_insert(
     kind: u8,
     id: u16,
 ) {
-    unsafe { industry_registry_insert(owner, IndustryType(kind), IndustryID(id)) };
+    unsafe {
+        industry_registry_insert(
+            owner,
+            IndustryType::from_base(kind),
+            IndustryID::from_base(id),
+        );
+    }
 }
 /// `Industry::industries[type].insert(index)`: add the industry to its type's sorted
 /// registry.
@@ -2627,7 +2651,7 @@ pub(crate) unsafe fn industry_registry_insert(
     kind: IndustryType,
     id: IndustryID,
 ) {
-    let registry = unsafe { &mut (*owner).registry[usize::from(kind.0)] };
+    let registry = unsafe { &mut (*owner).registry[usize::from(kind.base())] };
     if let Err(index) = registry.binary_search(&id) {
         registry.insert(index, id);
     }
@@ -2640,7 +2664,13 @@ pub unsafe extern "C" fn openttd_rust_industry_registry_erase(
     kind: u8,
     id: u16,
 ) {
-    unsafe { industry_registry_erase(owner, IndustryType(kind), IndustryID(id)) };
+    unsafe {
+        industry_registry_erase(
+            owner,
+            IndustryType::from_base(kind),
+            IndustryID::from_base(id),
+        );
+    }
 }
 /// `Industry::industries[type].erase(index)`: remove the industry from its type's
 /// registry.
@@ -2651,7 +2681,7 @@ pub(crate) unsafe fn industry_registry_erase(
     kind: IndustryType,
     id: IndustryID,
 ) {
-    let registry = unsafe { &mut (*owner).registry[usize::from(kind.0)] };
+    let registry = unsafe { &mut (*owner).registry[usize::from(kind.base())] };
     if let Ok(index) = registry.binary_search(&id) {
         registry.remove(index);
     }
@@ -2669,7 +2699,7 @@ pub unsafe extern "C" fn openttd_rust_industry_registry_clear(owner: *mut Builde
 /// `owner` is a live industry's Rust owner, with no callback running during the read.
 pub(crate) unsafe fn location_tile(owner: *const Industry) -> TileIndex {
     // SAFETY: As this function's contract; an immediate field read.
-    TileIndex(unsafe { (*owner).metadata.tile })
+    TileIndex::from_base(unsafe { (*owner).metadata.tile })
 }
 /// SAFETY: Live serialized owner; no callback occurs while reading its cargoes.
 #[allow(
@@ -2679,7 +2709,7 @@ pub(crate) unsafe fn location_tile(owner: *const Industry) -> TileIndex {
 pub(crate) unsafe fn subsidy_produced_count(owner: *const Industry) -> u32 {
     unsafe { &(*owner).produced }
         .iter()
-        .filter(|p| is_valid_cargo_type(CargoType(p.cargo)))
+        .filter(|p| is_valid_cargo_type(CargoType::from_base(p.cargo)))
         .count() as u32
 }
 /// SAFETY: Original random cargo ordinal is less than the valid cargo count.
@@ -2691,7 +2721,7 @@ pub(crate) unsafe fn subsidy_produced_slot(owner: *const Industry, number: u32) 
     unsafe { &(*owner).produced }
         .iter()
         .enumerate()
-        .filter(|(_, p)| is_valid_cargo_type(CargoType(p.cargo)))
+        .filter(|(_, p)| is_valid_cargo_type(CargoType::from_base(p.cargo)))
         .nth(number as usize)
         .map(|(slot, _)| slot)
 }
@@ -2701,7 +2731,7 @@ pub(crate) unsafe fn subsidy_produced_slot(owner: *const Industry, number: u32) 
 /// SAFETY: Live serialized owner; `slot` is one of its produced slots.
 pub(crate) unsafe fn subsidy_produced(owner: *const Industry, slot: usize) -> (CargoType, u8, u16) {
     let p = unsafe { &(&(*owner).produced)[slot] };
-    let cargo_type = CargoType(p.cargo);
+    let cargo_type = CargoType::from_base(p.cargo);
     let history = p.history[usize::from(LAST_MONTH)];
     let trans = history.pct_transported();
     let total = history.first;
@@ -2713,7 +2743,7 @@ pub(crate) unsafe fn subsidy_produced(owner: *const Industry, slot: usize) -> (C
 pub(crate) unsafe fn subsidy_accepts(owner: *const Industry, cargo: CargoType) -> bool {
     unsafe { &(*owner).accepted }
         .iter()
-        .any(|a| a.cargo == cargo.0)
+        .any(|a| a.cargo == cargo.base())
 }
 
 crate::abi::layouts! {
@@ -2992,14 +3022,14 @@ mod delivery_tests {
         };
         let owner = &raw mut industry;
         unsafe {
-            assert_eq!(get_cargo_accepted(owner, CargoType(7)), Some(0));
+            assert_eq!(get_cargo_accepted(owner, CargoType::from_base(7)), Some(0));
             assert_eq!(get_cargo_accepted(owner, CargoType::INVALID_CARGO), None);
-            assert_eq!(get_cargo_accepted(owner, CargoType(8)), None);
+            assert_eq!(get_cargo_accepted(owner, CargoType::from_base(8)), None);
             // Saturated stockpiles still create history and update last_accepted.
             for (pieces, amount, waiting, date) in [(20, 5, 65535, -12), (20, 0, 65535, 73)] {
                 assert_eq!(
                     accept_delivery(owner, 0, pieces, || {
-                        crate::timer_game_economy::EconomyDate(date)
+                        crate::timer_game_economy::EconomyDate::from_base(date)
                     }),
                     amount
                 );
@@ -3017,7 +3047,7 @@ mod delivery_tests {
             let history = industry.accepted[0].history;
             assert_eq!(
                 accept_delivery(owner, 0, 10, || {
-                    crate::timer_game_economy::EconomyDate(99)
+                    crate::timer_game_economy::EconomyDate::from_base(99)
                 }),
                 10
             );
@@ -3092,7 +3122,7 @@ impl IndustryControlFlags {
 
 /// Consecutive economy years without production before a processing industry may close.
 pub const PROCESSING_INDUSTRY_ABANDONMENT_YEARS: crate::timer_game_economy::EconomyYear =
-    crate::timer_game_economy::EconomyYear(5);
+    crate::timer_game_economy::EconomyYear::from_base(5);
 /// Production level indicating that the industry will actually close.
 pub const PRODLEVEL_CLOSURE: u8 = 0;
 /// Below this production level, the industry is set to be closing.
@@ -3242,7 +3272,7 @@ mod production_policy_tests {
             0x900 + u32::from(cargo)
         }
         extern "C" fn industry_id(_: *mut tile::ShellHandle) -> IndustryID {
-            IndustryID(12)
+            IndustryID::from_base(12)
         }
         let shared = Box::leak(Box::new(crate::services::Services {
             cargo_name,
@@ -3257,11 +3287,17 @@ mod production_policy_tests {
         let services = services(shared);
         let owner = Box::into_raw(Box::default());
         take();
-        report_news_production_change_industry(ptr::null_mut(), owner, CargoType(3), 25, &services);
         report_news_production_change_industry(
             ptr::null_mut(),
             owner,
-            CargoType(4),
+            CargoType::from_base(3),
+            25,
+            &services,
+        );
+        report_news_production_change_industry(
+            ptr::null_mut(),
+            owner,
+            CargoType::from_base(4),
             -40,
             &services,
         );
@@ -3270,7 +3306,7 @@ mod production_policy_tests {
             r#type: NewsType::IndustryNobody,
             style: NewsStyle::Thin,
             flags: NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]),
-            ref1: NewsReference::Industry(IndustryID(12)),
+            ref1: NewsReference::Industry(IndustryID::from_base(12)),
             ref2: NewsReference::None,
             data: None,
             advice_type: AdviceType::Invalid,
@@ -3278,8 +3314,16 @@ mod production_policy_tests {
         assert_eq!(
             take(),
             [
-                news(STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH.0, 0x903, 25),
-                news(STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH.0, 0x904, 40),
+                news(
+                    STR_NEWS_INDUSTRY_PRODUCTION_INCREASE_SMOOTH.base(),
+                    0x903,
+                    25
+                ),
+                news(
+                    STR_NEWS_INDUSTRY_PRODUCTION_DECREASE_SMOOTH.base(),
+                    0x904,
+                    40
+                ),
             ]
         );
         drop(unsafe { Box::from_raw(owner) });
@@ -3293,7 +3337,7 @@ mod production_policy_tests {
             static OWNER: std::cell::Cell<*mut Industry> = const { std::cell::Cell::new(ptr::null_mut()) };
         }
         extern "C" fn industry_id(_: *mut tile::ShellHandle) -> IndustryID {
-            IndustryID(12)
+            IndustryID::from_base(12)
         }
         extern "C" fn industry_owner(_: *mut tile::ShellHandle) -> *mut Industry {
             OWNER.get()
@@ -3396,9 +3440,9 @@ mod production_policy_tests {
     fn custom_text() -> u32 {
         crate::strings_func::make_string_id(
             crate::strings_type::StringTab::TEXT_TAB_NEWGRF_START,
-            crate::strings_type::StringIndexInTab(1),
+            crate::strings_type::StringIndexInTab::from_base(1),
         )
-        .0
+        .base()
     }
     /// An industry of type `kind`, which no other test uses, at tile 0x500 whose spec has
     /// `name` 0x77 and the given `new_industry_text`; the caller restores the spec.
@@ -3410,7 +3454,7 @@ mod production_policy_tests {
             (*spec).new_industry_text = new_industry_text;
         }
         let mut industry = Industry::default();
-        industry.metadata.kind = kind.0;
+        industry.metadata.kind = kind.base();
         industry.metadata.tile = 0x500;
         (Box::into_raw(Box::new(industry)), saved)
     }
@@ -3435,17 +3479,17 @@ mod production_policy_tests {
                 custom_text(),
                 vec![
                     Param::N(0x77),
-                    Param::N(STR_TOWN_NAME.0.into()),
+                    Param::N(STR_TOWN_NAME.base().into()),
                     Param::N(5),
                 ],
             ),
             (0x0800, vec![Param::N(0x77), Param::N(5)]),
         ] {
-            let (owner, saved) = news_industry(IndustryType(201), text);
+            let (owner, saved) = news_industry(IndustryType::from_base(201), text);
             let s = news_services(owner);
             take();
             policy::advertise(ptr::null_mut(), &s);
-            let event = ScriptEvent::industry_open(IndustryID(12));
+            let event = ScriptEvent::industry_open(IndustryID::from_base(12));
             assert_eq!(
                 take(),
                 [
@@ -3454,16 +3498,16 @@ mod production_policy_tests {
                         r#type: NewsType::IndustryOpen,
                         style: NewsStyle::Thin,
                         flags: NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]),
-                        ref1: NewsReference::Industry(IndustryID(12)),
+                        ref1: NewsReference::Industry(IndustryID::from_base(12)),
                         ref2: NewsReference::None,
                         data: None,
                         advice_type: AdviceType::Invalid,
                     },
-                    Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.0),
+                    Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
                     Effect::GameNewEvent(event),
                 ]
             );
-            restore_spec(IndustryType(201), saved);
+            restore_spec(IndustryType::from_base(201), saved);
             drop(unsafe { Box::from_raw(owner) });
         }
     }
@@ -3489,23 +3533,32 @@ mod production_policy_tests {
             data: None,
             advice_type: AdviceType::Invalid,
         };
-        let (owner, saved) = news_industry(IndustryType(200), 0x0800);
+        let (owner, saved) = news_industry(IndustryType::from_base(200), 0x0800);
         let s = news_services(owner);
-        let close = ScriptEvent::industry_close(IndustryID(12));
-        let tile = NewsReference::Tile(TileIndex(0x500 + s.shared().map().size_x() + 1));
-        let industry = NewsReference::Industry(IndustryID(12));
+        let close = ScriptEvent::industry_close(IndustryID::from_base(12));
+        let tile = NewsReference::Tile(TileIndex::from_base(0x500 + s.shared().map().size_x() + 1));
+        let industry = NewsReference::Industry(IndustryID::from_base(12));
+        let news = |text: u32, closing: bool| {
+            change_industry_production_news(
+                ptr::null_mut(),
+                owner,
+                StringID::from_base(text),
+                closing,
+                &s,
+            );
+        };
         take();
-        change_industry_production_news(ptr::null_mut(), owner, StringID(0x0900), true, &s);
+        news(0x0900, true);
         assert_eq!(
             take(),
             [
-                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.0),
+                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(close),
                 item(
                     encoded(
                         0x0900,
                         &[
-                            Param::N(STR_FORMAT_INDUSTRY_NAME.0.into()),
+                            Param::N(STR_FORMAT_INDUSTRY_NAME.base().into()),
                             Param::N(5),
                             Param::N(0x77)
                         ]
@@ -3515,17 +3568,17 @@ mod production_policy_tests {
                 ),
             ]
         );
-        change_industry_production_news(ptr::null_mut(), owner, StringID(custom_text()), true, &s);
+        news(custom_text(), true);
         assert_eq!(
             take(),
             [
-                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.0),
+                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(close),
                 item(
                     encoded(
                         custom_text(),
                         &[
-                            Param::N(STR_TOWN_NAME.0.into()),
+                            Param::N(STR_TOWN_NAME.base().into()),
                             Param::N(5),
                             Param::N(0x77)
                         ]
@@ -3535,7 +3588,7 @@ mod production_policy_tests {
                 ),
             ]
         );
-        change_industry_production_news(ptr::null_mut(), owner, StringID(0x0900), false, &s);
+        news(0x0900, false);
         assert_eq!(
             take(),
             [item(
@@ -3544,14 +3597,14 @@ mod production_policy_tests {
                 industry
             )]
         );
-        change_industry_production_news(ptr::null_mut(), owner, StringID(custom_text()), false, &s);
+        news(custom_text(), false);
         assert_eq!(
             take(),
             [item(
                 encoded(
                     custom_text(),
                     &[
-                        Param::N(STR_TOWN_NAME.0.into()),
+                        Param::N(STR_TOWN_NAME.base().into()),
                         Param::N(5),
                         Param::N(0x77)
                     ]
@@ -3560,7 +3613,7 @@ mod production_policy_tests {
                 industry
             )]
         );
-        restore_spec(IndustryType(200), saved);
+        restore_spec(IndustryType::from_base(200), saved);
         drop(unsafe { Box::from_raw(owner) });
     }
 
@@ -3589,7 +3642,7 @@ mod production_policy_tests {
         extern "C" fn yes() -> bool {
             true
         }
-        let (owner, saved) = news_industry(IndustryType(202), 0x0800);
+        let (owner, saved) = news_industry(IndustryType::from_base(202), 0x0800);
         OWNER.set(owner);
         let s = news_services(owner);
         let tiles = tile::TileServices {
@@ -3621,7 +3674,7 @@ mod production_policy_tests {
         unsafe {
             tile::clear_tile_industry(
                 ptr::null_mut(),
-                TileIndex(0x500),
+                TileIndex::from_base(0x500),
                 crate::command_type::DoCommandFlags::from_element(
                     crate::command_type::DoCommandFlag::Execute,
                 ),
@@ -3631,16 +3684,16 @@ mod production_policy_tests {
                 &raw const generation,
             );
         }
-        let close = ScriptEvent::industry_close(IndustryID(12));
+        let close = ScriptEvent::industry_close(IndustryID::from_base(12));
         assert_eq!(
             BEFORE_DESTROY.with(|b| b.borrow_mut().take()),
             Some(vec![
-                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.0),
+                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(close),
             ])
         );
         assert_eq!(take(), []);
-        restore_spec(IndustryType(202), saved);
+        restore_spec(IndustryType::from_base(202), saved);
         drop(unsafe { Box::from_raw(owner) });
     }
 
@@ -3676,7 +3729,7 @@ mod production_policy_tests {
         static CASE: std::cell::RefCell<Option<Case>> = const { std::cell::RefCell::new(None) };
     }
     /// The industry type whose spec the corpus test borrows.
-    const CORPUS_TYPE: IndustryType = IndustryType(203);
+    const CORPUS_TYPE: IndustryType = IndustryType::from_base(203);
     /// The default group of the borrowed spec: any non-null address, since every group of the
     /// test's table is a native one answered by `production_group`, which checks that a live
     /// industry resolves this one and not `PURCHASE`.
@@ -3685,7 +3738,7 @@ mod production_policy_tests {
     /// The live stand-in shell, its file and the industry it stands for.
     static SHELL: u8 = 0;
     static FILE: u8 = 0;
-    const CORPUS_ID: IndustryID = IndustryID(9);
+    const CORPUS_ID: IndustryID = IndustryID::from_base(9);
     thread_local! {
         static CORPUS_OWNER: Cell<*mut Industry> = const { Cell::new(ptr::null_mut()) };
     }
@@ -3770,7 +3823,7 @@ mod production_policy_tests {
     /// accepted and three produced slots, the first of each of cargo `cargo`.
     fn corpus_industry(cargo: u8, level: u8) -> Industry {
         let mut industry = Industry::default();
-        industry.metadata.kind = CORPUS_TYPE.0;
+        industry.metadata.kind = CORPUS_TYPE.base();
         industry.fields.prod_level = level;
         for (cargo, waiting) in [(cargo, 65535), (255, 15), (3, 1)] {
             industry.accepted.push(Accepted {
@@ -3808,7 +3861,7 @@ mod production_policy_tests {
     )]
     fn swap_corpus_spec(fields: CorpusSpec) -> (CorpusSpec, u32) {
         use crate::newgrf_commons::StandardSpriteGroup;
-        let group = |group: StandardSpriteGroup| usize::try_from(group.0).unwrap();
+        let group = |group: StandardSpriteGroup| usize::try_from(group.to_underlying()).unwrap();
         let (default, purchase) = (
             group(StandardSpriteGroup::Default),
             group(StandardSpriteGroup::Purchase),
@@ -3843,17 +3896,20 @@ mod production_policy_tests {
                 vec![Param::N(u64::from(name))],
             )
         };
-        let mut detailed_msg = encoded(detail.0, &numbers);
+        let mut detailed_msg = encoded(detail.base(), &numbers);
         // The empty first parameter: its separator alone, after the ID.
-        detailed_msg.insert("\u{E001}".len() + format!("{:x}", detail.0).len(), 0x1E);
+        detailed_msg.insert(
+            "\u{E001}".len() + format!("{:x}", detail.base()).len(),
+            0x1E,
+        );
         crate::news_func::testing::Effect::ShowErrorMessage {
-            summary_msg: encoded(STR_NEWGRF_BUGGY.0, &[Param::S(b"corpus.grf")]),
+            summary_msg: encoded(STR_NEWGRF_BUGGY.base(), &[Param::S(b"corpus.grf")]),
             detailed_msg,
-            wl: crate::error::WarningLevel::WL_WARNING.0,
+            wl: crate::error::WarningLevel::WL_WARNING.to_underlying(),
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: CompanyID::INVALID.0,
+            company: CompanyID::INVALID.base(),
         }
     }
     /// One corpus case: the expected callback parameters `pairs`, the case's limit and amount,
@@ -3871,10 +3927,18 @@ mod production_policy_tests {
         subtract_input[..3].copy_from_slice(&[0, 1, 2]);
         let mut add_output = [0; INDUSTRY_NUM_OUTPUTS];
         add_output[..3].copy_from_slice(&[3, 4, 5]);
-        let mut cargo_input = [CargoType(0); INDUSTRY_NUM_INPUTS];
-        cargo_input[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(7)]);
-        let mut cargo_output = [CargoType(0); INDUSTRY_NUM_OUTPUTS];
-        cargo_output[..3].copy_from_slice(&[CargoType(cargo), CargoType(255), CargoType(9)]);
+        let mut cargo_input = [CargoType::from_base(0); INDUSTRY_NUM_INPUTS];
+        cargo_input[..3].copy_from_slice(&[
+            CargoType::from_base(cargo),
+            CargoType::from_base(255),
+            CargoType::from_base(7),
+        ]);
+        let mut cargo_output = [CargoType::from_base(0); INDUSTRY_NUM_OUTPUTS];
+        cargo_output[..3].copy_from_slice(&[
+            CargoType::from_base(cargo),
+            CargoType::from_base(255),
+            CargoType::from_base(9),
+        ]);
         Case {
             pairs,
             calls: 0,

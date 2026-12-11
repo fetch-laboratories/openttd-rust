@@ -114,7 +114,7 @@ struct Engine<'a> {
 }
 impl Engine<'_> {
     fn fail(&self, message: StringID) -> bool {
-        unsafe { (self.cost.error)(self.out, message.0) };
+        unsafe { (self.cost.error)(self.out, message.base()) };
         false
     }
     fn success(&self) -> bool {
@@ -125,11 +125,11 @@ impl Engine<'_> {
         unsafe { (self.cost.success)(self.out) }
     }
     fn company(&self) -> Owner {
-        CompanyID((self.s.shared().current_company)())
+        CompanyID::from_base((self.s.shared().current_company)())
     }
     fn swap_company(&self, company: Owner) -> Owner {
         let original = self.company();
-        unsafe { (self.x.set_company)(company.0) };
+        unsafe { (self.x.set_company)(company.base()) };
         original
     }
     fn map(&self) -> super::Map {
@@ -161,14 +161,10 @@ impl Engine<'_> {
         crate::map_func::World::new(self.s.shared()).kind(tile)
     }
     fn tile_height(&self, tile: TileIndex) -> u32 {
-        unsafe { (self.x.tile_height)(tile.0) }
+        unsafe { (self.x.tile_height)(tile.base()) }
     }
     fn tile_slope(&self, tile: TileIndex) -> Slope {
-        Slope(
-            crate::map_func::World::new(self.s.shared())
-                .tile_slope(tile)
-                .0,
-        )
+        crate::map_func::World::new(self.s.shared()).tile_slope(tile)
     }
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
         crate::map_func::World::new(self.s.shared())
@@ -178,7 +174,7 @@ impl Engine<'_> {
         (self.g.environment.editor)()
     }
     fn arctic(&self) -> bool {
-        LandscapeType(self.map().landscape) == LandscapeType::Arctic
+        LandscapeType::from_underlying(self.map().landscape) == LandscapeType::Arctic
     }
     /// `CheckScaledDistanceFromEdge`: check if a tile is within a distance from map edges,
     /// scaled by map dimensions independently. Each dimension is checked independently, and
@@ -194,7 +190,9 @@ impl Engine<'_> {
         if map.size_y > 256 {
             maxdist_y = maxdist_y.wrapping_mul(map.size_y / 256);
         }
-        let distance = |dir: DiagDirection| unsafe { (self.x.edge_distance)(tile.0, dir.0) };
+        let distance = |dir: DiagDirection| unsafe {
+            (self.x.edge_distance)(tile.base(), dir.to_underlying())
+        };
         distance(DiagDirection::DIAGDIR_NE) < maxdist_x
             || distance(DiagDirection::DIAGDIR_NW) < maxdist_y
             || distance(DiagDirection::DIAGDIR_SW) < maxdist_x
@@ -206,7 +204,7 @@ impl Engine<'_> {
     /// `_check_new_industry_procs[indspec->check_proc](tile)`.
     fn check_new_industry_proc(&self, tile: TileIndex, indspec: *const SpecHandle) -> bool {
         let shared = self.s.shared();
-        match CheckProc(unsafe { (*indspec).check_proc }) {
+        match CheckProc::from_underlying(unsafe { (*indspec).check_proc }) {
             // `CheckNewIndustry_Forest`: industry should be built above the snow line in
             // the arctic climate.
             CheckProc::CHECK_FOREST => {
@@ -284,7 +282,7 @@ impl Engine<'_> {
         unsafe {
             ptr::addr_of!((*self.context.builder).registry)
                 .cast::<Vec<IndustryID>>()
-                .add(usize::from(kind.0))
+                .add(usize::from(kind.base()))
         }
     }
     fn registry_count(&self, kind: IndustryType) -> usize {
@@ -302,16 +300,16 @@ impl Engine<'_> {
     ) -> bool {
         let indspec = get_industry_spec(kind);
         let conflicting = unsafe { (*indspec).conflicting };
-        for conflicting_type in conflicting.map(IndustryType) {
+        for conflicting_type in conflicting.map(IndustryType::from_base) {
             if conflicting_type == IndustryType::IT_INVALID {
                 continue;
             }
             for n in 0..self.registry_count(conflicting_type) {
                 let shell = unsafe {
-                    (self.x.industry)(u32::from(self.registry_id(conflicting_type, n).0))
+                    (self.x.industry)(u32::from(self.registry_id(conflicting_type, n).base()))
                 };
                 let owner = unsafe { (self.m.owner)(shell) };
-                let position = TileIndex(unsafe { (*owner).metadata.tile });
+                let position = TileIndex::from_base(unsafe { (*owner).metadata.tile });
                 // Within 14 tiles from another industry is considered close.
                 if self.distance_max(tile, position) <= 14 {
                     return self.fail(STR_ERROR_INDUSTRY_TOO_CLOSE);
@@ -334,7 +332,8 @@ impl Engine<'_> {
         );
         if !self.s.multiple_industry_per_town() {
             for n in 0..self.registry_count(kind) {
-                let shell = unsafe { (self.x.industry)(u32::from(self.registry_id(kind, n).0)) };
+                let shell =
+                    unsafe { (self.x.industry)(u32::from(self.registry_id(kind, n).base())) };
                 if self.s.resolver().town(shell) == town {
                     self.fail(STR_ERROR_ONLY_ONE_ALLOWED_PER_TOWN);
                     return None;
@@ -352,15 +351,18 @@ impl Engine<'_> {
         kind: IndustryType,
         t: *const TownHandle,
     ) -> bool {
-        if IndustryBehaviours(unsafe { (*get_industry_spec(kind)).behaviour })
+        if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::Town1200More)
             && unsafe { (self.x.population)(t) } < 1200
         {
             return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_IN_TOWNS_WITH_POPULATION_OF_1200);
         }
-        if IndustryBehaviours(unsafe { (*get_industry_spec(kind)).behaviour })
+        if IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour })
             .test(IndustryBehaviour::OnlyNearTown)
-            && self.distance_max(TileIndex(unsafe { (self.x.town_position)(t) }), tile) > 9
+            && self.distance_max(
+                TileIndex::from_base(unsafe { (self.x.town_position)(t) }),
+                tile,
+            ) > 9
         {
             return self.fail(STR_ERROR_CAN_ONLY_BE_BUILT_NEAR_TOWN_CENTER);
         }
@@ -373,11 +375,12 @@ impl Engine<'_> {
         layout: *const LayoutHandle,
         kind: IndustryType,
     ) -> bool {
-        let ind_behav = IndustryBehaviours(unsafe { (*get_industry_spec(kind)).behaviour });
+        let ind_behav =
+            IndustryBehaviours::from_base(unsafe { (*get_industry_spec(kind)).behaviour });
         let shared = self.s.shared();
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
-            let gfx = IndustryGfx(unsafe { (self.c.translated_gfx)(it.gfx) });
+            let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
             let cur_tile = self.tile_add_wrap(tile, i32::from(it.x), i32::from(it.y));
             let world = crate::map_func::World::new(shared);
             if !world.is_valid_tile(cur_tile) {
@@ -424,7 +427,7 @@ impl Engine<'_> {
                             cur_tile,
                             DoCommandFlags::EMPTY,
                         );
-                        (self.x.set_company)(cur_company.0);
+                        (self.x.set_company)(cur_company.base());
                     };
                     if !self.succeeded() {
                         return false;
@@ -465,7 +468,7 @@ impl Engine<'_> {
         let mut custom_shape = false;
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
-            let gfx = IndustryGfx(unsafe { (self.c.translated_gfx)(it.gfx) });
+            let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
             let cur_tile = self.tile_add_wrap(candidate.tile, i32::from(it.x), i32::from(it.y));
             let world = crate::map_func::World::new(self.s.shared());
             world.assert_with(|| world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
@@ -473,7 +476,7 @@ impl Engine<'_> {
             if gfx != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
                 let its = get_industry_tile_spec(gfx);
                 if unsafe {
-                    IndustryTileCallbackMasks((*its).callback_mask)
+                    IndustryTileCallbackMasks::from_base((*its).callback_mask)
                         .test(IndustryTileCallbackMask::ShapeCheck)
                 } {
                     custom_shape = true;
@@ -483,8 +486,10 @@ impl Engine<'_> {
                     }
                 } else {
                     let tileh = self.tile_slope(cur_tile);
-                    refused_slope |=
-                        is_slope_refused(tileh, Slope(unsafe { (*its).slopes_refused }));
+                    refused_slope |= is_slope_refused(
+                        tileh,
+                        Slope::from_underlying(unsafe { (*its).slopes_refused }),
+                    );
                 }
             }
         }
@@ -571,7 +576,7 @@ impl Engine<'_> {
         for n in 0..unsafe { (*layout).len() } {
             let it = super::layout_tile(layout, n);
             // Watercheck tiles don't count for footprint size.
-            if IndustryGfx(it.gfx) == IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
+            if IndustryGfx::from_base(it.gfx) == IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
                 continue;
             }
             max_x = max_x.max(i32::from(it.x));
@@ -614,7 +619,7 @@ impl Engine<'_> {
                 // This tile needs terraforming. Check if we can do that without damaging the
                 // surroundings too much.
                 if !self.check_can_terraform_surrounding_tiles(tile_walk, h, 0) {
-                    unsafe { (self.x.set_company)(cur_company.0) };
+                    unsafe { (self.x.set_company)(cur_company.base()) };
                     return false;
                 }
                 // This is not 100% correct check, but the best we can do without modifying
@@ -630,7 +635,7 @@ impl Engine<'_> {
                     )
                 };
                 if !self.succeeded() {
-                    unsafe { (self.x.set_company)(cur_company.0) };
+                    unsafe { (self.x.set_company)(cur_company.base()) };
                     return false;
                 }
             }
@@ -661,7 +666,7 @@ impl Engine<'_> {
                 }
             }
         }
-        unsafe { (self.x.set_company)(cur_company.0) };
+        unsafe { (self.x.set_company)(cur_company.base()) };
         true
     }
     /// `CheckIfCallBackAllowsCreation` (`newgrf_industries.cpp`): check that the industry
@@ -735,7 +740,7 @@ impl Engine<'_> {
             return false;
         }
         // 3. NewGRF-defined checks on industry level.
-        if IndustryCallbackMasks(unsafe { (*get_industry_spec(kind)).callback_mask })
+        if IndustryCallbackMasks::from_base(unsafe { (*get_industry_spec(kind)).callback_mask })
             .test(IndustryCallbackMask::Location)
         {
             self.check_if_call_back_allows_creation(candidate, random_var8f);
@@ -766,7 +771,7 @@ impl Engine<'_> {
             return self.fail(STR_ERROR_TOO_MANY_INDUSTRIES);
         }
         if flags.test(DoCommandFlag::Execute) {
-            let allocation = unsafe { (self.x.allocate)(tile.0) };
+            let allocation = unsafe { (self.x.allocate)(tile.base()) };
             unsafe { *ip = allocation.shell };
             if !custom_shape_check {
                 self.check_if_can_level_industry_platform(
@@ -780,13 +785,13 @@ impl Engine<'_> {
                 layout,
                 town: t,
                 layout_index: candidate.layout_index,
-                tile: tile.0,
+                tile: tile.base(),
                 size_x: self.map().size_x,
                 size_y: self.map().size_y,
                 id: allocation.id,
                 random_bits: candidate.initial_random_bits,
-                kind: kind.0,
-                founder: candidate.founder.0,
+                kind: kind.base(),
+                founder: candidate.founder.base(),
             };
             unsafe {
                 super::do_create_new_industry(
@@ -815,10 +820,10 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
     let (e, candidate) = (call.engine, &call.candidate);
     let owner = unsafe { (e.m.owner)(shell) };
     unsafe {
-        (*owner).metadata.tile = candidate.tile.0;
+        (*owner).metadata.tile = candidate.tile.base();
         // Zero width is important to mark the industry invalid.
         (*owner).metadata.width = 0;
-        (*owner).metadata.kind = candidate.kind.0;
+        (*owner).metadata.kind = candidate.kind.base();
         (*owner).metadata.selected_layout = candidate.layout_index as u8;
     }
     let town = crate::town::spatial::closest_town_from_tile(
@@ -829,7 +834,7 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
     unsafe {
         (e.c.set_town)(shell.cast(), town);
         (*owner).metadata.random = candidate.initial_random_bits;
-        (*owner).metadata.founder = candidate.founder.0;
+        (*owner).metadata.founder = candidate.founder.base();
     }
     let r = e.s.resolver();
     // ind.psa = nullptr
@@ -840,7 +845,7 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
         &super::resolver::IndustriesResolverArgs {
             random_bits: call.seed,
             callback: CallbackID::CBID_INDUSTRY_LOCATION,
-            callback_param2: u32::from(candidate.creation_type.0),
+            callback_param2: u32::from(candidate.creation_type.to_underlying()),
             ..super::resolver::IndustriesResolverArgs::new(candidate.tile, shell, candidate.kind)
         },
     );
@@ -879,13 +884,14 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
     let (e, candidate) = (call.engine, &call.candidate);
     let owner = unsafe { (e.m.owner)(shell) };
     unsafe {
-        (*owner).metadata.tile = candidate.tile.0;
+        (*owner).metadata.tile = candidate.tile.base();
         (*owner).metadata.width = 0;
-        (*owner).metadata.kind = candidate.kind.0;
+        (*owner).metadata.kind = candidate.kind.base();
         (*owner).metadata.random = candidate.initial_random_bits;
-        (*owner).metadata.founder = candidate.founder.0;
+        (*owner).metadata.founder = candidate.founder.base();
     }
-    let parameter = (u32::from(candidate.creation_type.0) << 8) | candidate.layout_index as u32;
+    let parameter =
+        (u32::from(candidate.creation_type.to_underlying()) << 8) | candidate.layout_index as u32;
     let mut regs100 = [0_i32; 16];
     let callback_res = super::resolver::get_industry_tile_callback(
         e.s.resolver(),
@@ -899,7 +905,7 @@ unsafe extern "C" fn shape_visit(context: *mut c_void, shell: *mut ShellHandle) 
     if callback_res == CALLBACK_FAILED {
         if is_slope_refused(
             e.tile_slope(call.ind_tile),
-            Slope(unsafe { (*call.its).slopes_refused }),
+            Slope::from_underlying(unsafe { (*call.its).slopes_refused }),
         ) {
             e.fail(STR_ERROR_SITE_UNSUITABLE);
         } else {
@@ -938,17 +944,21 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
         if is_steep_slope(refused) {
             return true;
         }
-        let t = complement_slope(current, |ok| crate::services_assert::check(ok)).0;
-        if refused.0 & Slope::SLOPE_W.0 != 0 && t & Slope::SLOPE_NW.0 != 0 {
+        let t = complement_slope(current, |ok| crate::services_assert::check(ok));
+        if refused & Slope::SLOPE_W != Slope::SLOPE_FLAT && t & Slope::SLOPE_NW != Slope::SLOPE_FLAT
+        {
             return true;
         }
-        if refused.0 & Slope::SLOPE_S.0 != 0 && t & Slope::SLOPE_NE.0 != 0 {
+        if refused & Slope::SLOPE_S != Slope::SLOPE_FLAT && t & Slope::SLOPE_NE != Slope::SLOPE_FLAT
+        {
             return true;
         }
-        if refused.0 & Slope::SLOPE_E.0 != 0 && t & Slope::SLOPE_SW.0 != 0 {
+        if refused & Slope::SLOPE_E != Slope::SLOPE_FLAT && t & Slope::SLOPE_SW != Slope::SLOPE_FLAT
+        {
             return true;
         }
-        if refused.0 & Slope::SLOPE_N.0 != 0 && t & Slope::SLOPE_SE.0 != 0 {
+        if refused & Slope::SLOPE_N != Slope::SLOPE_FLAT && t & Slope::SLOPE_SE != Slope::SLOPE_FLAT
+        {
             return true;
         }
     }
@@ -1012,7 +1022,7 @@ pub(crate) unsafe fn cmd_build_industry(
         seed,
     } = args;
     if it >= IndustryType::NUM_INDUSTRYTYPES {
-        unsafe { ((*context.costs).error)(out, StringID::INVALID_STRING_ID.0) };
+        unsafe { ((*context.costs).error)(out, StringID::INVALID_STRING_ID.base()) };
         return;
     }
     let e = unsafe { engine(context, out) };
@@ -1028,7 +1038,7 @@ pub(crate) unsafe fn cmd_build_industry(
     if !e.editor()
         && e.company() != Owner::DEITY
         && e.s.raw_industry_construction() == 0
-        && unsafe { super::is_raw_industry(IndustryLifeTypes((*indspec).life_type)) }
+        && unsafe { super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type)) }
     {
         e.fail(StringID::INVALID_STRING_ID);
         return;
@@ -1062,7 +1072,9 @@ pub(crate) unsafe fn cmd_build_industry(
         || (!e.editor()
             && e.company() != Owner::DEITY
             && e.s.raw_industry_construction() == 2
-            && unsafe { super::is_raw_industry(IndustryLifeTypes((*indspec).life_type)) })
+            && unsafe {
+                super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type))
+            })
     {
         if flags.test(DoCommandFlag::Execute) {
             // Prospecting has a chance to fail, however we cannot guarantee that something
@@ -1113,7 +1125,7 @@ pub(crate) unsafe fn cmd_build_industry(
                         break;
                     }
                 }
-                unsafe { (e.x.set_company)(cur_company.0) };
+                unsafe { (e.x.set_company)(cur_company.base()) };
             }
             if !e.succeeded() && unsafe { (e.x.local_company)() } {
                 if prospect_success {
@@ -1176,11 +1188,17 @@ pub(crate) unsafe fn cmd_build_industry(
     let construction = unsafe {
         super::get_construction_cost(
             (*indspec).cost_multiplier,
-            IndustryLifeTypes((*indspec).life_type),
+            IndustryLifeTypes::from_base((*indspec).life_type),
             e.s.raw_industry_construction(),
         )
     };
-    unsafe { (e.cost.expense_money)(out, ExpensesType::EXPENSES_OTHER.0, construction) };
+    unsafe {
+        (e.cost.expense_money)(
+            out,
+            ExpensesType::EXPENSES_OTHER.to_underlying(),
+            construction,
+        );
+    }
 }
 /// # Safety
 /// As `cmd_build_industry`; the transaction tables are live.
@@ -1199,10 +1217,10 @@ pub unsafe extern "C" fn openttd_rust_industry_build(
     unsafe {
         cmd_build_industry(
             out,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdBuildIndustry {
-                tile: TileIndex(tile),
-                it: IndustryType(kind),
+                tile: TileIndex::from_base(tile),
+                it: IndustryType::from_base(kind),
                 first_layout,
                 fund,
                 seed,
@@ -1227,9 +1245,9 @@ pub unsafe extern "C" fn openttd_rust_industry_create(
         create_new_industry(
             &e,
             industry,
-            TileIndex(tile),
-            IndustryType(kind),
-            IndustryAvailabilityCallType(creation_type),
+            TileIndex::from_base(tile),
+            IndustryType::from_base(kind),
+            IndustryAvailabilityCallType::from_underlying(creation_type),
         );
     }
 }
@@ -1290,12 +1308,12 @@ pub unsafe extern "C" fn openttd_rust_industry_location_check(
     context: *const TransactionContext,
 ) {
     let candidate = IndustryCandidate {
-        tile: TileIndex(tile),
-        kind: IndustryType(kind),
+        tile: TileIndex::from_base(tile),
+        kind: IndustryType::from_base(kind),
         layout_index: layout,
         initial_random_bits: bits,
-        founder: CompanyID(founder),
-        creation_type: IndustryAvailabilityCallType(creation),
+        founder: CompanyID::from_base(founder),
+        creation_type: IndustryAvailabilityCallType::from_underlying(creation),
     };
     unsafe { engine(context, out) }.check_if_call_back_allows_creation(&candidate, random);
 }
@@ -1317,18 +1335,18 @@ pub unsafe extern "C" fn openttd_rust_industry_shape_check(
     context: *const TransactionContext,
 ) {
     let candidate = IndustryCandidate {
-        tile: TileIndex(tile),
-        kind: IndustryType(kind),
+        tile: TileIndex::from_base(tile),
+        kind: IndustryType::from_base(kind),
         layout_index: layout,
         initial_random_bits: bits,
-        founder: CompanyID(founder),
-        creation_type: IndustryAvailabilityCallType(creation),
+        founder: CompanyID::from_base(founder),
+        creation_type: IndustryAvailabilityCallType::from_underlying(creation),
     };
     unsafe { engine(context, out) }.perform_industry_tile_slope_check(
         &candidate,
-        TileIndex(current),
+        TileIndex::from_base(current),
         spec,
-        IndustryGfx(gfx),
+        IndustryGfx::from_base(gfx),
     );
 }
 
@@ -1368,9 +1386,9 @@ mod tests {
         unsafe {
             cmd_build_industry(
                 ptr::from_mut(&mut message).cast(),
-                DoCommandFlags(0),
+                DoCommandFlags::from_base(0),
                 CmdBuildIndustry {
-                    tile: TileIndex(0),
+                    tile: TileIndex::from_base(0),
                     it: IndustryType::NUM_INDUSTRYTYPES,
                     first_layout: 0,
                     fund: false,
@@ -1379,6 +1397,6 @@ mod tests {
                 &context,
             );
         }
-        assert_eq!(message, StringID::INVALID_STRING_ID.0);
+        assert_eq!(message, StringID::INVALID_STRING_ID.base());
     }
 }

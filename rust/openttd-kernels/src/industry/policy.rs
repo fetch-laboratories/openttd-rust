@@ -74,11 +74,11 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
     // SAFETY: The station-command table binds `airport_runtime` to the process-lifetime
     // airport table (`station_command_services.hpp`).
     let airports = unsafe { &*commands.airport_runtime };
-    let local_company = || CompanyID((shared.local_company)());
+    let local_company = || CompanyID::from_base((shared.local_company)());
     let mut result = Servicing::Nobody;
     let mut from = 0;
     while let Some(v) = (shared.vehicle_next)(from) {
-        from = v.index(grf).0.wrapping_add(1);
+        from = v.index(grf).base().wrapping_add(1);
         // Is it worthwhile to try this vehicle?
         if v.owner() != local_company() && !matches!(result, Servicing::Nobody) {
             continue;
@@ -211,16 +211,16 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
         crate::movement::table(shared).native_assert,
     );
     let ind = (catchment.industry_owner)(shell);
-    let spec = crate::industrytype::get_industry_spec(crate::industry_type::IndustryType(unsafe {
-        (*ind).metadata.kind
-    }));
+    let spec = crate::industrytype::get_industry_spec(
+        crate::industry_type::IndustryType::from_base(unsafe { (*ind).metadata.kind }),
+    );
     // Check for organic industry (i.e. not processing or extractive)
-    if !IndustryLifeTypes(unsafe { (*spec).life_type }).test(IndustryLifeType::Organic) {
+    if !IndustryLifeTypes::from_base(unsafe { (*spec).life_type }).test(IndustryLifeType::Organic) {
         return false;
     }
     // Check for wood production
     (0..produced_count(ind)).any(|slot| {
-        let cargo = CargoType(unsafe { (*produced(ind, slot)).cargo });
+        let cargo = CargoType::from_base(unsafe { (*produced(ind, slot)).cargo });
         is_valid_cargo_type(cargo)
             && crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), cargo).label()
                 == CargoLabel::CT_WOOD
@@ -230,30 +230,33 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
 /// Live world map, pool and static native table under the game-state mutex.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_forest_abi(tile: u32, s: *const Services) -> u8 {
-    u8::from(is_tile_forest_industry(TileIndex(tile), unsafe { &*s }))
+    u8::from(is_tile_forest_industry(
+        TileIndex::from_base(tile),
+        unsafe { &*s },
+    ))
 }
 /// Original `AdvertiseIndustryOpening`: the news item and script events announcing a new
 /// industry.
 pub(super) fn advertise(ind: *mut c_void, s: &Services) {
     let catchment = crate::station::Ctx::from_shared(s.shared());
     let ind_spc =
-        crate::industrytype::get_industry_spec(crate::industry_type::IndustryType(unsafe {
-            (*(catchment.c.industry_owner)(ind.cast())).metadata.kind
-        }));
+        crate::industrytype::get_industry_spec(crate::industry_type::IndustryType::from_base(
+            unsafe { (*(catchment.c.industry_owner)(ind.cast())).metadata.kind },
+        ));
     let index = super::industry_index(ind, s);
     let (text, name) = unsafe { ((*ind_spc).new_industry_text, (*ind_spc).name) };
-    let town = Integer(u64::from(super::town_index(ind, s).0));
-    let headline = if StringID(text) > STR_LAST_STRINGID {
+    let town = Integer(u64::from(super::town_index(ind, s).base()));
+    let headline = if StringID::from_base(text) > STR_LAST_STRINGID {
         get_encoded_string(
-            StringID(text),
+            StringID::from_base(text),
             &[
                 Integer(u64::from(name)),
-                Integer(u64::from(STR_TOWN_NAME.0)),
+                Integer(u64::from(STR_TOWN_NAME.base())),
                 town,
             ],
         )
     } else {
-        get_encoded_string(StringID(text), &[Integer(u64::from(name)), town])
+        get_encoded_string(StringID::from_base(text), &[Integer(u64::from(name)), town])
     };
     add_industry_news_item(&headline, NewsType::IndustryOpen, index);
     crate::ai::broadcast_new_event(&ScriptEvent::industry_open(index), CompanyID::INVALID);
@@ -281,7 +284,7 @@ pub(crate) const fn uses_original_economy(
     callback_mask: IndustryCallbackMasks,
     economy_type: EconomyType,
 ) -> bool {
-    economy_type.0 == EconomyType::ET_ORIGINAL.0
+    matches!(economy_type, EconomyType::ET_ORIGINAL)
         || callback_mask.any(
             // production callbacks
             IndustryCallbackMasks::from_element(IndustryCallbackMask::Production256Ticks)

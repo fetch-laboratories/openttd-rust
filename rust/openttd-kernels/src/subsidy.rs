@@ -98,23 +98,23 @@ pub struct Services {
     pub assert_destination: extern "C" fn(Source),
 }
 struct RegistryState {
-    slots: [*mut State; SubsidyID::END.0 as usize],
+    slots: [*mut State; SubsidyID::END.base() as usize],
     limit: u16,
 }
 static OWNERS: GameState<RegistryState> = GameState::new(RegistryState {
-    slots: [ptr::null_mut(); SubsidyID::END.0 as usize],
+    slots: [ptr::null_mut(); SubsidyID::END.base() as usize],
     limit: 0,
 });
 fn owner(id: SubsidyID) -> *mut State {
     // SAFETY: Serialized native pool index; no registry borrow crosses callbacks.
-    unsafe { (*OWNERS.get()).slots[usize::from(id.0)] }
+    unsafe { (*OWNERS.get()).slots[usize::from(id.base())] }
 }
 fn each(mut visit: impl FnMut(SubsidyID, *mut State)) {
     let mut id = 0;
     while id < unsafe { (*OWNERS.get()).limit } {
-        let state = owner(SubsidyID(id));
+        let state = owner(SubsidyID::from_base(id));
         if !state.is_null() {
-            visit(SubsidyID(id), state);
+            visit(SubsidyID::from_base(id), state);
         }
         id += 1;
     }
@@ -158,11 +158,11 @@ impl Services {
         dst: Source,
     ) -> [StringParameterData<'static>; 5] {
         [
-            Integer(u64::from((self.shared().cargo_name)(cargo_type.0))),
-            Integer(u64::from(src.get_format().0)),
-            Integer(u64::from(src.id.0)),
-            Integer(u64::from(dst.get_format().0)),
-            Integer(u64::from(dst.id.0)),
+            Integer(u64::from((self.shared().cargo_name)(cargo_type.base()))),
+            Integer(u64::from(src.get_format().base())),
+            Integer(u64::from(src.id.base())),
+            Integer(u64::from(dst.get_format().base())),
+            Integer(u64::from(dst.id.base())),
         ]
     }
     /// `AddNewsItem(headline, NewsType::Subsidies, NewsStyle::Normal, {},
@@ -191,11 +191,11 @@ impl Services {
         unsafe {
             if source.r#type == SourceType::Town {
                 town::position((self.shared().town_owner_by_id)(u32::from(
-                    source.to_town_id().0,
+                    source.to_town_id().base(),
                 )))
             } else {
                 industry::location_tile((self.industry_owner)((self.industry().get)(
-                    source.to_industry_id().0,
+                    source.to_industry_id().base(),
                 )))
             }
         }
@@ -217,12 +217,12 @@ impl Services {
     fn rebuild_subsidised_source_and_destination_cache(&self) {
         let mut id = (self.shared().town_next_id)(0);
         while id != u32::MAX {
-            (self.clear_source_flags)(Source::town(TownID(id as u16)));
+            (self.clear_source_flags)(Source::town(TownID::from_base(id as u16)));
             id = (self.shared().town_next_id)(id + 1);
         }
         let mut id = (self.next_industry)(0);
         while id != u32::MAX {
-            (self.clear_source_flags)(Source::industry(IndustryID(id as u16)));
+            (self.clear_source_flags)(Source::industry(IndustryID::from_base(id as u16)));
             id = (self.next_industry)(id + 1);
         }
         each(|_, state| {
@@ -243,8 +243,8 @@ impl Services {
     }
     /// Creates a subsidy with the given parameters.
     fn create_subsidy(&self, cargo_type: CargoType, src: Source, dst: Source) {
-        let id = SubsidyID((self.allocate)(
-            cargo_type.0,
+        let id = SubsidyID::from_base((self.allocate)(
+            cargo_type.base(),
             src,
             dst,
             SUBSIDY_OFFER_MONTHS,
@@ -278,7 +278,7 @@ impl Services {
         unsafe {
             (*state).remaining = remaining as u16;
         }
-        let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(company.0))]);
+        let company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(company.base()))]);
 
         /* Add a news item */
         let (cargo_type, src, dst) = unsafe { ((*state).cargo_type, (*state).src, (*state).dst) };
@@ -295,9 +295,9 @@ impl Services {
             duration,
         ];
         let headline = get_encoded_string(
-            StringID(
+            StringID::from_base(
                 STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF
-                    .0
+                    .base()
                     .wrapping_add(u32::from((self.multiplier)())),
             ),
             &parameters,
@@ -350,7 +350,7 @@ impl Services {
     fn scan(&self, scratch: Cargo, owner: *const town::State, accepted: bool) {
         // SAFETY: Native outer frame owns one actual CargoArray and exposes its
         // own data() address. Only immediate scalar accesses cross that view.
-        for c in 0..usize::from(CargoType::NUM_CARGO.0) {
+        for c in 0..usize::from(CargoType::NUM_CARGO.base()) {
             unsafe {
                 scratch.data.add(c).write(0);
             }
@@ -372,8 +372,8 @@ impl Services {
             unsafe {
                 if accepted {
                     let house = &*(*self.town).houses;
-                    let entry = (house.entry)(tile.0);
-                    let mut always = CargoTypes(0);
+                    let entry = (house.entry)(tile.base());
+                    let mut always = CargoTypes::from_base(0);
                     town::house::add_accepted_cargo_of_house(
                         self.town,
                         self.shared,
@@ -413,7 +413,7 @@ impl Services {
         for index in 0..passengers.len() {
             let cargo = passengers.get(index).index();
             unsafe {
-                scratch.data.add(usize::from(cargo.0)).write(0);
+                scratch.data.add(usize::from(cargo.base())).write(0);
             }
         }
         let count = unsafe { crate::cargo_type::cargo_array_count(scratch.data) };
@@ -423,18 +423,18 @@ impl Services {
         }
         // Choose a random cargo that is produced in the town.
         let mut cargo_number = self.shared().random_range(count);
-        let mut cargo_type = CargoType(0);
+        let mut cargo_type = CargoType::from_base(0);
         while cargo_type < CargoType::NUM_CARGO {
-            if unsafe { scratch.data.add(usize::from(cargo_type.0)).read() > 0 } {
+            if unsafe { scratch.data.add(usize::from(cargo_type.base())).read() > 0 } {
                 if cargo_number == 0 {
                     break;
                 }
                 cargo_number -= 1;
             }
-            cargo_type.0 += 1;
+            cargo_type = CargoType::from_base(cargo_type.base() + 1);
         }
         // Avoid using invalid NewGRF cargoes.
-        if !(self.cargo_valid)(cargo_type.0) || !(self.manual)(cargo_type.0) {
+        if !(self.cargo_valid)(cargo_type.base()) || !(self.manual)(cargo_type.base()) {
             return false;
         }
         // Quit if the percentage transported is large enough.
@@ -477,14 +477,14 @@ impl Services {
         if total == 0
             || trans > SUBSIDY_MAX_PCT_TRANSPORTED
             || !is_valid_cargo_type(cargo_type)
-            || !(self.manual)(cargo_type.0)
+            || !(self.manual)(cargo_type.base())
         {
             return false;
         }
         self.find_subsidy_cargo_destination(
             scratch,
             cargo_type,
-            Source::industry(IndustryID((self.industry_id)(shell))),
+            Source::industry(IndustryID::from_base((self.industry_id)(shell))),
         )
     }
     /// Tries to find a suitable destination for the given source and cargo.
@@ -501,7 +501,7 @@ impl Services {
             // Calculate cargo acceptance of houses around town center.
             self.scan(scratch, dst_town.state, true);
             // Check if the town can accept this cargo.
-            if unsafe { scratch.data.add(usize::from(cargo_type.0)).read() < 8 } {
+            if unsafe { scratch.data.add(usize::from(cargo_type.base())).read() < 8 } {
                 return false;
             }
             Source::town(dst_town.id)
@@ -515,7 +515,7 @@ impl Services {
             if !unsafe { industry::subsidy_accepts((self.industry_owner)(dst_ind), cargo_type) } {
                 return false;
             }
-            Source::industry(IndustryID((self.industry_id)(dst_ind)))
+            Source::industry(IndustryID::from_base((self.industry_id)(dst_ind)))
         };
         // Check that the source and the destination are not the same.
         if src == dst {
@@ -561,7 +561,9 @@ impl Services {
                 );
                 crate::game::new_event(&ScriptEvent::subsidy_offer_expired(id));
             } else {
-                if unsafe { (*state).awarded } == CompanyID((self.shared().local_company)()) {
+                if unsafe { (*state).awarded }
+                    == CompanyID::from_base((self.shared().local_company)())
+                {
                     let headline = get_encoded_string(
                         STR_NEWS_SUBSIDY_WITHDRAWN_SERVICE,
                         &self.route_parameters(cargo_type, src, dst),
@@ -574,7 +576,7 @@ impl Services {
                 );
                 crate::game::new_event(&ScriptEvent::subsidy_expired(id));
             }
-            (self.destroy)(id.0);
+            (self.destroy)(id.base());
             modified = true;
             crate::witness::hit(crate::witness::SUBSIDY_EXPIRE);
         });
@@ -619,7 +621,7 @@ impl Services {
         let mut dirty = false;
         each(|id, state| {
             if unsafe { (*state).src == source || (*state).dst == source } {
-                (self.destroy)(id.0);
+                (self.destroy)(id.base());
                 dirty = true;
             }
         });
@@ -635,7 +637,7 @@ impl Services {
                 return;
             }
             if new_owner == Owner::INVALID {
-                (self.destroy)(id.0);
+                (self.destroy)(id.base());
             } else {
                 unsafe {
                     (*state).awarded = new_owner;
@@ -670,8 +672,8 @@ impl Services {
         let station_state = st();
         // One bit per `TownID` value.
         let mut towns_near = [0_u64; (u16::MAX as usize + 1) / u64::BITS as usize];
-        let town_word = |town: TownID| usize::from(town.0) / u64::BITS as usize;
-        let town_bit = |town: TownID| 1_u64 << (u32::from(town.0) % u64::BITS);
+        let town_word = |town: TownID| usize::from(town.base()) / u64::BITS as usize;
+        let town_bit = |town: TownID| 1_u64 << (u32::from(town.base()) % u64::BITS);
         // Remember all towns near this station (at least one house in its catchment radius)
         // which are destination of subsidised path. Do that only if needed
         // SAFETY: The live station owner; immediate read.
@@ -695,7 +697,7 @@ impl Services {
                         if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                             return;
                         }
-                        let town = TownID((shared.town_index)(tile.0));
+                        let town = TownID::from_base((shared.town_index)(tile.base()));
                         if (self.has_source_flag)(Source::town(town), PartOfSubsidy::Destination) {
                             towns_near[town_word(town)] |= town_bit(town);
                         }
@@ -779,10 +781,10 @@ impl Services {
         if !(self.can_allocate)() {
             return false;
         }
-        if CompanyID((self.shared().current_company)()) != Owner::DEITY {
+        if CompanyID::from_base((self.shared().current_company)()) != Owner::DEITY {
             return false;
         }
-        if cargo_type >= CargoType::NUM_CARGO || !(self.cargo_valid)(cargo_type.0) {
+        if cargo_type >= CargoType::NUM_CARGO || !(self.cargo_valid)(cargo_type.base()) {
             return false;
         }
         if !(self.valid_source)(src) || !(self.valid_source)(dst) {
@@ -803,9 +805,9 @@ pub unsafe extern "C" fn openttd_rust_subsidy_command_abi(
     dst: Source,
 ) -> u8 {
     u8::from(unsafe { &*s }.cmd_create_subsidy(
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdCreateSubsidy {
-            cargo_type: CargoType(cargo),
+            cargo_type: CargoType::from_base(cargo),
             src,
             dst,
         },
@@ -820,11 +822,16 @@ pub unsafe extern "C" fn openttd_rust_subsidy_check_abi(
     station: u16,
 ) -> u8 {
     let s = unsafe { &*s };
-    u8::from(
-        s.check_subsidised(CargoType(cargo), CompanyID(company), src, || {
-            (crate::station::Ctx::from_shared(s.shared()).c.station_owner)(StationID(station))
-        }),
-    )
+    u8::from(s.check_subsidised(
+        CargoType::from_base(cargo),
+        CompanyID::from_base(company),
+        src,
+        || {
+            (crate::station::Ctx::from_shared(s.shared()).c.station_owner)(StationID::from_base(
+                station,
+            ))
+        },
+    ))
 }
 
 crate::abi::layouts! {
@@ -921,8 +928,8 @@ mod tests {
             r#type: NewsType::Subsidies,
             style: NewsStyle::Normal,
             flags: NewsFlags::default(),
-            ref1: NewsReference::Industry(crate::industry_type::IndustryID(8)),
-            ref2: NewsReference::Town(crate::town_type::TownID(9)),
+            ref1: NewsReference::Industry(crate::industry_type::IndustryID::from_base(8)),
+            ref2: NewsReference::Town(crate::town_type::TownID::from_base(9)),
             data: None,
             advice_type: AdviceType::Invalid,
         }
@@ -934,26 +941,26 @@ mod tests {
         let s = services();
         take();
         s.create_subsidy(
-            CargoType(4),
-            Source::industry(crate::industry_type::IndustryID(8)),
-            Source::town(crate::town_type::TownID(9)),
+            CargoType::from_base(4),
+            Source::industry(crate::industry_type::IndustryID::from_base(8)),
+            Source::town(crate::town_type::TownID::from_base(9)),
         );
-        let offer = ScriptEvent::subsidy_offer(SubsidyID(41));
+        let offer = ScriptEvent::subsidy_offer(SubsidyID::from_base(41));
         assert_eq!(
             take(),
             [
                 subsidy_news(encoded(
-                    STR_NEWS_SERVICE_SUBSIDY_OFFERED.0,
+                    STR_NEWS_SERVICE_SUBSIDY_OFFERED.base(),
                     &[
                         Param::N(0x304),
-                        Param::N(STR_INDUSTRY_NAME.0.into()),
+                        Param::N(STR_INDUSTRY_NAME.base().into()),
                         Param::N(8),
-                        Param::N(STR_TOWN_NAME.0.into()),
+                        Param::N(STR_TOWN_NAME.base().into()),
                         Param::N(9),
                         Param::N(2)
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(offer, CompanyID::INVALID.0),
+                Effect::AiBroadcastNewEvent(offer, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(offer),
             ]
         );
@@ -965,41 +972,41 @@ mod tests {
     #[test]
     fn award_to_announces_the_original_news_and_events() {
         let s = services();
-        let id = SubsidyID(42);
-        let state = super::openttd_rust_subsidy_new(id.0);
+        let id = SubsidyID::from_base(42);
+        let state = super::openttd_rust_subsidy_new(id.base());
         unsafe {
-            (*state).cargo_type = CargoType(5);
-            (*state).src = Source::industry(crate::industry_type::IndustryID(8));
-            (*state).dst = Source::town(crate::town_type::TownID(9));
+            (*state).cargo_type = CargoType::from_base(5);
+            (*state).src = Source::industry(crate::industry_type::IndustryID::from_base(8));
+            (*state).dst = Source::town(crate::town_type::TownID::from_base(9));
         }
         take();
-        s.award_to(id, CompanyID(2));
-        let name = formatted(STR_COMPANY_NAME.0, &[2]);
+        s.award_to(id, CompanyID::from_base(2));
+        let name = formatted(STR_COMPANY_NAME.base(), &[2]);
         let awarded = ScriptEvent::subsidy_awarded(id);
         assert_eq!(
             take(),
             [
-                Effect::GetString(STR_COMPANY_NAME.0, vec![2]),
+                Effect::GetString(STR_COMPANY_NAME.base(), vec![2]),
                 subsidy_news(encoded(
-                    STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF.0 + 3,
+                    STR_NEWS_SERVICE_SUBSIDY_AWARDED_HALF.base() + 3,
                     &[
                         Param::S(&name),
                         Param::N(0x305),
-                        Param::N(STR_INDUSTRY_NAME.0.into()),
+                        Param::N(STR_INDUSTRY_NAME.base().into()),
                         Param::N(8),
-                        Param::N(STR_TOWN_NAME.0.into()),
+                        Param::N(STR_TOWN_NAME.base().into()),
                         Param::N(9),
                         Param::N(2),
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(awarded, CompanyID::INVALID.0),
+                Effect::AiBroadcastNewEvent(awarded, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(awarded),
             ]
         );
         assert_eq!(
             unsafe { ((*state).awarded, (*state).remaining) },
-            (CompanyID(2), 24)
+            (CompanyID::from_base(2), 24)
         );
-        unsafe { super::openttd_rust_subsidy_destroy(id.0, state) };
+        unsafe { super::openttd_rust_subsidy_destroy(id.base(), state) };
     }
 }

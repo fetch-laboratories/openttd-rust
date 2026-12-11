@@ -30,7 +30,7 @@ pub struct IndustryCommandServices {
 /// `_current_company == OWNER_DEITY`.
 fn deity(s: &IndustryCommandServices) -> bool {
     // SAFETY: The shared table is immutable for the process lifetime.
-    crate::company_type::CompanyID((unsafe { &*s.shared }.current_company)())
+    crate::company_type::CompanyID::from_base((unsafe { &*s.shared }.current_company)())
         == crate::company_type::Owner::DEITY
 }
 /// `CmdIndustrySetFlags`'s arguments.
@@ -51,7 +51,7 @@ pub(crate) fn cmd_industry_set_flags(
     if !deity(s) {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.0) };
+    let ind = unsafe { (s.get)(args.ind_id.base()) };
     if ind.is_null() {
         return false;
     }
@@ -61,7 +61,7 @@ pub(crate) fn cmd_industry_set_flags(
     if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
-            (*owner).fields.ctlflags = args.ctlflags.0;
+            (*owner).fields.ctlflags = args.ctlflags.base();
         }
     }
     true
@@ -77,10 +77,10 @@ pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
     services: *const IndustryCommandServices,
 ) -> u8 {
     u8::from(cmd_industry_set_flags(
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdIndustrySetFlags {
-            ind_id: IndustryID(id),
-            ctlflags: IndustryControlFlags(value),
+            ind_id: IndustryID::from_base(id),
+            ctlflags: IndustryControlFlags::from_base(value),
         },
         unsafe { &*services },
     ))
@@ -111,15 +111,19 @@ pub(crate) fn cmd_industry_set_production(
     if args.prod_level < PRODLEVEL_MINIMUM || args.prod_level > PRODLEVEL_MAXIMUM {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.0) };
+    let ind = unsafe { (s.get)(args.ind_id.base()) };
     if ind.is_null() {
         return false;
     }
     if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
-            (*owner).fields.ctlflags |=
-                IndustryControlFlags::from_element(IndustryControlFlag::ExternalProdLevel).0;
+            let ctlflags = IndustryControlFlags::from_base((*owner).fields.ctlflags);
+            (*owner).fields.ctlflags = ctlflags
+                .with(IndustryControlFlags::from_element(
+                    IndustryControlFlag::ExternalProdLevel,
+                ))
+                .base();
             (*owner).fields.prod_level = args.prod_level;
         }
         super::recompute_production_multipliers(owner, production);
@@ -136,7 +140,7 @@ pub(crate) fn cmd_industry_set_production(
             let index = super::industry_index(ind.cast(), production);
             let headline = if custom_news.is_empty() {
                 let spec = super::spec_of(owner);
-                let str = StringID(if args.prod_level > current {
+                let str = StringID::from_base(if args.prod_level > current {
                     unsafe { (*spec).production_up_text }
                 } else {
                     unsafe { (*spec).production_down_text }
@@ -145,13 +149,13 @@ pub(crate) fn cmd_industry_set_production(
                     get_encoded_string(
                         str,
                         &[
-                            Integer(u64::from(STR_TOWN_NAME.0)),
-                            Integer(u64::from(super::town_index(ind.cast(), production).0)),
+                            Integer(u64::from(STR_TOWN_NAME.base())),
+                            Integer(u64::from(super::town_index(ind.cast(), production).base())),
                             Integer(u64::from(unsafe { (*spec).name })),
                         ],
                     )
                 } else {
-                    get_encoded_string(str, &[Integer(u64::from(index.0))])
+                    get_encoded_string(str, &[Integer(u64::from(index.base()))])
                 }
             } else {
                 EncodedString::from_encoded(custom_news.to_vec())
@@ -176,9 +180,9 @@ pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
     production: *const super::Services,
 ) -> u8 {
     u8::from(cmd_industry_set_production(
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdIndustrySetProduction {
-            ind_id: IndustryID(id),
+            ind_id: IndustryID::from_base(id),
             prod_level: level,
             show_news,
             custom_news,
@@ -208,7 +212,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     if !deity(s) {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.0) };
+    let ind = unsafe { (s.get)(args.ind_id.base()) };
     if ind.is_null() {
         return false;
     }
@@ -216,7 +220,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     if company_id != Owner::NONE
         && company_id != Owner::INVALID
         && company_id != Owner::DEITY
-        && !unsafe { (s.valid_company)(company_id.0) }
+        && !unsafe { (s.valid_company)(company_id.base()) }
     {
         return false;
     }
@@ -224,9 +228,9 @@ pub(crate) fn cmd_industry_set_exclusivity(
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
             if args.consumer {
-                (*owner).metadata.exclusive_consumer = company_id.0;
+                (*owner).metadata.exclusive_consumer = company_id.base();
             } else {
-                (*owner).metadata.exclusive_supplier = company_id.0;
+                (*owner).metadata.exclusive_supplier = company_id.base();
             }
         }
     }
@@ -243,10 +247,10 @@ pub unsafe extern "C" fn openttd_rust_industry_set_exclusivity_command_abi(
     services: *const IndustryCommandServices,
 ) -> u8 {
     u8::from(cmd_industry_set_exclusivity(
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdIndustrySetExclusivity {
-            ind_id: IndustryID(id),
-            company_id: CompanyID(company),
+            ind_id: IndustryID::from_base(id),
+            company_id: CompanyID::from_base(company),
             consumer,
         },
         unsafe { &*services },
@@ -270,7 +274,7 @@ pub(crate) fn cmd_industry_set_text(
     if !deity(s) {
         return false;
     }
-    let ind = unsafe { (s.get)(args.ind_id.0) };
+    let ind = unsafe { (s.get)(args.ind_id.base()) };
     if ind.is_null() {
         return false;
     }
@@ -299,9 +303,9 @@ pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
     services: *const IndustryCommandServices,
 ) -> u8 {
     u8::from(cmd_industry_set_text(
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdIndustrySetText {
-            ind_id: IndustryID(id),
+            ind_id: IndustryID::from_base(id),
             text,
         },
         unsafe { &*services },
@@ -318,19 +322,19 @@ pub(crate) unsafe fn change_tile_owner_industry(
 ) {
     unsafe {
         // If the founder merges, the industry was created by the merged company
-        if CompanyID((*owner).metadata.founder) == old_owner {
+        if CompanyID::from_base((*owner).metadata.founder) == old_owner {
             (*owner).metadata.founder = if new_owner == Owner::INVALID {
                 Owner::NONE
             } else {
                 new_owner
             }
-            .0;
+            .base();
         }
-        if CompanyID((*owner).metadata.exclusive_supplier) == old_owner {
-            (*owner).metadata.exclusive_supplier = new_owner.0;
+        if CompanyID::from_base((*owner).metadata.exclusive_supplier) == old_owner {
+            (*owner).metadata.exclusive_supplier = new_owner.base();
         }
-        if CompanyID((*owner).metadata.exclusive_consumer) == old_owner {
-            (*owner).metadata.exclusive_consumer = new_owner.0;
+        if CompanyID::from_base((*owner).metadata.exclusive_consumer) == old_owner {
+            (*owner).metadata.exclusive_consumer = new_owner.base();
         }
     }
 }

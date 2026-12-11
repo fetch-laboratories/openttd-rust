@@ -12,12 +12,12 @@ pub(crate) fn get_industry_index(
     t: TileIndex,
 ) -> Option<IndustryID> {
     m.require_type(t, TileType::MP_INDUSTRY)?;
-    Some(IndustryID(m.m2(t)?))
+    Some(IndustryID::from_base(m.m2(t)?))
 }
 /// `GetIndustryGfx`: get the industry graphics ID for the given industry tile.
 #[must_use]
 pub(crate) fn get_industry_gfx(shared: &crate::services::Services, t: TileIndex) -> IndustryGfx {
-    IndustryGfx((shared.industry_gfx)(t.0))
+    IndustryGfx::from_base((shared.industry_gfx)(t.base()))
 }
 /// `Industry::GetByTile` (`industry.h`): get the industry of the given tile,
 /// `Industry::Get(GetIndustryIndex(tile))`. `GetIndustryIndex` holds the one tile-type
@@ -125,87 +125,92 @@ impl IndustryGraphics {
 impl IndustryGfx {
     /// `GFX_COAL_MINE_TOWER_NOT_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_COAL_MINE_TOWER_NOT_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_COAL_MINE_TOWER_NOT_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_COAL_MINE_TOWER_NOT_ANIMATED.0 as u16);
     /// `GFX_COAL_MINE_TOWER_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_COAL_MINE_TOWER_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_COAL_MINE_TOWER_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_COAL_MINE_TOWER_ANIMATED.0 as u16);
     /// `GFX_POWERPLANT_CHIMNEY` promoted to `IndustryGfx`.
     pub const GFX_POWERPLANT_CHIMNEY: Self =
-        Self(IndustryGraphics::GFX_POWERPLANT_CHIMNEY.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_POWERPLANT_CHIMNEY.0 as u16);
     /// `GFX_POWERPLANT_SPARKS` promoted to `IndustryGfx`.
-    pub const GFX_POWERPLANT_SPARKS: Self = Self(IndustryGraphics::GFX_POWERPLANT_SPARKS.0 as u16);
+    pub const GFX_POWERPLANT_SPARKS: Self =
+        Self::from_base(IndustryGraphics::GFX_POWERPLANT_SPARKS.0 as u16);
     /// `GFX_OILRIG_1` promoted to `IndustryGfx`.
-    pub const GFX_OILRIG_1: Self = Self(IndustryGraphics::GFX_OILRIG_1.0 as u16);
+    pub const GFX_OILRIG_1: Self = Self::from_base(IndustryGraphics::GFX_OILRIG_1.0 as u16);
     /// `GFX_OILRIG_2` promoted to `IndustryGfx`.
-    pub const GFX_OILRIG_2: Self = Self(IndustryGraphics::GFX_OILRIG_2.0 as u16);
+    pub const GFX_OILRIG_2: Self = Self::from_base(IndustryGraphics::GFX_OILRIG_2.0 as u16);
     /// `GFX_OILRIG_3` promoted to `IndustryGfx`.
-    pub const GFX_OILRIG_3: Self = Self(IndustryGraphics::GFX_OILRIG_3.0 as u16);
+    pub const GFX_OILRIG_3: Self = Self::from_base(IndustryGraphics::GFX_OILRIG_3.0 as u16);
     /// `GFX_OILRIG_4` promoted to `IndustryGfx`.
-    pub const GFX_OILRIG_4: Self = Self(IndustryGraphics::GFX_OILRIG_4.0 as u16);
+    pub const GFX_OILRIG_4: Self = Self::from_base(IndustryGraphics::GFX_OILRIG_4.0 as u16);
     /// `GFX_OILRIG_5` promoted to `IndustryGfx`.
-    pub const GFX_OILRIG_5: Self = Self(IndustryGraphics::GFX_OILRIG_5.0 as u16);
+    pub const GFX_OILRIG_5: Self = Self::from_base(IndustryGraphics::GFX_OILRIG_5.0 as u16);
     /// `GFX_OILWELL_NOT_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_OILWELL_NOT_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_OILWELL_NOT_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_OILWELL_NOT_ANIMATED.0 as u16);
     /// `GFX_OILWELL_ANIMATED_1` promoted to `IndustryGfx`.
     pub const GFX_OILWELL_ANIMATED_1: Self =
-        Self(IndustryGraphics::GFX_OILWELL_ANIMATED_1.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_OILWELL_ANIMATED_1.0 as u16);
     /// `GFX_OILWELL_ANIMATED_2` promoted to `IndustryGfx`.
     pub const GFX_OILWELL_ANIMATED_2: Self =
-        Self(IndustryGraphics::GFX_OILWELL_ANIMATED_2.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_OILWELL_ANIMATED_2.0 as u16);
     /// `GFX_OILWELL_ANIMATED_3` promoted to `IndustryGfx`.
     pub const GFX_OILWELL_ANIMATED_3: Self =
-        Self(IndustryGraphics::GFX_OILWELL_ANIMATED_3.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_OILWELL_ANIMATED_3.0 as u16);
     /// `GFX_COPPER_MINE_TOWER_NOT_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_COPPER_MINE_TOWER_NOT_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_COPPER_MINE_TOWER_NOT_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_COPPER_MINE_TOWER_NOT_ANIMATED.0 as u16);
     /// `GFX_COPPER_MINE_TOWER_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_COPPER_MINE_TOWER_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_COPPER_MINE_TOWER_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_COPPER_MINE_TOWER_ANIMATED.0 as u16);
     /// `GFX_COPPER_MINE_CHIMNEY` promoted to `IndustryGfx`.
     pub const GFX_COPPER_MINE_CHIMNEY: Self =
-        Self(IndustryGraphics::GFX_COPPER_MINE_CHIMNEY.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_COPPER_MINE_CHIMNEY.0 as u16);
     /// `GFX_GOLD_MINE_TOWER_NOT_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_GOLD_MINE_TOWER_NOT_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_GOLD_MINE_TOWER_NOT_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_GOLD_MINE_TOWER_NOT_ANIMATED.0 as u16);
     /// `GFX_GOLD_MINE_TOWER_ANIMATED` promoted to `IndustryGfx`.
     pub const GFX_GOLD_MINE_TOWER_ANIMATED: Self =
-        Self(IndustryGraphics::GFX_GOLD_MINE_TOWER_ANIMATED.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_GOLD_MINE_TOWER_ANIMATED.0 as u16);
     /// `GFX_TOY_FACTORY` promoted to `IndustryGfx`.
-    pub const GFX_TOY_FACTORY: Self = Self(IndustryGraphics::GFX_TOY_FACTORY.0 as u16);
+    pub const GFX_TOY_FACTORY: Self = Self::from_base(IndustryGraphics::GFX_TOY_FACTORY.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_1` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_1: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_1.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_1.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_2` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_2: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_2.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_2.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_3` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_3: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_3.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_3.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_4` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_4: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_4.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_4.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_5` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_5: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_5.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_5.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_6` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_6: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_6.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_6.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_7` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_7: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_7.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_7.0 as u16);
     /// `GFX_PLASTIC_FOUNTAIN_ANIMATED_8` promoted to `IndustryGfx`.
     pub const GFX_PLASTIC_FOUNTAIN_ANIMATED_8: Self =
-        Self(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_8.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_PLASTIC_FOUNTAIN_ANIMATED_8.0 as u16);
     /// `GFX_BUBBLE_GENERATOR` promoted to `IndustryGfx`.
-    pub const GFX_BUBBLE_GENERATOR: Self = Self(IndustryGraphics::GFX_BUBBLE_GENERATOR.0 as u16);
+    pub const GFX_BUBBLE_GENERATOR: Self =
+        Self::from_base(IndustryGraphics::GFX_BUBBLE_GENERATOR.0 as u16);
     /// `GFX_BUBBLE_CATCHER` promoted to `IndustryGfx`.
-    pub const GFX_BUBBLE_CATCHER: Self = Self(IndustryGraphics::GFX_BUBBLE_CATCHER.0 as u16);
+    pub const GFX_BUBBLE_CATCHER: Self =
+        Self::from_base(IndustryGraphics::GFX_BUBBLE_CATCHER.0 as u16);
     /// `GFX_TOFFEE_QUARRY` promoted to `IndustryGfx`.
-    pub const GFX_TOFFEE_QUARRY: Self = Self(IndustryGraphics::GFX_TOFFEE_QUARRY.0 as u16);
+    pub const GFX_TOFFEE_QUARRY: Self =
+        Self::from_base(IndustryGraphics::GFX_TOFFEE_QUARRY.0 as u16);
     /// `GFX_SUGAR_MINE_SIEVE` promoted to `IndustryGfx`.
-    pub const GFX_SUGAR_MINE_SIEVE: Self = Self(IndustryGraphics::GFX_SUGAR_MINE_SIEVE.0 as u16);
+    pub const GFX_SUGAR_MINE_SIEVE: Self =
+        Self::from_base(IndustryGraphics::GFX_SUGAR_MINE_SIEVE.0 as u16);
     /// `GFX_WATERTILE_SPECIALCHECK` promoted to `IndustryGfx`.
     pub const GFX_WATERTILE_SPECIALCHECK: Self =
-        Self(IndustryGraphics::GFX_WATERTILE_SPECIALCHECK.0 as u16);
+        Self::from_base(IndustryGraphics::GFX_WATERTILE_SPECIALCHECK.0 as u16);
 }

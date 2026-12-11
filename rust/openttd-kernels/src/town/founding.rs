@@ -316,7 +316,7 @@ impl<'a> Founding<'a> {
         let previous = super::generating_exchange(true);
         // SAFETY: Immediate canonical field writes; no borrow spans callbacks.
         unsafe {
-            (*town.state).simulation.xy = args.tile.0;
+            (*town.state).simulation.xy = args.tile.base();
             (*town.state).simulation.num_houses = 0;
             (*town.state).simulation.time_until_rebuild = 10;
             update_town_radius(town.state);
@@ -335,13 +335,13 @@ impl<'a> Founding<'a> {
         // Spread growth across ticks so even if there are many
         // similar towns they're unlikely to grow all in one tick.
         unsafe {
-            (*town.state).growth.counter = (i32::from(town.id.0) % TOWN_GROWTH_TICKS) as u16;
+            (*town.state).growth.counter = (i32::from(town.id.base()) % TOWN_GROWTH_TICKS) as u16;
             (*town.state).growth.rate = town_ticks_to_game_ticks(250);
         }
         // Town's native default initializes show_zone=false before this creation entry.
         super::spatial::insert(self.shared, town.id);
         // Set the default cargo requirement for town growth.
-        match LandscapeType(observed!((self.leaves.climate)())) {
+        match LandscapeType::from_underlying(observed!((self.leaves.climate)())) {
             LandscapeType::Arctic => {
                 if crate::cargo_registry::find_first_cargo_with_town_acceptance_effect(
                     TownAcceptanceEffect::TAE_FOOD,
@@ -350,7 +350,8 @@ impl<'a> Founding<'a> {
                 {
                     unsafe {
                         (*town.state).simulation.goal
-                            [usize::from(TownAcceptanceEffect::TAE_FOOD.0)] = TOWN_GROWTH_WINTER;
+                            [usize::from(TownAcceptanceEffect::TAE_FOOD.to_underlying())] =
+                            TOWN_GROWTH_WINTER;
                     }
                 }
             }
@@ -362,7 +363,8 @@ impl<'a> Founding<'a> {
                 {
                     unsafe {
                         (*town.state).simulation.goal
-                            [usize::from(TownAcceptanceEffect::TAE_FOOD.0)] = TOWN_GROWTH_DESERT;
+                            [usize::from(TownAcceptanceEffect::TAE_FOOD.to_underlying())] =
+                            TOWN_GROWTH_DESERT;
                     }
                 }
                 if crate::cargo_registry::find_first_cargo_with_town_acceptance_effect(
@@ -372,7 +374,8 @@ impl<'a> Founding<'a> {
                 {
                     unsafe {
                         (*town.state).simulation.goal
-                            [usize::from(TownAcceptanceEffect::TAE_WATER.0)] = TOWN_GROWTH_DESERT;
+                            [usize::from(TownAcceptanceEffect::TAE_WATER.to_underlying())] =
+                            TOWN_GROWTH_DESERT;
                     }
                 }
             }
@@ -382,7 +385,7 @@ impl<'a> Founding<'a> {
             (*town.state).growth.funding = 0;
             (*town.state).simulation.ratings = [RATING_INITIAL as i16; MAX_COMPANIES as usize];
             (*town.state).simulation.have_ratings = 0;
-            (*town.state).simulation.exclusivity = CompanyID::INVALID.0;
+            (*town.state).simulation.exclusivity = CompanyID::INVALID.base();
             (*town.state).simulation.exclusive_counter = 0;
             (*town.state).simulation.statues = 0;
         }
@@ -395,7 +398,9 @@ impl<'a> Founding<'a> {
             initialize_layout(town.state, args.layout, self.map());
             (*town.state).simulation.larger_town = args.city;
         }
-        let mut x = i32::from(args.size.0).wrapping_mul(16).wrapping_add(3);
+        let mut x = i32::from(args.size.to_underlying())
+            .wrapping_mul(16)
+            .wrapping_add(3);
         if args.size == TownSize::TSZ_RANDOM {
             x = (self.random() & 15).wrapping_add(8) as i32;
         }
@@ -478,8 +483,9 @@ impl<'a> Founding<'a> {
                     return Some(town);
                 }
                 w::hit(w::TOWN_ZERO_GROWTH);
-                let cur_company =
-                    observed!((self.leaves.exchange_company)(u32::from(CompanyID::TOWN.0)));
+                let cur_company = observed!((self.leaves.exchange_company)(u32::from(
+                    CompanyID::TOWN.base()
+                )));
                 observed!((self.s.delete_town)(town.id));
                 observed!((self.leaves.exchange_company)(cur_company));
                 // We already know that we can allocate a single town when
@@ -533,12 +539,14 @@ unsafe fn initialize_layout(state: *mut State, layout: TownLayout, map: crate::m
     let result = if layout == TownLayout::TL_RANDOM {
         let xy = unsafe { super::position(state) };
         let hash = crate::tile_map::tile_hash(map.tile_x(xy), map.tile_y(xy));
-        TownLayout((hash % u32::from(TownLayout::NUM_TLS.0 - 1)) as u8)
+        TownLayout::from_underlying(
+            (hash % u32::from(TownLayout::NUM_TLS.to_underlying() - 1)) as u8,
+        )
     } else {
         layout
     };
     unsafe {
-        (*state).simulation.layout = result.0;
+        (*state).simulation.layout = result.to_underlying();
     }
 }
 /// `town_cmd.cpp::GetDefaultTownsForMapSize`.
@@ -582,7 +590,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
         townnameparts,
         text,
     };
-    unsafe { cmd_found_town(context, result, DoCommandFlags(flags), cmd) };
+    unsafe { cmd_found_town(context, result, DoCommandFlags::from_base(flags), cmd) };
 }
 /// The tables and native frames of one `CmdFoundTown` invocation.
 #[derive(Clone, Copy)]
@@ -614,7 +622,7 @@ pub(crate) unsafe fn cmd_found_town(
 ) {
     // Multidimensional arrays have to have defined length of non-first dimension.
     #[allow(non_upper_case_globals)]
-    const price_mult: [[i32; TownSize::TSZ_RANDOM.0 as usize + 1]; 2] =
+    const price_mult: [[i32; TownSize::TSZ_RANDOM.to_underlying() as usize + 1]; 2] =
         [[15, 25, 40, 25], [20, 35, 55, 35]];
     let FoundTownContext {
         s,
@@ -639,12 +647,12 @@ pub(crate) unsafe fn cmd_found_town(
     observed!(crate::command_func::cmd_error(crate::services::Cost(
         result, f.cost
     )));
-    if size.0 >= TownSize::TSZ_END.0 || layout.0 >= TownLayout::NUM_TLS.0 {
+    if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
         w::hit(w::TOWN_INVALID);
         return;
     }
     let editor = observed!((f.leaves.environment.editor)());
-    let company = CompanyID(observed!((f.shared.current_company)()));
+    let company = CompanyID::from_base(observed!((f.shared.current_company)()));
     if editor {
         w::hit(w::TOWN_EDITOR);
     }
@@ -677,7 +685,7 @@ pub(crate) unsafe fn cmd_found_town(
             )
         } {
             w::hit(w::TOWN_DUPLICATE);
-            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.0));
+            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
             return;
         }
     } else {
@@ -690,24 +698,24 @@ pub(crate) unsafe fn cmd_found_town(
         }
         if !unsafe { names::is_unique_town_name(f.names, text) } {
             w::hit(w::TOWN_DUPLICATE);
-            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.0));
+            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
             return;
         }
     }
     // Allocate town struct.
     if !observed!((f.s.can_allocate)()) {
-        observed!((f.cost.error)(result, STR_ERROR_TOO_MANY_TOWNS.0));
+        observed!((f.cost.error)(result, STR_ERROR_TOO_MANY_TOWNS.base()));
         return;
     }
     if !random_location {
         if let Some(error) = f.town_can_be_placed_here(tile, false) {
-            observed!((f.cost.error)(result, error.0));
+            observed!((f.cost.error)(result, error.base()));
             return;
         }
     }
     observed!((f.s.initialize_cost)(
         result,
-        price_mult[usize::from(city)][usize::from(size.0)],
+        price_mult[usize::from(city)][usize::from(size.to_underlying())],
     ));
     // Create the town.
     if execute {
@@ -719,7 +727,7 @@ pub(crate) unsafe fn cmd_found_town(
             observed!((f.s.money_deficit)(frame, result));
             observed!((f.cost.expense_money)(
                 result,
-                ExpensesType::EXPENSES_OTHER.0,
+                ExpensesType::EXPENSES_OTHER.to_underlying(),
                 0
             ));
             return;
@@ -752,7 +760,7 @@ pub(crate) unsafe fn cmd_found_town(
         }
         observed!((f.s.exchange_generating)(previous));
         let Some(town) = town else {
-            observed!((f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.0));
+            observed!((f.cost.error)(result, STR_ERROR_NO_SPACE_FOR_TOWN.base()));
             return;
         };
         observed!((f.s.set_result)(frame, town.id));
@@ -770,7 +778,7 @@ pub(crate) unsafe fn cmd_found_town(
             let world = crate::map_func::World::new(f.shared);
             world.assert_with(|| !random_location);
 
-            let current = CompanyID(observed!((f.shared.current_company)()));
+            let current = CompanyID::from_base(observed!((f.shared.current_company)()));
             found_town_news(current, town.id, tile);
         }
     }
@@ -779,7 +787,10 @@ pub(crate) unsafe fn cmd_found_town(
 fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     if current == CompanyID::DEITY {
         observed!(add_tile_news_item(
-            &get_encoded_string(STR_NEWS_NEW_TOWN_UNSPONSORED, &[Integer(u64::from(town.0))],),
+            &get_encoded_string(
+                STR_NEWS_NEW_TOWN_UNSPONSORED,
+                &[Integer(u64::from(town.base()))],
+            ),
             NewsType::IndustryOpen,
             tile,
             StationID::INVALID,
@@ -787,14 +798,14 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
     } else {
         let company_name = observed!(get_string(
             STR_COMPANY_NAME,
-            [Integer(u64::from(current.0))],
+            [Integer(u64::from(current.base()))],
         ));
         observed!(add_tile_news_item(
             &get_encoded_string(
                 STR_NEWS_NEW_TOWN,
                 &[
                     StringParameterData::String(&company_name),
-                    Integer(u64::from(town.0)),
+                    Integer(u64::from(town.base())),
                 ],
             ),
             NewsType::IndustryOpen,
@@ -862,7 +873,7 @@ pub(crate) unsafe fn generate_towns(
     total = crate::math::clamp(
         total,
         1,
-        u32::from(TownID::END.0),
+        u32::from(TownID::END.base()),
         crate::services_assert::native_check,
     );
     let mut townnameparts = 0;
@@ -971,7 +982,7 @@ pub unsafe extern "C" fn openttd_rust_town_rename(
     flags: u16,
 ) {
     let cmd = CmdRenameTown { town_id, text };
-    unsafe { cmd_rename_town(&*s, result, DoCommandFlags(flags), cmd) };
+    unsafe { cmd_rename_town(&*s, result, DoCommandFlags::from_base(flags), cmd) };
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]
@@ -1009,7 +1020,7 @@ pub(crate) unsafe fn cmd_rename_town(
         }
         if !unsafe { names::is_unique_town_name(f.names, text) } {
             w::hit(w::TOWN_DUPLICATE);
-            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.0));
+            observed!((f.cost.error)(result, STR_ERROR_NAME_MUST_BE_UNIQUE.base()));
             return;
         }
     }
@@ -1024,8 +1035,8 @@ pub(crate) unsafe fn cmd_rename_town(
         observed!((unsafe { &*f.s.growth }.update_virt)(town.shell));
         observed!(invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,
-            WindowNumber(0),
-            TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.0,
+            WindowNumber::from_base(0),
+            TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.to_underlying(),
             false
         ));
         observed!((f.s.clear_station_names)());
@@ -1098,33 +1109,44 @@ mod news_tests {
             r#type: NewsType::IndustryOpen,
             style: NewsStyle::Thin,
             flags: NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]),
-            ref1: NewsReference::Tile(Tile(0x1234)),
+            ref1: NewsReference::Tile(Tile::from_base(0x1234)),
             ref2: NewsReference::None,
             data: None,
             advice_type: AdviceType::Invalid,
         };
-        let event = ScriptEvent::town_founded(TownID(9));
+        let event = ScriptEvent::town_founded(TownID::from_base(9));
         take();
-        found_town_news(CompanyID::DEITY, TownID(9), Tile(0x1234));
+        found_town_news(
+            CompanyID::DEITY,
+            TownID::from_base(9),
+            Tile::from_base(0x1234),
+        );
         assert_eq!(
             take(),
             [
-                news(encoded(STR_NEWS_NEW_TOWN_UNSPONSORED.0, &[Param::N(9)])),
-                Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.0),
+                news(encoded(
+                    STR_NEWS_NEW_TOWN_UNSPONSORED.base(),
+                    &[Param::N(9)]
+                )),
+                Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(event),
             ]
         );
-        found_town_news(CompanyID(1), TownID(9), Tile(0x1234));
-        let name = formatted(STR_COMPANY_NAME.0, &[1]);
+        found_town_news(
+            CompanyID::from_base(1),
+            TownID::from_base(9),
+            Tile::from_base(0x1234),
+        );
+        let name = formatted(STR_COMPANY_NAME.base(), &[1]);
         assert_eq!(
             take(),
             [
-                Effect::GetString(STR_COMPANY_NAME.0, vec![1]),
+                Effect::GetString(STR_COMPANY_NAME.base(), vec![1]),
                 news(encoded(
-                    STR_NEWS_NEW_TOWN.0,
+                    STR_NEWS_NEW_TOWN.base(),
                     &[Param::S(&name), Param::N(9)]
                 )),
-                Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.0),
+                Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
                 Effect::GameNewEvent(event),
             ]
         );

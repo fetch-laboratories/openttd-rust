@@ -306,15 +306,17 @@ mod tests {
             }));
         // SAFETY: The fixture's map statics belong to this thread, which runs the lookup.
         unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
-        let _ = super::get_climate_mask_for_landscape(crate::landscape_type::LandscapeType(4));
+        let _ = super::get_climate_mask_for_landscape(
+            crate::landscape_type::LandscapeType::from_underlying(4),
+        );
     }
 
     #[test]
     fn house_zones_iter_visits_set_bits_in_ascending_order() {
         for mask in 0..=u16::MAX {
-            let zones = HouseZones(mask);
+            let zones = HouseZones::from_base(mask);
             let expected: Vec<HouseZone> = (0..16_u8)
-                .map(HouseZone)
+                .map(HouseZone::from_underlying)
                 .filter(|&zone| zones.test(zone))
                 .collect();
             assert_eq!(
