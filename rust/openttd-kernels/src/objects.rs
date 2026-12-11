@@ -1687,7 +1687,7 @@ pub(crate) fn add_accepted_cargo_object(
     if crate::cargo_type::is_valid_cargo_type(pass) {
         let entry = &mut acceptance[usize::from(pass.base())];
         *entry = entry.wrapping_add(level.max(1));
-        crate::bitmath_func::set_bit64(&mut always_accepted.base(), pass.base());
+        always_accepted.set_bit(pass);
     }
 
     // Top town building generates 4, HQ can make up to 8. The
@@ -1698,7 +1698,7 @@ pub(crate) fn add_accepted_cargo_object(
     if crate::cargo_type::is_valid_cargo_type(mail) {
         let entry = &mut acceptance[usize::from(mail.base())];
         *entry = entry.wrapping_add((level / 2).max(1));
-        crate::bitmath_func::set_bit64(&mut always_accepted.base(), mail.base());
+        always_accepted.set_bit(mail);
     }
     crate::witness::hit(crate::witness::OBJECT_CARGO);
 }
