@@ -1917,7 +1917,6 @@ pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServic
         vehicles: &VEHICLE,
         links: &STATION_LINKS,
         shared: &SHARED,
-        in_depot: unreachable1,
         list_clear: unreachable1,
         list_push: unreachable2,
     };

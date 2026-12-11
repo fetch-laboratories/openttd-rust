@@ -256,7 +256,6 @@ pub struct SelectionServices {
     pub links: &'static crate::station_service::Links,
     /// The shared table, whose map descriptor the depot tile walk hashes with.
     pub shared: &'static Services,
-    pub in_depot: extern "C" fn(*mut ()) -> bool,
     pub list_clear: extern "C" fn(*mut ()),
     pub list_push: extern "C" fn(*mut (), *mut ()),
 }
@@ -325,8 +324,7 @@ unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
     individual_wagons: bool,
     mut emit: F,
 ) {
-    struct Visit<'a, F> {
-        s: &'a SelectionServices,
+    struct Visit<F> {
         vehicle_type: VehicleType,
         wagons: bool,
         individual_wagons: bool,
@@ -337,9 +335,8 @@ unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
         handle: crate::vehicle::VehicleRef,
     ) {
         // Callback runs synchronously; emit mutates only caller-local selection.
-        let c = unsafe { &mut *ctx.cast::<Visit<'_, F>>() };
-        let v = handle.shell().cast();
-        if handle.vehicle_type() != c.vehicle_type || !(c.s.in_depot)(v) {
+        let c = unsafe { &mut *ctx.cast::<Visit<F>>() };
+        if handle.vehicle_type() != c.vehicle_type || !crate::vehicle_base::is_in_depot(handle) {
             return;
         }
         if c.vehicle_type == VehicleType::VEH_TRAIN {
@@ -361,7 +358,6 @@ unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
         }
     }
     let mut ctx = Visit {
-        s,
         vehicle_type,
         wagons,
         individual_wagons,
@@ -868,7 +864,7 @@ crate::abi::layouts! {
         base, transactions, vehicles, orders, value,
     };
     "OpenTTDVehicleSelectionServices" ["probe"] => SelectionServices {
-        groups, transactions, vehicles, links, shared, in_depot, list_clear, list_push,
+        groups, transactions, vehicles, links, shared, list_clear, list_push,
     };
     "OpenTTDVehicleTransactionServices" ["probe"] => TransactionServices {
         shared, commands, cost, groups, name, clear_name, set_name,
