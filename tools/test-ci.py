@@ -9709,7 +9709,9 @@ class ReviewerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             ledger = Path(directory)
             self.assertEqual(
-                self.run_reviewer(agents, "recheck", "--commits", "c", ledger=ledger)[0],
+                self.run_reviewer(agents, "recheck", "--commits", "c", ledger=ledger)[
+                    0
+                ],
                 0,
             )
             code, _, err = self.run_reviewer(
