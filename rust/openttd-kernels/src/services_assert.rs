@@ -574,18 +574,11 @@ mod tests {
         std::process::exit(super::ASSERT_EXIT_CODE);
     }
 
-    /// The `NOT_REACHED` stand-in of the located test: it writes the site it was given, then
-    /// ends the child.
-    #[allow(
-        unsafe_code,
-        reason = "Hands the recorder the file span the caller passes by pointer"
-    )]
-    extern "C" fn write_not_reached(file: *const u8, file_length: usize, line: u32) {
-        // The recorder reads the site's text; the file stands for the expression too.
-        // SAFETY: `not_reached` passes its caller's `static` file name by pointer and length.
-        unsafe { super::record(file, file_length, file, file_length, line) };
-        let site = super::failures().pop().expect("the recorded site");
-        eprintln!("NOT_REACHED at {}:{}", site.file, site.line);
+    /// The `NOT_REACHED` stand-in of the located test: it writes the length of the file name
+    /// and the line it was given, without reading the name, then ends the child. The
+    /// script-road pair observes the name itself through the native sink.
+    extern "C" fn write_not_reached(_: *const u8, file_length: usize, line: u32) {
+        eprintln!("NOT_REACHED at a file name of {file_length} bytes, line {line}");
         std::process::exit(NOT_REACHED_EXIT);
     }
     const NOT_REACHED_EXIT: i32 = 89;
@@ -707,8 +700,11 @@ mod tests {
     /// `NOT_REACHED` reports its Rust caller's file and line to the bound slot (#997).
     #[test]
     fn not_reached_reports_its_caller() {
-        const CALL_LINE: u32 = line!() + 10;
-        let marker = format!("NOT_REACHED at {}:{CALL_LINE}", file!());
+        const CALL_LINE: u32 = line!() + 13;
+        let marker = format!(
+            "NOT_REACHED at a file name of {} bytes, line {CALL_LINE}",
+            file!().len()
+        );
         if super::isolate_test_ends(
             "services_assert::tests::not_reached_reports_its_caller",
             NOT_REACHED_EXIT,

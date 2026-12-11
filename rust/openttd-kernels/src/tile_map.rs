@@ -285,32 +285,32 @@ pub(crate) fn get_tile_pixel_slope_outside_map(
 }
 
 impl TileTypeAccess {
-    /// Run a header helper whose `None` is a failed precondition. Where `retries`, the
-    /// failure retries as a reporting reader, each source assertion reported through the
-    /// native policy; the caller passes whether its shared table has a movement table.
+    /// Run a header helper whose `None` is a failed precondition. The failure retries as a
+    /// reporting reader, each source assertion reported through the native policy, where
+    /// `shared` has a movement table; a reader whose table has none keeps the
+    /// `live map scalar` panic, as `World::kind`'s does.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(
         &self,
-        retries: bool,
+        shared: &crate::services::Services,
         read: impl Fn(&TileTypeAccess) -> Option<T>,
     ) -> T {
         match read(self) {
             Some(value) => value,
-            None => self.asserted_retry(retries, &read),
+            None => self.asserted_retry(shared, &read),
         }
     }
     /// [`Self::asserted`]'s retry, kept out of line so that each reader inlines only its
-    /// first read. A reader whose table has no movement table has no retry, as
-    /// `World::kind`'s has none: its failed read panics.
+    /// first read; it reads whether `shared` has a movement table only after a failed read.
     #[cold]
     #[inline(never)]
     pub(crate) fn asserted_retry<T>(
         &self,
-        retries: bool,
+        shared: &crate::services::Services,
         read: &dyn Fn(&TileTypeAccess) -> Option<T>,
     ) -> T {
-        retries
+        (!shared.movement.is_null())
             .then(|| self.with_native_assert(read))
             .flatten()
             .expect("live map scalar")
@@ -377,8 +377,7 @@ impl crate::map_func::World<'_> {
     #[cold]
     #[inline(never)]
     fn asserted_retry<T>(&self, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
-        self.types
-            .asserted_retry(!self.shared.movement.is_null(), read)
+        self.types.asserted_retry(self.shared, read)
     }
     /// `GetTilePixelSlope`.
     #[allow(clippy::inline_always)]
