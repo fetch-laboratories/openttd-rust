@@ -873,7 +873,6 @@ const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept
 	static const OpenTTDRoadGroundServices services{
 		.snow_or_desert = RustRoadSnowOrDesert,
 		.toggle_snow_or_desert = [](uint32_t t) noexcept { ToggleSnowOrDesert(TileIndex{t}); },
-		.all_bits = [](uint32_t t) noexcept { return GetAllRoadBits(TileIndex{t}); },
 		.town = &GetRustTownServices(),
 	};
 	return services;

@@ -147,7 +147,7 @@ struct MapLeafOracle {
 	uint32_t clear_snow, clear_density, clear_counter;
 	uint32_t fence_ne, fence_se, fence_sw, fence_nw, field_type, field_industry;
 	int32_t tile_z;
-	uint32_t tropic_zone, clear_ground, tile_type, may_have_road, station_type;
+	uint32_t tropic_zone, clear_ground, tile_type, may_have_road, station_type, tile_flat;
 };
 static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 {
@@ -156,7 +156,7 @@ static void ObserveMapLeaves(uint32_t index, MapLeafOracle *out) noexcept
 	auto [slope, z] = GetTileSlopeZ(tile);
 	out->slope = slope; out->z = z;
 	out->tile_z = GetTileZ(tile); out->tropic_zone = GetTropicZone(tile);
-	out->tile_type = GetTileType(tile); out->may_have_road = MayHaveRoad(tile);
+	out->tile_type = GetTileType(tile); out->may_have_road = MayHaveRoad(tile); out->tile_flat = IsTileFlat(tile);
 	if (IsTileType(tile, MP_STATION)) out->station_type = to_underlying(GetStationType(tile));
 	if (IsTileType(tile, MP_WATER)) {
 		out->water_class = to_underlying(GetWaterClass(tile));

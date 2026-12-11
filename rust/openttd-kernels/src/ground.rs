@@ -223,8 +223,6 @@ pub struct RoadServices {
     pub snow_or_desert: extern "C" fn(u32) -> bool,
     /// `ToggleSnowOrDesert`.
     pub toggle_snow_or_desert: extern "C" fn(u32),
-    /// `GetAllRoadBits`.
-    pub all_bits: extern "C" fn(u32) -> RoadBits,
     pub town: *const crate::town::Leaves,
 }
 
@@ -1001,7 +999,6 @@ crate::abi::layouts! {
     "OpenTTDRoadGroundServices" ["landscape"] => RoadServices {
         snow_or_desert,
         toggle_snow_or_desert,
-        all_bits,
         town,
     };
     "OpenTTDClearServices" ["landscape"] => ClearServices {

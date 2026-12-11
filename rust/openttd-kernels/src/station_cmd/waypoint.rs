@@ -142,16 +142,16 @@ impl Ctx<'_> {
     /// invalid one.
     fn get_axis_for_new_road_waypoint(&self, tile: TileIndex) -> Axis {
         w::hit(w::WAYPOINT_AXIS_ROAD);
+        let world = crate::map_func::World::new(self.shared);
         /* The axis for existing road waypoints is easy. */
-        if crate::station_map::is_road_waypoint_tile(tile, self.shared) {
-            return crate::map_func::World::new(self.shared).get_drive_through_stop_axis(tile);
+        if world.is_road_waypoint_tile(tile) {
+            return world.get_drive_through_stop_axis(tile);
         }
         /* Non-plain road type, no valid axis for waypoints. */
-        if !crate::map_func::World::new(self.shared).is_normal_road_tile(tile) {
+        if !world.is_normal_road_tile(tile) {
             return Axis::INVALID_AXIS;
         }
-        let ground = unsafe { &*self.s.road_ground };
-        let bits = (ground.all_bits)(tile.base());
+        let bits = world.get_all_road_bits(tile);
         if bits & RoadBits::ROAD_Y == RoadBits::ROAD_NONE {
             Axis::AXIS_X
         } else if bits & RoadBits::ROAD_X == RoadBits::ROAD_NONE {
@@ -638,7 +638,7 @@ impl Ctx<'_> {
         for i in 0..count {
             let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
             let old_specindex = if world.has_station_tile_rail(tile) {
-                (self.s.custom_rail_index)(tile.base()) as u8
+                crate::station_map::get_custom_station_spec_index(self.s, tile)
             } else {
                 0
             };
@@ -923,7 +923,8 @@ impl Ctx<'_> {
     fn cmd_build_buoy(&self, call: WaypointCall<'_>, args: CmdBuildBuoy) {
         w::hit(w::WAYPOINT_BUILD_BUOY);
         let (cost, ret, flags, tile) = (call.cost, call.ret, call.flags, args.tile);
-        if tile == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile) {
+        let world = crate::map_func::World::new(self.shared);
+        if tile == 0 || !world.has_tile_water_ground(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         // `IsBuoyBridgeAboveOk`.
@@ -931,7 +932,7 @@ impl Ctx<'_> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        if !(self.s.tile_flat)(tile.base()) {
+        if !world.tile_flat(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
@@ -943,7 +944,7 @@ impl Ctx<'_> {
         cost.set(crate::company::price(
             crate::economy_type::Price::PR_BUILD_WAYPOINT_BUOY,
         ));
-        if !crate::map_func::World::new(self.shared).is_water_tile(tile) {
+        if !world.is_water_tile(tile) {
             crate::landscape_cmd::clear_command(
                 self.command,
                 ret.0,
@@ -976,7 +977,6 @@ impl Ctx<'_> {
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
-        let world = crate::map_func::World::new(self.shared);
         (self.s.make_buoy)(
             tile.base(),
             (self.links().graphs.station_id)(wp),

@@ -295,7 +295,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 		Vehicle *v = VehicleOf(handle);
 		return {RustVehicleCargoOwner(v), v->cargo_type};
 	},
-	.cargo_type = RustVehicleCargoType,
 	.control = [](OpenTTDVehicle *handle) noexcept -> OpenTTDLoadingControl {
 		Vehicle *v = VehicleOf(handle);
 		bool refit = v->current_order.IsRefit();
@@ -332,10 +331,6 @@ static const OpenTTDStationLoading _rust_station_loading = {
 			.cargo = v->cargo_type,
 			.unloading = v->vehicle_flags.Test(VehicleFlag::CargoUnloading),
 		};
-	},
-	.passenger_cargo = [](OpenTTDVehicle *handle) noexcept -> bool {
-		Vehicle *v = VehicleOf(handle);
-		return IsCargoInClass(v->cargo_type, CargoClass::Passengers);
 	},
 	.set_cargo_unloading = [](OpenTTDVehicle *handle, bool value) noexcept -> void {
 		Vehicle *front = VehicleOf(handle);

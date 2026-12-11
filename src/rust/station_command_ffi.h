@@ -37,7 +37,6 @@ struct OpenTTDStationLifecycleServices;
 struct OpenTTDRailStationSpecInfo { uint8_t platforms, lengths; bool slope_callback, availability_callback; };
 struct OpenTTDWaypointLayout;
 struct RoadStop;
-struct OpenTTDRoadGroundServices;
 struct OpenTTDRoadStationSpecInfo { uint8_t stop_type; bool drive_only, availability_callback; };
 struct OpenTTDAirportResolverServices;
 struct AirportSpec;
@@ -173,14 +172,12 @@ struct OpenTTDStationCommandServices {
 	void (*make_buoy)(uint32_t, uint16_t, WaterClass) noexcept OPENTTD_SERVICE_DEFAULT(make_buoy);
 	void (*make_rail_waypoint)(uint32_t, uint8_t, uint16_t, uint8_t, uint8_t, RailType) noexcept OPENTTD_SERVICE_DEFAULT(make_rail_waypoint);
 	BaseStation *(*new_waypoint)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(new_waypoint);
-	const OpenTTDRoadGroundServices *road_ground;
 	OrthogonalTileArea *(*road_waypoint_tile_area)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(road_waypoint_tile_area);
 	void (*set_facility_bits)(BaseStation *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_facility_bits);
 	void (*set_location)(BaseStation *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_location);
 	void (*set_road_waypoint)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(set_road_waypoint);
 	void (*set_string_id)(BaseStation *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_string_id);
 	uint32_t (*string_id)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(string_id);
-	bool (*tile_flat)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_flat);
 	bool (*waypoint_available)() noexcept OPENTTD_SERVICE_DEFAULT(waypoint_available);
 	void (*waypoint_default_name)(BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_default_name);
 	uint8_t (*waypoint_layout_gfx)(OpenTTDWaypointLayout *, bool) noexcept OPENTTD_SERVICE_DEFAULT(waypoint_layout_gfx);
@@ -210,7 +207,7 @@ void openttd_rust_station_clear_docking_neighbours(const OpenTTDStationCommandSe
 uint8_t openttd_rust_station_possible_docking_abi(const OpenTTDStationCommandServices *, uint32_t);
 extern "C++" inline bool openttd_rust_station_possible_docking(const OpenTTDStationCommandServices *a0, uint32_t a1) { return openttd_rust_station_possible_docking_abi(a0, a1) != 0; }
 void openttd_rust_station_check_docking(const OpenTTDStationCommandServices *, uint32_t);
-void openttd_rust_station_build_oilrig(const OpenTTDStationCommandServices *, OpenTTDCommandCost *, uint32_t);
+void openttd_rust_station_build_oilrig(const OpenTTDStationCommandServices *, uint32_t);
 void openttd_rust_station_delete_oilrig(const OpenTTDStationCommandServices *, uint32_t);
 uint8_t openttd_rust_station_in_orders_abi(const OpenTTDStationCommandServices *, uint16_t, bool, uint8_t);
 extern "C++" inline bool openttd_rust_station_in_orders(const OpenTTDStationCommandServices *a0, uint16_t a1, bool a2, uint8_t a3) { return openttd_rust_station_in_orders_abi(a0, a1, a2, a3) != 0; }

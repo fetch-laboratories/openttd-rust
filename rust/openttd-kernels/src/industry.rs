@@ -242,8 +242,7 @@ pub(crate) fn tile_belongs_to_industry(
     tile: TileIndex,
     index: IndustryID,
 ) -> bool {
-    world.is_tile_type(tile, TileType::MP_INDUSTRY)
-        && world.asserted(|m| crate::industry_map::get_industry_index(m, tile)) == index
+    world.is_tile_type(tile, TileType::MP_INDUSTRY) && world.get_industry_index(tile) == index
 }
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(owner: *mut Industry) -> bool {
@@ -2762,7 +2761,6 @@ crate::abi::layouts! {
         industry,
 
         edge_distance,
-        tile_height,
         set_company,
         temporary_shell,
         ignore_restrictions,
@@ -2821,11 +2819,8 @@ crate::abi::layouts! {
         set_completed,
         reset_construction,
         industry,
-        industry_index,
         toffee_offset,
         transport,
-        build_oilrig,
-        pixel_max_z,
         resolver,
     };
     "OpenTTDIndustryPair" ["industry"] => Pair { first, second, };
@@ -2894,7 +2889,6 @@ crate::abi::layouts! {
         neutral_station,
         cleanup_tile,
         restoration,
-        delete_oilrig,
         clear_docking,
         industry_field,
         disassociate_field,
@@ -3391,7 +3385,6 @@ mod production_policy_tests {
             town_position: unreachable1,
             industry: unreachable1,
             edge_distance: unreachable2,
-            tile_height: unreachable1,
             set_company: unreachable1,
             temporary_shell: unreachable3,
             ignore_restrictions: crate::test_tables::unreachable0,
