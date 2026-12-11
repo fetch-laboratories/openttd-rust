@@ -13,8 +13,13 @@ use crate::tile_type::{TileIndex, TileType};
 /// `MayAnimateTile`: test if a tile may be animated: whether the type of the tile has a
 /// handler for tile animation.
 pub(crate) fn may_animate_tile(map: &crate::map_func::World<'_>, tile: TileIndex) -> bool {
+    has_animate_tile_proc(map.kind(tile))
+}
+/// `_tile_type_procs[kind]->animate_tile_proc != nullptr`: whether tiles of `kind` have a
+/// handler for tile animation.
+pub(crate) const fn has_animate_tile_proc(kind: TileType) -> bool {
     matches!(
-        map.kind(tile),
+        kind,
         TileType::MP_HOUSE | TileType::MP_STATION | TileType::MP_INDUSTRY | TileType::MP_OBJECT
     )
 }

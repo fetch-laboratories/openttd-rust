@@ -310,9 +310,8 @@ impl BaseNode {
             .edges
             .get(self.get_edge(dest))
             .filter(|edge| edge.dest_node == dest);
-        let found = edge.is_some();
-        if found {
-            native_assert!(found);
+        if edge.is_some() {
+            native_assert!(edge.is_some());
         }
         edge
     }

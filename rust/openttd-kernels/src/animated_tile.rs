@@ -259,7 +259,8 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
         },
         TileType::MP_OBJECT => crate::objects::animate_tile_object(tile),
         TileType::MP_STATION => crate::station_lifecycle::animate_tile_station(map, tile),
-        _ => native_check!(false),
+        // `assert(proc != nullptr)`: no other tile type has an animation proc.
+        kind => native_check!(crate::tile_cmd::has_animate_tile_proc(kind)),
     }
 }
 

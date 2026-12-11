@@ -425,9 +425,6 @@ pub(crate) struct FileSpecs {
 }
 static FILES: GameState<BTreeMap<usize, FileSpecs>> = GameState::new(BTreeMap::new());
 
-/// The native assertion policy used by the original spec accessors, installed at reset.
-static SHARED: GameState<*const crate::services::Services> = GameState::new(std::ptr::null());
-
 fn spec_index<T>(base: *mut T, id: u16, count: u16) -> *mut T {
     native_check!(id < count);
     // With native assertions disabled, the original accessor adds no bounds rejection.
@@ -485,12 +482,10 @@ pub(crate) fn clear_file(file: *const GRFFile) {
 /// `origin` and `origin_tiles` address the native tables of `NEW_INDUSTRYOFFSET` and
 /// `NEW_INDUSTRYTILEOFFSET` records.
 pub(crate) unsafe fn reset(
-    shared: *const crate::services::Services,
     climate: crate::landscape_type::LandscapeType,
     origin: *const IndustrySpec,
     origin_tiles: *const IndustryTileSpec,
 ) {
-    SHARED.exchange(shared);
     let specs = unsafe { &mut *SPECS.get() };
     for (id, spec) in specs.iter_mut().enumerate() {
         *spec = if id < usize::from(IndustryType::NEW_INDUSTRYOFFSET.base()) {

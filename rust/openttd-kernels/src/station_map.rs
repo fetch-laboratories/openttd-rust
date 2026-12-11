@@ -250,8 +250,7 @@ pub(crate) fn is_hangar_tile_in(
 fn require_road_waypoint(m: &crate::map_func::TileTypeAccess, tile: TileIndex) -> Option<()> {
     m.available(tile)?;
     if m.assertions() {
-        let ok = m.read(tile) == TileType::MP_STATION && is_road_waypoint(m, tile)?;
-        native_check!(in m, ok)?;
+        native_check!(in m, m.read(tile) == TileType::MP_STATION && is_road_waypoint(m, tile)?)?;
     }
     Some(())
 }
