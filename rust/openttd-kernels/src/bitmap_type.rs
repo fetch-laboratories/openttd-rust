@@ -208,8 +208,8 @@ pub unsafe extern "C" fn openttd_rust_bitmap_set(
             TileIndex::from_base(tile),
             map,
             crate::services_assert::native_check,
-        )
-    };
+        );
+    }
 }
 /// Native `HasTile`.
 /// # Safety

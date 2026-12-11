@@ -1407,12 +1407,8 @@ mod tests {
 
         let kicked = NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying();
         let kick = strings::STR_NETWORK_ERROR_KICKED;
-        let detail = |text: &[u8]| {
-            encoded(
-                strings::STR_NETWORK_ERROR_KICK_MESSAGE.base(),
-                &[Param::S(text)],
-            )
-        };
+        let kick_message = strings::STR_NETWORK_ERROR_KICK_MESSAGE.base();
+        let detail = |text: &[u8]| encoded(kick_message, &[Param::S(text)]);
         assert_eq!(receive(&[kicked]), 1);
         assert_eq!(take(), [shown(kick, Vec::new())]);
         assert_eq!(receive(&[kicked, 0]), 2);

@@ -14,7 +14,7 @@
 
 /// `base()` and its constructor, for a `#[repr(transparent)]` wrapper over the integer `$base`.
 ///
-/// `base()` is the original's "only allow conversion to BaseType via method"; `from_base` stands
+/// `base()` is the original's "only allow conversion to `BaseType` via method"; `from_base` stands
 /// where the original constructs the type from its base integer. The anonymous constants name
 /// both functions, so each has a use from the start.
 macro_rules! impl_base {
