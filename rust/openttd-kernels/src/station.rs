@@ -487,20 +487,13 @@ impl<'a> Ctx<'a> {
     fn town_index(&self, tile: TileIndex) -> TownID {
         TownID::from_base((self.s.town_index)(tile.base()))
     }
-    /// `Industry::GetByTile(tile)`, on the caller's map view `world` with the native
-    /// assertion `native_assert` the caller bound for its walk.
+    /// `Industry::GetByTile(tile)`, on the caller's map view `world`.
     fn industry_by_tile(
         &self,
         world: &crate::map_func::World<'_>,
         tile: TileIndex,
-        native_assert: extern "C" fn(bool),
     ) -> *mut ShellHandle {
-        crate::industry_map::get_industry_by_tile(
-            &world.types,
-            tile,
-            self.c.industry_by_id,
-            native_assert,
-        )
+        crate::industry_map::get_industry_by_tile(&world.types, tile, self.c.industry_by_id)
     }
     fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
         crate::industry::stations_near((self.c.industry_owner)(industry))
@@ -799,7 +792,6 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         }
     }
     // Search catchment tiles for towns and industries.
-    let native_assert = crate::movement::table(c.s).native_assert;
     // SAFETY: Live owner; the cursor re-reads the bitmap at each step.
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
@@ -811,7 +803,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
         }
         if kind == TileType::MP_INDUSTRY {
-            let i = c.industry_by_tile(&world, tile, native_assert);
+            let i = c.industry_by_tile(&world, tile);
             // An industry with a neutral station cannot be served by this station.
             if (c.s.station_serve_neutral)() || (c.c.industry_neutral)(i).is_null() {
                 // SAFETY: Live industry owner; immediate mutation.
@@ -1017,12 +1009,11 @@ pub(crate) fn acceptance_around_tiles(
     };
     ta.expand(rad, c.map, c.size_y);
     let world = crate::map_func::World::new(c.s);
-    let native_assert = crate::movement::table(c.s).native_assert;
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)(c.industry_by_tile(&world, tile, native_assert)).is_null()
+            && !(c.c.industry_neutral)(c.industry_by_tile(&world, tile)).is_null()
         {
             continue;
         }
