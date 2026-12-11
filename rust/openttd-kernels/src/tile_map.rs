@@ -291,7 +291,17 @@ impl TileTypeAccess {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
-        read(self).unwrap_or_else(|| self.with_native_assert(read).expect("live map scalar"))
+        match read(self) {
+            Some(value) => value,
+            None => self.asserted_retry(&read),
+        }
+    }
+    /// [`Self::asserted`]'s retry, kept out of line so that each reader inlines only its
+    /// first read.
+    #[cold]
+    #[inline(never)]
+    fn asserted_retry<T>(&self, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
+        self.with_native_assert(read).expect("live map scalar")
     }
 }
 

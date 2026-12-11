@@ -697,19 +697,28 @@ impl TileTypeAccess {
         }
         Some(())
     }
-    /// A failed requirement of `expression` at the requiring helper's `location`. Returning
-    /// fixture policies resume after the exact failed source assertion.
+    /// A failed bounds requirement at the requiring helper's `location`. Returning fixture
+    /// policies resume after the exact failed source assertion.
     #[cold]
     #[inline(never)]
-    fn failed_requirement(
-        &self,
-        expression: &'static str,
-        location: &'static Location<'static>,
-    ) -> Option<()> {
+    fn failed_range(&self, location: &'static Location<'static>) -> Option<()> {
         if !self.reports {
             return None;
         }
-        crate::services_assert::failed_at(expression, location);
+        crate::services_assert::failed_at("tile < self.count()", location);
+        Some(())
+    }
+    /// A failed tile type requirement at the requiring helper's `location`.
+    #[cold]
+    #[inline(never)]
+    fn failed_type(&self, location: &'static Location<'static>) -> Option<()> {
+        if !self.reports {
+            return None;
+        }
+        crate::services_assert::failed_at(
+            "crate::tile_map::get_tile_type_from_fields(&fields) == kind",
+            location,
+        );
         Some(())
     }
     /// The explicit bounds assertion in `GetTileType` and `TileHeight`, reported at the
@@ -732,10 +741,7 @@ impl TileTypeAccess {
     pub(crate) fn require_type(&self, tile: TileIndex, kind: TileType) -> Option<TileFields<'_>> {
         let fields = self.require_range(tile)?;
         if self.assertions() && crate::tile_map::get_tile_type_from_fields(&fields) != kind {
-            self.failed_requirement(
-                "crate::tile_map::get_tile_type_from_fields(&fields) == kind",
-                Location::caller(),
-            )?;
+            self.failed_type(Location::caller())?;
         }
         Some(fields)
     }
@@ -753,7 +759,7 @@ impl TileTypeAccess {
             return None;
         }
         if self.assertions() {
-            self.failed_requirement("tile < self.count()", location)?;
+            self.failed_range(location)?;
         }
         Some(self.field_addresses(tile))
     }
