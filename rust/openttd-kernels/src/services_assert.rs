@@ -18,7 +18,9 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 ///
 /// # Safety
 /// Each pointer addresses its length of initialized bytes, readable for the call; `report`
-/// passes the `static` text of a [`Site`] or of a caller's `Location`.
+/// passes the `static` text of a [`Site`] or of a caller's `Location`. This is the whole
+/// contract: an entry may require nothing more of its arguments (no terminating NUL, no
+/// lifetime past the call), so every binder, safe or not, may publish any `Failed`.
 pub type Failed = unsafe extern "C" fn(*const u8, usize, *const u8, usize, u32);
 /// The native `NOT_REACHED` at a Rust site: the file as pointer and length, and the line.
 pub type NotReached = extern "C" fn(*const u8, usize, u32);
