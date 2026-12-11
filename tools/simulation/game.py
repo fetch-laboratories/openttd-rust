@@ -201,6 +201,32 @@ def run_game(
     )
 
 
+# The game's short options by kind (`ParseCommandLine` in src/openttd.cpp).
+VALUED_OPTIONS, OPTIONAL_OPTIONS = "GIMSbcmnpqrstv", "Ddg"
+
+
+def sets_resolution(args: list[str]) -> bool:
+    """Whether the game's option parser (`GetOptData::GetOpt`) would read `-r`
+    from these arguments, including grouped forms such as `-xr64x64`."""
+    index = 0
+    while index < len(args):
+        arg, index = args[index], index + 1
+        if not arg.startswith("-") or arg.startswith("--"):
+            continue  # A value, or a long option, which uses the whole argument.
+        for position, option in enumerate(arg[1:], 1):
+            if option == "r":
+                return True
+            if option in VALUED_OPTIONS + OPTIONAL_OPTIONS:
+                # The rest of the argument is the value, or else the next one.
+                takes_next = option in VALUED_OPTIONS or (
+                    index < len(args) and not args[index].startswith("-")
+                )
+                if position == len(arg) - 1 and takes_next:
+                    index += 1
+                break
+    return False
+
+
 def prepare_game(
     scenario: Scenario,
     binary: Path,
@@ -239,8 +265,8 @@ def prepare_game(
         game = ["-g", "-G", str(scenario["seed"])]
     for module in hook_modules(scenario, "game_args"):
         game += cast(GameArgs, module.game_args)(scenario)
-    if "resolution" in scenario.get("settings", {}).get("misc", {}) or any(
-        arg.startswith("-r") for arg in game
+    if "resolution" in scenario.get("settings", {}).get("misc", {}) or sets_resolution(
+        game
     ):
         # The viewport check above assumed the screen this would change.
         raise RuntimeError(f"{scenario.get('name', 'scenario')} sets a resolution")

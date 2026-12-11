@@ -580,9 +580,22 @@ def read_viewport(
         heights = chunks["MAPH"]["raw"]
     except (Corrupt, lzma.LZMAError, KeyError, IndexError) as error:
         raise refuse(f"{type(error).__name__}: {error}") from error
-    view, size, settings = fields
-    if view is None or size is None or settings is None or not heights:
-        raise refuse("VIEW, MAPS, PATS or MAPH does not decode")
+    required = (
+        ("x", "y", "zoom"),
+        ("dim_x", "dim_y"),
+        ("construction.freeform_edges",),
+    )
+    if any(
+        row is None or any(key not in row for key in keys)
+        for row, keys in zip(fields, required, strict=True)
+    ):
+        raise refuse("VIEW, MAPS or PATS lacks a field the viewport check reads")
+    view, size, settings = cast(list[Row], fields)
+    if len(heights) != size["dim_x"] * size["dim_y"]:
+        # MAPHChunkHandler::Load reads one height per tile.
+        raise refuse(
+            f"MAPH holds {len(heights)} heights for {size['dim_x']}x{size['dim_y']} tiles"
+        )
     return data, chunks, (view, size, settings), heights
 
 

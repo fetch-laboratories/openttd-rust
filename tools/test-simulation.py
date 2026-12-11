@@ -3577,7 +3577,35 @@ class InputViewportTests(unittest.TestCase):
                 savegame.viewport_input(source, root / "copy.sav", (640, 480))
             scenario = {"name": "viewport", "kind": "save", "ticks": 1}
             scenario["save"] = str(self.SAVES / "road-crossing.sav")
-            for args in (["-r", "800x600"], ["-r800x600"]):
+            data = (self.SAVES / "road-crossing.sav").read_bytes()
+            chunks = savegame.parse_save(data)
+            begin, end = chunks["MAPH"]["span"]
+            short = root / "short-heights.sav"
+            short.write_bytes(data[:begin] + b"MAPH\0\0\0\x01\x05" + data[end:])
+            begin, end = chunks["VIEW"]["span"]
+            renamed = root / "renamed-view.sav"
+            view = data[begin:end].replace(b"\x05\x01x", b"\x05\x01q", 1)
+            renamed.write_bytes(data[:begin] + view + data[end:])
+            for path, cause in (
+                (short, "short-heights.sav: MAPH holds 1 heights for 256x256"),
+                (renamed, "renamed-view.sav: VIEW, MAPS or PATS lacks a field"),
+            ):
+                with (
+                    self.subTest(save=path.name),
+                    self.assertRaisesRegex(RuntimeError, cause),
+                ):
+                    savegame.viewport_input(path, root / "copy.sav", (640, 480))
+            self.assertFalse((root / "copy.sav").exists())
+            # The game's parser reads `-r` in each of these; `-d r` is not one.
+            self.assertFalse(
+                game_module.sets_resolution(["-d", "r", "-g", "x-r.sav", "-dr=1"])
+            )
+            for args in (
+                ["-r", "800x600"],
+                ["-r800x600"],
+                ["-xr64x64"],
+                ["-Q", "-x", "-r", "1x1"],
+            ):
                 hook = SimpleNamespace(game_args=lambda _scenario, args=args: args)
                 with (
                     self.subTest(args=args),
