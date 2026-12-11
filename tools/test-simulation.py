@@ -3571,7 +3571,7 @@ class InputViewportTests(unittest.TestCase):
             self.assertNotEqual(digests[0], digests[1])
             self.assertEqual(digests[1], digests[2])
 
-    def test_unreadable_saves_and_other_screens_are_refused(self) -> None:
+    def test_unreadable_saves_are_refused_naming_them(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "unknown.sav"
@@ -3582,8 +3582,6 @@ class InputViewportTests(unittest.TestCase):
                 RuntimeError, "unknown.sav.*neither OTTX nor OTTN"
             ):
                 savegame.viewport_input(source, root / "copy.sav", (640, 480))
-            scenario = {"name": "viewport", "kind": "save", "ticks": 1}
-            scenario["save"] = str(self.SAVES / "road-crossing.sav")
             data = (self.SAVES / "road-crossing.sav").read_bytes()
             chunks = savegame.parse_save(data)
             begin, end = chunks["MAPH"]["span"]
@@ -3593,6 +3591,43 @@ class InputViewportTests(unittest.TestCase):
             renamed = root / "renamed-view.sav"
             view = data[begin:end].replace(b"\x05\x01x", b"\x05\x01q", 1)
             renamed.write_bytes(data[:begin] + view + data[end:])
+            begin, end = chunks["VIEW"]["span"]
+            header = data[begin:end].find(b"\x05\x01x")
+            array_x = root / "array-x.sav"
+            view = bytearray(data[begin:end])
+            view[header] = 0x15  # SLE_FILE_I32 with a length: x becomes an array.
+            # The element (length 10, nine bytes, then the end) gains a count of 1.
+            view[-11:] = b"\x0b\x01" + view[-10:-1] + b"\0"
+            array_x.write_bytes(data[:begin] + bytes(view) + data[end:])
+            begin, end = chunks["MAPS"]["span"]
+            empty = bytearray(data)
+            maps = data[begin:end].replace(
+                savegame.struct.pack(">II", 256, 256), bytes(8), 1
+            )
+            empty[begin:end] = maps
+            begin, end = savegame.parse_save(bytes(empty))["MAPH"]["span"]
+            empty[begin:end] = b"MAPH\0\0\0\0"
+            zero = root / "zero-area.sav"
+            zero.write_bytes(bytes(empty))
+            for path, cause in (
+                (array_x, "array-x.sav: VIEW, MAPS or PATS lacks an integer field"),
+                (zero, "zero-area.sav: MAPH holds 0 heights for 0x0"),
+                (short, "short-heights.sav: MAPH holds 1 heights for 256x256"),
+                (
+                    renamed,
+                    "renamed-view.sav: VIEW, MAPS or PATS lacks an integer field",
+                ),
+            ):
+                with (
+                    self.subTest(save=path.name),
+                    self.assertRaisesRegex(RuntimeError, cause),
+                ):
+                    savegame.viewport_input(path, root / "copy.sav", (640, 480))
+            self.assertFalse((root / "copy.sav").exists())
+
+    def test_saves_before_table_chunks_are_read_by_their_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
             legacy = self.unpacked(
                 regression := migration.ROOT / "regression/stationlist/test.sav"
             )
@@ -3622,40 +3657,17 @@ class InputViewportTests(unittest.TestCase):
                 savegame.viewport_input(version_294, root / "copy.sav", (640, 480)),
                 version_294,
             )
-            begin, end = chunks["VIEW"]["span"]
-            header = data[begin:end].find(b"\x05\x01x")
-            array_x = root / "array-x.sav"
-            view = bytearray(data[begin:end])
-            view[header] = 0x15  # SLE_FILE_I32 with a length: x becomes an array.
-            # The element (length 10, nine bytes, then the end) gains a count of 1.
-            view[-11:] = b"\x0b\x01" + view[-10:-1] + b"\0"
-            array_x.write_bytes(data[:begin] + bytes(view) + data[end:])
-            begin, end = chunks["MAPS"]["span"]
-            empty = bytearray(data)
-            maps = data[begin:end].replace(
-                savegame.struct.pack(">II", 256, 256), bytes(8), 1
-            )
-            empty[begin:end] = maps
-            begin, end = savegame.parse_save(bytes(empty))["MAPH"]["span"]
-            empty[begin:end] = b"MAPH\0\0\0\0"
-            zero = root / "zero-area.sav"
-            zero.write_bytes(bytes(empty))
-            for path, cause in (
-                (array_x, "array-x.sav: VIEW, MAPS or PATS lacks an integer field"),
-                (zero, "zero-area.sav: MAPH holds 0 heights for 0x0"),
-                (off_map, "legacy-off-map.sav: a save from before table chunks"),
-                (short, "short-heights.sav: MAPH holds 1 heights for 256x256"),
-                (
-                    renamed,
-                    "renamed-view.sav: VIEW, MAPS or PATS lacks an integer field",
-                ),
+            with self.assertRaisesRegex(
+                RuntimeError, "legacy-off-map.sav: a save from before table chunks"
             ):
-                with (
-                    self.subTest(save=path.name),
-                    self.assertRaisesRegex(RuntimeError, cause),
-                ):
-                    savegame.viewport_input(path, root / "copy.sav", (640, 480))
+                savegame.viewport_input(off_map, root / "copy.sav", (640, 480))
             self.assertFalse((root / "copy.sav").exists())
+
+    def test_other_screens_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scenario = {"name": "viewport", "kind": "save", "ticks": 1}
+            scenario["save"] = str(self.SAVES / "road-crossing.sav")
             # The game's parser reads `-r` in each of these; `-d r` is not one.
             self.assertFalse(
                 game_module.sets_resolution(["-d", "r", "-g", "x-r.sav", "-dr=1"])
