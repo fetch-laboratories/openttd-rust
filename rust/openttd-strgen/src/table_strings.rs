@@ -22,7 +22,7 @@ pub fn write(ids: &[(String, u32)]) -> String {
     for (name, id) in ids {
         writeln!(
             source,
-            "/// `{name}` of `table/strings.h`.\n{PREFIX}{name}: StringID = StringID(0x{id:X});"
+            "/// `{name}` of `table/strings.h`.\n{PREFIX}{name}: StringID = StringID::from_base(0x{id:X});"
         )
         .unwrap_or_default();
     }
@@ -41,7 +41,7 @@ pub fn read(source: &str) -> Result<Vec<(String, u32)>, String> {
         };
         let parsed = definition
             .strip_suffix(");")
-            .and_then(|definition| definition.split_once(": StringID = StringID(0x"))
+            .and_then(|definition| definition.split_once(": StringID = StringID::from_base(0x"))
             .and_then(|(name, id)| Some((name.to_owned(), u32::from_str_radix(id, 16).ok()?)));
         ids.push(parsed.ok_or_else(|| format!("unreadable constant line: {line}"))?);
     }
@@ -62,9 +62,9 @@ mod tests {
         assert_eq!(
             source,
             "/// `STR_NULL` of `table/strings.h`.\n\
-             pub const STR_NULL: StringID = StringID(0x0);\n\
+             pub const STR_NULL: StringID = StringID::from_base(0x0);\n\
              /// `STR_LAST_STRINGID` of `table/strings.h`.\n\
-             pub const STR_LAST_STRINGID: StringID = StringID(0x8858);\n"
+             pub const STR_LAST_STRINGID: StringID = StringID::from_base(0x8858);\n"
         );
         assert_eq!(read(&source), Ok(ids));
     }
