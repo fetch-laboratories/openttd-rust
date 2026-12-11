@@ -193,8 +193,11 @@ pub(crate) fn get_platform_info(
 }
 
 /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
-fn is_custom_station_spec_index(shared: &Shared, t: TileIndex) -> bool {
-    get_custom_station_spec_index(commands(shared), t) != 0
+fn is_custom_station_spec_index(
+    commands: &crate::station_cmd::CommandServicesTable,
+    t: TileIndex,
+) -> bool {
+    get_custom_station_spec_index(commands, t) != 0
 }
 
 /// `FindRailStationEnd`: find the end of a railway station, from the `tile`, in the direction
@@ -210,9 +213,9 @@ fn find_rail_station_end(
     let mut orig_type = 0;
     let mut orig_axis = Axis::AXIS_X;
     let sid = world.get_station_index(tile);
-    let commands = commands(world.shared);
+    let commands = check_type.then(|| commands(world.shared));
 
-    if check_type {
+    if let Some(commands) = commands {
         orig_type = get_custom_station_spec_index(commands, tile);
     }
     if check_axis {
@@ -232,7 +235,9 @@ fn find_rail_station_end(
         if !world.has_station_rail(new_tile) {
             break;
         }
-        if check_type && get_custom_station_spec_index(commands, new_tile) != orig_type {
+        if let Some(commands) = commands
+            && get_custom_station_spec_index(commands, new_tile) != orig_type
+        {
             break;
         }
         if check_axis && world.get_rail_station_axis(new_tile) != orig_axis {
@@ -1006,7 +1011,7 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(perpendicular) << 11
                 | u32::from(same_station) << 10;
 
-            if is_custom_station_spec_index(shared, nearby_tile) {
+            if is_custom_station_spec_index(commands(shared), nearby_tile) {
                 let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
                 let index =
                     usize::from(get_custom_station_spec_index(commands(shared), nearby_tile));
@@ -1026,7 +1031,7 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_station_spec_index(shared, nearby_tile) {
+            if !is_custom_station_spec_index(commands(shared), nearby_tile) {
                 return 0;
             }
 
@@ -1045,11 +1050,11 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_station_spec_index(shared, nearby_tile) {
+            let commands = commands(shared);
+            if !is_custom_station_spec_index(commands, nearby_tile) {
                 return 0xFFFE;
             }
 
-            let commands = commands(shared);
             let grfid = (s.speclist_grfid)(
                 st,
                 usize::from(get_custom_station_spec_index(commands, this_tile)),

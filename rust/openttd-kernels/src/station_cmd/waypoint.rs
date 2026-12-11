@@ -944,7 +944,7 @@ impl Ctx<'_> {
         cost.set(crate::company::price(
             crate::economy_type::Price::PR_BUILD_WAYPOINT_BUOY,
         ));
-        if !crate::map_func::World::new(self.shared).is_water_tile(tile) {
+        if !world.is_water_tile(tile) {
             crate::landscape_cmd::clear_command(
                 self.command,
                 ret.0,
@@ -977,7 +977,6 @@ impl Ctx<'_> {
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
-        let world = crate::map_func::World::new(self.shared);
         (self.s.make_buoy)(
             tile.base(),
             (self.links().graphs.station_id)(wp),

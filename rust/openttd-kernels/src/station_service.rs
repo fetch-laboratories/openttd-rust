@@ -950,12 +950,19 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             }
             /* We can't truncate cargo that's already reserved for loading.
              * Thus StoredCount() here. */
-            if waiting_changed && waiting < l.available(st, cargo) {
+            // SAFETY: Null or the station's live list, looked up once the guard needs it.
+            let list = if waiting_changed {
+                unsafe { l.station_cargo(st, cargo).as_ref() }
+            } else {
+                None
+            };
+            let available = || list.map_or(0, StationCargoList::available_count);
+            if waiting_changed && waiting < available() {
                 /* Feed back the exact own waiting cargo at this station for the
                  * next rating calculation. */
                 unsafe {
                     (&raw mut (*ge).max_waiting_cargo).write(0);
-                    truncate_cargo(st, cargo, l.available(st, cargo) - waiting, w, l);
+                    truncate_cargo(st, cargo, available() - waiting, w, l);
                 }
             } else {
                 /* If the average number per next hop is low, be more forgiving. */
@@ -1269,10 +1276,13 @@ pub(crate) unsafe fn reroute_cargo(
     /* Reroute cargo staged to be transferred. */
     let state = (w.owner)(st);
     let mut node = unsafe { loading_vehicles_begin(state) };
+    if node.is_null() {
+        return;
+    }
+    // SAFETY: The links table's process-wide vehicle table, present wherever a vehicle
+    // is loading.
+    let resolver = unsafe { &*l.vehicle_resolver };
     while !node.is_null() {
-        // SAFETY: The links table's process-wide vehicle table, present wherever a vehicle
-        // is loading.
-        let resolver = unsafe { &*l.vehicle_resolver };
         let mut u = NonNull::new(unsafe { loading_vehicles_value(node) }).map(|shell| unsafe {
             VehicleRef::from_shell(shell.as_ptr().cast(), resolver.vehicle)
         });
