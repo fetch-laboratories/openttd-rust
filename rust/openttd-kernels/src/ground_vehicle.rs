@@ -159,6 +159,7 @@ pub unsafe extern "C" fn openttd_rust_ground_destroy(state: *mut GroundState) {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GroundVehicleFlags(pub u8);
+crate::enum_type::impl_underlying!(GroundVehicleFlags, u8);
 impl GroundVehicleFlags {
     /// Vehicle is currently going uphill. (Cached track information for acceleration)
     pub const GVF_GOINGUP_BIT: Self = Self(0);
@@ -173,6 +174,7 @@ impl GroundVehicleFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AccelStatus(pub u8);
+crate::enum_type::impl_underlying!(AccelStatus, u8);
 impl AccelStatus {
     /// We want to go faster, if possible of course.
     pub const AS_ACCEL: Self = Self(0);

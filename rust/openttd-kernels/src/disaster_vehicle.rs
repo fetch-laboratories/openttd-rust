@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DisasterSubType(pub u8);
+crate::enum_type::impl_underlying!(DisasterSubType, u8);
 impl DisasterSubType {
     /// Zeppelin, crashes at airports.
     pub const ST_ZEPPELINER: Self = Self(0);

@@ -28,6 +28,7 @@ use crate::track_type::{Track, TrackBits};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTileType(pub u8);
+crate::enum_type::impl_underlying!(RoadTileType, u8);
 
 #[allow(non_upper_case_globals)]
 impl RoadTileType {
@@ -43,6 +44,7 @@ impl RoadTileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Roadside(pub u8);
+crate::enum_type::impl_underlying!(Roadside, u8);
 
 #[allow(non_upper_case_globals)]
 impl Roadside {

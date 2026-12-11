@@ -23,6 +23,7 @@ use crate::tile_type::TileType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TreeType(pub u8);
+crate::enum_type::impl_underlying!(TreeType, u8);
 
 impl TreeType {
     /// temperate tree
@@ -45,6 +46,7 @@ impl TreeType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TreeGrowthStage(pub u8);
+crate::enum_type::impl_underlying!(TreeGrowthStage, u8);
 
 #[allow(non_upper_case_globals, reason = "TreeGrowthStage enumerator spelling")]
 impl TreeGrowthStage {
@@ -127,6 +129,7 @@ pub(crate) fn get_tree_growth(m: &TileTypeAccess, t: TileIndex) -> Option<TreeGr
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TreeGround(pub u8);
+crate::enum_type::impl_underlying!(TreeGround, u8);
 
 impl TreeGround {
     /// normal grass

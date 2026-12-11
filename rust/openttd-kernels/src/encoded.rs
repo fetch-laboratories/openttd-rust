@@ -151,7 +151,7 @@ impl Output {
         assertions: bool,
     ) {
         self.character(SCC_ENCODED_INTERNAL);
-        self.number(u64::from(id.0));
+        self.number(u64::from(id.base()));
         for parameter in parameters {
             self.character(SCC_RECORD_SEPARATOR);
             match parameter {
@@ -392,7 +392,7 @@ pub(super) fn replace_param<'a>(
         return result;
     }
     parameters[index] = replacement;
-    let id = StringID(id.value_bits as u32);
+    let id = StringID::from_base(id.value_bits as u32);
     result.get_encoded_string_with_args(id, &parameters, string_assertions);
     result
 }
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn openttd_rust_encoded_serialize(
         })
         .collect();
     Box::into_raw(Box::new(get_encoded_string_with_args(
-        StringID(id),
+        StringID::from_base(id),
         &parameters,
         string_assertions != 0,
     )))
@@ -997,7 +997,7 @@ mod tests {
                     self.copy(&result, &[])?
                 }
                 mode => {
-                    let id = StringID(words[1].parse().unwrap());
+                    let id = StringID::from_base(words[1].parse().unwrap());
                     let first = if mode == "public-replace" { 4 } else { 2 };
                     let parameters: Vec<_> = (first..words.len()).map(param).collect();
                     let encoded = self.copy(

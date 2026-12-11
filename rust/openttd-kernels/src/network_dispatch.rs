@@ -46,7 +46,7 @@ fn receive_invalid_packet(
         net,
         0,
         "[tcp/game] Received illegal packet type {} from client {}",
-        packet_type.0,
+        packet_type.to_underlying(),
         (s.dispatch.client_id)(game)
     );
     NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET
@@ -64,7 +64,7 @@ fn handle_packet(
     work: Actions,
 ) -> NetworkRecvStatus {
     let p = (s.tcp.packet_record)(shell);
-    let packet_type = PacketGameType(unsafe { packet::recv_uint8(p, s.packet) });
+    let packet_type = PacketGameType::from_underlying(unsafe { packet::recv_uint8(p, s.packet) });
     if crate::network_frame::socket_has_quit(s, game) {
         debug!(
             net,
@@ -88,7 +88,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_CHAT => match read_field!(game, role) {
-            role::SERVER => NetworkRecvStatus((s.dispatch.client_chat)(game, shell, frame)),
+            role::SERVER => {
+                NetworkRecvStatus::from_underlying((s.dispatch.client_chat)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_COMMAND => match read_field!(game, role) {
@@ -136,7 +138,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_MOVE => match read_field!(game, role) {
-            role::SERVER => NetworkRecvStatus((s.dispatch.client_move)(game, shell, frame)),
+            role::SERVER => {
+                NetworkRecvStatus::from_underlying((s.dispatch.client_move)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_NEWGRFS_CHECKED => match read_field!(game, role) {
@@ -150,11 +154,15 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_RCON => match read_field!(game, role) {
-            role::SERVER => NetworkRecvStatus((s.dispatch.client_rcon)(game, shell, frame)),
+            role::SERVER => {
+                NetworkRecvStatus::from_underlying((s.dispatch.client_rcon)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_CLIENT_SET_NAME => match read_field!(game, role) {
-            role::SERVER => NetworkRecvStatus((s.dispatch.client_set_name)(game, shell, frame)),
+            role::SERVER => {
+                NetworkRecvStatus::from_underlying((s.dispatch.client_set_name)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_AUTH_REQUEST => match read_field!(game, role) {
@@ -163,11 +171,15 @@ fn handle_packet(
         },
         PacketGameType::PACKET_SERVER_BANNED => match read_field!(game, role) {
             role::CLIENT => crate::network_client::receive_server_banned(),
-            role::QUERY => NetworkRecvStatus((s.dispatch.server_banned)(game, shell, frame)),
+            role::QUERY => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_banned)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_CHAT => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus((s.dispatch.server_chat)(game, shell, frame)),
+            role::CLIENT => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_chat)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_CHECK_NEWGRFS => match read_field!(game, role) {
@@ -177,7 +189,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_CLIENT_INFO => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus((s.dispatch.server_client_info)(game, shell, frame)),
+            role::CLIENT => NetworkRecvStatus::from_underlying((s.dispatch.server_client_info)(
+                game, shell, frame,
+            )),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_COMMAND => match read_field!(game, role) {
@@ -185,9 +199,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_CONFIG_UPDATE => match read_field!(game, role) {
-            role::CLIENT => {
-                NetworkRecvStatus((s.dispatch.server_config_update)(game, shell, frame))
-            }
+            role::CLIENT => NetworkRecvStatus::from_underlying((s.dispatch.server_config_update)(
+                game, shell, frame,
+            )),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ENABLE_ENCRYPTION => match read_field!(game, role) {
@@ -196,7 +210,9 @@ fn handle_packet(
         },
         PacketGameType::PACKET_SERVER_ERROR => match read_field!(game, role) {
             role::CLIENT => crate::network_client::receive_server_error(s.client, s, game, p),
-            role::QUERY => NetworkRecvStatus((s.dispatch.server_error)(game, shell, frame)),
+            role::QUERY => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_error)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_ERROR_QUIT => match read_field!(game, role) {
@@ -204,9 +220,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_EXTERNAL_CHAT => match read_field!(game, role) {
-            role::CLIENT => {
-                NetworkRecvStatus((s.dispatch.server_external_chat)(game, shell, frame))
-            }
+            role::CLIENT => NetworkRecvStatus::from_underlying((s.dispatch.server_external_chat)(
+                game, shell, frame,
+            )),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_FRAME => match read_field!(game, role) {
@@ -222,11 +238,15 @@ fn handle_packet(
         },
         PacketGameType::PACKET_SERVER_FULL => match read_field!(game, role) {
             role::CLIENT => crate::network_client::receive_server_full(),
-            role::QUERY => NetworkRecvStatus((s.dispatch.server_full)(game, shell, frame)),
+            role::QUERY => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_full)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_GAME_INFO => match read_field!(game, role) {
-            role::QUERY => NetworkRecvStatus((s.dispatch.server_game_info)(game, shell, frame)),
+            role::QUERY => NetworkRecvStatus::from_underlying((s.dispatch.server_game_info)(
+                game, shell, frame,
+            )),
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_JOIN => match read_field!(game, role) {
@@ -257,7 +277,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_MOVE => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus((s.dispatch.server_move)(game, shell, frame)),
+            role::CLIENT => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_move)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_NEWGAME => match read_field!(game, role) {
@@ -269,7 +291,9 @@ fn handle_packet(
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_RCON => match read_field!(game, role) {
-            role::CLIENT => NetworkRecvStatus((s.dispatch.server_rcon)(game, shell, frame)),
+            role::CLIENT => {
+                NetworkRecvStatus::from_underlying((s.dispatch.server_rcon)(game, shell, frame))
+            }
             _ => receive_invalid_packet(s, game, packet_type),
         },
         PacketGameType::PACKET_SERVER_SHUTDOWN => match read_field!(game, role) {
@@ -295,7 +319,7 @@ fn handle_packet(
                 net,
                 0,
                 "[tcp/game] Received invalid packet type {} from client {}",
-                packet_type.0,
+                packet_type.to_underlying(),
                 (s.dispatch.client_id)(game)
             );
             socket::close_connection(s, game, work);

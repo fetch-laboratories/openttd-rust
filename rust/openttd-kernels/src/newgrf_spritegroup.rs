@@ -116,6 +116,7 @@ pub struct NewGRFProfiler {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SpriteGroupID(pub u32);
+crate::strong_typedef_type::impl_base!(SpriteGroupID, u32);
 
 impl SpriteGroupID {
     /// `PoolID::Begin()`.
@@ -159,6 +160,7 @@ impl SpriteGroupKind {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VarSpriteGroupScope(pub u8);
+crate::enum_type::impl_underlying!(VarSpriteGroupScope, u8);
 
 impl VarSpriteGroupScope {
     /// The first scope.
@@ -177,6 +179,7 @@ impl VarSpriteGroupScope {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeterministicSpriteGroupSize(pub u8);
+crate::enum_type::impl_underlying!(DeterministicSpriteGroupSize, u8);
 
 impl DeterministicSpriteGroupSize {
     /// A byte.
@@ -191,6 +194,7 @@ impl DeterministicSpriteGroupSize {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeterministicSpriteGroupAdjustType(pub u8);
+crate::enum_type::impl_underlying!(DeterministicSpriteGroupAdjustType, u8);
 
 impl DeterministicSpriteGroupAdjustType {
     /// No division or modulo.
@@ -205,6 +209,7 @@ impl DeterministicSpriteGroupAdjustType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeterministicSpriteGroupAdjustOperation(pub u8);
+crate::enum_type::impl_underlying!(DeterministicSpriteGroupAdjustOperation, u8);
 
 impl DeterministicSpriteGroupAdjustOperation {
     /// a + b
@@ -259,6 +264,7 @@ impl DeterministicSpriteGroupAdjustOperation {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RandomizedSpriteGroupCompareMode(pub u8);
+crate::enum_type::impl_underlying!(RandomizedSpriteGroupCompareMode, u8);
 
 impl RandomizedSpriteGroupCompareMode {
     /// Any of the triggers.

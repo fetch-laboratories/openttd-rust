@@ -18,6 +18,7 @@ use crate::table::strings::STR_NULL;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientStatus(pub u8);
+crate::enum_type::impl_underlying!(ClientStatus, u8);
 
 impl ClientStatus {
     /// The client is not connected nor active.
@@ -72,14 +73,14 @@ pub(crate) fn network_server_send_chat(
     from_admin: bool,
 ) {
     (crate::news_func::services().network_server_send_chat)(
-        action.0,
-        r#type.0,
+        action.to_underlying(),
+        r#type.to_underlying(),
         dest,
         ByteSpan {
             data: msg.as_ptr(),
             size: msg.len(),
         },
-        from_id.0,
+        from_id.to_underlying(),
         data,
         from_admin,
     );
@@ -130,9 +131,9 @@ pub(crate) unsafe fn new_company(
     if !ci.is_null() {
         /* ci is nullptr when replaying, or for AIs. In neither case there is a client. */
         let index: CompanyID = (f.command.company.identity.index)(c);
-        (s.set_info_company)(ci.as_ptr(), index.0);
+        (s.set_info_company)(ci.as_ptr(), index.base());
         // SAFETY: `ci` is not null here, and live by this function's contract.
-        (s.update_client_info)(unsafe { ci.client_id(f.connection) }.0);
+        (s.update_client_info)(unsafe { ci.client_id(f.connection) }.to_underlying());
 
         /*
          * This function is called from a command, but is only called for the server.
@@ -144,7 +145,7 @@ pub(crate) unsafe fn new_company(
         // borrowed only until its bytes are packed, before the send.
         let public_key = unsafe { ci.public_key(f.connection) };
         let allow = EndianBufferWriter::from_value(|w| {
-            w.write_u8(CompanyAllowListCtrlAction::CALCA_ADD.0)
+            w.write_u8(CompanyAllowListCtrlAction::CALCA_ADD.to_underlying())
                 .write_string(public_key);
         });
         crate::network_command::send_command(
@@ -184,7 +185,7 @@ pub(crate) unsafe fn new_company(
             b"",
             // SAFETY: `ci` is not null here, and live by this function's contract.
             unsafe { ci.client_id(f.connection) },
-            i64::from(index.0) + 1,
+            i64::from(index.base()) + 1,
             false,
         );
     }

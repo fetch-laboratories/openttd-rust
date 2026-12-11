@@ -14,16 +14,20 @@ pub const ROADTRAMTYPES: [RoadTramType; 2] = [RoadTramType::RTT_ROAD, RoadTramTy
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTramType(pub bool);
+crate::enum_type::impl_underlying!(RoadTramType, bool);
 
 /// Native `RoadType` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadType(pub u8);
+crate::enum_type::impl_underlying!(RoadType, u8);
+crate::enum_type::impl_increment!(RoadType, u8);
 
 /// Native `RoadBits` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadBits(pub u8);
+crate::enum_type::impl_underlying!(RoadBits, u8);
 
 impl RoadType {
     /// Used for iterations
@@ -49,6 +53,7 @@ impl RoadTramType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTramTypes(pub u8);
+crate::enum_type::impl_underlying!(RoadTramTypes, u8);
 
 impl RoadTramTypes {
     /// Road road type bit.
@@ -90,6 +95,7 @@ impl RoadBits {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DisallowedRoadDirections(pub u8);
+crate::enum_type::impl_underlying!(DisallowedRoadDirections, u8);
 
 impl DisallowedRoadDirections {
     /// None of the directions are disallowed
@@ -108,6 +114,7 @@ impl DisallowedRoadDirections {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTypes(pub u64);
+crate::strong_typedef_type::impl_base!(RoadTypes, u64);
 
 impl RoadTypes {
     /// Empty native bit set.
@@ -172,6 +179,7 @@ impl RoadTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadTypeLabel(pub u32);
+crate::strong_typedef_type::impl_base!(RoadTypeLabel, u32);
 
 crate::base_bitset_type::impl_bitset_ops!(RoadTypes);
 crate::base_bitset_type::impl_bitset_ops!(RoadBits);

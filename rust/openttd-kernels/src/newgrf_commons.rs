@@ -12,6 +12,7 @@ use std::ffi::c_void;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileLayoutFlags(pub u8);
+crate::enum_type::impl_underlying!(TileLayoutFlags, u8);
 impl TileLayoutFlags {
     /// `TLF_NOTHING`.
     pub const TLF_NOTHING: Self = Self(0x00);
@@ -205,6 +206,7 @@ pub(crate) fn get_first_sprite_group_of<Tkey: Copy, const N: usize>(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StandardSpriteGroup(pub i32);
+crate::enum_type::impl_underlying!(StandardSpriteGroup, i32);
 
 #[allow(non_upper_case_globals)]
 impl StandardSpriteGroup {

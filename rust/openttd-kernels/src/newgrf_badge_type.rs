@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeFlag(pub u8);
+crate::enum_type::impl_underlying!(BadgeFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -35,6 +36,7 @@ impl BadgeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeFlags(pub u8);
+crate::strong_typedef_type::impl_base!(BadgeFlags, u8);
 
 impl BadgeFlags {
     /// Empty native bit set.
@@ -60,10 +62,12 @@ impl BadgeFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeID(pub u32);
+crate::strong_typedef_type::impl_base!(BadgeID, u32);
 
 /// Native `BadgeClassID`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BadgeClassID(pub u32);
+crate::strong_typedef_type::impl_base!(BadgeClassID, u32);
 
 crate::base_bitset_type::impl_bitset_ops!(BadgeFlags);

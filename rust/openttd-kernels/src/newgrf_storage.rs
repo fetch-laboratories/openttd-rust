@@ -20,6 +20,7 @@ use std::ptr::NonNull;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PersistentStorageMode(pub u8);
+crate::enum_type::impl_underlying!(PersistentStorageMode, u8);
 impl PersistentStorageMode {
     /// Enter the gameloop, changes will be permanent.
     pub const PSM_ENTER_GAMELOOP: Self = Self(0);
@@ -582,6 +583,7 @@ pub(crate) mod evidence_tests;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistentStorageID(pub u32);
+crate::strong_typedef_type::impl_base!(PersistentStorageID, u32);
 
 impl PersistentStorageID {
     /// Native `PoolID::Begin()`.

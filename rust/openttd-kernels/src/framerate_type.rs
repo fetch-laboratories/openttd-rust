@@ -29,11 +29,8 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PerformanceElement(u8);
+crate::enum_type::impl_underlying!(PerformanceElement, u8);
 impl PerformanceElement {
-    /// The `uint8_t` the native entry points take.
-    pub(crate) const fn base(self) -> u8 {
-        self.0
-    }
     /// Speed of gameloop processing.
     pub const PFE_GAMELOOP: Self = Self(0);
     /// Time spent processing cargo movement
@@ -172,7 +169,7 @@ impl<'a> PerformanceMeasurer<'a> {
         elem: PerformanceElement,
     ) -> Self {
         let services = services();
-        (services.measurer_begin)(storage.as_mut_ptr(), elem.base());
+        (services.measurer_begin)(storage.as_mut_ptr(), elem.to_underlying());
         Self {
             storage,
             services,
@@ -185,7 +182,7 @@ impl<'a> PerformanceMeasurer<'a> {
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
     pub(crate) unsafe fn set_inactive(elem: PerformanceElement) {
-        (services().measurer_set_inactive)(elem.base());
+        (services().measurer_set_inactive)(elem.to_underlying());
     }
     /// Indicate that a cycle of "pause" where no processing occurs.
     ///
@@ -193,7 +190,7 @@ impl<'a> PerformanceMeasurer<'a> {
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
     pub(crate) unsafe fn paused(elem: PerformanceElement) {
-        (services().measurer_paused)(elem.base());
+        (services().measurer_paused)(elem.to_underlying());
     }
 }
 impl Drop for PerformanceMeasurer<'_> {
@@ -235,7 +232,7 @@ impl<'a> PerformanceAccumulator<'a> {
         elem: PerformanceElement,
     ) -> Self {
         let services = services();
-        (services.accumulator_begin)(storage.as_mut_ptr(), elem.base());
+        (services.accumulator_begin)(storage.as_mut_ptr(), elem.to_underlying());
         Self {
             storage,
             services,
@@ -250,7 +247,7 @@ impl<'a> PerformanceAccumulator<'a> {
     /// Called on the thread that runs the original's statement, serialized with every other
     /// framerate call by the game-state mutex.
     pub(crate) unsafe fn reset(elem: PerformanceElement) {
-        (services().accumulator_reset)(elem.base());
+        (services().accumulator_reset)(elem.to_underlying());
     }
 }
 impl Drop for PerformanceAccumulator<'_> {

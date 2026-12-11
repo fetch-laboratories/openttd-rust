@@ -175,7 +175,7 @@ pub unsafe extern "C" fn openttd_rust_validation_step(
 ) -> Step {
     // SAFETY: The byte-span contract of this function.
     let bytes = unsafe { utf8::borrow(bytes, length) };
-    step(bytes, StringValidationSettings(settings))
+    step(bytes, StringValidationSettings::from_base(settings))
 }
 
 /// `StrValid` for C++.
@@ -299,7 +299,7 @@ mod tests {
         while pair.read < span {
             let decision = step(
                 &buffer[pair.read..span],
-                crate::string_type::StringValidationSettings(settings),
+                crate::string_type::StringValidationSettings::from_base(settings),
             );
             pair.skip(decision.consumed);
             if decision.stopped != 0 {
@@ -353,7 +353,7 @@ mod tests {
         // StrMakeValid(std::string_view): the same loop appending to a string.
         let output = make_valid(
             input,
-            crate::string_type::StringValidationSettings(settings),
+            crate::string_type::StringValidationSettings::from_base(settings),
         );
         // StrMakeValidInPlace(std::string &): empty returns early; erase tail.
         let mut inplace = input.to_vec();

@@ -76,6 +76,7 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TownID(pub u16);
+crate::strong_typedef_type::impl_base!(TownID, u16);
 
 /// Opaque native `Town`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -92,6 +93,7 @@ impl TownID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownExpandMode(pub u8);
+crate::enum_type::impl_underlying!(TownExpandMode, u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town_type.h TownExpandMode enumerators"
@@ -107,6 +109,7 @@ impl TownExpandMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownExpandModes(pub u8);
+crate::strong_typedef_type::impl_base!(TownExpandModes, u8);
 impl TownExpandModes {
     /// Native element-to-set conversion.
     #[must_use]
@@ -147,6 +150,7 @@ pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownSize(pub u8);
+crate::enum_type::impl_underlying!(TownSize, u8);
 impl TownSize {
     /// Small town.
     pub const TSZ_SMALL: Self = Self(0);
@@ -164,6 +168,7 @@ impl TownSize {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownLayout(pub u8);
+crate::enum_type::impl_underlying!(TownLayout, u8);
 impl TownLayout {
     /// First town layout.
     pub const TL_BEGIN: Self = Self(0);
@@ -185,6 +190,7 @@ impl TownLayout {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TownFounding(pub u8);
+crate::enum_type::impl_underlying!(TownFounding, u8);
 impl TownFounding {
     /// Used for iterations and limit testing.
     pub const TF_BEGIN: Self = Self(0);
@@ -202,6 +208,7 @@ impl TownFounding {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownCargoGenMode(pub u8);
+crate::enum_type::impl_underlying!(TownCargoGenMode, u8);
 impl TownCargoGenMode {
     /// First cargo generation mode.
     pub const TCGM_BEGIN: Self = Self(0);

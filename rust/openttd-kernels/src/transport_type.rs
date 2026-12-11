@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TransportType(pub u8);
+crate::enum_type::impl_underlying!(TransportType, u8);
 
 impl TransportType {
     /// Begin of the iterator.

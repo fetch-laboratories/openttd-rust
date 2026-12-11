@@ -46,6 +46,7 @@ pub struct HouseSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BuildingFlag(pub u8);
+crate::enum_type::impl_underlying!(BuildingFlag, u8);
 
 #[allow(non_upper_case_globals)]
 impl BuildingFlag {
@@ -71,6 +72,7 @@ impl BuildingFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BuildingFlags(pub u8);
+crate::strong_typedef_type::impl_base!(BuildingFlags, u8);
 
 impl BuildingFlags {
     /// Native footprint masks, including all north-tile sizes.
@@ -123,6 +125,7 @@ crate::base_bitset_type::impl_bitset_ops!(BuildingFlags);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseZone(pub u8);
+crate::enum_type::impl_underlying!(HouseZone, u8);
 
 #[allow(non_upper_case_globals)]
 impl HouseZone {
@@ -154,6 +157,7 @@ impl HouseZone {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseZones(pub u16);
+crate::strong_typedef_type::impl_base!(HouseZones, u16);
 
 impl HouseZones {
     /// All town zones.
@@ -219,6 +223,7 @@ pub const NUM_HOUSE_ZONES: u32 = HouseZone::TownEnd.0 as u32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseExtraFlag(pub u8);
+crate::enum_type::impl_underlying!(HouseExtraFlag, u8);
 
 #[allow(non_upper_case_globals)]
 impl HouseExtraFlag {
@@ -236,6 +241,7 @@ impl HouseExtraFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseExtraFlags(pub u8);
+crate::strong_typedef_type::impl_base!(HouseExtraFlags, u8);
 
 impl HouseExtraFlags {
     /// Native element-to-set conversion.

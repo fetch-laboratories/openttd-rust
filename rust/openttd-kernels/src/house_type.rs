@@ -10,6 +10,7 @@ pub type HouseClassID = u16;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseRandomTrigger(pub u8);
+crate::enum_type::impl_underlying!(HouseRandomTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -27,6 +28,7 @@ impl HouseRandomTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HouseRandomTriggers(pub u8);
+crate::strong_typedef_type::impl_base!(HouseRandomTriggers, u8);
 
 impl HouseRandomTriggers {
     /// Native element-to-set conversion.

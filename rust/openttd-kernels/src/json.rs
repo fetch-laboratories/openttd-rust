@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ValueT(pub u8);
+crate::enum_type::impl_underlying!(ValueT, u8);
 
 impl ValueT {
     /// Null value.

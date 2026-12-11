@@ -19,6 +19,7 @@ pub struct BaseStation {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationID(pub u16);
+crate::strong_typedef_type::impl_base!(StationID, u16);
 impl StationID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u16::MAX);
@@ -56,11 +57,13 @@ pub const CA_UNMODIFIED: u32 = 4;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationType(pub u8);
+crate::enum_type::impl_underlying!(StationType, u8);
 
 /// Native `RoadStopType : uint8_t` (bus 0, truck 1).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadStopType(pub u8);
+crate::enum_type::impl_underlying!(RoadStopType, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -93,6 +96,7 @@ impl StationType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationFacility(pub u8);
+crate::enum_type::impl_underlying!(StationFacility, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -117,6 +121,7 @@ impl StationFacility {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationHadVehicleOfType(pub u8);
+crate::enum_type::impl_underlying!(StationHadVehicleOfType, u8);
 
 impl StationHadVehicleOfType {
     /// Station has seen no vehicles
@@ -139,6 +144,7 @@ impl StationHadVehicleOfType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationRandomTrigger(pub u8);
+crate::enum_type::impl_underlying!(StationRandomTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -163,6 +169,7 @@ impl StationRandomTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationAnimationTrigger(pub u8);
+crate::enum_type::impl_underlying!(StationAnimationTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -195,6 +202,7 @@ impl StationAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportAnimationTrigger(pub u8);
+crate::enum_type::impl_underlying!(AirportAnimationTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -219,6 +227,7 @@ impl AirportAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationFacilities(pub u8);
+crate::strong_typedef_type::impl_base!(StationFacilities, u8);
 
 impl StationFacilities {
     /// Empty native bit set.
@@ -234,6 +243,7 @@ impl StationFacilities {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationRandomTriggers(pub u8);
+crate::strong_typedef_type::impl_base!(StationRandomTriggers, u8);
 
 impl StationRandomTriggers {
     /// Empty native bit set.
@@ -249,6 +259,7 @@ impl StationRandomTriggers {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationAnimationTriggers(pub u16);
+crate::strong_typedef_type::impl_base!(StationAnimationTriggers, u16);
 
 impl StationAnimationTriggers {
     /// Empty native bit set.
@@ -264,6 +275,7 @@ impl StationAnimationTriggers {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportAnimationTriggers(pub u8);
+crate::strong_typedef_type::impl_base!(AirportAnimationTriggers, u8);
 
 impl AirportAnimationTriggers {
     /// Empty native bit set.
@@ -279,6 +291,7 @@ impl AirportAnimationTriggers {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadStopID(pub u16);
+crate::strong_typedef_type::impl_base!(RoadStopID, u16);
 
 impl RoadStopID {
     /// Native `PoolID::Begin()`.

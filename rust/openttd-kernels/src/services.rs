@@ -1413,23 +1413,23 @@ impl Cost<'_> {
     }
     /// `CommandCost(msg)`: an error with a message.
     pub(crate) fn error(self, msg: StringID) {
-        (self.1.error)(self.0, msg.0);
+        (self.1.error)(self.0, msg.base());
     }
     /// `CommandCost(msg, extra_msg)`: an error with an extra message.
     pub(crate) fn error_extra(self, msg: StringID, extra_msg: StringID) {
-        (self.1.error_extra)(self.0, msg.0, extra_msg.0);
+        (self.1.error_extra)(self.0, msg.base(), extra_msg.base());
     }
     /// `CommandCost(EXPENSES_CONSTRUCTION, cost)`.
     pub(crate) fn set(self, money: i64) {
         (self.1.expense_money)(
             self.0,
-            crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.0,
+            crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
             money,
         );
     }
     /// `CommandCost(expense, money)`.
     pub(crate) fn expense_money(self, expense: crate::economy_type::ExpensesType, money: i64) {
-        (self.1.expense_money)(self.0, expense.0, money);
+        (self.1.expense_money)(self.0, expense.to_underlying(), money);
     }
     /// `AddCost(Money)`.
     pub(crate) fn add_money(self, money: i64) {
@@ -1445,7 +1445,7 @@ impl Cost<'_> {
     }
     /// `MakeError(message)`.
     pub(crate) fn make_error(self, message: StringID) {
-        (self.1.make_error)(self.0, message.0);
+        (self.1.make_error)(self.0, message.base());
     }
     /// `Succeeded()`.
     pub(crate) fn ok(self) -> bool {
@@ -1453,7 +1453,7 @@ impl Cost<'_> {
     }
     /// `GetErrorMessage()`.
     pub(crate) fn message(self) -> StringID {
-        StringID((self.1.error_message)(self.0))
+        StringID::from_base((self.1.error_message)(self.0))
     }
     /// `GetCost()`.
     pub(crate) fn money(self) -> i64 {

@@ -319,7 +319,7 @@ pub(crate) unsafe fn receive_request(
     let services = unsafe { (*owner).services };
     if let Kind::Combined(combined) = unsafe { &mut (*owner).kind } {
         // The packet read touches no handler.
-        let method = NetworkAuthenticationMethod(unsafe {
+        let method = NetworkAuthenticationMethod::from_underlying(unsafe {
             packet::recv_uint8(packet, &*(*services).packet)
         });
         let Some(index) = combined
@@ -656,7 +656,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_server_new(
             services,
             password,
             authorized,
-            NetworkAuthenticationMethodMask(mask),
+            NetworkAuthenticationMethodMask::from_base(mask),
         )
     }
 }
@@ -699,7 +699,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_request(
     owner: *mut Handler,
     packet: *mut packet::State,
 ) -> u8 {
-    unsafe { receive_request(owner, packet).0 }
+    unsafe { receive_request(owner, packet).to_underlying() }
 }
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_response(
@@ -713,7 +713,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_response(
     owner: *mut Handler,
     packet: *mut packet::State,
 ) -> u8 {
-    unsafe { receive_response(owner, packet).0 }
+    unsafe { receive_response(owner, packet).to_underlying() }
 }
 /// Send the active server request, with its method prefix for combined handlers.
 /// # Safety
@@ -726,7 +726,7 @@ pub(crate) unsafe fn send_request(
     if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         unsafe {
             debug!(net, 9, "Sending {} authentication request", (*owner).name());
-            (*packet).send_uint8((*owner).method().0, check);
+            (*packet).send_uint8((*owner).method().to_underlying(), check);
         }
     }
     unsafe {

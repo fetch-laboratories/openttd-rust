@@ -383,7 +383,7 @@ pub trait PoolId: Copy {
 
 impl PoolId for crate::vehicle_type::VehicleID {
     fn index(self) -> usize {
-        self.0 as usize
+        self.base() as usize
     }
 }
 

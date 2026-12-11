@@ -10,6 +10,7 @@ use crate::linkgraph_type::DistributionType;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SettingsProfile(pub u8);
+crate::enum_type::impl_underlying!(SettingsProfile, u8);
 impl SettingsProfile {
     /// No profile, special "custom" highscore.
     pub const SP_CUSTOM: Self = Self(3);
@@ -259,7 +260,9 @@ impl SettingAddresses {
     pub(crate) fn roadveh_acceleration_model(&self) -> crate::vehicle_type::AccelerationModel {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
         // game-state mutex.
-        crate::vehicle_type::AccelerationModel(unsafe { self.roadveh_acceleration_model.read() })
+        crate::vehicle_type::AccelerationModel::from_underlying(unsafe {
+            self.roadveh_acceleration_model.read()
+        })
     }
     /// `_settings_game.economy.minutes_per_calendar_year`; one field-sized load.
     pub(crate) fn minutes_per_calendar_year(&self) -> u16 {
@@ -294,7 +297,7 @@ impl SettingAddresses {
     /// `_settings_game.game_creation.landscape`; one field-sized load.
     pub(crate) fn landscape(&self) -> crate::landscape_type::LandscapeType {
         // SAFETY: As `road_side`.
-        crate::landscape_type::LandscapeType(unsafe { self.climate.read() })
+        crate::landscape_type::LandscapeType::from_underlying(unsafe { self.climate.read() })
     }
     /// `_settings_game.difficulty.disasters`; one field-sized load.
     pub(crate) fn disasters(&self) -> bool {
@@ -436,7 +439,7 @@ impl SettingAddresses {
     /// `_settings_game.game_creation.starting_year`; one field-sized load.
     pub(crate) fn starting_year(&self) -> crate::timer_game_calendar::CalendarYear {
         // SAFETY: As `road_side`.
-        crate::timer_game_calendar::CalendarYear(unsafe { self.starting_year.read() })
+        crate::timer_game_calendar::CalendarYear::from_base(unsafe { self.starting_year.read() })
     }
     /// `_settings_game.game_creation.generation_seed`; one field-sized load.
     pub(crate) fn generation_seed(&self) -> u32 {
@@ -468,12 +471,12 @@ impl SettingAddresses {
     /// `_settings_client.gui.starting_colour`; one field-sized load.
     pub(crate) fn starting_colour(&self) -> crate::gfx_type::Colours {
         // SAFETY: As `road_side`.
-        crate::gfx_type::Colours(unsafe { self.starting_colour.read() })
+        crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour.read() })
     }
     /// `_settings_client.gui.starting_colour_secondary`; one field-sized load.
     pub(crate) fn starting_colour_secondary(&self) -> crate::gfx_type::Colours {
         // SAFETY: As `road_side`.
-        crate::gfx_type::Colours(unsafe { self.secondary_colour.read() })
+        crate::gfx_type::Colours::from_underlying(unsafe { self.secondary_colour.read() })
     }
     /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
     pub(crate) fn used_liveries(&self) -> u64 {
@@ -568,7 +571,9 @@ impl SettingAddresses {
     /// `_settings_client.network.server_game_type`: Server type: local / public / invite-only. One field-sized load.
     pub(crate) fn server_game_type(&self) -> crate::network_type::ServerGameType {
         // SAFETY: As `road_side`.
-        crate::network_type::ServerGameType(unsafe { self.server_game_type.read() })
+        crate::network_type::ServerGameType::from_underlying(unsafe {
+            self.server_game_type.read()
+        })
     }
     /// `_settings_client.network.server_port`: port the server listens on One field-sized load.
     pub(crate) fn server_port(&self) -> u16 {
@@ -634,12 +639,14 @@ impl SettingAddresses {
     /// `_settings_game.game_creation.heightmap_rotation`; one field-sized load.
     pub(crate) fn heightmap_rotation(&self) -> crate::heightmap::HeightmapRotation {
         // SAFETY: As `road_side`.
-        crate::heightmap::HeightmapRotation(unsafe { self.heightmap_rotation.read() })
+        crate::heightmap::HeightmapRotation::from_underlying(unsafe {
+            self.heightmap_rotation.read()
+        })
     }
     /// `_settings_game.game_creation.land_generator`; one field-sized load.
     pub(crate) fn land_generator(&self) -> crate::genworld::LandscapeGenerator {
         // SAFETY: As `road_side`.
-        crate::genworld::LandscapeGenerator(unsafe { self.land_generator.read() })
+        crate::genworld::LandscapeGenerator::from_underlying(unsafe { self.land_generator.read() })
     }
     /// `_settings_game.pf.yapf.max_search_nodes`; one field-sized load.
     pub(crate) fn max_search_nodes(&self) -> u32 {
@@ -684,7 +691,7 @@ impl SettingAddresses {
     /// `_settings_game.game_creation.water_borders`; one field-sized load.
     pub(crate) fn water_borders(&self) -> crate::landscape_type::BorderFlags {
         // SAFETY: As `road_side`.
-        crate::landscape_type::BorderFlags(unsafe { self.water_borders.read() })
+        crate::landscape_type::BorderFlags::from_base(unsafe { self.water_borders.read() })
     }
 }
 
@@ -865,6 +872,7 @@ impl SettingAddresses {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlaceHouses(pub u8);
+crate::enum_type::impl_underlying!(PlaceHouses, u8);
 impl PlaceHouses {
     /// Placing houses is forbidden.
     pub const PH_FORBIDDEN: Self = Self(0);
@@ -877,6 +885,7 @@ impl PlaceHouses {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TimekeepingUnits(pub u8);
+crate::enum_type::impl_underlying!(TimekeepingUnits, u8);
 impl TimekeepingUnits {
     /// `TKU_CALENDAR`.
     pub const TKU_CALENDAR: Self = Self(0);
@@ -892,6 +901,7 @@ impl TimekeepingUnits {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TreePlacer(pub u8);
+crate::enum_type::impl_underlying!(TreePlacer, u8);
 impl TreePlacer {
     /// No tree placer algorithm
     pub const TP_NONE: Self = Self(0);
@@ -905,6 +915,7 @@ impl TreePlacer {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryDensity(pub u8);
+crate::enum_type::impl_underlying!(IndustryDensity, u8);
 impl IndustryDensity {
     /// The game does not build industries.
     pub const ID_FUND_ONLY: Self = Self(0);
@@ -928,6 +939,7 @@ impl IndustryDensity {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ParticipateSurvey(pub u8);
+crate::enum_type::impl_underlying!(ParticipateSurvey, u8);
 impl ParticipateSurvey {
     /// Ask whether the user wants to participate.
     pub const PS_ASK: Self = Self(0);

@@ -189,7 +189,7 @@ impl Engine {
                 return Some(self.action(INSPECT_IN, 0));
             }
             Control::RootInspected => {
-                if response == u64::from(json::ValueT::OBJECT.0) {
+                if response == u64::from(json::ValueT::OBJECT.to_underlying()) {
                     self.control = Control::TopSaved;
                     return Some(self.action(SAVE_TOP, 0));
                 }
@@ -271,7 +271,7 @@ impl Engine {
     /// The type switch: the exact raw type values the original's cases name.
     fn inspect(&mut self, slot: usize, response: u64) -> Option<Action> {
         let scalar = if self.incoming {
-            match u8::try_from(response).map(json::ValueT) {
+            match u8::try_from(response).map(json::ValueT::from_underlying) {
                 Ok(json::ValueT::NULL) => Some(SCALAR_NULL),
                 Ok(json::ValueT::BOOLEAN) => Some(SCALAR_BOOL),
                 Ok(json::ValueT::STRING) => Some(SCALAR_STRING),
@@ -281,7 +281,7 @@ impl Engine {
                 _ => None,
             }
         } else {
-            match u32::try_from(response).map(SQObjectType) {
+            match u32::try_from(response).map(SQObjectType::from_underlying) {
                 Ok(SQObjectType::OT_NULL) => Some(SCALAR_NULL),
                 Ok(SQObjectType::OT_BOOL) => Some(SCALAR_BOOL),
                 Ok(SQObjectType::OT_STRING) => Some(SCALAR_STRING),
@@ -301,13 +301,13 @@ impl Engine {
             ));
         }
         let container = if self.incoming {
-            match u8::try_from(response).map(json::ValueT) {
+            match u8::try_from(response).map(json::ValueT::from_underlying) {
                 Ok(json::ValueT::OBJECT) => Some(true),
                 Ok(json::ValueT::ARRAY) => Some(false),
                 _ => None,
             }
         } else {
-            match u32::try_from(response).map(SQObjectType) {
+            match u32::try_from(response).map(SQObjectType::from_underlying) {
                 Ok(SQObjectType::OT_TABLE) => Some(true),
                 Ok(SQObjectType::OT_ARRAY) => Some(false),
                 _ => None,

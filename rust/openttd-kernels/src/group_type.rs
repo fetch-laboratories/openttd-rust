@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupID(pub u16);
+crate::strong_typedef_type::impl_base!(GroupID, u16);
 
 impl GroupID {
     /// Native `PoolID::Begin()`.

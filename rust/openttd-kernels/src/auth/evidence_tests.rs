@@ -681,7 +681,7 @@ impl Endpoint {
                     format!(
                         "{} {} {} {} {} {} {} {} {} {sizes}",
                         std::str::from_utf8(name).unwrap(),
-                        (*handler).method().0,
+                        (*handler).method().to_underlying(),
                         (*this).logs,
                         (*this).asks,
                         (*this).replies,

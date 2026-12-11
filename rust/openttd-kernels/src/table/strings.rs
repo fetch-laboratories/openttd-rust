@@ -32,7 +32,7 @@ mod strgen_copies {
         assert_eq!(strgen_base::TAB_SIZE_BITS, TAB_SIZE_BITS);
         assert_eq!(
             strgen_base::TEXT_TAB_END,
-            u32::from(StringTab::TEXT_TAB_END.0)
+            u32::from(StringTab::TEXT_TAB_END.to_underlying())
         );
     }
 

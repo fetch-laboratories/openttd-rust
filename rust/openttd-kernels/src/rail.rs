@@ -135,6 +135,7 @@ impl RailTypeInfoRef<'_> {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeFlag(pub u8);
+crate::enum_type::impl_underlying!(RailTypeFlag, u8);
 
 #[allow(non_upper_case_globals, reason = "rail.h's RailTypeFlag enumerators")]
 impl RailTypeFlag {
@@ -150,6 +151,7 @@ impl RailTypeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RailTypeFlags(pub u8);
+crate::strong_typedef_type::impl_base!(RailTypeFlags, u8);
 
 impl RailTypeFlags {
     /// `BaseBitSet::Test`.
@@ -163,6 +165,7 @@ impl RailTypeFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeSpriteGroup(pub u8);
+crate::enum_type::impl_underlying!(RailTypeSpriteGroup, u8);
 
 #[allow(dead_code, reason = "rail.h's whole enum; Rust reads RTSG_END only")]
 impl RailTypeSpriteGroup {

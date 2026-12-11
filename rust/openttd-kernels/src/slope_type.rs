@@ -15,11 +15,13 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Slope(pub u8);
+crate::enum_type::impl_underlying!(Slope, u8);
 
 /// Native `Foundation` representation; every byte pattern is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Foundation(pub u8);
+crate::enum_type::impl_underlying!(Foundation, u8);
 
 /// `VALID_LEVEL_CROSSING_SLOPES`: constant bitset with safe slopes for building a level
 /// crossing. Each term is the original's `M(x)`, `1U << (x)` (`slope_type.h:84`), a bit the
@@ -36,6 +38,7 @@ pub const VALID_LEVEL_CROSSING_SLOPES: u32 = (1 << Slope::SLOPE_SEN.0)
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Corner(pub u8);
+crate::enum_type::impl_underlying!(Corner, u8);
 
 impl Corner {
     /// Native `CORNER_W`.

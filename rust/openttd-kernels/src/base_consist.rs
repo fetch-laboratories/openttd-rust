@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleFlag(pub u8);
+crate::enum_type::impl_underlying!(VehicleFlag, u8);
 impl VehicleFlag {
     /// Vehicle has finished loading.
     pub const LOADING_FINISHED: Self = Self(0);
@@ -36,6 +37,7 @@ impl VehicleFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VehicleFlags(pub u16);
+crate::strong_typedef_type::impl_base!(VehicleFlags, u16);
 impl VehicleFlags {
     /// `EnumBitSet::Test`: whether `element` is in the set.
     pub const fn test(self, element: VehicleFlag) -> bool {

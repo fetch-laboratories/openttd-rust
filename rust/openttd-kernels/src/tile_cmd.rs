@@ -29,6 +29,7 @@ pub extern "C" fn openttd_rust_may_animate_abi(tile: u32) -> u8 {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleEnterTileState(pub u8);
+crate::enum_type::impl_underlying!(VehicleEnterTileState, u8);
 #[allow(
     non_upper_case_globals,
     reason = "VehicleEnterTileState enumerator spelling"
@@ -46,6 +47,7 @@ impl VehicleEnterTileState {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleEnterTileStates(pub u8);
+crate::strong_typedef_type::impl_base!(VehicleEnterTileStates, u8);
 impl VehicleEnterTileStates {
     /// Native bit set containing one element.
     #[must_use]

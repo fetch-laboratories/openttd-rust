@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GRFStringID(pub u32);
+crate::strong_typedef_type::impl_base!(GRFStringID, u32);
 
 impl GRFStringID {
     /// Miscellaneous GRF text range.

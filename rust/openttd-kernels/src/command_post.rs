@@ -57,7 +57,7 @@ impl PostedCommand for CmdPause {
     }
     fn pack(&self) -> Vec<u8> {
         EndianBufferWriter::from_value(|w| {
-            w.write_u8(self.mode.0).write_bool(self.pause);
+            w.write_u8(self.mode.to_underlying()).write_bool(self.pause);
         })
     }
 }
@@ -87,9 +87,9 @@ impl PostedCommand for CmdSetCompanyColour {
     }
     fn pack(&self) -> Vec<u8> {
         EndianBufferWriter::from_value(|w| {
-            w.write_u8(self.scheme.0)
+            w.write_u8(self.scheme.to_underlying())
                 .write_bool(self.primary)
-                .write_u8(self.colour.0);
+                .write_u8(self.colour.to_underlying());
         })
     }
 }
@@ -121,7 +121,8 @@ impl PostedCommand for CmdClearOrderBackup {
     }
     fn pack(&self) -> Vec<u8> {
         EndianBufferWriter::from_value(|w| {
-            w.write_u32(self.tile.0).write_u32(self.user_id.0);
+            w.write_u32(self.tile.base())
+                .write_u32(self.user_id.to_underlying());
         })
     }
 }
@@ -183,10 +184,10 @@ impl PostedCommand for CmdCompanyCtrl {
     }
     fn pack(&self) -> Vec<u8> {
         EndianBufferWriter::from_value(|w| {
-            w.write_u8(self.cca.0)
-                .write_u8(self.company_id.0)
-                .write_u8(self.reason.0)
-                .write_u32(self.client_id.0);
+            w.write_u8(self.cca.to_underlying())
+                .write_u8(self.company_id.base())
+                .write_u8(self.reason.to_underlying())
+                .write_u32(self.client_id.to_underlying());
         })
     }
 }
@@ -236,26 +237,26 @@ mod tests {
             mode: PauseMode::LinkGraph,
             pause: true,
         };
-        assert_eq!(pause.pack(), [PauseMode::LinkGraph.0, 1]);
+        assert_eq!(pause.pack(), [PauseMode::LinkGraph.to_underlying(), 1]);
 
         let colour = CmdSetCompanyColour {
-            scheme: crate::livery::LiveryScheme(3),
+            scheme: crate::livery::LiveryScheme::from_underlying(3),
             primary: false,
-            colour: Colours(9),
+            colour: Colours::from_underlying(9),
         };
         assert_eq!(colour.pack(), [3, 0, 9]);
 
         let control = CmdCompanyCtrl {
             cca: CompanyCtrlAction::CCA_DELETE,
-            company_id: CompanyID(5),
+            company_id: CompanyID::from_base(5),
             reason: CompanyRemoveReason::CRR_BANKRUPT,
-            client_id: ClientID(0x0102_0304),
+            client_id: ClientID::from_underlying(0x0102_0304),
         };
         assert_eq!(control.pack(), [2, 5, 2, 0x04, 0x03, 0x02, 0x01]);
 
         let backup = CmdClearOrderBackup {
-            tile: TileIndex(0x00AB_CDEF),
-            user_id: ClientID(0x1234),
+            tile: TileIndex::from_base(0x00AB_CDEF),
+            user_id: ClientID::from_underlying(0x1234),
         };
         assert_eq!(
             backup.pack(),

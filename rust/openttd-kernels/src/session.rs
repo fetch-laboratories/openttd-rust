@@ -342,7 +342,7 @@ impl Services {
     #[allow(unsafe_code, reason = "a store through the address C++ binds")]
     fn set_newgame_starting_year(&self, value: crate::timer_game_calendar::CalendarYear) {
         // SAFETY: As `set_cursor_fix_at`.
-        unsafe { self.newgame_starting_year.write(value.0) }
+        unsafe { self.newgame_starting_year.write(value.base()) }
     }
 }
 
@@ -364,7 +364,7 @@ pub struct State {
 static STATE: GameState<State> = GameState::new(State {
     game_mode: GameMode::GM_MENU,
     switch_mode: SwitchMode::SM_NONE,
-    pause_mode: PauseModes(0),
+    pause_mode: PauseModes::from_base(0),
 });
 /// `_request_newgrf_scan`.
 static REQUEST_NEWGRF_SCAN: GameState<bool> = GameState::new(false);
@@ -493,11 +493,17 @@ pub(crate) fn cmd_pause(
                 }
             }
 
-            (s.pause_change)(prev_mode.0, mode);
+            (s.pause_change)(prev_mode.base(), mode);
         }
 
-        crate::window_func::set_window_dirty(WindowClass::WC_STATUS_BAR, WindowNumber(0));
-        crate::window_func::set_window_dirty(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0));
+        crate::window_func::set_window_dirty(
+            WindowClass::WC_STATUS_BAR,
+            WindowNumber::from_base(0),
+        );
+        crate::window_func::set_window_dirty(
+            WindowClass::WC_MAIN_TOOLBAR,
+            WindowNumber::from_base(0),
+        );
     }
     true
 }
@@ -512,15 +518,17 @@ pub extern "C" fn openttd_rust_session_pause_abi(
 ) -> u8 {
     u8::from(cmd_pause(
         s,
-        crate::command_type::DoCommandFlags(flags),
+        crate::command_type::DoCommandFlags::from_base(flags),
         CmdPause { mode, pause },
     ))
 }
 
 /// `MakeNewgameSettingsLive`.
 pub(crate) fn make_newgame_settings_live(s: &Services) {
-    for c in CompanyID::BEGIN.0..MAX_COMPANIES {
-        (s.reset_ai_config)(c);
+    let mut c = CompanyID::BEGIN;
+    while c < MAX_COMPANIES {
+        (s.reset_ai_config)(c.base());
+        c.increment();
     }
     (s.reset_game_config)();
 
@@ -678,7 +686,7 @@ impl<'a> Session<'a> {
         /* Make sure all industries were built "this year", to avoid too early closures. (#9918) */
         // SAFETY: The module's contract: the process-lifetime table C++ binds.
         let industries = unsafe { &*self.world().industry };
-        let mut from = u32::from(crate::industry_type::IndustryID::BEGIN.0);
+        let mut from = u32::from(crate::industry_type::IndustryID::BEGIN.base());
         loop {
             // SAFETY: The table's iteration over the live pool.
             let i = unsafe { (industries.next_tick)(from) };
@@ -748,7 +756,7 @@ impl<'a> Session<'a> {
         if settings.starting_colour_secondary() != Colours::COLOUR_END
             && crate::bitmath_func::has_bit64(
                 settings.used_liveries(),
-                crate::livery::LiveryScheme::LS_DEFAULT.0,
+                crate::livery::LiveryScheme::LS_DEFAULT.to_underlying(),
             )
         {
             crate::command_post::colour(s.shared(), false, settings.starting_colour_secondary());
@@ -1186,7 +1194,7 @@ impl<'a> Session<'a> {
                 } else {
                     crate::window_func::close_window_by_id(
                         WindowClass::WC_SAVELOAD,
-                        WindowNumber(0),
+                        WindowNumber::from_base(0),
                         true,
                         0,
                     );
@@ -1198,7 +1206,7 @@ impl<'a> Session<'a> {
                 complete((s.heightmap_screenshot)(self.frame))?;
                 crate::window_func::close_window_by_id(
                     WindowClass::WC_SAVELOAD,
-                    WindowNumber(0),
+                    WindowNumber::from_base(0),
                     true,
                     0,
                 );
@@ -1482,7 +1490,10 @@ impl<'a> Session<'a> {
     pub(crate) fn game_loop_end(&self) {
         let s = self.s;
         if pause_mode().none()
-            && crate::bitmath_func::has_bit(s.display_opt(), DisplayOptions::DO_FULL_ANIMATION.0)
+            && crate::bitmath_func::has_bit(
+                s.display_opt(),
+                DisplayOptions::DO_FULL_ANIMATION.to_underlying(),
+            )
         {
             (s.palette)();
         }

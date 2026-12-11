@@ -11,16 +11,19 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignalVariant(pub u8);
+crate::enum_type::impl_underlying!(SignalVariant, u8);
 
 /// Native `SignalType` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignalType(pub u8);
+crate::enum_type::impl_underlying!(SignalType, u8);
 
 /// Native `SignalState` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignalState(pub u8);
+crate::enum_type::impl_underlying!(SignalState, u8);
 
 impl SignalVariant {
     /// Light signal

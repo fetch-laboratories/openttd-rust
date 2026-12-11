@@ -39,11 +39,14 @@ pub const TAB_SIZE_NEWGRF: u32 = TAB_SIZE * 256;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringID(pub u32);
+crate::strong_typedef_type::impl_base!(StringID, u32);
 
 /// Native `StringIndexInTab`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringIndexInTab(pub u32);
+crate::strong_typedef_type::impl_base!(StringIndexInTab, u32);
+crate::strong_typedef_type::impl_base_compare!(StringIndexInTab, u32);
 
 impl StringID {
     /// Invalid string ID.
@@ -54,6 +57,7 @@ impl StringID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TextDirection(pub u8);
+crate::enum_type::impl_underlying!(TextDirection, u8);
 
 impl TextDirection {
     /// Text is written left-to-right by default
@@ -66,6 +70,7 @@ impl TextDirection {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringTab(pub u8);
+crate::enum_type::impl_underlying!(StringTab, u8);
 
 impl StringTab {
     /// Native `TEXT_TAB_TOWN`.

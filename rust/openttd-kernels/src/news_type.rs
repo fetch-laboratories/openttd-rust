@@ -18,6 +18,7 @@ use crate::vehicle_type::VehicleID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsType(pub u8);
+crate::enum_type::impl_underlying!(NewsType, u8);
 #[allow(non_upper_case_globals, reason = "NewsType enumerator spelling")]
 impl NewsType {
     /// First vehicle arrived for company
@@ -58,6 +59,7 @@ impl NewsType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdviceType(pub u8);
+crate::enum_type::impl_underlying!(AdviceType, u8);
 #[allow(non_upper_case_globals, reason = "AdviceType enumerator spelling")]
 impl AdviceType {
     /// Next (order) destination is too far for the aircraft type.
@@ -82,6 +84,7 @@ impl AdviceType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsStyle(pub u8);
+crate::enum_type::impl_underlying!(NewsStyle, u8);
 #[allow(non_upper_case_globals, reason = "NewsStyle enumerator spelling")]
 impl NewsStyle {
     /// Thin news item. (Newspaper with headline and viewport)
@@ -102,6 +105,7 @@ impl NewsStyle {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NewsFlag(pub u8);
+crate::enum_type::impl_underlying!(NewsFlag, u8);
 #[allow(non_upper_case_globals, reason = "NewsFlag enumerator spelling")]
 impl NewsFlag {
     /// News item is shown in colour (otherwise it is shown in black & white).
@@ -118,6 +122,7 @@ impl NewsFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NewsFlags(pub u8);
+crate::strong_typedef_type::impl_base!(NewsFlags, u8);
 impl NewsFlags {
     /// The set `{flags...}`.
     #[must_use]
@@ -182,12 +187,12 @@ impl NewsReference {
     pub fn record(self) -> NewsReferenceRecord {
         let (index, value) = match self {
             Self::None => (0, 0),
-            Self::Tile(tile) => (1, tile.0),
-            Self::Vehicle(vehicle) => (2, vehicle.0),
-            Self::Station(station) => (3, u32::from(station.0)),
-            Self::Industry(industry) => (4, u32::from(industry.0)),
-            Self::Town(town) => (5, u32::from(town.0)),
-            Self::Engine(engine) => (6, u32::from(engine.0)),
+            Self::Tile(tile) => (1, tile.base()),
+            Self::Vehicle(vehicle) => (2, vehicle.base()),
+            Self::Station(station) => (3, u32::from(station.base())),
+            Self::Industry(industry) => (4, u32::from(industry.base())),
+            Self::Town(town) => (5, u32::from(town.base())),
+            Self::Engine(engine) => (6, u32::from(engine.base())),
         };
         NewsReferenceRecord { value, index }
     }
@@ -218,7 +223,7 @@ impl CompanyNewsInformation {
         other: Option<*const crate::company_type::OpenTTDCompany>,
     ) -> Self {
         Self((crate::news_func::services().company_news_information)(
-            title.0,
+            title.base(),
             c,
             other.unwrap_or(std::ptr::null()),
         ))

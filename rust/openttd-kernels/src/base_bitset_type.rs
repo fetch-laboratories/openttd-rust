@@ -106,10 +106,18 @@ pub trait BaseBitSet: Copy {
 /// Each wrapper keeps its original storage width, including unnamed high bits.
 macro_rules! impl_bitset_ops {
     ($name:ty) => {
+        impl $name {
+            /// `operator |` in a constant expression, where the operator traits are not usable.
+            #[must_use]
+            pub const fn union(self, other: Self) -> Self {
+                Self(self.0 | other.0)
+            }
+        }
+        const _: fn($name, $name) -> $name = <$name>::union;
         impl std::ops::BitOr for $name {
             type Output = Self;
             fn bitor(self, other: Self) -> Self {
-                Self(self.0 | other.0)
+                self.union(other)
             }
         }
         impl std::ops::BitAnd for $name {
@@ -161,12 +169,13 @@ mod tests {
             let expected = element < 8;
             assert_eq!(super::test(0xff, element), expected, "element {element}");
             assert_eq!(
-                RoadTypeFlags(0xff).test(RoadTypeFlag(element)),
+                RoadTypeFlags::from_base(0xff).test(RoadTypeFlag::from_underlying(element)),
                 expected,
                 "RoadTypeFlags element {element}"
             );
             assert_eq!(
-                VehicleEnterTileStates(0xff).test(VehicleEnterTileState(element)),
+                VehicleEnterTileStates::from_base(0xff)
+                    .test(VehicleEnterTileState::from_underlying(element)),
                 expected,
                 "VehicleEnterTileStates element {element}"
             );
@@ -182,12 +191,14 @@ mod tests {
             RoadStopCallbackMask, RoadStopCallbackMasks, VehicleCallbackMask, VehicleCallbackMasks,
         };
         for element in 0..64_u8 {
-            let byte = RoadStopCallbackMasks::from_element(RoadStopCallbackMask(element));
+            let byte =
+                RoadStopCallbackMasks::from_element(RoadStopCallbackMask::from_underlying(element));
             let expected_byte = if element < 8 { 1_u8 << element } else { 0 };
-            assert_eq!(byte.0, expected_byte, "u8 set element {element}");
-            let word = VehicleCallbackMasks::from_element(VehicleCallbackMask(element));
+            assert_eq!(byte.base(), expected_byte, "u8 set element {element}");
+            let word =
+                VehicleCallbackMasks::from_element(VehicleCallbackMask::from_underlying(element));
             let expected_word = if element < 16 { 1_u16 << element } else { 0 };
-            assert_eq!(word.0, expected_word, "u16 set element {element}");
+            assert_eq!(word.base(), expected_word, "u16 set element {element}");
             assert_eq!(
                 super::set(0, element),
                 1_u64 << element,

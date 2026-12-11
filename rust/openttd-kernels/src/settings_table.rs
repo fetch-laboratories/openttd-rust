@@ -155,7 +155,7 @@ fn vehicle_default_settings(s: &Services) -> (*mut VehicleDefaults, Option<*mut 
         (s.client_vehicle_defaults, None)
     } else {
         let identity = s.company.identity;
-        let c = (identity.company)(CompanyID(current_company));
+        let c = (identity.company)(CompanyID::from_base(current_company));
         ((identity.vehicle_defaults)(c), Some(c))
     }
 }
@@ -228,7 +228,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
 
     if let Some(c) = company {
         hit(witness::SETTINGS_SERVICE_DEFAULTS);
-        let current_company = CompanyID((s.shared.current_company)());
+        let current_company = CompanyID::from_base((s.shared.current_company)());
         let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
             if v.owner() == current_company
@@ -276,7 +276,7 @@ fn can_update_service_interval(s: &Services, new_value: i32) -> bool {
 fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
     let current_company = (s.shared.current_company)();
     if game_mode() != GameMode::GM_MENU && (s.shared.company_valid)(current_company) {
-        let current_company = CompanyID(current_company);
+        let current_company = CompanyID::from_base(current_company);
         let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
             if v.owner() == current_company
@@ -658,13 +658,18 @@ fn change_timekeeping_units(s: &Services) {
         let (new_economy_date, new_economy_date_fract) = if using_wallclock_units(s.clock, false) {
             /* If the new mode is wallclock units, set the economy year back to 1. */
             (
-                crate::timer_game_economy::convert_ymd_to_date(s.clock, EconomyYear(1), 0, 1),
+                crate::timer_game_economy::convert_ymd_to_date(
+                    s.clock,
+                    EconomyYear::from_base(1),
+                    0,
+                    1,
+                ),
                 0,
             )
         } else {
             /* If the new mode is calendar units, sync the economy year with the calendar year. */
             (
-                EconomyDate(crate::timer_game_common::calendar_date().base()),
+                EconomyDate::from_base(crate::timer_game_common::calendar_date().base()),
                 crate::timer_game_common::calendar_date_fract(),
             )
         };
@@ -845,8 +850,8 @@ pub(crate) fn cmd_change_company_setting(
 
     if flags.test(DoCommandFlag::Execute) {
         hit(witness::SETTINGS_COMPANY_COMMAND);
-        let current_company = CompanyID((s.shared.current_company)());
-        (s.change_company_setting)(sd, current_company.0, value);
+        let current_company = CompanyID::from_base((s.shared.current_company)());
+        (s.change_company_setting)(sd, current_company.base(), value);
     }
 }
 
@@ -882,7 +887,7 @@ pub extern "C" fn openttd_rust_settings_update_service_interval(
     kind: u8,
     new_value: i32,
 ) {
-    update_service_interval(s, VehicleType(kind), new_value);
+    update_service_interval(s, VehicleType::from_underlying(kind), new_value);
 }
 
 /// [`get_default_service_interval`] for `GetDefaultServiceInterval`, which passes `sd.def` and
@@ -894,7 +899,7 @@ pub extern "C" fn openttd_rust_settings_default_service_interval(
     def: i32,
     kind: u8,
 ) -> i32 {
-    get_default_service_interval(s, def, VehicleType(kind))
+    get_default_service_interval(s, def, VehicleType::from_underlying(kind))
 }
 
 /// [`get_service_interval_range`] for `GetServiceIntervalRange`.
@@ -1032,7 +1037,7 @@ pub unsafe extern "C" fn openttd_rust_cmd_change_setting(
     cmd_change_setting(
         s,
         cost,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdChangeSetting { name, value },
     );
 }
@@ -1054,7 +1059,7 @@ pub unsafe extern "C" fn openttd_rust_cmd_change_company_setting(
     cmd_change_company_setting(
         s,
         cost,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdChangeCompanySetting { name, value },
     );
 }

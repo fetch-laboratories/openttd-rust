@@ -17,6 +17,7 @@ use crate::strings_type::EncodedString;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WarningLevel(pub u8);
+crate::enum_type::impl_underlying!(WarningLevel, u8);
 impl WarningLevel {
     /// Used for DoCommand-like (and some non-fatal AI GUI) errors/information.
     pub const WL_INFO: Self = Self(0);
@@ -55,7 +56,7 @@ pub(crate) fn show_error_message(
         x,
         y,
         extra_msg.span(),
-        company.0,
+        company.base(),
     );
 }
 
@@ -72,16 +73,16 @@ mod tests {
     fn show_error_message_passes_each_argument_in_order() {
         take();
         super::show_error_message(
-            &get_encoded_string(StringID(1), &[]),
-            &get_encoded_string(StringID(2), &[]),
+            &get_encoded_string(StringID::from_base(1), &[]),
+            &get_encoded_string(StringID::from_base(2), &[]),
             WarningLevel::WL_WARNING,
             -5,
             7,
-            &get_encoded_string(StringID(3), &[]),
-            CompanyID(4),
+            &get_encoded_string(StringID::from_base(3), &[]),
+            CompanyID::from_base(4),
         );
         super::show_error_message(
-            &get_encoded_string(StringID(8), &[]),
+            &get_encoded_string(StringID::from_base(8), &[]),
             &EncodedString::default(),
             WarningLevel::WL_CRITICAL,
             0,

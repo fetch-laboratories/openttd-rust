@@ -38,6 +38,7 @@ pub const IT_AI_TOWN: IndustryType = IndustryType(0xFF);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AIConstructionEvent(pub u8);
+crate::enum_type::impl_underlying!(AIConstructionEvent, u8);
 
 /// `GenericScopeResolver`: scope resolver for generic objects and properties.
 pub struct GenericScopeResolver {

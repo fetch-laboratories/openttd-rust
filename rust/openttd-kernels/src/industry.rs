@@ -3032,6 +3032,7 @@ mod delivery_tests {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryControlFlag(pub u8);
+crate::enum_type::impl_underlying!(IndustryControlFlag, u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryControlFlag {
@@ -3052,6 +3053,7 @@ impl IndustryControlFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryControlFlags(pub u8);
+crate::strong_typedef_type::impl_base!(IndustryControlFlags, u8);
 impl IndustryControlFlags {
     /// Native valid control bits.
     pub const MASK: u8 = (1 << IndustryControlFlag::End.0) - 1;
@@ -3104,6 +3106,7 @@ pub const PRODLEVEL_MAXIMUM: u8 = 128;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryDirectoryInvalidateWindowData(pub u8);
+crate::enum_type::impl_underlying!(IndustryDirectoryInvalidateWindowData, u8);
 impl IndustryDirectoryInvalidateWindowData {
     /// Rebuild the directory.
     pub const IDIWD_FORCE_REBUILD: Self = Self(0);

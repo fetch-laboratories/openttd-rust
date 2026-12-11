@@ -42,7 +42,7 @@ impl TownNameParams {
         } else {
             Self {
                 grfid: 0,
-                r#type: SPECSTR_TOWNNAME_START.0 as u16 + u16::from(town_name),
+                r#type: SPECSTR_TOWNNAME_START.base() as u16 + u16::from(town_name),
             }
         }
     }
@@ -70,7 +70,7 @@ impl TownNameParams {
         {
             // Fallback to the first built in town name (English).
             params.grfid = 0;
-            params.r#type = SPECSTR_TOWNNAME_START.0 as u16;
+            params.r#type = SPECSTR_TOWNNAME_START.base() as u16;
         }
         params
     }

@@ -6,6 +6,7 @@ use crate::base_bitset_type;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFConfigFlag(pub u8);
+crate::enum_type::impl_underlying!(GRFConfigFlag, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerator names of the original GRFConfigFlag (newgrf_config.h)"
@@ -29,6 +30,7 @@ impl GRFConfigFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFConfigFlags(pub u8);
+crate::strong_typedef_type::impl_base!(GRFConfigFlags, u8);
 impl GRFConfigFlags {
     /// `BaseBitSet::Test`: whether the flag is set.
     #[must_use]
@@ -41,6 +43,7 @@ impl GRFConfigFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFStatus(pub u8);
+crate::enum_type::impl_underlying!(GRFStatus, u8);
 impl GRFStatus {
     /// The status of this grf file is unknown
     pub const GCS_UNKNOWN: Self = Self(0);
@@ -58,6 +61,7 @@ impl GRFStatus {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFPalette(pub u8);
+crate::enum_type::impl_underlying!(GRFPalette, u8);
 impl GRFPalette {
     /// Bitmask to get only the use palette use states.
     pub const GRFP_USE_MASK: Self = Self(0x1);
@@ -89,6 +93,7 @@ pub(crate) struct GRFIdentifier {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GRFBug(pub u8);
+crate::enum_type::impl_underlying!(GRFBug, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerator names of the original GRFBug (newgrf_config.h)"

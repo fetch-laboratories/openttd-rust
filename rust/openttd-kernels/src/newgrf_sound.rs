@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct VehicleSoundEvent(pub u8);
+crate::enum_type::impl_underlying!(VehicleSoundEvent, u8);
 
 impl VehicleSoundEvent {
     /// Vehicle starting, i.e. leaving, the station.

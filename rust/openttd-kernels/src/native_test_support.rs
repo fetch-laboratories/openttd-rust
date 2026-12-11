@@ -65,7 +65,7 @@ pub unsafe extern "C" fn openttd_test_linkgraph_edge_update(
         capacity,
         usage,
         time,
-        crate::linkgraph_type::EdgeUpdateModes(modes),
+        crate::linkgraph_type::EdgeUpdateModes::from_base(modes),
     );
 }
 /// `Edge::Restrict`.
@@ -91,7 +91,7 @@ pub extern "C" fn openttd_test_command_cost_error(
     out: *mut crate::services::CommandCost,
     message: u32,
 ) {
-    crate::services::Cost(out, costs).error(crate::strings_type::StringID(message));
+    crate::services::Cost(out, costs).error(crate::strings_type::StringID::from_base(message));
 }
 
 /// Compare production industry removal arithmetic with native `Money` operators.
@@ -111,8 +111,8 @@ pub unsafe extern "C" fn openttd_test_shared_tile_type(
     tile: u32,
 ) -> u8 {
     unsafe { TileTypeAccess::raw((*statics).load().0) }
-        .read(TileIndex(tile))
-        .0
+        .read(TileIndex::from_base(tile))
+        .to_underlying()
 }
 
 /// Compare the in-place map reads with the typed services and with the native
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
     let map = &world.types;
     let x = world.dimensions.size_x();
     let y = world.size_y();
-    let index = TileIndex(tile);
+    let index = TileIndex::from_base(tile);
     if crate::tile_map::is_tile_flat(map, index, x, y)
         != Some((unsafe { &*(s.station_commands)() }.tile_flat)(tile))
     {
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
                 }) || require_field(map, index).map(|fields| get_field_type(&fields))
                     != Some(clear.field_type)
                     || require_field(map, index)
-                        .map(|fields| u32::from(get_industry_index_of_field(&fields).0))
+                        .map(|fields| u32::from(get_industry_index_of_field(&fields).base()))
                         != Some(clear.field_industry)
                 {
                     return u8::from(false);
@@ -189,11 +189,14 @@ pub unsafe extern "C" fn openttd_test_map_read_probe(
         TileType::MP_TREES => {
             let mut tree = MapLeafOracle::default();
             observe(tile, &raw mut tree);
-            if get_tree_ground(map, index).map(|g| u32::from(g.0)) != Some(tree.tree_ground)
+            if get_tree_ground(map, index).map(|g| u32::from(g.to_underlying()))
+                != Some(tree.tree_ground)
                 || get_tree_density(map, index).map(u32::from) != Some(tree.tree_density)
-                || get_tree_type(map, index).map(|t| u32::from(t.0)) != Some(tree.tree_type)
+                || get_tree_type(map, index).map(|t| u32::from(t.to_underlying()))
+                    != Some(tree.tree_type)
                 || get_tree_count(map, index).map(u32::from) != Some(tree.tree_count)
-                || get_tree_growth(map, index).map(|g| u32::from(g.0)) != Some(tree.tree_growth)
+                || get_tree_growth(map, index).map(|g| u32::from(g.to_underlying()))
+                    != Some(tree.tree_growth)
             {
                 return u8::from(false);
             }
@@ -234,16 +237,16 @@ pub struct FollowerOutput {
 fn follower_output(state: &State, followed: bool) -> FollowerOutput {
     FollowerOutput {
         followed,
-        old_tile: state.old_tile.0,
-        new_tile: state.new_tile.0,
+        old_tile: state.old_tile.base(),
+        new_tile: state.new_tile.base(),
         tiles_skipped: state.tiles_skipped,
-        new_td_bits: state.new_td_bits.0,
-        old_td: state.old_td.0,
-        exitdir: state.exitdir.0,
+        new_td_bits: state.new_td_bits.to_underlying(),
+        old_td: state.old_td.to_underlying(),
+        exitdir: state.exitdir.to_underlying(),
         is_tunnel: state.is_tunnel,
         is_bridge: state.is_bridge,
         is_station: state.is_station,
-        err: state.err.0,
+        err: state.err.to_underlying(),
     }
 }
 /// A boxed production follower, initialised by `Init(const VehicleType *v,
@@ -262,13 +265,13 @@ pub unsafe extern "C" fn openttd_test_follower_new(
     from_vehicle: bool,
 ) -> *mut State {
     let s = unsafe { &*s };
-    let mode = TransportType(mode);
+    let mode = TransportType::from_underlying(mode);
     let v = std::ptr::NonNull::new(v).map(VehicleRef);
-    let types = RailTypes(types);
+    let types = RailTypes::from_base(types);
     Box::into_raw(Box::new(if from_vehicle {
         State::vehicle(s, mode, v, types, allow90)
     } else {
-        State::new(s, mode, v, CompanyID(owner), types, allow90)
+        State::new(s, mode, v, CompanyID::from_base(owner), types, allow90)
     }))
 }
 /// Frees a follower from `openttd_test_follower_new`.
@@ -287,7 +290,11 @@ pub unsafe extern "C" fn openttd_test_follower_follow(
     td: u8,
 ) -> FollowerOutput {
     let state = unsafe { &mut *state };
-    let followed = state.follow(unsafe { &*s }, TileIndex(tile), Trackdir(td));
+    let followed = state.follow(
+        unsafe { &*s },
+        TileIndex::from_base(tile),
+        Trackdir::from_underlying(td),
+    );
     follower_output(state, followed)
 }
 /// The production `MaskReservedTracks` step after a successful follow.
@@ -312,9 +319,9 @@ pub unsafe extern "C" fn openttd_test_follower_speed(
 ) -> i32 {
     get_speed_limit(
         unsafe { &*s },
-        TransportType(mode),
+        TransportType::from_underlying(mode),
         std::ptr::NonNull::new(v).map(VehicleRef),
-        TileIndex(tile),
+        TileIndex::from_base(tile),
         None,
     )
 }
@@ -330,9 +337,9 @@ pub unsafe extern "C" fn openttd_test_platform_length(
     directional: bool,
 ) -> u32 {
     let world = World::new(unsafe { &*s });
-    let tile = TileIndex(tile);
+    let tile = TileIndex::from_base(tile);
     if directional {
-        get_platform_length_in_direction(&world, tile, DiagDirection(dir))
+        get_platform_length_in_direction(&world, tile, DiagDirection::from_underlying(dir))
     } else {
         get_platform_length(&world, station, tile)
     }
@@ -367,7 +374,7 @@ pub unsafe extern "C" fn openttd_test_generate_landscape_abi(
             a,
             frame,
             input,
-            crate::genworld::GenWorldMode(mode),
+            crate::genworld::GenWorldMode::from_underlying(mode),
         )
     })
 }
@@ -385,7 +392,7 @@ pub unsafe extern "C" fn openttd_test_load_heightmap_abi(
         crate::landscape_generation::load_heightmap(
             a,
             input,
-            crate::fileio_type::DetailedFileType(dft),
+            crate::fileio_type::DetailedFileType::from_underlying(dft),
         )
     })
 }
@@ -408,8 +415,12 @@ pub unsafe extern "C" fn openttd_test_town_data_target(
     y: f32,
 ) -> u32 {
     unsafe { &*services }
-        .target(crate::heightmap::HeightmapRotation(rotation), x, y)
-        .0
+        .target(
+            crate::heightmap::HeightmapRotation::from_underlying(rotation),
+            x,
+            y,
+        )
+        .base()
 }
 
 /// `IsMapSurroundedByWater`.
@@ -438,8 +449,12 @@ pub unsafe extern "C" fn openttd_test_clean_up_road_bits(
     bits: u32,
 ) -> u32 {
     u32::from(
-        crate::road::clean_up_road_bits(unsafe { &*shared }, TileIndex(tile), RoadBits(bits as u8))
-            .0,
+        crate::road::clean_up_road_bits(
+            unsafe { &*shared },
+            TileIndex::from_base(tile),
+            RoadBits::from_underlying(bits as u8),
+        )
+        .to_underlying(),
     )
 }
 
@@ -455,7 +470,7 @@ pub unsafe extern "C" fn openttd_test_station_move_sign(
     st: *mut BaseStation,
     tile: u32,
 ) {
-    crate::station::spatial::station_move_sign(unsafe { &*s }, st, TileIndex(tile));
+    crate::station::spatial::station_move_sign(unsafe { &*s }, st, TileIndex::from_base(tile));
 }
 /// `ForAllStationsRadius`, visiting each station through `visit`.
 #[unsafe(no_mangle)]
@@ -468,7 +483,7 @@ pub unsafe extern "C" fn openttd_test_station_radius(
 ) {
     crate::station::spatial::for_all_stations_radius(
         unsafe { &*s },
-        TileIndex(center),
+        TileIndex::from_base(center),
         distance,
         |st| {
             visit(context, st);
@@ -486,8 +501,8 @@ pub unsafe extern "C" fn openttd_test_station_rating_around(
 ) {
     crate::station::spatial::modify_station_rating_around(
         unsafe { &*s },
-        TileIndex(tile),
-        CompanyID(owner),
+        TileIndex::from_base(tile),
+        CompanyID::from_base(owner),
         amount,
         radius,
     );
@@ -546,8 +561,8 @@ pub unsafe extern "C" fn openttd_test_station_rail_area(
     crate::newgrf_station::get_rail_tile_area(
         unsafe { &*s },
         st,
-        crate::tile_type::TileIndex(tile),
-        crate::newgrf_station::TriggerArea(area),
+        crate::tile_type::TileIndex::from_base(tile),
+        crate::newgrf_station::TriggerArea::from_underlying(area),
     )
 }
 
@@ -760,7 +775,7 @@ pub extern "C" fn openttd_test_engine_sprite(
 ) {
     crate::vehicle::EngineRef::of(engine)
         .grf_prop()
-        .set_sprite_group(crate::cargo_type::CargoType(cargo), group);
+        .set_sprite_group(crate::cargo_type::CargoType::from_base(cargo), group);
 }
 /// `SetWagonOverrideSprites` of the live engine record `engine`.
 /// # Safety
@@ -780,7 +795,7 @@ pub unsafe extern "C" fn openttd_test_engine_override(
     };
     crate::engine::bindings::set_wagon_override_sprites(
         crate::vehicle::EngineRef::of(engine),
-        crate::cargo_type::CargoType(cargo),
+        crate::cargo_type::CargoType::from_base(cargo),
         group,
         ids,
     );
@@ -801,8 +816,8 @@ impl ShipYapfProbe {
         crate::ship_yapf::Vehicle::new(
             s,
             self.input,
-            crate::track_type::TrackBits(self.state),
-            Trackdir(self.trackdir),
+            crate::track_type::TrackBits::from_underlying(self.state),
+            Trackdir::from_underlying(self.trackdir),
         )
     }
 }
@@ -825,16 +840,16 @@ pub unsafe extern "C" fn openttd_test_ship_choose_ship_track(
     let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
     let td = crate::ship_yapf::choose_ship_track(
         &v,
-        TileIndex(tile),
-        crate::track_type::TrackdirBits(forward_dirs),
-        crate::track_type::TrackdirBits(reverse_dirs),
+        TileIndex::from_base(tile),
+        crate::track_type::TrackdirBits::from_underlying(forward_dirs),
+        crate::track_type::TrackdirBits::from_underlying(reverse_dirs),
         &mut path_found,
         path_cache,
         &mut best_origin_dir,
     );
     probe.path_found = u8::from(path_found);
-    probe.best_origin_dir = best_origin_dir.0;
-    td.0
+    probe.best_origin_dir = best_origin_dir.to_underlying();
+    td.to_underlying()
 }
 
 /// Run the production `CheckShipReverse` over the probe's input; `trackdir`
@@ -853,7 +868,7 @@ pub unsafe extern "C" fn openttd_test_ship_check_ship_reverse(
     let reverse =
         crate::ship_yapf::check_ship_reverse(&v, (!trackdir.is_null()).then_some(&mut out));
     if !trackdir.is_null() {
-        unsafe { trackdir.write(out.0) };
+        unsafe { trackdir.write(out.to_underlying()) };
     }
     u8::from(reverse)
 }
@@ -875,7 +890,7 @@ pub unsafe extern "C" fn openttd_test_ship_find_water_region_path(
     let v = probe.vehicle(s);
     let path = crate::ship_yapf::find_water_region_path(
         &v,
-        TileIndex(start_tile),
+        TileIndex::from_base(start_tile),
         max_returned_path_length,
     );
     for (index, patch) in path.iter().take(capacity).enumerate() {
@@ -983,8 +998,8 @@ pub unsafe extern "C" fn openttd_test_rail_yapf(
         unsafe { &*s },
         crate::train::Handle::from_record(v),
         safe_tile,
-        TileIndex(tile),
-        Trackdir(td),
+        TileIndex::from_base(tile),
+        Trackdir::from_underlying(td),
         reserve_track,
     );
     let after = [
@@ -1008,6 +1023,6 @@ pub unsafe extern "C" fn openttd_test_rail_yapf(
         red: delta(2),
         restored: delta(3),
         found: u8::from(result.found),
-        td: result.td.0,
+        td: result.td.to_underlying(),
     }
 }

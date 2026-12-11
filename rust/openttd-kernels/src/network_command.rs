@@ -216,10 +216,10 @@ pub extern "C" fn openttd_rust_network_send_command(
 ) {
     send_command(
         s,
-        Commands(cmd),
-        StringID(err_msg),
+        Commands::from_underlying(cmd),
+        StringID::from_base(err_msg),
         callback,
-        CompanyID(company),
+        CompanyID::from_base(company),
         data,
     );
 }
@@ -325,7 +325,7 @@ pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s:
             }
 
             /* We can execute this command */
-            (company.finance.set_current_company)((*cp).company.0);
+            (company.finance.set_current_company)((*cp).company.base());
             (s.execute)(cp, find_callback_index(s, (*cp).callback));
             executed += 1;
         }
@@ -494,16 +494,18 @@ fn send_command_packet(
 ) {
     let s = f.command;
     let check = crate::network_frame::packet_check(f);
-    p.send_uint8(cp.company.0, check);
-    p.send_uint16(u16::from(cp.cmd.0), check);
-    p.send_uint16(cp.err_msg.0 as u16, check);
+    p.send_uint8(cp.company.base(), check);
+    p.send_uint16(u16::from(cp.cmd.to_underlying()), check);
+    p.send_uint16(cp.err_msg.base() as u16, check);
     p.send_buffer(cp.data.as_slice(), check);
 
     let mut callback = find_callback_index(s, cp.callback);
-    if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd.0, callback) {
+    if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd.to_underlying(), callback) {
         debug!(
             net,
-            0, "Unknown callback for command; no callback sent (command: {})", cp.cmd.0
+            0,
+            "Unknown callback for command; no callback sent (command: {})",
+            cp.cmd.to_underlying()
         );
         callback = 0; // _callback_table[0] == nullptr
     }
@@ -522,7 +524,7 @@ fn server_send_command(
         9,
         "client[{}] SendCommand(): cmd={}",
         (f.dispatch.client_id)(cs),
-        cp.cmd.0
+        cp.cmd.to_underlying()
     );
 
     let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_COMMAND);
@@ -541,7 +543,12 @@ fn client_send_command(
     cp: &CommandPacket,
 ) -> NetworkRecvStatus {
     use crate::network_frame::{packet_new, packet_send};
-    debug!(net, 9, "Client::SendCommand(): cmd={}", cp.cmd.0);
+    debug!(
+        net,
+        9,
+        "Client::SendCommand(): cmd={}",
+        cp.cmd.to_underlying()
+    );
 
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_COMMAND);
@@ -565,20 +572,22 @@ fn receive_command(
     let s = f.command;
     let commands = commands(s);
     unsafe {
-        cp.company = CompanyID(packet::recv_uint8(p, f.packet));
-        cp.cmd = Commands(packet::recv_uint16(p, f.packet) as u8);
-        if !(commands.command_valid)(cp.cmd.0) {
+        cp.company = CompanyID::from_base(packet::recv_uint8(p, f.packet));
+        cp.cmd = Commands::from_underlying(packet::recv_uint16(p, f.packet) as u8);
+        if !(commands.command_valid)(cp.cmd.to_underlying()) {
             return Some("invalid command");
         }
-        if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Offline) {
+        if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
+            .test(CommandFlag::Offline)
+        {
             return Some("single-player only command");
         }
-        cp.err_msg = StringID(u32::from(packet::recv_uint16(p, f.packet)));
+        cp.err_msg = StringID::from_base(u32::from(packet::recv_uint16(p, f.packet)));
         let size = packet::recv_buffer_size(p, f.packet);
         let mut bytes = vec![0; size];
         (*p).read_buffer_data(&mut bytes);
         cp.data = (s.sanitize_strings)(
-            cp.cmd.0,
+            cp.cmd.to_underlying(),
             ByteSpan {
                 data: bytes.as_ptr(),
                 size,
@@ -587,7 +596,7 @@ fn receive_command(
         drop(bytes);
 
         let callback = usize::from(packet::recv_uint8(p, f.packet));
-        if callback >= s.callback_count || !(s.has_unpack)(cp.cmd.0, callback) {
+        if callback >= s.callback_count || !(s.has_unpack)(cp.cmd.to_underlying(), callback) {
             return Some("invalid callback");
         }
 
@@ -602,9 +611,9 @@ fn empty_packet() -> CommandPacket {
         data: CommandData::EMPTY,
         callback: std::ptr::null(),
         frame: 0,
-        err_msg: StringID(0),
+        err_msg: StringID::from_base(0),
         company: CompanyID::INVALID,
-        cmd: Commands(0),
+        cmd: Commands::from_underlying(0),
         my_cmd: false,
     }
 }
@@ -627,7 +636,10 @@ pub(crate) fn receive_server(
 
     debug!(
         net,
-        9, "Client::Receive_SERVER_COMMAND(): cmd={}, frame={}", cp.cmd.0, cp.frame
+        9,
+        "Client::Receive_SERVER_COMMAND(): cmd={}, frame={}",
+        cp.cmd.to_underlying(),
+        cp.frame
     );
 
     if let Some(err) = err {
@@ -725,7 +737,7 @@ pub(crate) fn receive_client(
         iconsole_print!(
             CC_WARNING,
             "Dropping client #{} (IP: {}) due to {}.",
-            client_id(ci).0,
+            client_id(ci).to_underlying(),
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
             err
         );
@@ -733,29 +745,31 @@ pub(crate) fn receive_client(
     }
 
     let commands = commands(s);
-    if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Server)
+    if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
+        .test(CommandFlag::Server)
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a server only command {}.",
-            client_id(ci).0,
+            client_id(ci).to_underlying(),
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            cp.cmd.0
+            cp.cmd.to_underlying()
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
 
-    if !CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::Spectator)
-        && !(s.company.shared.company_valid)(cp.company.0)
+    if !CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
+        .test(CommandFlag::Spectator)
+        && !(s.company.shared.company_valid)(cp.company.base())
         && client_id(ci) != ClientID::CLIENT_ID_SERVER
     {
         iconsole_print!(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a non-spectator command {}.",
-            client_id(ci).0,
+            client_id(ci).to_underlying(),
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            cp.cmd.0
+            cp.cmd.to_underlying()
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_KICKED);
     }
@@ -767,7 +781,7 @@ pub(crate) fn receive_client(
      */
     let cca = if cp.cmd == Commands::CMD_COMPANY_CTRL {
         // `std::get<0>` of `CmdCompanyCtrl`'s arguments.
-        CompanyCtrlAction(EndianBufferReader::new(cp.data.as_slice()).read_u8())
+        CompanyCtrlAction::from_underlying(EndianBufferReader::new(cp.data.as_slice()).read_u8())
     } else {
         CompanyCtrlAction::CCA_NEW
     };
@@ -780,9 +794,9 @@ pub(crate) fn receive_client(
         iconsole_print!(
             CC_WARNING,
             "Kicking client #{} (IP: {}) due to calling a command as another company {}.",
-            i32::from(client_playas(ci).0) + 1,
+            i32::from(client_playas(ci).base()) + 1,
             Bytes(unsafe { crate::network_connection::get_client_ip(f, game) }),
-            i32::from(cp.company.0) + 1
+            i32::from(cp.company.base()) + 1
         );
         return send_error(NetworkErrorCode::NETWORK_ERROR_COMPANY_MISMATCH);
     }
@@ -797,7 +811,7 @@ pub(crate) fn receive_client(
             crate::network_server::network_server_send_chat(
                 NetworkAction::NETWORK_ACTION_SERVER_MESSAGE,
                 DestType::DESTTYPE_CLIENT,
-                client_id(ci).0.cast_signed(),
+                client_id(ci).to_underlying().cast_signed(),
                 b"cannot create new company, server full",
                 ClientID::CLIENT_ID_SERVER,
                 0,
@@ -822,8 +836,14 @@ pub(crate) fn receive_client(
         }
     }
 
-    if CommandFlags((commands.command_flags)(cp.cmd.0)).test(CommandFlag::ClientID) {
-        cp.data = (s.replace_client_id)(cp.cmd.0, cp.data.span(), (f.dispatch.client_id)(game));
+    if CommandFlags::from_base((commands.command_flags)(cp.cmd.to_underlying()))
+        .test(CommandFlag::ClientID)
+    {
+        cp.data = (s.replace_client_id)(
+            cp.cmd.to_underlying(),
+            cp.data.span(),
+            (f.dispatch.client_id)(game),
+        );
     }
     unsafe {
         CommandQueue::edit(socket::incoming(game), |q| q.push(cp));
@@ -899,13 +919,13 @@ mod tests {
 
     /// `CMD_COMPANY_ALLOW_LIST_CTRL`'s flags (`company_cmd.h`).
     extern "C" fn allow_list_flags(_: u8) -> u16 {
-        CommandFlags::from_element(CommandFlag::NoEst).0
+        CommandFlags::from_element(CommandFlag::NoEst).base()
     }
     extern "C" fn valid_company(company: u8) -> bool {
         company == 3
     }
     extern "C" fn any_command(cmd: u8) -> bool {
-        Commands(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
+        Commands::from_underlying(cmd) == Commands::CMD_COMPANY_ALLOW_LIST_CTRL
     }
     /// `SanitizeCmdStrings` on the (action, public key) tuple: decoded as
     /// `EndianBufferReader` reads it and encoded again, with the action byte and the key's
@@ -1039,13 +1059,15 @@ mod tests {
                 pending: false,
                 role: 0,
                 server: null_mut(),
-                status: ClientStatus::STATUS_ACTIVE.0,
+                status: ClientStatus::STATUS_ACTIVE.to_underlying(),
                 sync: null_mut(),
                 tcp: null_mut(),
             };
             let mut p = crate::packet::State::new(100, null_mut());
             p.send_bytes(&[3]);
-            p.send_bytes(&u16::from(Commands::CMD_COMPANY_ALLOW_LIST_CTRL.0).to_le_bytes());
+            p.send_bytes(
+                &u16::from(Commands::CMD_COMPANY_ALLOW_LIST_CTRL.to_underlying()).to_le_bytes(),
+            );
             p.send_bytes(&0_u16.to_le_bytes());
             p.send_bytes(&u16::try_from(data.len()).unwrap().to_le_bytes());
             p.send_bytes(data);
@@ -1093,7 +1115,7 @@ mod tests {
             true
         }
         extern "C" fn command_flags(_: u8) -> u16 {
-            CommandFlags::from_element(CommandFlag::Offline).0
+            CommandFlags::from_element(CommandFlag::Offline).base()
         }
         const COMMANDS: crate::services::CommandServices = crate::services::CommandServices {
             command_flags,
@@ -1149,7 +1171,10 @@ mod tests {
             receive_command(&f, &raw mut p, &mut cp),
             Some("single-player only command")
         );
-        assert_eq!((cp.company.0, cp.cmd.0, p.position), (3, 0x34, 3));
+        assert_eq!(
+            (cp.company.base(), cp.cmd.to_underlying(), p.position),
+            (3, 0x34, 3)
+        );
     }
 
     /// `Receive_SERVER_COMMAND` still reads the frame and `my_cmd` after a decode error, then
@@ -1167,7 +1192,7 @@ mod tests {
             pending: false,
             role: 0,
             server: null_mut(),
-            status: crate::network_client::ServerStatus::STATUS_ACTIVE.0,
+            status: crate::network_client::ServerStatus::STATUS_ACTIVE.to_underlying(),
             sync: null_mut(),
             tcp: null_mut(),
         };
@@ -1180,7 +1205,7 @@ mod tests {
         assert_eq!(
             crate::news_func::testing::take(),
             [crate::news_func::testing::Effect::IConsolePrint(
-                crate::console_type::CC_WARNING.0,
+                crate::console_type::CC_WARNING.to_underlying(),
                 b"Dropping server connection due to single-player only command.".to_vec()
             )]
         );
@@ -1191,9 +1216,9 @@ mod tests {
             data: CommandData::from_vec(bytes.to_vec()),
             callback: std::ptr::null(),
             frame,
-            err_msg: StringID(0),
-            company: CompanyID(0),
-            cmd: Commands(0),
+            err_msg: StringID::from_base(0),
+            company: CompanyID::from_base(0),
+            cmd: Commands::from_underlying(0),
             my_cmd: false,
         }
     }

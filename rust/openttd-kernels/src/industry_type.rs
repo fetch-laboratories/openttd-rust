@@ -16,6 +16,7 @@ pub const INDUSTRY_ORIGINAL_NUM_OUTPUTS: usize = 2;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryID(pub u16);
+crate::strong_typedef_type::impl_base!(IndustryID, u16);
 impl IndustryID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u16::MAX);
@@ -38,6 +39,7 @@ impl IndustryID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryType(pub u8);
+crate::strong_typedef_type::impl_base!(IndustryType, u8);
 impl IndustryType {
     /// Maximum per `NewGRF`; bit 7 has special meaning in variables/callbacks.
     pub const NUM_INDUSTRYTYPES_PER_GRF: Self = Self(128);
@@ -53,6 +55,7 @@ impl IndustryType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryGfx(pub u16);
+crate::strong_typedef_type::impl_base!(IndustryGfx, u16);
 impl IndustryGfx {
     /// Limited to 255 so Action3 can later extend this with an extended byte.
     pub const NUM_INDUSTRYTILES_PER_GRF: Self = Self(255);
@@ -73,6 +76,7 @@ pub const INDUSTRY_COMPLETED: i32 = 3;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryRandomTrigger(pub u8);
+crate::enum_type::impl_underlying!(IndustryRandomTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -91,6 +95,7 @@ impl IndustryRandomTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryRandomTriggers(pub u8);
+crate::strong_typedef_type::impl_base!(IndustryRandomTriggers, u8);
 impl IndustryRandomTriggers {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);
@@ -117,6 +122,7 @@ crate::base_bitset_type::impl_bitset_ops!(IndustryRandomTriggers);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAnimationTrigger(pub u8);
+crate::enum_type::impl_underlying!(IndustryAnimationTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -139,6 +145,7 @@ impl IndustryAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAnimationTriggers(pub u8);
+crate::strong_typedef_type::impl_base!(IndustryAnimationTriggers, u8);
 impl IndustryAnimationTriggers {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);

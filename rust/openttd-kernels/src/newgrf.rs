@@ -31,6 +31,7 @@ use std::ptr::NonNull;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CanalFeature(pub u8);
+crate::enum_type::impl_underlying!(CanalFeature, u8);
 impl CanalFeature {
     /// `CF_END`.
     pub const CF_END: Self = Self(9);
@@ -40,6 +41,8 @@ impl CanalFeature {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GrfLoadingStage(pub u8);
+crate::enum_type::impl_underlying!(GrfLoadingStage, u8);
+crate::enum_type::impl_increment!(GrfLoadingStage, u8);
 impl GrfLoadingStage {
     /// `GLS_FILESCAN`.
     pub const GLS_FILESCAN: Self = Self(0);
@@ -61,6 +64,7 @@ impl GrfLoadingStage {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBit(pub u8);
+crate::enum_type::impl_underlying!(GrfMiscBit, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerator names of the original GrfMiscBit (newgrf.h)"
@@ -79,6 +83,7 @@ impl GrfMiscBit {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrfMiscBits(pub u8);
+crate::strong_typedef_type::impl_base!(GrfMiscBits, u8);
 impl GrfMiscBits {
     /// `BaseBitSet::Test`: whether the bit is set.
     #[must_use]
@@ -117,6 +122,7 @@ impl std::ops::BitAnd for GrfMiscBits {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShoreReplacement(pub u8);
+crate::enum_type::impl_underlying!(ShoreReplacement, u8);
 impl ShoreReplacement {
     /// No shore sprites were replaced.
     pub const SHORE_REPLACE_NONE: Self = Self(0);
@@ -125,6 +131,7 @@ impl ShoreReplacement {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TramReplacement(pub u8);
+crate::enum_type::impl_underlying!(TramReplacement, u8);
 impl TramReplacement {
     /// No tram depot graphics were loaded.
     pub const TRAMWAY_REPLACE_DEPOT_NONE: Self = Self(0);
@@ -134,6 +141,7 @@ impl TramReplacement {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GrfSpecFeature(pub u8);
+crate::enum_type::impl_underlying!(GrfSpecFeature, u8);
 
 impl GrfSpecFeature {
     /// `GSF_TRAINS`.
@@ -201,6 +209,7 @@ impl GrfSpecFeature {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GrfSpecFeatures(pub u32);
+crate::strong_typedef_type::impl_base!(GrfSpecFeatures, u32);
 
 impl GrfSpecFeatures {
     /// Empty bit set.

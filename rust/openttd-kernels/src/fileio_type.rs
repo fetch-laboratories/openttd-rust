@@ -6,6 +6,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AbstractFileType(pub u8);
+crate::enum_type::impl_underlying!(AbstractFileType, u8);
 impl AbstractFileType {
     /// old or new savegame
     pub(crate) const FT_SAVEGAME: Self = Self(1);
@@ -20,6 +21,7 @@ impl AbstractFileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DetailedFileType(pub u8);
+crate::enum_type::impl_underlying!(DetailedFileType, u8);
 impl DetailedFileType {
     /// Old save game or scenario file.
     pub(crate) const DFT_OLD_GAME_FILE: Self = Self(0);
@@ -36,6 +38,7 @@ impl DetailedFileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SaveLoadOperation(pub u8);
+crate::enum_type::impl_underlying!(SaveLoadOperation, u8);
 impl SaveLoadOperation {
     /// File is being loaded.
     pub(crate) const SLO_LOAD: Self = Self(1);
@@ -45,6 +48,7 @@ impl SaveLoadOperation {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Subdirectory(pub u8);
+crate::enum_type::impl_underlying!(Subdirectory, u8);
 impl Subdirectory {
     /// Subdirectory for all base data (base sets, intro game)
     pub const BASESET_DIR: Self = Self(7);

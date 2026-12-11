@@ -98,6 +98,7 @@ crate::abi::layouts! {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerStatus(pub u8);
+crate::enum_type::impl_underlying!(ServerStatus, u8);
 
 #[allow(
     dead_code,
@@ -139,19 +140,19 @@ pub(crate) fn set_status(game: *mut socket::GameSocket, status: ServerStatus) {
 
 /// `_network_join.company`.
 fn join_company(s: &Services) -> CompanyID {
-    CompanyID(unsafe { s.join_company.read() })
+    CompanyID::from_base(unsafe { s.join_company.read() })
 }
 /// `_network_join_status`.
-fn set_join_status(s: &Services, value: NetworkJoinStatus) {
-    unsafe { s.join_status.write(value.0) };
+pub(crate) fn set_join_status(s: &Services, value: NetworkJoinStatus) {
+    unsafe { s.join_status.write(value.to_underlying()) };
 }
 /// `_network_own_client_id`.
 pub(crate) fn own_client_id(s: &Services) -> ClientID {
-    ClientID(unsafe { s.own_client_id.read() })
+    ClientID::from_underlying(unsafe { s.own_client_id.read() })
 }
 /// Stores `_network_own_client_id`.
-fn set_own_client_id(s: &Services, client_id: ClientID) {
-    unsafe { s.own_client_id.write(client_id.0) };
+pub(crate) fn set_own_client_id(s: &Services, client_id: ClientID) {
+    unsafe { s.own_client_id.write(client_id.to_underlying()) };
 }
 /// A packet of `kind` with no payload, sent to the server.
 fn send_empty(f: &FrameServices, kind: PacketGameType) -> NetworkRecvStatus {
@@ -190,7 +191,7 @@ pub(crate) fn send_identify(s: &Services, f: &FrameServices) -> NetworkRecvStatu
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_IDENTIFY);
     packet_send_string(f, &mut p, (s.client_name)()); // Client name
-    p.send_uint8(join_company(s).0, packet_check(f)); // PlayAs
+    p.send_uint8(join_company(s).base(), packet_check(f)); // PlayAs
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -224,12 +225,17 @@ pub(crate) fn send_map_ok(f: &FrameServices) -> NetworkRecvStatus {
 
 /// `ClientNetworkGameSocketHandler::SendError`: send an error-packet over the network.
 pub(crate) fn send_error(f: &FrameServices, errorno: NetworkErrorCode) -> NetworkRecvStatus {
-    debug!(net, 9, "Client::SendError(): errorno={}", errorno.0);
+    debug!(
+        net,
+        9,
+        "Client::SendError(): errorno={}",
+        errorno.to_underlying()
+    );
 
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_ERROR);
 
-    p.send_uint8(errorno.0, packet_check(f));
+    p.send_uint8(errorno.to_underlying(), packet_check(f));
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -291,7 +297,8 @@ pub(crate) fn receive_server_error(
     game: *mut socket::GameSocket,
     p: *mut PacketState,
 ) -> NetworkRecvStatus {
-    const NETWORK_ERROR_STRINGS: [StringID; NetworkErrorCode::NETWORK_ERROR_END.0 as usize] = [
+    const NETWORK_ERROR_STRINGS: [StringID;
+        NetworkErrorCode::NETWORK_ERROR_END.to_underlying() as usize] = [
         STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_GENERAL
         STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_DESYNC
         STR_NETWORK_ERROR_LOSTCONNECTION,      // NETWORK_ERROR_SAVEGAME_FAILED
@@ -317,12 +324,17 @@ pub(crate) fn receive_server_error(
         STR_NETWORK_ERROR_SERVER_ERROR,        // NETWORK_ERROR_NO_AUTHENTICATION_METHOD_AVAILABLE
     ];
 
-    let error = NetworkErrorCode(unsafe { packet::recv_uint8(p, f.packet) });
+    let error = NetworkErrorCode::from_underlying(unsafe { packet::recv_uint8(p, f.packet) });
 
-    debug!(net, 9, "Client::Receive_SERVER_ERROR(): error={}", error.0);
+    debug!(
+        net,
+        9,
+        "Client::Receive_SERVER_ERROR(): error={}",
+        error.to_underlying()
+    );
 
     let err = NETWORK_ERROR_STRINGS
-        .get(usize::from(error.0))
+        .get(usize::from(error.to_underlying()))
         .copied()
         .unwrap_or(STR_NETWORK_ERROR_LOSTCONNECTION);
     /* In case of kicking a client, we assume there is a kick message in the packet if we can read one byte */
@@ -430,13 +442,16 @@ pub(crate) fn receive_server_welcome(
     debug!(net, 9, "Client::status = AUTHORIZED");
     set_status(game, ServerStatus::STATUS_AUTHORIZED);
 
-    set_own_client_id(s, ClientID(unsafe { packet::recv_uint32(p, f.packet) }));
+    set_own_client_id(
+        s,
+        ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) }),
+    );
 
     debug!(
         net,
         9,
         "Client::Receive_SERVER_WELCOME(): client_id={}",
-        own_client_id(s).0
+        own_client_id(s).to_underlying()
     );
 
     /* Start receiving the map */
@@ -661,7 +676,7 @@ pub(crate) fn map_loaded(
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
     if join_company(s) == CompanyID::NEW_COMPANY
-        || !(f.command.company.shared.company_valid)(join_company(s).0)
+        || !(f.command.company.shared.company_valid)(join_company(s).base())
     {
         crate::company::set_local_company(f.command.company, CompanyID::SPECTATOR);
 
@@ -694,11 +709,13 @@ pub(crate) fn receive_server_error_quit(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let client_id = ClientID(unsafe { packet::recv_uint32(p, f.packet) });
+    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) });
 
     debug!(
         net,
-        9, "Client::Receive_SERVER_ERROR_QUIT(): client_id={}", client_id.0
+        9,
+        "Client::Receive_SERVER_ERROR_QUIT(): client_id={}",
+        client_id.to_underlying()
     );
 
     let ci = ClientInfo::get_by_client_id(f.command.company.shared, client_id);
@@ -711,14 +728,21 @@ pub(crate) fn receive_server_error_quit(
             unsafe { ci.client_name(f.connection) },
             b"",
             StringParameterData::Integer(u64::from(
-                get_network_error_msg(NetworkErrorCode(unsafe { packet::recv_uint8(p, f.packet) }))
-                    .0,
+                get_network_error_msg(NetworkErrorCode::from_underlying(unsafe {
+                    packet::recv_uint8(p, f.packet)
+                }))
+                .base(),
             )),
         );
         (s.delete_info)(ci.as_ptr());
     }
 
-    invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+    invalidate_window_data(
+        WindowClass::WC_CLIENT_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -734,18 +758,22 @@ pub(crate) fn receive_server_quit(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let client_id = ClientID(unsafe { packet::recv_uint32(p, f.packet) });
+    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) });
 
     debug!(
         net,
-        9, "Client::Receive_SERVER_QUIT(): client_id={}", client_id.0
+        9,
+        "Client::Receive_SERVER_QUIT(): client_id={}",
+        client_id.to_underlying()
     );
 
     let ci = ClientInfo::get_by_client_id(f.command.company.shared, client_id);
     if ci.is_null() {
         debug!(
             net,
-            1, "Unknown client ({}) is leaving the game", client_id.0
+            1,
+            "Unknown client ({}) is leaving the game",
+            client_id.to_underlying()
         );
     } else {
         network_text_message(
@@ -755,12 +783,17 @@ pub(crate) fn receive_server_quit(
             // SAFETY: A known client's info lives until the `delete_info` below.
             unsafe { ci.client_name(f.connection) },
             b"",
-            StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.0)),
+            StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
         );
         (s.delete_info)(ci.as_ptr());
     }
 
-    invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+    invalidate_window_data(
+        WindowClass::WC_CLIENT_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 
     /* If we come here it means we could not locate the client.. strange :s */
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -776,11 +809,13 @@ pub(crate) fn receive_server_join(
         return NetworkRecvStatus::NETWORK_RECV_STATUS_MALFORMED_PACKET;
     }
 
-    let client_id = ClientID(unsafe { packet::recv_uint32(p, f.packet) });
+    let client_id = ClientID::from_underlying(unsafe { packet::recv_uint32(p, f.packet) });
 
     debug!(
         net,
-        9, "Client::Receive_SERVER_JOIN(): client_id={}", client_id.0
+        9,
+        "Client::Receive_SERVER_JOIN(): client_id={}",
+        client_id.to_underlying()
     );
 
     let ci = ClientInfo::get_by_client_id(f.command.company.shared, client_id);
@@ -797,7 +832,12 @@ pub(crate) fn receive_server_join(
         );
     }
 
-    invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+    invalidate_window_data(
+        WindowClass::WC_CLIENT_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -845,7 +885,8 @@ pub(crate) fn receive_server_newgame(
          * This way reconnects should be spread out a bit. */
         #[allow(clippy::cast_possible_truncation)]
         unsafe {
-            s.reconnect.write((own_client_id(s).0 % 16 + 1) as u8);
+            s.reconnect
+                .write((own_client_id(s).to_underlying() % 16 + 1) as u8);
         };
         show_error_message(
             &get_encoded_string(STR_NETWORK_MESSAGE_SERVER_REBOOT, &[]),
@@ -911,7 +952,7 @@ pub extern "C" fn openttd_rust_network_client_close(
     game: *mut socket::GameSocket,
     status: u8,
 ) -> u8 {
-    close_connection(s, f, game, NetworkRecvStatus(status)).0
+    close_connection(s, f, game, NetworkRecvStatus::from_underlying(status)).to_underlying()
 }
 
 /// `ClientNetworkGameSocketHandler::ClientError`: handle an error coming from the client side.
@@ -1213,16 +1254,20 @@ mod tests {
             str: Vec::new(),
             data,
         };
-        let client_list =
-            Window::InvalidateWindowData(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+        let client_list = Window::InvalidateWindowData(
+            WindowClass::WC_CLIENT_LIST,
+            WindowNumber::from_base(0),
+            0,
+            false,
+        );
         crate::news_func::testing::take();
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(window));
 
-        let mut p = packet(5, NetworkErrorCode::NETWORK_ERROR_KICKED.0);
+        let mut p = packet(5, NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying());
         receive_server_error_quit(client, &f, game, &raw mut p);
         assert_eq!(p.position, 5);
-        let mut p = packet(6, NetworkErrorCode::NETWORK_ERROR_KICKED.0);
+        let mut p = packet(6, NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying());
         receive_server_error_quit(client, &f, game, &raw mut p);
         assert_eq!(p.position, 4);
         receive_server_quit(client, &f, game, &mut packet(5, 0));
@@ -1238,13 +1283,13 @@ mod tests {
             calls,
             [
                 Call::News(vec![leave(Parameter::Integer(u64::from(
-                    STR_NETWORK_ERROR_CLIENT_KICKED.0
+                    STR_NETWORK_ERROR_CLIENT_KICKED.base()
                 )))]),
                 Call::DeleteInfo(0x50),
                 Call::Window(client_list),
                 Call::Window(client_list),
                 Call::News(vec![leave(Parameter::Integer(u64::from(
-                    STR_NETWORK_MESSAGE_CLIENT_LEAVING.0
+                    STR_NETWORK_MESSAGE_CLIENT_LEAVING.base()
                 )))]),
                 Call::DeleteInfo(0x50),
                 Call::Window(client_list),
@@ -1319,13 +1364,13 @@ mod tests {
             p.position
         };
         let shown = |summary: StringID, detailed: Vec<u8>| Effect::ShowErrorMessage {
-            summary_msg: encoded(summary.0, &[]),
+            summary_msg: encoded(summary.base(), &[]),
             detailed_msg: detailed,
-            wl: WarningLevel::WL_CRITICAL.0,
+            wl: WarningLevel::WL_CRITICAL.to_underlying(),
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: CompanyID::INVALID.0,
+            company: CompanyID::INVALID.base(),
         };
         // The original's table, in error-code order, then the fallback past its end.
         let expected = [
@@ -1360,10 +1405,10 @@ mod tests {
             assert_eq!(take(), [shown(string, Vec::new())], "error code {code}");
         }
 
-        let kicked = NetworkErrorCode::NETWORK_ERROR_KICKED.0;
+        let kicked = NetworkErrorCode::NETWORK_ERROR_KICKED.to_underlying();
         let kick = strings::STR_NETWORK_ERROR_KICKED;
-        let detail =
-            |text: &[u8]| encoded(strings::STR_NETWORK_ERROR_KICK_MESSAGE.0, &[Param::S(text)]);
+        let kick_message = strings::STR_NETWORK_ERROR_KICK_MESSAGE.base();
+        let detail = |text: &[u8]| encoded(kick_message, &[Param::S(text)]);
         assert_eq!(receive(&[kicked]), 1);
         assert_eq!(take(), [shown(kick, Vec::new())]);
         assert_eq!(receive(&[kicked, 0]), 2);

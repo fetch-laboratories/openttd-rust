@@ -123,10 +123,10 @@ pub extern "C" fn openttd_rust_command_leave() {
 /// Do not even think about executing out-of-bounds tile-commands: the test of `Do` and
 /// `InternalPost` before any nesting.
 fn tile_rejected(shared: &crate::services::Services, tile: TileIndex, all_tiles: bool) -> bool {
-    if tile == TileIndex(0) {
+    if tile == 0 {
         return false;
     }
-    tile.0 >= shared.map_size()
+    tile >= shared.map_size()
         || (!crate::map_func::World::new(shared).is_valid_tile(tile) && !all_tiles)
 }
 
@@ -138,7 +138,11 @@ pub extern "C" fn openttd_rust_command_tile_rejected(
     tile: u32,
     all_tiles: bool,
 ) -> u8 {
-    u8::from(tile_rejected(s.shared, TileIndex(tile), all_tiles))
+    u8::from(tile_rejected(
+        s.shared,
+        TileIndex::from_base(tile),
+        all_tiles,
+    ))
 }
 
 /// `CommandHelperBase::InternalDoBefore`: prepare for calling a command proc. `top_level`:
@@ -246,9 +250,15 @@ pub(crate) fn command_do_discard(
     unsafe {
         let table = &*(shared.station_commands)();
         with_cost(&*table.cost, |out| {
-            command_do(&*table.command, out, TileIndex(0), flags, |flags| {
-                body(out, flags);
-            });
+            command_do(
+                &*table.command,
+                out,
+                TileIndex::from_base(0),
+                flags,
+                |flags| {
+                    body(out, flags);
+                },
+            );
         });
     }
 }
@@ -259,7 +269,7 @@ pub(crate) fn command_do_discard(
 #[allow(unsafe_code)] // The native export.
 pub extern "C" fn openttd_rust_command_do_test(s: &CommandServices, top: bool, flags: u16) -> u8 {
     /* Only execute the test call if it's toplevel, or we're not execing. */
-    let test = top || !DoCommandFlags(flags).test(DoCommandFlag::Execute);
+    let test = top || !DoCommandFlags::from_base(flags).test(DoCommandFlag::Execute);
     internal_do_before(s, top, test);
     u8::from(test)
 }
@@ -278,7 +288,7 @@ pub unsafe extern "C" fn openttd_rust_command_do_tested(
     flags: u16,
     top: bool,
 ) -> u8 {
-    let (res, flags) = (Cost(result, s.cost), DoCommandFlags(flags));
+    let (res, flags) = (Cost(result, s.cost), DoCommandFlags::from_base(flags));
     internal_do_after(s, res, flags, top, true); // Can modify res.
     if !res.ok() || !flags.test(DoCommandFlag::Execute) {
         return 0;
@@ -299,14 +309,20 @@ pub unsafe extern "C" fn openttd_rust_command_do_executed(
     flags: u16,
     top: bool,
 ) {
-    internal_do_after(s, Cost(result, s.cost), DoCommandFlags(flags), top, false);
+    internal_do_after(
+        s,
+        Cost(result, s.cost),
+        DoCommandFlags::from_base(flags),
+        top,
+        false,
+    );
 }
 
 /// `IsCommandAllowedWhilePaused`: returns whether the command is allowed while the game is
 /// paused.
 pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands) -> bool {
     /* Lookup table for the command types that are allowed for a given pause level setting. */
-    const COMMAND_TYPE_LOOKUP: [CommandPauseLevel; CommandType::End.0 as usize] = [
+    const COMMAND_TYPE_LOOKUP: [CommandPauseLevel; CommandType::End.to_underlying() as usize] = [
         CommandPauseLevel::AllActions,     // CommandType::LandscapeConstruction
         CommandPauseLevel::NoLandscaping,  // CommandType::VehicleConstruction
         CommandPauseLevel::NoLandscaping,  // CommandType::MoneyManagement
@@ -318,9 +334,9 @@ pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands
         CommandPauseLevel::NoActions,      // CommandType::Cheat
     ];
 
-    assert_with(|| (s.command_valid)(cmd.0));
+    assert_with(|| (s.command_valid)(cmd.to_underlying()));
     crate::session::game_mode() == GameMode::GM_EDITOR
-        || COMMAND_TYPE_LOOKUP[usize::from((s.command_type)(cmd.0))]
+        || COMMAND_TYPE_LOOKUP[usize::from((s.command_type)(cmd.to_underlying()))]
             <= command_pause_level(s.shared)
 }
 
@@ -328,14 +344,14 @@ pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands
 #[allow(unsafe_code, reason = "a field-sized load of a live setting")]
 fn command_pause_level(shared: &crate::services::Services) -> CommandPauseLevel {
     // SAFETY: The catalog's address of a live setting.
-    CommandPauseLevel(unsafe { shared.settings().command_pause_level.read() })
+    CommandPauseLevel::from_underlying(unsafe { shared.settings().command_pause_level.read() })
 }
 
 impl CompanyBackup {
     /// `Backup(T &original)`: backup variable.
     fn new(s: &CommandServices) -> Self {
         Self {
-            original_value: CompanyID((s.shared.current_company)()),
+            original_value: CompanyID::from_base((s.shared.current_company)()),
             valid: 1,
         }
     }
@@ -343,12 +359,12 @@ impl CompanyBackup {
     /// all, it ensures that the variable is only modified while backupped.
     fn change(&self, s: &CommandServices, new_value: CompanyID) {
         assert_with(|| self.valid != 0);
-        (s.finance.set_current_company)(new_value.0);
+        (s.finance.set_current_company)(new_value.base());
     }
     /// `Revert`: revert the variable to its original value, but do not mark it as restored.
     fn revert(&self, s: &CommandServices) {
         assert_with(|| self.valid != 0);
-        (s.finance.set_current_company)(self.original_value.0);
+        (s.finance.set_current_company)(self.original_value.base());
     }
     /// `Trash`: trash the backup. The variable shall not be restored anymore.
     fn trash(&mut self) {
@@ -363,7 +379,7 @@ impl CompanyBackup {
     /// `Verify`: check whether the variable is currently equals the backup.
     fn verify(&self, s: &CommandServices) -> bool {
         assert_with(|| self.valid != 0);
-        self.original_value == CompanyID((s.shared.current_company)())
+        self.original_value == CompanyID::from_base((s.shared.current_company)())
     }
 }
 
@@ -371,7 +387,7 @@ impl CompanyBackup {
 /// `InternalExecuteProcessResult`: "Make sure we're not messing things up here."
 fn company_unchanged(s: &CommandServices, execution: &Execution) -> bool {
     if execution.cmd_flags.any(server_or_spectator()) {
-        CompanyID((s.shared.current_company)()) == CompanyID::SPECTATOR
+        CompanyID::from_base((s.shared.current_company)()) == CompanyID::SPECTATOR
     } else {
         execution.cur_company.verify(s)
     }
@@ -392,10 +408,10 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
     /* If the company isn't valid it may only do server command or start a new company!
      * The server will ditch any server commands a client sends to it, so effectively
      * this guards the server from executing functions for an invalid company. */
-    let current_company = CompanyID((s.shared.current_company)());
+    let current_company = CompanyID::from_base((s.shared.current_company)());
     if crate::session::game_mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
-        && !(s.shared.company_valid)(current_company.0)
+        && !(s.shared.company_valid)(current_company.base())
         && (current_company != Owner::DEITY || !execution.cmd_flags.test(CommandFlag::Deity))
     {
         return false;
@@ -524,10 +540,10 @@ fn internal_execute_process_result(
     }
 
     /* update last build coordinate of company. */
-    if execution.tile != TileIndex(0) {
+    if execution.tile != 0 {
         // SAFETY: The getter returns the process-lifetime company table.
         let identity = unsafe { &*(s.company)() }.identity;
-        let c = (identity.company_if_valid)(CompanyID((s.shared.current_company)()));
+        let c = (identity.company_if_valid)(CompanyID::from_base((s.shared.current_company)()));
         if !c.is_null() {
             (identity.set_last_build_coordinate)(c, execution.tile);
         }
@@ -538,7 +554,8 @@ fn internal_execute_process_result(
     /* Record if there was a command issues during pause; ignore pause/other setting related changes. */
     let mut pause_mode = crate::session::pause_mode();
     if pause_mode.any()
-        && CommandType((s.command_type)(execution.cmd.0)) != CommandType::ServerSetting
+        && CommandType::from_underlying((s.command_type)(execution.cmd.to_underlying()))
+            != CommandType::ServerSetting
     {
         pause_mode.set(PauseMode::CommandDuringPause);
         crate::session::set_pause_mode(pause_mode);
@@ -718,10 +735,10 @@ pub extern "C" fn openttd_rust_command_admit(
 ) -> Admission {
     let (err, estimate_only, only_sending) = internal_post_before(
         s,
-        Commands(cmd),
-        CommandFlags(cmd_flags),
-        TileIndex(tile),
-        StringID(err_message),
+        Commands::from_underlying(cmd),
+        CommandFlags::from_base(cmd_flags),
+        TileIndex::from_base(tile),
+        StringID::from_base(err_message),
         network_command,
     );
     Admission {
@@ -751,7 +768,7 @@ fn internal_post_result(
 
     if !res.ok() {
         /* Only show the error when it's for us. */
-        if estimate_only || (is_local_company(s.shared) && err_message.0 != 0 && my_cmd) {
+        if estimate_only || (is_local_company(s.shared) && err_message.base() != 0 && my_cmd) {
             let summary = crate::strings_func::get_encoded_string(err_message, &[]);
             let summary = summary.as_bytes();
             (s.error_message)(
@@ -767,7 +784,7 @@ fn internal_post_result(
     } else if estimate_only {
         (s.estimate)(res.money(), x, y);
     } else if !only_sending
-        && tile != TileIndex(0)
+        && tile != 0
         && is_local_company(s.shared)
         && crate::session::game_mode() != GameMode::GM_EDITOR
     {
@@ -799,10 +816,10 @@ pub unsafe extern "C" fn openttd_rust_command_posted(
     internal_post_result(
         s,
         Cost(result.cast_mut(), s.cost),
-        TileIndex(tile),
+        TileIndex::from_base(tile),
         estimate_only,
         only_sending,
-        StringID(err_message),
+        StringID::from_base(err_message),
         my_cmd,
     );
 }
@@ -826,11 +843,11 @@ pub(crate) fn log_command_execution(
             .cast_unsigned(),
         crate::timer_game_common::economy_date_fract(),
         (s.shared.current_company)(),
-        cmd.0,
-        err_message.0,
+        cmd.to_underlying(),
+        err_message.base(),
         crate::debug::Bytes(&format_array_as_hex(args)),
         // SAFETY: `GetCommandName` views the static command table.
-        crate::debug::Bytes(unsafe { (s.command_name)(cmd.0).bytes() })
+        crate::debug::Bytes(unsafe { (s.command_name)(cmd.to_underlying()).bytes() })
     );
 }
 
@@ -856,7 +873,13 @@ pub unsafe extern "C" fn openttd_rust_command_log_execution(
 ) {
     // SAFETY: The caller's contract.
     let args = unsafe { args.bytes() };
-    log_command_execution(s, Commands(cmd), StringID(err_message), args, failed);
+    log_command_execution(
+        s,
+        Commands::from_underlying(cmd),
+        StringID::from_base(err_message),
+        args,
+        failed,
+    );
 }
 
 /// Own one independently constructed native result for a synchronous nested call.
@@ -902,7 +925,7 @@ pub(crate) trait PostedCommand: Sized {
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags);
     /// The first argument, where it is a `TileIndex`.
     fn tile(&self) -> TileIndex {
-        TileIndex(0)
+        TileIndex::from_base(0)
     }
     /// `SetClientIds`: set all invalid `ClientID`s to the proper value.
     fn set_client_ids(&mut self) {}
@@ -935,9 +958,9 @@ pub(crate) fn internal_post<C: PostedCommand>(
     mut args: C,
 ) -> bool {
     /* `Post(args)` is `InternalPost(0, nullptr, true, false, args)`. */
-    let (err_message, my_cmd, network_command) = (StringID(0), true, false);
+    let (err_message, my_cmd, network_command) = (StringID::from_base(0), true, false);
     let s = (p.command)();
-    let flags = CommandFlags((s.command_flags)(C::CMD.0));
+    let flags = CommandFlags::from_base((s.command_flags)(C::CMD.to_underlying()));
 
     /* Where to show the message? */
     let tile = args.tile();
@@ -1004,7 +1027,7 @@ fn execute<C: PostedCommand>(
     assert_with(is_top_level);
 
     /* Command flags are used internally */
-    let cmd_flags = CommandFlags((s.command_flags)(C::CMD.0));
+    let cmd_flags = CommandFlags::from_base((s.command_flags)(C::CMD.to_underlying()));
 
     if cmd_flags.test(CommandFlag::ClientID) {
         /* Make sure arguments are properly set to a ClientID also when processing external commands. */
@@ -1051,7 +1074,7 @@ fn execute<C: PostedCommand>(
             C::CMD,
             err_message,
             std::ptr::null(),
-            CompanyID((s.shared.current_company)()),
+            CompanyID::from_base((s.shared.current_company)()),
             ByteSpan {
                 data: args.as_ptr(),
                 size: args.len(),
@@ -1214,8 +1237,8 @@ mod money_tests {
                     money: 50,
                     expense: ExpensesType::EXPENSES_CONSTRUCTION,
                 };
-                run(&command, &mut result, flags, flags.0 != 0, test);
-                assert!(result.ok, "flags {:#x} test {test}", flags.0);
+                run(&command, &mut result, flags, flags.base() != 0, test);
+                assert!(result.ok, "flags {:#x} test {test}", flags.base());
             }
         }
     }
@@ -1296,7 +1319,7 @@ mod money_tests {
             (
                 false,
                 21,
-                Some(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0)
+                Some(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base())
             )
         );
 
@@ -1328,7 +1351,8 @@ mod money_tests {
         }
         assert_eq!(owner.money, 16);
         assert_eq!(
-            owner.yearly_expenses[0][usize::from(ExpensesType::EXPENSES_CONSTRUCTION.0)],
+            owner.yearly_expenses[0]
+                [usize::from(ExpensesType::EXPENSES_CONSTRUCTION.to_underlying())],
             5
         );
         assert_eq!(
@@ -1371,7 +1395,9 @@ mod lifecycle_tests {
             crate::timer_game_common::economy_date(),
             crate::timer_game_common::economy_date_fract(),
         );
-        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(0x1234));
+        crate::timer_game_common::set_economy_date(
+            crate::timer_game_economy::EconomyDate::from_base(0x1234),
+        );
         crate::timer_game_common::set_economy_date_fract(0x1A);
         let shared: &'static _ = Box::leak(Box::new(crate::services::Services {
             current_company: company_three,
@@ -1384,11 +1410,11 @@ mod lifecycle_tests {
         log_command_execution(
             &s,
             Commands::CMD_PAUSE,
-            StringID(0xBEEF),
+            StringID::from_base(0xBEEF),
             &[0x01, 0xAB],
             false,
         );
-        log_command_execution(&s, Commands::CMD_PAUSE, StringID(0), &[], true);
+        log_command_execution(&s, Commands::CMD_PAUSE, StringID::from_base(0), &[], true);
         crate::timer_game_common::set_economy_date(saved.0);
         crate::timer_game_common::set_economy_date_fract(saved.1);
         let line = |text: &str| ("desync".to_owned(), 1, text.as_bytes().to_vec());

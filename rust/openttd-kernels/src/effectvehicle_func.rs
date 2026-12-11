@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EffectVehicleType(pub u8);
+crate::enum_type::impl_underlying!(EffectVehicleType, u8);
 impl EffectVehicleType {
     /// Smoke of power plant (industry).
     pub const EV_CHIMNEY_SMOKE: Self = Self(0);

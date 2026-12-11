@@ -30,6 +30,9 @@ pub struct CompanyManagerFace {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CompanyID(pub u8);
+crate::strong_typedef_type::impl_base!(CompanyID, u8);
+crate::enum_type::impl_increment!(CompanyID, u8);
+crate::strong_typedef_type::impl_base_compare!(CompanyID, u8);
 impl CompanyID {
     /// Native first company ID.
     pub const BEGIN: Self = Self(0);
@@ -44,6 +47,7 @@ pub type Owner = CompanyID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CompanyMask(pub u16);
+crate::strong_typedef_type::impl_base!(CompanyMask, u16);
 impl CompanyMask {
     /// `BaseBitSet::MASK` of `CompanyMask`: every bit of its `uint16_t` storage.
     pub const MASK: u16 = u16::MAX;
@@ -126,6 +130,7 @@ pub const MAX_HISTORY_QUARTERS: usize = 24;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CompanyRemoveReason(pub u8);
+crate::enum_type::impl_underlying!(CompanyRemoveReason, u8);
 impl CompanyRemoveReason {
     /// The company is manually removed.
     pub const CRR_MANUAL: Self = Self(0);
@@ -144,6 +149,7 @@ impl CompanyRemoveReason {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompanyCtrlAction(pub u8);
+crate::enum_type::impl_underlying!(CompanyCtrlAction, u8);
 impl CompanyCtrlAction {
     /// Create a new company.
     pub const CCA_NEW: Self = Self(0);
@@ -159,6 +165,7 @@ impl CompanyCtrlAction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompanyAllowListCtrlAction(pub u8);
+crate::enum_type::impl_underlying!(CompanyAllowListCtrlAction, u8);
 impl CompanyAllowListCtrlAction {
     /// Create a public key.
     pub const CALCA_ADD: Self = Self(0);

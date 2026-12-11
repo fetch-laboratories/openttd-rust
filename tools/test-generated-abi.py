@@ -444,6 +444,166 @@ class GeneratedAbiTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, error):
                         GENERATOR["generate"](root)
 
+    def test_shared_record_scalar_wrappers_resolve_in_the_record_module(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            (rust / "script").mkdir(parents=True)
+            transparent = "#[repr(transparent)]\n#[derive(Clone, Copy)]\n"
+            (rust / "rail_type.rs").write_text(
+                transparent
+                + "pub struct RailType(u8);\n"
+                + transparent
+                + "pub struct Private(u16);\n"
+                + transparent
+                + "pub struct Crate(pub(crate) u64);\n"
+            )
+            (rust / "script/rail.rs").write_text(
+                transparent + "pub struct RailType(pub(crate) i32);\n"
+            )
+            (rust / "company_type.rs").write_text(
+                transparent + "pub struct CompanyID(pub u8);\n"
+                "pub type Owner = CompanyID;\n"
+            )
+            source = rust / "probe.rs"
+            prefix = (
+                "use crate::rail_type::{Private as Renamed, RailType};\n"
+                "use crate::company_type::Owner;\n"
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+            )
+            source.write_text(
+                prefix
+                + "pub imported: RailType,\n"
+                + "pub renamed: Renamed,\n"
+                + "pub visible: Crate,\n"
+                + "pub qualified: crate::script::rail::RailType,\n"
+                + "pub alias: Owner,\n"
+                + "pub local: crate::company_type::Owner,\n"
+                + "    }\n}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            for field, native in (
+                ("imported", "uint8_t"),
+                ("renamed", "uint16_t"),
+                ("visible", "uint64_t"),
+                ("qualified", "int32_t"),
+                ("alias", "uint8_t"),
+                ("local", "uint8_t"),
+            ):
+                with self.subTest(field=field):
+                    self.assertIn(f"\t{native} {field};\n", header)
+            with self.subTest(error="two candidates name both"):
+                source.write_text(prefix + "pub twice: RailType,\n    }\n}\n")
+                source.write_text(
+                    source.read_text().replace(
+                        "use crate::rail_type::{Private as Renamed, RailType};\n", ""
+                    )
+                )
+                with self.assertRaisesRegex(
+                    ValueError,
+                    "ambiguous record field type: RailType in rail_type, script::rail",
+                ):
+                    GENERATOR["generate"](root)
+
+    def test_shared_record_scalars_follow_relative_imports_reexports_and_scope(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            (rust / "outer").mkdir(parents=True)
+            transparent = "#[repr(transparent)]\n"
+            (rust / "outer/model.rs").write_text(
+                transparent + "pub struct RailType(u8);\n"
+            )
+            (rust / "script.rs").write_text(
+                transparent + "pub struct RailType(pub(crate) i32);\n"
+            )
+            (rust / "facade.rs").write_text("pub use crate::outer::model::RailType;\n")
+            (rust / "outer/probe.rs").write_text(
+                "use super::model::{RailType as Rail};\n"
+                "use crate::script::RailType;\n"
+                "pub type Through = crate::facade::RailType;\n"
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+                "pub relative: Rail,\n"
+                "pub reexported: Through,\n"
+                "pub outer: RailType,\n"
+                "    }\n}\n"
+                "#[cfg(test)]\nmod tests {\n"
+                "    use crate::outer::model::RailType;\n"
+                "    const BRACE: char = '}';\n"
+                "}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            for field, native in (
+                ("relative", "uint8_t"),
+                ("reexported", "uint8_t"),
+                ("outer", "int32_t"),
+            ):
+                with self.subTest(field=field):
+                    self.assertIn(f"\t{native} {field};\n", header)
+
+    def test_a_qualified_scalar_is_not_a_record_of_the_same_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            rust.mkdir(parents=True)
+            (rust / "game.rs").write_text("#[repr(transparent)]\npub struct Id(u8);\n")
+            (rust / "script.rs").write_text(
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"ScriptId" ["probe"] => pub struct Id {\n'
+                "pub value: u32,\n    }\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+                "pub game: crate::game::Id,\n"
+                "pub game_pointer: *mut crate::game::Id,\n"
+                "pub script: Id,\n    }\n}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            self.assertIn("\tuint8_t game;\n", header)
+            self.assertIn("\tuint8_t *game_pointer;\n", header)
+            self.assertIn("\tScriptId script;\n", header)
+
+    def test_scalars_through_module_reexports_imports_and_literals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            rust.mkdir(parents=True)
+            (rust / "game.rs").write_text("#[repr(transparent)]\npub struct Id(u8);\n")
+            (rust / "facade.rs").write_text("pub use crate::game as model;\n")
+            (rust / "script.rs").write_text(
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"ScriptId" ["probe"] => pub struct Id {\n'
+                "pub value: u32,\n    }\n}\n"
+            )
+            (rust / "probe.rs").write_text(
+                "use crate::game::Id;\n"
+                'const TEXT: &str = "mod demo { {";\n'
+                "/* a comment's { and mod other { */\n"
+                'const RAW: &str = r#"}"#;\n'
+                "shared_records! { fn abi_record;\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+                "pub imported: Id,\n"
+                "pub through_module: crate::facade::model::Id,\n"
+                "pub qualified: crate::game::Id,\n"
+                "pub record: crate::script::Id,\n"
+                "    }\n}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            for field, native in (
+                ("imported", "uint8_t"),
+                ("through_module", "uint8_t"),
+                ("qualified", "uint8_t"),
+                ("record", "ScriptId"),
+            ):
+                with self.subTest(field=field):
+                    self.assertIn(f"\t{native} {field};\n", header)
+
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

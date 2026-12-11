@@ -78,6 +78,7 @@ use std::mem::MaybeUninit;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VehicleRailFlag(pub u8);
+crate::enum_type::impl_underlying!(VehicleRailFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -105,6 +106,7 @@ impl VehicleRailFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VehicleRailFlags(pub u16);
+crate::strong_typedef_type::impl_base!(VehicleRailFlags, u16);
 
 impl VehicleRailFlags {
     /// Set containing the named element.
@@ -148,6 +150,7 @@ impl VehicleRailFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TrainForceProceeding(pub u8);
+crate::enum_type::impl_underlying!(TrainForceProceeding, u8);
 
 impl TrainForceProceeding {
     /// Normal operation.
@@ -163,6 +166,7 @@ impl TrainForceProceeding {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsistChangeFlag(pub u8);
+crate::enum_type::impl_underlying!(ConsistChangeFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -179,6 +183,7 @@ impl ConsistChangeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ConsistChangeFlags(pub u8);
+crate::strong_typedef_type::impl_base!(ConsistChangeFlags, u8);
 
 impl ConsistChangeFlags {
     /// Set containing the named element.

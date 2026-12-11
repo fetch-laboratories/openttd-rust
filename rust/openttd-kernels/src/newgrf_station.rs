@@ -64,6 +64,7 @@ pub(crate) const NUM_STATIONSSPECS_PER_STATION: usize = 255;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TriggerArea(pub u8);
+crate::enum_type::impl_underlying!(TriggerArea, u8);
 impl TriggerArea {
     /// The trigger tile.
     pub(crate) const TA_TILE: Self = Self(0);
@@ -2292,6 +2293,7 @@ pub(crate) const STATION_CLASS_LABEL_WAYPOINT: u32 = u32::from_be_bytes(*b"WAYP"
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationClassID(pub u16);
+crate::enum_type::impl_underlying!(StationClassID, u16);
 impl StationClassID {
     /// the lowest valid value
     pub const STAT_CLASS_BEGIN: Self = Self(0);
@@ -2354,6 +2356,7 @@ impl ClassSpec for crate::station_cmd::RailSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlag(pub u8);
+crate::enum_type::impl_underlying!(StationSpecFlag, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the original's enum class StationSpecFlag names its values in CamelCase"
@@ -2375,6 +2378,7 @@ impl StationSpecFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlags(pub u8);
+crate::strong_typedef_type::impl_base!(StationSpecFlags, u8);
 impl StationSpecFlags {
     /// Native `EnumBitSet::Test`.
     #[must_use]
@@ -2389,6 +2393,7 @@ pub mod station_spec {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TileFlag(pub u8);
+    crate::enum_type::impl_underlying!(TileFlag, u8);
     #[allow(
         non_upper_case_globals,
         reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
@@ -2405,6 +2410,7 @@ pub mod station_spec {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TileFlags(pub u8);
+    crate::strong_typedef_type::impl_base!(TileFlags, u8);
     impl TileFlags {
         /// Native `EnumBitSet::Test`.
         #[must_use]

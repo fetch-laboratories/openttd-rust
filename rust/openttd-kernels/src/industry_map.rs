@@ -52,6 +52,7 @@ pub(crate) fn get_industry_type(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryGraphics(pub u8);
+crate::enum_type::impl_underlying!(IndustryGraphics, u8);
 impl IndustryGraphics {
     /// Native `GFX_COAL_MINE_TOWER_NOT_ANIMATED`.
     pub const GFX_COAL_MINE_TOWER_NOT_ANIMATED: Self = Self(0);

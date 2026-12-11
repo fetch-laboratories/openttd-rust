@@ -132,7 +132,10 @@ pub(crate) fn specialized_close(
         role::SERVER => {
             crate::network_connection::server_close(s.connection, s, socket, status, work)
         }
-        _ => NetworkRecvStatus((s.query_close)(shell(socket), status.0)),
+        _ => NetworkRecvStatus::from_underlying((s.query_close)(
+            shell(socket),
+            status.to_underlying(),
+        )),
     }
 }
 
@@ -220,7 +223,7 @@ pub unsafe extern "C" fn openttd_rust_network_game_close(
     socket: *mut GameSocket,
     work: Actions,
 ) -> u8 {
-    close_connection(s, socket, work).0
+    close_connection(s, socket, work).to_underlying()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_process_deferred(s: &Services) {
@@ -312,7 +315,7 @@ pub(crate) fn receive_all(
                 Poll::Exception => return Err(()),
                 Poll::Error => break,
                 Poll::Ready => {
-                    let id = crate::network_connection::next_client_id().0;
+                    let id = crate::network_connection::next_client_id().to_underlying();
                     if !(s.server_accept)(frame, id) {
                         return Err(());
                     }

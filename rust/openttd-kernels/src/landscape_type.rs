@@ -9,6 +9,7 @@ pub const NUM_LANDSCAPE: u8 = 4;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LandscapeType(pub u8);
+crate::enum_type::impl_underlying!(LandscapeType, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -29,6 +30,7 @@ impl LandscapeType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LandscapeTypes(pub u8);
+crate::strong_typedef_type::impl_base!(LandscapeTypes, u8);
 
 impl LandscapeTypes {
     /// Empty native bit set.
@@ -59,6 +61,7 @@ crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BorderFlag(pub u8);
+crate::enum_type::impl_underlying!(BorderFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -82,6 +85,7 @@ impl BorderFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BorderFlags(pub u8);
+crate::strong_typedef_type::impl_base!(BorderFlags, u8);
 
 impl BorderFlags {
     /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.

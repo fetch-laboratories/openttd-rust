@@ -38,6 +38,7 @@ pub(crate) const MAX_VALUATE_OPS: SQInteger = 1_000_000;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SorterType(pub(crate) i32);
+crate::enum_type::impl_underlying!(SorterType, i32);
 impl SorterType {
     /// Sort the list based on the value of the item.
     pub const SORT_BY_VALUE: Self = Self(0);

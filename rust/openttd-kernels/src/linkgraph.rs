@@ -168,7 +168,7 @@ impl DemandCalculator {
         let mut num_supplies = 0_u32;
         let mut num_demands = 0_u32;
 
-        for node in (0..job.size().0).map(NodeID) {
+        for node in (0..job.size().base()).map(NodeID::from_base) {
             scaler.add_node(job.node(node));
             if job.node(node).base.supply > 0 {
                 supplies.push_back(node);
@@ -210,8 +210,8 @@ impl DemandCalculator {
 
                 let supply = scaler
                     .effective_supply(
-                        &job.nodes[usize::from(from_id.0)],
-                        &job.nodes[usize::from(to_id.0)],
+                        &job.nodes[usize::from(from_id.base())],
+                        &job.nodes[usize::from(to_id.base())],
                     )
                     .cast_signed();
                 assert_with(|| supply > 0);
@@ -220,8 +220,8 @@ impl DemandCalculator {
                 if self.mod_dist > 0 {
                     let distance = map(job)
                         .distance_max_plus_manhattan(
-                            job.nodes[usize::from(from_id.0)].base.xy,
-                            job.nodes[usize::from(to_id.0)].base.xy,
+                            job.nodes[usize::from(from_id.base())].base.xy,
+                            job.nodes[usize::from(to_id.base())].base.xy,
                         )
                         .cast_signed();
                     /* Scale distance around base_distance by (mod_dist * (100 / 1024)).
@@ -482,7 +482,7 @@ impl<'a> TedgeIterator<'a> for GraphEdgeIterator<'a> {
     }
 
     fn set_node(&mut self, _: NodeID, node: NodeID) {
-        self.i = self.nodes[usize::from(node.0)].edges.iter();
+        self.i = self.nodes[usize::from(node.base())].edges.iter();
     }
 
     /// Retrieve the ID of the node the next edge points to.
@@ -511,13 +511,13 @@ impl<'a> TedgeIterator<'a> for FlowEdgeIterator<'a> {
     fn new(nodes: &'a [NodeAnnotation<'a>]) -> Self {
         let mut station_to_node = Vec::new();
         for (i, node) in nodes.iter().enumerate() {
-            let st = usize::from(node.base.station.0);
+            let st = usize::from(node.base.station.base());
             if st >= station_to_node.len() {
-                station_to_node.resize(st + 1, NodeID(0));
+                station_to_node.resize(st + 1, NodeID::from_base(0));
             }
             #[allow(clippy::cast_possible_truncation, reason = "the loop's NodeID counter")]
             {
-                station_to_node[st] = NodeID(i as u16);
+                station_to_node[st] = NodeID::from_base(i as u16);
             }
         }
         Self {
@@ -530,9 +530,9 @@ impl<'a> TedgeIterator<'a> for FlowEdgeIterator<'a> {
     /// `source` is the root of the current path tree, `node` the current node to be checked
     /// for outgoing flows.
     fn set_node(&mut self, source: NodeID, node: NodeID) {
-        let flows = &self.nodes[usize::from(node.0)].flows;
+        let flows = &self.nodes[usize::from(node.base())].flows;
         self.it = flows
-            .find(self.nodes[usize::from(source.0)].base.station)
+            .find(self.nodes[usize::from(source.base())].base.station)
             .map(|flow| flow.get_shares().values());
     }
 
@@ -542,7 +542,7 @@ impl<'a> TedgeIterator<'a> for FlowEdgeIterator<'a> {
             .as_mut()
             .and_then(Iterator::next)
             .map_or(NodeID::INVALID_NODE, |via| {
-                self.station_to_node[usize::from(via.0)]
+                self.station_to_node[usize::from(via.base())]
             })
     }
 }
@@ -581,14 +581,14 @@ impl MultiCommodityFlow {
                 .cargo_classes
                 .any(CargoClasses::from_element(CargoClass::Express));
         let m = map(job);
-        let size = job.size().0;
+        let size = job.size().base();
         let mut annos = BTreeSet::new();
         paths.resize(usize::from(size), None);
-        for node in (0..size).map(NodeID) {
+        for node in (0..size).map(NodeID::from_base) {
             let anno = job.paths.alloc(Path::new(node, node == source_node));
             A::update_annotation(&mut job.paths[anno]);
             annos.insert((A::key(&job.paths[anno]), anno));
-            paths[usize::from(node.0)] = Some(anno);
+            paths[usize::from(node.base())] = Some(anno);
         }
         let (nodes, all_paths) = (&job.nodes, &mut job.paths);
         let mut iter = I::Iterator::new(nodes);
@@ -602,7 +602,7 @@ impl MultiCommodityFlow {
                     to = iter.next();
                     continue;
                 }
-                let edge = nodes[usize::from(from.0)].edge(to);
+                let edge = nodes[usize::from(from.base())].edge(to);
                 let mut capacity = edge.base.capacity;
                 if self.max_saturation != u32::MAX {
                     capacity = capacity.wrapping_mul(self.max_saturation);
@@ -616,8 +616,8 @@ impl MultiCommodityFlow {
                  * In-between stops are punished with a 1 tile or 1 day penalty. */
                 let distance = m
                     .distance_max_plus_manhattan(
-                        nodes[usize::from(from.0)].base.xy,
-                        nodes[usize::from(to.0)].base.xy,
+                        nodes[usize::from(from.base())].base.xy,
+                        nodes[usize::from(to.base())].base.xy,
                     )
                     .wrapping_add(1);
                 /* Compute a default travel time from the distance and an average speed of 1 tile/day. */
@@ -630,7 +630,7 @@ impl MultiCommodityFlow {
                 };
                 let distance_anno = if express { time } else { distance };
 
-                let dest = paths[usize::from(to.0)].unwrap();
+                let dest = paths[usize::from(to.base())].unwrap();
                 let free_cap = capacity.wrapping_sub(edge.flow()).cast_signed();
                 if A::is_better(
                     &all_paths[dest],
@@ -652,7 +652,7 @@ impl MultiCommodityFlow {
     /// `MultiCommodityFlow::CleanupPaths`: clean up paths that lead nowhere and the root path.
     /// `source_id` is the ID of the root node.
     fn cleanup_paths(job: &mut Job, source_id: NodeID, paths: &mut PathVector) {
-        let source = paths[usize::from(source_id.0)].take();
+        let source = paths[usize::from(source_id.base())].take();
         for i in 0..paths.len() {
             let Some(mut path) = paths[i] else {
                 continue;
@@ -667,7 +667,7 @@ impl MultiCommodityFlow {
                 let parent = job.paths[path].get_parent();
                 job.paths.detach(path);
                 if job.paths[path].get_num_children() == 0 {
-                    paths[usize::from(job.paths[path].get_node().0)] = None;
+                    paths[usize::from(job.paths[path].get_node().base())] = None;
                     job.paths.delete(path);
                 }
                 let Some(next) = parent else {
@@ -732,7 +732,7 @@ impl MCF1stPass {
         let cycle_end = cycle_begin;
         loop {
             flow = flow.min(job.paths[cycle_begin].get_flow());
-            cycle_begin = path[usize::from(job.paths[cycle_begin].get_node().0)].unwrap();
+            cycle_begin = path[usize::from(job.paths[cycle_begin].get_node().base())].unwrap();
             if cycle_begin == cycle_end {
                 break;
             }
@@ -756,7 +756,7 @@ impl MCF1stPass {
                     node_paths.push_back(cycle_begin);
                 }
             }
-            cycle_begin = path[usize::from(prev.0)].unwrap();
+            cycle_begin = path[usize::from(prev.base())].unwrap();
             let to = job.paths[cycle_begin].get_node();
             let edge = job.node(prev).edge_position(to);
             job.node(prev).edges[edge].remove_flow(flow);
@@ -777,7 +777,7 @@ impl MCF1stPass {
         origin_id: NodeID,
         next_id: NodeID,
     ) -> bool {
-        let at_next_pos = path[usize::from(next_id.0)];
+        let at_next_pos = path[usize::from(next_id.base())];
 
         /* this node has already been searched */
         if at_next_pos == Some(Paths::INVALID_PATH) {
@@ -821,7 +821,7 @@ impl MCF1stPass {
                 if job.paths[child].get_flow() > 0 {
                     /* Push one child into the path vector and search this child's
                      * children. */
-                    path[usize::from(next_id.0)] = Some(child);
+                    path[usize::from(next_id.base())] = Some(child);
                     let node = job.paths[child].get_node();
                     found = Self::eliminate_cycles_from(job, path, origin_id, node) || found;
                 }
@@ -831,7 +831,7 @@ impl MCF1stPass {
              * could be found in this branch, thus it has to be searched again next
              * time we spot it.
              */
-            path[usize::from(next_id.0)] = if found {
+            path[usize::from(next_id.base())] = if found {
                 None
             } else {
                 Some(Paths::INVALID_PATH)
@@ -854,9 +854,9 @@ impl MCF1stPass {
     /// at each node for potential cycles. Returns if any cycles have been found and eliminated.
     fn eliminate_cycles(job: &mut Job) -> bool {
         let mut cycles_found = false;
-        let size = job.size().0;
+        let size = job.size().base();
         let mut path: PathVector = vec![None; usize::from(size)];
-        for node in (0..size).map(NodeID) {
+        for node in (0..size).map(NodeID::from_base) {
             /* Starting at each node in the graph find all cycles involving this
              * node. */
             path.fill(None);
@@ -871,14 +871,14 @@ impl MCF1stPass {
             base: MultiCommodityFlow::new(job),
         };
         let mut paths = PathVector::new();
-        let size = job.size().0;
+        let size = job.size().base();
         let accuracy = u32::from(job.settings().accuracy);
         let mut finished_sources = vec![false; usize::from(size)];
 
         loop {
             let mut more_loops = false;
-            for source in (0..size).map(NodeID) {
-                if finished_sources[usize::from(source.0)] {
+            for source in (0..size).map(NodeID::from_base) {
+                if finished_sources[usize::from(source.base())] {
                     continue;
                 }
 
@@ -887,9 +887,9 @@ impl MCF1stPass {
                     .dijkstra::<DistanceAnnotation, GraphEdgeIterator>(job, source, &mut paths);
 
                 let mut source_demand_left = false;
-                for dest in (0..size).map(NodeID) {
+                for dest in (0..size).map(NodeID::from_base) {
                     if job.node(source).unsatisfied_demand_to(dest) > 0 {
-                        let path = paths[usize::from(dest.0)];
+                        let path = paths[usize::from(dest.base())];
                         assert_with(|| path.is_some());
                         let path = path.unwrap();
                         /* Generally only allow paths that don't exceed the
@@ -927,7 +927,7 @@ impl MCF1stPass {
                         }
                     }
                 }
-                finished_sources[usize::from(source.0)] = !source_demand_left;
+                finished_sources[usize::from(source.base())] = !source_demand_left;
                 MultiCommodityFlow::cleanup_paths(job, source, &mut paths);
             }
             if !((more_loops || Self::eliminate_cycles(job)) && !job.is_job_aborted()) {
@@ -956,14 +956,14 @@ impl MCF2ndPass {
         };
         this.base.max_saturation = u32::MAX; // disable artificial cap on saturation
         let mut paths = PathVector::new();
-        let size = job.size().0;
+        let size = job.size().base();
         let accuracy = u32::from(job.settings().accuracy);
         let mut demand_left = true;
         let mut finished_sources = vec![false; usize::from(size)];
         while demand_left && !job.is_job_aborted() {
             demand_left = false;
-            for source in (0..size).map(NodeID) {
-                if finished_sources[usize::from(source.0)] {
+            for source in (0..size).map(NodeID::from_base) {
+                if finished_sources[usize::from(source.base())] {
                     continue;
                 }
 
@@ -971,8 +971,8 @@ impl MCF2ndPass {
                     .dijkstra::<CapacityAnnotation, FlowEdgeIterator>(job, source, &mut paths);
 
                 let mut source_demand_left = false;
-                for dest in (0..size).map(NodeID) {
-                    let path = paths[usize::from(dest.0)].unwrap();
+                for dest in (0..size).map(NodeID::from_base) {
+                    let path = paths[usize::from(dest.base())].unwrap();
                     if job.node(source).unsatisfied_demand_to(dest) > 0
                         && job.paths[path].get_free_capacity() > i32::MIN
                     {
@@ -983,7 +983,7 @@ impl MCF2ndPass {
                         }
                     }
                 }
-                finished_sources[usize::from(source.0)] = !source_demand_left;
+                finished_sources[usize::from(source.base())] = !source_demand_left;
                 MultiCommodityFlow::cleanup_paths(job, source, &mut paths);
             }
         }
@@ -1010,7 +1010,7 @@ impl FlowMapper {
     /// `FlowMapper::Run`: map the paths generated by the MCF solver into flows associated with
     /// nodes.
     pub(crate) fn run(&self, job: &mut Job) {
-        for node_id in (0..job.size().0).map(NodeID) {
+        for node_id in (0..job.size().base()).map(NodeID::from_base) {
             let prev = job.node(node_id).base.station;
             for i in 0..job.node(node_id).paths.len() {
                 let id = job.node(node_id).paths[i];
@@ -1035,7 +1035,7 @@ impl FlowMapper {
             }
         }
 
-        for node_id in (0..job.size().0).map(NodeID) {
+        for node_id in (0..job.size().base()).map(NodeID::from_base) {
             /* Remove local consumption shares marked as invalid. */
             let station = job.node(node_id).base.station;
             job.node(node_id).flows.finalize_local_consumption(station);

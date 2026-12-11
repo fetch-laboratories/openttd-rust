@@ -446,6 +446,7 @@ fn asserted<T>(world: &World<'_>, read: impl Fn(&TileTypeAccess) -> Option<T>) -
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClearGround(pub u8);
+crate::enum_type::impl_underlying!(ClearGround, u8);
 
 impl ClearGround {
     /// 0-3

@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AlterGroupMode(pub u8);
+crate::enum_type::impl_underlying!(AlterGroupMode, u8);
 
 impl AlterGroupMode {
     /// Change group name.

@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopStatusFlag(pub u8);
+crate::enum_type::impl_underlying!(RoadStopStatusFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -31,6 +32,7 @@ impl RoadStopStatusFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopStatusFlags(pub u8);
+crate::strong_typedef_type::impl_base!(RoadStopStatusFlags, u8);
 
 impl RoadStopStatusFlags {
     /// A set containing one status bit position.

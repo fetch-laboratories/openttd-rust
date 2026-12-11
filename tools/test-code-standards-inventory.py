@@ -454,6 +454,31 @@ class CandidateTests(unittest.TestCase):
             },
         )
 
+    def test_accessor_and_constructor_forms_are_adapters_as_the_field_forms_are(
+        self,
+    ) -> None:
+        accessors = (
+            SIGNAL.replace("TileIndex(tile)", "TileIndex::from_base(tile)")
+            .replace("Track(track)", "Track::from_underlying(track)")
+            .replace("\n            .0\n", "\n            .to_underlying()\n")
+            .replace(
+                "self.update(TileIndex::from_base(tile)).0",
+                "self.update(TileIndex::from_base(tile)).base()",
+            )
+        )
+        self.assertNotIn(".0", accessors)
+        self.assertEqual(self.rows(accessors), self.rows(SIGNAL))
+        forwarded = (
+            "fn wraps(tile: u32) -> u32 { other::wraps(TileIndex::from_base(tile)) }\n"
+            "fn reads(tile: TileIndex) -> u32 { other::reads(tile).base() }\n"
+            "fn enum_reads(t: Track) -> u8 { other::enum_reads(t).to_underlying() }\n"
+            "fn argument(tile: u32) -> u32 { other::argument(tile.base()) }\n"
+        )
+        self.assertEqual(
+            self.rows(forwarded),
+            {("unsuffixed adapter", name) for name in ("wraps", "reads", "enum_reads")},
+        )
+
     def test_a_same_name_alias_of_another_function_is_listed(self) -> None:
         aliases = (
             "fn foo(x: u32) -> u32 { other::foo(x) }\n"
@@ -475,6 +500,22 @@ class CandidateTests(unittest.TestCase):
                 ("hand-built flag bit", "1 << flag.0"),
             },
         )
+
+    def test_hand_built_bits_through_accessors_and_in_the_defining_file(self) -> None:
+        accessors = FLAGS.replace("(1 << flag.0)", "(1 << flag.to_underlying())")
+        self.assertEqual(
+            self.rows(accessors),
+            {
+                ("integer flag set", "flags"),
+                ("integer flag set", "fta_flags"),
+                ("hand-built flag bit", "1 << flag.to_underlying()"),
+            },
+        )
+        self.assertIn(
+            ("hand-built flag bit", "1 << b.base()"),
+            self.rows("fn f(b: Bit) -> u8 { 1 << b.base() }\n"),
+        )
+        self.assertIn(("hand-built flag bit", "1 << flag.0"), self.rows(FLAGS))
 
     def test_a_service_with_one_non_test_call_site_is_listed(self) -> None:
         rows = self.rows(SERVICES)

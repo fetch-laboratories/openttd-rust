@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChangeInfoResult(pub u8);
+crate::enum_type::impl_underlying!(ChangeInfoResult, u8);
 
 impl ChangeInfoResult {
     /// Variable was parsed and read.

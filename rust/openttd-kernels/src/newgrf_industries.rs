@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryTrigger(pub u8);
+crate::enum_type::impl_underlying!(IndustryTrigger, u8);
 impl IndustryTrigger {
     /// Triggered each tile loop.
     pub const INDUSTRY_TRIGGER_TILELOOP_PROCESS: Self = Self(1);
@@ -18,6 +19,7 @@ impl IndustryTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryAvailabilityCallType(pub u8);
+crate::enum_type::impl_underlying!(IndustryAvailabilityCallType, u8);
 impl IndustryAvailabilityCallType {
     /// during random map generation
     pub const IACT_MAPGENERATION: Self = Self(0);

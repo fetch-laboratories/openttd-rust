@@ -84,6 +84,7 @@ rust/openttd-kernels/src/engine_loading/properties/tests.rs
 rust/openttd-kernels/src/engine_loading/tests.rs
 rust/openttd-kernels/src/engine_loading/tests/mappings.rs
 rust/openttd-kernels/src/engine_type.rs
+rust/openttd-kernels/src/enum_type.rs
 rust/openttd-kernels/src/error.rs
 rust/openttd-kernels/src/error_func.rs
 rust/openttd-kernels/src/fileio_type.rs
@@ -325,6 +326,7 @@ rust/openttd-kernels/src/string_type.rs
 rust/openttd-kernels/src/string_validation.rs
 rust/openttd-kernels/src/strings_func.rs
 rust/openttd-kernels/src/strings_type.rs
+rust/openttd-kernels/src/strong_typedef_type.rs
 rust/openttd-kernels/src/subsidy_base.rs
 rust/openttd-kernels/src/subsidy.rs
 rust/openttd-kernels/src/subsidy_type.rs

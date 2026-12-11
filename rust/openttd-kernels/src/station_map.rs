@@ -19,6 +19,7 @@ use crate::track_type::{Track, TrackBits};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StationGfx(pub u8);
+crate::strong_typedef_type::impl_base!(StationGfx, u8);
 
 /// Offset for the dock water parts (`GFX_DOCK_BASE_WATER_PART`).
 pub const GFX_DOCK_BASE_WATER_PART: u8 = 4;

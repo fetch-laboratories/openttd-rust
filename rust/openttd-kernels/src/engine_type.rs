@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VisualEffect(pub u8);
+crate::enum_type::impl_underlying!(VisualEffect, u8);
 impl VisualEffect {
     /// First bit that contains the offset (0 = front, 8 = centre, 15 = rear)
     pub const VE_OFFSET_START: Self = Self(0);
@@ -46,6 +47,7 @@ impl VisualEffect {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AircraftSubTypeBits(pub u8);
+crate::enum_type::impl_underlying!(AircraftSubTypeBits, u8);
 impl AircraftSubTypeBits {
     /// Native `AIR_HELI`.
     pub const AIR_HELI: Self = Self(0);
@@ -65,6 +67,7 @@ pub struct NativeEngine {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineID(pub u16);
+crate::strong_typedef_type::impl_base!(EngineID, u16);
 impl EngineID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u16::MAX);
@@ -74,6 +77,7 @@ impl EngineID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailVehicleTypes(pub u8);
+crate::enum_type::impl_underlying!(RailVehicleTypes, u8);
 
 impl RailVehicleTypes {
     /// indicates a "standalone" locomotive
@@ -88,6 +92,7 @@ impl RailVehicleTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineClass(pub u8);
+crate::enum_type::impl_underlying!(EngineClass, u8);
 
 impl EngineClass {
     /// Steam rail engine.
@@ -106,6 +111,7 @@ impl EngineClass {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleAccelerationModel(pub u8);
+crate::enum_type::impl_underlying!(VehicleAccelerationModel, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -124,6 +130,7 @@ impl VehicleAccelerationModel {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExtraEngineFlag(pub u8);
+crate::enum_type::impl_underlying!(ExtraEngineFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -144,6 +151,7 @@ impl ExtraEngineFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineMiscFlag(pub u8);
+crate::enum_type::impl_underlying!(EngineMiscFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -174,6 +182,7 @@ impl EngineMiscFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineFlag(pub u8);
+crate::enum_type::impl_underlying!(EngineFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -190,6 +199,7 @@ impl EngineFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExtraEngineFlags(pub u8);
+crate::strong_typedef_type::impl_base!(ExtraEngineFlags, u8);
 
 impl ExtraEngineFlags {
     /// Empty native bit set.
@@ -205,6 +215,7 @@ impl ExtraEngineFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineMiscFlags(pub u8);
+crate::strong_typedef_type::impl_base!(EngineMiscFlags, u8);
 
 impl EngineMiscFlags {
     /// Empty native bit set.
@@ -220,6 +231,7 @@ impl EngineMiscFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineFlags(pub u8);
+crate::strong_typedef_type::impl_base!(EngineFlags, u8);
 
 impl EngineFlags {
     /// Empty native bit set.
@@ -286,6 +298,7 @@ crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineDisplayFlag(pub u8);
+crate::enum_type::impl_underlying!(EngineDisplayFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -305,6 +318,7 @@ impl EngineDisplayFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineDisplayFlags(pub u8);
+crate::strong_typedef_type::impl_base!(EngineDisplayFlags, u8);
 
 impl EngineDisplayFlags {
     /// Empty native bit set.
@@ -322,6 +336,7 @@ crate::base_bitset_type::impl_bitset_ops!(EngineDisplayFlags);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EngineNameContext(pub u8);
+crate::enum_type::impl_underlying!(EngineNameContext, u8);
 
 #[allow(
     non_upper_case_globals,

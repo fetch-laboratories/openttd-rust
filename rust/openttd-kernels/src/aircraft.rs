@@ -79,6 +79,7 @@ pub(crate) const HELICOPTER_HOLD_MAX_FLYING_ALTITUDE: i32 = 184;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AircraftSubType(pub u8);
+crate::enum_type::impl_underlying!(AircraftSubType, u8);
 impl AircraftSubType {
     /// an helicopter
     pub const AIR_HELICOPTER: Self = Self(0);
@@ -98,6 +99,7 @@ pub(crate) const AIR_SHADOW: u8 = AircraftSubType::AIR_SHADOW.0;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirVehicleFlags(pub u8);
+crate::enum_type::impl_underlying!(AirVehicleFlags, u8);
 impl AirVehicleFlags {
     /// Next destination is too far away.
     pub const VAF_DEST_TOO_FAR: Self = Self(0);

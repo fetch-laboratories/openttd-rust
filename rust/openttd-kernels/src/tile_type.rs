@@ -22,6 +22,7 @@ pub const TILE_UNIT_MASK: u32 = TILE_SIZE - 1;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TileIndex(pub u32);
+crate::strong_typedef_type::impl_base!(TileIndex, u32);
 impl TileIndex {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u32::MAX);
@@ -43,6 +44,31 @@ impl std::ops::Sub<crate::map_type::TileIndexDiff> for TileIndex {
         Self(self.0.wrapping_sub(offset.cast_unsigned()))
     }
 }
+/// `tile + uint32_t`: `StrongType::Integer`'s addition of the base integer.
+impl std::ops::Add<u32> for TileIndex {
+    type Output = Self;
+    #[inline]
+    fn add(self, offset: u32) -> Self {
+        Self(self.0.wrapping_add(offset))
+    }
+}
+/// `tile - uint32_t`: `StrongType::Integer`'s subtraction of the base integer.
+impl std::ops::Sub<u32> for TileIndex {
+    type Output = Self;
+    #[inline]
+    fn sub(self, offset: u32) -> Self {
+        Self(self.0.wrapping_sub(offset))
+    }
+}
+/// `tile - tile`: `StrongType::Integer`'s subtraction of its own type.
+impl std::ops::Sub for TileIndex {
+    type Output = Self;
+    #[inline]
+    fn sub(self, other: Self) -> Self {
+        Self(self.0.wrapping_sub(other.0))
+    }
+}
+crate::strong_typedef_type::impl_base_compare!(TileIndex, u32);
 /// `tile += TileIndexDiff`.
 impl std::ops::AddAssign<crate::map_type::TileIndexDiff> for TileIndex {
     #[inline]
@@ -55,6 +81,7 @@ impl std::ops::AddAssign<crate::map_type::TileIndexDiff> for TileIndex {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TileType(pub u8);
+crate::enum_type::impl_underlying!(TileType, u8);
 impl TileType {
     /// Native `MP_CLEAR`.
     pub const MP_CLEAR: Self = Self(0);
@@ -90,6 +117,7 @@ pub const DEF_SNOWLINE_HEIGHT: u8 = 10;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TropicZone(pub u8);
+crate::enum_type::impl_underlying!(TropicZone, u8);
 
 impl TropicZone {
     /// Normal tropiczone
