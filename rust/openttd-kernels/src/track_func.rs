@@ -731,15 +731,6 @@ mod tests {
     fn failures() -> u32 {
         u32::try_from(crate::services_assert::failure_count()).unwrap()
     }
-    /// Run `f`, which ends at its table read past the failed assertion that guards it, and
-    /// return one when an assertion of this file failed before that read: the build that
-    /// asserts stops there. The recorder returns, so later assertions may fail too.
-    fn stopping_failures(f: impl FnOnce()) -> u32 {
-        crate::services_assert::clear_failures();
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-        let first = crate::services_assert::failures().into_iter().next();
-        u32::from(first.is_some_and(|failure| failure.file.ends_with("track_func.rs")))
-    }
 
     #[test]
     fn native_asserts_off_retains_header_conversions() {
@@ -929,30 +920,6 @@ mod tests {
             )),
             1
         );
-        assert_eq!(
-            stopping_failures(|| {
-                trackdir_to_exitdir(Trackdir::INVALID_TRACKDIR);
-            }),
-            1
-        );
-        assert_eq!(
-            stopping_failures(|| {
-                trackdir_crosses_trackdirs(Trackdir::INVALID_TRACKDIR);
-            }),
-            1
-        );
-        assert_eq!(
-            stopping_failures(|| {
-                track_to_trackdir_bits(Track::INVALID_TRACK);
-            }),
-            1
-        );
-        assert_eq!(
-            stopping_failures(|| {
-                is_diagonal_trackdir(Trackdir::TRACKDIR_RVREV_NE);
-            }),
-            1
-        );
         // With assertions off, the nested callees assert too: `IsValidTrackdir`, then
         // `TrackdirToTrack` and `IsDiagonalTrack` on its track 6.
         assert_eq!(
@@ -983,14 +950,6 @@ mod tests {
             );
         }
         assert_eq!(failures(), 0);
-        let trackdir_lookup = stopping_failures(|| {
-            diagdir_reaches_trackdirs(DiagDirection::INVALID_DIAGDIR);
-        });
-        assert_eq!(trackdir_lookup, 1);
-        let track_lookup = stopping_failures(|| {
-            diagdir_reaches_tracks(DiagDirection::INVALID_DIAGDIR);
-        });
-        assert_eq!(track_lookup, 1);
     }
 
     /// `TrackOverlapsTracks` tests `HasBit(tracks, track)` first, so a set bit answers before
@@ -1055,10 +1014,6 @@ mod tests {
             assert_eq!(track_crosses_tracks(Track::from_underlying(track)), bits);
         }
         assert_eq!(failures(), 0);
-        let invalid = stopping_failures(|| {
-            track_crosses_tracks(Track::from_underlying(6));
-        });
-        assert_eq!(invalid, 1);
     }
 
     #[test]
@@ -1093,10 +1048,6 @@ mod tests {
             }
         }
         assert_eq!(failures(), 0);
-        let invalid = stopping_failures(|| {
-            track_direction_to_trackdir(Track::from_underlying(0), Direction::from_underlying(8));
-        });
-        assert_eq!(invalid, 1, "the direction assertion");
     }
 
     #[test]
@@ -1131,14 +1082,6 @@ mod tests {
             }
         }
         assert_eq!(failures(), 0);
-        let invalid_track = stopping_failures(|| {
-            track_enterdir_to_trackdir(Track::INVALID_TRACK, DiagDirection::from_underlying(0));
-        });
-        assert_eq!(invalid_track, 1, "the track assertion");
-        let invalid_dir = stopping_failures(|| {
-            track_enterdir_to_trackdir(Track::TRACK_X, DiagDirection::INVALID_DIAGDIR);
-        });
-        assert_eq!(invalid_dir, 1, "the direction assertion");
     }
 
     #[test]
@@ -1164,9 +1107,34 @@ mod tests {
         crate::services_assert::clear_failures();
         trackdir_reaches_trackdirs(Trackdir::TRACKDIR_RVREV_NE);
         assert_eq!(failures(), 1);
-        let invalid = stopping_failures(|| {
-            trackdir_reaches_trackdirs(Trackdir::INVALID_TRACKDIR);
-        });
-        assert_eq!(invalid, 1);
+    }
+    /// Each helper on an invalid input stops at its own assertion, before the table read it
+    /// guards: the isolated child's policy ends the process at the first failed assertion.
+    macro_rules! stops_at_its_assertion {
+        ($($name:ident: $call:expr;)*) => {$(
+            #[test]
+            fn $name() {
+                if crate::services_assert::isolate_test_exit(concat!(
+                    "track_func::tests::",
+                    stringify!($name)
+                )) {
+                    return;
+                }
+                let _ = $call;
+            }
+        )*};
+    }
+    stops_at_its_assertion! {
+        trackdir_to_exitdir_stops_at_its_assertion: trackdir_to_exitdir(Trackdir::INVALID_TRACKDIR);
+        trackdir_crosses_trackdirs_stops_at_its_assertion: trackdir_crosses_trackdirs(Trackdir::INVALID_TRACKDIR);
+        track_to_trackdir_bits_stops_at_its_assertion: track_to_trackdir_bits(Track::INVALID_TRACK);
+        is_diagonal_trackdir_stops_at_its_assertion: is_diagonal_trackdir(Trackdir::TRACKDIR_RVREV_NE);
+        diagdir_reaches_trackdirs_stops_at_its_assertion: diagdir_reaches_trackdirs(DiagDirection::INVALID_DIAGDIR);
+        diagdir_reaches_tracks_stops_at_its_assertion: diagdir_reaches_tracks(DiagDirection::INVALID_DIAGDIR);
+        track_crosses_tracks_stops_at_its_assertion: track_crosses_tracks(Track::from_underlying(6));
+        track_direction_to_trackdir_stops_at_its_direction_assertion: track_direction_to_trackdir(Track::from_underlying(0), Direction::from_underlying(8));
+        track_enterdir_to_trackdir_stops_at_its_track_assertion: track_enterdir_to_trackdir(Track::INVALID_TRACK, DiagDirection::from_underlying(0));
+        track_enterdir_to_trackdir_stops_at_its_direction_assertion: track_enterdir_to_trackdir(Track::TRACK_X, DiagDirection::INVALID_DIAGDIR);
+        trackdir_reaches_trackdirs_stops_at_its_assertion: trackdir_reaches_trackdirs(Trackdir::INVALID_TRACKDIR);
     }
 }
