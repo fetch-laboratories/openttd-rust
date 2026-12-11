@@ -692,12 +692,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
                 /* A failing callback means everything is okay */
                 let mut error = STR_NULL;
                 let grf_text = |n: u32| {
-                    x.c.grf_text(
-                        Ctx::vref(head),
-                        GRFStringID::from_base(
-                            GRFStringID::GRFSTR_MISC_GRF_TEXT.base().wrapping_add(n),
-                        ),
-                    )
+                    x.c.grf_text(Ctx::vref(head), GRFStringID::GRFSTR_MISC_GRF_TEXT + n)
                 };
                 if x.c.engine_grf_version(Ctx::vref(head)) < 8 {
                     if callback == 0xFD {

@@ -13,7 +13,7 @@
 //! original's observation points, and no Rust reference into a record or owner crosses a
 //! callback.
 #![allow(unsafe_code, clippy::too_many_lines)]
-use crate::bitmath_func::{assign_bit16, has_bit, kill_first_bit, kill_first_bit_u16};
+use crate::bitmath_func::{assign_bit16, has_bit};
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
 use crate::follow_track::{CFollowTrackT, ErrorCode};
@@ -515,8 +515,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
 
     if !g.has_reserved_tracks(ft.new_tile, trackdir_bits_to_track_bits(ft.new_td_bits)) {
         /* Next tile is not reserved. */
-        if kill_first_bit_u16(ft.new_td_bits.to_underlying())
-            == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+        if ft.new_td_bits.kill_first_bit() == TrackdirBits::TRACKDIR_BIT_NONE
             && g.has_pbs_signal_on_trackdir(
                 ft.new_tile,
                 find_first_trackdir(ft.new_td_bits, g.check()),
@@ -693,8 +692,7 @@ fn extend_train_reservation(
     let mut cur_td = origin.trackdir;
     while ft.follow(g.services, tile, cur_td) {
         /* Possible signal tile. */
-        if kill_first_bit_u16(ft.new_td_bits.to_underlying())
-            == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+        if ft.new_td_bits.kill_first_bit() == TrackdirBits::TRACKDIR_BIT_NONE
             && g.has_oneway_signal_blocking_trackdir(
                 ft.new_tile,
                 find_first_trackdir(ft.new_td_bits, g.check()),
@@ -716,10 +714,7 @@ fn extend_train_reservation(
         /* Station, depot or waypoint are a possible target. */
         let target_seen = ft.is_station
             || (g.is_tile_type(ft.new_tile, TileType::MP_RAILWAY) && !g.is_plain_rail(ft.new_tile));
-        if target_seen
-            || kill_first_bit_u16(ft.new_td_bits.to_underlying())
-                != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
-        {
+        if target_seen || ft.new_td_bits.kill_first_bit() != TrackdirBits::TRACKDIR_BIT_NONE {
             /* Choice found or possible target encountered.
              * On finding a possible target, we need to stop and let the pathfinder handle the
              * remaining path. This is because we don't know if this target is in one of our
@@ -819,10 +814,7 @@ fn extend_train_reservation(
             ft.new_td_bits &= !trackdir_crosses_trackdirs(ft.old_td, g.check());
             assert_with(|| ft.new_td_bits != TrackdirBits::TRACKDIR_BIT_NONE);
         }
-        assert_with(|| {
-            kill_first_bit_u16(ft.new_td_bits.to_underlying())
-                == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
-        });
+        assert_with(|| ft.new_td_bits.kill_first_bit() == TrackdirBits::TRACKDIR_BIT_NONE);
 
         tile = ft.new_tile;
         cur_td = find_first_trackdir(ft.new_td_bits, g.check());
@@ -1014,7 +1006,7 @@ pub(crate) fn choose_train_track(
     }
 
     /* Quick return in case only one possible track is available */
-    if kill_first_bit(tracks.to_underlying()) == TrackBits::TRACK_BIT_NONE.to_underlying() {
+    if tracks.kill_first_bit() == TrackBits::TRACK_BIT_NONE {
         let track = find_first_track(tracks);
         /* We need to check for signals only here, as a junction tile can't have signals. */
         if track != Track::INVALID_TRACK
