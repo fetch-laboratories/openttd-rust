@@ -6,7 +6,7 @@
 /// string list starting with `STR_GOAL_QUESTION_BUTTON_CANCEL`; a mask may combine several.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QuestionButton(pub u32);
+pub struct QuestionButton(u32);
 crate::enum_type::impl_underlying!(QuestionButton, u32);
 impl QuestionButton {
     /// Cancel button.

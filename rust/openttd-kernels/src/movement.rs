@@ -32,7 +32,7 @@ use crate::math::is_inside_bs;
 use crate::rail_map::{RailGroundType, RailTileType};
 use crate::road_map::RoadTileType;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType};
-use crate::roadveh::{RVC_DEPOT_STOP_FRAME, RVSB_IN_DEPOT, RVSB_IN_ROAD_STOP, RVSB_WORMHOLE};
+use crate::roadveh::{RVC_DEPOT_STOP_FRAME, RoadVehicleStates};
 use crate::services::{FoundationSlope, Services};
 use crate::slope_func::{
     flattening_foundation, get_highest_slope_corner, halftile_foundation,
@@ -1319,7 +1319,10 @@ impl MovementServices {
                 {
                     w::hit(w::MOVE_ROAD_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
                     unsafe {
-                        crate::road::set_state(rv, RVSB_IN_DEPOT);
+                        crate::road::set_state(
+                            rv,
+                            RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
+                        );
                     }
                     v.set_hidden(true);
                     v.set_direction(reverse_dir(v.direction(), self.check()));
@@ -1414,7 +1417,7 @@ impl MovementServices {
         } else if h.kind == VehicleType::VEH_ROAD {
             let rv = h.road;
             let state = unsafe { crate::road::state(rv) };
-            if state < RVSB_IN_ROAD_STOP
+            if state < RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
                 && !is_reversing_road_trackdir(Trackdir::from_underlying(state), self.check())
                 && unsafe { crate::road::frame(rv) } == 0
                 && World::new(self.shared())
@@ -1545,7 +1548,10 @@ impl MovementServices {
                 let rv = h.road;
 
                 /* Enter tunnel? */
-                if unsafe { crate::road::state(rv) } != RVSB_WORMHOLE && dir == vdir {
+                if unsafe { crate::road::state(rv) }
+                    != RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
+                    && dir == vdir
+                {
                     if frame == visibility_frame {
                         w::hit(w::MOVE_ROAD_TUNNEL_ENTER);
                         /* Frame should be equal to the next frame number in the RV's movement */
@@ -1554,7 +1560,10 @@ impl MovementServices {
                         );
                         v.set_tile(tile);
                         unsafe {
-                            crate::road::set_state(rv, RVSB_WORMHOLE);
+                            crate::road::set_state(
+                                rv,
+                                RoadVehicleStates::RVSB_WORMHOLE.to_underlying(),
+                            );
                         }
                         v.set_hidden(true);
                         return VehicleEnterTileStates::from_element(
@@ -1615,7 +1624,10 @@ impl MovementServices {
                     VehicleType::VEH_ROAD => {
                         w::hit(w::MOVE_ROAD_BRIDGE_ENTER);
                         unsafe {
-                            crate::road::set_state(h.road, RVSB_WORMHOLE);
+                            crate::road::set_state(
+                                h.road,
+                                RoadVehicleStates::RVSB_WORMHOLE.to_underlying(),
+                            );
                         }
                         Self::prepare_to_enter_bridge(v);
                     }
@@ -1646,7 +1658,9 @@ impl MovementServices {
                     }
 
                     VehicleType::VEH_ROAD => {
-                        if unsafe { crate::road::state(h.road) } == RVSB_WORMHOLE {
+                        if unsafe { crate::road::state(h.road) }
+                            == RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
+                        {
                             unsafe {
                                 crate::road::set_state(
                                     h.road,

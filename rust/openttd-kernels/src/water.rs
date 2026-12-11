@@ -492,7 +492,7 @@ impl<'a> Flood<'a> {
                 if !self.world.is_airport_tile(v.tile()) || self.world.tile_max_z(v.tile()) != 0 {
                     return;
                 }
-                if v.subtype() == crate::aircraft::AIR_SHADOW {
+                if v.subtype() == crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying() {
                     return;
                 }
 
@@ -956,8 +956,8 @@ extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
 /// `FloodingBehaviour`: describes the behaviour of a tile during flooding.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FloodingBehaviour(pub u8);
-crate::enum_type::impl_underlying!(FloodingBehaviour, u8);
+pub struct FloodingBehaviour(u8);
+crate::enum_type::impl_underlying!(FloodingBehaviour, u8; #[cfg(feature = "native-test-support")] from_underlying);
 
 impl FloodingBehaviour {
     /// The tile does not flood neighboured tiles.

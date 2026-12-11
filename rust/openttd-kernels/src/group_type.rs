@@ -10,7 +10,7 @@
 /// Native `GroupID`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GroupID(pub u16);
+pub struct GroupID(u16);
 crate::strong_typedef_type::impl_base!(GroupID, u16);
 
 impl GroupID {

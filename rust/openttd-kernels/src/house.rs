@@ -45,8 +45,7 @@ pub struct HouseSpec {
 /// Native `BuildingFlag` bit positions, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BuildingFlag(pub u8);
-crate::enum_type::impl_underlying!(BuildingFlag, u8);
+pub struct BuildingFlag(u8);
 
 #[allow(non_upper_case_globals)]
 impl BuildingFlag {
@@ -71,7 +70,7 @@ impl BuildingFlag {
 /// Native `BuildingFlags`, retaining all size and property bits.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BuildingFlags(pub u8);
+pub struct BuildingFlags(u8);
 crate::strong_typedef_type::impl_base!(BuildingFlags, u8);
 
 impl BuildingFlags {
@@ -124,8 +123,8 @@ crate::base_bitset_type::impl_bitset_ops!(BuildingFlags);
 /// Native `HouseZone` bit positions, retaining the full byte domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HouseZone(pub u8);
-crate::enum_type::impl_underlying!(HouseZone, u8);
+pub struct HouseZone(u8);
+crate::enum_type::impl_underlying!(HouseZone, u8; to_underlying, #[cfg(test)] from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl HouseZone {
@@ -156,7 +155,7 @@ impl HouseZone {
 /// Native `HouseZones`, retaining every underlying availability bit.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HouseZones(pub u16);
+pub struct HouseZones(u16);
 crate::strong_typedef_type::impl_base!(HouseZones, u16);
 
 impl HouseZones {
@@ -222,8 +221,7 @@ pub const NUM_HOUSE_ZONES: u32 = HouseZone::TownEnd.0 as u32;
 /// Native `HouseExtraFlag` bit positions, retaining the full byte domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HouseExtraFlag(pub u8);
-crate::enum_type::impl_underlying!(HouseExtraFlag, u8);
+pub struct HouseExtraFlag(u8);
 
 #[allow(non_upper_case_globals)]
 impl HouseExtraFlag {
@@ -240,7 +238,7 @@ impl HouseExtraFlag {
 /// Native `HouseExtraFlags`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HouseExtraFlags(pub u8);
+pub struct HouseExtraFlags(u8);
 crate::strong_typedef_type::impl_base!(HouseExtraFlags, u8);
 
 impl HouseExtraFlags {

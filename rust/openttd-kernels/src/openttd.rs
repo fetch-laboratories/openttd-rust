@@ -5,8 +5,8 @@
 /// `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GameMode(pub u8);
-crate::enum_type::impl_underlying!(GameMode, u8);
+pub struct GameMode(u8);
+crate::enum_type::impl_underlying!(GameMode, u8; to_underlying, #[cfg(test)] from_underlying);
 impl GameMode {
     /// `GM_MENU`.
     pub const GM_MENU: Self = Self(0);
@@ -22,8 +22,7 @@ impl GameMode {
 /// underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SwitchMode(pub u8);
-crate::enum_type::impl_underlying!(SwitchMode, u8);
+pub struct SwitchMode(u8);
 impl SwitchMode {
     /// `SM_NONE`.
     pub const SM_NONE: Self = Self(0);
@@ -60,8 +59,8 @@ impl SwitchMode {
 /// `DisplayOptions : uint8_t`: display options, bit numbers of `_display_opt`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DisplayOptions(pub u8);
-crate::enum_type::impl_underlying!(DisplayOptions, u8);
+pub struct DisplayOptions(u8);
+crate::enum_type::impl_underlying!(DisplayOptions, u8; to_underlying);
 impl DisplayOptions {
     /// Perform palette animation.
     pub const DO_FULL_ANIMATION: Self = Self(3);
@@ -71,8 +70,8 @@ impl DisplayOptions {
 /// `u8` value, as a command's input may hold any.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PauseMode(pub u8);
-crate::enum_type::impl_underlying!(PauseMode, u8);
+pub struct PauseMode(u8);
+crate::enum_type::impl_underlying!(PauseMode, u8; to_underlying, #[cfg(test)] from_underlying);
 #[allow(
     non_upper_case_globals,
     reason = "enum class PauseMode (openttd.h) names its values in CamelCase"
@@ -100,7 +99,7 @@ impl PauseMode {
 /// default is the empty set, `{}`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PauseModes(pub u8);
+pub struct PauseModes(u8);
 crate::strong_typedef_type::impl_base!(PauseModes, u8);
 impl PauseModes {
     /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.

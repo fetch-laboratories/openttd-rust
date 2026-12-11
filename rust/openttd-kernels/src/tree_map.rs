@@ -22,7 +22,7 @@ use crate::tile_type::TileType;
 /// for the amount of different trees for a specific landscape.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreeType(pub u8);
+pub struct TreeType(u8);
 crate::enum_type::impl_underlying!(TreeType, u8);
 
 impl TreeType {
@@ -45,7 +45,7 @@ impl TreeType {
 /// Native `TreeGrowthStage`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreeGrowthStage(pub u8);
+pub struct TreeGrowthStage(u8);
 crate::enum_type::impl_underlying!(TreeGrowthStage, u8);
 
 #[allow(non_upper_case_globals, reason = "TreeGrowthStage enumerator spelling")]
@@ -128,7 +128,7 @@ pub(crate) fn get_tree_growth(m: &TileTypeAccess, t: TileIndex) -> Option<TreeGr
 /// Native `TreeGround` representation; every byte pattern is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreeGround(pub u8);
+pub struct TreeGround(u8);
 crate::enum_type::impl_underlying!(TreeGround, u8);
 
 impl TreeGround {

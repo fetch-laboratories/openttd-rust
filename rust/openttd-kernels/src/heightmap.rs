@@ -24,8 +24,8 @@ use std::ffi::c_void;
 /// Otherwise you will get inconsistent behaviour. Retains every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct HeightmapRotation(pub u8);
-crate::enum_type::impl_underlying!(HeightmapRotation, u8);
+pub(crate) struct HeightmapRotation(u8);
+crate::enum_type::impl_underlying!(HeightmapRotation, u8; from_underlying);
 impl HeightmapRotation {
     /// Rotate the map counter clockwise 45 degrees.
     pub(crate) const HM_COUNTER_CLOCKWISE: Self = Self(0);

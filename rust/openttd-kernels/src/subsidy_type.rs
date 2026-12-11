@@ -9,8 +9,7 @@
 /// Native `PartOfSubsidy`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PartOfSubsidy(pub u8);
-crate::enum_type::impl_underlying!(PartOfSubsidy, u8);
+pub struct PartOfSubsidy(u8);
 
 #[allow(
     non_upper_case_globals,
@@ -26,8 +25,7 @@ impl PartOfSubsidy {
 /// Native `PartsOfSubsidy`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PartsOfSubsidy(pub u8);
-crate::strong_typedef_type::impl_base!(PartsOfSubsidy, u8);
+pub struct PartsOfSubsidy(u8);
 
 impl PartsOfSubsidy {
     /// Empty native bit set.
@@ -54,7 +52,7 @@ crate::base_bitset_type::impl_bitset_ops!(PartsOfSubsidy);
 /// Native `SubsidyID`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SubsidyID(pub u16);
+pub struct SubsidyID(u16);
 crate::strong_typedef_type::impl_base!(SubsidyID, u16);
 
 impl SubsidyID {

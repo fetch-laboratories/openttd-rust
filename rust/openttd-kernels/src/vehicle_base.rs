@@ -41,8 +41,7 @@ pub const TILE_CORNER_DISTANCE: u32 = 128;
 /// Vehicle state bit positions in `Vehicle::vehstatus`, from `vehicle_base.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehState(pub u8);
-crate::enum_type::impl_underlying!(VehState, u8);
+pub struct VehState(u8);
 
 #[allow(non_upper_case_globals)]
 impl VehState {
@@ -68,8 +67,8 @@ impl VehState {
 /// Native `EnumBitSet<VehState, uint8_t>`, retaining every stored bit.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehStates(pub u8);
-crate::strong_typedef_type::impl_base!(VehStates, u8);
+pub struct VehStates(u8);
+crate::strong_typedef_type::impl_base!(VehStates, u8; base, #[cfg(test)] from_base);
 
 impl VehStates {
     /// Set containing the named state (the element is a bit position).
@@ -122,8 +121,8 @@ impl VehStates {
 /// Bit numbers indicating which `NewGRFCache` values are valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NewGRFCacheValidValues(pub u8);
-crate::enum_type::impl_underlying!(NewGRFCacheValidValues, u8);
+pub struct NewGRFCacheValidValues(u8);
+crate::enum_type::impl_underlying!(NewGRFCacheValidValues, u8; to_underlying);
 
 impl NewGRFCacheValidValues {
     /// Set if the `NewGRF` var 40 currently stored is valid.
@@ -143,7 +142,7 @@ impl NewGRFCacheValidValues {
 /// Models for spawning visual effects.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VisualEffectSpawnModel(pub u8);
+pub struct VisualEffectSpawnModel(u8);
 crate::enum_type::impl_underlying!(VisualEffectSpawnModel, u8);
 
 impl VisualEffectSpawnModel {
@@ -163,8 +162,8 @@ impl VisualEffectSpawnModel {
 /// need them; use the subtype access functions rather than accessing flags directly.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GroundVehicleSubtypeFlags(pub u8);
-crate::enum_type::impl_underlying!(GroundVehicleSubtypeFlags, u8);
+pub struct GroundVehicleSubtypeFlags(u8);
+crate::enum_type::impl_underlying!(GroundVehicleSubtypeFlags, u8; to_underlying);
 
 impl GroundVehicleSubtypeFlags {
     /// Leading engine of a consist.

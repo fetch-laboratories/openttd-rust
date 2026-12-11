@@ -10,8 +10,7 @@
 /// Native `CargoPacketID`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoPacketID(pub u32);
-crate::strong_typedef_type::impl_base!(CargoPacketID, u32);
+pub struct CargoPacketID(u32);
 
 impl CargoPacketID {
     /// Native `PoolID::Begin()`.
@@ -25,7 +24,7 @@ impl CargoPacketID {
 /// Native `CargoList::MoveToAction`, shared with `VehicleCargoList`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MoveToAction(pub u8);
+pub struct MoveToAction(u8);
 crate::enum_type::impl_underlying!(MoveToAction, u8);
 impl MoveToAction {
     /// First movement action.

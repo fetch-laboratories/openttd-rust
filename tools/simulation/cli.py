@@ -2,7 +2,6 @@
 
 import argparse
 import concurrent.futures
-import json
 import os
 import shutil
 import time
@@ -12,7 +11,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from . import configuration
+from validation_execution import file_lock
+
+from . import configuration, continuation
 from .game import copy_runtime
 from .instructions import Profiling, digest
 from .models import ROOT, Scenario
@@ -22,9 +23,15 @@ from .scenario_runner import run_scenario
 
 
 def prune_simulation_runs(root: Path) -> None:
-    """Keep the newest ten completed runs; unpublished reports are still active."""
+    """Keep the newest ten completed runs; unpublished reports are still active.
+    A `--run-dir` run belongs to its deep run, whose housekeeping removes it."""
     completed = sorted(
-        (run for run in root.iterdir() if (run / "report.json").is_file()),
+        (
+            run
+            for run in root.iterdir()
+            if (run / "report.json").is_file()
+            and not (run / continuation.RECORD).is_file()
+        ),
         key=lambda run: run.name,
         reverse=True,
     )
@@ -97,7 +104,42 @@ def argument_parser(prog: str | None = None) -> argparse.ArgumentParser:
         action="store_true",
         help="build the supplemental aircraft fixture with the pinned reference",
     )
+    parser.add_argument(
+        "--run-dir",
+        type=Path,
+        metavar="DIR",
+        help=(
+            "deep's whole-set members: keep one result per scenario in DIR and, "
+            "called again, run only the scenarios without one"
+        ),
+    )
+    parser.add_argument(
+        "--deadline",
+        type=float,
+        metavar="TIME",
+        help=(
+            "with --run-dir, seconds since the epoch: start no scenario after it, "
+            "end the games in flight and print Unfinished:"
+        ),
+    )
     return parser
+
+
+def check_run_dir(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """A continued run compares plain games; profiles and fixtures are one call's."""
+    if args.deadline is not None and args.run_dir is None:
+        parser.error("--deadline applies only with --run-dir")
+    if args.run_dir is not None and (
+        args.instructions
+        or args.pass_count
+        or args.benchmark
+        or args.prepare_water_save
+        or args.prepare_aircraft_save
+    ):
+        parser.error(
+            "--run-dir takes no --instructions, --pass-count, --benchmark or "
+            "fixture preparation"
+        )
 
 
 def main(driver: ModuleType | None = None) -> int:
@@ -133,6 +175,7 @@ def main(driver: ModuleType | None = None) -> int:
             "sanitized games take no --instructions, --benchmark or --frozen-runtimes"
         )
     check_pass_count(parser, args)
+    check_run_dir(parser, args)
     every = scenario_list(args.soak)
     if args.instructions:
         from .instructions import PROFILED
@@ -162,6 +205,19 @@ def main(driver: ModuleType | None = None) -> int:
     simulation = migration.LOCAL / "simulation"
     simulation.mkdir(parents=True, exist_ok=True)
     prune_simulation_runs(simulation)
+    runner = one_run if args.run_dir is None else continued_run
+    return runner(args, scenarios, migration, parser, stamp)
+
+
+def one_run(
+    args: argparse.Namespace,
+    scenarios: list[Scenario],
+    migration: ModuleType,
+    parser: argparse.ArgumentParser,
+    stamp: str,
+) -> int:
+    """An ordinary run, or a fixture preparation, in its own new directory."""
+    simulation = migration.LOCAL / "simulation"
     out = simulation / f"{stamp}-{os.getpid()}"  # concurrent runs never share
     out.mkdir()
     migration.COMMON_LOCAL.mkdir(parents=True, exist_ok=True)
@@ -180,11 +236,17 @@ def main(driver: ModuleType | None = None) -> int:
     finally:
         for role in ("reference", "candidate"):
             shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
-    # Publish completion only after workers and runtime cleanup finish. Atomic
-    # replacement keeps concurrent startup pruning away from active runs.
-    temporary = out / "report.json.tmp"
-    temporary.write_text(json.dumps(report, indent=2) + "\n")
-    temporary.replace(out / "report.json")
+    return publish(report, out)
+
+
+def publish(report: Mapping[str, Any], out: Path) -> int:
+    """Publish completion only after workers and runtime cleanup finish. Atomic
+    replacement keeps concurrent startup pruning away from active runs."""
+    continuation.write_json(out / "report.json", report)
+    return summary(report, out)
+
+
+def summary(report: Mapping[str, Any], out: Path) -> int:
     results = report["results"]
     passed = sum(r["passed"] for r in results)
     print(
@@ -192,6 +254,38 @@ def main(driver: ModuleType | None = None) -> int:
         f"{sum(r['snapshots'] for r in results)} snapshots in {report['seconds']} s. Report: {out / 'report.json'}"
     )
     return 0 if report["passed"] else 1
+
+
+def continued_run(
+    args: argparse.Namespace,
+    scenarios: list[Scenario],
+    migration: ModuleType,
+    parser: argparse.ArgumentParser,
+    stamp: str,
+) -> int:
+    """One call of a run kept in `--run-dir`: a run whose report is published
+    replays its summary; otherwise the scenarios without a result run."""
+    out = args.run_dir.resolve()
+    run = continuation.RunDirectory(out)
+    migration.COMMON_LOCAL.mkdir(parents=True, exist_ok=True)
+    continuation.own_group()
+    try:
+        with run.held():
+            if (published := run.published()) is not None:
+                return summary(published, out)
+            run.watch(args.deadline)
+            try:
+                report = run_simulation(args, scenarios, migration, out, parser, stamp)
+            finally:
+                # A refused call leaves the run's files as it found them.
+                for role in ("reference", "candidate") if run.begun else ():
+                    shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
+            code = publish(report, out)
+            run.remove_results()
+            return code
+    except continuation.Refused as refusal:
+        print(f"{continuation.REFUSED} {refusal}", flush=True)
+        return 2
 
 
 def sanitizer_summary(
@@ -217,6 +311,9 @@ def speed_summary(result: Mapping[str, Any], pass_count: bool) -> str:
     counted = result.get("instruction_speed", {}).get("candidate", {})
     if pass_count and "Ir" in counted:
         speed += f", candidate {counted['Ir']} Ir"
+    reference = result.get("instruction_speed", {}).get("reference", {})
+    if reference.get("reference_measurements") == 1:
+        speed += ", reference Ir unconfirmed"
     budget = result["plain_speed"].get("budget")
     if budget is not None:
         speed += f", record {budget['record']:.3f}x ({budget['change_percent']:+.1f}%)"
@@ -272,58 +369,61 @@ def run_simulation(
     parser: argparse.ArgumentParser,
     stamp: str,
 ) -> dict[str, Any]:
+    # A continued run is the run directory this process holds (`--run-dir`).
+    run = continuation.active
     candidate_commit = migration.git("rev-parse", "HEAD")
     candidate_status = migration.git("status", "--short")
-    builds = {role: out / f"{role}-runtime" for role in ("reference", "candidate")}
-    if args.frozen_runtimes:
-        if args.self or args.candidate:
-            parser.error("--frozen-runtimes conflicts with --self/--candidate")
-        bundle = args.frozen_runtimes.resolve()
-        binaries: dict[str, Path] = {}
-        for role in ("reference", "candidate"):
-            source = (
-                bundle
-                / f"{role}-runtime"
-                / ("openttd" if role == "reference" else "openttd-rust")
+    # A continued run makes its copies aside and compares them with its record
+    # before it touches any file of the run directory.
+    staging = out / f".staging-{os.getpid()}" if run else out
+    staging.mkdir(exist_ok=True)
+    try:
+        links: dict[str, str] = {}
+        builds, binaries = runtime_copies(args, migration, parser, staging, links)
+        if run:
+            selected = run.begin(
+                {
+                    "commit": candidate_commit,
+                    "status": candidate_status,
+                    "options": run_options(args, migration),
+                },
+                [s["name"] for s in scenarios],
+                {
+                    role: continuation.tree_digests(build)
+                    for role, build in builds.items()
+                },
+                links,
             )
-            binaries[role] = copy_runtime(source.parent, source, builds[role])
-            for module in adapter_modules():
-                name = module.__name__.rsplit(".", 1)[1]
-                shutil.copytree(source.parent / name, builds[role] / name)
-    else:
-        # The game finds its data next to the executable, so copy the shared
-        # reference's runtime while no other worktree can rebuild it,
-        # then run without holding the lock.
-        with migration.reference_lock(shared=True):
-            shared = migration.REFERENCE_BUILD.resolve()
-            reference = copy_runtime(shared, shared / "openttd", builds["reference"])
-        binaries = {"reference": reference}
-        if args.self:
-            builds["candidate"], binaries["candidate"] = builds["reference"], reference
-        else:
-            candidate = (
-                args.candidate or migration.CANDIDATE_BUILD / "openttd-rust"
-            ).resolve()
-            if not candidate.is_file():
-                parser.error(
-                    f"candidate binary {candidate} is missing; run python3 tools/migration.py build"
-                )
-            binaries["candidate"] = copy_runtime(
-                candidate.parent, candidate, builds["candidate"], candidate=True
+            moved = {
+                build: out / build.name for build in dict.fromkeys(builds.values())
+            }
+            for source, target in moved.items():
+                source.replace(target)
+            binaries = {
+                role: moved[builds[role]] / binary.name
+                for role, binary in binaries.items()
+            }
+            builds = {role: moved[build] for role, build in builds.items()}
+            order = {name: index for index, name in enumerate(selected)}
+            scenarios = sorted(
+                (s for s in scenarios if s["name"] in order),
+                key=lambda s: order[s["name"]],
             )
-            check_counted_build(args, binaries["candidate"], parser)
+    finally:
+        if run:
+            shutil.rmtree(staging, ignore_errors=True)
     # Freeze the two scenario AIs before workers launch; both roles install the
     # same immutable script bytes while command parameters remain per-run.
     for module in scenario_modules():
         if not hasattr(module, "AI_FOLDER"):
             continue
         folder = module.AI_FOLDER
-        selected = [s for s in scenarios if module.uses_ai(s)]
-        if not selected:
+        selected_ai = [s for s in scenarios if module.uses_ai(s)]
+        if not selected_ai:
             continue
         frozen = out / "scenario-ai" / folder
         shutil.copytree(ROOT / "tools" / folder, frozen)
-        for scenario in selected:
+        for scenario in selected_ai:
             scenario["scenario_ai"] = str(frozen)
 
     started = time.monotonic()
@@ -349,26 +449,12 @@ def run_simulation(
         for future in concurrent.futures.as_completed(futures):
             result = future.result()
             results.append(result)
-            status = "ok  " if result["passed"] else "FAIL"
-            known = (
-                f", {len(result['known_failures'])} known"
-                if result["known_failures"]
-                else ""
-            )
-            speed = speed_summary(result, args.pass_count)
-            print(
-                f"{status} {result['scenario']}: {result['snapshots']} snapshots, "
-                f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{known}{speed}",
-                flush=True,
-            )
-            for problem in result["problems"]:
-                print(f"     {problem}", flush=True)
-            for diff in result["differences"][: args.limit]:
-                print(
-                    f"     {diff['snapshot']} {diff['chunk']}/{diff['element']}/{diff['field']}: "
-                    f"{diff['reference']} -> {diff['candidate']}",
-                    flush=True,
-                )
+            if run:
+                run.save(result)
+            print_result(result, args)
+    if run:
+        run.close()
+        results = run.load()
     results.sort(key=lambda r: r["scenario"])
     report = {
         "schema_version": 1,
@@ -392,4 +478,103 @@ def run_simulation(
         "results": results,
         "passed": all(r["passed"] for r in results),
     }
+    if run and run.record:
+        report["calls"] = run.record["calls"]
     return report
+
+
+def run_options(
+    args: argparse.Namespace, migration: ModuleType
+) -> continuation.RunOptions:
+    """What a continuing call must repeat: the options that shape a result."""
+    return continuation.RunOptions(
+        soak=args.soak,
+        self=args.self,
+        candidate=str(args.candidate) if args.candidate else None,
+        frozen_runtimes=str(args.frozen_runtimes) if args.frozen_runtimes else None,
+        jobs=args.jobs,
+        limit=args.limit,
+        timeout=args.timeout,
+        names=list(args.names),
+        sanitize=bool(migration.SANITIZE),
+    )
+
+
+def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
+    status = "ok  " if result["passed"] else "FAIL"
+    known = (
+        f", {len(result['known_failures'])} known" if result["known_failures"] else ""
+    )
+    speed = speed_summary(result, args.pass_count)
+    print(
+        f"{status} {result['scenario']}: {result['snapshots']} snapshots, "
+        f"{result['stats']['chunks']} chunks, {result['stats']['elements']} elements{known}{speed}",
+        flush=True,
+    )
+    for problem in result["problems"]:
+        print(f"     {problem}", flush=True)
+    for diff in result["differences"][: args.limit]:
+        print(
+            f"     {diff['snapshot']} {diff['chunk']}/{diff['element']}/{diff['field']}: "
+            f"{diff['reference']} -> {diff['candidate']}",
+            flush=True,
+        )
+
+
+def runtime_copies(
+    args: argparse.Namespace,
+    migration: ModuleType,
+    parser: argparse.ArgumentParser,
+    out: Path,
+    links: dict[str, str],
+) -> tuple[dict[str, Path], dict[str, Path]]:
+    """Freeze both games and their data in `out` for this call's scenarios.
+    A continued run also captures, under each live tree's lock, the inputs its
+    scenarios link from that tree later (#1213)."""
+    capture = continuation.captured if continuation.active else lambda build: {}
+    builds = {role: out / f"{role}-runtime" for role in ("reference", "candidate")}
+    if args.frozen_runtimes:
+        if args.self or args.candidate:
+            parser.error("--frozen-runtimes conflicts with --self/--candidate")
+        bundle = args.frozen_runtimes.resolve()
+        binaries: dict[str, Path] = {}
+        for role in ("reference", "candidate"):
+            source = (
+                bundle
+                / f"{role}-runtime"
+                / ("openttd" if role == "reference" else "openttd-rust")
+            )
+            binaries[role] = copy_runtime(source.parent, source, builds[role])
+            for module in adapter_modules():
+                name = module.__name__.rsplit(".", 1)[1]
+                shutil.copytree(source.parent / name, builds[role] / name)
+    else:
+        # The game finds its data next to the executable, so copy the shared
+        # reference's runtime while no other worktree can rebuild it,
+        # then run without holding the lock.
+        with migration.reference_lock(shared=True):
+            shared = migration.REFERENCE_BUILD.resolve()
+            reference = copy_runtime(shared, shared / "openttd", builds["reference"])
+            links.update(capture(shared))
+        binaries = {"reference": reference}
+        if args.self:
+            builds["candidate"], binaries["candidate"] = builds["reference"], reference
+        else:
+            candidate = (
+                args.candidate or migration.CANDIDATE_BUILD / "openttd-rust"
+            ).resolve()
+            if not candidate.is_file():
+                parser.error(
+                    f"candidate binary {candidate} is missing; run python3 tools/migration.py build"
+                )
+            with file_lock(
+                candidate.parent / ".migration.lock",
+                shared=True,
+                label="candidate capture",
+            ):
+                binaries["candidate"] = copy_runtime(
+                    candidate.parent, candidate, builds["candidate"], candidate=True
+                )
+                links.update(capture(candidate.parent))
+            check_counted_build(args, binaries["candidate"], parser)
+    return builds, binaries

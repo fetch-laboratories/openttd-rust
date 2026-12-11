@@ -570,7 +570,8 @@ impl<'a> Commands<'a> {
             if (self.s.station_town)(st.shell) == t.shell {
                 // Non-oil rig stations are always a problem.
                 if !(self.s.station_airport)(st.shell.cast())
-                    || (self.s.airport_type)(st.shell) != crate::airport::AT_OILRIG
+                    || (self.s.airport_type)(st.shell)
+                        != crate::airport::AirportTypes::AT_OILRIG.to_underlying()
                 {
                     self.error(out);
                     return;

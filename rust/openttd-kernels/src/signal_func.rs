@@ -45,8 +45,8 @@ pub const fn signal_on_track(track: Track) -> u8 {
 /// State of the signal segment (`signal_func.h`), retaining every raw byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SigSegState(pub u8);
-crate::enum_type::impl_underlying!(SigSegState, u8);
+pub struct SigSegState(u8);
+crate::enum_type::impl_underlying!(SigSegState, u8; to_underlying);
 impl SigSegState {
     /// Free and has no pre-signal exits or at least one green exit.
     pub const SIGSEG_FREE: Self = Self(0);

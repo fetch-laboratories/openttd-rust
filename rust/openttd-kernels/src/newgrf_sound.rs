@@ -10,8 +10,8 @@
 /// `VehicleSoundEvent`: events at which a sound might be played.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct VehicleSoundEvent(pub u8);
-crate::enum_type::impl_underlying!(VehicleSoundEvent, u8);
+pub struct VehicleSoundEvent(u8);
+crate::enum_type::impl_underlying!(VehicleSoundEvent, u8; #[cfg(test)] to_underlying);
 
 impl VehicleSoundEvent {
     /// Vehicle starting, i.e. leaving, the station.

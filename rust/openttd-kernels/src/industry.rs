@@ -3055,8 +3055,7 @@ mod delivery_tests {
 /// Native `industry.h::IndustryControlFlag`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryControlFlag(pub u8);
-crate::enum_type::impl_underlying!(IndustryControlFlag, u8);
+pub struct IndustryControlFlag(u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryControlFlag {
@@ -3076,7 +3075,7 @@ impl IndustryControlFlag {
 /// Native `IndustryControlFlags`; elements are `IndustryControlFlag` bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryControlFlags(pub u8);
+pub struct IndustryControlFlags(u8);
 crate::strong_typedef_type::impl_base!(IndustryControlFlags, u8);
 impl IndustryControlFlags {
     /// Native valid control bits.
@@ -3129,8 +3128,8 @@ pub const PRODLEVEL_MAXIMUM: u8 = 128;
 /// Native industry-directory invalidation reasons from `industry.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryDirectoryInvalidateWindowData(pub u8);
-crate::enum_type::impl_underlying!(IndustryDirectoryInvalidateWindowData, u8);
+pub struct IndustryDirectoryInvalidateWindowData(u8);
+crate::enum_type::impl_underlying!(IndustryDirectoryInvalidateWindowData, u8; to_underlying);
 impl IndustryDirectoryInvalidateWindowData {
     /// Rebuild the directory.
     pub const IDIWD_FORCE_REBUILD: Self = Self(0);

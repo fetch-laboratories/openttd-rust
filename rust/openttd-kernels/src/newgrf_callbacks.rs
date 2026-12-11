@@ -12,7 +12,7 @@ use crate::base_bitset_type;
 /// List of implemented `NewGRF` callbacks. Most of these callbacks are only triggered when the corresponding bit is set in the callback flags/trigger for a vehicle, house, industry, etc. Names are formatted as `CBID_<CLASS>_<CALLBACK>`
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CallbackID(pub u16);
+pub struct CallbackID(u16);
 crate::enum_type::impl_underlying!(CallbackID, u16);
 
 impl CallbackID {
@@ -361,8 +361,8 @@ crate::abi::layouts! {
 /// Callback masks for vehicles, indicates which callbacks are used by a vehicle. Some callbacks are always used and don't have a mask.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(VehicleCallbackMask, u8);
+pub struct VehicleCallbackMask(u8);
+crate::enum_type::impl_underlying!(VehicleCallbackMask, u8; #[cfg(test)] from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl VehicleCallbackMask {
@@ -391,8 +391,7 @@ impl VehicleCallbackMask {
 /// Callback masks for stations.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(StationCallbackMask, u8);
+pub struct StationCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl StationCallbackMask {
@@ -411,8 +410,8 @@ impl StationCallbackMask {
 /// Callback masks for road stops.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadStopCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(RoadStopCallbackMask, u8);
+pub struct RoadStopCallbackMask(u8);
+crate::enum_type::impl_underlying!(RoadStopCallbackMask, u8; #[cfg(test)] from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RoadStopCallbackMask {
@@ -427,8 +426,7 @@ impl RoadStopCallbackMask {
 /// Callback masks for houses.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct HouseCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(HouseCallbackMask, u8);
+pub struct HouseCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl HouseCallbackMask {
@@ -463,8 +461,7 @@ impl HouseCallbackMask {
 /// Callback masks for canals.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CanalCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(CanalCallbackMask, u8);
+pub struct CanalCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl CanalCallbackMask {
@@ -475,8 +472,7 @@ impl CanalCallbackMask {
 /// Callback masks for cargoes.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(CargoCallbackMask, u8);
+pub struct CargoCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl CargoCallbackMask {
@@ -489,8 +485,7 @@ impl CargoCallbackMask {
 /// Callback masks for Industries
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(IndustryCallbackMask, u8);
+pub struct IndustryCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryCallbackMask {
@@ -529,8 +524,8 @@ impl IndustryCallbackMask {
 /// Callback masks for industry tiles
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryTileCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(IndustryTileCallbackMask, u8);
+pub struct IndustryTileCallbackMask(u8);
+crate::enum_type::impl_underlying!(IndustryTileCallbackMask, u8; #[cfg(test)] to_underlying);
 
 #[allow(non_upper_case_globals)]
 impl IndustryTileCallbackMask {
@@ -553,8 +548,7 @@ impl IndustryTileCallbackMask {
 /// Callback masks for objects
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ObjectCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(ObjectCallbackMask, u8);
+pub struct ObjectCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl ObjectCallbackMask {
@@ -575,8 +569,7 @@ impl ObjectCallbackMask {
 /// Callback masks for airport tiles
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportTileCallbackMask(pub u8);
-crate::enum_type::impl_underlying!(AirportTileCallbackMask, u8);
+pub struct AirportTileCallbackMask(u8);
 
 #[allow(non_upper_case_globals)]
 impl AirportTileCallbackMask {
@@ -594,13 +587,25 @@ impl AirportTileCallbackMask {
 
 /// The `EnumBitSet` of a callback mask: its storage, `BaseBitSet::Set` of one element
 /// (the single-element constructor), `BaseBitSet::Test` and the union `Set(const Timpl &)`.
+/// The bracketed list names the `base()` accessors its callers use, as `impl_base!`'s does.
 macro_rules! callback_mask_set {
-    ($set:ident, $element:ident, $storage:ty, $set_storage:ident, $doc:literal) => {
+    (@accessors $set:ident, $storage:ty, []) => {};
+    (@accessors $set:ident, $storage:ty, [$($accessor:tt)+]) => {
+        crate::strong_typedef_type::impl_base!($set, $storage; $($accessor)+);
+    };
+    (
+        $set:ident,
+        $element:ident,
+        $storage:ty,
+        $set_storage:ident,
+        $doc:literal,
+        [$($accessor:tt)*]
+    ) => {
         #[doc = $doc]
         #[repr(transparent)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $set(pub $storage);
-        crate::strong_typedef_type::impl_base!($set, $storage);
+        pub struct $set($storage);
+        callback_mask_set!(@accessors $set, $storage, [$($accessor)*]);
 
         impl $set {
             /// Empty bit set.
@@ -638,70 +643,88 @@ callback_mask_set!(
     VehicleCallbackMask,
     u16,
     set_u16,
-    "`VehicleCallbackMasks`, `EnumBitSet<VehicleCallbackMask, uint16_t>`."
+    "`VehicleCallbackMasks`, `EnumBitSet<VehicleCallbackMask, uint16_t>`.",
+    [base, from_base]
 );
 callback_mask_set!(
     StationCallbackMasks,
     StationCallbackMask,
     u16,
     set_u16,
-    "`StationCallbackMasks`, `EnumBitSet<StationCallbackMask, uint16_t>`."
+    "`StationCallbackMasks`, `EnumBitSet<StationCallbackMask, uint16_t>`.",
+    [from_base]
 );
 callback_mask_set!(
     RoadStopCallbackMasks,
     RoadStopCallbackMask,
     u8,
     set_u8,
-    "`RoadStopCallbackMasks`, `EnumBitSet<RoadStopCallbackMask, uint8_t>`."
+    "`RoadStopCallbackMasks`, `EnumBitSet<RoadStopCallbackMask, uint8_t>`.",
+    [
+        #[cfg(test)]
+        base,
+        from_base
+    ]
 );
 callback_mask_set!(
     HouseCallbackMasks,
     HouseCallbackMask,
     u16,
     set_u16,
-    "`HouseCallbackMasks`, `EnumBitSet<HouseCallbackMask, uint16_t>`."
+    "`HouseCallbackMasks`, `EnumBitSet<HouseCallbackMask, uint16_t>`.",
+    [base, from_base]
 );
 callback_mask_set!(
     CanalCallbackMasks,
     CanalCallbackMask,
     u8,
     set_u8,
-    "`CanalCallbackMasks`, `EnumBitSet<CanalCallbackMask, uint8_t>`."
+    "`CanalCallbackMasks`, `EnumBitSet<CanalCallbackMask, uint8_t>`.",
+    []
 );
 callback_mask_set!(
     CargoCallbackMasks,
     CargoCallbackMask,
     u8,
     set_u8,
-    "`CargoCallbackMasks`, `EnumBitSet<CargoCallbackMask, uint8_t>`."
+    "`CargoCallbackMasks`, `EnumBitSet<CargoCallbackMask, uint8_t>`.",
+    [
+        #[cfg(test)]
+        base,
+        from_base
+    ]
 );
 callback_mask_set!(
     IndustryCallbackMasks,
     IndustryCallbackMask,
     u16,
     set_u16,
-    "`IndustryCallbackMasks`, `EnumBitSet<IndustryCallbackMask, uint16_t>`."
+    "`IndustryCallbackMasks`, `EnumBitSet<IndustryCallbackMask, uint16_t>`.",
+    [from_base]
 );
 callback_mask_set!(
     IndustryTileCallbackMasks,
     IndustryTileCallbackMask,
     u8,
     set_u8,
-    "`IndustryTileCallbackMasks`, `EnumBitSet<IndustryTileCallbackMask, uint8_t>`."
+    "`IndustryTileCallbackMasks`, `EnumBitSet<IndustryTileCallbackMask, uint8_t>`.",
+    [from_base]
 );
 callback_mask_set!(
     ObjectCallbackMasks,
     ObjectCallbackMask,
     u8,
     set_u8,
-    "`ObjectCallbackMasks`, `EnumBitSet<ObjectCallbackMask, uint8_t>`."
+    "`ObjectCallbackMasks`, `EnumBitSet<ObjectCallbackMask, uint8_t>`.",
+    [from_base]
 );
 callback_mask_set!(
     AirportTileCallbackMasks,
     AirportTileCallbackMask,
     u8,
     set_u8,
-    "`AirportTileCallbackMasks`, `EnumBitSet<AirportTileCallbackMask, uint8_t>`."
+    "`AirportTileCallbackMasks`, `EnumBitSet<AirportTileCallbackMask, uint8_t>`.",
+    [from_base]
 );
 
 impl IndustryCallbackMasks {

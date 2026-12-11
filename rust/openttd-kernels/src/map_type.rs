@@ -12,8 +12,8 @@ pub const MAX_MAP_SIZE: u32 = 1 << MAX_MAP_SIZE_BITS;
 /// retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LevelMode(pub u8);
-crate::enum_type::impl_underlying!(LevelMode, u8);
+pub struct LevelMode(u8);
+crate::enum_type::impl_underlying!(LevelMode, u8; from_underlying);
 impl LevelMode {
     /// Level the land.
     pub const LM_LEVEL: Self = Self(0);

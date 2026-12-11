@@ -20,8 +20,8 @@ pub struct SqVm {
 /// The type of a Squirrel object, as `sq_gettype` returns it.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SQObjectType(pub u32);
-crate::enum_type::impl_underlying!(SQObjectType, u32);
+pub struct SQObjectType(u32);
+crate::enum_type::impl_underlying!(SQObjectType, u32; from_underlying);
 
 impl SQObjectType {
     /// `_RT_NULL | SQOBJECT_CANBEFALSE`.

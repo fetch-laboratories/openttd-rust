@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise read-only evidence binding and overlapping milestone arithmetic."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -740,6 +742,61 @@ class RebuildReachTests(unittest.TestCase):
         )  # fmt: skip
         self.assertEqual(result.returncode, 2)
         self.assertIn("python3 tools/migration.py build", result.stdout)
+
+
+class FoundByTests(unittest.TestCase):
+    """`retrospective.py found-by` reads a merged PR's own commit list (#1213)."""
+
+    def commit(self, n: int, message: str, parents: int = 1) -> dict[str, Any]:
+        return {
+            "sha": f"{n}" * 40,
+            "commit": {"message": message},
+            "parents": [{"sha": "f" * 40}] * parents,
+        }
+
+    def test_a_merged_pr_counts_each_form_from_its_commit_list(self) -> None:
+        commits = [
+            self.commit(0, "Feature: Before review\n\nFound-by: review"),
+            self.commit(1, "Feature: Reviewed head"),
+            self.commit(2, "Fix: Marked\n\nFound-by: review\nCo-Authored-By: A <a@b>"),
+            self.commit(
+                3, "Fix: Unread\n\nFound-by: review\n\nCo-Authored-By: A <a@b>"
+            ),
+            self.commit(4, "Update: Merge rust-migration into branch", parents=2),
+            self.commit(5, "Change: Unmarked\n\nBody."),
+        ]
+        report = facts.ci.PostedReport(
+            "1" * 40, "/root/r", "2026-12-01T00:00:00Z", None
+        )
+        listings = {
+            "issues/1204/comments?per_page=100": ["the comments"],
+            "pulls/1204/commits?per_page=100": commits,
+        }
+
+        def listing(repository: str, path: str) -> list[Any]:
+            return listings[path]
+
+        output = io.StringIO()
+        with (
+            mock.patch.object(facts.ci, "listing", side_effect=listing),
+            mock.patch.object(facts.ci, "posted_reports", return_value=[report]),
+            mock.patch.object(facts.ci, "api", side_effect=AssertionError("compare")),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(facts.found_by("owner/repo", [1204]), 0)
+        self.assertEqual(
+            output.getvalue().splitlines(),
+            [
+                "#1204: first report 2026-12-01T00:00:00Z at 1111111111; 3 commits "
+                "after it: 1 with the trailer, 1 outside the block, 1 with none",
+                f"  outside the block (a fix Git does not read): {'3' * 10} Fix: Unread",
+                f"  no Found-by: {'5' * 10} Change: Unmarked",
+            ],
+        )
+        (line,) = facts.found_by_rows(1204, [report], commits * 42)
+        self.assertIn("not checked: GitHub lists at most 250", line)
+        (line,) = facts.found_by_rows(1204, [report], commits[2:])
+        self.assertIn("not checked: the reported commit 1111111111", line)
 
 
 if __name__ == "__main__":

@@ -34,8 +34,8 @@ const WATER: TransportType = TransportType::TRANSPORT_WATER;
 /// `CFollowTrackT::ErrorCode`, nested in the original's template.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ErrorCode(pub u8);
-crate::enum_type::impl_underlying!(ErrorCode, u8);
+pub struct ErrorCode(u8);
+crate::enum_type::impl_underlying!(ErrorCode, u8; #[cfg(feature = "native-test-support")] to_underlying);
 
 impl ErrorCode {
     /// No error.

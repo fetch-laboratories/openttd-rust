@@ -5,8 +5,7 @@ use crate::base_bitset_type;
 /// `GRFConfigFlag`: GRF config bit flags.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GRFConfigFlag(pub u8);
-crate::enum_type::impl_underlying!(GRFConfigFlag, u8);
+pub struct GRFConfigFlag(u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerator names of the original GRFConfigFlag (newgrf_config.h)"
@@ -29,8 +28,8 @@ impl GRFConfigFlag {
 /// `GRFConfigFlags`, `EnumBitSet<GRFConfigFlag, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GRFConfigFlags(pub u8);
-crate::strong_typedef_type::impl_base!(GRFConfigFlags, u8);
+pub struct GRFConfigFlags(u8);
+crate::strong_typedef_type::impl_base!(GRFConfigFlags, u8; from_base);
 impl GRFConfigFlags {
     /// `BaseBitSet::Test`: whether the flag is set.
     #[must_use]
@@ -42,8 +41,8 @@ impl GRFConfigFlags {
 /// `GRFStatus`: status of GRF.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GRFStatus(pub u8);
-crate::enum_type::impl_underlying!(GRFStatus, u8);
+pub struct GRFStatus(u8);
+crate::enum_type::impl_underlying!(GRFStatus, u8; #[cfg(test)] to_underlying);
 impl GRFStatus {
     /// The status of this grf file is unknown
     pub const GCS_UNKNOWN: Self = Self(0);
@@ -60,8 +59,8 @@ impl GRFStatus {
 /// `GRFPalette`: information about the palette of a GRF.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GRFPalette(pub u8);
-crate::enum_type::impl_underlying!(GRFPalette, u8);
+pub struct GRFPalette(u8);
+crate::enum_type::impl_underlying!(GRFPalette, u8; to_underlying);
 impl GRFPalette {
     /// Bitmask to get only the use palette use states.
     pub const GRFP_USE_MASK: Self = Self(0x1);
@@ -92,8 +91,7 @@ pub(crate) struct GRFIdentifier {
 /// `GRFBug`: encountered GRF bugs.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GRFBug(pub u8);
-crate::enum_type::impl_underlying!(GRFBug, u8);
+pub struct GRFBug(u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerator names of the original GRFBug (newgrf_config.h)"

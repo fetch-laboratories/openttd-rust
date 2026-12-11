@@ -15,7 +15,8 @@ At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
 - over every Rust file under rust/, #892's assertion macros (`debug_assert*!`,
   `assert*!`, `unreachable!`) outside test code, comments and literals, as
   runtime sites (`assertion macro`) and sites in a `const` item's initialiser
-  (`const assertion`), on a line of their own before the comment pairing.
+  or an inline `const` block (`const assertion`), on a line of their own
+  before the comment pairing.
 
 With file paths it prints those files' residue instead of the totals, including
 the finished-file residue classes (#901): calls to `*_raw` adapters and
@@ -738,13 +739,16 @@ def assertion_code(data: bytes, root: Node) -> str:
 
 def contexts(root: Node, code: str) -> list[tuple[int, int, bool]]:
     """The spans that decide a site's class, as (start, end, compile time): each
-    parsed `const` item's value and each function, and in a `macro_rules!` body,
-    where the parser gives only tokens, the `const` initialisers of the token scan."""
+    parsed `const` item's value, inline `const` block and function, and in a
+    `macro_rules!` body, where the parser gives only tokens, the `const`
+    initialisers of the token scan."""
     spans = []
     for node in walk(root):
         value = node.child_by_field_name("value")
         if node.type == "const_item" and value is not None:
             spans.append((value.start_byte, value.end_byte, True))
+        elif node.type == "const_block":
+            spans.append((node.start_byte, node.end_byte, True))
         elif node.type == "function_item":
             spans.append((node.start_byte, node.end_byte, False))
         elif node.type == "macro_definition":
@@ -809,8 +813,8 @@ def const_spans(code: str) -> list[tuple[int, int]]:
 
 def assertion_sites(path: str, source: str) -> list[Site]:
     """#892's sites of one non-test file: `assertion macro` at run time, or
-    `const assertion` inside a `const` item's initialiser, the original's
-    `static_assert`."""
+    `const assertion` inside a `const` item's initialiser or an inline `const`
+    block, the original's `static_assert`."""
     if test_path(path):
         return []
     data = source.encode()

@@ -7010,6 +7010,50 @@ class FoundByReviewTests(unittest.TestCase):
             with self.subTest(message=message):
                 self.assertEqual(ci.has_found_by(message), found)
 
+    def test_the_reader_tells_the_trailer_from_a_line_outside_it(self) -> None:
+        """#1213: three answers, on #1204's form among others."""
+        cases = (
+            ("Fix: X\n\nFound-by: review\n\nCo-Authored-By: A <a@b>\n", "outside"),
+            ("Fix: X\n\nFound-by: review\n\nMore prose after it.\n", "outside"),
+            (
+                "Fix: X\n\nBody.\n\nFound-by: review\nCo-Authored-By: A <a@b>\n",
+                "trailer",
+            ),
+            ("Fix: X\n\nBody.\n", "none"),
+            ("Fix: X\n\n# Found-by: review\n", "none"),
+            (
+                "Fix: X\n\n# ------------------------ >8 ------------------------\n"
+                "Found-by: review\n",
+                "none",
+            ),
+        )
+        for message, form in cases:
+            with self.subTest(message=message):
+                self.assertEqual(ci.found_by_form(message), form)
+
+    def test_the_list_names_each_form_apart(self) -> None:
+        rows = [
+            row("1" * 40, "Feature: Reviewed"),
+            row("2" * 40, "Fix: Marked\n\nFound-by: review\nCo-Authored-By: A <a@b>"),
+            row("3" * 40, "Fix: Unmarked\n\nBody."),
+            row("4" * 40, "Fix: Unread\n\nFound-by: review\n\nCo-Authored-By: A <a@b>"),
+            row("5" * 40, "Fix: Unread too\n\nFound-by: unit test\n\nProse."),
+        ]
+        reports = [ci.PostedReport("1" * 40, "/root/r", "t", None)]
+        lines = ci.found_by_lines(ci.Comparison(rows, True), reports)
+        self.assertIn("1 commit(s)", lines[0])
+        self.assertIn("no `Found-by:` trailer", lines[0])
+        self.assertEqual(lines[1], f"  {'3' * 10} Fix: Unmarked")
+        self.assertIn("2 commit(s)", lines[2])
+        self.assertIn("outside the trailer block", lines[2])
+        self.assertEqual(
+            lines[3:],
+            [
+                f"  {'4' * 10} Fix: Unread: Found-by: review",
+                f"  {'5' * 10} Fix: Unread too: Found-by: unit test",
+            ],
+        )
+
     def test_an_empty_message_is_listed_not_raised(self) -> None:
         rows = [row("1" * 40, "Feature: Reviewed"), row("2" * 40, "")]
         reports = [ci.PostedReport("1" * 40, "/root/r", "t", None)]

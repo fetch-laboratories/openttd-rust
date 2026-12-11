@@ -13,7 +13,7 @@
 /// those available for callback 0x36.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PropertyID(pub u8);
+pub struct PropertyID(u8);
 crate::enum_type::impl_underlying!(PropertyID, u8);
 
 impl PropertyID {

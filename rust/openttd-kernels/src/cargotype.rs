@@ -9,23 +9,6 @@ use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
 use crate::strings_type::StringID;
 
-/// `CargoClass::Mail` mask.
-pub const CC_MAIL: u16 = CargoClasses::from_element(CargoClass::Mail).0;
-/// `CargoClass::Express` mask.
-pub const CC_EXPRESS: u16 = CargoClasses::from_element(CargoClass::Express).0;
-/// `CargoClass::Armoured` mask.
-pub const CC_ARMOURED: u16 = CargoClasses::from_element(CargoClass::Armoured).0;
-/// `CargoClass::Bulk` mask.
-pub const CC_BULK: u16 = CargoClasses::from_element(CargoClass::Bulk).0;
-/// `CargoClass::PieceGoods` mask.
-pub const CC_PIECEGOODS: u16 = CargoClasses::from_element(CargoClass::PieceGoods).0;
-/// `CargoClass::Liquid` mask.
-pub const CC_LIQUID: u16 = CargoClasses::from_element(CargoClass::Liquid).0;
-/// `CargoClass::Refrigerated` mask.
-pub const CC_REFRIGERATED: u16 = CargoClasses::from_element(CargoClass::Refrigerated).0;
-/// `CargoClass::Passengers` mask.
-pub const PASSENGERS: u16 = CargoClasses::from_element(CargoClass::Passengers).0;
-
 /// Constant representing invalid cargo.
 pub const INVALID_CARGO_BITNUM: u8 = 0xFF;
 
@@ -242,7 +225,7 @@ pub const fn is_cargo_in_class_raw(classes: u16, requested: u16) -> bool {
 /// Native `TownAcceptanceEffect`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownAcceptanceEffect(pub u8);
+pub struct TownAcceptanceEffect(u8);
 crate::enum_type::impl_underlying!(TownAcceptanceEffect, u8);
 
 impl TownAcceptanceEffect {
@@ -269,8 +252,8 @@ impl TownAcceptanceEffect {
 /// Native `TownProductionEffect`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownProductionEffect(pub u8);
-crate::enum_type::impl_underlying!(TownProductionEffect, u8);
+pub struct TownProductionEffect(u8);
+crate::enum_type::impl_underlying!(TownProductionEffect, u8; to_underlying, #[cfg(test)] from_underlying);
 
 impl TownProductionEffect {
     /// Town will not produce this cargo type.
@@ -289,8 +272,7 @@ impl TownProductionEffect {
 /// Native `CargoClass`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoClass(pub u8);
-crate::enum_type::impl_underlying!(CargoClass, u8);
+pub struct CargoClass(u8);
 
 #[allow(non_upper_case_globals)]
 impl CargoClass {
@@ -331,7 +313,7 @@ impl CargoClass {
 /// Native `CargoClasses`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoClasses(pub u16);
+pub struct CargoClasses(u16);
 crate::strong_typedef_type::impl_base!(CargoClasses, u16);
 
 impl CargoClasses {

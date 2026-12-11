@@ -26,8 +26,8 @@ use crate::track_type::{Track, TrackBits, Trackdir};
 /// Native `RailTileType` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailTileType(pub u8);
-crate::enum_type::impl_underlying!(RailTileType, u8);
+pub struct RailTileType(u8);
+crate::enum_type::impl_underlying!(RailTileType, u8; #[cfg(test)] to_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RailTileType {
@@ -42,8 +42,8 @@ impl RailTileType {
 /// Native `RailGroundType` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailGroundType(pub u8);
-crate::enum_type::impl_underlying!(RailGroundType, u8);
+pub struct RailGroundType(u8);
+crate::enum_type::impl_underlying!(RailGroundType, u8; #[cfg(test)] to_underlying, #[cfg(feature = "native-test-support")] from_underlying);
 
 #[allow(non_upper_case_globals)]
 impl RailGroundType {

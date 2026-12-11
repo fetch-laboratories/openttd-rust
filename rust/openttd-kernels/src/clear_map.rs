@@ -445,7 +445,7 @@ fn asserted<T>(world: &World<'_>, read: impl Fn(&TileTypeAccess) -> Option<T>) -
 /// Native `ClearGround` representation; every byte pattern is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ClearGround(pub u8);
+pub struct ClearGround(u8);
 crate::enum_type::impl_underlying!(ClearGround, u8);
 
 impl ClearGround {

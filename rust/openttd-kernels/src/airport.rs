@@ -28,7 +28,7 @@ pub const INVALID_AIRPORTTILE: u16 = NUM_AIRPORTTILES;
 /// Native `AirportTypes`: Airport types. The values Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportTypes(pub u8);
+pub struct AirportTypes(u8);
 crate::enum_type::impl_underlying!(AirportTypes, u8);
 impl AirportTypes {
     /// Small airport.
@@ -49,20 +49,10 @@ impl AirportTypes {
     pub const AT_DUMMY: Self = Self(255);
 }
 
-/// `AT_OILRIG`.
-pub const AT_OILRIG: u8 = AirportTypes::AT_OILRIG.0;
-/// `NEW_AIRPORT_OFFSET`.
-pub const NEW_AIRPORT_OFFSET: u8 = AirportTypes::NEW_AIRPORT_OFFSET.0;
-/// `NUM_AIRPORTS`, at the width of the airport spec indices it bounds.
-pub const NUM_AIRPORTS: u16 = AirportTypes::NUM_AIRPORTS.0 as u16;
-/// `AT_INVALID`, at the width of the override manager IDs it is compared with.
-pub const AT_INVALID: u16 = AirportTypes::AT_INVALID.0 as u16;
-
 /// Native `AirportMovingDataFlag`: Flags for airport movement data. The values Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportMovingDataFlag(pub u8);
-crate::enum_type::impl_underlying!(AirportMovingDataFlag, u8);
+pub struct AirportMovingDataFlag(u8);
 impl AirportMovingDataFlag {
     /// No speed restrictions.
     pub const NO_SPEED_CLAMP: Self = Self(0);
@@ -87,8 +77,8 @@ impl AirportMovingDataFlag {
 /// Native `AirportMovingDataFlags`: the `uint16_t` set of `AirportMovingDataFlag`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct AirportMovingDataFlags(pub u16);
-crate::strong_typedef_type::impl_base!(AirportMovingDataFlags, u16);
+pub struct AirportMovingDataFlags(u16);
+crate::strong_typedef_type::impl_base!(AirportMovingDataFlags, u16; #[cfg(test)] from_base);
 impl AirportMovingDataFlags {
     /// `Test`: whether the flag is set.
     #[must_use]
@@ -111,7 +101,7 @@ impl AirportMovingDataFlags {
 /// Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportMovementStates(pub u8);
+pub struct AirportMovementStates(u8);
 crate::enum_type::impl_underlying!(AirportMovementStates, u8);
 impl AirportMovementStates {
     /// Go in this direction for every target.
@@ -162,55 +152,11 @@ impl AirportMovementStates {
     pub const TERMGROUP: Self = Self(255);
 }
 
-/// `HANGAR`.
-pub const HANGAR: u8 = AirportMovementStates::HANGAR.0;
-/// `TERM1`.
-pub const TERM1: u8 = AirportMovementStates::TERM1.0;
-/// `TERM2`.
-pub const TERM2: u8 = AirportMovementStates::TERM2.0;
-/// `TERM3`.
-pub const TERM3: u8 = AirportMovementStates::TERM3.0;
-/// `TERM4`.
-pub const TERM4: u8 = AirportMovementStates::TERM4.0;
-/// `TERM5`.
-pub const TERM5: u8 = AirportMovementStates::TERM5.0;
-/// `TERM6`.
-pub const TERM6: u8 = AirportMovementStates::TERM6.0;
-/// `HELIPAD1`.
-pub const HELIPAD1: u8 = AirportMovementStates::HELIPAD1.0;
-/// `HELIPAD2`.
-pub const HELIPAD2: u8 = AirportMovementStates::HELIPAD2.0;
-/// `TAKEOFF`.
-pub const TAKEOFF: u8 = AirportMovementStates::TAKEOFF.0;
-/// `STARTTAKEOFF`.
-pub const STARTTAKEOFF: u8 = AirportMovementStates::STARTTAKEOFF.0;
-/// `ENDTAKEOFF`.
-pub const ENDTAKEOFF: u8 = AirportMovementStates::ENDTAKEOFF.0;
-/// `HELITAKEOFF`.
-pub const HELITAKEOFF: u8 = AirportMovementStates::HELITAKEOFF.0;
-/// `FLYING`.
-pub const FLYING: u8 = AirportMovementStates::FLYING.0;
-/// `LANDING`.
-pub const LANDING: u8 = AirportMovementStates::LANDING.0;
-/// `ENDLANDING`.
-pub const ENDLANDING: u8 = AirportMovementStates::ENDLANDING.0;
-/// `HELILANDING`.
-pub const HELILANDING: u8 = AirportMovementStates::HELILANDING.0;
-/// `HELIENDLANDING`.
-pub const HELIENDLANDING: u8 = AirportMovementStates::HELIENDLANDING.0;
-/// `TERM7`.
-pub const TERM7: u8 = AirportMovementStates::TERM7.0;
-/// `TERM8`.
-pub const TERM8: u8 = AirportMovementStates::TERM8.0;
-/// `HELIPAD3`.
-pub const HELIPAD3: u8 = AirportMovementStates::HELIPAD3.0;
-
 /// Native `AirportBlock`: Movement Blocks on Airports blocks (`eg_airport_flags`). The values
 /// Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportBlock(pub u8);
-crate::enum_type::impl_underlying!(AirportBlock, u8);
+pub struct AirportBlock(u8);
 impl AirportBlock {
     /// Block belonging to terminal 1.
     pub const TERM1: Self = Self(0);
@@ -253,7 +199,7 @@ impl AirportBlock {
 /// Native `AirportBlocks`: the `uint64_t` set of `AirportBlock`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct AirportBlocks(pub u64);
+pub struct AirportBlocks(u64);
 crate::strong_typedef_type::impl_base!(AirportBlocks, u64);
 impl AirportBlocks {
     /// The set holding one block.
@@ -372,8 +318,7 @@ pub(crate) fn rotate_airport_moving_data(
 /// Native `AirportFTAClass::Flag`: Bitmask of airport flags.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportFTAClassFlag(pub u8);
-crate::enum_type::impl_underlying!(AirportFTAClassFlag, u8);
+pub struct AirportFTAClassFlag(u8);
 impl AirportFTAClassFlag {
     /// Can planes land on this airport type?
     pub const AIRPLANES: Self = Self(0);
@@ -386,8 +331,8 @@ impl AirportFTAClassFlag {
 /// Native `AirportFTAClass::Flags`: the `uint8_t` set of `AirportFTAClass::Flag`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportFTAClassFlags(pub u8);
-crate::strong_typedef_type::impl_base!(AirportFTAClassFlags, u8);
+pub struct AirportFTAClassFlags(u8);
+crate::strong_typedef_type::impl_base!(AirportFTAClassFlags, u8; from_base);
 impl AirportFTAClassFlags {
     /// Native `EnumBitSet::Test`: is the named flag set?
     #[must_use]

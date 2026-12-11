@@ -9,8 +9,7 @@ use crate::vehicle_type::VehicleType;
 /// Each story page element is one of these types.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StoryPageElementType(pub u8);
-crate::enum_type::impl_underlying!(StoryPageElementType, u8);
+pub struct StoryPageElementType(u8);
 impl StoryPageElementType {
     /// A text element.
     pub const SPET_TEXT: Self = Self(0);
@@ -30,8 +29,7 @@ impl StoryPageElementType {
 /// Flags available for buttons
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StoryPageButtonFlags(pub u8);
-crate::enum_type::impl_underlying!(StoryPageButtonFlags, u8);
+pub struct StoryPageButtonFlags(u8);
 impl StoryPageButtonFlags {
     /// `SPBF_FLOAT_LEFT`.
     pub const SPBF_FLOAT_LEFT: Self = Self(1 << 0);
@@ -42,8 +40,7 @@ impl StoryPageButtonFlags {
 /// Mouse cursors usable by story page buttons.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StoryPageButtonCursor(pub u8);
-crate::enum_type::impl_underlying!(StoryPageButtonCursor, u8);
+pub struct StoryPageButtonCursor(u8);
 impl StoryPageButtonCursor {
     /// `SPBC_END`.
     pub const SPBC_END: Self = Self(55);

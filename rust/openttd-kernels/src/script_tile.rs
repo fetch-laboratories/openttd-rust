@@ -31,13 +31,11 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackdirBits;
 use crate::tree_map::TreeGround;
 
-/// `ScriptTile::Slope`: enumeration for the slope-type. The field is crate-visible only, so
-/// that the ABI generator, which resolves wrappers by name, keeps the game's `Slope` for that
-/// name.
+/// `ScriptTile::Slope`: enumeration for the slope-type.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Slope(pub(crate) u32);
-crate::enum_type::impl_underlying!(Slope, u32);
+pub struct Slope(u32);
+crate::enum_type::impl_underlying!(Slope, u32; to_underlying);
 impl Slope {
     /// Indicates the slope is steep (The corner opposite of the not-raised corner is raised
     /// two times).
@@ -50,20 +48,16 @@ impl Slope {
     pub const SLOPE_INVALID: Self = Self(0xFFFF);
 }
 
-/// `ScriptTile::Corner`: enumeration for corners of tiles. The field is crate-visible only,
-/// as for [`Slope`].
+/// `ScriptTile::Corner`: enumeration for corners of tiles.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Corner(pub(crate) u32);
-crate::enum_type::impl_underlying!(Corner, u32);
+pub struct Corner(u32);
 
 /// `ScriptTile::TransportType`: the types of transport, over the enum's signed `int` (it
-/// holds `TRANSPORT_INVALID = -1`); the C++ facade passes its bits as `uint32_t`. The field
-/// is crate-visible only, as for [`Slope`].
+/// holds `TRANSPORT_INVALID = -1`); the C++ facade passes its bits as `uint32_t`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TransportType(pub(crate) i32);
-crate::enum_type::impl_underlying!(TransportType, i32);
+pub struct TransportType(i32);
 impl TransportType {
     /// Tile with rail.
     pub const TRANSPORT_RAIL: Self =
@@ -76,8 +70,7 @@ impl TransportType {
 /// `ScriptTile::BuildType`: get the base cost for building/clearing several things.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuildType(pub(crate) u32);
-crate::enum_type::impl_underlying!(BuildType, u32);
+pub struct BuildType(u32);
 impl BuildType {
     /// Build a foundation under something.
     pub const BT_FOUNDATION: Self = Self(0);
@@ -102,8 +95,7 @@ impl BuildType {
 /// `ScriptTile::TerrainType`: the types of terrain a tile can have.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TerrainType(pub(crate) u32);
-crate::enum_type::impl_underlying!(TerrainType, u32);
+pub struct TerrainType(u32);
 impl TerrainType {
     /// A normal tile (default); not desert, rainforest or snow.
     pub const TERRAIN_NORMAL: Self = Self(0);

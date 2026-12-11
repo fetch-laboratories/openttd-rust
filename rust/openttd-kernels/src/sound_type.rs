@@ -12,7 +12,7 @@
 /// through 28 are off by two (see the original `_sound_idx` translation table).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SoundFx(pub u8);
+pub struct SoundFx(u8);
 crate::enum_type::impl_underlying!(SoundFx, u8);
 impl SoundFx {
     /// Native `SND_BEGIN`.
@@ -172,7 +172,7 @@ pub const ORIGINAL_SAMPLE_COUNT: u32 = 73;
 /// Native `SoundID`, including all `NewGRF` indices and the invalid sentinel.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SoundID(pub u16);
+pub struct SoundID(u16);
 crate::strong_typedef_type::impl_base!(SoundID, u16);
 impl SoundID {
     /// Native invalid sound.
