@@ -17,10 +17,6 @@ pub struct NameFrame {
     _private: [u8; 0],
 }
 #[repr(C)]
-pub struct Randomizer {
-    _private: [u8; 0],
-}
-#[repr(C)]
 pub struct NameServices {
     pub next: extern "C" fn(u32) -> TownRef,
     pub render: extern "C" fn(
@@ -30,7 +26,6 @@ pub struct NameServices {
         bool,
     ) -> ByteSpan,
     pub shared: *const crate::services::Services,
-    pub random_next: extern "C" fn(*mut Randomizer) -> u32,
 }
 /// SAFETY: Input bytes live for the synchronous call; empty native spans may be null.
 pub(super) unsafe fn bytes<'a>(value: ByteSpan) -> &'a [u8] {
@@ -210,7 +205,7 @@ pub(super) unsafe fn verify_town_name(
 pub(super) unsafe fn generate_town_name(
     s: &NameServices,
     frame: *mut NameFrame,
-    random: *mut Randomizer,
+    random: *mut crate::random_func::Randomizer,
     result: *mut u32,
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
@@ -220,7 +215,8 @@ pub(super) unsafe fn generate_town_name(
     // either: checking all the other towns can take considerable time (10000
     // is too much).
     for _ in 0..1000 {
-        let seed = observed!((s.random_next)(random));
+        // SAFETY: The caller's live randomizer, which nothing else draws from during the call.
+        let seed = unsafe { &mut *random }.next();
         // SAFETY: Call-local frames/scratch; successful seeds alone update output.
         if unsafe { verify_town_name(s, frame, seed, params, names) } {
             unsafe {
@@ -252,7 +248,7 @@ pub unsafe extern "C" fn openttd_rust_town_verify_name_abi(
 pub unsafe extern "C" fn openttd_rust_town_generate_name_abi(
     s: *const NameServices,
     frame: *mut NameFrame,
-    random: *mut Randomizer,
+    random: *mut crate::random_func::Randomizer,
     result: *mut u32,
     params: *const crate::townname_type::TownNameParams,
     names: *mut crate::townname_type::TownNames,
@@ -266,7 +262,6 @@ crate::abi::layouts! {
         next,
         render,
         shared,
-        random_next,
     };
 }
 

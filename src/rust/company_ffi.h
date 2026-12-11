@@ -57,7 +57,6 @@ struct OpenTTDCompanyControl {
 
 /** The finance services the money paths of other owners share. */
 struct OpenTTDCompanyFinanceServices {
-	uint8_t (OPENTTD_RUST_CALL *current_company)() noexcept OPENTTD_SERVICE_DEFAULT(current_company);
 	void (OPENTTD_RUST_CALL *set_current_company)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_current_company);
 	bool (OPENTTD_RUST_CALL *networking)() noexcept OPENTTD_SERVICE_DEFAULT(networking);
 	CompanyFinances * (OPENTTD_RUST_CALL *company_finances)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(company_finances); ///< Null for an invalid ID.
@@ -89,9 +88,6 @@ struct OpenTTDCompanyServices {
 	bool (OPENTTD_RUST_CALL *allow_list_add)(Company *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_add);
 	bool (OPENTTD_RUST_CALL *allow_list_remove)(Company *, OpenTTDByteSpan) noexcept OPENTTD_SERVICE_DEFAULT(allow_list_remove);
 	bool (OPENTTD_RUST_CALL *can_allocate_company)() noexcept OPENTTD_SERVICE_DEFAULT(can_allocate_company);
-	int64_t (OPENTTD_RUST_CALL *canal_maintenance_cost)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(canal_maintenance_cost);
-	int64_t (OPENTTD_RUST_CALL *cargo_initial_payment)(const void *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_initial_payment);
-	void (OPENTTD_RUST_CALL *cargo_set_current_payment)(const void *, int64_t) noexcept OPENTTD_SERVICE_DEFAULT(cargo_set_current_payment);
 	void (OPENTTD_RUST_CALL *change_window_owner)(uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(change_window_owner);
 	void (OPENTTD_RUST_CALL *close_company_windows)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(close_company_windows);
 	void (OPENTTD_RUST_CALL *close_construction_windows)() noexcept OPENTTD_SERVICE_DEFAULT(close_construction_windows);
@@ -116,7 +112,6 @@ struct OpenTTDCompanyServices {
 	bool (OPENTTD_RUST_CALL *parse_company_manager_face)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(parse_company_manager_face);
 	uint8_t (OPENTTD_RUST_CALL *price_base_category)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(price_base_category);
 	int64_t (OPENTTD_RUST_CALL *price_base_start_price)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(price_base_start_price);
-	int64_t (OPENTTD_RUST_CALL *rail_maintenance_cost)(uint8_t, uint32_t, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(rail_maintenance_cost);
 	void (OPENTTD_RUST_CALL *release_free_group)(Company *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(release_free_group);
 	uint32_t (OPENTTD_RUST_CALL *script_random_next)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(script_random_next);
 	void (OPENTTD_RUST_CALL *send_company_manager_face)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(send_company_manager_face);
@@ -128,9 +123,7 @@ struct OpenTTDCompanyServices {
 	void (OPENTTD_RUST_CALL *set_unitnumber)(OpenTTDVehicle *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_unitnumber);
 	void (OPENTTD_RUST_CALL *show_buy_company_dialog)(uint8_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(show_buy_company_dialog);
 	void (OPENTTD_RUST_CALL *show_company_finances)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(show_company_finances);
-	int64_t (OPENTTD_RUST_CALL *signal_maintenance_cost)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(signal_maintenance_cost);
 	void (OPENTTD_RUST_CALL *snd_play_fx)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(snd_play_fx);
-	int64_t (OPENTTD_RUST_CALL *station_maintenance_cost)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(station_maintenance_cost);
 	void (OPENTTD_RUST_CALL *sync_company_settings)() noexcept OPENTTD_SERVICE_DEFAULT(sync_company_settings);
 	uint16_t (OPENTTD_RUST_CALL *use_free_group)(Company *) noexcept OPENTTD_SERVICE_DEFAULT(use_free_group);
 	uint16_t (OPENTTD_RUST_CALL *use_free_unit)(Company *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(use_free_unit);

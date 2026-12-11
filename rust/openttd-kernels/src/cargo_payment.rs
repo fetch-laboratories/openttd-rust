@@ -482,7 +482,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     // SAFETY: The front is the payment's live vehicle until the destructor returns.
     let front = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked((*p).fields.front) });
 
-    let cur_company = (finance.current_company)();
+    let cur_company = (shared.current_company)();
     (finance.set_current_company)(front.owner().0);
 
     crate::company::subtract_money_from_company(
@@ -1158,8 +1158,13 @@ mod settlement_tests {
     fn log(operation: u8, first: i64, second: i64) {
         SETTLEMENT.with(|s| s.borrow_mut().push((operation, first, second)));
     }
+    /// `_current_company`. The settlement's first read is the save of `cur_company`, logged
+    /// as event 1; the later reads, by `SubtractMoneyFromCompany` and `IsLocalCompany`, are
+    /// not logged.
     extern "C" fn current_company() -> u8 {
-        log(1, 0, 0);
+        if SETTLEMENT.with(|s| !s.borrow().iter().any(|event| event.0 == 1)) {
+            log(1, 0, 0);
+        }
         CURRENT.get()
     }
     extern "C" fn set_current_company(id: u8) {
@@ -1206,10 +1211,6 @@ mod settlement_tests {
         } else {
             CURRENT.get().wrapping_add(1)
         }
-    }
-    /// `_current_company`, as `SubtractMoneyFromCompany` and `IsLocalCompany` read it.
-    extern "C" fn shared_current_company() -> u8 {
-        CURRENT.get()
     }
     extern "C" fn profit(_: VehicleRef) -> i64 {
         1000
@@ -1292,7 +1293,7 @@ mod settlement_tests {
         LOCAL.set(local);
         CUSTOM_SOUND.set(custom);
         VALID_COMPANY.set(valid);
-        let front = crate::vehicle_base::openttd_rust_vehicle_record_new(
+        let front = crate::vehicle_base::VehicleRecord::new(
             ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_TRAIN,
         );
@@ -1358,7 +1359,6 @@ mod settlement_tests {
     #[test]
     fn settlement_order_money_boundaries_and_cleanup() {
         let mut finance = FINANCE;
-        finance.current_company = current_company;
         finance.set_current_company = set_current_company;
         finance.company_finances = company_finances;
         finance.invalidate_company_windows = invalidate_company_windows;
@@ -1369,7 +1369,7 @@ mod settlement_tests {
         vehicles.play_sound = play_sound;
         let mut shared = SHARED;
         shared.cost_animation = cost_animation;
-        shared.current_company = shared_current_company;
+        shared.current_company = current_company;
         shared.local_company = local_company;
         let mut s = CARGO;
         s.finance = &raw const finance;
@@ -1456,8 +1456,7 @@ mod expense_type_tests {
                 (ExpensesType::EXPENSES_OTHER, ExpensesType::EXPENSES_OTHER),
             ),
         ] {
-            let record =
-                crate::vehicle_base::openttd_rust_vehicle_record_new(std::ptr::null_mut(), kind);
+            let record = crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), kind);
             let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(record).unwrap());
             assert_eq!(
                 (v.get_expense_type(true), v.get_expense_type(false)),

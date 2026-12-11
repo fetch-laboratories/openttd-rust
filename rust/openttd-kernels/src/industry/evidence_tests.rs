@@ -13,7 +13,7 @@
 //! Rust decisions, the order
 //! of their leaf calls and draws, and the values they write.
 #![deny(unsafe_code)]
-use super::lifecycle::{AnimationSpec, LifecycleServices, RandomisationSpec};
+use super::lifecycle::{LifecycleServices, RandomisationSpec};
 use super::*;
 use crate::animated_tile_map::AnimatedTileState;
 use crate::cargo_type::{CargoArray, CargoTypes};
@@ -47,7 +47,6 @@ struct World {
     /// A 3x2 industry with a 4-wide row stride; tile 3 lies outside the industry.
     tiles: [Tile; 7],
     enabled: [bool; 7],
-    spec_triggers: [u8; 7],
     trace: Vec<[u32; 4]>,
     rng: u32,
     mask: u32,
@@ -86,17 +85,6 @@ static SHELL: u8 = 0;
 
 fn shell() -> *mut c_void {
     (&raw const SHELL).cast_mut().cast()
-}
-/// The tile spec the animation trigger passes for `tile`: the spec of the gfx the fixture's
-/// gfx leaf answers for it, which the trigger callback's resolver reads back from its address.
-#[allow(
-    clippy::cast_possible_truncation,
-    reason = "the fixture's gfx is its tile index"
-)]
-fn spec_token(tile: TileIndex) -> *const c_void {
-    get_industry_tile_spec(IndustryGfx(tile.0 as u16))
-        .cast_const()
-        .cast()
 }
 
 extern "C" fn random(_: *mut c_void) -> u32 {
@@ -151,12 +139,6 @@ extern "C" fn random_bits(tile: u32) -> u8 {
 extern "C" fn set_random_bits(tile: u32, bits: u8) {
     with(|w| w.tiles[tile as usize].bits = bits);
     record([2, tile, bits.into(), 0]);
-}
-extern "C" fn animation_spec(tile: u32) -> AnimationSpec {
-    AnimationSpec {
-        spec: spec_token(TileIndex(tile)),
-        triggers: with(|w| w.spec_triggers[tile as usize]),
-    }
 }
 
 #[allow(
@@ -249,7 +231,8 @@ unsafe extern "C" fn resolver_group(
         // The animation trigger callback: recorded, and it fails as no `NewGRF` answers it.
         // SAFETY: The record being resolved.
         let (random, parameter) = unsafe { ((*ro).callback_param1, (*ro).callback_param2) };
-        // The callback resolves the root of the spec the trigger passed, `spec_token(tile)`.
+        // The callback resolves the root of the spec the trigger passed: the tile spec of the
+        // gfx the fixture's gfx leaf answers for the tile.
         assert_eq!(group.cast(), root(tile as u16), "the tile's own spec");
         record([5, tile, random, parameter]);
         return ResolverResult::Monostate.into();
@@ -341,7 +324,6 @@ const LIFECYCLE: LifecycleServices = LifecycleServices {
     set_random_triggers,
     random_bits,
     set_random_bits,
-    animation_spec,
     ..INDUSTRY_LIFECYCLE
 };
 
@@ -546,9 +528,18 @@ fn lifecycle_case(
                 bits: (tile * 23 + variant) as u8,
             };
             w.enabled[tile as usize] = (variant >> (tile % 3)) & 1 != 0;
-            w.spec_triggers[tile as usize] = (tile * 13 + variant) as u8;
         }
     });
+    // The animation triggers of the tile specs the fixture's gfx leaf answers: gfx `tile`
+    // for each tile.
+    for tile in 0..7_u32 {
+        // SAFETY: Serialized by the lock; the caller restores the specs' triggers.
+        unsafe {
+            (*get_industry_tile_spec(IndustryGfx(tile as u16)))
+                .animation
+                .triggers = (tile * 13 + variant) as u8;
+        }
+    }
     // The map: the industry's tiles are industry 0's, except tile 1 and, in variant 7,
     // tile 4, which `TileBelongsToIndustry` rejects.
     let _map = install_map(|tile| tile != 1 && (variant != 7 || tile != 4));
@@ -594,7 +585,6 @@ fn lifecycle_case(
                     IndustryAnimationTrigger(trigger),
                     extra,
                     industries,
-                    &LIFECYCLE,
                 );
             }
             _ => {
@@ -604,7 +594,6 @@ fn lifecycle_case(
                     IndustryAnimationTrigger(trigger),
                     4,
                     industries,
-                    &LIFECYCLE,
                 );
             }
         }
@@ -641,6 +630,14 @@ fn lifecycle_triggers_match_original() {
     let owner = openttd_rust_industry_new();
     with(|w| w.owner = owner as usize);
     let roots = install_roots(0..7);
+    // SAFETY: Serialized by the lock; restored below.
+    let saved_triggers: Vec<u8> = (0..7_u16)
+        .map(|gfx| unsafe {
+            (*get_industry_tile_spec(IndustryGfx(gfx)))
+                .animation
+                .triggers
+        })
+        .collect();
     // SAFETY: The live owner allocated above.
     unsafe {
         let metadata = &mut (*owner).metadata;
@@ -674,6 +671,14 @@ fn lifecycle_triggers_match_original() {
         }
     }
     restore_roots(0, roots);
+    for (gfx, triggers) in (0..7_u16).zip(saved_triggers) {
+        // SAFETY: Serialized by the lock.
+        unsafe {
+            (*get_industry_tile_spec(IndustryGfx(gfx)))
+                .animation
+                .triggers = triggers;
+        };
+    }
     // SAFETY: The owner allocated above; no view of it remains.
     unsafe { openttd_rust_industry_destroy(owner) };
     with(|w| w.owner = 0);

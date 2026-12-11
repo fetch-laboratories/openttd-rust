@@ -978,15 +978,9 @@ pub unsafe extern "C" fn openttd_rust_clock_subsidy_monthly(
     // SAFETY: The module's contract: the context is the registration's table.
     let c = unsafe { &*context.cast::<crate::subsidy::Services>() };
     let mut cargo = [0; crate::cargo_type::CargoType::NUM_CARGO.base() as usize];
-    // SAFETY: The owner's entry, on the table its registration names.
-    unsafe {
-        crate::subsidy::openttd_rust_subsidy_monthly(
-            c,
-            crate::subsidy::Cargo {
-                data: cargo.as_mut_ptr(),
-            },
-        );
-    }
+    c.monthly(crate::subsidy::Cargo {
+        data: cargo.as_mut_ptr(),
+    });
     1
 }
 /// `_economy_towns_monthly` (`town_cmd.cpp`), on its registered context.
@@ -1000,7 +994,7 @@ pub unsafe extern "C" fn openttd_rust_clock_town_monthly(
     let c = unsafe { &*context.cast::<ClockTown>() };
     // SAFETY: The owner's entry, on the tables its registration names.
     unsafe {
-        crate::town::openttd_rust_town_monthly_all(c.leaves, c.shared, economy_month());
+        crate::town::economy_towns_monthly(c.leaves, c.shared, economy_month());
     }
     1
 }
@@ -1015,7 +1009,7 @@ pub unsafe extern "C" fn openttd_rust_clock_town_yearly(
     let c = unsafe { &*context.cast::<ClockTown>() };
     // SAFETY: The owner's entry, on the tables its registration names.
     unsafe {
-        crate::town::house::openttd_rust_house_age_all(c.leaves, c.shared);
+        crate::town::house::economy_towns_yearly(c.leaves, c.shared);
     }
     1
 }

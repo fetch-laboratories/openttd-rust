@@ -52,7 +52,8 @@ pub struct ImportServices {
     /// Read and parse `_file_to_saveload`; false for any file, parse or non-array failure.
     pub load: extern "C" fn(*mut Frame) -> bool,
     pub feature: extern "C" fn(*mut Frame, usize, *mut Feature) -> u8,
-    pub named_error: extern "C" fn(u32, u32, *const Frame),
+    /// The current feature's `name`, which the frame keeps until the next feature call.
+    pub name: extern "C" fn(*const Frame) -> crate::services::ByteSpan,
     /// `Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...)`, returning the town ID.
     pub found: extern "C" fn(*const Frame, Tile, TownSize, bool, TownLayout, bool, u32) -> TownID,
     /// `Command<CMD_PLACE_SIGN>::Post`.
@@ -62,6 +63,22 @@ pub struct ImportServices {
 }
 
 impl ImportServices {
+    /// `ShowErrorMessage(GetEncodedString(STR_TOWN_DATA_ERROR_LOAD_FAILED),
+    /// GetEncodedString(detail, name), WL_ERROR)` for the frame's current feature name.
+    fn named_error(&self, detail: crate::strings_type::StringID, frame: *const Frame) {
+        let name = (self.name)(frame);
+        // SAFETY: The frame keeps the name's bytes until the next feature call.
+        let name = unsafe { name.bytes() };
+        show_error_message(
+            &get_encoded_string(STR_TOWN_DATA_ERROR_LOAD_FAILED, &[]),
+            &get_encoded_string(detail, &[StringParameterData::String(name)]),
+            WarningLevel::WL_ERROR,
+            0,
+            0,
+            &EncodedString::default(),
+            CompanyID::INVALID,
+        );
+    }
     fn format_error() {
         show_error_message(
             &get_encoded_string(STR_TOWN_DATA_ERROR_LOAD_FAILED, &[]),
@@ -183,11 +200,7 @@ impl ImportServices {
                 FEATURE_END => break,
                 FEATURE_NAMED_MALFORMED => {
                     // If other fields are formatted wrong, we can actually inform the player which town is the problem.
-                    (self.named_error)(
-                        STR_TOWN_DATA_ERROR_LOAD_FAILED.0,
-                        STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY.0,
-                        frame,
-                    );
+                    self.named_error(STR_TOWN_DATA_ERROR_TOWN_FORMATTED_INCORRECTLY, frame);
                     return;
                 }
                 _ => {
@@ -199,11 +212,7 @@ impl ImportServices {
             index += 1;
             // Check for improper coordinates and warn the player.
             if feature.x <= 0.0 || feature.y <= 0.0 || feature.x >= 1.0 || feature.y >= 1.0 {
-                (self.named_error)(
-                    STR_TOWN_DATA_ERROR_LOAD_FAILED.0,
-                    STR_TOWN_DATA_ERROR_BAD_COORDINATE.0,
-                    frame,
-                );
+                self.named_error(STR_TOWN_DATA_ERROR_BAD_COORDINATE, frame);
                 return;
             }
             // Find the target tile for the town.
@@ -287,5 +296,5 @@ pub unsafe extern "C" fn openttd_rust_load_town_data(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTownDataFeature" ["genworld"] => Feature { population, x, y, city, };
-    "OpenTTDTownDataServices" ["genworld"] => ImportServices { shared, founding, load, feature, named_error, found, place_sign, expand, };
+    "OpenTTDTownDataServices" ["genworld"] => ImportServices { shared, founding, load, feature, name, found, place_sign, expand, };
 }

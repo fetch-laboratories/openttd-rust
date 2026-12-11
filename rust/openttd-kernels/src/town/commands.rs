@@ -253,7 +253,7 @@ impl<'a> Commands<'a> {
     ) -> bool {
         // SAFETY: Immutable table; original Backup scope restores after the command.
         let command = unsafe { &*self.f.command };
-        let old = (command.finance.current_company)();
+        let old = (command.shared.current_company)();
         (command.finance.set_current_company)(Owner::NONE.0);
         let okay = self.clear(out, tile, flags);
         (command.finance.set_current_company)(old);
@@ -919,7 +919,12 @@ pub(crate) unsafe fn cmd_town_rating(
         c.error(out);
         return;
     }
-    let rating = i32::from(rating).clamp(RATING_MINIMUM, RATING_MAXIMUM) as i16;
+    let rating = crate::math::clamp(
+        i32::from(rating),
+        RATING_MINIMUM,
+        RATING_MAXIMUM,
+        crate::services_assert::native_check,
+    ) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
             (*t.state).simulation.ratings[usize::from(company)] = rating;
@@ -1189,12 +1194,13 @@ impl Commands<'_> {
                     );
                 }
             }
-            TownAction::Bribe => {
+            // `TownAction::Bribe`, the last entry of `_town_action_proc`; the bounds check
+            // above leaves no other value.
+            _ => {
                 if execute {
                     self.town_action_bribe(t);
                 }
             }
-            _ => unreachable!(),
         }
         true
     }

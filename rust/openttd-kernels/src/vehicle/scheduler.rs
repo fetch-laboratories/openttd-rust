@@ -895,7 +895,7 @@ mod tests {
             pair.part().cargo_age_counter = 1;
             pair.front().vehstatus = CRASHED;
             let cargo_services = cargo_services();
-            let list = cargo_storage::openttd_rust_cargo_list_new(1);
+            let list = Box::into_raw(Box::new(cargo_storage::CargoList::new(true)));
             // SAFETY: The fresh list; its one packet's shell is never dereferenced.
             unsafe {
                 cargo_storage::VehicleCargoList::append(
@@ -1605,7 +1605,7 @@ mod tests {
         ) -> *const cargo_storage::VehicleCargoList {
             thread_local! {
                 static LIST: *mut cargo_storage::VehicleCargoList =
-                    cargo_storage::VehicleCargoList::of(cargo_storage::openttd_rust_cargo_list_new(1));
+                    cargo_storage::VehicleCargoList::of(Box::into_raw(Box::new(cargo_storage::CargoList::new(true))));
             }
             let id = index_of(VehicleRef::of(v));
             STEPS.with(|s| s.borrow_mut().push(Step::AgeCargo(id)));

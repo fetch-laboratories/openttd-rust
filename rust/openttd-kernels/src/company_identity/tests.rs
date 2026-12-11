@@ -293,7 +293,6 @@ fn services(companies: Vec<Record>, current: u8) -> &'static Services {
     costs.success = success;
     costs.money = money;
     let mut finance = FINANCE;
-    finance.current_company = current_company;
     finance.company_finances = no_finances;
     let mut commands = COMMANDS;
     commands.shared = shared;

@@ -932,6 +932,10 @@ static REGISTRY: GameState<*const ResolverServices> = GameState::new(std::ptr::n
 pub unsafe extern "C" fn openttd_rust_house_resolver_exchange(
     s: *const ResolverServices,
 ) -> *const ResolverServices {
+    exchange(s)
+}
+/// Install `s` as the house resolver table and return the previous one.
+pub(crate) fn exchange(s: *const ResolverServices) -> *const ResolverServices {
     REGISTRY.exchange(s)
 }
 pub(super) fn services<'a>() -> &'a ResolverServices {

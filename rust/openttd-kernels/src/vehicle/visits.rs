@@ -1330,11 +1330,10 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
 /// owner's company.
 #[allow(unsafe_code)]
 fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
-    let l = s.loading;
     let r = s.refit;
     let base = r.common.base;
-    let cur_company = (l.current_company)();
-    (l.set_current_company)(v.owner().0);
+    let cur_company = (s.shared.current_company)();
+    (base.commands.finance.set_current_company)(v.owner().0);
     // SAFETY: Both native results live on this stack for the synchronous command.
     unsafe {
         crate::command::with_cost(base.cost, |cost| {
@@ -1367,7 +1366,7 @@ fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
                     },
                 );
             });
-            (l.set_current_company)(cur_company);
+            (base.commands.finance.set_current_company)(cur_company);
 
             depot_refit_result(v, index, cost, s);
         });

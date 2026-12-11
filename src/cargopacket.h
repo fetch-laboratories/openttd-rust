@@ -55,7 +55,6 @@ public:
 	uint16_t GetPeriodsInTransit() const { return this->state->periods_in_transit; }
 	Source GetSource() const { return {this->state->source_id, static_cast<SourceType>(this->state->source_type)}; }
 	StationID GetFirstStation() const { return StationID(this->state->first_station); }
-	static void InvalidateAllFrom(Source src);
 	static void AfterLoad();
 };
 

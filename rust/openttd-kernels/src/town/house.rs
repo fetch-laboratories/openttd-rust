@@ -182,7 +182,6 @@ pub struct HouseServices {
     pub animation_spec: extern "C" fn(u16) -> HouseAnimationSpec,
     pub new_spec: extern "C" fn(u16) -> HouseNewSpec,
     pub production: extern "C" fn(u16) -> HouseProduction,
-    pub sprite_groups: extern "C" fn(u16) -> bool,
     pub removal: extern "C" fn(u16) -> HouseRemoval,
     pub acceptance: extern "C" fn(u16) -> HouseAcceptance,
     pub watched: extern "C" fn(u16) -> u64,
@@ -557,7 +556,8 @@ impl<'a> House<'a> {
         crate::services_assert::assert_with(|| self.is_house_tile(tile));
 
         let hid = self.get_house_type(tile);
-        if !(self.h.sprite_groups)(hid) {
+        let hs = crate::house::HouseSpec::get(self.s, hid);
+        if !(self.s.specs().house().standard().has_sprite_groups)(hs) {
             return;
         }
         let mut object =
@@ -897,7 +897,7 @@ impl<'a> House<'a> {
                         self.town_generate_cargo_binomial(t, mail, hs.mail, &stations);
                     }
                 }
-                _ => unreachable!("NOT_REACHED"),
+                _ => crate::services_assert::not_reached(),
             }
         }
         let cur_company = (self.l.exchange_company)(u32::from(CompanyID::TOWN.0));
@@ -933,8 +933,18 @@ impl<'a> House<'a> {
                     let xy = unsafe { super::position(t.state) };
                     // `TileIndexToTileIndexDiffC(t->xy, tile)`, clamped to 0..=1.
                     let grid_pos = map.tile_index_to_tile_index_diff_c(xy, tile);
-                    let x = i32::from(grid_pos.x.clamp(0, 1));
-                    let y = i32::from(grid_pos.y.clamp(0, 1));
+                    let x = crate::math::clamp(
+                        i32::from(grid_pos.x),
+                        0,
+                        1,
+                        crate::services_assert::native_check,
+                    );
+                    let y = crate::math::clamp(
+                        i32::from(grid_pos.y),
+                        0,
+                        1,
+                        crate::services_assert::native_check,
+                    );
                     if flags.test(BuildingFlag::Size2x2) {
                         tile = self.tile_add_xy(tile, x, y);
                     } else if flags.test(BuildingFlag::Size1x2) {
@@ -1512,7 +1522,7 @@ impl<'a> House<'a> {
     /// `Town::Iterate`.
     fn towns(&self, mut visit: impl FnMut(*mut State)) {
         for town in super::iterate(|from| self.l.next_town(from)) {
-            visit((self.l.resolve_owner)(u32::from(town.0)));
+            visit((self.s.town_owner_by_id)(u32::from(town.0)));
         }
     }
     /// `RebuildTownCaches`: rebuild all the cached variables of towns; canonical
@@ -1540,7 +1550,7 @@ impl<'a> House<'a> {
             }
             let rec = (self.h.cache)(t.0);
             let house_id = rec.house;
-            let town = (self.l.resolve_owner)(u32::from(rec.town));
+            let town = (self.s.town_owner_by_id)(u32::from(rec.town));
             let class = (self.l.house_class)(house_id);
             // SAFETY: Live owner; each access ends before the next spec query.
             unsafe { super::increase_building(town, house_id, class) };
@@ -1744,7 +1754,19 @@ pub(crate) unsafe fn add_produced_cargo_town(
 ) {
     house(leaves, services).add_produced_cargo_town(tile, produced);
 }
-/// `AddAcceptedCargo_Town`, for the shared tile dispatch.
+/// `AddAcceptedCargo_Town`.
+/// # Safety
+/// Live immutable tables; `tile` is a house tile.
+pub(crate) unsafe fn add_accepted_cargo_town(
+    leaves: *const Leaves,
+    services: *const Services,
+    tile: TileIndex,
+    acceptance: &mut CargoArray,
+    always: &mut CargoTypes,
+) {
+    house(leaves, services).add_accepted_cargo_town(tile, acceptance, always);
+}
+/// `AddAcceptedCargo_Town`, for the native tile procedure.
 /// # Safety
 /// Live tables; `acceptance` names 64 values and `always` is writable.
 #[unsafe(no_mangle)]
@@ -1755,12 +1777,19 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_tile(
     acceptance: *mut u32,
     always: *mut u64,
 ) {
-    house(leaves, services).add_accepted_cargo_town(
-        TileIndex(tile),
-        unsafe { &mut *acceptance.cast::<CargoArray>() },
-        unsafe { &mut *always.cast::<CargoTypes>() },
-    );
+    unsafe {
+        add_accepted_cargo_town(
+            leaves,
+            services,
+            TileIndex(tile),
+            &mut *acceptance.cast::<CargoArray>(),
+            &mut *always.cast::<CargoTypes>(),
+        );
+    }
 }
+/// `AddProducedCargo_Town`, for the native tile procedure.
+/// # Safety
+/// Live tables; `produced` names 64 values.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_house_produced(
     leaves: *const Leaves,
@@ -1768,9 +1797,14 @@ pub unsafe extern "C" fn openttd_rust_house_produced(
     tile: u32,
     produced: *mut u32,
 ) {
-    house(leaves, services).add_produced_cargo_town(TileIndex(tile), unsafe {
-        &mut *produced.cast::<CargoArray>()
-    });
+    unsafe {
+        add_produced_cargo_town(
+            leaves,
+            services,
+            TileIndex(tile),
+            &mut *produced.cast::<CargoArray>(),
+        );
+    }
 }
 /// `TriggerHouseAnimation_WatchedCargoAccepted`.
 /// # Safety
@@ -1797,8 +1831,8 @@ pub unsafe extern "C" fn openttd_rust_house_update_all(
 ) {
     house(leaves, services).update_houses_and_towns();
 }
-/// Yearly house ageing for the economy timer.
-pub(crate) unsafe fn openttd_rust_house_age_all(leaves: *const Leaves, services: *const Services) {
+/// `_economy_towns_yearly`: increment house ages.
+pub(crate) unsafe fn economy_towns_yearly(leaves: *const Leaves, services: *const Services) {
     house(leaves, services).increment_house_ages();
 }
 
@@ -1882,7 +1916,6 @@ crate::abi::layouts! {
         animation_spec,
         new_spec,
         production,
-        sprite_groups,
         removal,
         acceptance,
         watched,

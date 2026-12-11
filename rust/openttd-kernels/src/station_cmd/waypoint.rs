@@ -166,7 +166,7 @@ impl Ctx<'_> {
         let (out, flags) = (call.cost, call.flags);
         let wp = self.waypoint(args.waypoint_id);
         if wp.is_null() {
-            return out.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(out);
         }
         let owner = CompanyID((self.world().station_owner)(wp));
         if owner != CompanyID::NONE {
@@ -178,7 +178,7 @@ impl Ctx<'_> {
         let reset = args.length == 0;
         if !reset {
             if (self.shared.utf8_length)(args.text, args.length) >= MAX_LENGTH_STATION_NAME_CHARS {
-                return out.error(StringID::INVALID_STRING_ID);
+                return crate::command_func::cmd_error(out);
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
             for index in 0..(self.world().pool_size)() {
@@ -209,7 +209,7 @@ impl Ctx<'_> {
         let tile = args.tile;
         let wp = self.waypoint(args.waypoint_id);
         if wp.is_null() {
-            out.error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(out);
             return StationID::INVALID;
         }
         let owner = CompanyID((self.world().station_owner)(wp));
@@ -471,23 +471,23 @@ impl Ctx<'_> {
             (args.start_tile, args.axis, args.width, args.height);
         let spec_class = args.spec_class;
         if !crate::direction_func::is_valid_axis(axis) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check if the given station class is valid */
         if u32::from(spec_class.0) >= StationClass::get_class_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let cls = StationClass::get(spec_class);
         if !crate::newgrf_station::is_waypoint_class(cls.global_id()) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         if u32::from(args.spec_index) >= cls.get_spec_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let Some((count, reuse, station_to_join)) =
             self.waypoint_parts_and_join(axis, width, height, args.station_to_join)
         else {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         };
         let mut new_location = TileArea {
             tile: start_tile,
@@ -680,24 +680,24 @@ impl Ctx<'_> {
             (args.start_tile, args.axis, args.width, args.height);
         let spec_class = args.spec_class;
         if !crate::direction_func::is_valid_axis(axis) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check if the given station class is valid */
         if u32::from(spec_class.0) >= RoadStopClass::get_class_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let cls = RoadStopClass::get(spec_class);
         if !crate::newgrf_station::is_waypoint_class(cls.global_id()) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         if u32::from(args.spec_index) >= cls.get_spec_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let roadstopspec = RoadStopClass::get(spec_class).get_spec(u32::from(args.spec_index));
         let Some((count, reuse, station_to_join)) =
             self.waypoint_parts_and_join(axis, width, height, args.station_to_join)
         else {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         };
         let roadstop_area = TileArea {
             tile: start_tile,
@@ -765,7 +765,7 @@ impl Ctx<'_> {
         if !wp.is_null() {
             /* Reuse an existing waypoint. */
             if !(self.s.road_waypoint)(wp) {
-                return cost.error(StringID::INVALID_STRING_ID);
+                return crate::command_func::cmd_error(cost);
             }
             if (self.world().station_owner)(wp) != (self.shared.current_company)() {
                 return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);

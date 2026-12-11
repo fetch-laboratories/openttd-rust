@@ -83,6 +83,7 @@ crate::abi::shared_records! {
         pub initial_interest: *const u8,
         pub land_generator: *const u8,
         pub line_reverse_mode: *const bool,
+        pub loading_indicators: *const u8,
         pub lost_vehicle_warn: *const bool,
         pub map_x: *const u8,
         pub map_y: *const u8,
@@ -307,6 +308,11 @@ impl SettingAddresses {
     pub(crate) fn no_servicing_if_no_breakdowns(&self) -> bool {
         // SAFETY: As `road_side`.
         unsafe { self.no_servicing_if_no_breakdowns.read() }
+    }
+    /// `_settings_client.gui.loading_indicators`; one field-sized load.
+    pub(crate) fn loading_indicators(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.loading_indicators.read() }
     }
     /// `_settings_client.gui.old_vehicle_warn`; one field-sized load.
     pub(crate) fn old_vehicle_warn(&self) -> bool {
@@ -744,6 +750,7 @@ impl SettingAddresses {
         initial_interest: std::ptr::null(),
         land_generator: std::ptr::null(),
         line_reverse_mode: std::ptr::null(),
+        loading_indicators: std::ptr::null(),
         lost_vehicle_warn: std::ptr::null(),
         map_x: std::ptr::null(),
         map_y: std::ptr::null(),

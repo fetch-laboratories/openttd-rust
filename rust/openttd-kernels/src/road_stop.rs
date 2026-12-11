@@ -149,7 +149,8 @@ fn accessible(s: &Services, mut stop: *mut Stop, v: VehicleRef) -> *mut Stop {
     std::ptr::null_mut()
 }
 /// `RoadStop::RoadStop`: the Rust-owned part of a new road stop, with both bays free.
-fn create() -> *mut State {
+/// `new RoadStop`'s Rust owner.
+pub(crate) fn create() -> *mut State {
     Box::into_raw(Box::new(State {
         status: StatusFlags::from_element(StatusFlag::Bay0Free)
             .set(StatusFlag::Bay1Free)
@@ -160,7 +161,7 @@ fn create() -> *mut State {
 /// `RoadStop::~RoadStop`: de-initializes road stops.
 /// # Safety
 /// The caller transfers a live owner from `create` exactly once.
-unsafe fn destroy(state: *mut State) {
+pub(crate) unsafe fn destroy(state: *mut State) {
     // SAFETY: Caller transfers the owner; `delete nullptr` is a no-op.
     unsafe {
         let state = Box::from_raw(state);
@@ -289,7 +290,7 @@ pub(crate) fn is_free_bay(state: *mut State, nr: u8) -> bool {
     match nr {
         0 => status(state).test(StatusFlag::Bay0Free),
         1 => status(state).test(StatusFlag::Bay1Free),
-        _ => unreachable!("original IsFreeBay NOT_REACHED"),
+        _ => crate::services_assert::not_reached(),
     }
 }
 /// `RoadStop::IsEntranceBusy`: checks whether the entrance of the road stop
@@ -328,7 +329,7 @@ fn allocate_drive_through_bay(state: *mut State, nr: u8) {
         status(state).reset(match nr {
             0 => StatusFlag::Bay0Free,
             1 => StatusFlag::Bay1Free,
-            _ => unreachable!("original AllocateDriveThroughBay NOT_REACHED"),
+            _ => crate::services_assert::not_reached(),
         }),
     );
 }
@@ -339,7 +340,7 @@ fn free_bay(state: *mut State, nr: u8) {
         status(state).set(match nr {
             0 => StatusFlag::Bay0Free,
             1 => StatusFlag::Bay1Free,
-            _ => unreachable!("original FreeBay NOT_REACHED"),
+            _ => crate::services_assert::not_reached(),
         }),
     );
 }
@@ -481,7 +482,7 @@ fn entry_direction(east: bool, axis: Axis) -> DiagDirection {
                 DiagDirection::DIAGDIR_NW
             }
         }
-        _ => unreachable!("original GetEntryDirection NOT_REACHED"),
+        _ => crate::services_assert::not_reached(),
     }
 }
 
@@ -750,7 +751,7 @@ fn check_integrity(s: &Services, xy: TileIndex, state: *mut State, dir: DiagDire
     // SAFETY: Live shared entries; the copy ends the load.
     let current = unsafe { *side(entries(state), east) };
     if temp != current {
-        unreachable!("original CheckIntegrity NOT_REACHED");
+        crate::services_assert::not_reached();
     }
 }
 

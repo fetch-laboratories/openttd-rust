@@ -6,7 +6,6 @@ src/economy.cpp | [](OpenTTDVehicle *handle, bool value) noexcept -> void | 7cf0
 src/economy.cpp | [](OpenTTDVehicle *handle, bool value) noexcept -> void | b837556a01baf950 | 1
 src/rust/aircraft_adapter.hpp | Aircraft_airport_blocks(const OpenTTDStation *s) noexcept | 97ae30fe84ad813b | 1
 src/saveload/station_sl.cpp | [](void *object, size_t) -> void * | a82c84a1f03246e9 | 1
-write | src/economy.cpp | [](OpenTTDVehicle *handle, int64_t value) noexcept -> void | e49661d6b53b5cb0 | 1
 write | src/economy.cpp | [](OpenTTDVehicle *handle, uint16_t value) noexcept -> void | cebe9268db3802a2 | 1
 src/script/api/script_vehiclelist.cpp | [vehicle_type](const Vehicle *v) | 24bdc2b99efbbacb | 1
 write | src/rust/session_services.inc | []() noexcept | 56bc9a312836fcd1 | 1

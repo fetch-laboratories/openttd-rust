@@ -1,13 +1,9 @@
-forwarded | src/economy.cpp | current_company = GetRustCompanyFinanceServices().current_company
-forwarded | src/economy.cpp | set_current_company = GetRustCompanyFinanceServices().set_current_company
 rebound | OpenTTDIsTileFlat | src/rust/station_command_services.hpp | tile_flat
 rebound | OpenTTDIsTileFlat | src/town_cmd.cpp | flat
 rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns
 rebound | OpenTTDLargerTowns | src/town_cmd.cpp | larger_towns
 rebound | OpenTTDMapScaleLandProportion | src/industry_cmd.cpp | scale_by_land_proportion
 rebound | OpenTTDMapScaleLandProportion | src/town_cmd.cpp | scale_land
-rebound | OpenTTDTownOwnerByID | src/rust/services.cpp | town_owner_by_id
-rebound | OpenTTDTownOwnerByID | src/town_cmd.cpp | resolve_owner
 rebound | OpenTTDTownTile | src/industry_cmd.cpp | town_position
 rebound | OpenTTDTownTile | src/newgrf_industries.cpp | town_tile
 rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec
@@ -21,8 +17,6 @@ rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id
 rebound | RustClosestWaterDistance | src/newgrf_industries.cpp | water_distance
 rebound | RustClosestWaterDistance | src/town_cmd.cpp | water_distance
-rebound | RustCurrentCompanyID | src/rust/company_adapter.cpp | current_company
-rebound | RustCurrentCompanyID | src/rust/services.cpp | current_company
 rebound | RustIndustryByID | src/industry_cmd.cpp | industry
 rebound | RustIndustryByID | src/station.cpp | industry_by_id
 rebound | RustIndustryCanonicalOwner | src/industry_cmd.cpp | owner

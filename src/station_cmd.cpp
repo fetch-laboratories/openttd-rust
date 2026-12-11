@@ -306,19 +306,6 @@ static const OpenTTDStationLinks _rust_station_links = {
 	.order_pool_size = []() noexcept -> size_t {
 		return OrderList::GetPoolSize();
 	},
-	.order_count = [](OpenTTDOrderList *handle) noexcept -> size_t {
-		return static_cast<OrderList *>(handle)->GetOrders().size();
-	},
-	.order_destination = [](OpenTTDOrderList *handle, size_t index) noexcept -> OpenTTDOrderDestination {
-		const Order *order = &static_cast<OrderList *>(handle)->GetOrders()[index];
-		return {order->GetDestination().base(), order->GetType(), order->GetDepotActionType().Test(OrderDepotActionFlag::NearestDepot)};
-	},
-	.order_vehicle = [](OpenTTDOrderList *handle) noexcept -> OpenTTDVehicle * {
-		return RustVehicle(static_cast<OrderList *>(handle)->GetFirstSharedVehicle());
-	},
-	.next_shared = [](OpenTTDVehicle *handle) noexcept -> OpenTTDVehicle * {
-		return RustVehicle(VehicleOf(handle)->NextShared());
-	},
 	.cargo_type = RustVehicleCargoType,
 	.goods_entry = RustStationGoodsEntry,
 	.get_or_create_data_cargo = RustStationCargoOwner,
@@ -533,7 +520,7 @@ CommandCost CmdBuildRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t width
 CommandCost CmdRemoveRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
 {
 	CommandCost cost, ret, error;
-	openttd_rust_station_remove_road_area(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), tile.base(), 0, width, height, to_underlying(stop_type), remove_road, false);
+	openttd_rust_station_remove_road_stop(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), tile.base(), width, height, to_underlying(stop_type), remove_road);
 	return cost;
 }
 
@@ -547,7 +534,7 @@ CommandCost CmdRemoveRoadStop(DoCommandFlags flags, TileIndex tile, uint8_t widt
 CommandCost CmdRemoveFromRoadWaypoint(DoCommandFlags flags, TileIndex start, TileIndex end)
 {
 	CommandCost cost, ret, error;
-	openttd_rust_station_remove_road_area(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base(), 0, 0, 0, false, true);
+	openttd_rust_station_remove_from_road_waypoint(&GetRustStationCommandServices(), RustCommandCost(&cost), RustCommandCost(&ret), RustCommandCost(&error), flags.base(), start.base(), end.base());
 	return cost;
 }
 

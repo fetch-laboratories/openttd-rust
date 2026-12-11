@@ -82,32 +82,27 @@ pub(crate) fn add_accepted_cargo(
         &raw mut dummy
     } else {
         always_accepted
-    }
-    // The unfinished per-type procedures take the raw `CargoTypes` base.
-    .cast::<u64>();
-    let cargoes = acceptance.as_mut_ptr();
+    };
     // SAFETY: Live immutable tables; both outputs outlive the synchronous procs.
     unsafe {
+        let always = &mut *always;
         match kind {
             TileType::MP_HOUSE => {
-                crate::town::house::openttd_rust_house_accepted_tile(
-                    c.c.town, c.s, tile.0, cargoes, always,
+                crate::town::house::add_accepted_cargo_town(
+                    c.c.town, c.s, tile, acceptance, always,
                 );
             }
             TileType::MP_INDUSTRY => {
                 crate::industry::tile::add_accepted_cargo_industry(
                     tile,
-                    &mut *cargoes.cast::<CargoArray>(),
-                    &mut *always.cast::<CargoTypes>(),
+                    acceptance,
+                    always,
                     &*c.c.industry_tile,
                 );
             }
-            _ => crate::objects::add_accepted_cargo_object(
-                &*c.c.object,
-                tile,
-                &mut *cargoes.cast::<CargoArray>(),
-                &mut *always.cast::<CargoTypes>(),
-            ),
+            _ => {
+                crate::objects::add_accepted_cargo_object(&*c.c.object, tile, acceptance, always);
+            }
         }
     }
 }
@@ -119,12 +114,11 @@ pub(crate) fn add_produced_cargo(
     produced: &mut CargoArray,
     c: &crate::station::Ctx<'_>,
 ) {
-    let cargoes = produced.as_mut_ptr();
     // SAFETY: Live immutable tables; the output outlives the synchronous procs.
     unsafe {
         match crate::map_func::World::new(c.s).kind(tile) {
             TileType::MP_HOUSE => {
-                crate::town::house::openttd_rust_house_produced(c.c.town, c.s, tile.0, cargoes);
+                crate::town::house::add_produced_cargo_town(c.c.town, c.s, tile, produced);
             }
             TileType::MP_OBJECT => {
                 crate::objects::add_produced_cargo_object(&*c.c.object, tile, &mut *produced);

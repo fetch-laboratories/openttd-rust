@@ -94,7 +94,7 @@ pub struct FoundingServices {
     pub cached_name: extern "C" fn(*const TownHandle) -> ByteSpan,
     pub set_progress: extern "C" fn(*mut Frame, u32) -> bool,
     pub increase_progress: extern "C" fn(*mut Frame) -> bool,
-    pub random: *mut names::Randomizer,
+    pub random: *mut crate::random_func::Randomizer,
 }
 /// Arguments of `town_cmd.cpp::DoCreateTown` after the town itself.
 #[derive(Clone, Copy)]
@@ -139,9 +139,6 @@ impl<'a> Founding<'a> {
     fn map(&self) -> crate::map_func::Map {
         *self.map.get_or_init(|| self.shared.map())
     }
-    fn size_y(&self) -> u32 {
-        crate::map_func::World::new(self.shared).size_y()
-    }
     fn engine(&self, town: TownRef) -> Engine<'a> {
         let map = OnceCell::new();
         let _ = map.set(self.map());
@@ -158,13 +155,19 @@ impl<'a> Founding<'a> {
     fn random(&self) -> u32 {
         observed!(self.shared.random())
     }
-    fn spiral(&self, tile: TileIndex, diameter: u32) -> crate::spiral::SpiralState {
+    /// The spiral over `tile`, on the entry's map view `world`.
+    fn spiral(
+        &self,
+        world: &crate::map_func::World<'_>,
+        tile: TileIndex,
+        diameter: u32,
+    ) -> crate::spiral::SpiralState {
         crate::spiral::square(
             self.map().tile_x(tile),
             self.map().tile_y(tile),
             diameter,
             self.map().size_x(),
-            self.size_y(),
+            world.size_y(),
         )
     }
     /// Towns must all share a grid so their road networks mesh when they interpenetrate.
@@ -197,9 +200,10 @@ impl<'a> Founding<'a> {
         tile: TileIndex,
         check_surrounding: bool,
     ) -> Option<crate::strings_type::StringID> {
+        let world = crate::map_func::World::new(self.shared);
         w::hit(w::TOWN_PLACEMENT);
         // Check if too close to the edge of map.
-        if self.map().distance_from_edge(tile, self.size_y()) < 12 {
+        if self.map().distance_from_edge(tile, world.size_y()) < 12 {
             return Some(STR_ERROR_TOO_CLOSE_TO_EDGE_OF_MAP_SUB);
         }
         // Check distance to all other towns.
@@ -207,7 +211,6 @@ impl<'a> Founding<'a> {
             return Some(STR_ERROR_TOO_CLOSE_TO_ANOTHER_TOWN);
         }
         // Can only build on clear flat areas, possibly with trees.
-        let world = crate::map_func::World::new(self.shared);
         let tile_type = world.kind(tile);
         if (tile_type != TileType::MP_CLEAR && tile_type != TileType::MP_TREES)
             || !observed!((self.s.flat)(tile))
@@ -221,7 +224,7 @@ impl<'a> Founding<'a> {
             const VALID_TILE_GOAL: u32 = (SEARCH_DIAMETER * SEARCH_DIAMETER) / 2;
             let mut counter = 0;
             let town_height = world.tile_z(tile);
-            let mut spiral = self.spiral(tile, SEARCH_DIAMETER);
+            let mut spiral = self.spiral(&world, tile, SEARCH_DIAMETER);
             while !spiral.is_end() {
                 if counter == VALID_TILE_GOAL {
                     break;
@@ -246,7 +249,7 @@ impl<'a> Founding<'a> {
                 {
                     counter += 1;
                 }
-                spiral = spiral.advance(self.map().size_x(), self.size_y());
+                spiral = spiral.advance(self.map().size_x(), world.size_y());
             }
             if counter < VALID_TILE_GOAL {
                 return Some(STR_ERROR_SITE_UNSUITABLE);
@@ -264,19 +267,19 @@ impl<'a> Founding<'a> {
         tile: TileIndex,
         layout: TownLayout,
     ) -> TileIndex {
+        let world = crate::map_func::World::new(self.shared);
         w::hit(w::TOWN_COAST);
-        let mut coast = self.spiral(tile, 40);
+        let mut coast = self.spiral(&world, tile, 40);
         while !coast.is_end() {
             let at = self.map().tile_xy(coast.x, coast.y);
             // Find nearest land tile.
-            if crate::map_func::World::new(self.shared).is_tile_type(at, TileType::MP_CLEAR) {
+            if world.is_tile_type(at, TileType::MP_CLEAR) {
                 let mut furthest = TileIndex::INVALID;
                 let mut max_dist = 0;
-                let mut test = self.spiral(at, 10);
+                let mut test = self.spiral(&world, at, 10);
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
-                    if crate::map_func::World::new(self.shared)
-                        .is_tile_type(tile, TileType::MP_CLEAR)
+                    if world.is_tile_type(tile, TileType::MP_CLEAR)
                         && observed!((self.s.flat)(tile))
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
@@ -287,11 +290,11 @@ impl<'a> Founding<'a> {
                             max_dist = dist;
                         }
                     }
-                    test = test.advance(self.map().size_x(), self.size_y());
+                    test = test.advance(self.map().size_x(), world.size_y());
                 }
                 return furthest;
             }
-            coast = coast.advance(self.map().size_x(), self.size_y());
+            coast = coast.advance(self.map().size_x(), world.size_y());
         }
         // If we get here just give up.
         TileIndex::INVALID
@@ -310,7 +313,7 @@ impl<'a> Founding<'a> {
         if args.layout == TownLayout::TL_2X2_GRID || args.layout == TownLayout::TL_3X3_GRID {
             w::hit(w::TOWN_GRID);
         }
-        let previous = super::openttd_rust_town_generating_exchange_abi(true) != 0;
+        let previous = super::generating_exchange(true);
         // SAFETY: Immediate canonical field writes; no borrow spans callbacks.
         unsafe {
             (*town.state).simulation.xy = args.tile.0;
@@ -423,7 +426,7 @@ impl<'a> Founding<'a> {
         engine.update_town_growth_rate(town.id);
         super::policy::update_town_max_pass(self.leaves, town.state);
         observed!((self.s.update_noise)());
-        super::openttd_rust_town_generating_exchange_abi(previous);
+        super::generating_exchange(previous);
     }
     /// Create a random town somewhere in the world (`town_cmd.cpp::CreateRandomTown`).
     unsafe fn create_random_town(
@@ -434,6 +437,7 @@ impl<'a> Founding<'a> {
         city: bool,
         layout: TownLayout,
     ) -> Option<TownRef> {
+        let world = crate::map_func::World::new(self.shared);
         // These are the preconditions for CMD_DELETE_TOWN
         observed!((self.s.assert_random_context)());
         if !observed!((self.s.can_allocate)()) {
@@ -442,13 +446,11 @@ impl<'a> Founding<'a> {
         loop {
             // Generate a tile index not too close from the edge
             let random = self.random();
-            let mut tile =
-                self.align_tile_to_grid(self.map().random_tile_seed(self.size_y(), random), layout);
+            let mut tile = self
+                .align_tile_to_grid(self.map().random_tile_seed(world.size_y(), random), layout);
             // If we tried to place the town on water, find a suitable land tile nearby.
             // Otherwise, evaluate the land tile.
-            let valid = if crate::map_func::World::new(self.shared)
-                .is_tile_type(tile, TileType::MP_WATER)
-            {
+            let valid = if world.is_tile_type(tile, TileType::MP_WATER) {
                 tile = self.find_nearest_good_coastal_town_spot(tile, layout);
                 tile != TileIndex::INVALID
             } else {
@@ -563,7 +565,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
     random_location: bool,
     townnameparts: u32,
     text: ByteSpan,
-    execute: bool,
+    flags: u16,
 ) {
     let context = FoundTownContext {
         s,
@@ -580,15 +582,7 @@ pub unsafe extern "C" fn openttd_rust_town_found(
         townnameparts,
         text,
     };
-    unsafe { cmd_found_town(context, result, execute_flags(execute), cmd) };
-}
-/// The command flags of a positional export's execute boolean.
-fn execute_flags(execute: bool) -> DoCommandFlags {
-    if execute {
-        DoCommandFlags::from_element(DoCommandFlag::Execute)
-    } else {
-        DoCommandFlags(0)
-    }
+    unsafe { cmd_found_town(context, result, DoCommandFlags(flags), cmd) };
 }
 /// The tables and native frames of one `CmdFoundTown` invocation.
 #[derive(Clone, Copy)]
@@ -864,8 +858,13 @@ pub(crate) unsafe fn generate_towns(
             f.get_default_towns_for_map_size()
                 .wrapping_add(f.random() & 7),
         ))
-    }
-    .clamp(1, u32::from(TownID::END.0));
+    };
+    total = crate::math::clamp(
+        total,
+        1,
+        u32::from(TownID::END.0),
+        crate::services_assert::native_check,
+    );
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);
@@ -969,10 +968,10 @@ pub unsafe extern "C" fn openttd_rust_town_rename(
     result: *mut CommandCost,
     town_id: TownID,
     text: ByteSpan,
-    execute: bool,
+    flags: u16,
 ) {
     let cmd = CmdRenameTown { town_id, text };
-    unsafe { cmd_rename_town(&*s, result, execute_flags(execute), cmd) };
+    unsafe { cmd_rename_town(&*s, result, DoCommandFlags(flags), cmd) };
 }
 /// Gameplay arguments of `town_cmd.cpp::CmdRenameTown`, in command order.
 #[derive(Clone, Copy)]

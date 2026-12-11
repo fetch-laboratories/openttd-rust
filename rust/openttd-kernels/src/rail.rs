@@ -80,6 +80,12 @@ impl RailTypeInfoRef<'_> {
     pub(crate) fn curve_speed(self) -> u8 {
         (self.shared.rail_type_curve_speed)(self.rti)
     }
+    /// `RailTypeInfo::maintenance_multiplier`: cost multiplier for maintenance of this rail
+    /// type.
+    #[inline]
+    pub(crate) fn maintenance_multiplier(self) -> u16 {
+        (self.shared.rail_type_maintenance_multiplier)(self.rti)
+    }
     /// `RailTypeInfo::flags`: bit mask of rail type flags.
     #[inline]
     pub(crate) fn flags(self) -> RailTypeFlags {
@@ -523,6 +529,123 @@ pub extern "C" fn openttd_rust_company_rail_types(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_types(s: &Services, introduces: bool) -> u64 {
     get_rail_types(s, introduces).0
+}
+
+/// `RailMaintenanceCost`: calculates the maintenance cost of a number of track bits of
+/// `railtype`, with `total_num` track bits of all rail types.
+///
+/// Each factor reaches `Money`'s `operator*=(const int)`, so `num` and `1 + IntSqrt(total_num)`
+/// pass through `int` before the saturating multiplication.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
+)]
+pub(crate) fn rail_maintenance_cost(
+    shared: &Shared,
+    railtype: RailType,
+    num: u32,
+    total_num: u32,
+) -> i64 {
+    crate::services_assert::assert_with(|| railtype < RailType::RAILTYPE_END);
+    // 4 bits fraction for the multiplier and 7 bits scaling.
+    crate::company::price(Price::PR_INFRASTRUCTURE_RAIL)
+        .saturating_mul(i64::from(
+            get_rail_type_info(shared, railtype).maintenance_multiplier(),
+        ))
+        .saturating_mul(i64::from(num as i32))
+        .saturating_mul(i64::from((1 + crate::math::int_sqrt(total_num)) as i32))
+        >> 11
+}
+
+/// `SignalMaintenanceCost`: calculates the maintenance cost of a number of signals.
+///
+/// As `rail_maintenance_cost`, `num` and `1 + IntSqrt(num)` pass through `int`.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
+)]
+pub(crate) fn signal_maintenance_cost(num: u32) -> i64 {
+    // 1 bit fraction for the multiplier and 7 bits scaling.
+    crate::company::price(Price::PR_INFRASTRUCTURE_RAIL)
+        .saturating_mul(15)
+        .saturating_mul(i64::from(num as i32))
+        .saturating_mul(i64::from((1 + crate::math::int_sqrt(num)) as i32))
+        >> 8
+}
+
+#[cfg(test)]
+mod maintenance_tests {
+    use super::{RailTypeInfo, rail_maintenance_cost, signal_maintenance_cost};
+    use crate::company::price;
+    use crate::company::testing::set_price;
+    use crate::economy_type::Price;
+    use crate::rail_type::RailType;
+    use std::cell::Cell;
+
+    /// The one stand-in `RailTypeInfo`, whose maintenance multiplier `MULTIPLIER` holds.
+    static INFO: u8 = 0;
+    thread_local! {
+        static MULTIPLIER: Cell<u16> = const { Cell::new(0) };
+    }
+    extern "C" fn rail_type_info(rt: RailType) -> *const RailTypeInfo {
+        assert_eq!(rt, RailType::RAILTYPE_MONO);
+        (&raw const INFO).cast()
+    }
+    extern "C" fn maintenance_multiplier(rti: *const RailTypeInfo) -> u16 {
+        assert_eq!(rti, (&raw const INFO).cast());
+        MULTIPLIER.with(Cell::get)
+    }
+
+    /// `RailMaintenanceCost` is `_price[PR_INFRASTRUCTURE_RAIL]` times `maintenance_multiplier`,
+    /// `num` and `1 + IntSqrt(total_num)`, shifted right by 11, in `Money`, worked out by hand:
+    /// each factor passes through `OverflowSafeInt::operator*=(const int)`, so a `num` past
+    /// `INT32_MAX` multiplies as its negative `int`, and a product past `Money`'s range
+    /// saturates before the shift.
+    #[test]
+    fn rail_maintenance_cost_follows_the_original_formula() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let s = crate::services::Services {
+            rail_type_info,
+            rail_type_maintenance_multiplier: maintenance_multiplier,
+            ..crate::test_tables::SHARED
+        };
+        let saved = price(Price::PR_INFRASTRUCTURE_RAIL);
+        let cost = |price: i64, multiplier: u16, num: u32, total_num: u32| {
+            set_price(Price::PR_INFRASTRUCTURE_RAIL, price);
+            MULTIPLIER.with(|m| m.set(multiplier));
+            rail_maintenance_cost(&s, RailType::RAILTYPE_MONO, num, total_num)
+        };
+        // 1000 * 20 * 5 * (1 + 10) = 1,100,000; >> 11 = 537.
+        assert_eq!(cost(1000, 20, 5, 100), 537);
+        // `int(4,000,000,000)` is -294,967,296 and `IntSqrt(UINT32_MAX)` rounds to 65,536:
+        // 3 * 1 * -294,967,296 * 65,537 = -57,993,815,033,856; >> 11 = -28,317,292,497.
+        assert_eq!(cost(3, 1, 4_000_000_000, u32::MAX), -28_317_292_497);
+        // Saturation at either end of `Money`, then the arithmetic shift.
+        assert_eq!(cost(i64::MAX / 2, 3, 1, 0), i64::MAX >> 11);
+        assert_eq!(cost(i64::MIN / 2, 3, 1, 0), i64::MIN >> 11);
+        set_price(Price::PR_INFRASTRUCTURE_RAIL, saved);
+    }
+
+    /// `SignalMaintenanceCost` is `_price[PR_INFRASTRUCTURE_RAIL]` times 15, `num` and
+    /// `1 + IntSqrt(num)`, shifted right by 8, in `Money`, worked out by hand as
+    /// `rail_maintenance_cost_follows_the_original_formula` is.
+    #[test]
+    fn signal_maintenance_cost_follows_the_original_formula() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let saved = price(Price::PR_INFRASTRUCTURE_RAIL);
+        let cost = |price: i64, num: u32| {
+            set_price(Price::PR_INFRASTRUCTURE_RAIL, price);
+            signal_maintenance_cost(num)
+        };
+        // 1000 * 15 * 5 * (1 + 2) = 225,000; >> 8 = 878.
+        assert_eq!(cost(1000, 5), 878);
+        // 3 * 15 * -294,967,296 * 63,247 = -839,510,845,655,040; >> 8 = -3,279,339,240,840.
+        assert_eq!(cost(3, 4_000_000_000), -3_279_339_240_840);
+        // Saturation at either end of `Money`, then the arithmetic shift.
+        assert_eq!(cost(i64::MAX / 2, 3), i64::MAX >> 8);
+        assert_eq!(cost(i64::MIN / 2, 3), i64::MIN >> 8);
+        set_price(Price::PR_INFRASTRUCTURE_RAIL, saved);
+    }
 }
 
 #[cfg(test)]

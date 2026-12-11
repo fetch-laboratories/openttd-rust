@@ -89,7 +89,6 @@ static void Trees()
 	costs.error = [](OpenTTDCommandCost *, uint32_t error) noexcept { tree_probe.error = error; };
 	costs.expense_money = [](OpenTTDCommandCost *, uint8_t expense, int64_t money) noexcept { tree_probe.expense = expense; tree_probe.cost = money; };
 	OpenTTDCompanyFinanceServices finance{};
-	finance.current_company = []() noexcept -> uint8_t { return 0; };
 	finance.company_finances = [](uint8_t) noexcept -> CompanyFinances * { return nullptr; };
 	OpenTTDCommandServices commands{};
 	commands.finance = &finance;

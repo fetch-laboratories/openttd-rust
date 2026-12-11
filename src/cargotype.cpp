@@ -20,6 +20,7 @@
 #include "table/cargo_const.h"
 
 #include "rust/cargo_registry_ffi.h"
+#include "rust/cargo_registry_table.h"
 #include "rust/services_cargo.h"
 #include "newgrf.h"
 #include "newgrf_spritegroup.h"
@@ -211,6 +212,7 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.grffile = [](const CargoSpec *cs) noexcept { return cs->grffile; },
 		.group = [](const CargoSpec *cs) noexcept { return cs->group; },
 		.index = RustCargoSpecIndex,
+		.initial_payment = [](const CargoSpec *cs) noexcept { return cs->initial_payment; },
 		.label = RustCargoSpecLabel,
 		.multiplier = [](const CargoSpec *cs) noexcept { return cs->multiplier; },
 		.town_acceptance_effect = [](const CargoSpec *cs) noexcept -> uint8_t { return cs->town_acceptance_effect; },
@@ -220,6 +222,7 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 		.weight = [](const CargoSpec *cs) noexcept { return cs->weight; },
 
 		.set_abbrev = [](CargoSpec *cs, uint32_t abbrev) noexcept { cs->abbrev = abbrev; },
+		.set_current_payment = [](CargoSpec *cs, int64_t payment) noexcept { cs->current_payment = payment; },
 		.set_grffile = [](CargoSpec *cs, const GRFFile *grffile) noexcept { cs->grffile = grffile; },
 		.set_group = [](CargoSpec *cs, const SpriteGroup *group) noexcept { cs->group = group; },
 		.set_name = [](CargoSpec *cs, uint32_t name) noexcept { cs->name = name; },

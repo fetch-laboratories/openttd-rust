@@ -9,9 +9,14 @@
 //! Lookups resolve once; command checks and writes follow the native source order.
 use super::{Industry, ShellHandle};
 use super::{IndustryControlFlag, IndustryControlFlags, PRODLEVEL_MAXIMUM, PRODLEVEL_MINIMUM};
+use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::industry_type::IndustryID;
+use crate::news_func::add_industry_news_item;
 use crate::services::ByteSpan;
+use crate::strings_func::get_encoded_string;
+use crate::strings_type::{EncodedString, StringID, StringParameterData::Integer};
+use crate::table::strings::{STR_LAST_STRINGID, STR_TOWN_NAME};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 
@@ -36,10 +41,10 @@ pub(crate) struct CmdIndustrySetFlags {
     /// `IndustryControlFlags`.
     pub(crate) ctlflags: IndustryControlFlags,
 }
-/// Original `CmdIndustrySetFlags`: set industry control flags. `execute` is
-/// `flags.Test(DoCommandFlag::Execute)`; returns false for `CMD_ERROR`.
+/// Original `CmdIndustrySetFlags`: set industry control flags. Returns false for
+/// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_flags(
-    execute: bool,
+    flags: DoCommandFlags,
     args: CmdIndustrySetFlags,
     s: &IndustryCommandServices,
 ) -> bool {
@@ -53,7 +58,7 @@ pub(crate) fn cmd_industry_set_flags(
     if !args.ctlflags.is_valid() {
         return false;
     }
-    if execute {
+    if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
             (*owner).fields.ctlflags = args.ctlflags.0;
@@ -67,12 +72,12 @@ pub(crate) fn cmd_industry_set_flags(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
     id: u16,
-    execute: bool,
+    flags: u16,
     value: u8,
     services: *const IndustryCommandServices,
 ) -> u8 {
     u8::from(cmd_industry_set_flags(
-        execute,
+        DoCommandFlags(flags),
         CmdIndustrySetFlags {
             ind_id: IndustryID(id),
             ctlflags: IndustryControlFlags(value),
@@ -80,19 +85,22 @@ pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
         unsafe { &*services },
     ))
 }
-/// `CmdIndustrySetProduction`'s arguments. The news arguments are unused: the original's
-/// news comparison follows the assignment and is always false.
+/// `CmdIndustrySetProduction`'s arguments.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdIndustrySetProduction {
     /// `IndustryID`.
     pub(crate) ind_id: IndustryID,
     /// Production level.
     pub(crate) prod_level: u8,
+    /// Show a news message on production change.
+    pub(crate) show_news: bool,
+    /// Custom news message text, as its full encoded bytes.
+    pub(crate) custom_news: ByteSpan,
 }
-/// Original `CmdIndustrySetProduction`: set industry production. `execute` is
-/// `flags.Test(DoCommandFlag::Execute)`; returns false for `CMD_ERROR`.
+/// Original `CmdIndustrySetProduction`: set industry production. Returns false for
+/// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_production(
-    execute: bool,
+    flags: DoCommandFlags,
     args: CmdIndustrySetProduction,
     s: &IndustryCommandServices,
     production: &super::Services,
@@ -107,7 +115,7 @@ pub(crate) fn cmd_industry_set_production(
     if ind.is_null() {
         return false;
     }
-    if execute {
+    if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
             (*owner).fields.ctlflags |=
@@ -115,9 +123,42 @@ pub(crate) fn cmd_industry_set_production(
             (*owner).fields.prod_level = args.prod_level;
         }
         super::recompute_production_multipliers(owner, production);
+
         /* Show news message if requested. */
-        // `prod_level != ind->prod_level` is false after the assignment above, so the
-        // original adds no news item.
+        let current = unsafe { (*owner).fields.prod_level };
+        if args.show_news && args.prod_level != current {
+            let nt =
+                super::servicing_news_type(super::policy::servicing(ind.cast(), owner, production));
+
+            /* Set parameters of news string */
+            // SAFETY: The command's text argument lives through the synchronous command.
+            let custom_news = unsafe { args.custom_news.bytes() };
+            let index = super::industry_index(ind.cast(), production);
+            let headline = if custom_news.is_empty() {
+                let spec = super::spec_of(owner);
+                let str = StringID(if args.prod_level > current {
+                    unsafe { (*spec).production_up_text }
+                } else {
+                    unsafe { (*spec).production_down_text }
+                });
+                if str > STR_LAST_STRINGID {
+                    get_encoded_string(
+                        str,
+                        &[
+                            Integer(u64::from(STR_TOWN_NAME.0)),
+                            Integer(u64::from(super::town_index(ind.cast(), production).0)),
+                            Integer(u64::from(unsafe { (*spec).name })),
+                        ],
+                    )
+                } else {
+                    get_encoded_string(str, &[Integer(u64::from(index.0))])
+                }
+            } else {
+                EncodedString::from_encoded(custom_news.to_vec())
+            };
+
+            add_industry_news_item(&headline, nt, index);
+        }
     }
     true
 }
@@ -127,16 +168,20 @@ pub(crate) fn cmd_industry_set_production(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_production_command_abi(
     id: u16,
-    execute: bool,
+    flags: u16,
     level: u8,
+    show_news: bool,
+    custom_news: ByteSpan,
     services: *const IndustryCommandServices,
     production: *const super::Services,
 ) -> u8 {
     u8::from(cmd_industry_set_production(
-        execute,
+        DoCommandFlags(flags),
         CmdIndustrySetProduction {
             ind_id: IndustryID(id),
             prod_level: level,
+            show_news,
+            custom_news,
         },
         unsafe { &*services },
         unsafe { &*production },
@@ -154,10 +199,9 @@ pub(crate) struct CmdIndustrySetExclusivity {
     pub(crate) consumer: bool,
 }
 /// Original `CmdIndustrySetExclusivity`: change exclusive consumer or supplier for the
-/// industry. `execute` is `flags.Test(DoCommandFlag::Execute)`; returns false for
-/// `CMD_ERROR`.
+/// industry. Returns false for `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_exclusivity(
-    execute: bool,
+    flags: DoCommandFlags,
     args: CmdIndustrySetExclusivity,
     s: &IndustryCommandServices,
 ) -> bool {
@@ -176,7 +220,7 @@ pub(crate) fn cmd_industry_set_exclusivity(
     {
         return false;
     }
-    if execute {
+    if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
             if args.consumer {
@@ -193,13 +237,13 @@ pub(crate) fn cmd_industry_set_exclusivity(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_exclusivity_command_abi(
     id: u16,
-    execute: bool,
+    flags: u16,
     company: u8,
     consumer: bool,
     services: *const IndustryCommandServices,
 ) -> u8 {
     u8::from(cmd_industry_set_exclusivity(
-        execute,
+        DoCommandFlags(flags),
         CmdIndustrySetExclusivity {
             ind_id: IndustryID(id),
             company_id: CompanyID(company),
@@ -216,10 +260,10 @@ pub(crate) struct CmdIndustrySetText {
     /// Additional industry text, as its full encoded bytes.
     pub(crate) text: ByteSpan,
 }
-/// Original `CmdIndustrySetText`: change additional industry text. `execute` is
-/// `flags.Test(DoCommandFlag::Execute)`; returns false for `CMD_ERROR`.
+/// Original `CmdIndustrySetText`: change additional industry text. Returns false for
+/// `CMD_ERROR`.
 pub(crate) fn cmd_industry_set_text(
-    execute: bool,
+    flags: DoCommandFlags,
     args: CmdIndustrySetText,
     s: &IndustryCommandServices,
 ) -> bool {
@@ -230,7 +274,7 @@ pub(crate) fn cmd_industry_set_text(
     if ind.is_null() {
         return false;
     }
-    if execute {
+    if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
             super::set_text(owner, args.text);
@@ -250,12 +294,12 @@ pub(crate) fn cmd_industry_set_text(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_set_text_command_abi(
     id: u16,
-    execute: bool,
+    flags: u16,
     text: ByteSpan,
     services: *const IndustryCommandServices,
 ) -> u8 {
     u8::from(cmd_industry_set_text(
-        execute,
+        DoCommandFlags(flags),
         CmdIndustrySetText {
             ind_id: IndustryID(id),
             text,

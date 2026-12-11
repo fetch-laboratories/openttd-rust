@@ -326,6 +326,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.initial_interest = &_settings_game.difficulty.initial_interest,
 	.land_generator = &_settings_game.game_creation.land_generator,
 	.line_reverse_mode = &_settings_game.difficulty.line_reverse_mode,
+	.loading_indicators = &_settings_client.gui.loading_indicators,
 	.lost_vehicle_warn = &_settings_client.gui.lost_vehicle_warn,
 	.map_x = &_settings_game.game_creation.map_x,
 	.map_y = &_settings_game.game_creation.map_y,
@@ -654,6 +655,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.rail_type_introduction_date = [](const RailTypeInfo *rti) noexcept { return rti->introduction_date.base(); },
 	.rail_type_introduction_required_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->introduction_required_railtypes.base(); },
 	.rail_type_label = [](const RailTypeInfo *rti) noexcept { return rti->label; },
+	.rail_type_maintenance_multiplier = [](const RailTypeInfo *rti) noexcept { return rti->maintenance_multiplier; },
 	.rail_type_max_speed = [](const RailTypeInfo *rti) noexcept { return rti->max_speed; },
 	.rail_type_powered_railtypes = [](const RailTypeInfo *rti) noexcept { return rti->powered_railtypes.base(); },
 	/* Road. */
