@@ -87,13 +87,6 @@
 - Limits: These remain #156 gaps: arbitrary feature grammars/data sections, historical saves, network clock and static influence, remaining GRM/variable/target combinations and GUI scheduling.
 - PRs: #473.
 
-## Action2 graph construction and publication (#485)
-
-- Rust owns: Action2 decoder, callback-result interner, range normalization, real-group simplification and tile-layout interpretation.
-- C++ keeps: Polymorphic sprite groups, final payload vectors, constructors/destructors, graphics resources and bridge-recolouring facade.
-- Limits: These remain #156 gaps: arbitrary grammars, remaining malformed and advanced-layout combinations, historical loading, rendering and network scheduling.
-- PRs: #493.
-
 ## Cargo registry, translation and callback lifecycle (#467)
 
 - Rust owns: Cargo label/default/climate tables, masks, sorted/reverse order, town-production lists, translation, finalization, callback invocation, identity, sprites and register output.
@@ -101,13 +94,13 @@
 - Limits: These remain #156 gaps: arbitrary external GRF loading, historical saves and GUI scheduling. Runtime fixture graphs reconstructed after reload do not establish file-loaded persistence.
 - PRs: #472.
 
-## GRF text and Actions 3, 4 and 0x13 (#652, #497)
+## GRF text and Actions 4 and 0x13 (#652, #497)
 
-- Rust owns: `newgrf_text.cpp` up to `CleanUpStrings` in the original's shape: `_grf_text` as `GRFTextEntry` records with Rust-owned `GRFText` lists, `_current_lang_id`, `AddGRFString`, `GetGRFStringID`, `GetGRFStringFromGRFText` (shared by the Rust table and the native lists' export), `GetGRFStringPtr`, `SetCurrentGrfLangID`, `CheckGrfLangID`, `TranslateTTDPatchCodes` with `UnmappedChoiceList`, and `CleanUpStrings`; `MapGRFStringID` (`newgrf_stringmapping.rs`); `GetBadge` and `Badge::name` (`newgrf_badge.rs`); `IsValidChar` (`string_func.rs`); Action 4's `FeatureNewName` and Action 0x13's `TranslateGRFStrings` (`newgrf_text/actions.rs`).
+- Rust owns: `newgrf_text.cpp` up to `CleanUpStrings` in the original's shape: `_grf_text` as `GRFTextEntry` records with Rust-owned `GRFText` lists, `_current_lang_id`, `AddGRFString`, `GetGRFStringID`, `GetGRFStringFromGRFText` (shared by the Rust table and the native lists' export), `GetGRFStringPtr`, `SetCurrentGrfLangID`, `CheckGrfLangID`, `TranslateTTDPatchCodes` with `UnmappedChoiceList`, and `CleanUpStrings`; `MapGRFStringID` (`newgrf_stringmapping.rs`); `IsValidChar` (`string_func.rs`); Action 4's `FeatureNewName` and Action 0x13's `TranslateGRFStrings` (`newgrf_text/actions.rs`).
 - C++ keeps: the text table's seven leaves in `newgrf_text_table.h` (`LanguageMap::GetLanguageMap`, `GetMapping`, `GetReverseMapping` and `plural_form`, `_current_language`'s case and gender counts, and `TTDPStringIDToOTTDStringIDMapping`) for #669's "GRF configuration/common publication/actions" line and phase 4; the four `AddGRFTextToList` overloads over `GRFConfig`'s lists, `AddStringForMapping` and `FinaliseStringMapping` (#669); the formatting-time text stack and `GetStringPtr` (phase 4); the export facades of `newgrf_text.cpp` and `MapGRFStringID`'s, which leave with their last C++ callers; `GRFFile::badge_map` and the badge records behind the shared table's `grf_file_badge_map_find`, `get_badge` and `badge_set_name`, and `grf_features` behind `grf_file_grf_features_set`.
 - Limits: #156 tracks remaining malformed-choice/control combinations, table and engine-pool exhaustion, historical saves, rendering, external GRFs and GUI/network scheduling. #1041 holds the Action 4 destination writes no observation reads back, `IsValidChar`'s filters other than `CS_ALPHANUMERAL` and its `NOT_REACHED` arm, and `assert(c <= 0xFF)`. Text views retain the original invalidation rules. `LANGUAGE_MAX_PLURAL_FORMS` is `table/strings.rs`'s copy of strgen's value, held by `src/newgrf_text.cpp`'s `static_assert` until #998's strgen port derives it.
 - Checks: `newgrf-loading-bindings` and `-reload` (the text fixtures and `GrfStrings`), `newgrf-loading-v1` and `-v2`, the `fleet-*` scenarios, the GRF town-name fixtures, `newgrf-sets-arctic`, `community-newgrf-large-reload`; the `newgrf_text` and `newgrf_townname` Rust tests.
-- PRs: #655, the #1064 part 6 PR.
+- PRs: #655, #1179.
 
 ## NewGRF vocabulary, global variables, generic callbacks and town names (#1062 part 1)
 
@@ -215,10 +208,10 @@
 - Checks: the `fleet` group, with `fleet-console.cpp`'s resolver profile of the Rust-built callback object; the rail, road, ship and aircraft fixtures and their native ABI probes, whose property callbacks run the production resolver over a native group (`vehicle-callbacks.hpp`); `aircraft-range`; the engine and road vehicle C++ tests; Rust tests of `GetVehicleProperty`'s fallback, `VehicleResolverObject`'s wagon-override assertion and `DoTriggerVehicleRandomisation`'s `AnyNewCargo` assertion after its one draw.
 - PRs: see #1062.
 
-## NewGRF Actions 2 and 3 (#1064 part 7)
+## NewGRF Actions 2 and 3 (#485, #1064 part 7)
 
 - Rust owns: `newgrf/newgrf_act2.cpp` (`newgrf_act2.rs`): `NewSpriteGroup` as one body, `ReadSpriteLayoutSprite`, `ReadSpriteLayoutRegisters`, `ReadSpriteLayout`, `MapSpriteMappingRecolour`, `GetCallbackResultGroup` with `_cached_callback_groups`, `GetGroupFromGroupID` and `CreateGroupFromGroupID`; `newgrf/newgrf_act3.cpp` (`newgrf_act3.rs`, `newgrf_act3/loading.rs`): `TranslateCargo`, `IsValidGroupID`, `VehicleMapSpriteGroup` with `last_engines`, `MapSpriteGroup`, `FeatureMapSpriteGroup` and one type per `MapSpriteGroupHandler`; `TileLayoutRegisters` as a shared record (`newgrf_commons.rs`); `WaterFeature` behind `newgrf_canal::water_feature`.
-- C++ keeps: the sprite groups and `NewGRFSpriteLayout`, built through Action 2's table in `newgrf_act2_table.h`, one leaf per constructor, member or container operation (#669's sprite-group pool line); `MapSpriteMappingRecolour`'s facade for `newgrf_act0_bridges.cpp`; `_water_feature`, `_railtypes`, `_roadtypes`, `CargoSpec::array`, the badges and `GRFFile::objectspec` behind their tables' member stores (#669); the two `CargoTypeMapSpriteGroupHandler` bodies of stations and road stops live in `station_definitions.rs` (#734).
+- C++ keeps: the sprite groups and `NewGRFSpriteLayout`, built through Action 2's table in `newgrf_act2_table.h`, one leaf per constructor, member or container operation (#669's sprite-group pool line); `MapSpriteMappingRecolour`'s facade for `newgrf_act0_bridges.cpp`; `_water_feature`, `_railtypes`, `_roadtypes`, `CargoSpec::array` (#1058, #669), the badges and `GRFFile::objectspec` behind their tables' member stores (#669); the two `CargoTypeMapSpriteGroupHandler` bodies of stations and road stops live in `station_definitions.rs` (#734).
 - Checks: `newgrf-loading-bindings` and `-reload` (each handler's stores, the vehicle body), `newgrf-loading-v1` and `-v2` (the deterministic case, the callback interner, the production case), `newgrf-sets-arctic` and `community-newgrf-large-reload` (the real and randomized cases); the Action 2 evidence tests and `last_engines`' test.
 - Limits: #1041 holds the two `NOT_REACHED` arms of `NewSpriteGroup`, its three assertions, the null `GetNewEngine` path, `TranslateCargo`'s out-of-range message with an empty list, the badge's `local_id` and file after Action 3, and a real file's tile-layout registers and offsets, which no scenario reads back.
-- PRs: see #1064.
+- PRs: #493, #1188.

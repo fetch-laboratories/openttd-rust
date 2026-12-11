@@ -22,7 +22,7 @@ When the user lifts that limit for a session, this 8-core host carries five agen
 
 ## Spawning
 
-- Root starts each planner with this fixed message, and adds only facts the entry and the docs do not hold, never repeating rules from the docs:
+- Root starts each planner with T3 `delegate_task` and `isolation: "worktree"`, using this fixed message, and adds only facts the entry and the docs do not hold, never repeating rules from the docs:
   > Plan the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/planner-brief.md`. You are <name>, on <model> at <effort> effort. Root's thread is <thread ID>.
 - Root starts each implementer with this fixed message, and adds only facts the plan and the docs do not hold, such as a base change since the plan was written, never repeating rules from the docs:
   > Implement the roadmap's ready-queue entry <entry name> (<issue URL>) under `docs/implementer-brief.md`. You are <name>, on <model> at <effort> effort. Complete the whole task. Root's thread is <thread ID>.
@@ -41,13 +41,6 @@ When the user lifts that limit for a session, this 8-core host carries five agen
 - Codex, root or child: start the job with `exec_command` and check it once, as your last action before the final message; if it has already exited, read its output now.
 - Start each long job as `exec python3 tools/signal-witness.py -- <command>`. If the job exits 143 and the log shows no failure, read the sender record and the run's log or report, then rerun once incrementally. Add each new kill time and sender evidence to #724.
 
-### Missed resumes
-
-A job's end usually resumes its agent, but not always. Root checks no child's jobs itself.
-
-- At each independent wake, a turn root starts on something other than a child's report, root makes one `t3_thread_list` call.
-- If a child has sat idle on a named job for over 30 minutes (provisional), root starts the [routine agent](#routine-agent) to check each such job by its ID and resume the child through the host's resume action.
-
 ## Delegation
 
 ### Review loop
@@ -59,7 +52,7 @@ The review loop is in [review](workflow.md#review). Root reads dispositions, not
 - Root selects work and writes the roadmap's [ready queue](roadmap.md#ready-queue): the undispatched work orders, the next entry of each slot's chain. Each work order has its own issue, whose body root opens with one line saying what is finished when the work is done. An entry is that issue and the PR or issue it waits on. Size, files and method are the planner's to settle.
   - Work under a tracker that spans many PRs, such as #734, gets a sub-issue of it: `gh api repos/{owner}/{repo}/issues/<tracker>/sub_issues -F sub_issue_id=$(gh api repos/{owner}/{repo}/issues/<new issue> -q .id)`.
 - Root refills the queue when no entry could go to the slot that frees next: an entry counts for a slot only if it waits on nothing but that slot's own PR (provisional). The refill is a docs-only commit that edits only that section. While the [merge queue is not empty](workflow.md#change-types) the refill waits as a local commit, and root's status comment on #3 carries the queue's state.
-- **Plans.** Each work order gets an implementation plan before it gets an implementer. Once an entry waits on nothing, root starts a [planner](planner-brief.md) for it, whether or not a slot is free. The planner writes the plan into the issue's body, below root's line, and has it [reviewed](planner-brief.md#plan-review) by a reviewer of its own; that reviewer does not review the PR later. Root settles the plan's open questions, then dispatches the entry to the next free slot.
+- **Plans.** Each work order gets an implementation plan before it gets an implementer. Once an entry waits on nothing, root starts a [planner](planner-brief.md) for it with `isolation: "worktree"` (so it cannot alter the main checkout's `HEAD`), whether or not a slot is free. The planner writes the plan into the issue's body, below root's line, and has it [reviewed](planner-brief.md#plan-review) by a reviewer of its own; that reviewer does not review the PR later. Root settles the plan's open questions, then dispatches the entry to the next free slot.
 - **File sets.** Before starting, the implementer checks the plan's file set against open PRs' actual edits with `python3 tools/retrospective.py readiness <PR> <open PRs>` and records the result in its status comment; root brokers no file reservation.
   - A #734/#735 pass owns the files it finishes whole. Another stream's PR may add separate test modules or one-line hooks to those files; it names the hook, and a conflict is resolved by base update.
   - Files whose edits merge mechanically are exempt, including `lib.rs` module lists, `migration/*-debt.json`, `migration/harness-inventory.json` and generated registries.
@@ -70,8 +63,7 @@ Root hands fixed procedures that need no judgment to a routine agent with the ro
 
 - [housekeeping](root-workflow.md#housekeeping);
 - the [platform cadence](root-workflow.md#cadences): dispatch, wait in the background and report the result;
-- a workflow-changing PR's bootstrap Full steps under [CI administration](root-workflow.md#ci-administration), after root has reviewed the workflow;
-- the [missed-resume](#missed-resumes) check.
+- a workflow-changing PR's bootstrap Full steps under [CI administration](root-workflow.md#ci-administration), after root has reviewed the workflow.
 
 The agent changes nothing beyond its steps.
 

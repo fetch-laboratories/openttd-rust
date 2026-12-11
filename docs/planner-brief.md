@@ -31,6 +31,6 @@ Have the plan reviewed before you report to root. Nobody downstream checks a dec
 - Start one reviewer with T3 `delegate_task` and `isolation: "worktree"`, on the review row of the [role table](team.md#roles-and-models), with that model, its provider and its effort named in the call, and this fixed message and nothing more:
   > Review the plan in <issue URL> under `docs/review-brief.md`. You are /root/plan-review-<issue number>, on <the review row's model> at <its effort> effort.
 - Correct the plan in place for each finding. A finding that turns on a question no recorded rule answers, or one you dispute, goes under open questions with the reviewer's point and yours.
-- One review is enough; start a second only if you rewrote a decision.
+- One review is enough; start a second only if you rewrote a decision. Two is the cap, whatever the second finds: correct the plan for its findings, start no third, and say in your report which corrections no reviewer has read. A finding of the second review that asks for more scope, or for more detail than an implementer at medium effort needs, is answered in one line of the plan and not carried out.
 
 Your last line to root is the issue's URL, the plan review's report URL and the plan's open questions.
