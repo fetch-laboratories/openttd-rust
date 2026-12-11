@@ -359,19 +359,16 @@ impl Services {
         }
         let shared = self.shared();
         let xy = unsafe { town::position(owner) };
-        let map = shared.map();
+        let world = crate::map_func::World::new(shared);
+        let map = world.dimensions;
         let mut area = crate::tilearea::TileArea {
             tile: xy,
             w: 1,
             h: 1,
         };
-        area.expand(
-            SUBSIDY_TOWN_CARGO_RADIUS,
-            map,
-            crate::map_func::World::new(shared).size_y(),
-        );
+        area.expand(SUBSIDY_TOWN_CARGO_RADIUS, map, world.size_y());
         for tile in area.tiles(map) {
-            if !crate::map_func::World::new(shared).is_tile_type(tile, TileType::MP_HOUSE) {
+            if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                 continue;
             }
             unsafe {
@@ -693,12 +690,11 @@ impl Services {
             });
             if needed {
                 let shared = self.shared();
+                let world = crate::map_func::World::new(shared);
                 // SAFETY: The live station owner; the visits read only the map and caches.
                 unsafe {
                     crate::station::for_each_catchment_tile(station_state, &catchment, |tile| {
-                        if !crate::map_func::World::new(shared)
-                            .is_tile_type(tile, TileType::MP_HOUSE)
-                        {
+                        if !world.is_tile_type(tile, TileType::MP_HOUSE) {
                             return;
                         }
                         let town = TownID((shared.town_index)(tile.0));
