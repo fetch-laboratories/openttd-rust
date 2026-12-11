@@ -113,7 +113,7 @@ for name in names:
     game = subprocess.Popen(["sleep", "600"])
     note("game", game.pid)
     ends = time.time() + control.get("seconds", 0)
-    while time.time() < ends or control.get("hang"):
+    while time.time() < ends or (control.get("hang") and ran >= control.get("hang_after", 0)):
         if time.time() >= deadline:
             stop()
         time.sleep(0.05)
@@ -871,7 +871,7 @@ class DeepTests(unittest.TestCase):
         waiting = deep.waiting_run
 
         @contextlib.contextmanager
-        def published(lock: Path, until: float) -> Generator[bool]:
+        def published(lock: Path, until: float) -> Generator[tuple[bool, bool]]:
             (path.parent / "report.json").write_text("{}")
             with waiting(lock, until) as acquired:
                 yield acquired
@@ -932,24 +932,27 @@ class DeepTests(unittest.TestCase):
         )
 
     def test_a_call_that_waited_for_the_lock_is_no_strike(self) -> None:
-        """Review finding 7: only a member with the whole budget counts a cut."""
+        """Review finding 7: a member counts a cut only when the call had the
+        lock at once; one that waited for it did not have the whole budget."""
         self.members = (self.continuing(), self.plain("simulate-threaded"))
         self.control(stop_after=0)
-        waiting = deep.waiting_run
+        self.assertEqual(self.run_deep()[0], 3)
+        for _ in range(2):
+            held = threading.Event()
 
-        @contextlib.contextmanager
-        def late(lock: Path, until: float) -> Generator[bool]:
-            threading.Event().wait(1.5)
-            with waiting(lock, until) as acquired:
-                yield acquired
+            def hold(held: threading.Event = held) -> None:
+                with deep.single_run(self.common / deep.LOCK_NAME):
+                    held.set()
+                    threading.Event().wait(0.3)
 
-        with patch.object(deep, "DEADLINE_MARGIN", 1):
-            self.assertEqual(self.run_deep(call_seconds=60)[0], 3)
-            with patch.object(deep, "waiting_run", late):
-                for _ in range(2):
-                    self.assertEqual(self.run_deep(resume=True, call_seconds=2)[0], 3)
-        self.assertEqual(self.record()["members"]["simulate-soak"]["streak"], 1)
-        self.assertFalse(self.record()["members"]["simulate-soak"]["done"])
+            holder = threading.Thread(target=hold)
+            holder.start()
+            held.wait(5)
+            self.assertEqual(self.run_deep(resume=True)[0], 3)
+            holder.join()
+        state = self.record()["members"]["simulate-soak"]
+        self.assertEqual((state["streak"], state["done"]), (1, False))
+        self.assertEqual(state["scenarios"], ["a", "b", "c", "d"])
 
     def test_budget_ends_the_call_through_the_real_nesting(self) -> None:
         self.members = (self.continuing(driver=True), self.plain("simulate-threaded"))
@@ -986,7 +989,9 @@ class DeepTests(unittest.TestCase):
                 ran = len(self.events("scenario"))
                 self.assertLess(ran, 4)
             with self.subTest("the budget stops a child that ignores its deadline"):
-                self.control(seconds=1, ignore_deadline=True, hang=True)
+                # One quick result, so a loaded host's first call that saw
+                # none does not end the member as no progress.
+                self.control(seconds=0.1, ignore_deadline=True, hang=True, hang_after=1)
                 code, output = self.run_cli_output(
                     *arguments, "--continue", "--call-seconds", "4", "sel"
                 )

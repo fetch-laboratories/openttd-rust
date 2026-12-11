@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 import vcs
 from validation_execution import run_logged
@@ -217,6 +217,31 @@ def summarize(result: Result, commit: str) -> None:
     )
 
 
+class SourcePayload(TypedDict):
+    commit: str
+    status: str
+
+
+class ResultRecord(TypedDict):
+    """A member's `Result` as `run.json` and the report hold it."""
+
+    name: str
+    command: list[str]
+    exit: int
+    seconds: float
+    log: str
+    passed: bool
+    simulation_report: str | None
+    scenarios: int
+    scenario_seconds: float
+    failures: list[Failure]
+    problems: list[str]
+    source_before: SourcePayload | None
+    source_after: SourcePayload | None
+    original_reports: dict[str, list[str]]
+    logs: list[str]
+
+
 class MemberState(TypedDict):
     """A member in `run.json`: running or done, across the calls that ran it."""
 
@@ -226,7 +251,9 @@ class MemberState(TypedDict):
     seconds: float
     # Full calls in a row that cut the member without a new result.
     streak: int
-    result: dict[str, Any] | None
+    result: ResultRecord | None
+    # A whole-set member's scenarios, listed before its child first ran.
+    scenarios: NotRequired[list[str]]
 
 
 class CallEntry(TypedDict):
@@ -279,21 +306,24 @@ def write_json(path: Path, value: object) -> None:
 
 
 @contextmanager
-def waiting_run(path: Path, until: float) -> Generator[bool]:
-    """Yield whether the clone-wide lock was taken before `until` (monotonic)."""
+def waiting_run(path: Path, until: float) -> Generator[tuple[bool, bool]]:
+    """Yield whether the clone-wide lock was taken before `until` (monotonic),
+    and whether another holder made this call wait for it."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    contended = False
     with path.open("a+b") as handle:
         while True:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
+                contended = True
                 if time.monotonic() >= until:
-                    yield False
+                    yield False, contended
                     return
                 time.sleep(min(1.0, max(0.0, until - time.monotonic())))
         try:
-            yield True
+            yield True, contended
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
@@ -342,6 +372,8 @@ class Caller:
     budget_end: float
     seconds: float
     identity: CallIdentity
+    # Another holder of `deep.lock` made this call wait: no member had it whole.
+    contended: bool = False
 
 
 def run_deep(
@@ -424,7 +456,8 @@ def start_run(caller: Caller, selected: Sequence[Member], seconds: float) -> int
 def continue_run(caller: Caller) -> int:
     """The newest run, chosen under the lock, unless it is finished, another
     call holds the lock or this call is not the run's."""
-    with waiting_run(caller.common_local / LOCK_NAME, caller.budget_end) as acquired:
+    lock = caller.common_local / LOCK_NAME
+    with waiting_run(lock, caller.budget_end) as (acquired, caller.contended):
         if not acquired:
             print(
                 "deep --continue: another deep run or a speed collection holds "
@@ -532,7 +565,7 @@ class DeepCall:
         self.root, self.out, self.record = caller.root, out, record
         self.members = caller.members
         self.by_name = {member.name: member for member in caller.members}
-        self.budget_end, self.seconds = caller.budget_end, caller.seconds
+        self.budget_end, self.contended = caller.budget_end, caller.contended
         self.env = dict(os.environ, PYTHONUNBUFFERED="1")
 
     def save(self) -> None:
@@ -607,8 +640,7 @@ class DeepCall:
 
     def launch(self, member: Member) -> Attempt:
         state = self.record["members"][member.name]
-        left = self.budget_end - time.monotonic()
-        from_start = not self.call["members"] and left >= self.seconds - DEADLINE_MARGIN
+        from_start = not self.call["members"] and not self.contended
         self.call["members"].append(member.name)
         seconds_before = state["seconds"]
         if not member.continues:
@@ -620,6 +652,9 @@ class DeepCall:
         command = member.command(
             self.root, self.record["jobs"], self.record["selectors"]
         )
+        if member.continues and "scenarios" not in state:
+            state["scenarios"] = self.listing(command)
+            self.save()
         before = source_state(self.root)
         progress_before, _ = scenario_progress(state["run_dir"])
         self.begun = time.monotonic()
@@ -689,7 +724,8 @@ class DeepCall:
         )
 
     def done(self, attempt: Attempt, result: Result) -> None:
-        attempt.state["done"], attempt.state["result"] = True, asdict(result)
+        record = cast(ResultRecord, asdict(result))
+        attempt.state["done"], attempt.state["result"] = True, record
         self.save()
 
     def cut(self, attempt: Attempt) -> str:
@@ -707,8 +743,8 @@ class DeepCall:
         result = self.result(attempt, attempt.code)
         if attempt.member.continues and not left and not progress_after:
             # The child never recorded its list: the build or the sanitized
-            # Cargo tests outlasted both calls. The driver lists it.
-            left = self.listing(attempt)
+            # Cargo tests outlasted both calls. The driver listed it.
+            left = state.get("scenarios", [])
         result.problems.append(
             f"no progress in two calls: {len(left)} scenarios never ran to a "
             f"result: {', '.join(left)}"
@@ -718,14 +754,19 @@ class DeepCall:
         self.done(attempt, result)
         return "done"
 
-    def listing(self, attempt: Attempt) -> list[str]:
+    def listing(self, command: list[str]) -> list[str]:
+        """The member's scenarios, from its driver's listing, which builds
+        nothing; within the call's budget."""
+        remaining = self.budget_end - time.monotonic()
+        if remaining <= 0:
+            return []
         try:
             listed = subprocess.run(
-                [*attempt.command, "--list"],
+                [*command, "--list"],
                 cwd=self.root,
                 capture_output=True,
                 text=True,
-                timeout=600,
+                timeout=min(60.0, remaining),
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
