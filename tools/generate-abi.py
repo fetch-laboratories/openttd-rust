@@ -129,67 +129,119 @@ def use_tree(prefix: str, tree: str) -> Iterator[tuple[str, str]]:
         yield from use_tree(head, item.replace("(", "{").replace(")", "}"))
 
 
+INLINE_MOD = re.compile(r"\bmod\s+(\w+)\s*\{")
+
+
+def closing_brace(text: str, opening: int) -> int:
+    """The index of the brace closing `text[opening]`, outside string and char literals."""
+    depth, index = 0, opening
+    while index < len(text):
+        char = text[index]
+        if char == '"':
+            index += 1
+            while index < len(text) and text[index] != '"':
+                index += 2 if text[index] == "\\" else 1
+        elif char == "'":
+            literal = re.match(r"'(?:\\.|[^\\'])'", text[index:])
+            if literal:
+                index += len(literal[0]) - 1
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index
+        index += 1
+    raise ValueError("unbalanced braces in a Rust source")
+
+
+def module_texts(source: str, module: str) -> Iterator[tuple[str, str]]:
+    """Each module of a source with its own text, its inline modules cut out and given
+    under their own paths."""
+    own, position = [], 0
+    while match := INLINE_MOD.search(source, position):
+        own.append(source[position : match.start()])
+        close = closing_brace(source, match.end() - 1)
+        child = f"{module}::{match[1]}" if module else match[1]
+        yield from module_texts(source[match.end() : close], child)
+        position = close + 1
+    own.append(source[position:])
+    yield module, "".join(own)
+
+
 class Scalars:
     """Scalar wrappers and aliases by defining module, resolved as rustc resolves a field type.
 
-    A path resolves by its module. A bare name resolves to a definition in the record's own
-    module, then to that module's `use` of the name, then to the crate's single definition.
+    A path resolves by its module; a bare name to a definition in the record's own module,
+    then to that module's `use` of the name, then to the crate's single definition. A `use`
+    resolves in the module that declares it, and a module's `pub use` is followed.
     """
 
     def __init__(self, sources: list[tuple[Path, str]], src: Path) -> None:
         self.types: dict[str, dict[str, str]] = defaultdict(dict)
-        self.imports: dict[str, dict[str, str]] = defaultdict(dict)
+        self.imports: dict[str, dict[str, tuple[str, str]]] = defaultdict(dict)
         self.modules: defaultdict[str, list[str]] = defaultdict(list)
+        self.known: set[str] = {""}
         for path, source in sources:
-            module = module_path(path, src)
-            for name, inner in TRANSPARENT.findall(source) + ALIAS.findall(source):
-                self.types[module][name] = inner
-                self.modules[name].append(module)
-            for tree in USE.findall(source):
-                tree = re.sub(r"\s+", " ", tree)
-                for local, full in use_tree("", tree):
-                    self.imports[module][local] = full
+            for module, text in module_texts(source, module_path(path, src)):
+                self.known.add(module)
+                for name, inner in TRANSPARENT.findall(text) + ALIAS.findall(text):
+                    self.types[module][name] = inner
+                    self.modules[name].append(module)
+                for tree in USE.findall(text):
+                    for local, full in use_tree("", re.sub(r"\s+", " ", tree)):
+                        self.imports[module][local] = (module, full)
 
     def absolute(self, module: str, path: str) -> tuple[str, str]:
-        """The defining module and name of a written path."""
+        """The module and name a path written in `module` names, before any reexport."""
         *segments, name = path.split("::")
         parts = module.split("::") if module else []
         if segments and segments[0] == "crate":
             parts, segments = [], segments[1:]
+        elif segments and segments[0] not in ("self", "super"):
+            imported = self.imports[module].get(segments[0])
+            if imported is not None:
+                declaring, full = imported
+                return self.absolute(declaring, "::".join([full, *segments[1:], name]))
+            if "::".join(parts + segments[:1]) not in self.known:
+                parts = []
         while segments and segments[0] in ("self", "super"):
             if segments.pop(0) == "super":
                 parts = parts[:-1]
-        if segments and "::".join(parts + segments) not in self.types:
-            first = self.imports[module].get(segments[0])
-            if first is not None:
-                return self.absolute("", "::".join([first, *segments[1:], name]))
         return "::".join(parts + segments), name
+
+    def definition(self, module: str, rust: str) -> tuple[str, str] | None:
+        """The defining module and name of a type written in `module`, through imports and
+        reexports, or None."""
+        if "::" in rust:
+            module, rust = self.absolute(module, rust)
+        elif rust not in self.types[module] and rust not in self.imports[module]:
+            candidates = sorted(set(self.modules[rust]))
+            if len(candidates) > 1:
+                raise ValueError(
+                    f"ambiguous record field type: {rust} in " + ", ".join(candidates)
+                )
+            return (candidates[0], rust) if candidates else None
+        seen: set[tuple[str, str]] = set()
+        while (module, rust) not in seen:
+            seen.add((module, rust))
+            if rust in self.types[module]:
+                return module, rust
+            if rust not in self.imports[module]:
+                return None
+            module, rust = self.absolute(*self.imports[module][rust])
+        return None
 
     def resolve(self, module: str, rust: str) -> str:
         """The primitive a field type written in `module` carries, or the name unchanged."""
         seen: set[tuple[str, str]] = set()
         while rust not in PRIMITIVES:
-            if "::" in rust:
-                module, rust = self.absolute(module, rust)
-                found = rust in self.types[module]
-            else:
-                found = rust in self.types[module]
-                if not found and rust in self.imports[module]:
-                    module, rust = self.absolute("", self.imports[module][rust])
-                    found = rust in self.types[module]
-                elif not found:
-                    candidates = sorted(set(self.modules[rust]))
-                    if len(candidates) > 1:
-                        raise ValueError(
-                            f"ambiguous record field type: {rust} in "
-                            + ", ".join(candidates)
-                        )
-                    if candidates:
-                        module, found = candidates[0], True
-            if not found or (module, rust) in seen:
+            found = self.definition(module, rust)
+            if found is None or found in seen:
                 return rust
-            seen.add((module, rust))
-            rust = self.types[module][rust]
+            seen.add(found)
+            module, name = found
+            rust = self.types[module][name]
         return rust
 
 
@@ -204,13 +256,14 @@ def shared_records(
         opaque.update(OPAQUE.findall(source))
     found: list[tuple[str, str, str, str, str, str]] = []
     for path, source in sources:
-        module = module_path(path, root / "rust/openttd-kernels/src")
-        for block in RECORDS.findall(source):
-            block = re.sub(r"#\[[^\]]*\]", "", block)
-            found += [
-                (cpp, group, rust, body, kind, module)
-                for cpp, group, kind, rust, body in RECORD.findall(block)
-            ]
+        file_module = module_path(path, root / "rust/openttd-kernels/src")
+        for module, text in module_texts(source, file_module):
+            for block in RECORDS.findall(text):
+                block = re.sub(r"#\[[^\]]*\]", "", block)
+                found += [
+                    (cpp, group, rust, body, kind, module)
+                    for cpp, group, kind, rust, body in RECORD.findall(block)
+                ]
     names = {rust: cpp for cpp, _, rust, _, _, _ in found}
     pointer_names = {
         declaration.rust: declaration.cpp for declaration in declarations(root)
@@ -239,12 +292,16 @@ def shared_records(
         if pointer:
             written = pointer[2].strip()
             target = written.split("::")[-1]
-            if target in pointer_names:
+            if "::" in written and scalars.definition(module, written):
+                target = native(written, module)
+            elif target in pointer_names:
                 target = pointer_names[target]
             elif target not in opaque:
                 target = native(written, module)
             return f"{'const ' if pointer[1] == 'const' else ''}{target} *"
-        if rust.split("::")[-1] in names:
+        # A qualified scalar is that scalar, whatever record shares its final name.
+        qualified = "::" in rust and scalars.definition(module, rust) is not None
+        if not qualified and rust.split("::")[-1] in names:
             return names[rust.split("::")[-1]]
         rust = scalars.resolve(module, rust).split("::")[-1]
         if rust not in PRIMITIVES:

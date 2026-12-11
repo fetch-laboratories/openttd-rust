@@ -507,6 +507,67 @@ class GeneratedAbiTests(unittest.TestCase):
                 ):
                     GENERATOR["generate"](root)
 
+    def test_shared_record_scalars_follow_relative_imports_reexports_and_scope(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            (rust / "outer").mkdir(parents=True)
+            transparent = "#[repr(transparent)]\n"
+            (rust / "outer/model.rs").write_text(
+                transparent + "pub struct RailType(u8);\n"
+            )
+            (rust / "script.rs").write_text(
+                transparent + "pub struct RailType(pub(crate) i32);\n"
+            )
+            (rust / "facade.rs").write_text("pub use crate::outer::model::RailType;\n")
+            (rust / "outer/probe.rs").write_text(
+                "use super::model::{RailType as Rail};\n"
+                "use crate::script::RailType;\n"
+                "pub type Through = crate::facade::RailType;\n"
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+                "pub relative: Rail,\n"
+                "pub reexported: Through,\n"
+                "pub outer: RailType,\n"
+                "    }\n}\n"
+                "#[cfg(test)]\nmod tests {\n"
+                "    use crate::outer::model::RailType;\n"
+                "    const BRACE: char = '}';\n"
+                "}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            for field, native in (
+                ("relative", "uint8_t"),
+                ("reexported", "uint8_t"),
+                ("outer", "int32_t"),
+            ):
+                with self.subTest(field=field):
+                    self.assertIn(f"\t{native} {field};\n", header)
+
+    def test_a_qualified_scalar_is_not_a_record_of_the_same_name(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            rust.mkdir(parents=True)
+            (rust / "game.rs").write_text("#[repr(transparent)]\npub struct Id(u8);\n")
+            (rust / "script.rs").write_text(
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"ScriptId" ["probe"] => pub struct Id {\n'
+                "pub value: u32,\n    }\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+                "pub game: crate::game::Id,\n"
+                "pub game_pointer: *mut crate::game::Id,\n"
+                "pub script: Id,\n    }\n}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            self.assertIn("\tuint8_t game;\n", header)
+            self.assertIn("\tuint8_t *game_pointer;\n", header)
+            self.assertIn("\tScriptId script;\n", header)
+
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
