@@ -5,7 +5,7 @@
 #![allow(clippy::many_single_char_names)]
 use super::{articulated, build, vehicle_ref};
 use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
-use crate::airport::HANGAR;
+use crate::airport::AirportMovementStates;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
@@ -56,7 +56,6 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     cmd: CmdBuildRoadVehicle,
 ) -> *mut () {
     let CmdBuildRoadVehicle { tile, e } = cmd;
-    let tile = tile.base();
     let k = s.construct;
     let a = k.articulated;
     let r = s.refit;
@@ -67,9 +66,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let powered_roadtypes =
         crate::road::get_road_type_info(crate::type_availability::services(b.shared), rt)
             .powered_roadtypes();
-    if !crate::map_func::World::new(b.shared)
-        .has_tile_any_road_type(TileIndex::from_base(tile), powered_roadtypes)
-    {
+    if !crate::map_func::World::new(b.shared).has_tile_any_road_type(tile, powered_roadtypes) {
         (b.cost.error)(out, STR_ERROR_DEPOT_WRONG_DEPOT_TYPE.base());
         return ptr::null_mut();
     }
@@ -80,7 +77,7 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     crate::witness::hit(crate::witness::VT_ROAD);
     let company = CompanyID::from_base((b.shared.current_company)());
     // The native allocation clears gcache.first_engine: needs to be set before first callback.
-    let shell = (k.new_road)(tile);
+    let shell = (k.new_road)(tile.base());
     let v = unsafe { vehicle_ref(shell, r.common.vehicles) };
     unsafe { crate::road::set_state(v.road(), crate::roadveh::RVSB_IN_DEPOT) };
     let engine = e;
@@ -249,7 +246,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::newgrf_airport::runtime(),
     );
     hv.set_pos(pos);
-    hv.set_state(HANGAR);
+    hv.set_state(AirportMovementStates::HANGAR.to_underlying());
     hv.set_previous_pos(hv.pos());
     hv.set_targetairport(
         crate::map_func::World::new(b.shared).get_station_index(TileIndex::from_base(tile)),

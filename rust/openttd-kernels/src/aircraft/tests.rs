@@ -3,7 +3,7 @@
 //! its unreachable rotation and the native assertions this port added.
 
 use super::{AircraftState, Leaves, Vehicle, World};
-use crate::airport::{AirportMovingData, AirportMovingDataFlags, TERM1};
+use crate::airport::{AirportMovementStates, AirportMovingData, AirportMovingDataFlags};
 use crate::direction_type::Direction;
 use crate::services::Services;
 use std::cell::RefCell;
@@ -176,7 +176,7 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
         apc
     }
     extern "C" fn heading(_: *const c_void) -> u8 {
-        TERM1
+        AirportMovementStates::TERM1.to_underlying()
     }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_elements = one_element;
@@ -188,7 +188,7 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
         let state: &mut AircraftState = &mut *v.state;
         state.pos = 5;
         state.previous_pos = 5;
-        state.state = TERM1;
+        state.state = AirportMovementStates::TERM1.to_underlying();
     }
     crate::debug::tests::take();
     take_checks();

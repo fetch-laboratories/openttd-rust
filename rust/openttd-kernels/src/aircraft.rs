@@ -15,10 +15,7 @@
 
 use crate::airport::{
     AT_DUMMY, AirportBlock, AirportBlocks, AirportFTAClassFlag, AirportFTAClassFlags,
-    AirportMovementStates, AirportMovingData, AirportMovingDataFlag, AirportTypes, ENDLANDING,
-    ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING, HELIPAD1, HELIPAD2, HELIPAD3,
-    HELITAKEOFF, LANDING, MAX_TERMINALS, STARTTAKEOFF, TAKEOFF, TERM1, TERM2, TERM3, TERM4, TERM5,
-    TERM6, TERM7, TERM8,
+    AirportMovementStates, AirportMovingData, AirportMovingDataFlag, AirportTypes, MAX_TERMINALS,
 };
 use crate::base_station_base;
 use crate::bitmath_func::{clr_bit8, gb, has_bit, set_bit8};
@@ -145,7 +142,7 @@ const SPEED_LIMIT_NONE: u16 = u16::MAX;
 /// terminal and the airport flag for that terminal block.
 struct MovementTerminalMapping {
     /// Aircraft movement state when going to this terminal.
-    state: u8,
+    state: AirportMovementStates,
     /// Bitmask in the airport flags that need to be free for this terminal.
     blocks: AirportBlock,
 }
@@ -153,47 +150,47 @@ struct MovementTerminalMapping {
 /// `_airport_terminal_mapping`: A list of all valid terminals and their associated blocks.
 const AIRPORT_TERMINAL_MAPPING: [MovementTerminalMapping; 11] = [
     MovementTerminalMapping {
-        state: TERM1,
+        state: AirportMovementStates::TERM1,
         blocks: AirportBlock::TERM1,
     },
     MovementTerminalMapping {
-        state: TERM2,
+        state: AirportMovementStates::TERM2,
         blocks: AirportBlock::TERM2,
     },
     MovementTerminalMapping {
-        state: TERM3,
+        state: AirportMovementStates::TERM3,
         blocks: AirportBlock::TERM3,
     },
     MovementTerminalMapping {
-        state: TERM4,
+        state: AirportMovementStates::TERM4,
         blocks: AirportBlock::TERM4,
     },
     MovementTerminalMapping {
-        state: TERM5,
+        state: AirportMovementStates::TERM5,
         blocks: AirportBlock::TERM5,
     },
     MovementTerminalMapping {
-        state: TERM6,
+        state: AirportMovementStates::TERM6,
         blocks: AirportBlock::TERM6,
     },
     MovementTerminalMapping {
-        state: TERM7,
+        state: AirportMovementStates::TERM7,
         blocks: AirportBlock::TERM7,
     },
     MovementTerminalMapping {
-        state: TERM8,
+        state: AirportMovementStates::TERM8,
         blocks: AirportBlock::TERM8,
     },
     MovementTerminalMapping {
-        state: HELIPAD1,
+        state: AirportMovementStates::HELIPAD1,
         blocks: AirportBlock::HELIPAD1,
     },
     MovementTerminalMapping {
-        state: HELIPAD2,
+        state: AirportMovementStates::HELIPAD2,
         blocks: AirportBlock::HELIPAD2,
     },
     MovementTerminalMapping {
-        state: HELIPAD3,
+        state: AirportMovementStates::HELIPAD3,
         blocks: AirportBlock::HELIPAD3,
     },
 ];
@@ -1540,7 +1537,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 v.set_pos(pos);
             } else if v.targetairport() != Self::order_destination(v) {
                 /* If not possible, just get out of here fast */
-                v.set_state(FLYING);
+                v.set_state(AirportMovementStates::FLYING.to_underlying());
                 self.update_aircraft_cache(v, false);
                 self.aircraft_next_airport_pos_and_order(v);
                 /* get aircraft back on running altitude */
@@ -1619,7 +1616,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             v.set_flags(flags);
 
             if st.is_null() {
-                v.set_state(FLYING);
+                v.set_state(AirportMovementStates::FLYING.to_underlying());
                 self.update_aircraft_cache(v, false);
                 self.aircraft_next_airport_pos_and_order(v);
                 return false;
@@ -1895,7 +1892,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 if amd.flags.test(AirportMovingDataFlag::LAND) {
                     if self.airport_blocks(st).test(AirportBlock::ZEPPELINER) {
                         /* Zeppeliner blocked the runway, abort landing */
-                        v.set_state(FLYING);
+                        v.set_state(AirportMovementStates::FLYING.to_underlying());
                         self.update_aircraft_cache(v, false);
                         let z = self.aircraft_flight_level(v, false);
                         self.set_aircraft_position(v, gp_x, gp_y, z);
@@ -1905,7 +1902,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
                     if self.airport_tile(st) == TileIndex::INVALID {
                         /* Airport has been removed, abort the landing procedure */
-                        v.set_state(FLYING);
+                        v.set_state(AirportMovementStates::FLYING.to_underlying());
                         self.update_aircraft_cache(v, false);
                         self.aircraft_next_airport_pos_and_order(v);
                         /* get aircraft back on running altitude */
@@ -2111,7 +2108,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `Aircraft::GetOrderStationLocation`.
     fn get_order_station_location(&self, v: Vehicle) {
         /* Orders are changed in flight, ensure going to the right station. */
-        if v.state() == FLYING {
+        if v.state() == AirportMovementStates::FLYING.to_underlying() {
             self.aircraft_next_airport_pos_and_order(v);
         }
 
@@ -2246,15 +2243,20 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let station = Self::station_get(st).cast_mut();
         v.base().set_last_station_visited(st);
 
-        let hvot_aircraft =
-            crate::station_type::StationHadVehicleOfType::HVOT_AIRCRAFT.to_underlying();
+        use crate::station_type::StationHadVehicleOfType as Hvot;
         let had_vehicle_of_type =
             Self::call(|| (self.ss.station_had_vehicle_of_type_field)(station));
         /* Check if station was ever visited before */
         // SAFETY: The field of the live station `Station::Get` resolved, read and written
         // with no call between that could delete it.
-        if unsafe { *had_vehicle_of_type } & hvot_aircraft == 0 {
-            unsafe { *had_vehicle_of_type |= hvot_aircraft };
+        if Hvot::from_underlying(unsafe { *had_vehicle_of_type }) & Hvot::HVOT_AIRCRAFT
+            == Hvot::HVOT_NONE
+        {
+            unsafe {
+                *had_vehicle_of_type = (Hvot::from_underlying(*had_vehicle_of_type)
+                    | Hvot::HVOT_AIRCRAFT)
+                    .to_underlying();
+            };
             /* show newsitem of celebrating citizens */
             let owner = v.base().owner();
             let local = owner == Self::call(|| (self.ss.local_company)());
@@ -2439,9 +2441,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             // Else prepare for launch.
             /* airplane goto state takeoff, helicopter to helitakeoff */
             v.set_state(if v.base().subtype() == AIR_HELICOPTER {
-                HELITAKEOFF
+                AirportMovementStates::HELITAKEOFF.to_underlying()
             } else {
-                TAKEOFF
+                AirportMovementStates::TAKEOFF.to_underlying()
             });
         }
         let tile = v.base().tile();
@@ -2521,13 +2523,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
 
         if go_to_hangar && Self::airport_has_hangar(Self::station_get(v.targetairport())) {
-            v.set_state(HANGAR);
+            v.set_state(AirportMovementStates::HANGAR.to_underlying());
         } else {
             /* airplane goto state takeoff, helicopter to helitakeoff */
             v.set_state(if v.base().subtype() == AIR_HELICOPTER {
-                HELITAKEOFF
+                AirportMovementStates::HELITAKEOFF.to_underlying()
             } else {
-                TAKEOFF
+                AirportMovementStates::TAKEOFF.to_underlying()
             });
         }
         self.airport_move(v, apc);
@@ -2544,25 +2546,25 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `AircraftEventHandler_TakeOff`.
     fn aircraft_event_handler_take_off(&self, v: Vehicle) {
         self.play_aircraft_sound(v); // play takeoffsound for airplanes
-        v.set_state(STARTTAKEOFF);
+        v.set_state(AirportMovementStates::STARTTAKEOFF.to_underlying());
     }
 
     /// Original `AircraftEventHandler_StartTakeOff`.
     fn aircraft_event_handler_start_take_off(&self, v: Vehicle) {
-        v.set_state(ENDTAKEOFF);
+        v.set_state(AirportMovementStates::ENDTAKEOFF.to_underlying());
         self.update_delta_xy(v);
     }
 
     /// Original `AircraftEventHandler_EndTakeOff`.
     fn aircraft_event_handler_end_take_off(&self, v: Vehicle) {
-        v.set_state(FLYING);
+        v.set_state(AirportMovementStates::FLYING.to_underlying());
         /* get the next position to go to, differs per airport */
         self.aircraft_next_airport_pos_and_order(v);
     }
 
     /// Original `AircraftEventHandler_HeliTakeOff`.
     fn aircraft_event_handler_heli_take_off(&self, v: Vehicle) {
-        v.set_state(FLYING);
+        v.set_state(AirportMovementStates::FLYING.to_underlying());
         self.update_delta_xy(v);
 
         /* get the next position to go to, differs per airport */
@@ -2591,9 +2593,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
              * if it is an airplane, look for LANDING, for helicopter HELILANDING
              * it is possible to choose from multiple landing runways, so loop until a free one is found */
             let landingtype = if v.base().subtype() == AIR_HELICOPTER {
-                HELILANDING
+                AirportMovementStates::HELILANDING.to_underlying()
             } else {
-                LANDING
+                AirportMovementStates::LANDING.to_underlying()
             };
             let mut current = self.next(self.layout(apc, v.pos()));
             while !current.is_null() {
@@ -2605,7 +2607,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     let tsubspeed = v.base().subspeed();
                     if !self.airport_has_block(v, current, apc) {
                         v.set_state(landingtype); // LANDING / HELILANDING
-                        if v.state() == HELILANDING {
+                        if v.state() == AirportMovementStates::HELILANDING.to_underlying() {
                             let mut flags = v.flags();
                             set_bit8(&mut flags, AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.0);
                             v.set_flags(flags);
@@ -2627,13 +2629,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 current = self.next(current);
             }
         }
-        v.set_state(FLYING);
+        v.set_state(AirportMovementStates::FLYING.to_underlying());
         v.set_pos(self.next_position(self.layout(apc, v.pos())));
     }
 
     /// Original `AircraftEventHandler_Landing`.
     fn aircraft_event_handler_landing(&self, v: Vehicle) {
-        v.set_state(ENDLANDING);
+        v.set_state(AirportMovementStates::ENDLANDING.to_underlying());
         self.aircraft_land_airplane(v); // maybe crash airplane
 
         /* check if the aircraft needs to be replaced or renewed and send it to a hangar if needed */
@@ -2647,7 +2649,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `AircraftEventHandler_HeliLanding`.
     fn aircraft_event_handler_heli_landing(&self, v: Vehicle) {
-        v.set_state(HELIENDLANDING);
+        v.set_state(AirportMovementStates::HELIENDLANDING.to_underlying());
         self.update_delta_xy(v);
     }
 
@@ -2667,7 +2669,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         {
             return;
         }
-        v.set_state(HANGAR);
+        v.set_state(AirportMovementStates::HANGAR.to_underlying());
     }
 
     /// Original `AircraftEventHandler_HeliEndLanding`.
@@ -2691,9 +2693,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
         v.set_state(
             if Self::airport_has_hangar(Self::station_get(v.targetairport())) {
-                HANGAR
+                AirportMovementStates::HANGAR.to_underlying()
             } else {
-                HELITAKEOFF
+                AirportMovementStates::HELITAKEOFF.to_underlying()
             },
         );
     }
@@ -2701,19 +2703,30 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `_aircraft_state_handlers[v->state](v, apc)`: the handler function for each target
     /// of the aircraft.
     fn aircraft_state_handler(&self, v: Vehicle, apc: *const c_void) {
-        match v.state() {
-            HANGAR => self.aircraft_event_handler_in_hangar(v, apc),
-            TERM1 | TERM2 | TERM3 | TERM4 | TERM5 | TERM6 | HELIPAD1 | HELIPAD2 | TERM7 | TERM8
-            | HELIPAD3 => self.aircraft_event_handler_at_terminal(v, apc),
-            TAKEOFF => self.aircraft_event_handler_take_off(v),
-            STARTTAKEOFF => self.aircraft_event_handler_start_take_off(v),
-            ENDTAKEOFF => self.aircraft_event_handler_end_take_off(v),
-            HELITAKEOFF => self.aircraft_event_handler_heli_take_off(v),
-            FLYING => self.aircraft_event_handler_flying(v, apc),
-            LANDING => self.aircraft_event_handler_landing(v),
-            ENDLANDING => self.aircraft_event_handler_end_landing(v, apc),
-            HELILANDING => self.aircraft_event_handler_heli_landing(v),
-            HELIENDLANDING => self.aircraft_event_handler_heli_end_landing(v, apc),
+        match AirportMovementStates::from_underlying(v.state()) {
+            AirportMovementStates::HANGAR => self.aircraft_event_handler_in_hangar(v, apc),
+            AirportMovementStates::TERM1
+            | AirportMovementStates::TERM2
+            | AirportMovementStates::TERM3
+            | AirportMovementStates::TERM4
+            | AirportMovementStates::TERM5
+            | AirportMovementStates::TERM6
+            | AirportMovementStates::HELIPAD1
+            | AirportMovementStates::HELIPAD2
+            | AirportMovementStates::TERM7
+            | AirportMovementStates::TERM8
+            | AirportMovementStates::HELIPAD3 => self.aircraft_event_handler_at_terminal(v, apc),
+            AirportMovementStates::TAKEOFF => self.aircraft_event_handler_take_off(v),
+            AirportMovementStates::STARTTAKEOFF => self.aircraft_event_handler_start_take_off(v),
+            AirportMovementStates::ENDTAKEOFF => self.aircraft_event_handler_end_take_off(v),
+            AirportMovementStates::HELITAKEOFF => self.aircraft_event_handler_heli_take_off(v),
+            AirportMovementStates::FLYING => self.aircraft_event_handler_flying(v, apc),
+            AirportMovementStates::LANDING => self.aircraft_event_handler_landing(v),
+            AirportMovementStates::ENDLANDING => self.aircraft_event_handler_end_landing(v, apc),
+            AirportMovementStates::HELILANDING => self.aircraft_event_handler_heli_landing(v),
+            AirportMovementStates::HELIENDLANDING => {
+                self.aircraft_event_handler_heli_end_landing(v, apc)
+            }
             /* TO_ALL, the table's first entry. */
             _ => self.aircraft_event_handler_general(),
         }
@@ -2773,7 +2786,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             let prev_pos = v.pos(); // location could be changed in state, so save it before-hand
             let prev_state = v.state();
             self.aircraft_state_handler(v, apc);
-            if v.state() != FLYING {
+            if v.state() != AirportMovementStates::FLYING.to_underlying() {
                 v.set_previous_pos(prev_pos);
             }
             if v.state() != prev_state || v.pos() != prev_pos {
@@ -2925,7 +2938,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             let blocks = AirportBlocks::from_element(mapping.blocks);
             if !self.airport_blocks(st).any(blocks) {
                 /* TERMINAL# HELIPAD# */
-                v.set_state(mapping.state); // start moving to that terminal/helipad
+                v.set_state(mapping.state.to_underlying()); // start moving to that terminal/helipad
                 // SAFETY: `st` is the handle the controller resolved for its airport (a live
                 // station, or the probe's handle), whose mask nothing else touches during the
                 // update.
@@ -3088,7 +3101,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return true;
         }
 
-        if v.state() >= ENDTAKEOFF && v.state() <= HELIENDLANDING {
+        if v.state() >= AirportMovementStates::ENDTAKEOFF.to_underlying()
+            && v.state() <= AirportMovementStates::HELIENDLANDING.to_underlying()
+        {
             /* If we are flying, unconditionally clear the 'dest too far' state. */
             self.aircraft_handle_dest_too_far(v, false);
         } else if v.cached_max_range_sqr() != 0 {
@@ -3193,7 +3208,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if !is_normal_aircraft(v.base().subtype()) || v.targetairport() != index {
                 continue;
             }
-            self.check(v.state() == FLYING);
+            self.check(v.state() == AirportMovementStates::FLYING.to_underlying());
 
             /* The aircraft is heading to a hangar, but the new station doesn't have one,
              * or the aircraft can't land on the new station. Cancel current order. */

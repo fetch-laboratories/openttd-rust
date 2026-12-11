@@ -774,9 +774,16 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut crate::station::BaseS
     let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st.cast());
     /* Check if station was ever visited before */
     // SAFETY: As `had_vehicle_of_type`.
-    if unsafe { *had_vehicle_of_type } & StationHadVehicleOfType::HVOT_SHIP.to_underlying() == 0 {
+    if StationHadVehicleOfType::from_underlying(unsafe { *had_vehicle_of_type })
+        & StationHadVehicleOfType::HVOT_SHIP
+        == StationHadVehicleOfType::HVOT_NONE
+    {
         // SAFETY: As `had_vehicle_of_type`.
-        unsafe { *had_vehicle_of_type |= StationHadVehicleOfType::HVOT_SHIP.to_underlying() };
+        unsafe {
+            *had_vehicle_of_type = (StationHadVehicleOfType::from_underlying(*had_vehicle_of_type)
+                | StationHadVehicleOfType::HVOT_SHIP)
+                .to_underlying();
+        };
 
         add_vehicle_news_item(
             &get_encoded_string(

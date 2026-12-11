@@ -1515,7 +1515,8 @@ impl<'a> Game<'a> {
     fn add_had_vehicle_of_type(&self, st: StationHandle, kind: StationHadVehicleOfType) {
         // SAFETY: As `had_vehicle_of_type`; one byte-sized read-modify-write.
         unsafe {
-            *service!(self.ss.station_had_vehicle_of_type_field)(st.st) |= kind.to_underlying();
+            let field = service!(self.ss.station_had_vehicle_of_type_field)(st.st);
+            *field = (StationHadVehicleOfType::from_underlying(*field) | kind).to_underlying();
         }
     }
 
@@ -1524,9 +1525,8 @@ impl<'a> Game<'a> {
     fn road_veh_arrives_at(&self, v: Part, st: StationHandle) {
         if crate::road_stop::is_bus(self.ss, v.v) {
             /* Check if station was ever visited before */
-            if self.had_vehicle_of_type(st).to_underlying()
-                & StationHadVehicleOfType::HVOT_BUS.to_underlying()
-                == 0
+            if self.had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_BUS
+                == StationHadVehicleOfType::HVOT_NONE
             {
                 self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_BUS);
                 add_vehicle_news_item(
@@ -1557,9 +1557,8 @@ impl<'a> Game<'a> {
             }
         } else {
             /* Check if station was ever visited before */
-            if self.had_vehicle_of_type(st).to_underlying()
-                & StationHadVehicleOfType::HVOT_TRUCK.to_underlying()
-                == 0
+            if self.had_vehicle_of_type(st) & StationHadVehicleOfType::HVOT_TRUCK
+                == StationHadVehicleOfType::HVOT_NONE
             {
                 self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_TRUCK);
                 add_vehicle_news_item(
@@ -1942,9 +1941,7 @@ impl<'a> Game<'a> {
             }
 
             /* Only one track to choose between? */
-            if crate::bitmath_func::kill_first_bit_u16(trackdirs.to_underlying())
-                == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
-            {
+            if trackdirs.kill_first_bit() == TrackdirBits::TRACKDIR_BIT_NONE {
                 if !v.path_empty() && v.path_back().tile == tile.base() {
                     /* Vehicle expected a choice here, invalidate its path. */
                     v.path_clear();

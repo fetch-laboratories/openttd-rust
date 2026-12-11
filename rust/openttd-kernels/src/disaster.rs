@@ -319,12 +319,9 @@ impl<'a> Tables<'a> {
             .update_position_and_viewport(v, || world.dimensions);
     }
     /// `++v->age`.
-    fn increment_age(&self, v: VehicleRef) -> i32 {
-        let age = v.age(self.newgrf()).base().wrapping_add(1);
-        v.set_age(
-            self.maintenance(),
-            crate::timer_game_calendar::CalendarDate::from_base(age),
-        );
+    fn increment_age(&self, v: VehicleRef) -> crate::timer_game_calendar::CalendarDate {
+        let age = v.age(self.newgrf()) + 1;
+        v.set_age(self.maintenance(), age);
         age
     }
     /// `v->age = CalendarTime::MIN_DATE`.
@@ -945,7 +942,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     }
 
     /* Destroy? */
-    if ufo.v.age(t.newgrf()).base() > 50 {
+    if ufo.v.age(t.newgrf()) > 50 {
         let _ = create_effect_vehicle_rel(ufo.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         t.play_explosion(ufo.v);
         t.delete(ufo.v);

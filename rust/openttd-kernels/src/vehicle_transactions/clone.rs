@@ -23,7 +23,7 @@ pub struct Services {
 unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: VehicleRef) {
     let c = s.build.refit.common;
     let b = c.base;
-    let id = v.index(b.groups.vehicles.newgrf()).base();
+    let id = v.index(b.groups.vehicles.newgrf());
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
@@ -35,7 +35,7 @@ unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: Ve
                 out,
                 flags,
                 super::CmdSellVehicle {
-                    v_id: VehicleID::from_base(id),
+                    v_id: id,
                     sell_chain: true,
                     backup_order: false,
                     client_id: ClientID::INVALID_CLIENT_ID,
