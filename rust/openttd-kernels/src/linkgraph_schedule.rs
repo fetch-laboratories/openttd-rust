@@ -7,7 +7,6 @@
 //! `queue` and `dequeue`. The worker's entry, [`run`], touches only its own job, through the
 //! job's members, and immutable tables. The table's pointers name the process-lifetime tables
 //! and pool members C++ binds, and each queued pointer names a live record.
-use crate::cargotype::CargoClasses;
 use crate::framerate_type::{PerformanceElement, PerformanceMeasurer};
 use crate::game_state::GameState;
 use crate::linkgraph::{
