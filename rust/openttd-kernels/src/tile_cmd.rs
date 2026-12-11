@@ -22,7 +22,7 @@ pub(crate) fn may_animate_tile(map: &crate::map_func::World<'_>, tile: TileIndex
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_may_animate_abi(tile: u32) -> u8 {
     let map = crate::map_func::World::new(crate::animated_tile::services().shared());
-    u8::from(may_animate_tile(&map, TileIndex(tile)))
+    u8::from(may_animate_tile(&map, TileIndex::from_base(tile)))
 }
 
 /// Native `VehicleEnterTileState`, retaining every underlying `u8` value.
@@ -78,7 +78,7 @@ pub(crate) fn add_accepted_cargo(
     ) {
         return;
     }
-    let mut dummy = CargoTypes(0);
+    let mut dummy = CargoTypes::from_base(0);
     let always = if always_accepted.is_null() {
         &raw mut dummy
     } else {

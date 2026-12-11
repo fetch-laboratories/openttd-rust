@@ -24,7 +24,7 @@ pub fn mirror_road_bits(r: RoadBits, check: impl Fn(bool)) -> RoadBits {
     if !is_valid_road_bits(r) {
         check(false);
     }
-    RoadBits(gb_u8(r.0, 0, 2) << 2 | gb_u8(r.0, 2, 2))
+    RoadBits::from_underlying(gb_u8(r.to_underlying(), 0, 2) << 2 | gb_u8(r.to_underlying(), 2, 2))
 }
 
 /// `ComplementRoadBits`: calculate the complement of a `RoadBits` value.
@@ -33,7 +33,7 @@ pub fn complement_road_bits(r: RoadBits, check: impl Fn(bool)) -> RoadBits {
     if !is_valid_road_bits(r) {
         check(false);
     }
-    RoadBits(RoadBits::ROAD_ALL.0 ^ r.0)
+    RoadBits::ROAD_ALL ^ r
 }
 
 /// `IsStraightRoad`: check if we've got a straight road.
@@ -51,7 +51,11 @@ pub fn diag_dir_to_road_bits(d: DiagDirection, check: impl Fn(bool)) -> RoadBits
     if !is_valid_diag_direction(d) {
         check(false);
     }
-    RoadBits((u32::from(RoadBits::ROAD_NW.0).wrapping_shl(u32::from(3 ^ d.0)) & 0xff) as u8)
+    RoadBits::from_underlying(
+        (u32::from(RoadBits::ROAD_NW.to_underlying())
+            .wrapping_shl(u32::from(3 ^ d.to_underlying()))
+            & 0xff) as u8,
+    )
 }
 
 /// `AxisToRoadBits`: create the road-part which belongs to the given `Axis`.

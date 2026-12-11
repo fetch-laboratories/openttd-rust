@@ -92,8 +92,8 @@ pub(crate) fn get_rail_ground_type(m: &TileTypeAccess, t: TileIndex) -> Option<R
 
 /// `IsPbsSignal`: is the signal a path based signal?
 #[inline]
-pub const fn is_pbs_signal(s: SignalType) -> bool {
-    s.0 == SignalType::SIGTYPE_PBS.0 || s.0 == SignalType::SIGTYPE_PBS_ONEWAY.0
+pub fn is_pbs_signal(s: SignalType) -> bool {
+    s == SignalType::SIGTYPE_PBS || s == SignalType::SIGTYPE_PBS_ONEWAY
 }
 
 #[allow(
@@ -148,26 +148,29 @@ impl World<'_> {
     /// `GetRailType`: gets the rail type of the given tile.
     #[inline]
     pub(crate) fn get_rail_type(&self, t: TileIndex) -> RailType {
-        RailType(gb(u32::from(Self::word(self.types.m8(t))), 0, 6) as u8)
+        RailType::from_underlying(gb(u32::from(Self::word(self.types.m8(t))), 0, 6) as u8)
     }
 
     /// `GetTrackBits`: gets the track bits of the given tile.
     #[inline]
     pub(crate) fn get_track_bits(&self, tile: TileIndex) -> TrackBits {
         self.assert_with(|| self.is_plain_rail_tile(tile));
-        TrackBits(gb(u32::from(Self::byte(self.types.m5(tile))), 0, 6) as u8)
+        TrackBits::from_underlying(gb(u32::from(Self::byte(self.types.m5(tile))), 0, 6) as u8)
     }
 
     /// `HasTrack`: returns whether the given track is present on the given tile.
     #[inline]
     pub(crate) fn has_track(&self, tile: TileIndex, track: Track) -> bool {
-        crate::bitmath_func::has_bit(self.get_track_bits(tile).0, track.0)
+        crate::bitmath_func::has_bit(
+            self.get_track_bits(tile).to_underlying(),
+            track.to_underlying(),
+        )
     }
 
     /// `GetRailDepotDirection`: returns the direction the depot is facing to.
     #[inline]
     pub(crate) fn get_rail_depot_direction(&self, t: TileIndex) -> DiagDirection {
-        DiagDirection(gb(u32::from(Self::byte(self.types.m5(t))), 0, 2) as u8)
+        DiagDirection::from_underlying(gb(u32::from(Self::byte(self.types.m5(t))), 0, 2) as u8)
     }
 
     /// `GetRailDepotTrack`: returns the track of a depot, ignoring direction.
@@ -185,7 +188,7 @@ impl World<'_> {
         } else {
             0
         };
-        SignalType(gb(u32::from(Self::word(self.types.m2(t))), pos, 3) as u8)
+        SignalType::from_underlying(gb(u32::from(Self::word(self.types.m2(t))), pos, 3) as u8)
     }
 
     /// `IsPresignalEntry`: checks whether the given signals is a presignal entry (starts
@@ -301,7 +304,7 @@ mod tests {
     /// signals, a PBS signal on `TRACK_X` (m2 bits 0..2) and the signal along `TRACKDIR_X_NE`
     /// present (m3 bit 7), green on tile 2 and red on tile 3 (m4 bit 7).
     fn map() -> World<'static> {
-        let rail = TileType::MP_RAILWAY.0 << 4;
+        let rail = TileType::MP_RAILWAY.to_underlying() << 4;
         let tiles = [
             (0xC0, 0, 0, 0),
             (0x01, 0, 0, 0),
@@ -353,17 +356,23 @@ mod tests {
     fn readers_assert_the_tile_they_read() {
         let w = map();
         failed_checks();
-        assert_eq!(w.get_track_bits(TileIndex(1)), TrackBits::TRACK_BIT_X);
+        assert_eq!(
+            w.get_track_bits(TileIndex::from_base(1)),
+            TrackBits::TRACK_BIT_X
+        );
         assert_eq!(failed_checks(), 0);
-        assert_eq!(w.get_track_bits(TileIndex(0)), TrackBits::TRACK_BIT_NONE);
+        assert_eq!(
+            w.get_track_bits(TileIndex::from_base(0)),
+            TrackBits::TRACK_BIT_NONE
+        );
         assert_eq!(failed_checks(), 1);
         assert_eq!(
-            w.get_signal_type(TileIndex(2), Track::TRACK_X),
+            w.get_signal_type(TileIndex::from_base(2), Track::TRACK_X),
             SignalType::SIGTYPE_PBS
         );
         assert_eq!(failed_checks(), 0);
         assert_eq!(
-            w.get_signal_type(TileIndex(1), Track::TRACK_X),
+            w.get_signal_type(TileIndex::from_base(1), Track::TRACK_X),
             SignalType::SIGTYPE_BLOCK
         );
         assert_eq!(failed_checks(), 1);
@@ -376,17 +385,17 @@ mod tests {
         let w = map();
         failed_checks();
         assert_eq!(
-            w.get_signal_state_by_trackdir(TileIndex(2), Trackdir::TRACKDIR_X_NE),
+            w.get_signal_state_by_trackdir(TileIndex::from_base(2), Trackdir::TRACKDIR_X_NE),
             SignalState::SIGNAL_STATE_GREEN
         );
         assert_eq!(
-            w.get_signal_state_by_trackdir(TileIndex(3), Trackdir::TRACKDIR_X_NE),
+            w.get_signal_state_by_trackdir(TileIndex::from_base(3), Trackdir::TRACKDIR_X_NE),
             SignalState::SIGNAL_STATE_RED
         );
         assert_eq!(failed_checks(), 0);
         // Tile 1 has no signal on `TRACK_X`.
         assert_eq!(
-            w.get_signal_state_by_trackdir(TileIndex(1), Trackdir::TRACKDIR_X_NE),
+            w.get_signal_state_by_trackdir(TileIndex::from_base(1), Trackdir::TRACKDIR_X_NE),
             SignalState::SIGNAL_STATE_RED
         );
         assert_eq!(failed_checks(), 1);

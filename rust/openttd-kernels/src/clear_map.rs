@@ -170,7 +170,7 @@ pub(crate) fn get_field_type(fields: &TileFields<'_>) -> u32 {
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn get_industry_index_of_field(fields: &TileFields<'_>) -> IndustryID {
-    IndustryID(fields.m2())
+    IndustryID::from_base(fields.m2())
 }
 /// `GetFence`; the caller supplies its non-returning failure operation.
 #[allow(clippy::inline_always)]

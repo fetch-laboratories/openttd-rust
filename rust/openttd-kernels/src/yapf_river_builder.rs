@@ -209,12 +209,8 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
     /// `PfFollowNode`.
     fn pf_follow_node(&mut self, old_node: usize) {
         let old_tile = self.nodes.items[old_node].get_tile();
-        for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-            let t = old_tile
-                + self
-                    .view
-                    .dimensions
-                    .tile_offs_by_diag_dir(DiagDirection(d), native_check);
+        for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
+            let t = old_tile + self.view.dimensions.tile_offs_by_diag_dir(d, native_check);
             if self.view.is_valid_tile(t) && river_flows_down(&self.view, old_tile, t) {
                 let node = YapfRiverBuilderNode::set(
                     Some(old_node),

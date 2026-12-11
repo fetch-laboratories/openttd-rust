@@ -16,7 +16,11 @@ use crate::direction_type::{Axis, DiagDirection};
 /// `IsValidCorner`: rangecheck for `Corner` enumeration.
 #[must_use]
 pub const fn is_valid_corner(corner: Corner) -> bool {
-    corner.0 < Corner::CORNER_END.0
+    crate::math::is_inside_mm(
+        corner.to_underlying() as usize,
+        0,
+        Corner::CORNER_END.to_underlying() as usize,
+    )
 }
 /// `IsSteepSlope`: checks if a slope is steep.
 #[must_use]
@@ -32,7 +36,7 @@ pub fn is_halftile_slope(s: Slope) -> bool {
 /// Non-halftile slopes remain unmodified.
 #[must_use]
 pub const fn remove_halftile_slope(s: Slope) -> Slope {
-    Slope(s.0 & !Slope::SLOPE_HALFTILE_MASK.0)
+    s.intersection(Slope::SLOPE_HALFTILE_MASK.complement())
 }
 /// `GetHalftileSlopeCorner`: returns the leveled halftile of a halftile slope.
 ///
@@ -41,7 +45,7 @@ pub const fn remove_halftile_slope(s: Slope) -> Slope {
 #[inline]
 pub fn get_halftile_slope_corner(s: Slope) -> Corner {
     crate::services_assert::assert_with(|| is_halftile_slope(s));
-    Corner((s.0 >> 6) & 3)
+    Corner::from_underlying((s.to_underlying() >> 6) & 3)
 }
 /// `ComplementSlope`: return the complement of a slope.
 ///
@@ -64,7 +68,7 @@ pub fn slope_with_one_corner_raised(corner: Corner, check: impl Fn(bool)) -> Slo
     if !is_valid_corner(corner) {
         check(false);
     }
-    Slope((1_u32.wrapping_shl(u32::from(corner.0)) & 0xff) as u8)
+    Slope::from_underlying((1_u32.wrapping_shl(u32::from(corner.to_underlying())) & 0xff) as u8)
 }
 /// `HasSlopeHighestCorner`: tests if a slope has a highest corner (i.e. one
 /// corner raised or a steep slope). Note: A halftile slope is ignored.
@@ -109,7 +113,7 @@ pub fn get_slope_max_pixel_z(s: Slope) -> i32 {
 /// `OppositeCorner`: returns the opposite corner.
 #[must_use]
 pub const fn opposite_corner(corner: Corner) -> Corner {
-    Corner(corner.0 ^ 2)
+    Corner::from_underlying(corner.to_underlying() ^ 2)
 }
 /// `IsSlopeWithThreeCornersRaised`: tests if a specific slope has exactly three
 /// corners raised.
@@ -190,7 +194,11 @@ pub fn halftile_foundation(corner: Corner, check: impl Fn(bool)) -> Foundation {
     if !is_valid_corner(corner) {
         check(false);
     }
-    Foundation(Foundation::FOUNDATION_HALFTILE_W.0.wrapping_add(corner.0))
+    Foundation::from_underlying(
+        Foundation::FOUNDATION_HALFTILE_W
+            .to_underlying()
+            .wrapping_add(corner.to_underlying()),
+    )
 }
 /// `SpecialRailFoundation`: returns the special rail foundation for single
 /// horizontal/vertical track.
@@ -198,24 +206,28 @@ pub fn special_rail_foundation(corner: Corner, check: impl Fn(bool)) -> Foundati
     if !is_valid_corner(corner) {
         check(false);
     }
-    Foundation(Foundation::FOUNDATION_RAIL_W.0.wrapping_add(corner.0))
+    Foundation::from_underlying(
+        Foundation::FOUNDATION_RAIL_W
+            .to_underlying()
+            .wrapping_add(corner.to_underlying()),
+    )
 }
 /// `IsNonContinuousFoundation`: tests if a foundation is a non-continuous foundation, i.e.
 /// halftile-foundation or `FOUNDATION_STEEP_BOTH`.
 pub const fn is_non_continuous_foundation(f: Foundation) -> bool {
     crate::math::is_inside_mm(
-        f.0 as usize,
-        Foundation::FOUNDATION_STEEP_BOTH.0 as usize,
-        Foundation::FOUNDATION_HALFTILE_N.0 as usize + 1,
+        f.to_underlying() as usize,
+        Foundation::FOUNDATION_STEEP_BOTH.to_underlying() as usize,
+        Foundation::FOUNDATION_HALFTILE_N.to_underlying() as usize + 1,
     )
 }
 /// `IsSpecialRailFoundation`: tests if a foundation is a special rail foundation for single
 /// horizontal/vertical track.
 pub const fn is_special_rail_foundation(f: Foundation) -> bool {
     crate::math::is_inside_mm(
-        f.0 as usize,
-        Foundation::FOUNDATION_RAIL_W.0 as usize,
-        Foundation::FOUNDATION_RAIL_N.0 as usize + 1,
+        f.to_underlying() as usize,
+        Foundation::FOUNDATION_RAIL_W.to_underlying() as usize,
+        Foundation::FOUNDATION_RAIL_N.to_underlying() as usize + 1,
     )
 }
 
@@ -226,20 +238,22 @@ mod tests {
     /// `IsSpecialRailFoundation` is `IsInsideMM(f, FOUNDATION_RAIL_W, FOUNDATION_RAIL_N + 1)`.
     #[test]
     fn special_rail_foundations_are_rail_w_to_rail_n() {
-        for f in Foundation::FOUNDATION_RAIL_W.0..=Foundation::FOUNDATION_RAIL_N.0 {
-            assert!(is_special_rail_foundation(Foundation(f)));
+        for f in Foundation::FOUNDATION_RAIL_W.to_underlying()
+            ..=Foundation::FOUNDATION_RAIL_N.to_underlying()
+        {
+            assert!(is_special_rail_foundation(Foundation::from_underlying(f)));
         }
-        assert!(!is_special_rail_foundation(Foundation(
-            Foundation::FOUNDATION_RAIL_W.0 - 1
+        assert!(!is_special_rail_foundation(Foundation::from_underlying(
+            Foundation::FOUNDATION_RAIL_W.to_underlying() - 1
         )));
-        assert!(!is_special_rail_foundation(Foundation(
-            Foundation::FOUNDATION_RAIL_N.0 + 1
+        assert!(!is_special_rail_foundation(Foundation::from_underlying(
+            Foundation::FOUNDATION_RAIL_N.to_underlying() + 1
         )));
     }
     #[test]
     fn helpers_match_the_header_tables() {
         for s in 0..=u8::MAX {
-            let slope = Slope(s);
+            let slope = Slope::from_underlying(s);
             assert_eq!(
                 is_slope_with_three_corners_raised(slope),
                 matches!(s, 7 | 11 | 13 | 14)

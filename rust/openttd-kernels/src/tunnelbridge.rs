@@ -30,14 +30,14 @@ pub(crate) fn mark_bridge_dirty_between(
     let mut t = begin;
     while t != end {
         (s.mark_dirty_height)(
-            t.0,
+            t.base(),
             bridge_height
                 .wrapping_sub(crate::tile_map::tile_height_in(&world, t))
                 .cast_signed(),
         );
         t += delta;
     }
-    (s.mark_dirty)(end.0);
+    (s.mark_dirty)(end.base());
 }
 
 /// `MarkBridgeDirty(tile)`: mark the bridge tiles dirty, from the bridge head `tile`.
@@ -75,6 +75,6 @@ pub(crate) fn set_tunnel_bridge_owner(
     owner: Owner,
     s: &Services,
 ) {
-    (s.set_tile_owner)(begin.0, owner.0);
-    (s.set_tile_owner)(end.0, owner.0);
+    (s.set_tile_owner)(begin.base(), owner.base());
+    (s.set_tile_owner)(end.base(), owner.base());
 }

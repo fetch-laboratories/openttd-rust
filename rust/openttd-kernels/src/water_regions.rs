@@ -218,7 +218,7 @@ fn to_region_coordinate(value: i32) -> u16 {
 #[derive(Default)]
 struct WaterRegionData {
     edge_traversability_bits:
-        [WaterRegionTraversabilityBits; DiagDirection::DIAGDIR_END.0 as usize],
+        [WaterRegionTraversabilityBits; DiagDirection::DIAGDIR_END.to_underlying() as usize],
     /// Tile patch labels, this may be `None` in the following trivial cases:
     /// region is invalid, region is only land (0 patches), region is only water (1 patch).
     tile_patch_labels: Option<Box<WaterRegionPatchLabelArray>>,
@@ -332,7 +332,7 @@ impl WaterRegion {
         regions: &Regions,
         side: DiagDirection,
     ) -> WaterRegionTraversabilityBits {
-        regions.data(self.index).edge_traversability_bits[usize::from(side.0)]
+        regions.data(self.index).edge_traversability_bits[usize::from(side.to_underlying())]
     }
 
     /// The amount of individual water patches present within the water region. A value
@@ -444,7 +444,8 @@ impl WaterRegion {
                                     map.tile_x(tile).wrapping_sub(map.tile_x(self.tile()))
                                 };
                             // SetBit
-                            data.edge_traversability_bits[usize::from(side.0)] |= 1 << local_x_or_y;
+                            data.edge_traversability_bits[usize::from(side.to_underlying())] |=
+                                1 << local_x_or_y;
                         } else {
                             data.has_cross_region_aqueducts = true;
                         }
@@ -662,10 +663,10 @@ pub(crate) fn invalidate_water_region(regions: &mut Regions, s: &Services, tile:
     // When updating the water region we look into the first tile of adjacent water regions to determine edge
     // traversability. This means that if we invalidate any region edge tiles we might also change the traversability
     // of the adjacent region. This code ensures the adjacent regions also get invalidated in such a case.
-    for side in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+    for side in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
         let adjacent_tile = map.add_tile_index_diff_c_wrap(
             tile,
-            tile_index_diff_c_by_diag_dir(DiagDirection(side), |ok| world.check(ok)),
+            tile_index_diff_c_by_diag_dir(side, |ok| world.check(ok)),
             regions.size_y,
         );
         if adjacent_tile == TileIndex::INVALID {
@@ -875,7 +876,7 @@ pub(crate) fn visit_water_region_patch_neighbours(
             break;
         }
         let side = visit.side;
-        visit.side = DiagDirection(side.0 + 1);
+        visit.side.increment();
         visit.count = 0;
         visit.read = 0;
         visit_adjacent_water_region_patch_neighbours(
@@ -972,7 +973,7 @@ pub unsafe extern "C" fn openttd_rust_water_label(
 ) -> u8 {
     let (regions, s) = unsafe { (&mut *owner, &*shared) };
     let world = World::new(s);
-    get_water_region_patch_info(regions, &world, s, TileIndex(tile))
+    get_water_region_patch_info(regions, &world, s, TileIndex::from_base(tile))
         .label
         .0
 }
@@ -987,7 +988,7 @@ pub unsafe extern "C" fn openttd_rust_water_invalidate(
     tile: u32,
 ) {
     let (regions, s) = unsafe { (&mut *owner, &*shared) };
-    invalidate_water_region(regions, s, TileIndex(tile));
+    invalidate_water_region(regions, s, TileIndex::from_base(tile));
 }
 
 /// The next neighbour of a `VisitWaterRegionPatchNeighbours` visit, written to
@@ -1023,7 +1024,7 @@ pub unsafe extern "C" fn openttd_rust_water_print_debug_info(
     tile: u32,
 ) {
     let (regions, s) = unsafe { (&mut *owner, &*shared) };
-    print_water_region_debug_info(regions, s, TileIndex(tile));
+    print_water_region_debug_info(regions, s, TileIndex::from_base(tile));
 }
 
 crate::abi::layouts! {
@@ -1084,7 +1085,7 @@ mod tests {
                 TileType::MP_CLEAR
             };
             BaseTileLayout {
-                kind: kind.0 << 4,
+                kind: kind.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -1134,7 +1135,7 @@ mod tests {
         let patch = super::WaterRegionPatchDesc {
             x: 3,
             y: 10,
-            label: WaterRegionPatchLabel(5),
+            label: WaterRegionPatchLabel::from_base(5),
         };
         // label | (Map::SizeX() / 16 * y + x) << 8, and 64 / 16 = 4.
         assert_eq!(
@@ -1154,8 +1155,8 @@ mod tests {
         // north-eastern and north-western edges lie on the map border.
         install(|_| true);
         let world = World::new(s);
-        let patch = get_water_region_patch_info(&mut regions, &world, s, TileIndex(0));
-        assert!(patch.label == WaterRegionPatchLabel(1));
+        let patch = get_water_region_patch_info(&mut regions, &world, s, TileIndex::from_base(0));
+        assert!(patch.label == WaterRegionPatchLabel::from_base(1));
         let data = &regions.water_region_data[0];
         assert_eq!(data.number_of_patches, 1);
         assert_eq!(data.edge_traversability_bits, [0, u16::MAX, u16::MAX, 0]);
@@ -1165,8 +1166,8 @@ mod tests {
         install(|t| t == 0 || t == 2);
         regions.is_water_region_valid[0] = false;
         let world = World::new(s);
-        let patch = get_water_region_patch_info(&mut regions, &world, s, TileIndex(2));
-        assert!(patch.label == WaterRegionPatchLabel(2));
+        let patch = get_water_region_patch_info(&mut regions, &world, s, TileIndex::from_base(2));
+        assert!(patch.label == WaterRegionPatchLabel::from_base(2));
         let data = &regions.water_region_data[0];
         assert_eq!(data.number_of_patches, 2);
         assert_eq!(data.edge_traversability_bits, [0; 4]);

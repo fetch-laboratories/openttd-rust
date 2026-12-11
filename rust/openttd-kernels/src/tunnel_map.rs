@@ -111,7 +111,7 @@ mod tests {
 
     /// Tile (x, y) of the 8x8 fixture map.
     const fn xy(x: u32, y: u32) -> TileIndex {
-        TileIndex(y * 8 + x)
+        TileIndex::from_base(y * 8 + x)
     }
 
     /// An 8x8 map whose column 0 is void, with two rail tunnels along the X axis, each
@@ -139,21 +139,21 @@ mod tests {
             })
             .collect();
         for y in 0..8 {
-            base[xy(0, y).0 as usize].kind = 0x60;
+            base[xy(0, y).base() as usize].kind = 0x60;
         }
         for y in [1, 2] {
             for x in 2..=6 {
-                base[xy(x, y).0 as usize].height = 2;
+                base[xy(x, y).base() as usize].height = 2;
             }
         }
         for y in [5, 6] {
             for x in 2..=3 {
-                base[xy(x, y).0 as usize].height = 2;
+                base[xy(x, y).base() as usize].height = 2;
             }
         }
         for y in [4, 5] {
             for x in 5..=6 {
-                base[xy(x, y).0 as usize].height = 2;
+                base[xy(x, y).base() as usize].height = 2;
             }
         }
         for (t, m5) in [
@@ -164,8 +164,8 @@ mod tests {
             (xy(5, 3), 0x01),
             (xy(5, 5), 0x03),
         ] {
-            base[t.0 as usize].kind = 0x90;
-            base[t.0 as usize].m5 = m5;
+            base[t.base() as usize].kind = 0x90;
+            base[t.base() as usize].m5 = m5;
         }
         let extended: Box<[ExtendedTileLayout]> = (0..64)
             .map(|_| ExtendedTileLayout {
