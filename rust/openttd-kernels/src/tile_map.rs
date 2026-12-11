@@ -285,23 +285,31 @@ pub(crate) fn get_tile_pixel_slope_outside_map(
 }
 
 impl TileTypeAccess {
-    /// Run a header helper whose `None` is a failed precondition. The failure
-    /// retries as a reporting reader, each source assertion reported through the native
-    /// policy.
+    /// Run a header helper whose `None` is a failed precondition. Where `retries`, the
+    /// failure retries as a reporting reader, each source assertion reported through the
+    /// native policy; the caller passes whether its shared table has a movement table.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
+    pub(crate) fn asserted<T>(
+        &self,
+        retries: bool,
+        read: impl Fn(&TileTypeAccess) -> Option<T>,
+    ) -> T {
         match read(self) {
             Some(value) => value,
-            None => self.asserted_retry(&read),
+            None => self.asserted_retry(retries, &read),
         }
     }
     /// [`Self::asserted`]'s retry, kept out of line so that each reader inlines only its
-    /// first read.
+    /// first read. A reader whose table has no movement table has no retry, as
+    /// `World::kind`'s has none: its failed read panics.
     #[cold]
     #[inline(never)]
-    fn asserted_retry<T>(&self, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
-        self.with_native_assert(read).expect("live map scalar")
+    fn asserted_retry<T>(&self, retries: bool, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
+        retries
+            .then(|| self.with_native_assert(read))
+            .flatten()
+            .expect("live map scalar")
     }
 }
 
@@ -355,7 +363,7 @@ impl crate::map_func::World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
-        self.types.asserted(read)
+        self.types.asserted(!self.shared.movement.is_null(), read)
     }
     /// `GetTilePixelSlope`.
     #[allow(clippy::inline_always)]
