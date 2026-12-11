@@ -25,8 +25,8 @@ thread_local! {
     static AGE: Cell<i32> = const { Cell::new(0) };
 }
 extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-    }
+    FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
+}
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(DRAWS.get() + 1);
     RANDOM.get()
@@ -168,10 +168,10 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     assert_eq!(AGE.get(), 1);
     // The same step through TileAdd fails the y and wrap assertions.
     crate::map_func::with_native_debug(true, || {
-        let _ = t.world().dimensions.tile_add_by_diag_dir(
-            TileIndex::from_base(10),
-            DiagDirection::DIAGDIR_NW,
-        );
+        let _ = t
+            .world()
+            .dimensions
+            .tile_add_by_diag_dir(TileIndex::from_base(10), DiagDirection::DIAGDIR_NW);
     });
     assert_eq!(FAILED_ASSERTIONS.get(), 2);
 }
@@ -370,9 +370,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         company_finances: finances,
         ..crate::test_tables::FINANCE
     });
-    let signals = leak(crate::signal::SignalServices {
-        assertions: true,
-    });
+    let signals = leak(crate::signal::SignalServices { assertions: true });
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
     shared.map_max_y = map_max_y;

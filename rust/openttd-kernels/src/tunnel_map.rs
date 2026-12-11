@@ -15,8 +15,8 @@ use crate::bitmath_func::has_bit;
 use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{Map, World};
-use crate::tile_type::{TileIndex, TileType};
 use crate::services_assert::native_assert;
+use crate::tile_type::{TileIndex, TileType};
 
 impl World<'_> {
     /// `IsTunnel`: is this a tunnel (entrance)?
@@ -60,9 +60,7 @@ impl World<'_> {
         z: i32,
         dir: DiagDirection,
     ) -> bool {
-        let delta = self
-            .dimensions
-            .tile_offs_by_diag_dir(dir);
+        let delta = self.dimensions.tile_offs_by_diag_dir(dir);
         let mut height;
 
         loop {

@@ -584,9 +584,11 @@ pub unsafe extern "C" fn openttd_rust_company_max_loan(p: *const Finances) -> i6
 /// company, `COMPANY_SPECTATOR` or `OWNER_NONE`.
 pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     // company could also be COMPANY_SPECTATOR or OWNER_NONE
-    native_assert!((s.shared.company_valid)(new_company.base())
+    native_assert!(
+        (s.shared.company_valid)(new_company.base())
             || new_company == CompanyID::SPECTATOR
-            || new_company == CompanyID::NONE);
+            || new_company == CompanyID::NONE
+    );
 
     // If actually changing to another company, several windows need closing
     let switching_company = CompanyID::from_base((s.shared.local_company)()) != new_company;
@@ -1606,7 +1608,10 @@ pub(crate) fn cmd_company_ctrl(
 
                     // This is the client (or non-dedicated server) who wants a new company
                     if client_id == crate::network_client::own_client_id(f.client) {
-                        native_assert!(CompanyID::from_base((s.shared.local_company)()) == CompanyID::SPECTATOR);
+                        native_assert!(
+                            CompanyID::from_base((s.shared.local_company)())
+                                == CompanyID::SPECTATOR
+                        );
                         set_local_company(s, index);
 
                         // If a favourite company manager face is selected, choose it.
@@ -1647,7 +1652,10 @@ pub(crate) fn cmd_company_ctrl(
                 }
 
                 // For network game, just assume deletion happened.
-                native_assert!(company_id == CompanyID::INVALID || !(s.shared.company_valid)(company_id.base()));
+                native_assert!(
+                    company_id == CompanyID::INVALID
+                        || !(s.shared.company_valid)(company_id.base())
+                );
 
                 frame.startup = Startup::new(true, company_id);
                 frame.stage = CONTROL_STARTUP;
@@ -2319,11 +2327,8 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
             }
             // Check the score
             let info = SCORE_INFO[usize::from(i.to_underlying())];
-            s_i = (crate::math::clamp(
-                score_part(owner, i),
-                0,
-                i64::from(info.needed),
-            ) * i64::from(info.score)
+            s_i = (crate::math::clamp(score_part(owner, i), 0, i64::from(info.needed))
+                * i64::from(info.score)
                 / i64::from(info.needed)) as i32;
             score += s_i;
             total_score += info.score;
@@ -3172,11 +3177,7 @@ pub(crate) fn recompute_prices(s: &Services) {
         // changed or not and based on that cause an error. When the price is zero that fails
         // even when things are done.
         if price == 0 {
-            price = crate::math::clamp(
-                (s.price_base_start_price)(i),
-                -1,
-                1,
-            );
+            price = crate::math::clamp((s.price_base_start_price)(i), -1, 1);
             // No base price should be zero, but be sure.
             native_assert!(price != 0);
         }
@@ -3340,11 +3341,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
         (&raw mut PRICE_BASE_MULTIPLIER)
             .cast::<i8>()
             .add(usize::from(price.to_underlying()))
-            .write(crate::math::clamp(
-                factor,
-                MIN_PRICE_MODIFIER,
-                MAX_PRICE_MODIFIER,
-            ) as i8);
+            .write(crate::math::clamp(factor, MIN_PRICE_MODIFIER, MAX_PRICE_MODIFIER) as i8);
     }
 }
 

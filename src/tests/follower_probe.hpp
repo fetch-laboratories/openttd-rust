@@ -18,7 +18,7 @@ struct OpenTTDTestFollowerOutput {
 	bool is_tunnel, is_bridge, is_station;
 	uint8_t err;
 };
-OpenTTDTestFollower *openttd_test_follower_new(const OpenTTDSharedServices *, uint8_t, OpenTTDVehicle *, uint8_t, uint64_t, bool, bool);
+OpenTTDTestFollower *openttd_test_follower_new(uint8_t, OpenTTDVehicle *, uint8_t, uint64_t, bool, bool);
 void openttd_test_follower_delete(OpenTTDTestFollower *);
 OpenTTDTestFollowerOutput openttd_test_follower_follow(const OpenTTDSharedServices *, OpenTTDTestFollower *, uint32_t, uint8_t);
 OpenTTDTestFollowerOutput openttd_test_follower_mask(const OpenTTDSharedServices *, OpenTTDTestFollower *);
@@ -26,10 +26,10 @@ int32_t openttd_test_follower_speed(const OpenTTDSharedServices *, uint8_t, Open
 uint32_t openttd_test_platform_length(const OpenTTDSharedServices *, BaseStation *, uint32_t, uint8_t, bool);
 }
 using OpenTTDTestFollowerPtr = std::unique_ptr<OpenTTDTestFollower, decltype(&openttd_test_follower_delete)>;
-/** A production follower over `shared`, constructed from a vehicle record handle or an owner. */
-inline OpenTTDTestFollowerPtr OpenTTDTestFollowerNew(const OpenTTDSharedServices &shared, TransportType mode, OpenTTDVehicle *v, uint8_t owner, uint64_t types, bool allow90, bool from_vehicle)
+/** A production follower, constructed from a vehicle record handle or an owner. */
+inline OpenTTDTestFollowerPtr OpenTTDTestFollowerNew(TransportType mode, OpenTTDVehicle *v, uint8_t owner, uint64_t types, bool allow90, bool from_vehicle)
 {
-	return {openttd_test_follower_new(&shared, mode, v, owner, types, allow90, from_vehicle), openttd_test_follower_delete};
+	return {openttd_test_follower_new(mode, v, owner, types, allow90, from_vehicle), openttd_test_follower_delete};
 }
 /** Typed outputs of one production follow; failure clears the trackdirs. */
 struct OpenTTDTestFollow {
@@ -39,7 +39,7 @@ struct OpenTTDTestFollow {
 };
 inline OpenTTDTestFollow OpenTTDTestFollowOnce(const OpenTTDSharedServices &shared, TransportType mode, OpenTTDVehicle *v, uint8_t owner, uint64_t types, bool from_vehicle, uint32_t tile, uint8_t td)
 {
-	const auto out = openttd_test_follower_follow(&shared, OpenTTDTestFollowerNew(shared, mode, v, owner, types, true, from_vehicle).get(), tile, td);
+	const auto out = openttd_test_follower_follow(&shared, OpenTTDTestFollowerNew(mode, v, owner, types, true, from_vehicle).get(), tile, td);
 	return {TileIndex{out.new_tile}, out.followed ? static_cast<TrackdirBits>(out.new_td_bits) : TRACKDIR_BIT_NONE, out.tiles_skipped};
 }
 /** Evidence adapter calling the unchanged Rust follower implementation. */
@@ -62,10 +62,10 @@ struct FollowerProbeT {
 	}
 	void Init(const VehicleType *v, RailTypes types) {
 		this->veh = v;
-		this->state = OpenTTDTestFollowerNew(GetRustSharedServices(), TT(), this->veh == nullptr ? nullptr : this->veh->record, 0, types.base(), Allow90degTurns(), true);
+		this->state = OpenTTDTestFollowerNew(TT(), this->veh == nullptr ? nullptr : this->veh->record, 0, types.base(), Allow90degTurns(), true);
 	}
 	void Init(Owner owner, RailTypes types) {
-		this->state = OpenTTDTestFollowerNew(GetRustSharedServices(), TT(), this->veh == nullptr ? nullptr : this->veh->record, owner.base(), types.base(), Allow90degTurns(), false);
+		this->state = OpenTTDTestFollowerNew(TT(), this->veh == nullptr ? nullptr : this->veh->record, owner.base(), types.base(), Allow90degTurns(), false);
 	}
 	static constexpr TransportType TT() { return Ttr_type_; }
 	static constexpr bool IsWaterTT() { return TT() == TRANSPORT_WATER; }

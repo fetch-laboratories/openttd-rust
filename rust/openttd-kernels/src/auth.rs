@@ -718,10 +718,7 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_response(
 /// Send the active server request, with its method prefix for combined handlers.
 /// # Safety
 /// Owners, providers, packets and synchronous leaves obey this module's lifetime contract.
-pub(crate) unsafe fn send_request(
-    owner: *mut Handler,
-    packet: *mut packet::State,
-) {
+pub(crate) unsafe fn send_request(owner: *mut Handler, packet: *mut packet::State) {
     if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         unsafe {
             debug!(net, 9, "Sending {} authentication request", (*owner).name());

@@ -31,8 +31,8 @@ use crate::newgrf_callbacks::{CallbackID, HouseCallbackMask, HouseCallbackMasks}
 use crate::house::{
     HOUSE_NO_CLASS, HouseSpec, INVALID_HOUSE_ID, NEW_HOUSE_OFFSET, TOWN_HOUSE_COMPLETED,
 };
-use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::services_assert::native_assert;
+use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct TownScope {
@@ -1178,9 +1178,11 @@ unsafe fn house_resolver_object_body(
     let map = crate::map_func::World::new(s.shared());
     // Tile must be valid and a house tile, unless not yet constructed in which case it may also
     // be INVALID_TILE.
-    native_assert!((map.is_valid_tile(tile)
+    native_assert!(
+        (map.is_valid_tile(tile)
             && (not_yet_constructed || map.is_tile_type(tile, TileType::MP_HOUSE)))
-            || (not_yet_constructed && tile == TileIndex::INVALID));
+            || (not_yet_constructed && tile == TileIndex::INVALID)
+    );
 
     let spec = HouseSpec::get(s.shared(), house_id);
     let group = (s.house_specs().standard().get_sprite_group)(spec, !not_yet_constructed);
@@ -1583,8 +1585,8 @@ mod tests {
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-        }
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
+    }
 
     /// `TownScopeResolver::StorePSA` and the `0x7C` case of `GetVariable`. A read-only
     /// scope stores nothing before it reads the file; a resolver without a file and a

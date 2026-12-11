@@ -94,10 +94,7 @@ pub enum Receive {
 /// before a requested virtual close so the native virtual call stays on its frame.
 /// # Safety
 /// The socket, queues, services and initialized packet records are live for the entry.
-pub unsafe fn send_packets(
-    context: Context<'_>,
-    closing: bool,
-) -> Send {
+pub unsafe fn send_packets(context: Context<'_>, closing: bool) -> Send {
     let Context {
         services: s,
         socket,
@@ -180,11 +177,7 @@ pub unsafe extern "C" fn openttd_rust_tcp_send(
     }
 }
 
-unsafe fn read_bytes(
-    s: &Services,
-    socket: *mut NetworkTCPSocketHandler,
-    p: *mut State,
-) -> Receive {
+unsafe fn read_bytes(s: &Services, socket: *mut NetworkTCPSocketHandler, p: *mut State) -> Receive {
     while unsafe { (*p).remaining() } != 0 {
         let Ok(result) = unsafe {
             packet::transfer_in(p, |data, amount| {
@@ -264,12 +257,10 @@ pub unsafe extern "C" fn openttd_rust_tcp_receive(
     socket: *mut NetworkTCPSocketHandler,
 ) -> Receive {
     unsafe {
-        receive_packet(
-            Context {
-                services: s,
-                socket,
-            },
-        )
+        receive_packet(Context {
+            services: s,
+            socket,
+        })
     }
 }
 
@@ -320,9 +311,6 @@ mod tests {
     static FIXTURE: Mutex<Option<Fixture>> = Mutex::new(None);
     fn with<R>(f: impl FnOnce(&mut Fixture) -> R) -> R {
         f(FIXTURE.lock().unwrap().as_mut().unwrap())
-    }
-    extern "C" fn check(value: bool) {
-        assert!(value);
     }
     extern "C" fn unused1<A, R>(_: A) -> R {
         panic!("unexpected TCP operation")

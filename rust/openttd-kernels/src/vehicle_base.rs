@@ -26,12 +26,12 @@ use crate::economy_type::ExpensesType;
 use crate::engine_type::EngineID;
 use crate::group_type::GroupID;
 use crate::raw_field::{read_field, write_field};
+use crate::services_assert::{native_assert, native_check};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_economy::EconomyDate;
 use crate::vehicle_type::{VehicleID, VehicleType};
-use crate::services_assert::{native_assert, native_check};
 
 /// Logical length of the tile in any `DiagDirection` used in vehicle movement.
 pub const TILE_AXIAL_DISTANCE: u32 = 192;
@@ -622,9 +622,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_set_next(
 /// `this` and non-null `next` are live records, and every record reachable
 /// through their links is live.
 pub(crate) unsafe fn set_next(this: *mut VehicleRecord, next: *mut VehicleRecord) {
-    if this == next {
-        native_check!(false);
-    }
+    native_check!(this != next);
 
     let old = read_field!(this, next);
     if !old.is_null() {
@@ -1647,8 +1645,8 @@ mod record_tests {
     static FAILED: AtomicU32 = AtomicU32::new(0);
 
     extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED.fetch_add(1, Ordering::SeqCst);
-        }
+        FAILED.fetch_add(1, Ordering::SeqCst);
+    }
 
     extern "C" fn exit_on_any_call(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::exit(87);

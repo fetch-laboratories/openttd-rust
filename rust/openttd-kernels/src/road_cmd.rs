@@ -54,6 +54,7 @@ use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTr
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
 };
+use crate::services_assert::native_assert;
 use crate::slope_func::{
     get_highest_slope_corner, get_slope_max_z, is_slope_with_one_corner_raised, is_steep_slope,
     slope_with_one_corner_raised,
@@ -85,7 +86,6 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
-use crate::services_assert::native_assert;
 
 /// Caller-owned native slot that holds a context only once a road vehicle builds.
 #[repr(C)]
@@ -870,9 +870,9 @@ impl<'a> Ctx<'a> {
             if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 w::hit(w::ROAD_COMMANDS_REMOVE_WORMHOLE);
                 /* Removing any roadbit in the bridge axis removes the roadtype (that's the behaviour remove-long-roads needs) */
-                if (axis_to_road_bits(
-                    diag_dir_to_axis(self.world.get_tunnel_bridge_direction(tile)),
-                ) & pieces)
+                if (axis_to_road_bits(diag_dir_to_axis(
+                    self.world.get_tunnel_bridge_direction(tile),
+                )) & pieces)
                     == RoadBits::ROAD_NONE
                 {
                     return Self::no_road(cost, rtt);
@@ -941,9 +941,9 @@ impl<'a> Ctx<'a> {
 
                 /* Steep slopes behave the same as slopes with one corner raised. */
                 if is_steep_slope(tileh) {
-                    tileh = slope_with_one_corner_raised(
-                        get_highest_slope_corner(tileh, || crate::services_assert::not_reached()),
-                    );
+                    tileh = slope_with_one_corner_raised(get_highest_slope_corner(tileh, || {
+                        crate::services_assert::not_reached()
+                    }));
                 }
 
                 let mut present = self.world.get_road_bits(tile, rtt);
@@ -1062,8 +1062,7 @@ impl<'a> Ctx<'a> {
                 );
                 /* If we build a foundation we have to pay for it. */
                 if f == Foundation::FOUNDATION_NONE
-                    && get_road_foundation(tileh, present)
-                        != Foundation::FOUNDATION_NONE
+                    && get_road_foundation(tileh, present) != Foundation::FOUNDATION_NONE
                 {
                     cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
                 }
@@ -1071,8 +1070,7 @@ impl<'a> Ctx<'a> {
 
             RoadTileType::Crossing => {
                 w::hit(w::ROAD_COMMANDS_REMOVE_CROSSING);
-                if (pieces
-                    & complement_road_bits(self.world.get_crossing_road_bits(tile)))
+                if (pieces & complement_road_bits(self.world.get_crossing_road_bits(tile)))
                     != RoadBits::ROAD_NONE
                 {
                     return cmd_error(cost);
@@ -1182,9 +1180,9 @@ impl<'a> Ctx<'a> {
 
         /* Steep slopes behave the same as slopes with one corner raised. */
         if is_steep_slope(tileh) {
-            tileh = slope_with_one_corner_raised(
-                get_highest_slope_corner(tileh, || crate::services_assert::not_reached()),
-            );
+            tileh = slope_with_one_corner_raised(get_highest_slope_corner(tileh, || {
+                crate::services_assert::not_reached()
+            }));
         }
 
         /* Save the merge of all bits of the current type */
@@ -1228,8 +1226,7 @@ impl<'a> Ctx<'a> {
                 }
             } else {
                 if has_exactly_one_bit(existing.to_underlying())
-                    && get_road_foundation(tileh, existing)
-                        == Foundation::FOUNDATION_NONE
+                    && get_road_foundation(tileh, existing) == Foundation::FOUNDATION_NONE
                 {
                     return out.set(crate::company::price(Price::PR_BUILD_FOUNDATION));
                 }
@@ -1358,8 +1355,7 @@ impl<'a> Ctx<'a> {
                                 }
 
                                 /* Ignore half built tiles */
-                                if flags.test(DoCommandFlag::Execute)
-                                    && is_straight_road(existing)
+                                if flags.test(DoCommandFlag::Execute) && is_straight_road(existing)
                                 {
                                     self.set_disallowed_road_directions(tile, dis_new);
                                     self.mark_tile_dirty_by_tile(tile);
@@ -1389,9 +1385,7 @@ impl<'a> Ctx<'a> {
                         }
 
                         other_bits = self.world.get_crossing_road_bits(tile);
-                        if (pieces & complement_road_bits(other_bits))
-                            != RoadBits::ROAD_NONE
-                        {
+                        if (pieces & complement_road_bits(other_bits)) != RoadBits::ROAD_NONE {
                             need_to_clear = true;
                             break 'do_clear;
                         }
@@ -1475,8 +1469,7 @@ impl<'a> Ctx<'a> {
                     w::hit(w::ROAD_COMMANDS_BUILD_CROSSING);
 
                     if flags.test(DoCommandFlag::Execute) {
-                        let railtrack =
-                            axis_to_track(other_axis(roaddir));
+                        let railtrack = axis_to_track(other_axis(roaddir));
                         yapf_notify_track_layout_change(tile, railtrack);
                         /* Update company infrastructure counts. A level crossing has two road bits. */
                         self.update_company_road_infrastructure(rt, company, 2);
@@ -1546,9 +1539,7 @@ impl<'a> Ctx<'a> {
                         break 'do_clear;
                     }
 
-                    let curbits = axis_to_road_bits(
-                        self.world.get_drive_through_stop_axis(tile),
-                    );
+                    let curbits = axis_to_road_bits(self.world.get_drive_through_stop_axis(tile));
                     if (pieces & !curbits) != RoadBits::ROAD_NONE {
                         need_to_clear = true;
                         break 'do_clear;
@@ -1568,11 +1559,9 @@ impl<'a> Ctx<'a> {
                         break 'do_clear;
                     }
                     /* Only allow building the outer roadbit, so building long roads stops at existing bridges */
-                    if mirror_road_bits(
-                        diag_dir_to_road_bits(
-                            self.world.get_tunnel_bridge_direction(tile),
-                        ),
-                    ) != pieces
+                    if mirror_road_bits(diag_dir_to_road_bits(
+                        self.world.get_tunnel_bridge_direction(tile),
+                    )) != pieces
                     {
                         need_to_clear = true;
                         break 'do_clear;
@@ -1627,8 +1616,7 @@ impl<'a> Ctx<'a> {
 
                     let bits = self.world.get_road_bits(tile, other_road_tram_type(rtt));
                     /* do not check if there are not road bits of given type */
-                    if bits != RoadBits::ROAD_NONE
-                        && get_road_foundation(slope, bits) != found_new
+                    if bits != RoadBits::ROAD_NONE && get_road_foundation(slope, bits) != found_new
                     {
                         return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
                     }
@@ -1796,8 +1784,7 @@ impl<'a> Ctx<'a> {
         }
 
         let bits = get_any_road_bits(self.shared, tile, rtt, false);
-        (bits & diag_dir_to_road_bits(reverse_diag_dir(dir)))
-            != RoadBits::ROAD_NONE
+        (bits & diag_dir_to_road_bits(reverse_diag_dir(dir))) != RoadBits::ROAD_NONE
     }
 
     /// `CmdBuildLongRoad`: build a long piece of road.
@@ -1884,9 +1871,7 @@ impl<'a> Ctx<'a> {
                 if !is_ai && start_tile != end_tile {
                     /* Only build the first and last roadbit if they can connect to something. */
                     if tile == end_tile && !self.can_connect_to_road(tile, rt, dir) {
-                        bits = diag_dir_to_road_bits(
-                            reverse_diag_dir(dir),
-                        );
+                        bits = diag_dir_to_road_bits(reverse_diag_dir(dir));
                     } else if tile == start_tile
                         && !self.can_connect_to_road(tile, rt, reverse_diag_dir(dir))
                     {
@@ -1895,9 +1880,7 @@ impl<'a> Ctx<'a> {
                 } else {
                     /* Road parts only have to be built at the start tile or at the end tile. */
                     if tile == end_tile && !end_half {
-                        bits &= diag_dir_to_road_bits(
-                            reverse_diag_dir(dir),
-                        );
+                        bits &= diag_dir_to_road_bits(reverse_diag_dir(dir));
                     }
                     if tile == start_tile && start_half {
                         bits &= diag_dir_to_road_bits(dir);
@@ -2629,13 +2612,7 @@ impl<'a> Ctx<'a> {
         let mut found_convertible_road = false; // whether we actually did convert any road/tram (see bug #7633)
 
         let size = self.map_size();
-        let mut iter = TileIterator::create(
-            self.map(),
-            size,
-            area_start,
-            area_end,
-            diagonal,
-        );
+        let mut iter = TileIterator::create(self.map(), size, area_start, area_end, diagonal);
         loop {
             let tile = iter.tile();
             if tile == TileIndex::INVALID {

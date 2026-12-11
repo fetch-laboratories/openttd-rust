@@ -38,6 +38,7 @@ use crate::road_cmd::RoadCommandServices;
 use crate::road_map::Roadside;
 use crate::road_type::{ROADTRAMTYPES, RoadType};
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, get_inclined_slope_direction};
 use crate::slope_type::{Foundation, Slope};
 use crate::table::strings::{
@@ -65,7 +66,6 @@ use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::witness as w;
 use std::sync::atomic::{AtomicU32, Ordering};
-use crate::services_assert::native_assert;
 
 /// `TUNNEL_SOUND_FRAME`: frame when the 'enter tunnel' sound should be played. This is the
 /// second frame on a tile, so the sound is played shortly after entering the tunnel tile, while
@@ -1170,11 +1170,7 @@ impl<'a> Ctx<'a> {
                         );
                     }
                     (self.s.make_aqueduct)(tile_start.base(), owner.base(), dir);
-                    (self.s.make_aqueduct)(
-                        tile_end.base(),
-                        owner.base(),
-                        reverse_diag_dir(dir),
-                    );
+                    (self.s.make_aqueduct)(tile_end.base(), owner.base(), reverse_diag_dir(dir));
                     self.check_for_docking_tile(tile_start);
                     self.check_for_docking_tile(tile_end);
                 }
@@ -1469,10 +1465,7 @@ impl<'a> Ctx<'a> {
                     railtype,
                 );
                 self.add_side_to_signal_buffer(start_tile, DiagDirection::INVALID_DIAGDIR, company);
-                yapf_notify_track_layout_change(
-                    start_tile,
-                    diag_dir_to_diag_track(direction),
-                );
+                yapf_notify_track_layout_change(start_tile, diag_dir_to_diag_track(direction));
             } else {
                 if let Some(c) = &c {
                     // A full diagonal road has two road bits.
@@ -1786,10 +1779,7 @@ impl<'a> Ctx<'a> {
 
             if rail && self.world.has_tunnel_bridge_reservation(tile) {
                 w::hit(w::TB_RESERVATION);
-                v = self.get_train_for_reservation(
-                    tile,
-                    diag_dir_to_diag_track(direction),
-                );
+                v = self.get_train_for_reservation(tile, diag_dir_to_diag_track(direction));
                 if v != Handle::NONE {
                     self.free_train_track_reservation(v);
                 }
@@ -1868,11 +1858,7 @@ impl<'a> Ctx<'a> {
 
             if rail {
                 /* cannot use INVALID_DIAGDIR for signal update because the bridge doesn't exist anymore */
-                self.add_side_to_signal_buffer(
-                    tile,
-                    reverse_diag_dir(direction),
-                    owner,
-                );
+                self.add_side_to_signal_buffer(tile, reverse_diag_dir(direction), owner);
                 self.add_side_to_signal_buffer(endtile, direction, owner);
 
                 let track = diag_dir_to_diag_track(direction);

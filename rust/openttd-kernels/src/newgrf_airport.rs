@@ -37,6 +37,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::newgrf_storage::{PersistentStorageArray, PersistentStorageRef};
+use crate::services_assert::native_assert;
 use crate::station::{BaseStation, Station};
 use crate::station_cmd::AirportSpec;
 use crate::station_map::StationGfx;
@@ -50,7 +51,6 @@ use crate::timer_game_calendar::{CalendarDate, CalendarYear};
 use crate::town::resolver::{NativeTownHolder, TownHolder};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
-use crate::services_assert::native_assert;
 
 /// `AirportClassID`: list of default airport classes.
 #[repr(transparent)]
@@ -1789,8 +1789,8 @@ mod tests {
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-        }
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
+    }
 
     /// The tables the tests use: the command table answers `st->airport.tile` and
     /// `st->airport.type`, the shared table a file's GRFID and the badge variable.

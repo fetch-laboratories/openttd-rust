@@ -10,6 +10,7 @@ use crate::economy_type::{ExpensesType, Price};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::services::CommandCost;
+use crate::services_assert::native_assert;
 use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
@@ -21,7 +22,6 @@ use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::services_assert::native_assert;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

@@ -27,6 +27,7 @@ use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_AIRCRAFT_IS_IN_FLIGHT, STR_ERROR_INCOMPATIBLE_RAIL_TYPES,
@@ -46,7 +47,6 @@ use crate::window_func::{
     set_window_dirty, set_window_widget_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::services_assert::native_assert;
 
 #[repr(C)]
 pub struct TransactionServices {

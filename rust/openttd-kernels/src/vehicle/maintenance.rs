@@ -32,6 +32,7 @@ use crate::news_type::AdviceType;
 use crate::openttd::GameMode;
 use crate::order_type::{OrderDepotTypeFlag, OrderType};
 use crate::random_func::chance16_i;
+use crate::services_assert::native_assert;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -48,7 +49,6 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, newgrf_vehicle, services};
-use crate::services_assert::native_assert;
 
 /// The maintenance services: the tables the bodies reach, `Vehicle::MarkDirty`, and the
 /// accessor slots of members still stored in the C++ shell. Each slot passes the member's base
@@ -1655,8 +1655,8 @@ mod tests {
     /// The failed assertions the recording policy saw in this test process.
     static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
+        FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
 
     /// `NeedsAutorenewing` asserts that it was given the owner's company, looking it up only
     /// for the assertion; under this test's recording policy it then goes on.

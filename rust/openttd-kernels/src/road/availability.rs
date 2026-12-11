@@ -6,12 +6,12 @@ use crate::company_type::{CompanyID, Owner};
 use crate::road::{RoadTypeFlag, get_road_type_info};
 use crate::road_type::{RoadTramType, RoadType, RoadTypes};
 use crate::services::Services as Shared;
+use crate::services_assert::native_check;
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_calendar::CalendarTime;
 use crate::type_availability::{Services, company_available, services};
 use crate::type_registry::{roadtypes_hidden_mask, roadtypes_road, roadtypes_tram};
 use crate::vehicle_type::VehicleType;
-use crate::services_assert::native_check;
 
 /// `GetMaskForRoadTramType`.
 #[must_use]

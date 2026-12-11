@@ -12,8 +12,8 @@ use crate::network_lifecycle::Services as LifecycleServices;
 use crate::network_socket::{self as socket, GameSocket};
 use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::services::ByteSpan;
-use crate::table::strings::STR_NULL;
 use crate::services_assert::native_assert;
+use crate::table::strings::STR_NULL;
 
 /// Status of a client, retaining every underlying byte.
 #[repr(transparent)]

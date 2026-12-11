@@ -24,6 +24,7 @@ use crate::map_func::{Map, World, tile_index_diff_c_by_diag_dir};
 use crate::movement::CachedTable;
 use crate::rail_type::RailTypes;
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::track_func::{
@@ -31,7 +32,6 @@ use crate::track_func::{
 };
 use crate::track_type::{TrackBits, TrackdirBits};
 use crate::transport_type::TransportType;
-use crate::services_assert::native_assert;
 
 /// `WaterRegionIndex`.
 #[repr(transparent)]
@@ -435,12 +435,11 @@ impl WaterRegion {
                         } else if !ft.is_bridge {
                             native_assert!(world.assertions() => map.distance_manhattan(ft.new_tile, tile) == 1);
                             let side = map.diagdir_between_tiles(tile, ft.new_tile);
-                            let local_x_or_y =
-                                if diag_dir_to_axis(side) == Axis::AXIS_X {
-                                    map.tile_y(tile).wrapping_sub(map.tile_y(self.tile()))
-                                } else {
-                                    map.tile_x(tile).wrapping_sub(map.tile_x(self.tile()))
-                                };
+                            let local_x_or_y = if diag_dir_to_axis(side) == Axis::AXIS_X {
+                                map.tile_y(tile).wrapping_sub(map.tile_y(self.tile()))
+                            } else {
+                                map.tile_x(tile).wrapping_sub(map.tile_x(self.tile()))
+                            };
                             // SetBit
                             data.edge_traversability_bits[usize::from(side.to_underlying())] |=
                                 1 << local_x_or_y;
@@ -1064,9 +1063,6 @@ mod tests {
         static EXTENDED: RefCell<Vec<ExtendedTileLayout>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn native_assert(condition: bool) {
-        assert!(condition, "native assertion");
-    }
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         unreachable!("no draw")
     }

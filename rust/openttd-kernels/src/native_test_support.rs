@@ -256,7 +256,6 @@ fn follower_output(state: &State, followed: bool) -> FollowerOutput {
 /// `openttd_test_follower_delete` frees the result.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_test_follower_new(
-    s: *const Services,
     mode: u8,
     v: *mut VehicleRecord,
     owner: u8,
@@ -264,14 +263,13 @@ pub unsafe extern "C" fn openttd_test_follower_new(
     allow90: bool,
     from_vehicle: bool,
 ) -> *mut State {
-    let s = unsafe { &*s };
     let mode = TransportType::from_underlying(mode);
     let v = std::ptr::NonNull::new(v).map(VehicleRef);
     let types = RailTypes::from_base(types);
     Box::into_raw(Box::new(if from_vehicle {
-        State::vehicle(s, mode, v, types, allow90)
+        State::vehicle(mode, v, types, allow90)
     } else {
-        State::new(s, mode, v, CompanyID::from_base(owner), types, allow90)
+        State::new(mode, v, CompanyID::from_base(owner), types, allow90)
     }))
 }
 /// Frees a follower from `openttd_test_follower_new`.

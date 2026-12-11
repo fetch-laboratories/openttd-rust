@@ -3,9 +3,9 @@
 #![allow(clippy::many_single_char_names)]
 use super::{refit, vehicle_ref};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::services_assert::native_assert;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
-use crate::services_assert::native_assert;
 #[repr(C)]
 pub struct Services {
     pub build_year: extern "C" fn(*mut (), i32),

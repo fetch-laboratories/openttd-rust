@@ -8,6 +8,7 @@
 //! `StringConsumer`'s byte algorithms (`core/string_consumer.hpp`/`.cpp`); C++
 //! retains the borrowed views, the diagnostics and the cursor commit.
 
+use crate::services_assert::native_check;
 /// `StringConsumer::SeparatorUsage`.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -84,9 +85,7 @@ pub fn bound(size: usize, position: usize, requested: usize) -> BoundResult {
 /// `PeekUint8`, `PeekUint16LE`, `PeekUint32LE` and `PeekUint64LE`: `std::nullopt`
 /// (a zero length) if not enough data.
 pub fn little_endian(bytes: &[u8], width: u8) -> ByteResult {
-    if !matches!(width, 1 | 2 | 4 | 8) {
-        native_check!(false);
-    }
+    native_check!(matches!(width, 1 | 2 | 4 | 8));
     let width = usize::from(width);
     if bytes.len() < width {
         return ByteResult {
@@ -128,8 +127,8 @@ pub fn read_utf8_if(bytes: &[u8], c: u32) -> usize {
 /// `StringConsumer::Find`: find first occurrence of `str`; `npos` (`usize::MAX`) if
 /// not found.
 pub fn find(bytes: &[u8], str: &[u8]) -> usize {
+    native_check!(!str.is_empty());
     if str.is_empty() {
-        native_check!(false);
         /* An empty string is found at the start. */
         return 0;
     }
@@ -142,9 +141,7 @@ pub fn find(bytes: &[u8], str: &[u8]) -> usize {
 /// `StringConsumer::FindCharIn`: find first occurrence of any 8-bit char in `chars`;
 /// `npos` (`usize::MAX`) if not found.
 pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
-    if chars.is_empty() {
-        native_check!(false);
-    }
+    native_check!(!chars.is_empty());
     bytes
         .iter()
         .position(|byte| chars.contains(byte))
@@ -154,9 +151,7 @@ pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
 /// `StringConsumer::FindCharNotIn`: find first occurrence of any 8-bit char not in
 /// `chars`; `npos` (`usize::MAX`) if not found.
 pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
-    if chars.is_empty() {
-        native_check!(false);
-    }
+    native_check!(!chars.is_empty());
     bytes
         .iter()
         .position(|byte| !chars.contains(byte))
@@ -165,9 +160,7 @@ pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
 
 /// `StringConsumer::PeekCharIfIn`: check whether the next 8-bit char is in `chars`.
 pub fn peek_char_if_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
-    if chars.is_empty() {
-        native_check!(false);
-    }
+    native_check!(!chars.is_empty());
     let c = little_endian(bytes, 1);
     if c.length != 0 && chars.iter().any(|char| u64::from(*char) == c.value_bits) {
         return c;
@@ -181,9 +174,7 @@ pub fn peek_char_if_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
 /// `StringConsumer::PeekCharIfNotIn`: check whether the next 8-bit char is not in
 /// `chars`.
 pub fn peek_char_if_not_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
-    if chars.is_empty() {
-        native_check!(false);
-    }
+    native_check!(!chars.is_empty());
     let c = little_endian(bytes, 1);
     if c.length != 0 && !chars.iter().any(|char| u64::from(*char) == c.value_bits) {
         return c;
@@ -840,4 +831,3 @@ mod release_search_tests {
         }
     }
 }
-use crate::services_assert::native_check;

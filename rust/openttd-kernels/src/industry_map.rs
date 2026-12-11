@@ -3,8 +3,8 @@
 #![allow(unsafe_code)]
 use crate::industry::tile::ShellHandle;
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
-use crate::tile_type::{TileIndex, TileType};
 use crate::services_assert::native_check;
+use crate::tile_type::{TileIndex, TileType};
 
 /// `GetIndustryIndex`: get the industry ID of the given tile, including its tile-type
 /// assertion policy.

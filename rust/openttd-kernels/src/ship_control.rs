@@ -37,6 +37,7 @@ use crate::order_type::{
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::ship_yapf::ShipPathCache;
 use crate::slope_func::get_inclined_slope_direction;
 use crate::station_type::{StationFacility, StationHadVehicleOfType, StationID};
@@ -67,7 +68,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::collections::{HashSet, VecDeque};
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 
 /// Max distance in tiles (as the crow flies) to search for depots when user clicks "go to depot".
 const MAX_SHIP_DEPOT_SEARCH_DISTANCE: u32 = 80;
@@ -691,17 +691,15 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
 
     native_assert!(world.assertions() => get_vehicle_trackdir(world, v) == Trackdir::TRACKDIR_X_NE
             || get_vehicle_trackdir(world, v) == Trackdir::TRACKDIR_Y_NW);
-    v.v.set_direction(diag_dir_to_dir(
-        trackdir_to_exitdir(get_vehicle_trackdir(world, v)),
-    ));
+    v.v.set_direction(diag_dir_to_dir(trackdir_to_exitdir(get_vehicle_trackdir(
+        world, v,
+    ))));
     if check_reverse_ship(t, v, None) {
         v.v.set_direction(reverse_dir(v.v.direction()));
     }
     crate::witness::hit(crate::witness::SHIP_DEPOT_LEAVE);
 
-    v.set_state(axis_to_track_bits(
-        world.get_ship_depot_axis(v.v.tile()),
-    ));
+    v.set_state(axis_to_track_bits(world.get_ship_depot_axis(v.v.tile())));
     v.set_rotation(v.v.direction());
     v.v.set_hidden(false);
     v.v.set_cur_speed(0);
@@ -839,8 +837,7 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
 /// for a ship entering it in direction `dir`.
 #[inline]
 fn get_avail_ship_tracks(t: &Tables<'_>, tile: TileIndex, dir: DiagDirection) -> TrackBits {
-    t.water_track_bits(tile, DiagDirection::INVALID_DIAGDIR)
-        & diagdir_reaches_tracks(dir)
+    t.water_track_bits(tile, DiagDirection::INVALID_DIAGDIR) & diagdir_reaches_tracks(dir)
 }
 
 /// `ShipSubcoordData`: ship sub-coordinate data for moving into a new tile via a `Diagdir`
@@ -980,10 +977,7 @@ pub(crate) fn is_ship_destination_tile(
     native_assert!(world.assertions() => world.is_docking_tile(tile));
     /* Check each tile adjacent to docking tile. */
     for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-        let t = tile
-            + world
-                .dimensions
-                .tile_offs_by_diag_dir(d);
+        let t = tile + world.dimensions.tile_offs_by_diag_dir(d);
         if !world.is_valid_tile(t) {
             continue;
         }

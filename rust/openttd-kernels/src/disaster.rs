@@ -56,6 +56,7 @@ use crate::news_func::{add_industry_news_item, add_tile_news_item};
 use crate::news_type::NewsType;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services as Shared;
+use crate::services_assert::native_assert;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::sprites::{
     SPR_AH_64A, SPR_AH_64A_FIRING, SPR_BLIMP, SPR_BLIMP_CRASHED, SPR_BLIMP_CRASHING, SPR_F_15,
@@ -84,7 +85,6 @@ use crate::vehicle::{VehicleRef, VehicleServices, get_direction_towards, get_new
 use crate::vehicle_base::{VehState, VehStates, is_ground_vehicle};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 
 /// Delay counter for considering the next disaster.
 // Process-wide, initialized without runtime construction. The game-state mutex serializes
@@ -806,8 +806,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         let x = (map.tile_x(ufo.v.dest_tile()) * TILE_SIZE) as i32;
         let y = (map.tile_y(ufo.v.dest_tile()) * TILE_SIZE) as i32;
         if delta_sum(x, ufo.v.x_pos(), y, ufo.v.y_pos()) >= TILE_SIZE as i32 {
-            ufo.v
-                .set_direction(get_direction_towards(ufo.v, x, y));
+            ufo.v.set_direction(get_direction_towards(ufo.v, x, y));
             fly(t, ufo);
             return true;
         }
@@ -868,8 +867,8 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         VehicleID::from_base(ufo.v.dest_tile().base()),
     );
     native_assert!(target.is_some_and(|target| {
-            target.vehicle_type() == VehicleType::VEH_ROAD && target.is_front_engine()
-        }));
+        target.vehicle_type() == VehicleType::VEH_ROAD && target.is_front_engine()
+    }));
     let target = target.expect("RoadVehicle::Get of the targeted road vehicle");
     let road = target.road();
 
@@ -881,11 +880,8 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         target.set_breakdown_delay(t.maintenance(), 140);
     }
 
-    ufo.v.set_direction(get_direction_towards(
-        ufo.v,
-        target.x_pos(),
-        target.y_pos(),
-    ));
+    ufo.v
+        .set_direction(get_direction_towards(ufo.v, target.x_pos(), target.y_pos()));
     let gp = get_new_vehicle_pos(ufo.v, map);
 
     let mut z = ufo.v.z_pos();
@@ -1739,9 +1735,12 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                 {
                     // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
                     let mut tile = unsafe { crate::industry::location_tile(i.owner) };
-                    let step = map.tile_offs_by_diag_dir(
-                        DiagDirection::from_underlying(gb(t.shared.random(), 0, 2) as u8),
-                    );
+                    let step = map.tile_offs_by_diag_dir(DiagDirection::from_underlying(gb(
+                        t.shared.random(),
+                        0,
+                        2,
+                    )
+                        as u8));
 
                     for _n in 0..30 {
                         disaster_clear_square(t, tile);
@@ -1896,7 +1895,9 @@ pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryI
 /// target is about to be deleted, so make it head elsewhere.
 pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
     /* primary disaster vehicles that have chosen target */
-    native_assert!(DisasterSubType::from_underlying(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO);
+    native_assert!(
+        DisasterSubType::from_underlying(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO
+    );
     native_assert!(v.state() != 0);
 
     /* Revert to target-searching */

@@ -30,6 +30,7 @@ use crate::news_type::NewsType;
 use crate::rail_map::RailGroundType;
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::{CommandCostServices, CommandServices, Services};
+use crate::services_assert::native_assert;
 use crate::slope_func::{get_inclined_slope_direction, is_slope_with_one_corner_raised};
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
@@ -46,7 +47,6 @@ use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
 use crate::water_map::{WaterClass, is_non_flooding_water_tile};
 use crate::witness as w;
-use crate::services_assert::native_assert;
 
 /// `RIVER_OFFSET_DESERT_DISTANCE`: diameter of the non-desert search around a river tile.
 pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
@@ -712,11 +712,8 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
         FloodingBehaviour::FLOOD_ACTIVE => {
             let mut continue_flooding = false;
             for dir in all_directions() {
-                let dest = map.add_tile_index_diff_c_wrap(
-                    tile,
-                    tile_index_diff_c_by_dir(dir),
-                    size_y,
-                );
+                let dest =
+                    map.add_tile_index_diff_c_wrap(tile, tile_index_diff_c_by_dir(dir), size_y);
                 /* Contrary to drying up, flooding does not consider MP_VOID tiles. */
                 if !c.world.is_valid_tile(dest) {
                     continue;
@@ -771,11 +768,8 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                 & !Slope::SLOPE_STEEP;
             let from = FLOOD_FROM_DIRS[usize::from(slope_here.to_underlying())];
             for dir in from.iter() {
-                let dest = map.add_tile_index_diff_c_wrap(
-                    tile,
-                    tile_index_diff_c_by_dir(dir),
-                    size_y,
-                );
+                let dest =
+                    map.add_tile_index_diff_c_wrap(tile, tile_index_diff_c_by_dir(dir), size_y);
                 /* Contrary to flooding, drying up does consider MP_VOID tiles. */
                 if dest == TileIndex::INVALID {
                     continue;

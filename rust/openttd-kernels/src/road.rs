@@ -59,6 +59,7 @@ use crate::roadveh::{
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::station_type::RoadStopType;
@@ -90,7 +91,6 @@ use crate::vehicle_base::{VehState, VehStates};
 use crate::vehicle_type::{AccelerationModel, VEHICLE_LENGTH, VehicleID, VehicleType};
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 
 /// Roadtype flags (`road.h`), as bit numbers, retaining every underlying byte.
 /// The other enumerators join with their first Rust user.
@@ -358,10 +358,7 @@ pub(crate) fn clean_up_road_bits(
         return RoadBits::ROAD_NONE;
     }
     for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-        let neighbour_tile =
-            world
-                .dimensions
-                .tile_add_by_diag_dir(tile, dir);
+        let neighbour_tile = world.dimensions.tile_add_by_diag_dir(tile, dir);
 
         /* Get the Roadbit pointing to the neighbour_tile */
         let target_rb = crate::road_func::diag_dir_to_road_bits(dir);
@@ -402,11 +399,8 @@ pub(crate) fn clean_up_road_bits(
                     }
 
                     TileType::MP_RAILWAY => {
-                        connective = is_possible_crossing(
-                            &world,
-                            neighbour_tile,
-                            diag_dir_to_axis(dir),
-                        );
+                        connective =
+                            is_possible_crossing(&world, neighbour_tile, diag_dir_to_axis(dir));
                     }
 
                     TileType::MP_WATER => {
@@ -1038,11 +1032,7 @@ impl<'a> Game<'a> {
             veh_len = u16::from(e.road_veh_info().shorten_factor());
         }
         if veh_len != 0 {
-            length -= crate::math::clamp(
-                i32::from(veh_len),
-                0,
-                (VEHICLE_LENGTH - 1) as i32,
-            ) as u32;
+            length -= crate::math::clamp(i32::from(veh_len), 0, (VEHICLE_LENGTH - 1) as i32) as u32;
         }
 
         length
@@ -1231,10 +1221,7 @@ impl<'a> Game<'a> {
         while let Some(v) = part {
             let r = self.ss.random();
 
-            v.set_direction(change_dir(
-                v.direction(),
-                DELTA[(r & 3) as usize],
-            ));
+            v.set_direction(change_dir(v.direction(), DELTA[(r & 3) as usize]));
             (self.gs.physics.viewport)(v, true, true);
             part = v.next();
         }
@@ -1647,7 +1634,7 @@ impl<'a> Game<'a> {
 
     /// `RoadVehGetSlidingDirection`.
     #[inline]
-    fn road_veh_get_sliding_direction(&self, v: VehicleRef, x: i32, y: i32) -> Direction {
+    fn road_veh_get_sliding_direction(v: VehicleRef, x: i32, y: i32) -> Direction {
         let new_dir = Self::road_veh_get_new_direction(v, x, y);
         let old_dir = v.direction();
 
@@ -1718,11 +1705,9 @@ impl<'a> Game<'a> {
 
         /* Check if vehicle is in a road stop, depot, tunnel or bridge or not on a straight road */
         if v.state() >= crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
-            || !is_straight_road_trackdir(
-                Trackdir::from_underlying(
-                    v.state() & RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying(),
-                ),
-            )
+            || !is_straight_road_trackdir(Trackdir::from_underlying(
+                v.state() & RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying(),
+            ))
         {
             return;
         }
@@ -1745,8 +1730,7 @@ impl<'a> Game<'a> {
             return;
         }
 
-        let trackdir =
-            diag_dir_to_diag_trackdir(dir_to_diag_dir(v.v.direction()));
+        let trackdir = diag_dir_to_diag_trackdir(dir_to_diag_dir(v.v.direction()));
 
         /* Are the current and the next tile suitable for overtaking?
          *  - Does the track continue along od.trackdir
@@ -1765,9 +1749,9 @@ impl<'a> Game<'a> {
         }
 
         od.tile = v.v.tile()
-            + self.map().tile_offs_by_diag_dir(
-                dir_to_diag_dir(v.v.direction()),
-            );
+            + self
+                .map()
+                .tile_offs_by_diag_dir(dir_to_diag_dir(v.v.direction()));
         if self.check_road_blocked_for_overtaking(&od) {
             return;
         }
@@ -1908,9 +1892,7 @@ impl<'a> Game<'a> {
                         RoadTramType::RTT_TRAM,
                         false,
                     );
-                    let straight = crate::road_func::axis_to_road_bits(
-                        diag_dir_to_axis(enterdir),
-                    );
+                    let straight = crate::road_func::axis_to_road_bits(diag_dir_to_axis(enterdir));
                     reverse = ((rb & straight) == straight)
                         || (rb == crate::road_func::diag_dir_to_road_bits(enterdir));
                 }
@@ -2086,8 +2068,7 @@ impl<'a> Game<'a> {
             if self.world().is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 diag_dir = self.world().get_tunnel_bridge_direction(tile);
             } else if self.world().is_road_depot_tile(tile) {
-                diag_dir =
-                    reverse_diag_dir(self.world().get_road_depot_direction(tile));
+                diag_dir = reverse_diag_dir(self.world().get_road_depot_direction(tile));
             }
 
             if diag_dir == DiagDirection::INVALID_DIAGDIR {
@@ -2097,9 +2078,7 @@ impl<'a> Game<'a> {
         } else if already_reversed
             && (prev.v.tile() != tile
                 || (prev_state < Trackdir::TRACKDIR_END.to_underlying()
-                    && is_reversing_road_trackdir(
-                        Trackdir::from_underlying(prev_state),
-                    )))
+                    && is_reversing_road_trackdir(Trackdir::from_underlying(prev_state))))
         {
             /*
              * The vehicle has reversed, but did not go straight back.
@@ -2234,9 +2213,7 @@ impl<'a> Game<'a> {
                      *  overtake if we are on straight roads */
                     if v.state()
                         < crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
-                        && is_straight_road_trackdir(
-                            Trackdir::from_underlying(v.state()),
-                        )
+                        && is_straight_road_trackdir(Trackdir::from_underlying(v.state()))
                     {
                         v.set_overtaking(0);
                     }
@@ -2435,7 +2412,7 @@ impl<'a> Game<'a> {
                 let x = (self.map().tile_x(tile) * TILE_SIZE + u32::from(rdp.x)) as i32;
                 let y = (self.map().tile_y(tile) * TILE_SIZE + u32::from(rdp.y)) as i32;
 
-                let new_dir = self.road_veh_get_sliding_direction(v.v, x, y);
+                let new_dir = Self::road_veh_get_sliding_direction(v.v, x, y);
                 if v.v.is_front_engine() {
                     if let Some(u) = self.road_veh_find_close_to(v, x, y, new_dir, true) {
                         v.v.set_cur_speed(u.first().cur_speed());
@@ -2598,7 +2575,7 @@ impl<'a> Game<'a> {
             let x = (self.map().tile_x(v.v.tile()) * TILE_SIZE + u32::from(rdp.x)) as i32;
             let y = (self.map().tile_y(v.v.tile()) * TILE_SIZE + u32::from(rdp.y)) as i32;
 
-            let new_dir = self.road_veh_get_sliding_direction(v.v, x, y);
+            let new_dir = Self::road_veh_get_sliding_direction(v.v, x, y);
             if v.v.is_front_engine() {
                 if let Some(u) = self.road_veh_find_close_to(v, x, y, new_dir, true) {
                     v.v.set_cur_speed(u.first().cur_speed());
@@ -2650,7 +2627,7 @@ impl<'a> Game<'a> {
         let x = (v.v.x_pos() & !15) + i32::from(rd.x & 15);
         let y = (v.v.y_pos() & !15) + i32::from(rd.y & 15);
 
-        let new_dir = self.road_veh_get_sliding_direction(v.v, x, y);
+        let new_dir = Self::road_veh_get_sliding_direction(v.v, x, y);
 
         if v.v.is_front_engine()
             && !is_inside_mm(
@@ -2770,9 +2747,7 @@ impl<'a> Game<'a> {
                 /* Vehicle has arrived at a bay in a road stop */
 
                 if self.world().is_drive_through_stop_tile(v.v.tile()) {
-                    let next_tile =
-                        self.map()
-                            .tile_add_by_dir(v.v.tile(), v.v.direction());
+                    let next_tile = self.map().tile_add_by_dir(v.v.tile(), v.v.direction());
 
                     /* Check if next inline bay is free and has compatible road. */
                     if crate::road_stop::is_drive_through_road_stop_continuation(
@@ -3163,23 +3138,17 @@ impl<'a> Game<'a> {
 
         if v.is_in_depot() {
             /* We'll assume the road vehicle is facing outwards */
-            return diag_dir_to_diag_trackdir(
-                self.world().get_road_depot_direction(v.v.tile()),
-            );
+            return diag_dir_to_diag_trackdir(self.world().get_road_depot_direction(v.v.tile()));
         }
 
         if self.world().is_bay_road_stop_tile(v.v.tile()) {
             /* We'll assume the road vehicle is facing outwards */
-            return diag_dir_to_diag_trackdir(
-                self.world().get_bay_road_stop_dir(v.v.tile()),
-            ); // Road vehicle in a station
+            return diag_dir_to_diag_trackdir(self.world().get_bay_road_stop_dir(v.v.tile())); // Road vehicle in a station
         }
 
         /* Drive through road stops / wormholes (tunnels) */
         if v.state() > RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying() {
-            return diag_dir_to_diag_trackdir(
-                dir_to_diag_dir(v.v.direction()),
-            );
+            return diag_dir_to_diag_trackdir(dir_to_diag_dir(v.v.direction()));
         }
 
         /* If vehicle's state is a valid track direction (vehicle is not turning around) return it,

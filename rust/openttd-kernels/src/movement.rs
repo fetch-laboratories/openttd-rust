@@ -34,6 +34,7 @@ use crate::road_map::RoadTileType;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType};
 use crate::roadveh::{RVC_DEPOT_STOP_FRAME, RoadVehicleStates};
 use crate::services::{FoundationSlope, Services};
+use crate::services_assert::native_check;
 use crate::slope_func::{
     flattening_foundation, get_highest_slope_corner, halftile_foundation,
     is_slope_with_one_corner_raised, is_slope_with_three_corners_raised, is_steep_slope,
@@ -57,7 +58,6 @@ use crate::vehicle_type::VehicleType;
 use crate::water_map::WaterTileType;
 use crate::witness as w;
 use std::cell::{Cell, OnceCell};
-use crate::services_assert::native_check;
 
 /// Entry-local lazy registry reuse, with map metadata only for audited entries.
 /// Native `GetRustMovementServices` is static const and never reset, even on load.
@@ -201,7 +201,6 @@ macro_rules! nested_tables {
     )*};
 }
 impl MovementServices {
-
     nested_tables! {
         pub(crate) fn shared -> Services;
         pub(crate) fn train -> crate::train::Leaves;
@@ -243,9 +242,7 @@ impl Context<'_> {
                 } else {
                     crate::bridge::get_bridge_foundation(
                         tileh,
-                        diag_dir_to_axis(
-                            self.world.get_tunnel_bridge_direction(tile),
-                        ),
+                        diag_dir_to_axis(self.world.get_tunnel_bridge_direction(tile)),
                     )
                 }
             }
@@ -359,10 +356,7 @@ impl Context<'_> {
             } else {
                 // IsBridge(tile)
                 let dir = self.world.get_tunnel_bridge_direction(tile);
-                let f = crate::bridge::get_bridge_foundation(
-                    tileh,
-                    diag_dir_to_axis(dir),
-                );
+                let f = crate::bridge::get_bridge_foundation(tileh, diag_dir_to_axis(dir));
                 z = z.wrapping_add(
                     crate::landscape::apply_pixel_foundation_to_slope(self.shared(), f, &mut tileh)
                         .cast_signed(),
@@ -522,10 +516,7 @@ const VALID_TRACKS_WITHOUT_FOUNDATION: [TrackBits; 15] = [
 
 /// `GetRailFoundation`: checks if a track combination is valid on a specific slope
 /// and returns the needed foundation.
-pub(crate) fn get_rail_foundation(
-    tileh: Slope,
-    bits: TrackBits,
-) -> Foundation {
+pub(crate) fn get_rail_foundation(tileh: Slope, bits: TrackBits) -> Foundation {
     if bits == TrackBits::TRACK_BIT_NONE {
         return Foundation::FOUNDATION_NONE;
     }
@@ -643,10 +634,7 @@ pub(crate) fn get_rail_foundation(
     }
 }
 /// `GetRoadFoundation`: get the foundation type of a `RoadBits` slope combination.
-pub(crate) fn get_road_foundation(
-    mut tileh: Slope,
-    bits: RoadBits,
-) -> Foundation {
+pub(crate) fn get_road_foundation(mut tileh: Slope, bits: RoadBits) -> Foundation {
     /* Flat land and land without a road doesn't require a foundation */
     if tileh == Slope::SLOPE_FLAT || bits == RoadBits::ROAD_NONE {
         return Foundation::FOUNDATION_NONE;
@@ -654,9 +642,9 @@ pub(crate) fn get_road_foundation(
 
     /* Steep slopes behave the same as slopes with one corner raised. */
     if is_steep_slope(tileh) {
-        tileh = slope_with_one_corner_raised(
-            get_highest_slope_corner(tileh, || crate::services_assert::not_reached()),
-        );
+        tileh = slope_with_one_corner_raised(get_highest_slope_corner(tileh, || {
+            crate::services_assert::not_reached()
+        }));
     }
 
     /* Leveled RoadBits on a slope */
@@ -682,17 +670,11 @@ pub(crate) fn get_road_foundation(
     }
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_foundation(
-    tileh: Slope,
-    bits: TrackBits,
-) -> Foundation {
+pub extern "C" fn openttd_rust_rail_foundation(tileh: Slope, bits: TrackBits) -> Foundation {
     get_rail_foundation(tileh, bits)
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_foundation(
-    tileh: Slope,
-    bits: RoadBits,
-) -> Foundation {
+pub extern "C" fn openttd_rust_road_foundation(tileh: Slope, bits: RoadBits) -> Foundation {
     get_road_foundation(tileh, bits)
 }
 
@@ -922,14 +904,12 @@ impl Context<'_> {
                     RoadTileType::Crossing => {
                         let axis = self.world.get_crossing_road_axis(tile);
 
-                        if side != DiagDirection::INVALID_DIAGDIR
-                            && axis != diag_dir_to_axis(side)
+                        if side != DiagDirection::INVALID_DIAGDIR && axis != diag_dir_to_axis(side)
                         {
                             return 0;
                         }
 
-                        trackdirbits =
-                            track_bits_to_trackdir_bits(axis_to_track_bits(axis));
+                        trackdirbits = track_bits_to_trackdir_bits(axis_to_track_bits(axis));
                         if self.world.is_crossing_barred(tile) {
                             w::hit(w::MOVE_CROSSING_BARRED);
                             red_signals = trackdirbits;
@@ -952,10 +932,7 @@ impl Context<'_> {
                             let south = axis_to_diag_dir(axis);
                             /* Check for blocked adjacent crossing to south, keep only southbound red signal trackdirs, allow northbound traffic */
                             mask_red_signal_bits_if_crossing_barred(
-                                map.tile_add_by_diag_dir(
-                                    tile,
-                                    south,
-                                ),
+                                map.tile_add_by_diag_dir(tile, south),
                                 TrackdirBits::TRACKDIR_BIT_X_SW | TrackdirBits::TRACKDIR_BIT_Y_SE,
                                 &mut red_signals,
                             );
@@ -963,9 +940,7 @@ impl Context<'_> {
                             mask_red_signal_bits_if_crossing_barred(
                                 map.tile_add_by_diag_dir(
                                     tile,
-                                    reverse_diag_dir(
-                                        axis_to_diag_dir(axis),
-                                    ),
+                                    reverse_diag_dir(axis_to_diag_dir(axis)),
                                 ),
                                 TrackdirBits::TRACKDIR_BIT_X_NE | TrackdirBits::TRACKDIR_BIT_Y_NW,
                                 &mut red_signals,
@@ -978,9 +953,8 @@ impl Context<'_> {
                         let dir = self.world.get_road_depot_direction(tile);
 
                         if side == DiagDirection::INVALID_DIAGDIR || side == dir {
-                            trackdirbits = track_bits_to_trackdir_bits(
-                                diag_dir_to_diag_track_bits(dir),
-                            );
+                            trackdirbits =
+                                track_bits_to_trackdir_bits(diag_dir_to_diag_track_bits(dir));
                         }
                     }
                 }
@@ -1051,8 +1025,7 @@ impl Context<'_> {
                         }
                     } else {
                         let axis = self.world.get_drive_through_stop_axis(tile);
-                        if side == DiagDirection::INVALID_DIAGDIR
-                            || axis == diag_dir_to_axis(side)
+                        if side == DiagDirection::INVALID_DIAGDIR || axis == diag_dir_to_axis(side)
                         {
                             trackbits = axis_to_track_bits(axis);
                         }
@@ -1533,7 +1506,9 @@ impl MovementServices {
                     if frame == visibility_frame {
                         w::hit(w::MOVE_ROAD_TUNNEL_ENTER);
                         /* Frame should be equal to the next frame number in the RV's movement */
-                        native_check!(i32::from(frame) == i32::from(unsafe { crate::road::frame(rv) }) + 1);
+                        native_check!(
+                            i32::from(frame) == i32::from(unsafe { crate::road::frame(rv) }) + 1
+                        );
                         v.set_tile(tile);
                         unsafe {
                             crate::road::set_state(
@@ -1556,10 +1531,7 @@ impl MovementServices {
                 {
                     v.set_tile(tile);
                     unsafe {
-                        crate::road::set_state(
-                            rv,
-                            diag_dir_to_diag_trackdir(vdir).to_underlying(),
-                        );
+                        crate::road::set_state(rv, diag_dir_to_diag_trackdir(vdir).to_underlying());
                         crate::road::set_frame(rv, frame);
                     }
                     w::hit(w::MOVE_ROAD_TUNNEL_EXIT);
@@ -1624,8 +1596,7 @@ impl MovementServices {
                 match h.kind {
                     VehicleType::VEH_TRAIN => {
                         if h.train.track() == TrackBits::TRACK_BIT_WORMHOLE {
-                            h.train
-                                .set_track(diag_dir_to_diag_track_bits(vdir));
+                            h.train.set_track(diag_dir_to_diag_track_bits(vdir));
                             w::hit(w::MOVE_TRAIN_BRIDGE_EXIT);
                             return VehicleEnterTileStates::from_element(
                                 VehicleEnterTileState::EnteredWormhole,
@@ -1790,8 +1761,6 @@ pub(crate) fn should_stop_at_station(v: VehicleRef, station: StationID) -> bool 
     v.current_order()
         .should_stop_at_station(v.last_station_visited(), station)
 }
-
-
 
 crate::abi::layouts! {
     fn abi_layout;

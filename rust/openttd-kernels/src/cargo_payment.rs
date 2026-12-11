@@ -22,13 +22,13 @@ use crate::company_type::{CompanyID, Owner};
 use crate::industry_type::{Industry, IndustryID};
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
+use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_service::LoadingStation;
 use crate::station_type::{Station, StationID};
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
-use crate::services_assert::native_assert;
 
 /// Opaque live native `CargoPayment`; never dereferenced by Rust.
 #[repr(C)]

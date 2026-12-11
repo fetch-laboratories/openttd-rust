@@ -8,6 +8,7 @@
 //! `StringConsumer::ParseIntegerBase` and `StringConsumer::SkipIntegerBase` from
 //! `core/string_consumer.hpp` and `core/string_consumer.cpp`.
 
+use crate::services_assert::native_assert;
 /// `IntegerResult::error_kind` of the "Cannot parse integer" diagnostic.
 pub(crate) const INTEGER_INVALID: u8 = 1;
 /// `IntegerResult::error_kind` of the "Integer out of range" diagnostic.
@@ -363,4 +364,3 @@ pub(crate) mod tests {
         assert_eq!(crate::oracle::check(&oracle, "api", cases), 5312);
     }
 }
-use crate::services_assert::native_assert;

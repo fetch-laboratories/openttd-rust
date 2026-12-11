@@ -25,11 +25,11 @@ use crate::gfx_type::SpriteID;
 use crate::map_func::Map;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_sound::VehicleSoundEvent;
+use crate::services_assert::native_assert;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
 use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 
 /// Non-null live vehicle handle; `Option<VehicleRef>` crosses as a nullable pointer.
 #[repr(transparent)]
@@ -238,11 +238,7 @@ static NEW_DIRECTION_TABLE: [Direction; 9] = [
 /// `GetDirectionTowards`: the direction a vehicle at its position turns to on its way to
 /// `(x, y)`, at most 45 degrees from the direction it faces. `check` is the native
 /// assertion of `DirDifference` and `ChangeDir`.
-pub(crate) fn get_direction_towards(
-    v: VehicleRef,
-    x: i32,
-    y: i32,
-) -> Direction {
+pub(crate) fn get_direction_towards(v: VehicleRef, x: i32, y: i32) -> Direction {
     let mut i = 0;
 
     if y >= v.y_pos() {
@@ -367,12 +363,6 @@ mod tests {
         ];
         let v = record(VehicleType::VEH_AIRCRAFT);
         v.set_xy(100, 100);
-        let failed = std::cell::Cell::new(0);
-        let check = |ok: bool| {
-            if !ok {
-                failed.set(failed.get() + 1);
-            }
-        };
         for (dx, dy, want) in cells {
             for facing in 0..8_u8 {
                 v.set_direction(Direction::from_underlying(facing));
@@ -390,7 +380,6 @@ mod tests {
                 );
             }
         }
-        assert_eq!(failed.get(), 0);
     }
 
     /// `GetNewVehiclePos` moves one pixel by `_delta_coord` and hashes the new position

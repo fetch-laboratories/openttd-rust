@@ -39,6 +39,7 @@ use crate::pbs::{PBSTileInfo, Pbs};
 use crate::rail_map::is_pbs_signal;
 use crate::rail_type::{RailType, RailTypes};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::settings_type::SettingAddresses;
 use crate::signal_type::{SignalState, SignalType};
 use crate::station_type::StationAnimationTrigger;
@@ -60,7 +61,6 @@ use crate::yapf_node::CYapfNodeKeyTrackDir;
 use crate::yapf_type::{
     ESRF_ABORT_PF_MASK, ESRF_CACHED_MASK, ESRF_POSSIBLE_TARGET, EndSegmentReason, EndSegmentReasons,
 };
-use crate::services_assert::{native_assert, native_check};
 
 /// `CYapfRailSegmentKey`: key for cached segment cost for rail YAPF.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -526,8 +526,7 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
         if pf.dest.dest_station_id != StationID::INVALID {
             return pf.world.has_station_tile_rail(tile)
                 && (pf.world.get_station_index(tile) == pf.dest.dest_station_id)
-                && (pf.world.get_rail_station_track(tile)
-                    == trackdir_to_track(td));
+                && (pf.world.get_rail_station_track(tile) == trackdir_to_track(td));
         }
 
         if pf.dest.any_depot {
@@ -1102,12 +1101,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         native_assert!(self.world.assertions() => is_valid_trackdir(td1));
         native_assert!(self.world.assertions() => is_valid_trackdir(td2));
         let mut cost = 0_i32;
-        if T::ALLOW_90DEG_TURNS
-            && has_trackdir(
-                trackdir_crosses_trackdirs(td1),
-                td2,
-            )
-        {
+        if T::ALLOW_90DEG_TURNS && has_trackdir(trackdir_crosses_trackdirs(td1), td2) {
             /* 90-deg curve penalty */
             cost = cost.wrapping_add(self.penalty(|s| s.rail_curve90_penalty));
         } else if td2 != next_trackdir(td1) {
@@ -1122,15 +1116,12 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         if self.world.is_plain_rail_tile(tile1) && self.world.is_plain_rail_tile(tile2) {
             let t1 = TrackBits::from_underlying(kill_first_bit(
                 (self.world.get_track_bits(tile1)
-                    & diagdir_reaches_tracks(
-                        reverse_diag_dir(exitdir),
-                    ))
+                    & diagdir_reaches_tracks(reverse_diag_dir(exitdir)))
                 .to_underlying(),
             )) != TrackBits::TRACK_BIT_NONE;
             let t2 = TrackBits::from_underlying(kill_first_bit(
-                (self.world.get_track_bits(tile2)
-                    & diagdir_reaches_tracks(exitdir))
-                .to_underlying(),
+                (self.world.get_track_bits(tile2) & diagdir_reaches_tracks(exitdir))
+                    .to_underlying(),
             )) != TrackBits::TRACK_BIT_NONE;
             if t1 && t2 {
                 return self.penalty(|s| s.rail_doubleslip_penalty);
@@ -1165,9 +1156,10 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         trackdir: Trackdir,
         mut skipped: i32,
     ) -> bool {
-        let diff = self.world.dimensions.tile_offs_by_diag_dir(
-            trackdir_to_exitdir(reverse_trackdir(trackdir)),
-        );
+        let diff = self
+            .world
+            .dimensions
+            .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(trackdir)));
         while skipped >= 0 {
             if self.world.has_station_reservation(tile) {
                 return true;
@@ -1311,10 +1303,8 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
 
                 if has_signal_against
                     && crate::rail_map::is_pbs_signal(
-                        self.world.get_signal_type(
-                            tile,
-                            trackdir_to_track(trackdir),
-                        ),
+                        self.world
+                            .get_signal_type(tile, trackdir_to_track(trackdir)),
                     )
                 {
                     cost = cost.wrapping_add(
@@ -1485,9 +1475,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                         /* We will need also some information about the last signal (if it was red). */
                         if cached.last_signal_tile != TileIndex::INVALID {
                             native_assert!(self.world.assertions() => self.world.has_signal_on_trackdir(
-                                    cached.last_signal_tile,
-                                    cached.last_signal_td,
-                                ));
+                                cached.last_signal_tile,
+                                cached.last_signal_td,
+                            ));
                             let sig_state = self.world.get_signal_state_by_trackdir(
                                 cached.last_signal_tile,
                                 cached.last_signal_td,
@@ -1638,10 +1628,8 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 /* Searching for a safe tile? */
                 if self.world.has_signal_on_trackdir(cur.tile, cur.td)
                     && !crate::rail_map::is_pbs_signal(
-                        self.world.get_signal_type(
-                            cur.tile,
-                            trackdir_to_track(cur.td),
-                        ),
+                        self.world
+                            .get_signal_type(cur.tile, trackdir_to_track(cur.td)),
                     )
                 {
                     end_segment_reason.set(EndSegmentReason::SAFE_TILE);
@@ -1740,20 +1728,20 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
 
             if T::DO_TRACK_MASKING && self.world.kind(next.tile) == TileType::MP_RAILWAY {
                 if self.world.has_signal_on_trackdir(next.tile, next.td)
-                    && crate::rail_map::is_pbs_signal(self.world.get_signal_type(
-                        next.tile,
-                        trackdir_to_track(next.td),
-                    ))
+                    && crate::rail_map::is_pbs_signal(
+                        self.world
+                            .get_signal_type(next.tile, trackdir_to_track(next.td)),
+                    )
                 {
                     /* Possible safe tile. */
                     end_segment_reason.set(EndSegmentReason::SAFE_TILE);
-                } else if self.world.has_signal_on_trackdir(
-                    next.tile,
-                    reverse_trackdir(next.td),
-                ) && self
+                } else if self
                     .world
-                    .get_signal_type(next.tile, trackdir_to_track(next.td))
-                    == SignalType::SIGTYPE_PBS_ONEWAY
+                    .has_signal_on_trackdir(next.tile, reverse_trackdir(next.td))
+                    && self
+                        .world
+                        .get_signal_type(next.tile, trackdir_to_track(next.td))
+                        == SignalType::SIGTYPE_PBS_ONEWAY
                 {
                     /* Possible safe tile, but not so good as it's the back of a signal... */
                     end_segment_reason.set_all(EndSegmentReasons::of(&[
@@ -1850,9 +1838,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 let platform_length = crate::station::get_platform_length_by_tile(
                     &self.world,
                     last_tile,
-                    reverse_diag_dir(
-                        trackdir_to_exitdir(self.get_last_trackdir(n)),
-                    ),
+                    reverse_diag_dir(trackdir_to_exitdir(self.get_last_trackdir(n))),
                 );
                 /* Reduce the extra cost caused by passing-station penalty (each station receives it in the segment cost). */
                 extra_cost = extra_cost.wrapping_sub(
@@ -2019,10 +2005,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     /// contains the failed tile on abort.
     fn reserve_rail_station_platform(&mut self, tile: &mut TileIndex, dir: DiagDirection) -> bool {
         let start = *tile;
-        let diff = self
-            .world
-            .dimensions
-            .tile_offs_by_diag_dir(dir);
+        let diff = self.world.dimensions.tile_offs_by_diag_dir(dir);
 
         loop {
             if self.world.has_station_reservation(*tile) {
@@ -2030,10 +2013,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
             self.world.set_rail_station_reservation(*tile, true);
             (self.s.mark_dirty)(tile.base());
-            *tile = self
-                .world
-                .dimensions
-                .tile_add(*tile, diff);
+            *tile = self.world.dimensions.tile_add(*tile, diff);
             if !(self.world.is_compatible_train_station_tile(*tile, start)
                 && *tile != self.origin_tile)
             {
@@ -2061,20 +2041,16 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     fn reserve_single_track(&mut self, mut tile: TileIndex, td: Trackdir) -> bool {
         let rev_td = reverse_trackdir(td);
         if self.world.is_rail_station_tile(tile) {
-            if !self.reserve_rail_station_platform(
-                &mut tile,
-                trackdir_to_exitdir(rev_td),
-            ) {
+            if !self.reserve_rail_station_platform(&mut tile, trackdir_to_exitdir(rev_td)) {
                 /* Platform could not be reserved, undo. */
                 self.res_fail_tile = tile;
                 self.res_fail_td = td;
             }
         } else {
-            if !self.pbs.try_reserve_rail_track(
-                tile,
-                trackdir_to_track(td),
-                true,
-            ) {
+            if !self
+                .pbs
+                .try_reserve_rail_track(tile, trackdir_to_track(td), true)
+            {
                 /* Tile couldn't be reserved, undo. */
                 self.res_fail_tile = tile;
                 self.res_fail_td = td;
@@ -2116,21 +2092,18 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     fn unreserve_single_track(&mut self, mut tile: TileIndex, td: Trackdir) -> bool {
         if self.world.is_rail_station_tile(tile) {
             let start = tile;
-            let diff = self.world.dimensions.tile_offs_by_diag_dir(
-                trackdir_to_exitdir(reverse_trackdir(td)),
-            );
+            let diff = self
+                .world
+                .dimensions
+                .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(td)));
             while (tile != self.res_fail_tile || td != self.res_fail_td)
                 && self.world.is_compatible_train_station_tile(tile, start)
             {
                 self.world.set_rail_station_reservation(tile, false);
-                tile = self
-                    .world
-                    .dimensions
-                    .tile_add(tile, diff);
+                tile = self.world.dimensions.tile_add(tile, diff);
             }
         } else if tile != self.res_fail_tile || td != self.res_fail_td {
-            self.pbs
-                .unreserve_rail_track(tile, trackdir_to_track(td));
+            self.pbs.unreserve_rail_track(tile, trackdir_to_track(td));
         }
         (tile != self.res_dest_tile || td != self.res_dest_td)
             && (tile != self.res_fail_tile || td != self.res_fail_td)
@@ -2772,9 +2745,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
 
     /* get trackdirs of both ends */
     let td = crate::train::get_vehicle_trackdir(leaves, s, v);
-    let td_rev = reverse_trackdir(
-        crate::train::get_vehicle_trackdir(leaves, s, last_veh),
-    );
+    let td_rev = reverse_trackdir(crate::train::get_vehicle_trackdir(leaves, s, last_veh));
 
     /* tiles where front and back are */
     let mut tile = v.vehicle().tile();
@@ -2786,8 +2757,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
         /* front in tunnel / on bridge */
         let dir_into_wormhole = World::new(s).get_tunnel_bridge_direction(tile);
 
-        if trackdir_to_exitdir(td) == dir_into_wormhole
-        {
+        if trackdir_to_exitdir(td) == dir_into_wormhole {
             tile = World::new(s).get_other_tunnel_bridge_end(tile);
         }
         /* Now 'tile' is the tunnel entry/bridge ramp the train will reach when driving forward */
@@ -2808,9 +2778,7 @@ pub(crate) fn yapf_train_check_reverse(s: &Services, v: crate::train::Handle) ->
         /* back in tunnel / on bridge */
         let dir_into_wormhole = World::new(s).get_tunnel_bridge_direction(tile_rev);
 
-        if trackdir_to_exitdir(td_rev)
-            == dir_into_wormhole
-        {
+        if trackdir_to_exitdir(td_rev) == dir_into_wormhole {
             tile_rev = World::new(s).get_other_tunnel_bridge_end(tile_rev);
         }
         /* Now 'tile_rev' is the tunnel entry/bridge ramp the train will reach when reversing */
@@ -2882,9 +2850,7 @@ pub(crate) fn yapf_train_find_nearest_depot(
 
     let origin = pbs.follow_train_reservation(v, None::<&mut crate::train::Handle>);
     let last_tile = last_veh.vehicle().tile();
-    let td_rev = reverse_trackdir(
-        crate::train::get_vehicle_trackdir(leaves, s, last_veh),
-    );
+    let td_rev = reverse_trackdir(crate::train::get_vehicle_trackdir(leaves, s, last_veh));
 
     let two_way = TwoWayOrigin {
         t1: origin.tile,
@@ -3050,13 +3016,7 @@ mod tests {
     static STATICS: Mutex<()> = Mutex::new(());
 
     thread_local! {
-        static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
         static PBS: Cell<*const PbsServices> = const { Cell::new(ptr::null()) };
-    }
-    extern "C" fn record_assertion(okay: bool) {
-        if !okay {
-            FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-        }
     }
     extern "C" fn unexpected_random(_: *mut c_void) -> u32 {
         unreachable!()
@@ -3196,7 +3156,7 @@ mod tests {
             },
             6,
         );
-        FAILED_ASSERTIONS.set(0);
+        crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));
@@ -3369,7 +3329,7 @@ mod tests {
             2 * v.pbs_station.cast_signed()
         );
 
-        assert_eq!(FAILED_ASSERTIONS.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     #[test]
@@ -3437,11 +3397,16 @@ mod tests {
             (v.shorter + 2 * v.shorter_tile).cast_signed()
         );
         assert_eq!(pf.platform_length_penalty(3), 0);
-        assert_eq!(FAILED_ASSERTIONS.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     #[test]
     fn child_estimate_below_its_parent_records_the_estimate_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "rail_yapf::tests::child_estimate_below_its_parent_records_the_estimate_assertion",
+        ) {
+            return;
+        }
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
@@ -3463,18 +3428,23 @@ mod tests {
         assert!(<CYapfRail as Types>::PfDestination::pf_calc_estimate(
             &pf, &mut child
         ));
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
 
         // An estimate at or above the parent's passes.
         pf.nodes.items[0].estimate = child.estimate;
         assert!(<CYapfRail as Types>::PfDestination::pf_calc_estimate(
             &pf, &mut child
         ));
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     #[test]
     fn invalid_trackdir_into_curve_cost_records_its_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "rail_yapf::tests::invalid_trackdir_into_curve_cost_records_its_assertion",
+        ) {
+            return;
+        }
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         // The no-90 search, so that `HasTrackdir` adds no assertion of its own.
@@ -3484,7 +3454,7 @@ mod tests {
             pf.curve_cost(Trackdir::TRACKDIR_X_NE, reversing),
             VALUES.curve45.cast_signed()
         );
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     #[test]

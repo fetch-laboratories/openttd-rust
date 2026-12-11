@@ -45,12 +45,12 @@ use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_storage::TemporaryStorageArray;
 use crate::services_assert;
+use crate::services_assert::native_assert;
 use crate::town::resolver::RustTownHolder;
 use crate::witness;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr;
-use crate::services_assert::native_assert;
 
 /// `ResolverObject::temp_store`.
 static TEMP_STORE: GameState<TemporaryStorageArray<0x110>> =

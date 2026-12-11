@@ -8,6 +8,7 @@
 //! `core/math_func.hpp` and `core/math_func.cpp` integer functions: interval tests, rounded
 //! division, the rounded square root and width-aware `SoftClamp`.
 
+use crate::services_assert::{native_assert, native_check};
 /// `IsInsideMM`: checks if a value is in an interval. Returns true if a value is in the
 /// interval of `[min, max)`.
 pub(crate) const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
@@ -338,4 +339,3 @@ mod clamp_to_tests {
         assert_eq!(super::clamp_to_i32(max + 1), i32::MAX);
     }
 }
-use crate::services_assert::{native_assert, native_check};

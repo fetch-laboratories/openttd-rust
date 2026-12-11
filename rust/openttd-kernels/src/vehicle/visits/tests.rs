@@ -291,8 +291,8 @@ const fn order(kind: OrderType, flags: u8, refit: u8) -> Order {
 
 static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
 extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-    }
+    FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
+}
 
 #[test]
 fn autorefit_restore_reuses_storage_and_restores_payload() {
@@ -652,13 +652,6 @@ const ENDED: i32 = 87;
 /// first window call, the vehicle's details.
 #[test]
 fn enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order() {
-    if crate::services_assert::isolate_test_ends(
-        "vehicle::visits::tests::enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order",
-        ENDED,
-        ENDED_MARKER,
-    ) {
-        return;
-    }
     #[cfg(test)]
     thread_local! {
         static VEHICLE: Cell<Option<VehicleRef>> = const { Cell::new(None) };
@@ -689,6 +682,13 @@ fn enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order() {
         } else {
             1
         });
+    }
+    if crate::services_assert::isolate_test_ends(
+        "vehicle::visits::tests::enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order",
+        ENDED,
+        ENDED_MARKER,
+    ) {
+        return;
     }
     let s = visits(|_, _, _| {});
     let v = vehicle(

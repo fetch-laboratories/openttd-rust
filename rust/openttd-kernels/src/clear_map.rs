@@ -10,9 +10,9 @@
 use crate::direction_type::DiagDirection;
 use crate::industry_type::IndustryID;
 use crate::map_func::{TileFields, TileTypeAccess, World};
+use crate::services_assert::native_check;
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
-use crate::services_assert::native_check;
 /// `IsSnowTile`.
 #[allow(clippy::inline_always)]
 #[inline(always)]

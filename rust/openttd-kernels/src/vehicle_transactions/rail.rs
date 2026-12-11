@@ -19,6 +19,7 @@ use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_text_type::GRFStringID;
 use crate::raw_field::{read_field, write_field};
 use crate::services::{CommandCost, Cost};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::tile_type::TILE_SIZE;
 use crate::tile_type::TileIndex;
@@ -59,7 +60,6 @@ use crate::table::strings::{
     STR_ERROR_TRAIN_TOO_LONG, STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT, STR_NULL,
 };
 use crate::train::CCF_ARRANGE;
-use crate::services_assert::native_assert;
 
 /// Resolved immutable service tables; holds no world or owner borrow.
 #[derive(Clone, Copy)]
@@ -537,10 +537,12 @@ fn remove_from_consist(x: Ctx, part: R, chain: bool) {
 /// `InsertInConsist`: inserts a chain into the train at dst.
 fn insert_in_consist(x: Ctx, dst: R, chain: R) {
     /* We do not want to add something in the middle of an articulated part. */
-    native_assert!(!dst.is_null() && {
+    native_assert!(
+        !dst.is_null() && {
             let next = x.next(dst);
             next.is_null() || !x.is_articulated(next)
-        });
+        }
+    );
     x.set_next(x.last(chain), x.next(dst));
     x.set_next(dst, chain);
 }

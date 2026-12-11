@@ -16,11 +16,11 @@ use crate::newgrf_loading::{self, Services};
 use crate::newgrf_text::{AddGRFString, add_grf_string, translate_ttdpatch_codes};
 use crate::newgrf_text_type::GRFStringID;
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_UNDEFINED};
 use std::ffi::c_void;
 use std::ptr;
-use crate::services_assert::native_assert;
 
 #[cfg(test)]
 mod evidence_tests;

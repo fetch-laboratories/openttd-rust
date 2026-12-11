@@ -15,10 +15,10 @@
 use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
 use crate::industrytype::NativeVec;
 use crate::math::align;
+use crate::services_assert::{native_assert, native_check};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr::null_mut;
-use crate::services_assert::{native_assert, native_check};
 
 crate::abi::shared_records! {
     fn abi_record;

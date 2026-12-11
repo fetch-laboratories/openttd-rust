@@ -9,6 +9,7 @@
 //! alternately takes from the "middle" of a range. The traversal decisions live
 //! here; the typed iterators and their live boundaries stay in C++.
 
+use crate::services_assert::native_check;
 /// The scalar state of an `AlternatingIterator`. A state flag is 1 to take from
 /// after the middle and 0 to take from before it.
 #[repr(C)]
@@ -54,9 +55,7 @@ pub fn initialize(position: usize, before_at_first: bool) -> AlternatingState {
 
 /// `AlternatingIterator::operator++` up to `Next()`'s iterator movement.
 pub fn advance(mut state: AlternatingState, size: usize) -> AlternatingStep {
-    if state.position >= size {
-        native_check!(false);
-    }
+    native_check!(state.position < size);
     state.position += 1;
     let movement = if state.position < size {
         /* Next(): */
@@ -146,4 +145,3 @@ pub extern "C" fn openttd_rust_alternating_compare(
 ) -> i8 {
     compare(left, right)
 }
-use crate::services_assert::native_check;

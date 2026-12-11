@@ -13,6 +13,7 @@ use crate::network_crypto_internal::{
     X25519_KEY_SIZE, X25519DerivedKeys, X25519Key, X25519KeyExchangeSide, X25519PublicKey,
     X25519SecretKey,
 };
+use crate::services_assert::native_check;
 use blake2::{Blake2b128, Blake2b256, Blake2b512, Digest};
 use chacha20::{
     ChaCha20Legacy, R20,
@@ -32,7 +33,6 @@ use poly1305::{
 use sha2::Sha512;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
-use crate::services_assert::native_check;
 
 /// `crypto_blake2b_ctx`, for the digest sizes `OpenTTD` uses.
 pub(crate) enum Hash {

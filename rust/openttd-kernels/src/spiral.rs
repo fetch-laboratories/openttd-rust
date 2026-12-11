@@ -66,9 +66,7 @@ impl SpiralState {
     /// `SpiralTileIterator::Increment`: advance the internal state to the next
     /// potential tile. The tile may be outside the map though.
     fn increment(&mut self) {
-        if self.is_end() {
-            native_check!(false);
-        }
+        native_check!(!self.is_end());
         /* Special value for first tile in areas with odd diameter */
         if DiagDirection::from_underlying(self.direction) == DiagDirection::INVALID_DIAGDIR {
             self.west();
@@ -118,9 +116,7 @@ impl SpiralState {
 /// `SpiralTileIterator(center, diameter)`, from the center's coordinates and the
 /// live map dimensions.
 pub fn square(x: u32, y: u32, diameter: u32, size_x: u32, size_y: u32) -> SpiralState {
-    if diameter == 0 {
-        native_check!(false);
-    }
+    native_check!(diameter != 0);
     let odd = diameter % 2 == 1;
     let mut state = SpiralState {
         max_radius: diameter / 2,
@@ -155,9 +151,7 @@ pub fn hole(
     size_x: u32,
     size_y: u32,
 ) -> SpiralState {
-    if radius == 0 {
-        native_check!(false);
-    }
+    native_check!(radius != 0);
     let mut state = SpiralState {
         max_radius: radius,
         extent: [width, height, width, height],

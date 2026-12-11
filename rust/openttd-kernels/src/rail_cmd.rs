@@ -47,6 +47,7 @@ use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadTyp
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
 };
+use crate::services_assert::native_assert;
 use crate::signal_func::{signal_against_trackdir, signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalType, SignalVariant};
 use crate::slope_func::{
@@ -84,7 +85,6 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
-use crate::services_assert::native_assert;
 
 /// `MakeRoadNormal`'s arguments when a level crossing is removed. `MakeRoadNormal` stays a
 /// native map writer; class types cross as their base integers.
@@ -658,8 +658,7 @@ impl<'a> Ctx<'a> {
 
                     if self.world.has_signals(tile)
                         && tracks_overlap(
-                            self.world.get_track_bits(tile)
-                                | track_to_track_bits(track),
+                            self.world.get_track_bits(tile) | track_to_track_bits(track),
                         )
                     {
                         /* If adding the new track causes any overlap, all signals must be removed first */
@@ -1899,9 +1898,7 @@ impl<'a> Ctx<'a> {
                 {
                     return false;
                 }
-                if self.world.get_tunnel_bridge_direction(*tile)
-                    != trackdir_to_exitdir(*trackdir)
-                {
+                if self.world.get_tunnel_bridge_direction(*tile) != trackdir_to_exitdir(*trackdir) {
                     return false;
                 }
             }
@@ -2278,20 +2275,15 @@ impl<'a> Ctx<'a> {
                         .world
                         .has_signal_on_trackdir(tile, reverse_trackdir(td))
                     {
-                        let next = self.map().tile_add_by_diag_dir(
-                            tile,
-                            trackdir_to_exitdir(td),
-                        );
-                        let tracks = trackdir_bits_to_track_bits(trackdir_reaches_trackdirs(
-                            td,
-                        ));
+                        let next = self
+                            .map()
+                            .tile_add_by_diag_dir(tile, trackdir_to_exitdir(td));
+                        let tracks = trackdir_bits_to_track_bits(trackdir_reaches_trackdirs(td));
                         if self.pbs.has_reserved_tracks(next, tracks) {
                             w::hit(w::RAIL_CMD_SIGNAL_REMOVE_PATH_END);
                             v = self.pbs.get_train_for_reservation(
                                 next,
-                                track_bits_to_track(
-                                    self.pbs.get_reserved_trackbits(next) & tracks,
-                                ),
+                                track_bits_to_track(self.pbs.get_reserved_trackbits(next) & tracks),
                             );
                         }
                     }
@@ -2589,10 +2581,8 @@ impl<'a> Ctx<'a> {
                                 area_start,
                                 area_end,
                             )
-                            .contains(
-                                endtile,
-                                self.map(),
-                            ) {
+                            .contains(endtile, self.map())
+                            {
                                 break 'tile;
                             }
                         }
@@ -2917,16 +2907,12 @@ impl<'a> Ctx<'a> {
         }
 
         /* Get the slopes on top of the foundations */
-        let top = (self.shared.apply_foundation)(
-            get_rail_foundation(tileh_old, rail_bits),
-            tileh_old,
-        );
+        let top =
+            (self.shared.apply_foundation)(get_rail_foundation(tileh_old, rail_bits), tileh_old);
         z_old += top.z;
         tileh_old = top.slope;
-        let top = (self.shared.apply_foundation)(
-            get_rail_foundation(tileh_new, rail_bits),
-            tileh_new,
-        );
+        let top =
+            (self.shared.apply_foundation)(get_rail_foundation(tileh_new, rail_bits), tileh_new);
         z_new += top.z;
         tileh_new = top.slope;
 
@@ -3092,11 +3078,10 @@ impl<'a> Ctx<'a> {
         let mut rail_bits = self.world.get_track_bits(t);
 
         if is_slope_with_one_corner_raised(tileh) {
-            let lower_track = corner_to_track_bits(
-                opposite_corner(get_highest_slope_corner(tileh, || {
+            let lower_track =
+                corner_to_track_bits(opposite_corner(get_highest_slope_corner(tileh, || {
                     crate::services_assert::not_reached()
-                })),
-            );
+                })));
 
             let to_remove = lower_track & rail_bits;
             if to_remove != TrackBits::TRACK_BIT_NONE {
@@ -3135,10 +3120,8 @@ impl<'a> Ctx<'a> {
             }
         } else {
             /* Make shore on steep slopes and 'three-corners-raised'-slopes. */
-            let applied = (self.shared.apply_foundation)(
-                get_rail_foundation(tileh, rail_bits),
-                tileh,
-            );
+            let applied =
+                (self.shared.apply_foundation)(get_rail_foundation(tileh, rail_bits), tileh);
             if applied.z == 0 {
                 let tileh = applied.slope;
                 if is_steep_slope(tileh) || is_slope_with_three_corners_raised(tileh) {

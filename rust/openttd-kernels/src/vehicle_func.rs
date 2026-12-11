@@ -8,12 +8,12 @@
 use crate::airport::AirportFTAClassFlag;
 use crate::engine_type::{AircraftSubTypeBits, EngineID};
 use crate::map_func::Map;
+use crate::services_assert::native_assert;
 use crate::station_type::{StationFacilities, StationFacility};
 use crate::tile_type::TileIndex;
 use crate::vehicle::occupancy::{Near, OnTile};
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_type::VehicleType;
-use crate::services_assert::native_assert;
 
 /// `VEHICLE_PROFIT_MIN_AGE`: only vehicles older than this have a meaningful profit.
 pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =

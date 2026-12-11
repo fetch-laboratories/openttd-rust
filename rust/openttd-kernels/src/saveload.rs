@@ -27,9 +27,9 @@
 use crate::bitmath_func::{gb, has_bit};
 use crate::debug::debug;
 use crate::game_state::GameState;
+use crate::services_assert::native_check;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use std::ffi::c_void;
-use crate::services_assert::native_check;
 
 /// `SaveOrLoadResult` in `saveload.h`.
 #[repr(transparent)]
@@ -1971,9 +1971,6 @@ mod tests {
 
     static CODEC_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    extern "C" fn assert_ok(ok: bool) {
-        assert!(ok, "native assertion");
-    }
     extern "C" fn unused_read(_: *mut c_void, _: *mut u8, _: usize, _: *mut usize) -> bool {
         unreachable!("the test buffer holds every byte");
     }

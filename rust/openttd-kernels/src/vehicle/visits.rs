@@ -950,8 +950,10 @@ pub unsafe extern "C" fn openttd_rust_percent_filled(
     reason = "BeginLoading's TimerGameTick::Ticks travel time passed as IncreaseStats' uint32_t"
 )]
 pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
-    native_assert!(crate::map_func::World::new(s.shared).is_tile_type(v.tile(), TileType::MP_STATION)
-            || v.vehicle_type() == VehicleType::VEH_SHIP);
+    native_assert!(
+        crate::map_func::World::new(s.shared).is_tile_type(v.tile(), TileType::MP_STATION)
+            || v.vehicle_type() == VehicleType::VEH_SHIP
+    );
     witness::hit(witness::VISITS_BEGIN_LOADING);
 
     let travel_time = (s.shared.tick_counter)().wrapping_sub(v.last_loading_tick(s));

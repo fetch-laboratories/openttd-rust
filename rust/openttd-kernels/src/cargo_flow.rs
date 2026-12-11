@@ -16,11 +16,11 @@
 //! the borrow that made it. Callers serialise access: the game-state mutex for a station's
 //! flows, and the worker that owns a job's maps until the join.
 use crate::linkgraph_type::NodeID;
+use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::ops::Bound::{Excluded, Unbounded};
-use crate::services_assert::native_assert;
 
 /// `FlowStat::SharesMap`.
 pub(crate) type SharesMap = BTreeMap<u32, StationID>;
@@ -365,9 +365,11 @@ impl FlowStat {
             }
         }
         self.shares = new_shares;
-        native_assert!(self.shares
+        native_assert!(
+            self.shares
                 .last_key_value()
-                .is_some_and(|(&last, _)| self.unrestricted <= last));
+                .is_some_and(|(&last, _)| self.unrestricted <= last)
+        );
     }
 }
 

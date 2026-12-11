@@ -14,6 +14,7 @@ use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
+use crate::services_assert::native_check;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
@@ -34,7 +35,6 @@ use crate::tcp_game::PacketGameType;
 use crate::window_func::{invalidate_window_data, set_window_dirty};
 use crate::window_type::{WindowClass, WindowNumber, WindowNumberEnum};
 use std::ffi::c_void;
-use crate::services_assert::native_check;
 #[repr(C)]
 pub struct Services {
     pub auth:
@@ -1314,9 +1314,6 @@ mod tests {
     fn server_error_shows_the_original_string_and_kick_detail() {
         use crate::news_func::testing::{Effect, Param, encoded, take};
         use crate::table::strings;
-        extern "C" fn holds(condition: bool) {
-            assert!(condition);
-        }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             ..crate::test_tables::MOVEMENT
         }));

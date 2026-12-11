@@ -14,6 +14,7 @@ use crate::news_func::add_industry_news_item;
 use crate::news_type::NewsType;
 use crate::order_type::{OrderType, OrderUnloadType};
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_check;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
@@ -21,7 +22,6 @@ use crate::table::strings::{STR_LAST_STRINGID, STR_TOWN_NAME};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle_type::VehicleType;
 use std::ffi::c_void;
-use crate::services_assert::native_check;
 
 /// The result of `WhoCanServiceIndustry`: 0 if nobody can service the industry, 2 if the
 /// local company can service the industry, and 1 otherwise (only competitors can service the
@@ -205,11 +205,8 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
         return false;
     }
     let catchment = unsafe { &*(shared.station_catchment)() };
-    let shell = crate::industry_map::get_industry_by_tile(
-        &world.types,
-        tile,
-        catchment.industry_by_id,
-    );
+    let shell =
+        crate::industry_map::get_industry_by_tile(&world.types, tile, catchment.industry_by_id);
     let ind = (catchment.industry_owner)(shell);
     let spec = crate::industrytype::get_industry_spec(
         crate::industry_type::IndustryType::from_base(unsafe { (*ind).metadata.kind }),

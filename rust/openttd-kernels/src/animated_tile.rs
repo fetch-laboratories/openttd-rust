@@ -15,6 +15,7 @@ use crate::animated_tile_map::AnimatedTileState;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
+use crate::services_assert::native_check;
 use crate::tile_cmd::may_animate_tile;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{
@@ -23,7 +24,6 @@ use crate::{
     town::Leaves,
 };
 use std::mem::MaybeUninit;
-use crate::services_assert::native_check;
 
 /// The native tables `AnimateTile` hands to the tile types' animation procs.
 #[repr(C)]

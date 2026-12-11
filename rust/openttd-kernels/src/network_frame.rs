@@ -120,10 +120,7 @@ pub(crate) fn packet_send(s: &Services, game: *mut socket::GameSocket, p: &mut P
     }
     (s.tcp.packet_enqueue)(socket::tcp(game), p);
 }
-pub(crate) fn packet_send_string(
-    p: &mut PacketState,
-    text: crate::services::ByteSpan,
-) {
+pub(crate) fn packet_send_string(p: &mut PacketState, text: crate::services::ByteSpan) {
     let bytes = unsafe { crate::utf8::borrow(text.data, text.size) };
     p.send_string(bytes);
 }

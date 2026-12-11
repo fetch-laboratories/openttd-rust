@@ -21,12 +21,12 @@ use crate::debug::{debug, grf_msg};
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_stringmapping::map_grf_string_id;
 use crate::newgrf_text_type::{GRFStringID, NFO_UTF8_IDENTIFIER};
+use crate::services_assert::native_assert;
 use crate::string_func::is_valid_char;
 use crate::string_type::CharSetFilter;
 use crate::table::strings::LANGUAGE_MAX_PLURAL_FORMS;
 use crate::utf8;
 use std::collections::BTreeMap;
-use crate::services_assert::native_assert;
 
 /// `StringBuilder::PutUtf8`: append UTF-8 char.
 fn put_utf8(builder: &mut Vec<u8>, c: u32) {

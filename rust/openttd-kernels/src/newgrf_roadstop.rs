@@ -40,6 +40,7 @@ use crate::newgrf_spritegroup::{
 use crate::newgrf_station::{clamp_build_date, commands, stations};
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
+use crate::services_assert::native_assert;
 use crate::station::BaseStation;
 use crate::station_cmd::RoadSpec;
 use crate::station_type::{
@@ -53,7 +54,6 @@ use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
-use crate::services_assert::native_assert;
 
 /// Maximum number of parts per station.
 pub(crate) const NUM_ROADSTOPSPECS_PER_STATION: u32 = 63;

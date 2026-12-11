@@ -126,8 +126,8 @@ fn invalid_size_is_not_reached() {
         std::process::exit(EXIT);
     }
     extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            std::process::abort();
-        }
+        std::process::abort();
+    }
     if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
         return;
     }

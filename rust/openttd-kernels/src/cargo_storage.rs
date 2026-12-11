@@ -578,8 +578,10 @@ impl CargoPacket {
         shared: &crate::services::Services,
         current_tile: TileIndex,
     ) -> u32 {
-        native_assert!(crate::tile_type::TileIndex::from_base(self.source_xy)
-                != crate::tile_type::TileIndex::INVALID);
+        native_assert!(
+            crate::tile_type::TileIndex::from_base(self.source_xy)
+                != crate::tile_type::TileIndex::INVALID
+        );
         native_assert!(self.in_vehicle != 0);
         let world = crate::map_func::World::new(shared);
         // Distance is always requested when the cargo is still inside the vehicle. So first
@@ -1163,9 +1165,11 @@ impl VehicleCargoList {
     ) {
         native_assert!(!cp.is_null());
         // SAFETY: The module's contract; each reference ends before the next call.
-        native_assert!(action == MoveToAction::MTA_LOAD
+        native_assert!(
+            action == MoveToAction::MTA_LOAD
                 || (action == MoveToAction::MTA_KEEP
-                    && unsafe { (*this).action_count(MoveToAction::MTA_LOAD) } == 0));
+                    && unsafe { (*this).action_count(MoveToAction::MTA_LOAD) } == 0)
+        );
         let cp_state = CargoPacket::of(s, cp);
         unsafe {
             (*this).add_to_meta(&*cp_state, action);
@@ -3038,8 +3042,8 @@ pub(crate) mod tests {
         static FAILED_CHECKS: Cell<u32> = const { Cell::new(0) };
     }
     extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_CHECKS.with(|failed| failed.set(failed.get() + 1));
-        }
+        FAILED_CHECKS.with(|failed| failed.set(failed.get() + 1));
+    }
     /// Failed native checks while running `operation`. None may fail between two
     /// operations: the count is zero on entry, and taking it resets it.
     fn failed_checks(operation: impl FnOnce()) -> u32 {

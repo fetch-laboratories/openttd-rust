@@ -129,37 +129,34 @@ fn free(v: Ship) {
 
 #[test]
 fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
+    if crate::services_assert::isolate_test_record(
+        "ship_control::tests::get_effective_water_class_takes_each_arm_and_records_each_assertion",
+    ) {
+        return;
+    }
     #[cfg(test)]
-    thread_local! {
-        static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn record_assertion(okay: bool) {
-        if !okay {
-            FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-        }
-    }
     let _map = install_map();
     let s = shared();
     let world = World::new(&s);
     let class = |tile| get_effective_water_class(&world, TileIndex::from_base(tile));
     assert!(
-        class(0) == WaterClass::Canal && FAILED_ASSERTIONS.get() == 0,
+        class(0) == WaterClass::Canal && crate::services_assert::failure_count() == 0,
         "the tile's own class"
     );
     assert!(
-        class(1) == WaterClass::Canal && FAILED_ASSERTIONS.get() == 0,
+        class(1) == WaterClass::Canal && crate::services_assert::failure_count() == 0,
         "an aqueduct"
     );
     assert!(
-        class(2) == WaterClass::Canal && FAILED_ASSERTIONS.get() == 1,
+        class(2) == WaterClass::Canal && crate::services_assert::failure_count() == 1,
         "a rail bridge breaks the transport assertion"
     );
     assert!(
-        class(3) == WaterClass::Sea && FAILED_ASSERTIONS.get() == 1,
+        class(3) == WaterClass::Sea && crate::services_assert::failure_count() == 1,
         "half-tile water rail"
     );
     assert!(
-        class(4) == WaterClass::Sea && FAILED_ASSERTIONS.get() == 2,
+        class(4) == WaterClass::Sea && crate::services_assert::failure_count() == 2,
         "barren rail breaks the ground assertion"
     );
 }
@@ -168,9 +165,6 @@ fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
 /// distinguishes for a crashed ship or one on an aqueduct.
 #[test]
 fn get_vehicle_trackdir_takes_each_arm() {
-    extern "C" fn no_failure(okay: bool) {
-        assert!(okay, "no arm fails an assertion");
-    }
     let _map = install_map();
     let s = shared();
     let world = World::new(&s);
@@ -220,8 +214,8 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         "ship_control::tests::reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops";
     static FAILED: AtomicU32 = AtomicU32::new(0);
     extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
     if crate::services_assert::isolate_test_check(NAME, record_failure) {
         return;
     }
@@ -319,9 +313,6 @@ fn tick_times_the_controller() {
     }
     fn tick_counter() -> i64 {
         i64::from(SHIP.get().unwrap().tick_counter())
-    }
-    extern "C" fn holds(okay: bool) {
-        assert!(okay);
     }
     let s = shared();
     let leaves = crate::test_tables::SHIP_LEAVES;

@@ -74,10 +74,7 @@ pub fn reverse_diag_dir(d: DiagDirection) -> DiagDirection {
 ///
 /// This function applies a difference on a `DiagDirection` and returns
 /// the new `DiagDirection`.
-pub fn change_diag_dir(
-    d: DiagDirection,
-    delta: DiagDirDiff,
-) -> DiagDirection {
+pub fn change_diag_dir(d: DiagDirection, delta: DiagDirDiff) -> DiagDirection {
     native_check!(is_valid_diag_direction(d));
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
     DiagDirection::from_underlying(
@@ -86,10 +83,7 @@ pub fn change_diag_dir(
 }
 /// `DiagDirDifference`: calculate the difference between two `DiagDirection` values; how
 /// the second direction drifts of the first one.
-pub fn diag_dir_difference(
-    d0: DiagDirection,
-    d1: DiagDirection,
-) -> DiagDirDiff {
+pub fn diag_dir_difference(d0: DiagDirection, d1: DiagDirection) -> DiagDirDiff {
     native_check!(is_valid_diag_direction(d0));
     native_check!(is_valid_diag_direction(d1));
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
@@ -172,7 +166,6 @@ pub fn axis_to_diag_dirs(a: Axis) -> DiagDirections {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
     #[test]
     fn diag_dir_difference_over_every_valid_pair() {
@@ -192,21 +185,18 @@ mod tests {
             }
         }
         assert_eq!(
-            diag_dir_difference(
-                DiagDirection::DIAGDIR_NE,
-                DiagDirection::DIAGDIR_SE
-            ),
+            diag_dir_difference(DiagDirection::DIAGDIR_NE, DiagDirection::DIAGDIR_SE),
             DiagDirDiff::DIAGDIRDIFF_90LEFT
         );
     }
 
     #[test]
     fn native_assertion_policy_keeps_asserts_off_arithmetic() {
-        let failures = Cell::new(0);
-        let disabled = |ok: bool| {
-            assert!(!ok);
-            failures.set(failures.get() + 1);
-        };
+        if crate::services_assert::isolate_test_record(
+            "direction_func::tests::native_assertion_policy_keeps_asserts_off_arithmetic",
+        ) {
+            return;
+        }
         assert_eq!(
             diag_dir_to_axis(DiagDirection::from_underlying(4)),
             Axis::from_underlying(0)
@@ -231,6 +221,6 @@ mod tests {
             reverse_dir(Direction::from_underlying(8)),
             Direction::from_underlying(12)
         );
-        assert_eq!(failures.get(), 6);
+        assert_eq!(crate::services_assert::failure_count(), 6);
     }
 }

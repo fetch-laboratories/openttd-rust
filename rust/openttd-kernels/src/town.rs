@@ -58,6 +58,7 @@ use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
@@ -236,7 +237,6 @@ use crate::game_state::GameState;
 use crate::raw_field::{read_field, write_field};
 use crate::table::strings::STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS;
 use std::{cell::OnceCell, ffi::c_void};
-use crate::services_assert::{native_assert, native_check};
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -1600,14 +1600,11 @@ impl Engine<'_> {
         }
         /* Lookup table for the used diff values */
         let tid_lt = [
-            self.map().tile_offs_by_diag_dir(
-                change_diag_dir(dir, DiagDirDiff::DIAGDIRDIFF_90RIGHT),
-            ),
-            self.map().tile_offs_by_diag_dir(
-                change_diag_dir(dir, DiagDirDiff::DIAGDIRDIFF_90LEFT),
-            ),
             self.map()
-                .tile_offs_by_diag_dir(reverse_diag_dir(dir)),
+                .tile_offs_by_diag_dir(change_diag_dir(dir, DiagDirDiff::DIAGDIRDIFF_90RIGHT)),
+            self.map()
+                .tile_offs_by_diag_dir(change_diag_dir(dir, DiagDirDiff::DIAGDIRDIFF_90LEFT)),
+            self.map().tile_offs_by_diag_dir(reverse_diag_dir(dir)),
         ];
         let dist_multi = (dist_multi + 1) * 4;
         for pos in 4..dist_multi {
@@ -1620,13 +1617,11 @@ impl Engine<'_> {
             /* Test for roadbit parallel to dir and facing towards the middle axis */
             if self.is_valid_tile(tile + cur)
                 && self.get_town_road_bits(self.map().tile_add(tile, cur))
-                    & diag_dir_to_road_bits(
-                        if pos & 2 != 0 {
-                            dir
-                        } else {
-                            reverse_diag_dir(dir)
-                        },
-                    )
+                    & diag_dir_to_road_bits(if pos & 2 != 0 {
+                        dir
+                    } else {
+                        reverse_diag_dir(dir)
+                    })
                     != RoadBits::ROAD_NONE
             {
                 return true;
@@ -1642,9 +1637,7 @@ impl Engine<'_> {
             return false;
         }
         /* Prevent towns from building roads under bridges along the bridge. Looks silly. */
-        if world.is_bridge_above(tile)
-            && world.get_bridge_axis(tile) == diag_dir_to_axis(dir)
-        {
+        if world.is_bridge_above(tile) && world.get_bridge_axis(tile) == diag_dir_to_axis(dir) {
             return false;
         }
         /* Check if there already is a road at this point? */
@@ -1689,8 +1682,7 @@ impl Engine<'_> {
         } else {
             Slope::SLOPE_NE
         };
-        if desired_slope != cur_slope && complement_slope(desired_slope) != cur_slope
-        {
+        if desired_slope != cur_slope && complement_slope(desired_slope) != cur_slope {
             if chance16(self.services, 1, 8) {
                 let mut res = false;
                 if !crate::genworld::generating() && chance16(self.services, 1, 10) {
@@ -1787,14 +1779,11 @@ impl Engine<'_> {
             _ => RoadBits::ROAD_ALL,
         };
         /* Stop if the template is compatible to the growth dir */
-        if diag_dir_to_road_bits(reverse_diag_dir(dir)) & rb_template
-            != RoadBits::ROAD_NONE
-        {
+        if diag_dir_to_road_bits(reverse_diag_dir(dir)) & rb_template != RoadBits::ROAD_NONE {
             return rb_template;
         }
         /* If not generate a straight road in the direction of the growth */
-        diag_dir_to_road_bits(dir)
-            | diag_dir_to_road_bits(reverse_diag_dir(dir))
+        diag_dir_to_road_bits(dir) | diag_dir_to_road_bits(reverse_diag_dir(dir))
     }
     /// `GrowTownWithExtraHouse`: check if there are enough neighbour house tiles
     /// next to the current tile. If there are enough add another house.
@@ -1866,16 +1855,14 @@ impl Engine<'_> {
                         == diag_dir_to_axis(road_dir);
                 }
                 if world.is_bay_road_stop_tile(next_tile) {
-                    return world.get_bay_road_stop_dir(next_tile)
-                        == reverse_diag_dir(road_dir);
+                    return world.get_bay_road_stop_dir(next_tile) == reverse_diag_dir(road_dir);
                 }
                 return false;
             }
             /* If the next tile is a road depot, allow if it's facing the right way. */
             TileType::MP_ROAD => {
                 return world.is_road_depot(next_tile)
-                    && world.get_road_depot_direction(next_tile)
-                        == reverse_diag_dir(road_dir);
+                    && world.get_road_depot_direction(next_tile) == reverse_diag_dir(road_dir);
             }
             /* If the next tile is a railroad track, check if towns are allowed to build level crossings.
              * If level crossing are not allowed, reject the construction. Else allow DoCommand to determine if the rail track is buildable. */
@@ -1906,10 +1893,10 @@ impl Engine<'_> {
             return false;
         }
         /* Assure that the bridge is connectable to the start side */
-        if self.get_town_road_bits(self.map().tile_add_by_diag_dir(
-            tile,
-            reverse_diag_dir(bridge_dir),
-        )) & diag_dir_to_road_bits(bridge_dir)
+        if self.get_town_road_bits(
+            self.map()
+                .tile_add_by_diag_dir(tile, reverse_diag_dir(bridge_dir)),
+        ) & diag_dir_to_road_bits(bridge_dir)
             == RoadBits::ROAD_NONE
         {
             return false;
@@ -2037,10 +2024,10 @@ impl Engine<'_> {
             return false;
         }
         /* Assure that the tunnel is connectable to the start side */
-        if self.get_town_road_bits(self.map().tile_add_by_diag_dir(
-            tile,
-            reverse_diag_dir(tunnel_dir),
-        )) & diag_dir_to_road_bits(tunnel_dir)
+        if self.get_town_road_bits(
+            self.map()
+                .tile_add_by_diag_dir(tile, reverse_diag_dir(tunnel_dir)),
+        ) & diag_dir_to_road_bits(tunnel_dir)
             == RoadBits::ROAD_NONE
         {
             return false;
@@ -2253,9 +2240,7 @@ impl Engine<'_> {
                             target_dir = self.random_diag_dir();
                         }
                     }
-                    let next_tile = self
-                        .map()
-                        .tile_add_by_diag_dir(tile, target_dir);
+                    let next_tile = self.map().tile_add_by_diag_dir(tile, target_dir);
                     if !self.is_road_allowed_here(t1, next_tile, target_dir) {
                         /* A road is not allowed to continue the randomized road,
                          *  return if the road we're trying to build is curved. */
@@ -2263,14 +2248,8 @@ impl Engine<'_> {
                             return TownGrowthResult::SearchStopped;
                         }
                         /* Return if neither side of the new road is a house */
-                        let right = change_diag_dir(
-                            target_dir,
-                            DiagDirDiff::DIAGDIRDIFF_90RIGHT,
-                        );
-                        let left = change_diag_dir(
-                            target_dir,
-                            DiagDirDiff::DIAGDIRDIFF_90LEFT,
-                        );
+                        let right = change_diag_dir(target_dir, DiagDirDiff::DIAGDIRDIFF_90RIGHT);
+                        let left = change_diag_dir(target_dir, DiagDirDiff::DIAGDIRDIFF_90LEFT);
                         if !world.is_tile_type(
                             self.map().tile_add_by_diag_dir(tile, right),
                             TileType::MP_HOUSE,
@@ -2283,15 +2262,12 @@ impl Engine<'_> {
                         /* That means that the road is only allowed if there is a house
                          *  at any side of the new road. */
                     }
-                    rcmd = diag_dir_to_road_bits(target_dir)
-                        | diag_dir_to_road_bits(source_dir);
+                    rcmd = diag_dir_to_road_bits(target_dir) | diag_dir_to_road_bits(source_dir);
                 }
                 _ => crate::services_assert::not_reached(),
             }
         } else if target_dir < DiagDirection::DIAGDIR_END
-            && cur_rb
-                & diag_dir_to_road_bits(reverse_diag_dir(target_dir))
-                == RoadBits::ROAD_NONE
+            && cur_rb & diag_dir_to_road_bits(reverse_diag_dir(target_dir)) == RoadBits::ROAD_NONE
         {
             if !self.town_can_grow_road(tile) {
                 return TownGrowthResult::Continue;
@@ -2307,9 +2283,7 @@ impl Engine<'_> {
                     rcmd = self.get_town_road_grid_element(tile, target_dir);
                 }
                 TownLayout::TL_BETTER_ROADS | TownLayout::TL_ORIGINAL => {
-                    rcmd = diag_dir_to_road_bits(
-                        reverse_diag_dir(target_dir),
-                    );
+                    rcmd = diag_dir_to_road_bits(reverse_diag_dir(target_dir));
                 }
                 _ => crate::services_assert::not_reached(),
             }
@@ -2332,8 +2306,7 @@ impl Engine<'_> {
             let target_rb = diag_dir_to_road_bits(target_dir);
             // position of a possible house
             let house_tile = if cur_rb & target_rb == RoadBits::ROAD_NONE {
-                self.map()
-                    .tile_add_by_diag_dir(tile, target_dir)
+                self.map().tile_add_by_diag_dir(tile, target_dir)
             } else {
                 /* If it's a road turn possibly build a house in a corner.
                  * Use intersection with straight road as an indicator
@@ -2366,10 +2339,7 @@ impl Engine<'_> {
                         if layout == TownLayout::TL_3X3_GRID
                             && self.grow_town_with_extra_house(
                                 t1,
-                                self.map().tile_add_by_diag_dir(
-                                    house_tile,
-                                    target_dir,
-                                ),
+                                self.map().tile_add_by_diag_dir(house_tile, target_dir),
                                 modes,
                             )
                         {
@@ -2383,10 +2353,7 @@ impl Engine<'_> {
                         if layout == TownLayout::TL_BETTER_ROADS
                             && self.grow_town_with_extra_house(
                                 t1,
-                                self.map().tile_add_by_diag_dir(
-                                    house_tile,
-                                    target_dir,
-                                ),
+                                self.map().tile_add_by_diag_dir(house_tile, target_dir),
                                 modes,
                             )
                         {
@@ -2444,22 +2411,10 @@ impl Engine<'_> {
     /// `GrowTownInTile`'s corner tile of a road turn, or `None` if `cur_rb` is not a turn.
     fn road_turn_corner_tile(&self, tile: TileIndex, cur_rb: RoadBits) -> Option<TileIndex> {
         match cur_rb {
-            RoadBits::ROAD_N => Some(self.map().tile_add_by_dir(
-                tile,
-                Direction::DIR_S,
-            )),
-            RoadBits::ROAD_S => Some(self.map().tile_add_by_dir(
-                tile,
-                Direction::DIR_N,
-            )),
-            RoadBits::ROAD_E => Some(self.map().tile_add_by_dir(
-                tile,
-                Direction::DIR_W,
-            )),
-            RoadBits::ROAD_W => Some(self.map().tile_add_by_dir(
-                tile,
-                Direction::DIR_E,
-            )),
+            RoadBits::ROAD_N => Some(self.map().tile_add_by_dir(tile, Direction::DIR_S)),
+            RoadBits::ROAD_S => Some(self.map().tile_add_by_dir(tile, Direction::DIR_N)),
+            RoadBits::ROAD_E => Some(self.map().tile_add_by_dir(tile, Direction::DIR_W)),
+            RoadBits::ROAD_W => Some(self.map().tile_add_by_dir(tile, Direction::DIR_E)),
             _ => None,
         }
     }
@@ -2495,17 +2450,14 @@ impl Engine<'_> {
             /* Exclude the source position from the bitmask
              * and return if no more road blocks available */
             if is_valid_diag_direction(target_dir) {
-                cur_rb &= !diag_dir_to_road_bits(
-                    reverse_diag_dir(target_dir),
-                );
+                cur_rb &= !diag_dir_to_road_bits(reverse_diag_dir(target_dir));
             }
             if cur_rb == RoadBits::ROAD_NONE {
                 return false;
             }
             if world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 /* Only build in the direction away from the tunnel or bridge. */
-                target_dir =
-                    reverse_diag_dir(world.get_tunnel_bridge_direction(tile));
+                target_dir = reverse_diag_dir(world.get_tunnel_bridge_direction(tile));
             } else {
                 /* Select a random bit from the blockmask, walk a step
                  * and continue the search from there. */
@@ -2526,9 +2478,7 @@ impl Engine<'_> {
                     }
                 }
             }
-            tile = self
-                .map()
-                .tile_add_by_diag_dir(tile, target_dir);
+            tile = self.map().tile_add_by_diag_dir(tile, target_dir);
             if world.is_tile_type(tile, TileType::MP_ROAD)
                 && !world.is_road_depot(tile)
                 && world.has_tile_road_type(tile, RoadTramType::RTT_ROAD)
@@ -2727,10 +2677,7 @@ impl Engine<'_> {
         {
             return true;
         }
-        tile2 = *tile
-            + self
-                .map()
-                .tile_offs_by_diag_dir(reverse_diag_dir(second));
+        tile2 = *tile + self.map().tile_offs_by_diag_dir(reverse_diag_dir(second));
         if self.town_layout_allows_house_here(tile2, modes)
             && self.check_build_house_same_z(tile2, maxz, noslope)
         {
@@ -2762,9 +2709,7 @@ impl Engine<'_> {
             if d == DiagDirection::DIAGDIR_END {
                 break;
             }
-            tile2 += self
-                .map()
-                .tile_offs_by_diag_dir(reverse_diag_dir(d)); // go clockwise
+            tile2 += self.map().tile_offs_by_diag_dir(reverse_diag_dir(d)); // go clockwise
             d.increment();
         }
         false
@@ -2777,8 +2722,10 @@ impl Engine<'_> {
         house: HouseID,
         c: HouseConstruction,
     ) {
-        native_check!(self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile)
-                .success);
+        native_check!(
+            self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile)
+                .success
+        );
         let class = (self.leaves.house_class)(house);
         // SAFETY: Entry resolved the live town once. Count borrows end here,
         // before map writes or callbacks can reenter and mutate the owner.
@@ -3347,11 +3294,8 @@ impl Engine<'_> {
         // SAFETY: All station visitors returned; no callback spans clamping.
         unsafe {
             for rating in &mut (*self.owner).simulation.ratings {
-                *rating = crate::math::clamp(
-                    i32::from(*rating),
-                    RATING_MINIMUM,
-                    RATING_MAXIMUM,
-                ) as i16;
+                *rating =
+                    crate::math::clamp(i32::from(*rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
             }
         }
         (self.leaves.dirty_authority)(u32::from(t.base()));
@@ -3937,9 +3881,6 @@ mod policy_tests {
     }
     extern "C" fn unexpected_build_tunnel(_: u32, _: u32, _: u32) -> bool {
         unreachable!("unexpected Leaves::build_tunnel")
-    }
-    extern "C" fn unexpected_assert_clear_house(_: bool) {
-        unreachable!("unexpected Leaves::assert_clear_house")
     }
     fn leaves() -> Leaves {
         Leaves {
@@ -5071,7 +5012,6 @@ mod protocol_tests {
     extern "C" fn no_tunnel(_: u32, _: u32, _: u32) -> bool {
         false
     }
-    extern "C" fn assert_clear_house(_: bool) {}
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         with(|w| w.draws += 1);
         0xABCD_EF01

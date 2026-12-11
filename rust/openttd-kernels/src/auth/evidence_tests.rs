@@ -631,10 +631,7 @@ impl Endpoint {
                     let mut ok = true;
                     match command {
                         "request" => {
-                            openttd_rust_auth_handler_send_request(
-                                (*this).server,
-                                &raw mut packet,
-                            );
+                            openttd_rust_auth_handler_send_request((*this).server, &raw mut packet);
                         }
                         "response" => {
                             ok = openttd_rust_auth_handler_send_response(

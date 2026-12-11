@@ -38,6 +38,7 @@ use crate::order_type::{CloneOptions, VehicleOrderID};
 use crate::road::get_road_type_info;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{CommandCostServices, CommandServices, Cost};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{
@@ -53,7 +54,6 @@ use crate::vehicle_transactions::{TransactionServices, build, rail, refit};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::services_assert::native_assert;
 
 /// The tables of the autoreplace bodies and the native bodies they call that are not ported.
 #[repr(C)]
@@ -1269,8 +1269,10 @@ fn replace_chain(
 
             /* Sell superfluous new vehicles that could not be inserted. */
             if cost.ok() && wagon_removal {
-                native_assert!(u32::from(cached_total_length(new_head))
-                        <= u32::from(w.max_train_length()) * TILE_SIZE);
+                native_assert!(
+                    u32::from(cached_total_length(new_head))
+                        <= u32::from(w.max_train_length()) * TILE_SIZE
+                );
                 for it in replacements.iter_mut().skip(1) {
                     let Some(wagon) = it.new_veh else {
                         continue;

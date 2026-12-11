@@ -368,8 +368,8 @@ mod slope_z_in_corner_tests {
 
     static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
     extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
+    }
 
     /// `GetSlopeZInCorner` is `(tileh & SlopeWithOneCornerRaised(corner)) != 0` plus
     /// `tileh == SteepSlope(corner)`: here the corner's bit and its steep slope, written

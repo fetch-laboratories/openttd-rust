@@ -38,6 +38,7 @@ use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::ResolverObjectMethods;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
+use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
@@ -55,7 +56,6 @@ use crate::town_type::{
 };
 use crate::witness;
 use std::cell::{OnceCell, RefCell};
-use crate::services_assert::native_assert;
 
 // Branch witnesses, in `witness::NAMES` order from `witness::HOUSE`.
 const W_STAGE: usize = witness::HOUSE;
@@ -931,16 +931,8 @@ impl<'a> House<'a> {
                     let xy = unsafe { super::position(t.state) };
                     // `TileIndexToTileIndexDiffC(t->xy, tile)`, clamped to 0..=1.
                     let grid_pos = map.tile_index_to_tile_index_diff_c(xy, tile);
-                    let x = crate::math::clamp(
-                        i32::from(grid_pos.x),
-                        0,
-                        1,
-                    );
-                    let y = crate::math::clamp(
-                        i32::from(grid_pos.y),
-                        0,
-                        1,
-                    );
+                    let x = crate::math::clamp(i32::from(grid_pos.x), 0, 1);
+                    let y = crate::math::clamp(i32::from(grid_pos.y), 0, 1);
                     if flags.test(BuildingFlag::Size2x2) {
                         tile = self.tile_add_xy(tile, x, y);
                     } else if flags.test(BuildingFlag::Size1x2) {

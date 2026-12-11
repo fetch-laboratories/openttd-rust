@@ -8,9 +8,7 @@ use crate::debug::{Bytes, debug};
 use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
 use crate::network_frame::Services as FrameServices;
-use crate::network_frame::{
-    packet_new, packet_recv_string, packet_send, packet_send_string,
-};
+use crate::network_frame::{packet_new, packet_recv_string, packet_send, packet_send_string};
 use crate::network_internal::{get_network_error_msg, network_text_message};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
@@ -18,6 +16,7 @@ use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecv
 use crate::openttd::PauseMode;
 use crate::packet::{self, State as PacketState};
 use crate::raw_field::write_field;
+use crate::services_assert::native_check;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{
@@ -27,7 +26,6 @@ use crate::tcp_game::PacketGameType;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
-use crate::services_assert::native_check;
 
 pub struct PacketWriter {
     _private: [u8; 0],
@@ -540,9 +538,9 @@ fn transfer_to_network_queue(
             break;
         }
         let record = (f.tcp.packet_record)(packet);
-        last_packet = PacketGameType::from_underlying(unsafe {
-            packet::get_type(record, f.packet)
-        }) == PacketGameType::PACKET_SERVER_MAP_DONE;
+        last_packet =
+            PacketGameType::from_underlying(unsafe { packet::get_type(record, f.packet) })
+                == PacketGameType::PACKET_SERVER_MAP_DONE;
         unsafe {
             packet::prepare_to_send(record, f.packet);
         }

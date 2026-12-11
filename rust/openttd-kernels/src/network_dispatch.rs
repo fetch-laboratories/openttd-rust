@@ -340,12 +340,10 @@ fn receive_packet(s: &Network, game: *mut GameSocket, work: Actions) -> *mut Pac
     /* We can receive a packet, so try that and if needed account for
      * the amount of received data. */
     match unsafe {
-        tcp::receive_packet(
-            tcp::Context {
-                services: s.tcp,
-                socket: socket::tcp(game),
-            },
-        )
+        tcp::receive_packet(tcp::Context {
+            services: s.tcp,
+            socket: socket::tcp(game),
+        })
     } {
         tcp::Receive::None => return std::ptr::null_mut(),
         tcp::Receive::Close => {

@@ -6,19 +6,11 @@ use super::{AircraftState, Leaves, Vehicle, World};
 use crate::airport::{AirportMovementStates, AirportMovingData, AirportMovingDataFlags};
 use crate::direction_type::Direction;
 use crate::services::Services;
-use std::cell::RefCell;
 use std::ffi::c_void;
 
-#[cfg(test)]
-thread_local! {
-    static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-}
-/// The recording native assertion: each call's condition, in order.
-extern "C" fn record_check(condition: bool) {
-    CHECKS.with(|c| c.borrow_mut().push(condition));
-}
+/// The failed native assertions since the last call, each as the `false` it failed on.
 fn take_checks() -> Vec<bool> {
-    CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+    vec![false; crate::services_assert::take_failure_count()]
 }
 
 /// A shared table whose native assertion records, over this thread's empty map.
@@ -149,6 +141,11 @@ fn aircraft_get_entry_point_asserts_a_null_airport() {
         assert!(apc.is_null());
         dir
     }
+    if crate::services_assert::isolate_test_record(
+        "aircraft::tests::aircraft_get_entry_point_asserts_a_null_airport",
+    ) {
+        return;
+    }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.station = no_station;
     leaves.airport_entry = entry;
@@ -174,6 +171,11 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
     }
     extern "C" fn heading(_: *const c_void) -> u8 {
         AirportMovementStates::TERM1.to_underlying()
+    }
+    if crate::services_assert::isolate_test_record(
+        "aircraft::tests::airport_move_past_the_last_position_reports_and_asserts",
+    ) {
+        return;
     }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_elements = one_element;

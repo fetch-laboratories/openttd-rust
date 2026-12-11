@@ -1,8 +1,8 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Functions related to depots (`depot_func.h`).
 use crate::direction_type::DiagDirection;
-use crate::slope_type::Slope;
 use crate::services_assert::native_assert;
+use crate::slope_type::Slope;
 
 /// `CanBuildDepotByTileh`: find out if the slope of the tile is suitable to
 /// build a depot with given direction.

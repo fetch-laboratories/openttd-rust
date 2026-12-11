@@ -89,7 +89,13 @@ fn bind_failed(failed: Failed) {
 fn report(expression: &str, file: &str, line: u32) {
     // SAFETY: the module contract: `FAILED` holds only functions of this signature.
     let failed: Failed = unsafe { std::mem::transmute(FAILED.load(Ordering::Acquire)) };
-    failed(expression.as_ptr(), expression.len(), file.as_ptr(), file.len(), line);
+    failed(
+        expression.as_ptr(),
+        expression.len(),
+        file.as_ptr(),
+        file.len(),
+        line,
+    );
 }
 
 /// The failure of the assertion at `site`, handed to the native policy.
@@ -103,7 +109,10 @@ pub(crate) fn failed(site: &'static Site) {
 /// whose site is the code that required it.
 #[cold]
 #[inline(never)]
-pub(crate) fn failed_at(expression: &'static str, location: &'static std::panic::Location<'static>) {
+pub(crate) fn failed_at(
+    expression: &'static str,
+    location: &'static std::panic::Location<'static>,
+) {
     report(expression, location.file(), location.line());
 }
 
@@ -204,7 +213,11 @@ pub(crate) fn not_reached() -> ! {
 #[track_caller]
 pub(crate) fn not_reached_through(slot: NotReached) {
     let location = std::panic::Location::caller();
-    slot(location.file().as_ptr(), location.file().len(), location.line());
+    slot(
+        location.file().as_ptr(),
+        location.file().len(),
+        location.line(),
+    );
 }
 
 /// The native `std::bad_variant_access` that `std::get` throws on a variant holding
@@ -261,7 +274,10 @@ static FAILURES: std::sync::Mutex<Vec<Failure>> = std::sync::Mutex::new(Vec::new
 /// A failure entry that records each failure and returns, as a build whose policy
 /// continues. Bound in an isolated child, where the test is the only one running.
 #[cfg(test)]
-#[allow(unsafe_code, reason = "Reads the text the failing site passes by pointer")]
+#[allow(
+    unsafe_code,
+    reason = "Reads the text the failing site passes by pointer"
+)]
 pub(crate) extern "C" fn record(
     expression: *const u8,
     expression_length: usize,
@@ -292,6 +308,12 @@ pub(crate) fn failure_count() -> usize {
     FAILURES.lock().unwrap().len()
 }
 
+/// The number of failures [`record`] has received since the last call, which forgets them.
+#[cfg(test)]
+pub(crate) fn take_failure_count() -> usize {
+    std::mem::take(&mut *FAILURES.lock().unwrap()).len()
+}
+
 /// Forget the failures [`record`] has received.
 #[cfg(test)]
 pub(crate) fn clear_failures() {
@@ -317,10 +339,7 @@ pub(crate) fn isolate_test_record(name: &str) -> bool {
     unsafe_code,
     reason = "The caller keeps the table's map statics live through every assertion"
 )]
-pub(crate) unsafe fn bind_test_policy(
-    failed: Failed,
-    shared: &'static crate::services::Services,
-) {
+pub(crate) unsafe fn bind_test_policy(failed: Failed, shared: &'static crate::services::Services) {
     require_isolated_child();
     assert!(
         !shared.map.is_null(),
@@ -339,11 +358,7 @@ pub(crate) unsafe fn bind_test_policy(
     unsafe_code,
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
-pub(crate) fn bind_test_table(
-    failed: Failed,
-    not_reached: NotReached,
-    assertions: bool,
-) {
+pub(crate) fn bind_test_table(failed: Failed, not_reached: NotReached, assertions: bool) {
     let on = crate::map_func::fixture::statics();
     // SAFETY: This thread's fixture statics live for the thread.
     let statics = unsafe {

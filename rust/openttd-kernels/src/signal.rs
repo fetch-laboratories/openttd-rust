@@ -18,6 +18,7 @@ use crate::game_state::GameState;
 use crate::map_type::TileIndexDiff;
 use crate::rail_map::is_pbs_signal;
 use crate::services::{RailMapServices, Services};
+use crate::services_assert::native_assert;
 use crate::signal_func::SigSegState;
 use crate::signal_type::{SignalState, SignalType};
 use crate::tile_type::{TileIndex, TileType};
@@ -30,7 +31,6 @@ use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 use std::{cell::OnceCell, ffi::c_uint};
-use crate::services_assert::native_assert;
 
 /* These are the maximums used for updating signal blocks. */
 const SIG_TBU_SIZE: usize = 64; // number of signals entering to block
@@ -345,9 +345,7 @@ impl<'a> Signals<'a> {
     }
     /// `TileOffsByDiagDir`.
     fn tile_offs_by_diag_dir(&self, dir: DiagDirection) -> TileIndexDiff {
-        self.map()
-            .dimensions
-            .tile_offs_by_diag_dir(dir)
+        self.map().dimensions.tile_offs_by_diag_dir(dir)
     }
     /// `if (!flags.Test(SigFlag::Train) && HasVehicleOnTile(tile, IsTrainAndNotInDepot)) flags.Set(SigFlag::Train);`
     fn train_on_tile(&self, tile: TileIndex, flags: &mut SigFlags) {
@@ -669,8 +667,7 @@ impl<'a> Signals<'a> {
 
             // Signal state of reserved path signals is handled by the reserve/unreserve process.
             if is_pbs_signal(sig)
-                && (read!(self, rail, rail_reservation, tile.base())
-                    & track_to_track_bits(track))
+                && (read!(self, rail, rail_reservation, tile.base()) & track_to_track_bits(track))
                     != TrackBits::TRACK_BIT_NONE
             {
                 crate::witness::hit(crate::witness::SIGNAL_RESERVED_SKIP);
@@ -1366,7 +1363,7 @@ pub unsafe extern "C" fn openttd_rust_signal_workset_probe(output: *mut SetTrace
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::{Cell, RefCell};
+    use std::cell::Cell;
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// `GetRustSignalContext` is `{&GetRustSharedServices(), &GetRustRailMapServices(),
@@ -1408,11 +1405,7 @@ mod tests {
     }
 
     thread_local! {
-        static ASSERTIONS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
         static COMPANY_READS: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn record_assertion(condition: bool) {
-        ASSERTIONS.with(|a| a.borrow_mut().push(condition));
     }
     extern "C" fn invalid_company(_: u8) -> bool {
         COMPANY_READS.set(COMPANY_READS.get() + 1);
@@ -1424,9 +1417,6 @@ mod tests {
 
     #[test]
     fn empty_flush_and_queue_only_entries_leave_map_metadata_unused() {
-        extern "C" fn check(condition: bool) {
-            assert!(condition);
-        }
         let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null();
@@ -1572,6 +1562,11 @@ mod tests {
     /// company only where the native build asserts.
     #[test]
     fn company_assertion_is_evaluated_only_with_assertions() {
+        if crate::services_assert::isolate_test_record(
+            "signal::tests::company_assertion_is_evaluated_only_with_assertions",
+        ) {
+            return;
+        }
         let _lock = LOCK.lock().unwrap();
         let mut shared = crate::test_tables::SHARED;
         shared.map = std::ptr::null();
@@ -1580,7 +1575,7 @@ mod tests {
         reset_sets();
         for assertions in [true, false] {
             native.assertions = assertions;
-            ASSERTIONS.with(|a| a.borrow_mut().clear());
+            crate::services_assert::clear_failures();
             COMPANY_READS.set(0);
             let signals = Context {
                 shared: &raw const shared,
@@ -1590,8 +1585,10 @@ mod tests {
             .signals()
             .update_signals_in_buffer_owner(CompanyID::from_base(3));
             assert_eq!(signals, SigSegState::SIGSEG_FREE);
-            let expected: &[bool] = if assertions { &[false] } else { &[] };
-            assert_eq!(ASSERTIONS.with(|a| a.borrow().clone()), expected);
+            assert_eq!(
+                crate::services_assert::failure_count(),
+                usize::from(assertions)
+            );
             assert_eq!(COMPANY_READS.get(), u32::from(assertions));
         }
     }

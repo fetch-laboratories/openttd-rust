@@ -374,9 +374,9 @@ pub(crate) fn get_complement_slope(slope: Slope) -> Slope {
     }
 
     Slope(u32::from(
-        crate::slope_func::complement_slope(
-            crate::slope_type::Slope::from_underlying(slope.0 as u8),
-        )
+        crate::slope_func::complement_slope(crate::slope_type::Slope::from_underlying(
+            slope.0 as u8,
+        ))
         .to_underlying(),
     ))
 }

@@ -19,6 +19,7 @@ use crate::follow_track::CFollowTrackT;
 use crate::map_func::World;
 use crate::rail_type::RailTypes;
 use crate::services::{RailMapServices, Services};
+use crate::services_assert::native_assert;
 use crate::signal_type::SignalType;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationRandomTrigger;
@@ -35,7 +36,6 @@ use crate::track_type::{Track, TrackBits, Trackdir, TrackdirBits};
 use crate::train::Handle;
 use crate::transport_type::TransportType;
 use crate::vehicle_base::VehState;
-use crate::services_assert::native_assert;
 
 #[repr(C)]
 pub struct PbsServices {
@@ -353,12 +353,10 @@ impl<'a> Pbs<'a> {
     /// `IsTileType(tile, MP_RAILWAY) && HasSignalOnTrackdir(tile, trackdir) &&
     /// !IsPbsSignal(GetSignalType(tile, TrackdirToTrack(trackdir)))`: a non-PBS
     /// signal on the trackdir.
-    fn has_non_pbs_signal(self, w: &World<'_>, tile: TileIndex, trackdir: Trackdir) -> bool {
+    fn has_non_pbs_signal(w: &World<'_>, tile: TileIndex, trackdir: Trackdir) -> bool {
         w.is_tile_type(tile, TileType::MP_RAILWAY)
             && w.has_signal_on_trackdir(tile, trackdir)
-            && !crate::rail_map::is_pbs_signal(
-                w.get_signal_type(tile, trackdir_to_track(trackdir)),
-            )
+            && !crate::rail_map::is_pbs_signal(w.get_signal_type(tile, trackdir_to_track(trackdir)))
     }
 
     /// Follow a reservation starting from a specific tile to the end.
@@ -379,10 +377,7 @@ impl<'a> Pbs<'a> {
         /* Start track not reserved? This can happen if two trains
          * are on the same tile. The reservation on the next tile
          * is not ours in this case, so exit. */
-        if !self.has_reserved_tracks(
-            tile,
-            track_to_track_bits(trackdir_to_track(trackdir)),
-        ) {
+        if !self.has_reserved_tracks(tile, track_to_track_bits(trackdir_to_track(trackdir))) {
             crate::witness::hit(crate::witness::PBS_START_UNRESERVED);
             return PBSTileInfo {
                 tile,
@@ -451,7 +446,7 @@ impl<'a> Pbs<'a> {
                 break;
             }
             /* Non-pbs signal? Reservation can't continue. */
-            if self.has_non_pbs_signal(&w, tile, trackdir) {
+            if Self::has_non_pbs_signal(&w, tile, trackdir) {
                 break;
             }
         }
@@ -550,11 +545,11 @@ impl<'a> Pbs<'a> {
                  * has stopped on the last platform tile where we haven't
                  * found a train. Also check all previous platform tiles
                  * for a possible train. */
-                let diff = self.map().tile_offs_by_diag_dir(
-                    trackdir_to_exitdir(
-                        reverse_trackdir(ftoti.res.trackdir),
-                    ),
-                );
+                let diff = self
+                    .map()
+                    .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(
+                        ftoti.res.trackdir,
+                    )));
                 let mut st_tile = res_tile + diff;
                 while train_on_res.read().record.is_null()
                     && w.is_compatible_train_station_tile(st_tile, res_tile)
@@ -604,10 +599,8 @@ impl<'a> Pbs<'a> {
             }
             /* If the tile has a one-way block signal in the current trackdir, skip the
              * search in this direction as the reservation can't come from this side.*/
-            if (self.0.blocking)(
-                tile.base(),
-                reverse_trackdir(trackdir).to_underlying(),
-            ) && !(self.0.has_pbs)(tile.base(), trackdir.to_underlying())
+            if (self.0.blocking)(tile.base(), reverse_trackdir(trackdir).to_underlying())
+                && !(self.0.has_pbs)(tile.base(), trackdir.to_underlying())
             {
                 crate::witness::hit(crate::witness::PBS_SEARCH_ONEWAY_SKIP);
                 continue;
@@ -626,11 +619,11 @@ impl<'a> Pbs<'a> {
 
             /* Special case for stations: check the whole platform for a vehicle. */
             if w.is_rail_station_tile(res_tile) {
-                let diff = self.map().tile_offs_by_diag_dir(
-                    trackdir_to_exitdir(
-                        reverse_trackdir(ftoti.res.trackdir),
-                    ),
-                );
+                let diff = self
+                    .map()
+                    .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(
+                        ftoti.res.trackdir,
+                    )));
                 let mut st_tile = res_tile + diff;
                 while w.is_compatible_train_station_tile(st_tile, res_tile) {
                     self.check_trains_on_track(&mut ftoti, st_tile);
@@ -689,7 +682,7 @@ impl<'a> Pbs<'a> {
         }
 
         /* For non-pbs signals, stop on the signal tile. */
-        if self.has_non_pbs_signal(&w, tile, trackdir) {
+        if Self::has_non_pbs_signal(&w, tile, trackdir) {
             return true;
         }
 

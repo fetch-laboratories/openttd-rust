@@ -12,13 +12,13 @@ use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
 use crate::engine_type::AircraftSubTypeBits;
 use crate::services::CommandCost;
+use crate::services_assert::native_assert;
 use crate::station::Station;
 use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
 use crate::tile_type::TileIndex;
 use crate::vehicle_type::VehicleType;
 use std::ptr;
-use crate::services_assert::native_assert;
 
 const HRS_ROTOR_STOPPED: u8 = 0;
 
@@ -89,7 +89,9 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let engine = e;
     (r.common.vehicles.write_spritenum)(v, engine.road_veh_info().image_index());
     v.set_cargo_type(r.common.vehicles, engine.get_default_cargo_type());
-    native_assert!(is_valid_cargo_type(v.cargo_type(r.common.vehicles.newgrf())));
+    native_assert!(is_valid_cargo_type(
+        v.cargo_type(r.common.vehicles.newgrf())
+    ));
     v.set_cargo_cap(u16::from(engine.road_veh_info().capacity()));
     v.set_refit_cap(0);
     v.set_last_station_visited(StationID::INVALID);

@@ -23,6 +23,7 @@ use crate::network_config::{
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
 use crate::packet::{self, State as PacketState};
 use crate::services::ByteSpan;
+use crate::services_assert::native_check;
 use crate::string_services::append;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
@@ -41,7 +42,6 @@ use std::convert::Infallible;
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
-use crate::services_assert::native_check;
 
 pub struct ContentCallback {
     _private: [u8; 0],
@@ -322,12 +322,10 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
 /// `NetworkTCPSocketHandler::ReceivePacket` using the integrated TCP and packet owners.
 fn receive_packet(s: &Services) -> *mut Packet {
     match unsafe {
-        tcp::receive_packet(
-            tcp::Context {
-                services: s.tcp,
-                socket: s.client,
-            },
-        )
+        tcp::receive_packet(tcp::Context {
+            services: s.tcp,
+            socket: s.client,
+        })
     } {
         tcp::Receive::None => std::ptr::null_mut(),
         tcp::Receive::Close => {

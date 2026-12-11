@@ -2,10 +2,10 @@
 //! Simulation town index. The game-state mutex serializes every access, including
 //! load rebuilds. Coordinate services read live records and cannot reenter this index.
 use super::TownRef;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{game_state::GameState, kdtree::Kdtree, services::Services, town_type::TownID};
 use std::ptr;
-use crate::services_assert::native_assert;
 static TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
 
 /// Kd-tree coordinate of a town: `TileX` or `TileY` of its `xy`.

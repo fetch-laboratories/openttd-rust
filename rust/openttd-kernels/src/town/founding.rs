@@ -37,6 +37,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::EncodedString;
@@ -52,7 +53,6 @@ use crate::town::TownDirectoryInvalidateWindowData;
 pub use crate::town_type::{TownFounding, TownLayout, TownSize};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
-use crate::services_assert::native_assert;
 #[repr(C)]
 pub struct Frame {
     _private: [u8; 0],
@@ -871,11 +871,7 @@ pub(crate) unsafe fn generate_towns(
                 .wrapping_add(f.random() & 7),
         ))
     };
-    total = crate::math::clamp(
-        total,
-        1,
-        u32::from(TownID::END.base()),
-    );
+    total = crate::math::clamp(total, 1, u32::from(TownID::END.base()));
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);

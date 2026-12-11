@@ -16,11 +16,11 @@ use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
 use crate::newgrf_text_type::{GRFStringID, LanguageMap};
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::strings_func::make_string_id;
 use crate::strings_type::{StringID, StringIndexInTab, StringTab, TAB_SIZE_NEWGRF};
 use crate::table::strings::{STR_EMPTY, STR_UNDEFINED};
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 #[cfg(test)]
 pub(crate) use translation::tests::services as test_services;
 pub(crate) use translation::translate_ttdpatch_codes;
@@ -355,9 +355,7 @@ fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> 
     // SAFETY: The module's contract; each read ends before the assertion handler, which may
     // return.
     native_assert!(index < unsafe { &*GRF_TEXT.get() }.len());
-    native_assert!(unsafe {
-        (*(*GRF_TEXT.get()).as_ptr().add(index)).grfid != 0
-    });
+    native_assert!(unsafe { (*(*GRF_TEXT.get()).as_ptr().add(index)).grfid != 0 });
 
     // `_grf_text[stringid]` is unchecked where assertions are disabled.
     // SAFETY: The module's contract; the borrow ends here, and the span it answers lasts

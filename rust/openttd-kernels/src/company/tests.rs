@@ -1208,9 +1208,6 @@ mod startup_tests {
     extern "C" fn company_valid(id: u8) -> bool {
         id == ID && !FINANCES.get().is_null()
     }
-    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        panic!("a native assertion failed");
-    }
     extern "C" fn command_post() -> &'static crate::command_post::Services {
         // SAFETY: Leaked by `services` for the test process.
         unsafe { &*POST.get() }
@@ -1342,9 +1339,7 @@ mod startup_tests {
             type_availability,
             rail_type_info: no_rail_type_info,
             rail_type_label: no_rail_label,
-            movement: leak(crate::movement::MovementServices {
-                ..MOVEMENT
-            }),
+            movement: leak(crate::movement::MovementServices { ..MOVEMENT }),
             ..SHARED
         })
     }
@@ -2826,9 +2821,6 @@ mod evidence_tests {
         zero,
         ..crate::test_tables::COMMAND_COSTS
     };
-    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-        panic!("a native assertion failed");
-    }
     extern "C" fn count() -> usize {
         (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
     }

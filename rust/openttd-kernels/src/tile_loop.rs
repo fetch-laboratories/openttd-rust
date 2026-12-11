@@ -14,11 +14,11 @@
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::landscape::{TILE_UPDATE_FREQUENCY, TILE_UPDATE_FREQUENCY_LOG};
 use crate::map_type::{MAX_MAP_SIZE_BITS, MIN_MAP_SIZE_BITS};
+use crate::services_assert::native_check;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{ground, industry, services, town, trees, water};
 use std::ffi::c_uint;
 use std::mem::MaybeUninit;
-use crate::services_assert::native_check;
 
 /// `feedbacks`: maximal length LFSR feedback terms, from 12-bit (for 64x64 maps) to 24-bit
 /// (for 4096x4096 maps). Extracted from <http://www.ece.cmu.edu/~koopman/lfsr/>. The length
@@ -709,9 +709,9 @@ mod comparison_tests {
     }
     /// The native assertion service, recording the visit count at each failure.
     extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            let visits = RUN.with(|run| run.borrow().count);
-            FAILED_AT.with(|failed| failed.borrow_mut().push(visits));
-        }
+        let visits = RUN.with(|run| run.borrow().count);
+        FAILED_AT.with(|failed| failed.borrow_mut().push(visits));
+    }
 
     /// `assert(tile != 0)` fails once per batch, after the cursor is loaded and before the
     /// tile-zero phase or the first LFSR visit; a nonzero cursor passes it.

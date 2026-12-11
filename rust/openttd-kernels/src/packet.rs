@@ -24,11 +24,11 @@
 
 use crate::bitmath_func::{gb, gb_u64, gb_usize};
 use crate::network_crypto_internal::X25519Mac;
+use crate::services_assert::native_check;
 use crate::string_type::StringValidationSettings;
 use std::convert::Infallible;
 use std::mem::ManuallyDrop;
 use std::ptr;
-use crate::services_assert::native_check;
 
 /// Size of the whole packet (`packet.h`).
 pub type PacketSize = u16;
@@ -133,11 +133,7 @@ impl State {
     /// read bytes belonging to the next packet. UDP instead needs the whole datagram
     /// at once, or some data may be lost, so it passes the maximum expected packet size.
     #[must_use]
-    pub fn new_receive(
-        limit: usize,
-        initial: usize,
-        socket: *mut NetworkSocketHandler,
-    ) -> Self {
+    pub fn new_receive(limit: usize, initial: usize, socket: *mut NetworkSocketHandler) -> Self {
         native_check!(!socket.is_null());
         let mut result = Self::new(limit, socket);
         result.resize(initial);
@@ -234,38 +230,32 @@ impl State {
     }
     /// Send a little-endian 16-bit integer.
     pub fn send_uint16(&mut self, value: u16) {
-        self.send_integer(
-            [
-                gb(u32::from(value), 0, 8).to_le_bytes()[0],
-                gb(u32::from(value), 8, 8).to_le_bytes()[0],
-            ],
-        );
+        self.send_integer([
+            gb(u32::from(value), 0, 8).to_le_bytes()[0],
+            gb(u32::from(value), 8, 8).to_le_bytes()[0],
+        ]);
     }
     /// Send a little-endian 32-bit integer.
     pub fn send_uint32(&mut self, value: u32) {
-        self.send_integer(
-            [
-                gb(value, 0, 8).to_le_bytes()[0],
-                gb(value, 8, 8).to_le_bytes()[0],
-                gb(value, 16, 8).to_le_bytes()[0],
-                gb(value, 24, 8).to_le_bytes()[0],
-            ],
-        );
+        self.send_integer([
+            gb(value, 0, 8).to_le_bytes()[0],
+            gb(value, 8, 8).to_le_bytes()[0],
+            gb(value, 16, 8).to_le_bytes()[0],
+            gb(value, 24, 8).to_le_bytes()[0],
+        ]);
     }
     /// Send a little-endian 64-bit integer.
     pub fn send_uint64(&mut self, value: u64) {
-        self.send_integer(
-            [
-                gb_u64(value, 0, 8).to_le_bytes()[0],
-                gb_u64(value, 8, 8).to_le_bytes()[0],
-                gb_u64(value, 16, 8).to_le_bytes()[0],
-                gb_u64(value, 24, 8).to_le_bytes()[0],
-                gb_u64(value, 32, 8).to_le_bytes()[0],
-                gb_u64(value, 40, 8).to_le_bytes()[0],
-                gb_u64(value, 48, 8).to_le_bytes()[0],
-                gb_u64(value, 56, 8).to_le_bytes()[0],
-            ],
-        );
+        self.send_integer([
+            gb_u64(value, 0, 8).to_le_bytes()[0],
+            gb_u64(value, 8, 8).to_le_bytes()[0],
+            gb_u64(value, 16, 8).to_le_bytes()[0],
+            gb_u64(value, 24, 8).to_le_bytes()[0],
+            gb_u64(value, 32, 8).to_le_bytes()[0],
+            gb_u64(value, 40, 8).to_le_bytes()[0],
+            gb_u64(value, 48, 8).to_le_bytes()[0],
+            gb_u64(value, 56, 8).to_le_bytes()[0],
+        ]);
     }
 
     /// Send the original string bytes plus a NUL terminator; no size byte is sent.
@@ -645,12 +635,11 @@ pub unsafe fn new_outgoing(
 /// Read the packet type after the original size assertion and send-handler query.
 /// # Safety
 /// Same live record and service contract as `prepare_to_send`.
-pub unsafe fn get_type(
-    state: *const State,
-    services: &Services,
-) -> PacketType {
+pub unsafe fn get_type(state: *const State, services: &Services) -> PacketType {
     unsafe {
-        native_check!((*state).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type());
+        native_check!(
+            (*state).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type()
+        );
         let socket = (*state).socket;
         let handler = if socket.is_null() {
             ptr::null_mut()
@@ -861,9 +850,7 @@ pub unsafe extern "C" fn openttd_rust_packet_parse_size_abi(state: *mut State) -
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_begin_send(
-    state: *mut State,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_begin_send(state: *mut State) {
     unsafe {
         (&mut *state).begin_send();
     }
@@ -1067,10 +1054,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_string(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_bool(
-    state: *mut State,
-    value: bool,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_send_bool(state: *mut State, value: bool) {
     unsafe {
         (&mut *state).send_bool(value);
     }
@@ -1080,10 +1064,7 @@ pub unsafe extern "C" fn openttd_rust_packet_send_bool(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint8(
-    state: *mut State,
-    value: u8,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_send_uint8(state: *mut State, value: u8) {
     unsafe {
         (&mut *state).send_uint8(value);
     }
@@ -1093,10 +1074,7 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint8(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint16(
-    state: *mut State,
-    value: u16,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_send_uint16(state: *mut State, value: u16) {
     unsafe {
         (&mut *state).send_uint16(value);
     }
@@ -1106,10 +1084,7 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint16(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint32(
-    state: *mut State,
-    value: u32,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_send_uint32(state: *mut State, value: u32) {
     unsafe {
         (&mut *state).send_uint32(value);
     }
@@ -1119,10 +1094,7 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint32(
 /// # Safety
 /// Record and service pointers follow this module's ownership and byte-span contract.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_packet_send_uint64(
-    state: *mut State,
-    value: u64,
-) {
+pub unsafe extern "C" fn openttd_rust_packet_send_uint64(state: *mut State, value: u64) {
     unsafe {
         (&mut *state).send_uint64(value);
     }
@@ -1278,7 +1250,6 @@ mod comparison_tests {
         &raw const SERVICES
     }
 
-
     /// A C++ exception leaving a native callback or handler.
     #[derive(Clone, Copy)]
     struct Thrown;
@@ -1298,11 +1269,7 @@ mod comparison_tests {
         }
     }
 
-    fn outgoing(
-        socket: &Socket,
-        packet_type: PacketType,
-        limit: usize,
-    ) -> State {
+    fn outgoing(socket: &Socket, packet_type: PacketType, limit: usize) -> State {
         let mut state = MaybeUninit::uninit();
         unsafe {
             openttd_rust_packet_init_outgoing(
@@ -1316,11 +1283,7 @@ mod comparison_tests {
         }
     }
 
-    fn receive(
-        socket: *mut NetworkSocketHandler,
-        limit: usize,
-        initial: usize,
-    ) -> State {
+    fn receive(socket: *mut NetworkSocketHandler, limit: usize, initial: usize) -> State {
         let mut state = MaybeUninit::uninit();
         unsafe {
             openttd_rust_packet_init_receive(state.as_mut_ptr(), socket, limit, initial);
@@ -1384,11 +1347,7 @@ mod comparison_tests {
         unsafe { (*output.cast::<Vec<u8>>()).extend_from_slice(span(bytes, length)) }
     }
 
-    unsafe fn recv_string(
-        packet: *mut State,
-        length: usize,
-        settings: u8,
-    ) -> Vec<u8> {
+    unsafe fn recv_string(packet: *mut State, length: usize, settings: u8) -> Vec<u8> {
         let mut result = Vec::<u8>::new();
         unsafe {
             openttd_rust_packet_recv_string(

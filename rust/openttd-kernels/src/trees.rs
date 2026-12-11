@@ -1788,8 +1788,8 @@ pub(crate) mod tests {
         log(Event::Sound(id));
     }
     extern "C" fn record_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            log(Event::Assert);
-        }
+        log(Event::Assert);
+    }
     extern "C" fn tick_counter() -> u64 {
         0
     }
@@ -2686,6 +2686,12 @@ pub(crate) mod tests {
 
     #[test]
     fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
+        if crate::services_assert::isolate_test_check(
+            "trees::tests::planting_an_unsuitable_tile_asserts_once_where_the_build_asserts",
+            record_assert,
+        ) {
+            return;
+        }
         for assertions in [true, false] {
             let _map = install(6, TileType::MP_VOID, assertions);
             clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 2);

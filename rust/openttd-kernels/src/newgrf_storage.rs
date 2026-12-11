@@ -13,9 +13,9 @@
 use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::services_assert;
+use crate::services_assert::native_assert;
 use std::collections::BTreeMap;
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 
 /// Mode switches to the behaviour of persistent storage array.
 #[repr(transparent)]

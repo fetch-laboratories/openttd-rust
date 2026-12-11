@@ -1008,8 +1008,8 @@ mod tests {
             use std::sync::atomic::{AtomicU32, Ordering};
             static FAILURES: AtomicU32 = AtomicU32::new(0);
             extern "C" fn record(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-                    FAILURES.fetch_add(1, Ordering::Relaxed);
-                }
+                FAILURES.fetch_add(1, Ordering::Relaxed);
+            }
             if crate::services_assert::isolate_test_check(
                 "vehicle::scheduler::tests::post_tick::subtype_casts_assert_their_own_type",
                 record,
@@ -1167,9 +1167,6 @@ mod tests {
             }
         }
         unsafe extern "C" fn post_destructor(_: *mut c_void, _: usize) {}
-        unsafe extern "C" fn assertion(_: *mut c_void, condition: bool) {
-            assert!(condition);
-        }
 
         /// The test's pool owner, kept at the address `POOL` records.
         struct TestPool {
@@ -1691,8 +1688,8 @@ mod tests {
         /// The failed native assertions an isolated child records.
         static FAILURES: AtomicU32 = AtomicU32::new(0);
         extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-                FAILURES.fetch_add(1, Ordering::Relaxed);
-            }
+            FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
 
         /// An effect's tick that deletes its own vehicle from the pool, keeping its record and
         /// owner allocated for the rest of its procedure, which then reports survival.

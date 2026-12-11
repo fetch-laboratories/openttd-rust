@@ -15,6 +15,7 @@ use crate::bitmath_func::gb;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
+use crate::services_assert::{native_assert, native_check};
 use crate::signal_func::{signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalState, SignalType};
 use crate::tile_type::{TileIndex, TileType};
@@ -22,7 +23,6 @@ use crate::track_func::{
     diag_dir_to_diag_track, is_valid_track, is_valid_trackdir, trackdir_to_track,
 };
 use crate::track_type::{Track, TrackBits, Trackdir};
-use crate::services_assert::{native_assert, native_check};
 
 /// Native `RailTileType` with its unchanged uint8 representation.
 #[repr(transparent)]
@@ -280,22 +280,10 @@ mod tests {
     use crate::signal_type::{SignalState, SignalType};
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir};
-    use std::cell::RefCell;
 
-    thread_local! {
-        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_check(condition: bool) {
-        CHECKS.with(|c| c.borrow_mut().push(condition));
-    }
     /// The number of failed native assertions since the last call.
     fn failed_checks() -> usize {
-        CHECKS.with(|c| {
-            std::mem::take(&mut *c.borrow_mut())
-                .iter()
-                .filter(|ok| !**ok)
-                .count()
-        })
+        crate::services_assert::take_failure_count()
     }
 
     /// A four-tile rail map whose native assertion records: tile 0 a depot (`RailTileType::Depot`
@@ -352,6 +340,11 @@ mod tests {
     /// reads the field in place either way.
     #[test]
     fn readers_assert_the_tile_they_read() {
+        if crate::services_assert::isolate_test_record(
+            "rail_map::tests::readers_assert_the_tile_they_read",
+        ) {
+            return;
+        }
         let w = map();
         failed_checks();
         assert_eq!(
@@ -380,6 +373,11 @@ mod tests {
     /// trackdir and `SIGNAL_STATE_RED` for a clear one, after asserting a signal on its track.
     #[test]
     fn signal_state_by_trackdir_follows_the_state_bit() {
+        if crate::services_assert::isolate_test_record(
+            "rail_map::tests::signal_state_by_trackdir_follows_the_state_bit",
+        ) {
+            return;
+        }
         let w = map();
         failed_checks();
         assert_eq!(

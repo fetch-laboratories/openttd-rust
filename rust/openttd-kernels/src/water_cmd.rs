@@ -715,10 +715,7 @@ impl<'a> Ctx<'a> {
             return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
 
-        let lower_tile = self.map().tile_add_by_diag_dir(
-            tile,
-            reverse_diag_dir(dir),
-        );
+        let lower_tile = self.map().tile_add_by_diag_dir(tile, reverse_diag_dir(dir));
 
         /* If freeform edges are disabled, don't allow building on edge tiles. */
         if !self.freeform_edges() && self.is_edge_tile(lower_tile) {

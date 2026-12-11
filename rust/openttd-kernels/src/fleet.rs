@@ -30,6 +30,7 @@ use crate::group_type::{GroupID, MAX_LENGTH_GROUP_NAME_CHARS};
 use crate::livery::{Livery, LiveryFlag, LiveryFlags, LiveryScheme};
 use crate::raw_field::{read_field, write_field};
 use crate::services::{CommandCost, Cost};
+use crate::services_assert::native_assert;
 use crate::sprites::PAL_NONE;
 use crate::table::strings::STR_ERROR_GROUP_CAN_T_SET_PARENT_RECURSION;
 use crate::vehicle::{VehicleRef, VehicleServices};
@@ -44,7 +45,6 @@ use crate::window_func::{
 use crate::window_type::{WindowClass, WindowNumber};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::NonNull;
-use crate::services_assert::native_assert;
 
 pub(crate) mod pending;
 #[cfg(test)]

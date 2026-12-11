@@ -6,9 +6,9 @@
  */
 
 //! Inline helpers of `town_map.h` over the typed house map services.
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::town::house::HouseServices;
-use crate::services_assert::native_assert;
 
 /// Increments the age of the house (`IncrementHouseAge`).
 /// `t` is the tile of this house.

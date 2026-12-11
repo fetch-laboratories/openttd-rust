@@ -18,12 +18,12 @@ use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::tcp_game::PacketGameType;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
-use crate::services_assert::native_assert;
 
 crate::abi::shared_records! {
     fn abi_record;

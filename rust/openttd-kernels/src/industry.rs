@@ -32,6 +32,7 @@ use crate::news_func::{add_industry_news_item, add_tile_news_item};
 use crate::news_type::NewsType;
 use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_assert;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -597,7 +598,6 @@ use crate::direction_func::{diag_dir_to_axis, other_axis};
 use crate::direction_type::DiagDirection;
 use crate::landscape_type::LandscapeType;
 use crate::tree_map::TreeGround;
-use crate::services_assert::native_assert;
 /// `Industry::type`.
 pub(crate) fn industry_type(owner: *const Industry) -> IndustryType {
     IndustryType::from_base(unsafe { (*owner).metadata.kind })
@@ -1023,11 +1023,11 @@ unsafe fn transport_industry_goods(
 fn recompute_production_multipliers(owner: *mut Industry, svc: &Services) {
     let indspec = spec_of(owner);
     native_assert!(svc.assertions() => uses_original_economy(
-            crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
-                (*indspec).callback_mask
-            }),
-            svc.economy_type(),
-        ));
+        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
+            (*indspec).callback_mask
+        }),
+        svc.economy_type(),
+    ));
     recompute_production_rates(owner);
 }
 /// The body of `Industry::RecomputeProductionMultipliers` after its assertion, which
@@ -1287,16 +1287,14 @@ fn change_industry_production(
                     );
                 }
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
-                new_prod =
-                    crate::math::clamp(new_prod, 1, 255);
+                new_prod = crate::math::clamp(new_prod, 1, 255);
                 if crate::cargo_type::CargoType::from_base(unsafe { (*p).cargo })
                     == crate::cargo_registry::get_cargo_type_by_label(
                         crate::cargo_type::CargoLabel::CT_PASSENGERS,
                     )
                     && !obs.behaviour.test(IndustryBehaviour::NoPaxProdClamp)
                 {
-                    new_prod =
-                        crate::math::clamp(new_prod, 0, 16);
+                    new_prod = crate::math::clamp(new_prod, 0, 16);
                 }
                 // If override flags are set, prevent actually changing production if any was
                 // decided on
@@ -1990,9 +1988,9 @@ fn setup_farm_field_fence(
     map: Map,
     s: &Services,
 ) {
-    let diff =
-        map.coordinates()
-            .offs_by_axis(other_axis(diag_dir_to_axis(side)));
+    let diff = map
+        .coordinates()
+        .offs_by_axis(other_axis(diag_dir_to_axis(side)));
     loop {
         tile = map.coordinates().wrap_to_map(tile, map.size_y);
         // The tile is a field whose neighbour in `side` is not a field with a fence in the

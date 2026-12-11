@@ -20,9 +20,7 @@ pub(crate) fn st_slope_cost(world: &World<'_>, tile: TileIndex, td: Trackdir) ->
     if is_diagonal_trackdir(td) {
         if world.is_bridge_tile(tile) {
             /* it is bridge ramp, check if we are entering the bridge */
-            if world.get_tunnel_bridge_direction(tile)
-                != trackdir_to_exitdir(td)
-            {
+            if world.get_tunnel_bridge_direction(tile) != trackdir_to_exitdir(td) {
                 return false; // no, we are leaving it, no penalty
             }
             /* we are entering the bridge */

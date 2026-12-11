@@ -34,6 +34,7 @@ use crate::rail_type::RailTypes;
 use crate::road::{PathElement, State};
 use crate::road_type::{RoadTramType, RoadTypes};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::station_map::{get_station_type, is_road_waypoint};
 use crate::station_type::{StationID, StationType};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
@@ -49,7 +50,6 @@ use crate::vehicle_base::VehicleRecord;
 use crate::yapf_common::octile_distance_cost;
 use crate::yapf_node::CYapfNodeKeyExitDir;
 use std::cell::OnceCell;
-use crate::services_assert::{native_assert, native_check};
 
 /// What the search reads from the vehicle and `_settings_game.pf.yapf`, filled
 /// by [`road_input`] or by a native test.
@@ -527,10 +527,7 @@ impl<'a> CYapfRoad<'a> {
                         /* Increase the cost for drive-through road stops */
                         cost = cost.wrapping_add(self.settings.stop);
                         let dir = trackdir_to_exitdir(trackdir);
-                        let offset = self
-                            .world
-                            .dimensions
-                            .tile_offs_by_diag_dir(dir);
+                        let offset = self.world.dimensions.tile_offs_by_diag_dir(dir);
                         if !crate::road_stop::is_drive_through_road_stop_continuation(
                             self.s,
                             tile,
@@ -597,9 +594,9 @@ impl<'a> CYapfRoad<'a> {
             /* stop if we have just entered the depot */
             if self.world.is_road_depot_tile(tile)
                 && trackdir
-                    == diag_dir_to_diag_trackdir(
-                        reverse_diag_dir(self.world.get_road_depot_direction(tile)),
-                    )
+                    == diag_dir_to_diag_trackdir(reverse_diag_dir(
+                        self.world.get_road_depot_direction(tile),
+                    ))
             {
                 /* next time we will reverse and leave the depot */
                 break;
@@ -913,10 +910,8 @@ impl<'a> CYapfRoad<'a> {
                     let it = path
                         .iter()
                         .position(|pc| {
-                            !non_cached_area.contains(
-                                TileIndex::from_base(pc.tile),
-                                self.world.dimensions,
-                            )
+                            !non_cached_area
+                                .contains(TileIndex::from_base(pc.tile), self.world.dimensions)
                         })
                         .unwrap_or(path.len());
                     path.drain(..it);
@@ -1208,7 +1203,6 @@ mod tests {
     }
 
     thread_local! {
-        static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
         static CATCHMENT: crate::station::CatchmentServices = crate::station::CatchmentServices {
             station_if_valid: no_station,
             ..crate::test_tables::CATCHMENT
@@ -1218,11 +1212,6 @@ mod tests {
                 tile_area: absent_area,
                 ..crate::test_tables::STATION_COMMANDS
             };
-    }
-    extern "C" fn record_assertion(okay: bool) {
-        if !okay {
-            FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-        }
     }
     extern "C" fn road_kind(_: VehicleRef) -> crate::road_type::RoadTramType {
         crate::road_type::RoadTramType::RTT_ROAD
@@ -1263,7 +1252,7 @@ mod tests {
             },
             6,
         );
-        FAILED_ASSERTIONS.set(0);
+        crate::services_assert::clear_failures();
         crate::base_station_base::testing::set_xy(station_sign);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             road_kind,
@@ -1497,6 +1486,11 @@ mod tests {
 
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "road_yapf::tests::lowered_child_estimate_records_pf_calc_estimate_assertion",
+        ) {
+            return;
+        }
         let s = shared();
         let mut pf = search(&s, input());
         pf.dest_tile = TileIndex::from_base(40 + 40 * 64);
@@ -1517,16 +1511,21 @@ mod tests {
         child.destination = Some(false);
         child.cost = 100;
         assert!(pf.pf_calc_estimate(&mut child));
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
 
         // An estimate at or above the parent's passes.
         pf.nodes.items[0].estimate = child.estimate;
         assert!(pf.pf_calc_estimate(&mut child));
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     #[test]
     fn best_origin_node_on_another_tile_records_choose_road_track_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "road_yapf::tests::best_origin_node_on_another_tile_records_choose_road_track_assertion",
+        ) {
+            return;
+        }
         let s = shared();
         // A zeroed 64 by 64 map: every tile is `MP_CLEAR`.
         let base: Vec<_> = (0..4096)
@@ -1581,7 +1580,7 @@ mod tests {
         };
         assert!(path_found);
         assert_eq!(td, Trackdir::TRACKDIR_X_NE);
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert!(state.path.is_empty());
         // Leave the thread's fixture map empty, as `shared` installs it.
         shared();
@@ -1620,7 +1619,7 @@ mod tests {
         );
         assert_eq!(pf.dest_tile, TileIndex::from_base(7));
         assert_eq!(pf.dest_trackdirs, TrackdirBits::INVALID_TRACKDIR_BIT);
-        assert_eq!(FAILED_ASSERTIONS.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         // Leave the thread's fixture map empty, as `shared` installs it.
         shared();
     }

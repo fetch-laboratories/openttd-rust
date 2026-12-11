@@ -143,9 +143,6 @@ extern "C" fn unused_destroy(_: *mut c_void, _: *mut c_void) {
 extern "C" fn unused_post_destructor(_: *mut c_void, _: usize) {
     unreachable!("the fixture deletes its jobs itself")
 }
-extern "C" fn unused_assertion(_: *mut c_void, _: bool) {
-    unreachable!("the allocation check asserts nothing")
-}
 /// The job pool, `LinkGraphJobPool` with the fixture's `SLOTS` items, as a Rust pool owner, so
 /// that the production allocation check runs on it.
 #[allow(
@@ -467,9 +464,6 @@ extern "C" fn success(target: *const CommandCost) -> bool {
 }
 extern "C" fn money(target: *const CommandCost) -> i64 {
     cost(target).money
-}
-extern "C" fn condition(holds: bool) {
-    assert!(holds, "command chain assertion");
 }
 extern "C" fn current_company() -> u8 {
     with(|f| f.current_company).base()
@@ -1035,8 +1029,8 @@ fn end_with_queues(expected: (usize, usize)) -> ! {
 #[test]
 fn queue_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            end_with_queues((0, 0));
-        }
+        end_with_queues((0, 0));
+    }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::queue_asserts_the_graph_is_its_pool_slot",
         ENDED,
@@ -1072,9 +1066,9 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
 )]
 fn pool_get_asserts_the_extent() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            eprintln!("{ENDED_MARKER}");
-            std::process::exit(ENDED);
-        }
+        eprintln!("{ENDED_MARKER}");
+        std::process::exit(ENDED);
+    }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::pool_get_asserts_the_extent",
         ENDED,
@@ -1100,8 +1094,8 @@ fn pool_get_asserts_the_extent() {
 #[test]
 fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            end_with_queues((1, 0));
-        }
+        end_with_queues((1, 0));
+    }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::spawn_next_asserts_the_graph_is_its_pool_slot",
         ENDED,

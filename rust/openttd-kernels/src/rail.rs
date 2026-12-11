@@ -12,6 +12,7 @@ use crate::engine_type::VehicleAccelerationModel;
 use crate::map_func::World;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::services::Services as Shared;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
 use crate::timer_game_calendar::CalendarTime;
@@ -19,7 +20,6 @@ use crate::transport_type::TransportType;
 use crate::type_availability::{Services, company_available, services};
 use crate::type_registry::railtypes_hidden_mask;
 use crate::vehicle_type::VehicleType;
-use crate::services_assert::native_assert;
 
 /// Native `RailTypeInfo`, opaque: Rust holds a `GetRailTypeInfo` result only through a
 /// [`RailTypeInfoRef`].

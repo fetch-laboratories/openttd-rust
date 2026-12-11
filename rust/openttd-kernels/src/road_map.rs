@@ -20,10 +20,10 @@ use crate::direction_func::other_axis;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileTypeAccess, World};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType, RoadTypes};
+use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{axis_to_track, axis_to_track_bits};
 use crate::track_type::{Track, TrackBits};
-use crate::services_assert::{native_assert, native_check};
 
 /// `GetRoadTileType`'s bits of `m5`, shared by the asserting readers and the proofs.
 #[inline]
@@ -675,16 +675,10 @@ pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<(
 mod crossing_tests {
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
     use crate::tile_type::TileIndex;
-    use std::cell::RefCell;
 
-    thread_local! {
-        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_check(condition: bool) {
-        CHECKS.with(|c| c.borrow_mut().push(condition));
-    }
+    /// The failed native assertions since the last call, each as the `false` it failed on.
     fn take_checks() -> Vec<bool> {
-        CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+        vec![false; crate::services_assert::take_failure_count()]
     }
 
     /// A shared table over a four-tile map whose native assertion records, with the given
@@ -732,6 +726,11 @@ mod crossing_tests {
     /// m5 bit set; tile 1 is a normal road.
     #[test]
     fn set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing() {
+        if crate::services_assert::isolate_test_record(
+            "road_map::crossing_tests::set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing",
+        ) {
+            return;
+        }
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let shared = map([0x40 | 0x1F, 0, 0, 0], [road, road, 0, 0], true);
         let world = World::new(shared);
@@ -787,6 +786,11 @@ mod crossing_tests {
     #[test]
     fn crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis() {
         use crate::track_type::TrackBits;
+        if crate::services_assert::isolate_test_record(
+            "road_map::crossing_tests::crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis",
+        ) {
+            return;
+        }
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let crossing = 0x40;
         let shared = map(
@@ -829,6 +833,11 @@ mod crossing_tests {
     fn town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
         use crate::company_type::Owner;
         use crate::road_type::RoadTramType;
+        if crate::services_assert::isolate_test_record(
+            "road_map::crossing_tests::town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it",
+        ) {
+            return;
+        }
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
         let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.to_underlying();
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.

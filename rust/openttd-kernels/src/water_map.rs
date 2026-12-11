@@ -19,8 +19,8 @@ use crate::bitmath_func::{gb_u8, has_bit};
 use crate::direction_func::xyns_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
-use crate::tile_type::{TileIndex, TileType};
 use crate::services_assert::{native_assert, native_check};
+use crate::tile_type::{TileIndex, TileType};
 
 /* Bit field layout of m5 for water tiles. */
 /// Start of the 'type' bitfield.
@@ -339,10 +339,7 @@ impl World<'_> {
         } else {
             -1
         })
-        .wrapping_mul(
-            self.dimensions
-                .offs_by_axis(self.get_ship_depot_axis(t)),
-        )
+        .wrapping_mul(self.dimensions.offs_by_axis(self.get_ship_depot_axis(t)))
     }
 
     /// `GetShipDepotNorthTile`: get the most northern tile of a ship depot.
@@ -490,19 +487,13 @@ mod tests {
                 }
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(|m| has_tile_water_class(
-                        m,
-                        TileIndex::from_base(1)
-                    )),
+                    map.with_native_assert(|m| has_tile_water_class(m, TileIndex::from_base(1))),
                     Some(TileType::from_underlying(kind) != TileType::MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(|m| get_water_class(
-                        m,
-                        TileIndex::from_base(1)
-                    )),
+                    map.with_native_assert(|m| get_water_class(m, TileIndex::from_base(1))),
                     Some(WaterClass::from_underlying(1))
                 );
                 assert_eq!(
@@ -519,10 +510,7 @@ mod tests {
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(|m| get_water_class(
-                        m,
-                        TileIndex::from_base(1)
-                    )),
+                    map.with_native_assert(|m| get_water_class(m, TileIndex::from_base(1))),
                     Some(WaterClass::from_underlying(2))
                 );
                 MUTATE.set(std::ptr::null_mut());
@@ -537,10 +525,6 @@ mod plain_water_tests {
     use super::LockPart;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
     use crate::tile_type::TileIndex;
-
-    extern "C" fn no_failed_check(condition: bool) {
-        assert!(condition, "no native assertion fails on these tiles");
-    }
 
     /// A 4x4 map whose tiles 0 to 9 hold the type, m1 and m5 bytes the pinned
     /// `water_map.h` tile makers write: clear land (`MP_CLEAR`, 0x00); `MakeSea` and

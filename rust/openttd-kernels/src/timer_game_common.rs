@@ -26,9 +26,9 @@
 //! is the process-lifetime table its registration names.
 
 use crate::game_state::GameState;
+use crate::services_assert::native_check;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use crate::services_assert::native_check;
 
 /// `TimerGame<T>::Month`: note, 0 based, i.e. 0 = January, 11 = December.
 pub type Month = u8;

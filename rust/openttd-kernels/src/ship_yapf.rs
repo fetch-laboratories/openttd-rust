@@ -36,6 +36,7 @@ use crate::pathfinder_func::calc_closest_station_tile;
 use crate::pathfinder_type::{YAPF_TILE_CORNER_LENGTH, YAPF_TILE_LENGTH};
 use crate::rail_type::RailTypes;
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::ship_control::{Ship, get_effective_water_class, is_ship_destination_tile};
 use crate::station_type::{StationID, StationType};
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
@@ -58,7 +59,6 @@ use crate::water_regions::{
 use crate::yapf_common::octile_distance_cost;
 use crate::yapf_node::{CYapfNodeKeyExitDir, Node};
 use std::hash::{Hash, Hasher};
-use crate::services_assert::{native_assert, native_check};
 
 const NUMBER_OR_WATER_REGIONS_LOOKAHEAD: i32 = 4;
 /// 4 possible exit dirs per tile.
@@ -1099,12 +1099,10 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
 
     crate::witness::hit(crate::witness::SHIP_YAPF_BLOCKED_CALLS);
     /* This gets called when a ship suddenly can't move forward, e.g. due to terraforming. */
-    let entry = reverse_diag_dir(
-        vehicle_exit_dir(
-            Direction::from_underlying(v.input.direction),
-            v.state,
-        ),
-    );
+    let entry = reverse_diag_dir(vehicle_exit_dir(
+        Direction::from_underlying(v.input.direction),
+        v.state,
+    ));
     let reverse_dirs = diagdir_reaches_trackdirs(entry)
         & track_status_to_trackdir_bits(
             crate::movement::table(v.s).get_tile_track_status_in_world(
@@ -1540,13 +1538,7 @@ mod tests {
     }
 
     thread_local! {
-        static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
         static WATER: crate::water::WaterServices = crate::water::fixture();
-    }
-    extern "C" fn record_assertion(okay: bool) {
-        if !okay {
-            FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-        }
     }
     extern "C" fn water_services() -> *const crate::water::WaterServices {
         WATER.with(ptr::from_ref)
@@ -1586,7 +1578,7 @@ mod tests {
             },
             6,
         );
-        FAILED_ASSERTIONS.set(0);
+        crate::services_assert::clear_failures();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             vehicle: vehicles,
             ..crate::test_tables::MOVEMENT
@@ -1719,6 +1711,11 @@ mod tests {
 
     #[test]
     fn lowered_child_estimate_records_pf_calc_estimate_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "ship_yapf::tests::lowered_child_estimate_records_pf_calc_estimate_assertion",
+        ) {
+            return;
+        }
         let _scratch = scratch_lock();
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
@@ -1736,16 +1733,21 @@ mod tests {
         );
         child.cost = 100;
         assert!(pf.pf_calc_estimate(&mut child));
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
 
         // An estimate at or above the parent's passes.
         pf.base.nodes.items[0].estimate = child.estimate;
         assert!(pf.pf_calc_estimate(&mut child));
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     #[test]
     fn inserting_a_key_twice_into_one_list_records_hashtable_push_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "ship_yapf::tests::inserting_a_key_twice_into_one_list_records_hashtable_push_assertion",
+        ) {
+            return;
+        }
         let _scratch = scratch_lock();
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
@@ -1755,19 +1757,24 @@ mod tests {
         nodes.items.push(CYapfShipNode::set(None, key));
         nodes.items.push(CYapfShipNode::set(None, key));
         nodes.insert_open_node(&v.world, 0);
-        assert_eq!(FAILED_ASSERTIONS.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         nodes.insert_open_node(&v.world, 1);
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
 
         nodes.open_nodes.clear();
         nodes.insert_closed_node(&v.world, 0);
-        assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         nodes.insert_closed_node(&v.world, 1);
-        assert_eq!(FAILED_ASSERTIONS.get(), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
     }
 
     #[test]
     fn invalid_trackdir_records_curve_cost_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "ship_yapf::tests::invalid_trackdir_records_curve_cost_assertion",
+        ) {
+            return;
+        }
         let _scratch = scratch_lock();
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
@@ -1776,11 +1783,11 @@ mod tests {
             pf.curve_cost(Trackdir::TRACKDIR_X_NE, Trackdir::TRACKDIR_X_NE),
             0
         );
-        assert_eq!(FAILED_ASSERTIONS.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         // Trackdir 7 is not valid: `CurveCost` asserts the second trackdir, and
         // the `HasTrackdir` it then calls asserts it again.
         pf.curve_cost(Trackdir::TRACKDIR_X_NE, Trackdir::from_underlying(7));
-        assert_eq!(FAILED_ASSERTIONS.get(), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
     }
 
     const NOT_REACHED_EXIT: i32 = 87;

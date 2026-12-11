@@ -19,12 +19,12 @@ use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
 use crate::industry_type::IndustryID;
 use crate::overflowsafe_type::add_u32;
+use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_service::LoadingStation;
 use crate::town_type::TownID;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::ops::Bound::{Excluded, Unbounded};
-use crate::services_assert::native_assert;
 
 /// Unique number for a company / cargo type / (town or industry).
 /// Encoding is as follows:

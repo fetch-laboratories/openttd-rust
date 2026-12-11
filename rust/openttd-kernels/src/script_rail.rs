@@ -285,9 +285,8 @@ pub(crate) fn get_rail_depot_front_tile(w: &World<'_>, depot: TileIndex) -> Tile
     }
 
     depot
-        + w.dimensions.tile_offs_by_diag_dir(
-            w.get_rail_depot_direction(depot),
-        )
+        + w.dimensions
+            .tile_offs_by_diag_dir(w.get_rail_depot_direction(depot))
 }
 
 /// `ScriptRail::GetRailStationDirection`: gets the direction of a rail station tile.
@@ -421,8 +420,7 @@ pub(crate) fn get_rail_tracks(w: &World<'_>, tile: TileIndex) -> u32 {
 
     if is_rail_station_tile(w, tile) || is_rail_waypoint_tile(w, tile) {
         return u32::from(
-            crate::track_func::track_to_track_bits(w.get_rail_station_track(tile))
-            .to_underlying(),
+            crate::track_func::track_to_track_bits(w.get_rail_station_track(tile)).to_underlying(),
         );
     }
     if is_level_crossing_tile(w, tile) {
@@ -811,9 +809,8 @@ pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) 
 
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let track = data.track;
-        if u32::from(
-            crate::track_func::track_to_track_bits(track).to_underlying(),
-        ) & get_rail_tracks(w, tile)
+        if u32::from(crate::track_func::track_to_track_bits(track).to_underlying())
+            & get_rail_tracks(w, tile)
             == 0
         {
             continue;
@@ -825,10 +822,7 @@ pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) 
             continue;
         }
         let mut st = SignalType(u32::from(w.get_signal_type(tile, track).to_underlying()));
-        if w.has_signal_on_trackdir(
-            tile,
-            crate::track_func::reverse_trackdir(data.trackdir),
-        ) {
+        if w.has_signal_on_trackdir(tile, crate::track_func::reverse_trackdir(data.trackdir)) {
             st = SignalType(st.0 | SignalType::SIGNALTYPE_TWOWAY.0);
         }
         return st;

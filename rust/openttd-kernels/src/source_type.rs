@@ -7,9 +7,9 @@
 
 //! Inline cargo-source representation from `source_type.h`.
 
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_INDUSTRY_NAME, STR_TOWN_NAME};
-use crate::services_assert::native_assert;
 /// `Source`: a location from where cargo can come from (or go to). Specifically industries,
 /// towns and headquarters. Padding carries no state.
 #[repr(C)]

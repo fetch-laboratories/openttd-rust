@@ -9,8 +9,8 @@
 //! virtual that may revisit the manager, so no reference to the manager is live across it;
 //! every other entry ends its references before it returns.
 use crate::game_state::GameState;
-use std::ffi::c_void;
 use crate::services_assert::native_assert;
+use std::ffi::c_void;
 
 /// Maps an entity id stored on the map to a GRF file.
 /// Entities are objects used ingame (houses, industries, industry tiles) for which we need to
@@ -655,8 +655,8 @@ mod tests {
 
     static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
+    }
 
     /// `OverrideManagerBase::Add` asserts `entity_type < max_offset` before its first read;
     /// an entity type of `max_offset` ends there, with no store.

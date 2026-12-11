@@ -25,6 +25,7 @@ use crate::industry_type::IndustryID;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -47,7 +48,6 @@ use crate::{
     timer_game_calendar::CalendarTime,
 };
 use std::{ffi::c_void, ptr};
-use crate::services_assert::native_assert;
 /// `Subsidy`'s fields, shared in place with the native pool shell.
 #[repr(C)]
 pub struct State {

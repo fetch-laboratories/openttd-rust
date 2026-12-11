@@ -27,6 +27,7 @@ use crate::map_func::{self, Map};
 use crate::map_type::LevelMode;
 use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -42,7 +43,6 @@ use crate::tilearea::TileIterator;
 use crate::water_map::WaterClass;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::{addr_of, addr_of_mut};
-use crate::services_assert::native_assert;
 
 /// The tables the landscape commands reach.
 #[repr(C)]
@@ -1335,8 +1335,8 @@ mod tests {
         static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     }
     extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            CALLS.with_borrow_mut(|calls| calls.push(Call::FailedCheck));
-        }
+        CALLS.with_borrow_mut(|calls| calls.push(Call::FailedCheck));
+    }
     extern "C" fn error(_: *mut CommandCost, message: u32) {
         CALLS.with_borrow_mut(|calls| calls.push(Call::Error(message)));
     }

@@ -40,6 +40,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::order_type::{OrderLoadType, OrderType, OrderUnloadType};
 use crate::services_assert;
+use crate::services_assert::{native_assert, native_check};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::vehicle::{VehicleRef, VehicleServices};
 use crate::vehicle_base::VehicleRecord;
@@ -47,7 +48,6 @@ use crate::vehicle_base::{NewGRFCacheValidValues, VehState};
 use crate::vehicle_type::{VehicleID, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType};
 use std::ffi::c_void;
 use std::ptr;
-use crate::services_assert::{native_assert, native_check};
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -2988,7 +2988,9 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
     /* Make sure really all bits are set. */
     // SAFETY: The module's contract; a field-sized load.
     let cache_valid = unsafe { (*grf_cache).cache_valid };
-    native_assert!(u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1);
+    native_assert!(
+        u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1
+    );
 }
 
 /// `FillNewGRFVehicleCache`, for the C++ facade.

@@ -23,11 +23,11 @@
 
 use crate::openttd::GameMode;
 use crate::pool::PoolId;
+use crate::services_assert::native_assert;
 use crate::timer_game_common::{
     self as common, ClockServices, ConsoleException, DateFract, Day, Month, TElapsed, Trigger,
 };
 use crate::timer_game_tick::DAY_TICKS;
-use crate::services_assert::native_assert;
 
 common::timer_game!(
     date: EconomyDate,

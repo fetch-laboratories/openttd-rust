@@ -241,8 +241,8 @@ fn ends_unreachable(name: &str, body: impl FnOnce()) {
         std::process::exit(NOT_REACHED_EXIT);
     }
     extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            std::process::abort();
-        }
+        std::process::abort();
+    }
     if crate::services_assert::isolate_test_ends(name, NOT_REACHED_EXIT, NOT_REACHED_MARKER) {
         return;
     }

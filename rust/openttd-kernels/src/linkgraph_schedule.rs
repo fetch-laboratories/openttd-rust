@@ -116,7 +116,13 @@ const SPAWN_JOIN_TICK: u32 = 21;
 pub(crate) fn queue(s: &Services, lg: *mut Graph) {
     let graphs = s.graphs();
     // SAFETY: The module's contract: a live graph and the live pool.
-    native_assert!(unsafe { graphs.pool().get(LinkGraphID::from_base((graphs.index)(lg))) } == lg);
+    native_assert!(
+        unsafe {
+            graphs
+                .pool()
+                .get(LinkGraphID::from_base((graphs.index)(lg)))
+        } == lg
+    );
     access(|q| q.schedule.push_back(lg));
     witness::hit(witness::SCHEDULE_QUEUE);
 }
@@ -187,7 +193,13 @@ fn spawn_next(s: &Services) {
     }
     let graphs = s.graphs();
     // SAFETY: As in `queue`.
-    native_assert!(unsafe { graphs.pool().get(LinkGraphID::from_base((graphs.index)(next))) } == next);
+    native_assert!(
+        unsafe {
+            graphs
+                .pool()
+                .get(LinkGraphID::from_base((graphs.index)(next)))
+        } == next
+    );
     access(|q| q.schedule.pop_front());
     // SAFETY: The module's contract: the job pool's live owner.
     if unsafe { PoolCore::can_allocate(s.job_pool(), 1) } {

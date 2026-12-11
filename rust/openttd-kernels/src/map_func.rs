@@ -9,8 +9,8 @@
 #![allow(unsafe_code)]
 use crate::direction_type::{Axis, DiagDirection, Direction};
 use crate::map_type::{TileIndexDiff, TileIndexDiffC};
-use crate::tile_type::{TileIndex, TileType};
 use crate::services_assert::{Site, native_check};
+use crate::tile_type::{TileIndex, TileType};
 use std::panic::Location;
 
 /// Map width captured per entry. Native `_DEBUG` builds also keep the address
@@ -305,11 +305,7 @@ impl Map {
     /// assertions; every other native configuration adds the unsigned offset.
     #[must_use]
     #[inline]
-    pub fn tile_add(
-        self,
-        tile: TileIndex,
-        offset: TileIndexDiff,
-    ) -> TileIndex {
+    pub fn tile_add(self, tile: TileIndex, offset: TileIndexDiff) -> TileIndex {
         #[cfg(any(feature = "native-debug", test))]
         if native_debug() && !self.log_y.is_null() {
             return self.tile_add_debug(tile, offset);
@@ -323,11 +319,7 @@ impl Map {
     #[cfg(any(feature = "native-debug", test))]
     #[cold]
     #[inline(never)]
-    fn tile_add_debug(
-        self,
-        tile: TileIndex,
-        offset: TileIndexDiff,
-    ) -> TileIndex {
+    fn tile_add_debug(self, tile: TileIndex, offset: TileIndexDiff) -> TileIndex {
         let size_x = self.size_x();
         let mut dx = (offset.cast_unsigned() & self.max_x()).cast_signed();
         if dx >= size_x.cast_signed() / 2 {
@@ -376,22 +368,14 @@ impl Map {
     /// `TileAddByDir`: adds a `Direction` to a tile.
     #[must_use]
     #[inline]
-    pub fn tile_add_by_dir(
-        self,
-        tile: TileIndex,
-        dir: Direction,
-    ) -> TileIndex {
+    pub fn tile_add_by_dir(self, tile: TileIndex, dir: Direction) -> TileIndex {
         let offset = self.tile_offs_by_dir(dir);
         self.tile_add(tile, offset)
     }
     /// `TileAddByDiagDir`: adds a `DiagDirection` to a tile.
     #[must_use]
     #[inline]
-    pub fn tile_add_by_diag_dir(
-        self,
-        tile: TileIndex,
-        dir: DiagDirection,
-    ) -> TileIndex {
+    pub fn tile_add_by_diag_dir(self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
         let offset = self.tile_offs_by_diag_dir(dir);
         self.tile_add(tile, offset)
     }
@@ -943,9 +927,15 @@ mod assertion_tests {
     thread_local! {
         static TILE_ADD_ASSERTS: Cell<u32> = const { Cell::new(0) };
     }
-    extern "C" fn record_tile_add_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            TILE_ADD_ASSERTS.set(TILE_ADD_ASSERTS.get() + 1);
-        }
+    extern "C" fn record_tile_add_assertion(
+        _: *const u8,
+        _: usize,
+        _: *const u8,
+        _: usize,
+        _: u32,
+    ) {
+        TILE_ADD_ASSERTS.set(TILE_ADD_ASSERTS.get() + 1);
+    }
 
     fn native_map(size: &u32, log_y: &u32) -> Map {
         const LOG_X: u32 = 6;
@@ -1005,9 +995,8 @@ mod assertion_tests {
         for debug in [false, true] {
             let map = native_map(&0, &7);
             let calls = Cell::new(0);
-            let result = super::with_native_debug(debug, || {
-                map.tile_add(TileIndex::from_base(4042), 64)
-            });
+            let result =
+                super::with_native_debug(debug, || map.tile_add(TileIndex::from_base(4042), 64));
             assert_eq!(result, TileIndex::from_base(4106));
             assert_eq!(calls.get(), 0);
         }
@@ -1031,14 +1020,8 @@ mod assertion_tests {
             let results = super::with_native_debug(debug, || {
                 [
                     map.tile_add_xy(TileIndex::from_base(0), -1, 0),
-                    map.tile_add_by_dir(
-                        TileIndex::from_base(0),
-                        Direction::DIR_NE,
-                    ),
-                    map.tile_add_by_diag_dir(
-                        TileIndex::from_base(0),
-                        DiagDirection::DIAGDIR_NE,
-                    ),
+                    map.tile_add_by_dir(TileIndex::from_base(0), Direction::DIR_NE),
+                    map.tile_add_by_diag_dir(TileIndex::from_base(0), DiagDirection::DIAGDIR_NE),
                 ]
             });
             assert_eq!(results, [TileIndex::from_base(u32::MAX); 3]);
@@ -1046,36 +1029,35 @@ mod assertion_tests {
         }
     }
 
-    type InvalidDirection = fn(&dyn Fn(bool));
-
     /// The native assertion stops before an invalid table index is used. The
     /// recording mock stops in test code; production helpers contain no test trap.
     #[test]
     fn direction_preconditions_dispatch_the_original_assertion() {
-        let operations: [InvalidDirection; 3] = [
-            |check| {
+        if crate::services_assert::isolate_test_record(
+            "map_func::assertion_tests::direction_preconditions_dispatch_the_original_assertion",
+        ) {
+            return;
+        }
+        // Each operation fails its direction assertion once and then indexes past its table,
+        // which the asserting build never reaches.
+        let operations: [fn(); 3] = [
+            || {
                 let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END);
             },
-            |check| {
+            || {
                 let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END);
             },
-            |check| {
+            || {
                 let _ = tile_index_diff_c_by_dir(Direction::DIR_END);
             },
         ];
         for operation in operations {
-            let calls = Cell::new(0);
-            let observed = Cell::new(None);
-            let result = catch_unwind(AssertUnwindSafe(|| {
-                operation(&|condition| {
-                    calls.set(calls.get() + 1);
-                    observed.set(Some(condition));
-                    panic!("recorded native assertion");
-                });
-            }));
+            crate::services_assert::clear_failures();
+            let result = catch_unwind(AssertUnwindSafe(operation));
             assert!(result.is_err());
-            assert_eq!(calls.get(), 1);
-            assert_eq!(observed.get(), Some(false));
+            let failures = crate::services_assert::failures();
+            assert_eq!(failures.len(), 1);
+            assert!(failures[0].file.ends_with("map_func.rs"), "{failures:?}");
         }
     }
 }
@@ -1083,7 +1065,7 @@ mod assertion_tests {
 /// The offset tables and coordinate splits on a 256-wide map, against literal tile indices.
 #[cfg(test)]
 mod offset_tests {
-    use super::{Map, native_check};
+    use super::Map;
     use crate::direction_type::{DiagDirection, Direction};
     use crate::tile_type::TileIndex;
 
@@ -1096,10 +1078,7 @@ mod offset_tests {
         };
         assert_eq!(diag(DiagDirection::DIAGDIR_NE), 0x100f);
         assert_eq!(diag(DiagDirection::DIAGDIR_SE), 0x1110);
-        let dir = |tile, dir| {
-            map.tile_add_by_dir(TileIndex::from_base(tile), dir)
-                .base()
-        };
+        let dir = |tile, dir| map.tile_add_by_dir(TileIndex::from_base(tile), dir).base();
         assert_eq!(dir(0x1010, Direction::DIR_N), 0x0f0f);
         assert_eq!(dir(0x1010, Direction::DIR_SW), 0x1011);
         assert_eq!(dir(0, Direction::DIR_N), 0_u32.wrapping_sub(257));

@@ -29,6 +29,7 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlag, NewsReference, NewsStyle, NewsType};
 use crate::order_type::{OrderListID, OrderLoadType, OrderType, OrderUnloadType};
 use crate::orders::{NativeOrderList, OrderListRef};
+use crate::services_assert::native_check;
 use crate::station::{BaseStation, Station};
 use crate::station_base::goods_entry::{
     self, State as GoodsState, States as GoodsStates, convert_state,
@@ -60,7 +61,6 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use crate::services_assert::native_check;
 /// `GoodsEntry::ConvertState`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
@@ -916,9 +916,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             // old rating
             let or_ = i32::from(unsafe { (*ge).rating });
             /* only modify rating in steps of -2, -1, 0, 1 or 2 */
-            let new_rating = clamp_to_u8(i64::from(
-                or_ + crate::math::clamp(rating - or_, -2, 2),
-            ));
+            let new_rating = clamp_to_u8(i64::from(or_ + crate::math::clamp(rating - or_, -2, 2)));
             unsafe {
                 (&raw mut (*ge).rating).write(new_rating);
             }

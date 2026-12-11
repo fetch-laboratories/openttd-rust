@@ -16,11 +16,11 @@
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
+use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::diag_dir_to_diag_track_bits;
 use crate::track_type::TrackBits;
 use crate::transport_type::TransportType;
-use crate::services_assert::native_assert;
 
 /// `GetTunnelBridgeTransportType`: tunnel: get the transport type of the tunnel (road or rail);
 /// bridge: get the transport type of the bridge's ramp.

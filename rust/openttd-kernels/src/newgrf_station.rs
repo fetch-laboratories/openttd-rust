@@ -41,6 +41,7 @@ use crate::newgrf_spritegroup::{
     VarSpriteGroupScope,
 };
 use crate::services::{CommandCost, Services as Shared};
+use crate::services_assert::native_assert;
 use crate::slope_type::{Corner, Slope};
 use crate::station::BaseStation;
 use crate::station_cmd::RailSpec;
@@ -57,7 +58,6 @@ use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
-use crate::services_assert::native_assert;
 
 /// Maximum number of parts per station.
 pub(crate) const NUM_STATIONSSPECS_PER_STATION: usize = 255;
@@ -94,9 +94,7 @@ pub(crate) fn get_rail_tile_area(
         TriggerArea::TA_PLATFORM => {
             let world = World::new(shared);
             let axis = world.get_rail_station_axis(tile);
-            let delta = world
-                .dimensions
-                .offs_by_axis(axis);
+            let delta = world.dimensions.offs_by_axis(axis);
 
             let mut end = tile;
             while world.is_rail_station_tile(end + delta)
@@ -229,9 +227,7 @@ fn find_rail_station_end(
     }
 
     loop {
-        let new_tile = world
-            .dimensions
-            .tile_add(tile, delta);
+        let new_tile = world.dimensions.tile_add(tile, delta);
 
         if !world.is_tile_type(new_tile, TileType::MP_STATION)
             || world.get_station_index(new_tile) != sid
@@ -354,10 +350,7 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
     let mut res = 0;
 
     for i in 0..X_DIR.len() {
-        let neighbour_tile = tile
-            + world
-                .dimensions
-                .tile_offs_by_dir(dir[i]);
+        let neighbour_tile = tile + world.dimensions.tile_offs_by_dir(dir[i]);
         let trackbits = crate::track_func::track_status_to_track_bits(
             crate::movement::table(world.shared).get_tile_track_status_in_world(
                 world,
@@ -380,10 +373,7 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
             }
 
             /* If any track reaches our exit direction, set the bit in the lower byte */
-            if (trackbits
-                & crate::track_func::diagdir_reaches_tracks(
-                    diagdir[i],
-                ))
+            if (trackbits & crate::track_func::diagdir_reaches_tracks(diagdir[i]))
                 != crate::track_type::TrackBits::TRACK_BIT_NONE
             {
                 set_bit(&mut res, i as u8);

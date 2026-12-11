@@ -18,8 +18,8 @@ mod handle_tests {
     /// Failed native assertions seen by the isolated child.
     static FAILED: AtomicU32 = AtomicU32::new(0);
     extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
 
     #[test]
     #[allow(
@@ -663,8 +663,8 @@ mod bodies {
             static FAILED: Cell<u32> = const { Cell::new(0) };
         }
         extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-                FAILED.with(|f| f.set(f.get() + 1));
-            }
+            FAILED.with(|f| f.set(f.get() + 1));
+        }
         fn call(c: Call) {
             CALLS.with(|calls| calls.borrow_mut().push(c));
         }
@@ -1382,8 +1382,8 @@ mod bodies {
             static HEAD_FAILED: Cell<u32> = const { Cell::new(0) };
         }
         extern "C" fn record_head_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-                HEAD_FAILED.with(|f| f.set(f.get() + 1));
-            }
+            HEAD_FAILED.with(|f| f.set(f.get() + 1));
+        }
         /// `Vehicle::IsStoppedInDepot` asserts `this == this->First()`: the second part of
         /// a chain fails it once, and the head passes it.
         #[test]

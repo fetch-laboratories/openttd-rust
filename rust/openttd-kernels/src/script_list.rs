@@ -24,12 +24,12 @@ pub(crate) mod control;
 
 use crate::debug::debug;
 use crate::services_assert;
+use crate::services_assert::native_check;
 use crate::squirrel::{SQInteger, SQObjectType};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::ptr;
-use crate::services_assert::native_check;
 
 /// `MAX_VALUATE_OPS`: the number of ops a valuate or list filter function may consume.
 pub(crate) const MAX_VALUATE_OPS: SQInteger = 1_000_000;

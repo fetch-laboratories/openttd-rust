@@ -41,6 +41,7 @@ use crate::newgrf_spritegroup::{
     VarSpriteGroupScope,
 };
 use crate::services_assert;
+use crate::services_assert::native_assert;
 use crate::sprites::{
     PAL_NONE, PALETTE_MODIFIER_COLOUR, PALETTE_MODIFIER_TRANSPARENT, SPR_IMG_QUERY,
     SPRITE_MODIFIER_CUSTOM_SPRITE, SPRITE_MODIFIER_OPAQUE, SPRITE_WIDTH,
@@ -49,7 +50,6 @@ use crate::table::strings::{
     STR_NEWGRF_ERROR_INDPROD_CALLBACK, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT,
 };
 use std::ptr;
-use crate::services_assert::native_assert;
 
 /// `&grf_sprite->sprite` and `&grf_sprite->pal` of a `PalSpriteID`, which `StationChangeInfo`
 /// and the recolour export share with the layout readers.
@@ -685,10 +685,12 @@ pub(crate) fn read_sprite_layout<R: Read>(
 
         // When the Action1 sets are unknown, everything should be 0 (no spriteset usage) or
         // UINT16_MAX (some spriteset usage)
-        native_assert!(use_cur_spritesets
+        native_assert!(
+            use_cur_spritesets
                 || (is_consistent
                     && (*layout.consistent_max_offset == 0
-                        || *layout.consistent_max_offset == u32::from(u16::MAX))));
+                        || *layout.consistent_max_offset == u32::from(u16::MAX)))
+        );
 
         if !is_consistent || !(a2.registers_empty)(dts) {
             *layout.consistent_max_offset = 0;

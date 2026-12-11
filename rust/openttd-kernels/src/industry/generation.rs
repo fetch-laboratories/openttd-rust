@@ -14,6 +14,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::industry_type::{IndustryID, IndustryType};
 use crate::industrytype::{self, CheckProc, IndustryBehaviour, IndustryBehaviours};
 use crate::newgrf_industries::IndustryAvailabilityCallType;
+use crate::services_assert::native_assert;
 use crate::settings_type::IndustryDensity;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringParameterData};
@@ -21,7 +22,6 @@ use crate::table::strings::{
     STR_ERROR_NO_SUITABLE_PLACES_FOR_INDUSTRIES,
     STR_ERROR_NO_SUITABLE_PLACES_FOR_INDUSTRIES_EXPLANATION,
 };
-use crate::services_assert::native_assert;
 
 pub use crate::industrytype::IndustrySpec as SpecHandle;
 #[repr(C)]

@@ -3190,7 +3190,9 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 (s.set_flag)(c, GRFConfigFlag::Reserved, true);
             } else if stage == GrfLoadingStage::GLS_ACTIVATION {
                 (s.set_flag)(c, GRFConfigFlag::Reserved, false);
-                native_assert!((s.engine().get_file_by_grfid)((s.grfid)(c)) == unsafe { (*gps).grffile });
+                native_assert!(
+                    (s.engine().get_file_by_grfid)((s.grfid)(c)) == unsafe { (*gps).grffile }
+                );
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
                 crate::cargo_registry::build_cargo_translation_map(cur_grffile(s));
                 debug!(

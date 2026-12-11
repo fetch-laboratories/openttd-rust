@@ -19,8 +19,8 @@ use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
-use crate::tile_type::TileIndex;
 use crate::services_assert::native_assert;
+use crate::tile_type::TileIndex;
 
 /// The animation frame get/set helper of an `AnimationBase` (`Tframehelper`).
 pub trait AnimationFrameHelper<Tobj> {
@@ -138,11 +138,7 @@ pub trait AnimationBase {
                         callback,
                     );
                 }
-                animation_speed = crate::math::clamp(
-                    i32::from(callback & 0xFF),
-                    0,
-                    16,
-                ) as u8;
+                animation_speed = crate::math::clamp(i32::from(callback & 0xFF), 0, 16) as u8;
             }
         }
 

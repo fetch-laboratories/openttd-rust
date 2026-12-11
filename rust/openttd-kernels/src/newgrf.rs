@@ -946,8 +946,8 @@ mod tests {
         TRAININFO_VEHICLE_WIDTH.load(Ordering::Relaxed)
     }
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
+    }
 
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.

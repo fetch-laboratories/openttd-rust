@@ -14,8 +14,8 @@
 #![allow(unsafe_code)]
 use crate::map_func::Map;
 use crate::math::is_inside_bs;
-use crate::tile_type::TileIndex;
 use crate::services_assert::native_check;
+use crate::tile_type::TileIndex;
 
 /// `OrthogonalTileArea`: a rectangle of tiles, laid out as the native struct.
 #[repr(C)]
@@ -42,12 +42,7 @@ impl OrthogonalTileArea {
         clippy::cast_possible_truncation,
         reason = "OrthogonalTileArea(start, end) narrows the uint extents to uint16_t w and h"
     )]
-    pub fn from_corners(
-        map: Map,
-        size: u32,
-        start: TileIndex,
-        end: TileIndex,
-    ) -> Self {
+    pub fn from_corners(map: Map, size: u32, start: TileIndex, end: TileIndex) -> Self {
         native_check!(start < size);
         native_check!(end < size);
         let mut sx = map.tile_x(start);
@@ -244,12 +239,7 @@ impl DiagonalTileArea {
     /// Unsigned coordinate sums narrow to `int16_t` before the one-past-end step.
     #[must_use]
     #[allow(clippy::cast_possible_truncation)]
-    pub fn from_corners(
-        map: Map,
-        size: u32,
-        start: TileIndex,
-        end: TileIndex,
-    ) -> Self {
+    pub fn from_corners(map: Map, size: u32, start: TileIndex, end: TileIndex) -> Self {
         native_check!(start < size);
         native_check!(end < size);
         // Unfortunately we can't find a new base and make all a and b positive because
@@ -524,10 +514,6 @@ mod tests {
     const MAP: Map = Map::from_log_x(4);
     const SIZE: u32 = 128;
 
-    fn on_map(ok: bool) {
-        assert!(ok);
-    }
-
     #[test]
     fn diagonal_areas_follow_the_original_extents_order_and_clipping() {
         type Case = (u32, u32, i16, i16, &'static [u32], &'static [u32]);
@@ -601,13 +587,7 @@ mod tests {
         let a = TileArea::from_corners(MAP, SIZE, MAP.tile_xy(7, 5), MAP.tile_xy(2, 1));
         assert_eq!((a.tile.base(), a.w, a.h), (18, 6, 5));
         // Reversed corners iterate x-fast from the north corner.
-        let mut iter = TileIterator::create(
-            MAP,
-            SIZE,
-            MAP.tile_xy(3, 2),
-            MAP.tile_xy(2, 1),
-            false,
-        );
+        let mut iter = TileIterator::create(MAP, SIZE, MAP.tile_xy(3, 2), MAP.tile_xy(2, 1), false);
         let mut seen = Vec::new();
         while iter.tile() != TileIndex::INVALID {
             seen.push(iter.tile().base());
@@ -660,26 +640,33 @@ mod tests {
 
     #[test]
     fn zero_height_intersection_reports_the_assertion_and_wraps() {
+        if crate::services_assert::isolate_test_record(
+            "tilearea::tests::zero_height_intersection_reports_the_assertion_and_wraps",
+        ) {
+            return;
+        }
         // The original asserts after its zero-width return; a zero height at row 0 wraps.
         let flat = TileArea::new(TileIndex::from_base(3), 2, 0);
         let one = TileArea::new(TileIndex::from_base(3), 1, 1);
-        let failures = std::cell::Cell::new(0);
         let hit = flat.intersects(one, MAP);
-        assert_eq!((hit, failures.get()), (true, 1));
+        assert_eq!((hit, crate::services_assert::failure_count()), (true, 1));
     }
 
     #[test]
     fn corner_constructor_asserts_both_corners_are_on_the_map() {
+        if crate::services_assert::isolate_test_record(
+            "tilearea::tests::corner_constructor_asserts_both_corners_are_on_the_map",
+        ) {
+            return;
+        }
         // `OrthogonalTileArea(start, end)` asserts `start < Map::Size()` and `end < Map::Size()`.
-        let failures = std::cell::Cell::new(0);
-        let count = |ok: bool| failures.set(failures.get() + u32::from(!ok));
         let area = TileArea::from_corners(
             MAP,
             SIZE,
             TileIndex::from_base(SIZE),
             TileIndex::from_base(18),
         );
-        assert_eq!(failures.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         // Map::Size() is (0, 8) on the 16x8 map; the area still spans both corners.
         assert_eq!((area.tile.base(), area.w, area.h), (16, 3, 8));
         let _ = TileArea::from_corners(
@@ -688,7 +675,7 @@ mod tests {
             TileIndex::from_base(0),
             TileIndex::from_base(SIZE - 1),
         );
-        assert_eq!(failures.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     #[test]

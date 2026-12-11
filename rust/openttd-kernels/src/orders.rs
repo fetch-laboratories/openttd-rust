@@ -2127,7 +2127,9 @@ pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
         skip_to_next_real_order_index(v, list, s);
     }
 
-    native_assert!(c.cur_real_order_index().base() == 0 || c.cur_real_order_index() < num_orders(list));
+    native_assert!(
+        c.cur_real_order_index().base() == 0 || c.cur_real_order_index() < num_orders(list)
+    );
 
     /* Advance to next implicit order */
     loop {
@@ -2400,7 +2402,10 @@ pub(crate) fn measure_unbunching(v: VehicleRef, s: &Leaves) {
 pub(crate) fn add_to_shared(v: VehicleRef, shared_chain: VehicleRef, s: &Leaves) {
     let orders = vehicle_orders(v);
     let chain = vehicle_orders(shared_chain);
-    native_assert!(read_field!(orders, previous_shared).is_null() && read_field!(orders, next_shared).is_null());
+    native_assert!(
+        read_field!(orders, previous_shared).is_null()
+            && read_field!(orders, next_shared).is_null()
+    );
 
     // `shared_chain->orders`, created here where the chain has none.
     let list = if let Some(list) = order_list(shared_chain, s) {
@@ -2681,7 +2686,9 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                                 next.view()
                             } else {
                                 c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
-                                native_assert!(list.get_order_at(c.cur_implicit_order_index()).is_some());
+                                native_assert!(
+                                    list.get_order_at(c.cur_implicit_order_index()).is_some()
+                                );
                                 list.order(usize::from(c.cur_implicit_order_index().base()))
                                     .view()
                             };
@@ -2889,8 +2896,10 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
     let mut u = Some(first);
     delete_order_warnings(first, s);
     while let Some(shared) = u {
-        native_assert!(crate::vehicle_base::order_list(v.0.as_ptr())
-                == crate::vehicle_base::order_list(shared.0.as_ptr()));
+        native_assert!(
+            crate::vehicle_base::order_list(v.0.as_ptr())
+                == crate::vehicle_base::order_list(shared.0.as_ptr())
+        );
         let c = consist(shared);
 
         /* If there is added an order before the current one, we need
@@ -3011,8 +3020,10 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
     let mut u = Some(first);
     delete_order_warnings(first, s);
     while let Some(shared) = u {
-        native_assert!(crate::vehicle_base::order_list(v.0.as_ptr())
-                == crate::vehicle_base::order_list(shared.0.as_ptr()));
+        native_assert!(
+            crate::vehicle_base::order_list(v.0.as_ptr())
+                == crate::vehicle_base::order_list(shared.0.as_ptr())
+        );
         let c = consist(shared);
 
         if sel_ord == c.cur_real_order_index()
@@ -3775,9 +3786,11 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     let c = consist(v);
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v, s);
-    native_assert!(c.cur_implicit_order_index().base() == 0
+    native_assert!(
+        c.cur_implicit_order_index().base() == 0
             || c.cur_implicit_order_index()
-                < list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders));
+                < list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders)
+    );
     update_real_order_index_in(v, list);
 
     let mut order = list
@@ -4446,8 +4459,10 @@ pub(crate) fn cmd_move_order(
             /* Unbunching data is no longer valid. */
             c.reset_depot_unbunching();
 
-            native_assert!(crate::vehicle_base::order_list(v.0.as_ptr())
-                    == crate::vehicle_base::order_list(shared.0.as_ptr()));
+            native_assert!(
+                crate::vehicle_base::order_list(v.0.as_ptr())
+                    == crate::vehicle_base::order_list(shared.0.as_ptr())
+            );
             /* Update any possible open window of the vehicle */
             invalidate_vehicle_order(
                 shared,

@@ -816,8 +816,7 @@ impl World<'_> {
             /* If the river is descending and the adjacent tile has either one or three corners raised, we want to make it match the slope. */
             } else if is_inclined_slope(desired_slope) {
                 /* Don't break existing flat river tiles by terraforming under them. */
-                let river_direction =
-                    reverse_diag_dir(get_inclined_slope_direction(desired_slope));
+                let river_direction = reverse_diag_dir(get_inclined_slope_direction(desired_slope));
 
                 for d in
                     DiagDirDiff::range(DiagDirDiff::DIAGDIRDIFF_BEGIN, DiagDirDiff::DIAGDIRDIFF_END)
@@ -827,10 +826,8 @@ impl World<'_> {
                         continue;
                     }
 
-                    let other_tile = map.tile_add_by_diag_dir(
-                        tile,
-                        change_diag_dir(river_direction, d),
-                    );
+                    let other_tile =
+                        map.tile_add_by_diag_dir(tile, change_diag_dir(river_direction, d));
                     if view.is_water_tile(other_tile)
                         && view.is_river(other_tile)
                         && view.tile_flat(other_tile)
@@ -865,10 +862,7 @@ impl World<'_> {
             let slope_direction = get_inclined_slope_direction(cur_slope);
 
             let upstream_tile = map.tile_add_by_diag_dir(tile, slope_direction);
-            let downstream_tile = map.tile_add_by_diag_dir(
-                tile,
-                reverse_diag_dir(slope_direction),
-            );
+            let downstream_tile = map.tile_add_by_diag_dir(tile, reverse_diag_dir(slope_direction));
 
             /* Don't look outside the map. */
             if !view.is_valid_tile(upstream_tile) || !view.is_valid_tile(downstream_tile) {
@@ -1438,8 +1432,10 @@ impl World<'_> {
                 _ => {
                     let r = self.s.random();
 
-                    native_assert!(u32::from(self.settings().quantity_sea_lakes())
-                            != CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY);
+                    native_assert!(
+                        u32::from(self.settings().quantity_sea_lakes())
+                            != CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY
+                    );
                     // `(3 - quantity_sea_lakes) * 256` is int arithmetic, added to the uint.
                     let i = map.scale_by_size(
                         size_y,
@@ -1453,11 +1449,7 @@ impl World<'_> {
                     for _ in 0..i {
                         /* Make sure we do not overflow. */
                         self.generate_terrain(
-                            crate::math::clamp(
-                                i32::from(self.settings().terrain_type()),
-                                0,
-                                3,
-                            ),
+                            crate::math::clamp(i32::from(self.settings().terrain_type()), 0, 3),
                             0,
                         );
                     }

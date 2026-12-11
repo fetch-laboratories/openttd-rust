@@ -7,6 +7,7 @@ use crate::economy_type::ExpensesType;
 use crate::network_type::ClientID;
 use crate::order_type::CloneOptions;
 use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_ERROR_TOO_MANY_VEHICLES_IN_GAME, STR_ERROR_VEHICLE_IS_DESTROYED};
 use crate::tile_type::TileIndex;
@@ -14,7 +15,6 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use std::ffi::c_long;
-use crate::services_assert::native_assert;
 #[repr(C)]
 pub struct Services {
     pub build: &'static build::Services,

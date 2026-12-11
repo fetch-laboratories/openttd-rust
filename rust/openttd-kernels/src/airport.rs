@@ -8,8 +8,8 @@
 //! `airport.h` and `airport.cpp` values and helpers. `services.cpp` asserts every value.
 
 use crate::direction_type::{DirDiff, Direction};
-use crate::tile_type::{TILE_SIZE, TileIndex};
 use crate::services_assert::native_assert;
+use crate::tile_type::{TILE_SIZE, TileIndex};
 
 /* Some airport-related constants */
 
@@ -370,7 +370,9 @@ pub(crate) fn get_vehicle_pos_on_build(
     let mut i = 0_u32;
     loop {
         if TileIndex::from_base((s.hangar_tile)(st, i, spec)) == hangar_tile {
-            native_assert!((s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying());
+            native_assert!(
+                (s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying()
+            );
             return (s.fta_position)(apc, i);
         }
         i = i.wrapping_add(1);

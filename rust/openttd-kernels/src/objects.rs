@@ -42,6 +42,7 @@ use crate::newgrf_spritegroup::{
 use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services_assert::{native_assert, native_check};
 use crate::slope_type::{Foundation, Slope};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -62,7 +63,6 @@ use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr;
-use crate::services_assert::{native_assert, native_check};
 
 /// `ObjectSpec`: an object that isn't used for transport, industries or houses. Native.
 #[repr(C)]
@@ -221,10 +221,9 @@ pub(crate) fn restore_areas(areas: Vec<ClearedObjectArea>) {
 pub(crate) fn find_cleared_object(map: Map, tile: TileIndex) -> Option<usize> {
     let ta = TileArea::new(tile, 1, 1);
     with_state(|s| {
-        s.cleared_object_areas.iter().position(|coa| {
-            coa.area
-                .intersects(ta, map)
-        })
+        s.cleared_object_areas
+            .iter()
+            .position(|coa| coa.area.intersects(ta, map))
     })
 }
 
@@ -1963,9 +1962,7 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
             crate::witness::hit(crate::witness::OBJECT_LIGHTHOUSE);
             return true;
         }
-        tile += map
-            .dimensions
-            .tile_offs_by_diag_dir(dir);
+        tile += map.dimensions.tile_offs_by_diag_dir(dir);
         if !map.is_valid_tile(tile) {
             return false;
         }

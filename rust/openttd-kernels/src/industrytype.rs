@@ -13,10 +13,10 @@ use crate::newgrf::{CargoLabelChoice, GRFFile};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::StandardSpriteGroup;
+use crate::services_assert::native_check;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use crate::services_assert::native_check;
 
 /// `NUM_LANDSCAPE`.
 pub const NUM_LANDSCAPE: usize = crate::landscape_type::NUM_LANDSCAPE as usize;
@@ -617,20 +617,18 @@ crate::abi::layouts! {
 mod tests {
     #[test]
     fn spec_indices_follow_native_assertion_policy() {
+        if crate::services_assert::isolate_test_record(
+            "industrytype::tests::spec_indices_follow_native_assertion_policy",
+        ) {
+            return;
+        }
         let mut values = [0_u8; 2];
         let base = values.as_mut_ptr();
-        let mut assertions = 0;
-        assert_eq!(
-            super::spec_index(base, 1, 2),
-            base.wrapping_add(1)
-        );
-        assert_eq!(assertions, 0);
+        assert_eq!(super::spec_index(base, 1, 2), base.wrapping_add(1));
+        assert_eq!(crate::services_assert::failure_count(), 0);
         // A returning native handler models WITH_ASSERT off; do not dereference the invalid pointer.
-        assert_eq!(
-            super::spec_index(base, 2, 2),
-            base.wrapping_add(2)
-        );
-        assert_eq!(assertions, 1);
+        assert_eq!(super::spec_index(base, 2, 2), base.wrapping_add(2));
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(
             super::spec_index(base, u16::MAX, 2),
             base.wrapping_add(usize::from(u16::MAX))

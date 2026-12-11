@@ -29,6 +29,7 @@ use crate::newgrf_spritegroup::{
     VarSpriteGroupScope,
 };
 use crate::newgrf_storage::PersistentStorageRef;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
@@ -36,7 +37,6 @@ use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
-use crate::services_assert::native_assert;
 
 /// The scope state shared by `IndustriesScopeResolver` and `IndustryTileScopeResolver`.
 #[derive(Clone, Copy)]
@@ -1035,8 +1035,10 @@ impl ResolverContext {
     fn assert_tile(&self, s: &ResolverServices) {
         let map = crate::map_func::World::new(s.shared());
         native_assert!(!self.industry.is_null() && map.is_valid_tile(self.tile()));
-        native_assert!(self.index() == IndustryID::INVALID
-                || map.is_tile_type(self.tile(), crate::tile_type::TileType::MP_INDUSTRY));
+        native_assert!(
+            self.index() == IndustryID::INVALID
+                || map.is_tile_type(self.tile(), crate::tile_type::TileType::MP_INDUSTRY)
+        );
     }
     /// `IndustryTileScopeResolver::GetRandomBits`.
     pub(crate) fn tile_random_bits(&self, s: &ResolverServices) -> u32 {
@@ -1691,8 +1693,10 @@ pub(crate) fn get_industry_tile_callback(
     let map = crate::map_func::World::new(s.shared());
     let (industry, tile) = (args.indus, args.tile);
     native_assert!(!industry.is_null() && map.is_valid_tile(tile));
-    native_assert!(s.industry_id(industry) == IndustryID::INVALID
-            || map.is_tile_type(tile, crate::tile_type::TileType::MP_INDUSTRY));
+    native_assert!(
+        s.industry_id(industry) == IndustryID::INVALID
+            || map.is_tile_type(tile, crate::tile_type::TileType::MP_INDUSTRY)
+    );
 
     let mut object = IndustryTileResolverObject::new(s, args);
     object.resolve_callback(regs100)
@@ -1994,8 +1998,8 @@ mod tests {
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
     extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-        }
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
+    }
 
     thread_local! {
         /// Reads of `Industry::town` and of `Industry::index` through the bindings.

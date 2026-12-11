@@ -10,11 +10,11 @@ use crate::bitmath_func::{gb, has_bit, sb, toggle_bit};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 use crate::track_type::{Track, TrackBits};
-use crate::services_assert::{native_assert, native_check};
 
 /// Native `StationGfx`: index of station graphics (`_station_display_datas`).
 #[repr(transparent)]
@@ -558,16 +558,10 @@ mod tests {
     use crate::station_type::StationType;
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::TrackBits;
-    use std::cell::RefCell;
 
-    thread_local! {
-        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_check(condition: bool) {
-        CHECKS.with(|c| c.borrow_mut().push(condition));
-    }
+    /// The failed native assertions since the last call, each as the `false` it failed on.
     fn take_checks() -> Vec<bool> {
-        CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+        vec![false; crate::services_assert::take_failure_count()]
     }
 
     /// A shared table over a four-tile map whose native assertion records: tiles 0 and 1 are
@@ -622,6 +616,11 @@ mod tests {
     /// `TRACK_BIT_NONE` without the reservation. Both assert `HasStationRail(t)`.
     #[test]
     fn rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track() {
+        if crate::services_assert::isolate_test_record(
+            "station_map::tests::rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track",
+        ) {
+            return;
+        }
         let world = World::new(map());
         take_checks();
         for (tile, track) in [

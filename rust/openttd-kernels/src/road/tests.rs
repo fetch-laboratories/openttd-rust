@@ -565,24 +565,15 @@ mod controller {
         f.game().update_speed(part);
     }
 
-    extern "C" fn native_assert(condition: bool) {
-        assert!(!condition);
-        std::process::exit(ASSERTION_EXIT);
-    }
-    const ASSERTION_EXIT: i32 = 42;
-
     /// `RoadVehUpdateCache` asserts `v->type == VEH_ROAD`, then `v->IsFrontEngine()`,
     /// where the native build asserts. A non-front part fails the second: the native
-    /// assertion handler, which ends the child here, gets the failed condition before
+    /// assertion policy, which ends the child here, gets the failed condition before
     /// any `NewGRF` cache or length is touched.
     #[test]
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine() {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_of_a_part_asserts_that_it_is_the_front_engine";
-        const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = child(NAME, CHILD, "1").status().unwrap();
-            assert_eq!(status.code(), Some(ASSERTION_EXIT));
+        if crate::services_assert::isolate_test_exit(NAME) {
             return;
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
@@ -617,10 +608,7 @@ mod controller {
     #[allow(unsafe_code, reason = "stores to the fixture's record")]
     fn road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler() {
         const NAME: &str = "road::tests::controller::road_veh_update_cache_asserts_a_null_first_link_through_the_native_handler";
-        const CHILD: &str = "OPENTTD_ROAD_UPDATE_CACHE_FIRST_CHILD";
-        if std::env::var_os(CHILD).is_none() {
-            let status = child(NAME, CHILD, "1").status().unwrap();
-            assert_eq!(status.code(), Some(ASSERTION_EXIT));
+        if crate::services_assert::isolate_test_exit(NAME) {
             return;
         }
         extern "C" fn newgrf_with_cache() -> *const crate::newgrf_vehicle::Services {
@@ -661,17 +649,19 @@ mod controller {
     /// asserts `IsValidTrackdirForRoadVehicle` first.
     #[test]
     fn is_straight_road_trackdir_matches_the_original_over_every_trackdir() {
+        if crate::services_assert::isolate_test_record(
+            "road::tests::controller::is_straight_road_trackdir_matches_the_original_over_every_trackdir",
+        ) {
+            return;
+        }
         for dir in 0..16_u8 {
-            let failed = Cell::new(false);
-            let straight = crate::track_func::is_straight_road_trackdir(
-                Trackdir::from_underlying(dir),
-            );
-            assert!(!failed.get());
+            let straight =
+                crate::track_func::is_straight_road_trackdir(Trackdir::from_underlying(dir));
+            assert_eq!(crate::services_assert::failure_count(), 0);
             assert_eq!(straight, matches!(dir, 0 | 1 | 8 | 9), "trackdir {dir}");
         }
-        let failed = Cell::new(false);
         crate::track_func::is_straight_road_trackdir(Trackdir::INVALID_TRACKDIR);
-        assert!(failed.get());
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     /// The owners a scheduled bay arrival reaches: the bay's road stop, the station's
@@ -810,8 +800,8 @@ mod controller {
     /// Failed native assertions in the isolated child.
     static FAILED_CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
+        FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     extern "C" fn no_cargo(_: *mut crate::station::BaseStation) -> u64 {
         0
     }

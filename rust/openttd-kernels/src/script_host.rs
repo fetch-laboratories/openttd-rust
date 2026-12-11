@@ -24,8 +24,8 @@ use crate::road_type::RoadType;
 use crate::script_companymode;
 use crate::script_types::ScriptErrorType;
 use crate::services::{CommandCost, CommandServices};
-use crate::strings_type::StringID;
 use crate::services_assert::native_check;
+use crate::strings_type::StringID;
 
 /// Opaque native `ScriptInstance`.
 pub struct ScriptInstance {

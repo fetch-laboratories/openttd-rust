@@ -105,7 +105,10 @@ pub(crate) fn update_visual_effect(
             /* Avoid accidentally setting 'visual_effect' to the default value
              * Since bit 6 (disable effects) is set anyways, we can safely erase some bits. */
             if callback == u32::from(VisualEffect::VE_DEFAULT.to_underlying()) {
-                native_assert!(has_bit(callback, VisualEffect::VE_DISABLE_EFFECT.to_underlying()));
+                native_assert!(has_bit(
+                    callback,
+                    VisualEffect::VE_DISABLE_EFFECT.to_underlying()
+                ));
                 sb(
                     &mut callback,
                     VisualEffect::VE_TYPE_START.to_underlying(),
@@ -509,10 +512,12 @@ pub(crate) fn show_visual_effect(
                     VisualEffect::VE_TYPE_START.to_underlying(),
                     VisualEffect::VE_TYPE_COUNT.to_underlying(),
                 ) as u8);
-                native_assert!(effect_model
+                native_assert!(
+                    effect_model
                         != VisualEffectSpawnModel::from_underlying(
                             VisualEffect::VE_TYPE_DEFAULT.to_underlying(),
-                        )); // should have been resolved by UpdateVisualEffect
+                        )
+                ); // should have been resolved by UpdateVisualEffect
             }
 
             /* Show no smoke when:

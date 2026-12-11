@@ -32,6 +32,7 @@ use crate::industry_type::IndustryID;
 use crate::industrytype::NativeVec;
 use crate::map_func::Map;
 use crate::services::Services;
+use crate::services_assert::native_check;
 use crate::station_service::Service;
 use crate::station_type::StationID;
 use crate::station_type::{
@@ -41,7 +42,6 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::town_type::TownID;
 use StationRectMode as RectMode;
-use crate::services_assert::native_check;
 
 /// A native `Station`, distinct from the shared station/waypoint pool base.
 pub use crate::station_type::Station;
@@ -389,11 +389,7 @@ pub(crate) unsafe fn tile_is_in_catchment(
     tile: TileIndex,
     c: &Ctx<'_>,
 ) -> bool {
-    unsafe {
-        (*catchment(state))
-            .tiles
-            .has_tile(tile, c.map)
-    }
+    unsafe { (*catchment(state)).tiles.has_tile(tile, c.map) }
 }
 /// `rect.IsEmpty()` of a live station owner.
 /// # Safety
@@ -730,9 +726,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             {
                 // SAFETY: Live owner; immediate mutation.
                 unsafe {
-                    (*catchment(state))
-                        .tiles
-                        .set_tile(tile, c.map);
+                    (*catchment(state)).tiles.set_tile(tile, c.map);
                 };
             }
         }
@@ -790,9 +784,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         for tile2 in ta2.tiles(c.map) {
             // SAFETY: Live owner; immediate mutation.
             unsafe {
-                (*catchment(state))
-                    .tiles
-                    .set_tile(tile2, c.map);
+                (*catchment(state)).tiles.set_tile(tile2, c.map);
             };
         }
     }
@@ -1313,9 +1305,7 @@ pub(crate) fn get_platform_length_in_direction(
 
     loop {
         length = length.wrapping_add(1);
-        tile += w
-            .dimensions
-            .tile_offs_by_diag_dir(dir);
+        tile += w.dimensions.tile_offs_by_diag_dir(dir);
         if !w.is_compatible_train_station_tile(tile, start_tile) {
             return length;
         }
@@ -1341,9 +1331,7 @@ pub(crate) fn get_platform_length(
         ));
     }
 
-    let delta = w
-        .dimensions
-        .offs_by_axis(w.get_rail_station_axis(tile));
+    let delta = w.dimensions.offs_by_axis(w.get_rail_station_axis(tile));
 
     let mut t = tile;
     let mut len: u32 = 0;

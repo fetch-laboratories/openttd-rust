@@ -30,6 +30,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
+use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, is_steep_slope};
 use crate::slope_type::Slope;
 use crate::strings_func::get_encoded_string;
@@ -47,7 +48,6 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::tilearea::TileArea;
 use std::{cell::OnceCell, ffi::c_void, ptr};
-use crate::services_assert::native_assert;
 
 #[repr(C)]
 pub struct ConflictKinds {

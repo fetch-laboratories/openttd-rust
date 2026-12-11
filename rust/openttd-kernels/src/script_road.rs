@@ -678,9 +678,7 @@ fn neighbour_has_reachable_road(
     start_tile: TileIndex,
     neighbour: DiagDirection,
 ) -> bool {
-    let neighbour_tile =
-        w.dimensions
-            .tile_add_by_diag_dir(start_tile, neighbour);
+    let neighbour_tile = w.dimensions.tile_add_by_diag_dir(start_tile, neighbour);
     if !w.get_present_road_types(neighbour_tile).test(rt) {
         return false;
     }
@@ -739,9 +737,8 @@ pub(crate) fn get_road_depot_front_tile(w: &World<'_>, depot: TileIndex) -> Tile
     }
 
     depot
-        + w.dimensions.tile_offs_by_diag_dir(
-            w.get_road_depot_direction(depot),
-        )
+        + w.dimensions
+            .tile_offs_by_diag_dir(w.get_road_depot_direction(depot))
 }
 
 /// `ScriptRoad::GetRoadStationFrontTile`: gets the tile in front of a road station.
@@ -752,15 +749,13 @@ pub(crate) fn get_road_station_front_tile(w: &World<'_>, station: TileIndex) -> 
 
     if w.is_bay_road_stop_tile(station) {
         return station
-            + w.dimensions.tile_offs_by_diag_dir(
-                w.get_bay_road_stop_dir(station),
-            );
+            + w.dimensions
+                .tile_offs_by_diag_dir(w.get_bay_road_stop_dir(station));
     }
 
     station
-        - w.dimensions.offs_by_axis(
-            w.get_drive_through_stop_axis(station),
-        )
+        - w.dimensions
+            .offs_by_axis(w.get_drive_through_stop_axis(station))
 }
 
 /// `ScriptRoad::GetDriveThroughBackTile`: gets the tile at the other end of a drive through
@@ -771,9 +766,8 @@ pub(crate) fn get_drive_through_back_tile(w: &World<'_>, station: TileIndex) -> 
     }
 
     station
-        + w.dimensions.offs_by_axis(
-            w.get_drive_through_stop_axis(station),
-        )
+        + w.dimensions
+            .offs_by_axis(w.get_drive_through_stop_axis(station))
 }
 
 /// `ScriptRoad::_BuildRoadInternal`'s preconditions after the native mode check: the axis the

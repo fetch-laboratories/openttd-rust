@@ -24,9 +24,7 @@ pub(crate) fn octile_distance_cost(
     const DG_DIR_TO_X_OFFS: [i32; 4] = [-1, 0, 1, 0];
     const DG_DIR_TO_Y_OFFS: [i32; 4] = [0, 1, 0, -1];
 
-    let exitdir = usize::from(
-        trackdir_to_exitdir(start_td).to_underlying(),
-    );
+    let exitdir = usize::from(trackdir_to_exitdir(start_td).to_underlying());
 
     // `2 * TileX(..)` is unsigned; the sum converts back to `int`.
     let x1 = (2 * map.tile_x(start_tile))

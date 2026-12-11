@@ -146,8 +146,8 @@ mod tests {
 
     static FAILED: AtomicU32 = AtomicU32::new(0);
     extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED.fetch_add(1, Ordering::Relaxed);
+    }
 
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)` asserts `index < TAB_SIZE_NEWGRF` and returns
     /// `(64 << 11) + index` either way.

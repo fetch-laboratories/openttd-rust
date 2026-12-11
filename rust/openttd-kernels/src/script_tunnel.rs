@@ -44,9 +44,7 @@ pub(crate) fn get_other_tunnel_end(w: &World<'_>, mut tile: TileIndex) -> TileIn
         return TileIndex::INVALID;
     }
 
-    let delta = w
-        .dimensions
-        .tile_offs_by_diag_dir(direction);
+    let delta = w.dimensions.tile_offs_by_diag_dir(direction);
     loop {
         tile += delta;
         if !w.is_valid_tile(tile) {

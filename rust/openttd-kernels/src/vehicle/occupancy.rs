@@ -23,6 +23,7 @@ use crate::aircraft::AircraftSubType;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::services::{CommandCost, CommandServices, Cost};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_TRAIN_IN_THE_WAY;
 use crate::tile_type::{TILE_SIZE, TileIndex};
@@ -31,7 +32,6 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_type::VehicleType;
 use std::ptr;
-use crate::services_assert::native_assert;
 
 // Size of the hash, 6 = 64 x 64, 7 = 128 x 128. Larger sizes will (in theory) reduce hash
 // lookup times at the expense of memory usage.

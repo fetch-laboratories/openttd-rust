@@ -429,9 +429,7 @@ impl Ctx<'_> {
     /// `TileOffsByAxis(OtherAxis(axis))`, as the unsigned pattern of its `TileIndexDiff`.
     fn offs_by_other_axis(&self, axis: Axis) -> u32 {
         self.map()
-            .offs_by_axis(
-                crate::direction_func::other_axis(axis),
-            )
+            .offs_by_axis(crate::direction_func::other_axis(axis))
             .cast_unsigned()
     }
     /// The common checks of `CmdBuildRailWaypoint` and `CmdBuildRoadWaypoint` after

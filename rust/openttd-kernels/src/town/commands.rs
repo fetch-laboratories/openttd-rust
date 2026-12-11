@@ -14,6 +14,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::objects::ObjectServices;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
+use crate::services_assert::native_check;
 use crate::slope_func::is_steep_slope;
 use crate::station::BaseStation;
 use crate::station::Station;
@@ -36,7 +37,6 @@ use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 use std::cell::OnceCell;
-use crate::services_assert::native_check;
 #[repr(C)]
 pub struct Relation {
     pub next: u32,
@@ -529,11 +529,11 @@ impl<'a> Commands<'a> {
             return false;
         }
         let adjacent = tile
-            + self.map().tile_offs_by_diag_dir(
-                crate::direction_func::reverse_diag_dir(
+            + self
+                .map()
+                .tile_offs_by_diag_dir(crate::direction_func::reverse_diag_dir(
                     crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(tile),
-                ),
-            );
+                ));
         let owns = |at: TileIndex| {
             self.tile_type(at) == TileType::MP_ROAD
                 && crate::tile_map::is_tile_owner(self.shared, at, crate::company_type::Owner::TOWN)
@@ -546,11 +546,11 @@ impl<'a> Commands<'a> {
         let end = crate::map_func::World::new(self.shared).get_other_tunnel_bridge_end(tile);
         // The other end's direction is added to this tile, not to the other end.
         owns(
-            tile + self.map().tile_offs_by_diag_dir(
-                crate::direction_func::reverse_diag_dir(
+            tile + self
+                .map()
+                .tile_offs_by_diag_dir(crate::direction_func::reverse_diag_dir(
                     crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(end),
-                ),
-            ),
+                )),
         )
     }
     /// Delete a town (`CmdDeleteTown`, scenario editor or worldgen only).
@@ -917,11 +917,7 @@ pub(crate) unsafe fn cmd_town_rating(
         c.error(out);
         return;
     }
-    let rating = crate::math::clamp(
-        i32::from(rating),
-        RATING_MINIMUM,
-        RATING_MAXIMUM,
-    ) as i16;
+    let rating = crate::math::clamp(i32::from(rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
             (*t.state).simulation.ratings[usize::from(company_id.base())] = rating;
@@ -1244,8 +1240,10 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
                 TileType::MP_HOUSE => {
                     native_check!(TownID::from_base((c.shared.town_index)(tile.base())) != t.id);
                 }
-                TileType::MP_ROAD => native_check!(!c.town_owned_road(tile)
-                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id),
+                TileType::MP_ROAD => native_check!(
+                    !c.town_owned_road(tile)
+                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id
+                ),
                 TileType::MP_TUNNELBRIDGE => {
                     native_check!(!c.test_town_owns_bridge(tile, t));
                 }

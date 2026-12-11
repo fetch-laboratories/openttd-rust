@@ -16,9 +16,9 @@ use crate::newgrf_commons::CargoGRFFileProps;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::vehicle::EngineRef;
 use std::ffi::c_void;
-use crate::services_assert::native_assert;
 crate::abi::shared_records! {
     fn abi_record;
     /// Sorted cargo key and borrowed sprite group.

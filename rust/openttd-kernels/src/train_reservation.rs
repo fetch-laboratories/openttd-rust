@@ -199,11 +199,11 @@ impl<'a> Game<'a> {
     }
 
     /// `CFollowTrackRail ft(v)`.
-    fn follower(&self, v: Handle) -> CFollowTrackT {
-        self.follower_override(v, RailTypes::INVALID_RAILTYPES)
+    fn follower(v: Handle) -> CFollowTrackT {
+        Self::follower_override(v, RailTypes::INVALID_RAILTYPES)
     }
     /// `CFollowTrackRail ft(v, railtype_override)`.
-    fn follower_override(&self, v: Handle, railtype_override: RailTypes) -> CFollowTrackT {
+    fn follower_override(v: Handle, railtype_override: RailTypes) -> CFollowTrackT {
         CFollowTrackT::vehicle(
             TransportType::TRANSPORT_RAIL,
             Some(v.vehicle()),
@@ -329,15 +329,11 @@ impl<'a> Game<'a> {
     }
     /// `TileAddByDiagDir(tile, dir)`.
     fn tile_add_by_diag_dir(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
-        self.world
-            .dimensions
-            .tile_add_by_diag_dir(tile, dir)
+        self.world.dimensions.tile_add_by_diag_dir(tile, dir)
     }
     /// `TileOffsByDiagDir(dir)`.
     fn tile_offs_by_diag_dir(&self, dir: DiagDirection) -> crate::map_type::TileIndexDiff {
-        self.world
-            .dimensions
-            .tile_offs_by_diag_dir(dir)
+        self.world.dimensions.tile_offs_by_diag_dir(dir)
     }
     /// `GetTileTrackStatus(tile, TRANSPORT_RAIL, 0)`.
     fn get_tile_track_status(&self, tile: TileIndex) -> TrackStatus {
@@ -503,7 +499,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
         return;
     }
 
-    let mut ft = g.follower(v);
+    let mut ft = Game::follower(v);
     if !ft.follow(g.services, v.vehicle().tile(), td) {
         return;
     }
@@ -511,10 +507,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
     if !g.has_reserved_tracks(ft.new_tile, trackdir_bits_to_track_bits(ft.new_td_bits)) {
         /* Next tile is not reserved. */
         if ft.new_td_bits.kill_first_bit() == TrackdirBits::TRACKDIR_BIT_NONE
-            && g.has_pbs_signal_on_trackdir(
-                ft.new_tile,
-                find_first_trackdir(ft.new_td_bits),
-            )
+            && g.has_pbs_signal_on_trackdir(ft.new_tile, find_first_trackdir(ft.new_td_bits))
         {
             /* If the next tile is a PBS signal, try to make a reservation. */
             let mut tracks = trackdir_bits_to_track_bits(ft.new_td_bits);
@@ -585,9 +578,7 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
     };
 
     /* Can't be holding a reservation if we enter a depot. */
-    if g.is_rail_depot_tile(tile)
-        && trackdir_to_exitdir(td) != g.get_rail_depot_direction(tile)
-    {
+    if g.is_rail_depot_tile(tile) && trackdir_to_exitdir(td) != g.get_rail_depot_direction(tile) {
         return;
     }
     if v.track() == TrackBits::TRACK_BIT_DEPOT {
@@ -601,14 +592,11 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
         }
     }
     /* Don't free reservation if it's not ours. */
-    if tracks_overlap(
-        g.get_reserved_trackbits(tile)
-            | track_to_track_bits(trackdir_to_track(td)),
-    ) {
+    if tracks_overlap(g.get_reserved_trackbits(tile) | track_to_track_bits(trackdir_to_track(td))) {
         return;
     }
 
-    let mut ft = g.follower_override(v, g.get_all_compatible_rail_types(v.railtypes()));
+    let mut ft = Game::follower_override(v, g.get_all_compatible_rail_types(v.railtypes()));
     while ft.follow(g.services, tile, td) {
         tile = ft.new_tile;
         let mut bits = ft.new_td_bits & track_bits_to_trackdir_bits(g.get_reserved_trackbits(tile));
@@ -621,9 +609,7 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
 
         if g.is_tile_type(tile, TileType::MP_RAILWAY) {
             if g.has_signal_on_trackdir(tile, td)
-                && !crate::rail_map::is_pbs_signal(
-                    g.get_signal_type(tile, trackdir_to_track(td)),
-                )
+                && !crate::rail_map::is_pbs_signal(g.get_signal_type(tile, trackdir_to_track(td)))
             {
                 /* Conventional signal along trackdir: remove reservation and stop. */
                 g.unreserve_rail_track(tile, trackdir_to_track(td));
@@ -679,7 +665,7 @@ fn extend_train_reservation(
     crate::witness::hit(crate::witness::TRAIN_CONTROLLER_EXTENSION);
     let origin = g.follow_train_reservation(v, None);
 
-    let mut ft = g.follower(v);
+    let mut ft = Game::follower(v);
 
     let mut signals_set_to_red: Vec<(TileIndex, Trackdir)> = Vec::new();
 
@@ -1005,10 +991,7 @@ pub(crate) fn choose_train_track(
         let track = find_first_track(tracks);
         /* We need to check for signals only here, as a junction tile can't have signals. */
         if track != Track::INVALID_TRACK
-            && g.has_pbs_signal_on_trackdir(
-                tile,
-                track_enterdir_to_trackdir(track, enterdir),
-            )
+            && g.has_pbs_signal_on_trackdir(tile, track_enterdir_to_trackdir(track, enterdir))
         {
             do_track_reservation = true;
             changed_signal = true;
@@ -1184,14 +1167,12 @@ pub(crate) fn choose_train_track(
             reason = "the original's (TrackdirBits) cast of the track status"
         )]
         let status = TrackdirBits::from_underlying(g.get_tile_track_status(next_tile) as u16);
-        let mut reachable =
-            trackdir_bits_to_track_bits(status) & diagdir_reaches_tracks(exitdir);
+        let mut reachable = trackdir_bits_to_track_bits(status) & diagdir_reaches_tracks(exitdir);
         if g.rail_90_deg_turn_disallowed(
             g.get_tile_rail_type(res_dest.tile),
             g.get_tile_rail_type(next_tile),
         ) {
-            reachable &=
-                !track_crosses_tracks(trackdir_to_track(res_dest.trackdir));
+            reachable &= !track_crosses_tracks(trackdir_to_track(res_dest.trackdir));
         }
 
         /* Get next order with destination. */
@@ -1345,8 +1326,7 @@ pub(crate) fn try_path_reserve(
         g.get_tile_rail_type(origin.tile),
         g.get_tile_rail_type(new_tile),
     ) {
-        reachable &=
-            !track_crosses_tracks(trackdir_to_track(origin.trackdir));
+        reachable &= !track_crosses_tracks(trackdir_to_track(origin.trackdir));
     }
 
     let (_, res_made) = choose_train_track(g, v, new_tile, exitdir, reachable, true, mark_as_stuck);
@@ -1414,10 +1394,7 @@ pub(crate) fn reserve_track_under_consist(g: &Game, this: Handle) {
             }
             TrackBits::TRACK_BIT_DEPOT => {}
             _ => {
-                g.try_reserve_rail_track(
-                    u.vehicle().tile(),
-                    track_bits_to_track(u.track()),
-                );
+                g.try_reserve_rail_track(u.vehicle().tile(), track_bits_to_track(u.track()));
             }
         }
         u = u.next();

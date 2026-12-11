@@ -574,9 +574,8 @@ pub(crate) const RAIL_MAP: crate::services::RailMapServices = crate::services::R
 };
 
 /// `crate::signal::SignalServices` with every callback unreachable.
-pub(crate) const SIGNALS: crate::signal::SignalServices = crate::signal::SignalServices {
-    assertions: false,
-};
+pub(crate) const SIGNALS: crate::signal::SignalServices =
+    crate::signal::SignalServices { assertions: false };
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
 pub(crate) const LANDSCAPE: crate::landscape_cmd::LandscapeServices =

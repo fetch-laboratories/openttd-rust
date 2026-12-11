@@ -179,10 +179,6 @@ extern "C" fn industry_by_id(index: IndustryID) -> *mut ShellHandle {
     }
     shell().cast()
 }
-/// `assert(condition)`: the fixture's lookups hold.
-extern "C" fn native_assert(condition: bool) {
-    assert!(condition);
-}
 /// The fixture's industry `Industry::index`.
 extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
     IndustryID::from_base(0)

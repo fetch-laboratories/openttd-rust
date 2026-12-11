@@ -40,6 +40,7 @@ use crate::order_type::{
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
 use crate::station::Station;
 use crate::station_type::StationHadVehicleOfType;
@@ -61,7 +62,6 @@ use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use crate::services_assert::{native_assert, native_check};
 
 #[cfg(test)]
 mod tests;
@@ -528,7 +528,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 .cast_signed(),
         )
     }
-    fn clamp(&self, a: i32, min: i32, max: i32) -> i32 {
+    fn clamp(a: i32, min: i32, max: i32) -> i32 {
         crate::math::clamp(a, min, max)
     }
     /// `TileVirtXY(x, y)` of `int` coordinates.
@@ -739,7 +739,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         crate::vehicle::get_new_vehicle_pos(v.base(), self.dims())
     }
     /// `GetDirectionTowards(v, x, y)`.
-    fn get_direction_towards(&self, v: Vehicle, x: i32, y: i32) -> Direction {
+    fn get_direction_towards(v: Vehicle, x: i32, y: i32) -> Direction {
         crate::vehicle::get_direction_towards(v.base(), x, y)
     }
     fn random(&self) -> u32 {
@@ -1108,8 +1108,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let u = next_part(b);
 
         let (max_x, max_y) = self.map_max_xy();
-        let safe_x = self.clamp(x, 0, max_x);
-        let mut safe_y = self.clamp(y.wrapping_sub(1), 0, max_y);
+        let safe_x = Self::clamp(x, 0, max_x);
+        let mut safe_y = Self::clamp(y.wrapping_sub(1), 0, max_y);
         u.set_x_pos(x);
         u.set_y_pos(
             y.wrapping_sub(
@@ -1119,7 +1119,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             ),
         );
 
-        safe_y = self.clamp(u.y_pos(), 0, max_y);
+        safe_y = Self::clamp(u.y_pos(), 0, max_y);
         u.set_z_pos(self.get_slope_pixel_z(safe_x, safe_y));
         Self::call(|| unsafe { (self.leaves.copy_sprite)(u, b) }); // the shadow is never coloured
 
@@ -1297,8 +1297,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// This function is needed because aircraft can leave the mapborders.
     fn get_tile_height_below_aircraft(&self, v: VehicleRef) -> i32 {
         let (max_x, max_y) = self.map_max_xy();
-        let safe_x = self.clamp(v.x_pos(), 0, max_x);
-        let safe_y = self.clamp(v.y_pos(), 0, max_y);
+        let safe_x = Self::clamp(v.x_pos(), 0, max_x);
+        let safe_y = Self::clamp(v.y_pos(), 0, max_y);
         crate::tile_map::tile_height_in(&self.map, self.tile_virt_xy(safe_x, safe_y))
             .wrapping_mul(TILE_HEIGHT)
             .cast_signed()
@@ -1478,10 +1478,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         };
         dir = change_diag_dir(
             dir,
-            diag_dir_difference(
-                DiagDirection::DIAGDIR_NE,
-                dir_to_diag_dir(rotation),
-            ),
+            diag_dir_difference(DiagDirection::DIAGDIR_NE, dir_to_diag_dir(rotation)),
         );
         self.entry_points(apc, dir)
     }
@@ -1689,7 +1686,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return true;
         }
 
-
         /* At final pos? */
         if dist == 0 {
             /* Change direction smoothly to final direction. */
@@ -1794,7 +1790,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 } else {
                     /* Turn. Do it slowly if in the air. */
                     let newdir =
-                        self.get_direction_towards(v, x + i32::from(amd.x), y + i32::from(amd.y));
+                        Self::get_direction_towards(v, x + i32::from(amd.x), y + i32::from(amd.y));
                     if newdir != b.direction() {
                         if amd.flags.test(AirportMovingDataFlag::SLOW_TURN)
                             && v.number_consecutive_turns() < 8
@@ -1961,8 +1957,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if v.crashed_counter() < 500 && st.is_null() && v.crashed_counter().is_multiple_of(3) {
             let (max_x, max_y) = self.map_max_xy();
             let z = self.get_slope_pixel_z(
-                self.clamp(b.x_pos(), 0, max_x),
-                self.clamp(b.y_pos(), 0, max_y),
+                Self::clamp(b.x_pos(), 0, max_x),
+                Self::clamp(b.y_pos(), 0, max_y),
             );
             b.set_z_pos(b.z_pos() - 1);
             if b.z_pos() <= z {
@@ -1984,10 +1980,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     DirDiff::DIRDIFF_45RIGHT,
                 ];
 
-                b.set_direction(change_dir(
-                    b.direction(),
-                    DELTA[gb(r, 16, 2) as usize],
-                ));
+                b.set_direction(change_dir(b.direction(), DELTA[gb(r, 16, 2) as usize]));
                 self.set_aircraft_position(v, b.x_pos(), b.y_pos(), b.z_pos());
                 r = self.random();
                 Self::create_effect_vehicle_rel(

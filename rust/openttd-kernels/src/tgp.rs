@@ -675,8 +675,7 @@ fn height_map_curves(hm: &mut HeightMap, s: &Services, level: u32) {
     // Set up a grid to choose curve maps based on location; attempt to get a somewhat square grid
     let factor = (hm.size_x as f32 / hm.size_y as f32).sqrt();
     // `(uint)Clamp((int)(side + 0.5), 1, 128)` of each float side of the grid.
-    let grid =
-        |side: f32| crate::math::clamp((f64::from(side) + 0.5) as i32, 1, 128) as u32;
+    let grid = |side: f32| crate::math::clamp((f64::from(side) + 0.5) as i32, 1, 128) as u32;
     let sx = grid((1_i32 << level) as f32 * factor);
     let sy = grid((1_i32 << level) as f32 / factor);
     let mut c = vec![0_u8; sx as usize * sy as usize];
@@ -1240,11 +1239,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
     let hm = unsafe { &mut *HEIGHT_MAP.get() };
     for y in 0..hm.size_y {
         for x in 0..hm.size_x {
-            let height = crate::math::clamp(
-                h2i(*hm.height(x as u32, y as u32)),
-                0,
-                max_height,
-            );
+            let height = crate::math::clamp(h2i(*hm.height(x as u32, y as u32)), 0, max_height);
             tgen_set_tile_height(
                 world,
                 &view,
@@ -1265,8 +1260,8 @@ mod tests {
 
     static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
     extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
-            FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-        }
+        FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
+    }
 
     /// `AllocHeightMap` asserts that the height map is empty (`tgp.cpp:328`), and
     /// `HeightMapMakeHistogram` that each height lies within the bounds it is given
