@@ -158,17 +158,10 @@ pub(crate) fn run(s: &Services, job: *mut Job) {
     let cargo = Job::cargo(job);
     // SAFETY: The module's contract: the process-lifetime cargo table, which the worker reads
     // without the registry's mutable state.
-    let classes = crate::cargotype::cargo_spec_get(unsafe { &*s.cargo }, cargo)
-        .classes()
-        .base();
+    let classes = crate::cargotype::cargo_spec_get(unsafe { &*s.cargo }, cargo).classes();
     // SAFETY: The module's contract: `job` is live from its spawn to its join.
     unsafe {
-        job::run(
-            job,
-            CargoClasses::from_base(classes),
-            (s.shared.map_max_x)(),
-            (s.shared.map_max_y)(),
-        );
+        job::run(job, classes, (s.shared.map_max_x)(), (s.shared.map_max_y)());
     }
 }
 

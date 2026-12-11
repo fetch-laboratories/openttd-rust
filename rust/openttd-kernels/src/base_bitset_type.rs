@@ -117,7 +117,7 @@ macro_rules! impl_bitset_ops {
         impl std::ops::BitOr for $name {
             type Output = Self;
             fn bitor(self, other: Self) -> Self {
-                Self(self.0 | other.0)
+                self.union(other)
             }
         }
         impl std::ops::BitAnd for $name {

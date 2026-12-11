@@ -143,7 +143,7 @@ fn join_company(s: &Services) -> CompanyID {
     CompanyID::from_base(unsafe { s.join_company.read() })
 }
 /// `_network_join_status`.
-fn set_join_status(s: &Services, value: NetworkJoinStatus) {
+pub(crate) fn set_join_status(s: &Services, value: NetworkJoinStatus) {
     unsafe { s.join_status.write(value.to_underlying()) };
 }
 /// `_network_own_client_id`.
@@ -151,7 +151,7 @@ pub(crate) fn own_client_id(s: &Services) -> ClientID {
     ClientID::from_underlying(unsafe { s.own_client_id.read() })
 }
 /// Stores `_network_own_client_id`.
-fn set_own_client_id(s: &Services, client_id: ClientID) {
+pub(crate) fn set_own_client_id(s: &Services, client_id: ClientID) {
     unsafe { s.own_client_id.write(client_id.to_underlying()) };
 }
 /// A packet of `kind` with no payload, sent to the server.

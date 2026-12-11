@@ -277,12 +277,10 @@ pub(crate) fn join_end(s: &Services, f: &FrameServices) {
     initialize(s, f, true);
     (s.remember_joined_server)((s.join_connection)());
     debug!(net, 9, "status = CONNECTING");
-    unsafe {
-        f.client.join_status.write(
-            crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING
-                .to_underlying(),
-        );
-    };
+    crate::network_client::set_join_status(
+        f.client,
+        crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING,
+    );
     (f.client.show_join_window)();
     (s.create_client_connecter)();
 }
@@ -429,12 +427,8 @@ pub(crate) fn server_start_after_close(
     (s.set_network_server)(true);
     (s.set_networking)(true);
     crate::network_frame::server_started();
-    unsafe {
-        f.client
-            .own_client_id
-            .write(ClientID::CLIENT_ID_SERVER.to_underlying());
-        f.connection.clients_connected.write(0);
-    }
+    crate::network_client::set_own_client_id(f.client, ClientID::CLIENT_ID_SERVER);
+    unsafe { f.connection.clients_connected.write(0) };
     init_game_info(s, f, session);
     if f.command.company.shared.settings().server_game_type()
         != ServerGameType::SERVER_GAME_TYPE_LOCAL
@@ -473,11 +467,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     } else {
         let company_services = f.command.company;
         let id = crate::company::get_first_playable_company_id(company_services);
-        let company = if (company_services.shared.company_valid)(id.base()) {
-            (company_services.identity.company)(id)
-        } else {
-            std::ptr::null_mut()
-        };
+        let company = (company_services.identity.company_if_valid)(id);
         let info = crate::network_connection::ClientInfo::get_by_client_id(
             f.command.company.shared,
             ClientID::CLIENT_ID_SERVER,
