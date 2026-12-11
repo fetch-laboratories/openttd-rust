@@ -232,6 +232,17 @@ class Scalars:
             module, rust = self.absolute(*self.imports[module][rust])
         return None
 
+    def record(self, module: str, rust: str, records: dict[str, str]) -> str | None:
+        """The C++ name of the record a type written in `module` names, by its final name,
+        or None; a qualified scalar is that scalar, whatever record shares its final name."""
+        if self.qualified_scalar(module, rust):
+            return None
+        return records.get(rust.split("::")[-1])
+
+    def qualified_scalar(self, module: str, rust: str) -> bool:
+        """Whether a type written in `module` is a path to a scalar wrapper or alias."""
+        return "::" in rust and self.definition(module, rust) is not None
+
     def resolve(self, module: str, rust: str) -> str:
         """The primitive a field type written in `module` carries, or the name unchanged."""
         seen: set[tuple[str, str]] = set()
@@ -255,15 +266,19 @@ def shared_records(
     for _, source in sources:
         opaque.update(OPAQUE.findall(source))
     found: list[tuple[str, str, str, str, str, str]] = []
-    for path, source in sources:
-        file_module = module_path(path, root / "rust/openttd-kernels/src")
-        for module, text in module_texts(source, file_module):
-            for block in RECORDS.findall(text):
-                block = re.sub(r"#\[[^\]]*\]", "", block)
-                found += [
-                    (cpp, group, rust, body, kind, module)
-                    for cpp, group, kind, rust, body in RECORD.findall(block)
-                ]
+    src = root / "rust/openttd-kernels/src"
+    texts = [
+        pair
+        for path, source in sources
+        for pair in module_texts(source, module_path(path, src))
+    ]
+    for module, text in texts:
+        for block in RECORDS.findall(text):
+            block = re.sub(r"#\[[^\]]*\]", "", block)
+            found += [
+                (cpp, group, rust, body, kind, module)
+                for cpp, group, kind, rust, body in RECORD.findall(block)
+            ]
     names = {rust: cpp for cpp, _, rust, _, _, _ in found}
     pointer_names = {
         declaration.rust: declaration.cpp for declaration in declarations(root)
@@ -291,18 +306,18 @@ def shared_records(
         pointer = re.fullmatch(r"\*(mut|const)\s+(.+)", rust)
         if pointer:
             written = pointer[2].strip()
-            target = written.split("::")[-1]
-            if "::" in written and scalars.definition(module, written):
-                target = native(written, module)
-            elif target in pointer_names:
-                target = pointer_names[target]
-            elif target not in opaque:
-                target = native(written, module)
+            # A record by its C++ name, an opaque type by its name, a scalar by its integer.
+            name = written.split("::")[-1]
+            opaque_name = name in opaque and not scalars.qualified_scalar(
+                module, written
+            )
+            target = scalars.record(module, written, pointer_names) or (
+                name if opaque_name else native(written, module)
+            )
             return f"{'const ' if pointer[1] == 'const' else ''}{target} *"
-        # A qualified scalar is that scalar, whatever record shares its final name.
-        qualified = "::" in rust and scalars.definition(module, rust) is not None
-        if not qualified and rust.split("::")[-1] in names:
-            return names[rust.split("::")[-1]]
+        record = scalars.record(module, rust, names)
+        if record is not None:
+            return record
         rust = scalars.resolve(module, rust).split("::")[-1]
         if rust not in PRIMITIVES:
             raise ValueError(f"unsupported record field type: {rust}")
