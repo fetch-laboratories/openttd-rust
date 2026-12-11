@@ -79,7 +79,6 @@ OpenTTDByteSpan RustVehicleName(void *shell) noexcept
 void RustVehicleClearName(void *shell) noexcept { static_cast<Vehicle *>(shell)->name.clear(); }
 void RustVehicleSetName(void *shell, OpenTTDByteSpan name) noexcept { static_cast<Vehicle *>(shell)->name.assign(reinterpret_cast<const char *>(name.data), name.size); }
 
-bool RustVehicleInDepot(const Vehicle *v) noexcept { return v->IsInDepot(); }
 
 
 void RustVehicleSetCargoCap(OpenTTDVehicle *v, uint16_t cap) noexcept { VehicleOf(v)->Record().cargo_cap = cap; }

@@ -17,8 +17,6 @@ struct OpenTTDShipPath;
 /** What a search reads from the ship, its engine and the settings; native tests fill it themselves. */
 struct OpenTTDShipYapfInput {
 	uint32_t tile, dest_tile;
-	uint8_t order_type;
-	uint16_t order_destination;
 	uint8_t direction;
 	uint16_t max_speed;
 	uint8_t ocean_speed_frac, canal_speed_frac;
@@ -32,9 +30,11 @@ uint8_t openttd_rust_ship_path_get(const OpenTTDShipPath *, size_t);
 void openttd_rust_ship_path_set(OpenTTDShipPath *, size_t, uint8_t);
 void openttd_rust_ship_path_push(OpenTTDShipPath *, uint8_t);
 void openttd_rust_ship_path_clear(OpenTTDShipPath *);
-/* Native test probes: the production searches over a test's own input, and the ship node list's heap. */
+/* Native test probes: the production searches over a test's own input and a ship whose current order the probe gives, and the ship node list's heap. */
 struct OpenTTDShipYapfProbe {
 	OpenTTDShipYapfInput input;
+	uint8_t order_type;
+	uint16_t order_destination;
 	uint8_t state, trackdir, path_found, best_origin_dir;
 };
 uint8_t openttd_test_ship_choose_ship_track(const OpenTTDSharedServices *, OpenTTDShipYapfProbe *, uint32_t, uint16_t, uint16_t, OpenTTDShipPath *);

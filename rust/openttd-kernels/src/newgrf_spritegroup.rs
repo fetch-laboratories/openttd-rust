@@ -45,6 +45,7 @@ use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_storage::TemporaryStorageArray;
 use crate::services_assert;
+use crate::town::resolver::RustTownHolder;
 use crate::witness;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -1200,7 +1201,11 @@ impl ResolverObject {
         unsafe {
             let native = (*ro).native;
             if native.is_null() {
-                let holder = industry::rust_town_holder((*ro).scopes.state);
+                let object = (*ro)
+                    .scopes
+                    .state
+                    .cast::<industry::IndustriesResolverObject<'_>>();
+                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
                 industry::get_town(industries_scope, holder, &*s.industry)
             } else {
                 let holder = crate::town::resolver::NativeTownHolder::new(
@@ -1234,7 +1239,8 @@ impl ResolverObject {
         unsafe {
             let native = (*ro).native;
             if native.is_null() {
-                let holder = station::rust_town_holder((*ro).scopes.state);
+                let object = (*ro).scopes.state.cast::<station::StationResolverObject>();
+                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
                 station::get_town(station_scope, holder)
             } else {
                 let holder = station::native_town_holder(native.cast());
@@ -1264,7 +1270,11 @@ impl ResolverObject {
         unsafe {
             let native = (*ro).native;
             if native.is_null() {
-                let holder = roadstop::rust_town_holder((*ro).scopes.state);
+                let object = (*ro)
+                    .scopes
+                    .state
+                    .cast::<roadstop::RoadStopResolverObject>();
+                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
                 roadstop::get_town(roadstop_scope, holder)
             } else {
                 let holder = roadstop::native_town_holder(native.cast());
@@ -1412,6 +1422,44 @@ impl ResolverObject {
                 _ => 0,
             }
         }
+    }
+}
+
+/// The methods every resolver object inherits from `ResolverObject`, for a Rust-built object
+/// that names its sprite-group table. `'t` is the table's lifetime, which outlives the
+/// object's borrow so that a method can take the table before binding the object.
+pub(crate) trait ResolverObjectMethods<'t> {
+    /// The sprite-group table the object resolves through.
+    fn sprite_groups(&self) -> &'t Services;
+    /// The object's record, with its scopes bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject;
+    /// The object's `ResolverObject`.
+    fn resolver_object(&self) -> &ResolverObject;
+
+    /// `ResolverObject::ResolveCallback`.
+    #[allow(unsafe_code, reason = "the object's own record and the caller's span")]
+    fn resolve_callback(&mut self, regs100: RegisterSpan) -> CallbackResult {
+        let common = self.sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
+        // span is the caller's.
+        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    }
+
+    /// `ResolverObject::ResolveRerandomisation`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    fn resolve_rerandomisation(&mut self) {
+        let common = self.sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
+    }
+
+    /// `ResolverObject::GetReseedSum`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    fn get_reseed_sum(&self) -> u32 {
+        // SAFETY: The object's own record.
+        unsafe { ResolverObject::get_reseed_sum(self.resolver_object()) }
     }
 }
 

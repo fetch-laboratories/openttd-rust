@@ -1252,6 +1252,15 @@ pub(crate) fn is_chain_in_depot(s: &Services, v: VehicleRef) -> bool {
     let o = Owner::of(v);
     dispatch!(o, is_chain_in_depot(s, v, o))
 }
+/// `Train::IsInDepot` or `RoadVehicle::IsInDepot`, of the one vehicle `v`.
+pub(crate) fn is_in_depot(v: VehicleRef) -> bool {
+    let o = Owner::of(v);
+    if o.kind == VehicleType::VEH_TRAIN {
+        Train::is_in_depot(o)
+    } else {
+        RoadVehicle::is_in_depot(o)
+    }
+}
 /// `Train::GetMaxWeight` or `RoadVehicle::GetMaxWeight`.
 pub(crate) fn get_max_weight(s: &Services, v: VehicleRef) -> u16 {
     let o = Owner::of(v);

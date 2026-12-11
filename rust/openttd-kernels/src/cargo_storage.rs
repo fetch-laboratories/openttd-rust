@@ -3417,6 +3417,11 @@ pub(crate) mod tests {
             });
             crate::newgrf_spritegroup::ResolverResult::CallbackResult(7).into()
         }
+        const CALLBACK_TABLE: crate::newgrf_spritegroup::Services =
+            crate::newgrf_spritegroup::native_table(callback);
+        extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+            &CALLBACK_TABLE
+        }
         extern "C" fn grffile(
             _: *const crate::cargotype::CargoSpec,
         ) -> *const crate::newgrf::GRFFile {
@@ -3496,6 +3501,7 @@ pub(crate) mod tests {
             shared.settings = settings;
             shared.station_catchment = station_catchment;
             shared.town_owner = town_owner;
+            shared.sprite_groups = sprite_groups;
             let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
             CATCHMENT.set(Box::leak(Box::new(crate::station::CatchmentServices {
                 shared,
@@ -3520,8 +3526,7 @@ pub(crate) mod tests {
             registry.callback_mask = callback_mask;
             registry.current_payment = current_payment;
             registry.transit_periods = transit_periods;
-            registry.common =
-                Box::leak(Box::new(crate::newgrf_spritegroup::native_table(callback)));
+            registry.shared = shared;
             registry.grffile = grffile;
             registry.group = group;
             registry.town_acceptance_effect = town_acceptance_effect;
