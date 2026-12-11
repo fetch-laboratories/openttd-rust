@@ -814,7 +814,8 @@ mod crossing_tests {
         use crate::road_type::RoadTramType;
         let road = crate::tile_type::TileType::MP_ROAD.0 << 4;
         let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.0;
-        let crossing = 0x40;
+        // `GetRoadTileType`'s bits 6 and 7 of `m5`.
+        let crossing = super::RoadTileType::Crossing.0 << 6;
         let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
             kind: road,
             height: 0,
