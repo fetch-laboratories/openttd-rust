@@ -306,7 +306,9 @@ mod tests {
             }));
         // SAFETY: The fixture's map statics belong to this thread, which runs the lookup.
         unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
-        let _ = super::get_climate_mask_for_landscape(crate::landscape_type::LandscapeType(4));
+        let _ = super::get_climate_mask_for_landscape(
+            crate::landscape_type::LandscapeType::from_underlying(4),
+        );
     }
 
     #[test]

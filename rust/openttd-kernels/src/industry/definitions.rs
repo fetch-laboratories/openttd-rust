@@ -53,7 +53,7 @@ pub unsafe fn add_entity_id(
         }
         // Get the real live industry. The original narrows the slot to IndustryType for
         // GetIndustrySpec.
-        let inds = industrytype::get_industry_spec(IndustryType(id as u8));
+        let inds = industrytype::get_industry_spec(IndustryType::from_base(id as u8));
         let (enabled, has_file) = unsafe { ((*inds).enabled, (*inds).grf_prop.has_grf_file()) };
         // This industry must be one that is not available(enabled), mostly because of climate.
         // And it must not already be used by a grf (grffile == nullptr).
@@ -86,18 +86,20 @@ pub unsafe fn publish(manager: *mut OverrideManagerBase, inds: *mut IndustrySpec
     // First step : We need to find if this industry is already specified in the savegame data.
     // The original narrows GetID and AddEntityID to IndustryType before testing it.
     let mut ind_id =
-        IndustryType(unsafe { (*manager).industry_get_id(props.local_id, props.grfid) } as u8);
-    if u16::from(ind_id.0) == invalid_id {
+        IndustryType::from_base(
+            unsafe { (*manager).industry_get_id(props.local_id, props.grfid) } as u8,
+        );
+    if u16::from(ind_id.base()) == invalid_id {
         // Not found.
         // Or it has already been overridden, so you've lost your place.
         // Or it is a simple substitute.
         // We need to find a free available slot
-        ind_id = IndustryType(unsafe {
+        ind_id = IndustryType::from_base(unsafe {
             add_entity_id(manager, props.local_id, props.grfid, props.subst_id)
         } as u8);
         unsafe { (*inds).grf_prop.override_id = invalid_id }; // make sure it will not be detected as overridden
     }
-    if u16::from(ind_id.0) == invalid_id {
+    if u16::from(ind_id.base()) == invalid_id {
         grf_msg!(
             1,
             "Industry.SetEntitySpec: Too many industries allocated. Ignoring."
@@ -116,7 +118,7 @@ pub unsafe fn publish(manager: *mut OverrideManagerBase, inds: *mut IndustrySpec
 pub unsafe fn publish_tile(manager: *mut OverrideManagerBase, its: *mut IndustryTileSpec) {
     let props = unsafe { (*its).grf_prop };
     let (max_offset, invalid_id) = unsafe { ((*manager).max_offset(), (*manager).invalid_id()) };
-    let indt_id = IndustryGfx(unsafe {
+    let indt_id = IndustryGfx::from_base(unsafe {
         override_manager::industry_tile_add_entity_id(
             manager,
             props.local_id,
@@ -124,7 +126,7 @@ pub unsafe fn publish_tile(manager: *mut OverrideManagerBase, its: *mut Industry
             props.subst_id,
         )
     });
-    if indt_id.0 == invalid_id {
+    if indt_id.base() == invalid_id {
         grf_msg!(
             1,
             "IndustryTile.SetEntitySpec: Too many industry tiles allocated. Ignoring."
@@ -143,9 +145,9 @@ pub unsafe fn publish_tile(manager: *mut OverrideManagerBase, its: *mut Industry
         if !matched {
             continue;
         }
-        let overridden_its = industrytype::get_industry_tile_spec(IndustryGfx(i));
+        let overridden_its = industrytype::get_industry_tile_spec(IndustryGfx::from_base(i));
         unsafe {
-            (*overridden_its).grf_prop.override_id = indt_id.0;
+            (*overridden_its).grf_prop.override_id = indt_id.base();
             (*overridden_its).enabled = false;
             (*manager).set_entity_overrides(i, invalid_id);
             (*manager).set_grfid_overrides(i, 0);
@@ -159,8 +161,8 @@ fn translate(label: CargoLabelChoice) -> CargoType {
 /// Apply default cargo translation map for unset cargo slots
 fn translate_cargo(cargo: &mut [u8], labels: &[CargoLabelChoice]) {
     for (cargo, label) in cargo.iter_mut().zip(labels) {
-        if !is_valid_cargo_type(CargoType(*cargo)) {
-            *cargo = translate(*label).0;
+        if !is_valid_cargo_type(CargoType::from_base(*cargo)) {
+            *cargo = translate(*label).base();
         }
     }
 }
@@ -197,8 +199,8 @@ pub unsafe fn finalise(s: &Services) {
         industrytype::clear_file(file);
         file_index += 1;
     }
-    for id in 0..IndustryType::NUM_INDUSTRYTYPES.0 {
-        let spec = industrytype::get_industry_spec(IndustryType(id));
+    for id in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
+        let spec = industrytype::get_industry_spec(IndustryType::from_base(id));
         let (enabled, has_file, grfid) = unsafe {
             (
                 (*spec).enabled,
@@ -209,14 +211,16 @@ pub unsafe fn finalise(s: &Services) {
         if enabled && has_file {
             for i in 0..unsafe { (*spec).conflicting.len() } {
                 let kind = unsafe { (*spec).conflicting[i] };
-                let mapped =
-                    crate::industry::resolver::map_new_grf_industry_type(IndustryType(kind), grfid)
-                        .0;
+                let mapped = crate::industry::resolver::map_new_grf_industry_type(
+                    IndustryType::from_base(kind),
+                    grfid,
+                )
+                .base();
                 unsafe { (*spec).conflicting[i] = mapped };
             }
         }
         if !enabled {
-            unsafe { (*spec).name = STR_NEWGRF_INVALID_INDUSTRYTYPE.0 };
+            unsafe { (*spec).name = STR_NEWGRF_INVALID_INDUSTRYTYPE.base() };
         }
         // Apply default cargo translation map for unset cargo slots
         let mut produced = unsafe { (*spec).produced_cargo };
@@ -228,8 +232,8 @@ pub unsafe fn finalise(s: &Services) {
         translate_cargo(&mut accepted[..INDUSTRY_ORIGINAL_NUM_INPUTS], &labels);
         unsafe { (*spec).accepts_cargo = accepted };
     }
-    for gfx in 0..IndustryGfx::NUM_INDUSTRYTILES.0 {
-        let spec = industrytype::get_industry_tile_spec(IndustryGfx(gfx));
+    for gfx in 0..IndustryGfx::NUM_INDUSTRYTILES.base() {
+        let spec = industrytype::get_industry_tile_spec(IndustryGfx::from_base(gfx));
         // Apply default cargo translation map for unset cargo slots
         let mut accepted = unsafe { (*spec).accepts_cargo };
         let labels = unsafe { (*spec).accepts_cargo_label };

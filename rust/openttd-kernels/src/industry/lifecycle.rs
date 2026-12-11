@@ -61,7 +61,7 @@ pub struct LifecycleServices {
 pub(super) unsafe fn location(owner: *mut Industry) -> TileArea {
     unsafe {
         TileArea {
-            tile: TileIndex(ptr::read(ptr::addr_of!((*owner).metadata.tile))),
+            tile: TileIndex::from_base(ptr::read(ptr::addr_of!((*owner).metadata.tile))),
             w: ptr::read(ptr::addr_of!((*owner).metadata.width)),
             h: ptr::read(ptr::addr_of!((*owner).metadata.height)),
         }
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn openttd_rust_industry_cleanup(
         industry,
         owner,
         builder,
-        id: IndustryID(id),
+        id: IndustryID::from_base(id),
         cleaning,
         map,
     };
@@ -137,16 +137,16 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
     let has_neutral_station = !unsafe { (w.neutral_station)(industry) }.is_null();
     let area = unsafe {
         TileArea {
-            tile: TileIndex(ptr::read(ptr::addr_of!((*owner).metadata.tile))),
+            tile: TileIndex::from_base(ptr::read(ptr::addr_of!((*owner).metadata.tile))),
             w: width,
             h: ptr::read(ptr::addr_of!((*owner).metadata.height)),
         }
     };
     tiles(area, map.size_x, |tile_cur| unsafe {
-        let observation = (w.cleanup_tile)(tile_cur.0);
-        if TileType(observation.kind) == TileType::MP_INDUSTRY {
-            if IndustryID(observation.industry) == id {
-                delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRYTILES, tile_cur.0);
+        let observation = (w.cleanup_tile)(tile_cur.base());
+        if TileType::from_underlying(observation.kind) == TileType::MP_INDUSTRY {
+            if IndustryID::from_base(observation.industry) == id {
+                delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRYTILES, tile_cur.base());
                 let shared = s.shared();
                 // MakeWaterKeepingClass() can also handle 'land'
                 crate::water::make_water_keeping_class(
@@ -157,22 +157,26 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
                     Owner::NONE,
                 );
             }
-        } else if TileType(observation.kind) == TileType::MP_STATION && observation.oilrig {
-            (w.delete_oilrig)(tile_cur.0);
+        } else if TileType::from_underlying(observation.kind) == TileType::MP_STATION
+            && observation.oilrig
+        {
+            (w.delete_oilrig)(tile_cur.base());
         }
     });
     if has_neutral_station {
         // Remove possible docking tiles
         tiles(unsafe { location(owner) }, map.size_x, |tile_cur| unsafe {
-            (w.clear_docking)(tile_cur.0);
+            (w.clear_docking)(tile_cur.base());
         });
     }
-    let r#type = crate::industry_type::IndustryType(unsafe { (*owner).metadata.kind });
-    if IndustryBehaviours(unsafe { (*crate::industrytype::get_industry_spec(r#type)).behaviour })
-        .test(IndustryBehaviour::PlantFields)
+    let r#type = crate::industry_type::IndustryType::from_base(unsafe { (*owner).metadata.kind });
+    if IndustryBehaviours::from_base(unsafe {
+        (*crate::industrytype::get_industry_spec(r#type)).behaviour
+    })
+    .test(IndustryBehaviour::PlantFields)
     {
         let mut ta = TileArea {
-            tile: TileIndex(unsafe { ptr::read(ptr::addr_of!((*owner).metadata.tile)) }),
+            tile: TileIndex::from_base(unsafe { ptr::read(ptr::addr_of!((*owner).metadata.tile)) }),
             w: 0,
             h: 0,
         };
@@ -183,8 +187,8 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
         );
         // Remove the farmland and convert it to regular tiles over time.
         tiles(ta, map.size_x, |tile_cur| unsafe {
-            if (w.industry_field)(tile_cur.0, id.0) {
-                (w.disassociate_field)(tile_cur.0);
+            if (w.industry_field)(tile_cur.base(), id.base()) {
+                (w.disassociate_field)(tile_cur.base());
             }
         });
     }
@@ -194,7 +198,11 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
         // Clear the persistent storage.
         (w.delete_storage)(industry);
         let kind = ptr::read(ptr::addr_of!((*owner).metadata.kind));
-        super::industry_registry_erase(builder, crate::industry_type::IndustryType(kind), id);
+        super::industry_registry_erase(
+            builder,
+            crate::industry_type::IndustryType::from_base(kind),
+            id,
+        );
         crate::news_func::delete_industry_news(id);
         close_window_by_id(
             WindowClass::WC_INDUSTRY_VIEW,
@@ -208,7 +216,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
             true,
             0,
         );
-        delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, u32::from(id.0));
+        delete_newgrf_inspect_window(GrfSpecFeature::GSF_INDUSTRIES, u32::from(id.base()));
         (&*(w.subsidies)()).delete_with(crate::source_type::Source::industry(id));
         crate::cargo_storage::CargoPacket::invalidate_all_from_source(
             &*w.cargo,
@@ -238,7 +246,7 @@ unsafe fn do_trigger_industry_tile_randomisation(
     s: &Services,
     w: &LifecycleServices,
 ) -> u32 {
-    let spec = unsafe { (w.randomisation_spec)(tile.0) };
+    let spec = unsafe { (w.randomisation_spec)(tile.base()) };
     if !spec.enabled {
         return 0;
     }
@@ -247,32 +255,33 @@ unsafe fn do_trigger_industry_tile_randomisation(
         &super::resolver::IndustryTileResolverArgs {
             callback: CallbackID::CBID_RANDOM_TRIGGER,
             ..super::resolver::IndustryTileResolverArgs::new(
-                IndustryGfx(spec.gfx),
+                IndustryGfx::from_base(spec.gfx),
                 tile,
                 ind.cast(),
             )
         },
     );
-    let waiting_random_triggers = IndustryRandomTriggers(unsafe { (w.random_triggers)(tile.0) })
-        .with(IndustryRandomTriggers::from_element(trigger));
-    unsafe { (w.set_random_triggers)(tile.0, waiting_random_triggers.0) }; // store now for var 5F
+    let waiting_random_triggers =
+        IndustryRandomTriggers::from_base(unsafe { (w.random_triggers)(tile.base()) })
+            .with(IndustryRandomTriggers::from_element(trigger));
+    unsafe { (w.set_random_triggers)(tile.base(), waiting_random_triggers.base()) }; // store now for var 5F
     object.set_waiting_random_triggers(waiting_random_triggers);
 
     object.resolve_rerandomisation();
 
     // Store remaining triggers.
     let waiting_random_triggers = waiting_random_triggers & !object.get_used_random_triggers();
-    unsafe { (w.set_random_triggers)(tile.0, waiting_random_triggers.0) };
+    unsafe { (w.set_random_triggers)(tile.base(), waiting_random_triggers.base()) };
 
     // Rerandomise tile bits
     let new_random_bits = s.shared().random() as u8;
-    let mut random_bits = unsafe { (w.random_bits)(tile.0) };
+    let mut random_bits = unsafe { (w.random_bits)(tile.base()) };
     let own = object.reseed(VarSpriteGroupScope::VSG_SCOPE_SELF);
     random_bits &= !(own as u8);
     random_bits |= new_random_bits & own as u8;
     unsafe {
-        (w.set_random_bits)(tile.0, random_bits);
-        (s.shared().mark_dirty)(tile.0);
+        (w.set_random_bits)(tile.base(), random_bits);
+        (s.shared().mark_dirty)(tile.base());
     }
 
     object.reseed(VarSpriteGroupScope::VSG_SCOPE_PARENT)
@@ -325,8 +334,8 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
 ) {
     unsafe {
         trigger_industry_tile_randomisation(
-            TileIndex(tile),
-            IndustryRandomTrigger(trigger),
+            TileIndex::from_base(tile),
+            IndustryRandomTrigger::from_underlying(trigger),
             industry,
             owner,
             &*services,
@@ -374,8 +383,8 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise(
         trigger_industry_randomisation(
             industry,
             owner,
-            IndustryID(id),
-            IndustryRandomTrigger(trigger),
+            IndustryID::from_base(id),
+            IndustryRandomTrigger::from_underlying(trigger),
             size_x,
             &*services,
             &*lifecycle,
@@ -394,7 +403,7 @@ unsafe fn do_trigger_industry_tile_animation(
         crate::industry_map::get_industry_gfx(s.shared(), tile),
     );
     // SAFETY: The tile spec array is live; one field-sized read.
-    if !IndustryAnimationTriggers(unsafe { (*itspec).animation.triggers }).test(iat) {
+    if !IndustryAnimationTriggers::from_base(unsafe { (*itspec).animation.triggers }).test(iat) {
         return false;
     }
     IndustryAnimationBase::change_animation_frame(
@@ -403,7 +412,7 @@ unsafe fn do_trigger_industry_tile_animation(
         super::tile::industry_get_by_tile(s.shared(), tile),
         tile,
         random,
-        u32::from(iat.0) | var18_extra,
+        u32::from(iat.to_underlying()) | var18_extra,
         0,
     );
     true
@@ -435,8 +444,8 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_tile_abi(
 ) -> u8 {
     u8::from(unsafe {
         trigger_industry_tile_animation(
-            TileIndex(tile),
-            IndustryAnimationTrigger(trigger),
+            TileIndex::from_base(tile),
+            IndustryAnimationTrigger::from_underlying(trigger),
             extra,
             &*services,
         )
@@ -482,8 +491,8 @@ pub unsafe extern "C" fn openttd_rust_industry_animate_abi(
     u8::from(unsafe {
         trigger_industry_animation(
             owner,
-            IndustryID(id),
-            IndustryAnimationTrigger(trigger),
+            IndustryID::from_base(id),
+            IndustryAnimationTrigger::from_underlying(trigger),
             size_x,
             &*services,
         )

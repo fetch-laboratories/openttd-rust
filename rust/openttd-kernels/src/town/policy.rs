@@ -46,9 +46,9 @@ pub(crate) fn update_town_max_pass(leaves: &Leaves, owner: *mut State) {
 /// (`GetTownRoadTypeFirstIntroductionDate`).
 /// Return the introduction date of the earliest road type, or `INT32_MAX` if none is available.
 fn get_town_road_type_first_introduction_date(leaves: &Leaves) -> CalendarDate {
-    let mut best = CalendarDate(i32::MAX);
+    let mut best = CalendarDate::from_base(i32::MAX);
     for rt in crate::road::get_mask_for_road_tram_type(RoadTramType::RTT_ROAD).iter() {
-        let rti = (leaves.road_info)(rt.0);
+        let rti = (leaves.road_info)(rt.to_underlying());
         // Town can't build this road type.
         if !rti.town_build {
             continue;
@@ -67,14 +67,14 @@ pub(crate) fn check_town_road_types(leaves: &Leaves) -> bool {
     if min_date <= crate::timer_game_common::calendar_date() {
         return true;
     }
-    if min_date < CalendarDate(i32::MAX) {
+    if min_date < CalendarDate::from_base(i32::MAX) {
         show_error_message(
             &get_encoded_string(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET, &[]),
             &get_encoded_string(
                 STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET_EXPLANATION,
                 // `StringParameter` stores the date's `int32_t` base as `uint64_t`.
                 &[StringParameterData::Integer(
-                    i64::from(min_date.0).cast_unsigned(),
+                    i64::from(min_date.base()).cast_unsigned(),
                 )],
             ),
             WarningLevel::WL_CRITICAL,
@@ -120,17 +120,23 @@ pub unsafe extern "C" fn openttd_rust_town_radius_group(
     s: *const Services,
     tile: u32,
 ) -> u8 {
-    unsafe { super::get_town_radius_group(owner, TileIndex(tile), (&*s).map()) }.0
+    unsafe { super::get_town_radius_group(owner, TileIndex::from_base(tile), (&*s).map()) }
+        .to_underlying()
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_first_cargo(effect: u8) -> *const CargoSpec {
-    cargo_registry::find_first_cargo_with_town_acceptance_effect(TownAcceptanceEffect(effect))
-        .map_or(std::ptr::null(), CargoSpecRef::as_ptr)
+    cargo_registry::find_first_cargo_with_town_acceptance_effect(
+        TownAcceptanceEffect::from_underlying(effect),
+    )
+    .map_or(std::ptr::null(), CargoSpecRef::as_ptr)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_climate_mask(landscape: u8) -> u16 {
-    crate::house::get_climate_mask_for_landscape(crate::landscape_type::LandscapeType(landscape)).0
+    crate::house::get_climate_mask_for_landscape(
+        crate::landscape_type::LandscapeType::from_underlying(landscape),
+    )
+    .base()
 }
 
 #[cfg(test)]
@@ -152,7 +158,9 @@ mod tests {
     extern "C" fn road_info(rt: u8) -> RoadChoice {
         assert_eq!(rt, 0);
         RoadChoice {
-            introduction_date: crate::timer_game_calendar::CalendarDate(INTRODUCTION.get()),
+            introduction_date: crate::timer_game_calendar::CalendarDate::from_base(
+                INTRODUCTION.get(),
+            ),
             max_speed: 0,
             town_build: true,
         }
@@ -181,17 +189,17 @@ mod tests {
             take(),
             [
                 error_message(
-                    encoded(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET.0, &[]),
+                    encoded(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET.base(), &[]),
                     encoded(
-                        STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET_EXPLANATION.0,
+                        STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_YET_EXPLANATION.base(),
                         &[Param::N(0x7FFF_FFFE)]
                     ),
                     3
                 ),
                 error_message(
-                    encoded(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL.0, &[]),
+                    encoded(STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL.base(), &[]),
                     encoded(
-                        STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL_EXPLANATION.0,
+                        STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL_EXPLANATION.base(),
                         &[]
                     ),
                     3

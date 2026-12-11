@@ -216,10 +216,10 @@ pub(crate) fn town_house_change_info(
                     (specs.set_grf_file)(housespec, grffile.as_ptr());
                     // Default randomization colours, used if not overridden.
                     for (index, colour) in [
-                        Colours::COLOUR_RED.0,
-                        Colours::COLOUR_BLUE.0,
-                        Colours::COLOUR_ORANGE.0,
-                        Colours::COLOUR_GREEN.0,
+                        Colours::COLOUR_RED.to_underlying(),
+                        Colours::COLOUR_BLUE.to_underlying(),
+                        Colours::COLOUR_ORANGE.to_underlying(),
+                        Colours::COLOUR_GREEN.to_underlying(),
                     ]
                     .into_iter()
                     .enumerate()
@@ -227,7 +227,7 @@ pub(crate) fn town_house_change_info(
                         (s.set_colour)(spec, index as u8, colour);
                     }
                     // House flags 40 and 80 are exceptions: never set them automatically.
-                    let flags = BuildingFlags((s.flags)(spec));
+                    let flags = BuildingFlags::from_base((s.flags)(spec));
                     (s.set_flags)(
                         spec,
                         flags
@@ -235,25 +235,25 @@ pub(crate) fn town_house_change_info(
                                 BuildingFlags::from_element(BuildingFlag::IsChurch)
                                     .with(BuildingFlags::from_element(BuildingFlag::IsStadium)),
                             )
-                            .0,
+                            .base(),
                     );
                     // Make sure that the third cargo type is valid in this
                     // climate. This can cause problems when copying the properties
                     // of a house that accepts food, where the new house is valid
                     // in the temperate climate.
                     let cargo = (s.cargo)(spec, 2);
-                    let cargo = if is_valid_cargo_type(CargoType(cargo.cargo)) {
+                    let cargo = if is_valid_cargo_type(CargoType::from_base(cargo.cargo)) {
                         cargo.cargo
                     } else {
-                        get_cargo_type_by_label(CargoLabel(cargo.label)).0
+                        get_cargo_type_by_label(CargoLabel::from_base(cargo.label)).base()
                     };
-                    if !is_valid_cargo_type(CargoType(cargo)) {
+                    if !is_valid_cargo_type(CargoType::from_base(cargo)) {
                         (s.set_acceptance)(spec, 2, 0);
                     }
                 }
             }
             // Building flags.
-            0x09 => (s.set_flags)(spec, BuildingFlags(reader.read_byte()?).0),
+            0x09 => (s.set_flags)(spec, BuildingFlags::from_base(reader.read_byte()?).base()),
             // Availability years.
             0x0a => {
                 let years = reader.read_word()?;
@@ -280,27 +280,27 @@ pub(crate) fn town_house_change_info(
                 let mut goods = i16::from(reader.read_byte()? as i8);
                 // Negative goods acceptance means food, or fizzy drinks in toyland.
                 // Nonnegative values mean goods, or candy in toyland.
-                let toyland =
-                    LandscapeType(unsafe { (*s.resolver).shared().settings().climate.read() })
-                        == LandscapeType::Toyland;
+                let toyland = LandscapeType::from_underlying(unsafe {
+                    (*s.resolver).shared().settings().climate.read()
+                }) == LandscapeType::Toyland;
                 let label = if goods >= 0 {
                     if toyland {
-                        CargoLabel::CT_CANDY.0
+                        CargoLabel::CT_CANDY.base()
                     } else {
-                        CargoLabel::CT_GOODS.0
+                        CargoLabel::CT_GOODS.base()
                     }
                 } else if toyland {
-                    CargoLabel::CT_FIZZY_DRINKS.0
+                    CargoLabel::CT_FIZZY_DRINKS.base()
                 } else {
-                    CargoLabel::CT_FOOD.0
+                    CargoLabel::CT_FOOD.base()
                 };
-                let cargo = get_cargo_type_by_label(CargoLabel(label)).0;
+                let cargo = get_cargo_type_by_label(CargoLabel::from_base(label)).base();
                 // Make sure the cargo type is valid in this climate.
-                if !is_valid_cargo_type(CargoType(cargo)) {
+                if !is_valid_cargo_type(CargoType::from_base(cargo)) {
                     goods = 0;
                 }
                 (s.set_cargo)(spec, 2, cargo);
-                (s.set_label)(spec, 2, CargoLabel::CT_INVALID.0);
+                (s.set_label)(spec, 2, CargoLabel::CT_INVALID.base());
                 // Acceptance needs the positive value.
                 (s.set_acceptance)(spec, 2, goods.unsigned_abs() as u8);
             }
@@ -311,17 +311,22 @@ pub(crate) fn town_house_change_info(
             // Building name ID.
             0x12 => (s.map_string)(spec, reader.read_word()?),
             // Building availability mask.
-            0x13 => (s.set_availability)(spec, HouseZones(reader.read_word()?).0),
+            0x13 => (s.set_availability)(spec, HouseZones::from_base(reader.read_word()?).base()),
             // House callback mask.
             0x14 => {
                 let mut mask = u32::from(
-                    HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(
-                        spec.cast(),
+                    HouseCallbackMasks::from_base((s
+                        .shared()
+                        .specs()
+                        .house()
+                        .animated()
+                        .callback_mask)(
+                        spec.cast()
                     ))
-                    .0,
+                    .base(),
                 );
                 crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
-                (s.set_callbacks)(spec, HouseCallbackMasks(mask as u16).0);
+                (s.set_callbacks)(spec, HouseCallbackMasks::from_base(mask as u16).base());
             }
             // House override byte.
             0x15 => {
@@ -355,7 +360,7 @@ pub(crate) fn town_house_change_info(
             // Relative probability of appearing.
             0x18 => (s.set_probability)(spec, reader.read_byte()?),
             // Extra flags.
-            0x19 => (s.set_extra)(spec, HouseExtraFlags(reader.read_byte()?).0),
+            0x19 => (s.set_extra)(spec, HouseExtraFlags::from_base(reader.read_byte()?).base()),
             // Animation frames.
             0x1a => {
                 let info = reader.read_byte()?;
@@ -363,9 +368,9 @@ pub(crate) fn town_house_change_info(
                     spec,
                     gb(u32::from(info), 0, 7) as u8,
                     if has_bit(info, 7) {
-                        AnimationStatus::Looping.0
+                        AnimationStatus::Looping.to_underlying()
                     } else {
-                        AnimationStatus::NonLooping.0
+                        AnimationStatus::NonLooping.to_underlying()
                     },
                 );
             }
@@ -390,13 +395,18 @@ pub(crate) fn town_house_change_info(
             // Callback mask part 2.
             0x1d => {
                 let mut mask = u32::from(
-                    HouseCallbackMasks((s.shared().specs().house().animated().callback_mask)(
-                        spec.cast(),
+                    HouseCallbackMasks::from_base((s
+                        .shared()
+                        .specs()
+                        .house()
+                        .animated()
+                        .callback_mask)(
+                        spec.cast()
                     ))
-                    .0,
+                    .base(),
                 );
                 crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
-                (s.set_callbacks)(spec, HouseCallbackMasks(mask as u16).0);
+                (s.set_callbacks)(spec, HouseCallbackMasks::from_base(mask as u16).base());
             }
             // Accepted cargo types.
             0x1e => {
@@ -408,14 +418,15 @@ pub(crate) fn town_house_change_info(
                 for index in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
                     // Get the cargo number from the list.
                     let cargo =
-                        get_cargo_translation(gb(cargos, 8 * index, 8) as u8, grffile, false).0;
-                    if is_valid_cargo_type(CargoType(cargo)) {
+                        get_cargo_translation(gb(cargos, 8 * index, 8) as u8, grffile, false)
+                            .base();
+                    if is_valid_cargo_type(CargoType::from_base(cargo)) {
                         (s.set_cargo)(spec, index, cargo);
                     } else {
                         // Disable acceptance of an invalid cargo type.
                         (s.set_acceptance)(spec, index, 0);
                     }
-                    (s.set_label)(spec, index, CargoLabel::CT_INVALID.0);
+                    (s.set_label)(spec, index, CargoLabel::CT_INVALID.base());
                 }
             }
             // Minimum life span.
@@ -424,8 +435,8 @@ pub(crate) fn town_house_change_info(
             0x20 => {
                 let count = reader.read_byte()?;
                 for _ in 0..count {
-                    let cargo = get_cargo_translation(reader.read_byte()?, grffile, false).0;
-                    if is_valid_cargo_type(CargoType(cargo)) {
+                    let cargo = get_cargo_translation(reader.read_byte()?, grffile, false).base();
+                    if is_valid_cargo_type(CargoType::from_base(cargo)) {
                         (s.set_watched)(spec, set_bit64(&mut (s.watched)(spec), cargo));
                     }
                 }
@@ -463,15 +474,15 @@ pub(crate) fn town_house_change_info(
                         (s.set_cargo)(
                             spec,
                             index,
-                            get_cargo_translation(reader.read_byte()?, grffile, false).0,
+                            get_cargo_translation(reader.read_byte()?, grffile, false).base(),
                         );
                         (s.set_acceptance)(spec, index, reader.read_byte()?);
                     } else {
-                        (s.set_cargo)(spec, index, CargoType::INVALID_CARGO.0);
+                        (s.set_cargo)(spec, index, CargoType::INVALID_CARGO.base());
                         (s.set_acceptance)(spec, index, 0);
                     }
                     if index < HOUSE_ORIGINAL_NUM_ACCEPTS {
-                        (s.set_label)(spec, index, CargoLabel::CT_INVALID.0);
+                        (s.set_label)(spec, index, CargoLabel::CT_INVALID.base());
                     }
                 }
             }
@@ -490,7 +501,7 @@ pub(crate) fn town_house_change_info(
 /// Check a house spec and disable it when invalid; following specs validate multitile houses.
 fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'_>>) -> bool {
     let info = (s.validity)(spec);
-    let flags = BuildingFlags(info.flags);
+    let flags = BuildingFlags::from_base(info.flags);
     let two = flags.any(BuildingFlags::BUILDING_HAS_2_TILES);
     let four = flags.any(BuildingFlags::BUILDING_HAS_4_TILES);
     let part = |spec: Spec| {
@@ -505,7 +516,8 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
     let next3 = if four { part(next[2]) } else { None };
     let missing = |part: &Option<Part>| {
         part.as_ref().is_none_or(|info| {
-            !info.enabled || BuildingFlags(info.flags).any(BuildingFlags::BUILDING_HAS_1_TILE)
+            !info.enabled
+                || BuildingFlags::from_base(info.flags).any(BuildingFlags::BUILDING_HAS_1_TILE)
         })
     };
     // The original passes an empty name for files without one, and reports only nonempty names.
@@ -548,7 +560,7 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
     // Check only NewGRF houses, because original houses have no substitute ID set.
     if report
         && (flags & BuildingFlags::BUILDING_HAS_1_TILE)
-            != (BuildingFlags((s.flags)(
+            != (BuildingFlags::from_base((s.flags)(
                 HouseSpec::get(s.shared(), info.substitute).cast(),
             )) & BuildingFlags::BUILDING_HAS_1_TILE)
     {
@@ -564,8 +576,8 @@ fn valid(s: &Services, spec: Spec, next: [Spec; 3], grffile: Option<GRFFileRef<'
     }
     // Additional parts of multitile houses must not be available.
     if !flags.any(BuildingFlags::BUILDING_HAS_1_TILE)
-        && HouseZones(info.availability).any(HouseZones::HZ_ZONE_ALL)
-        && HouseZones(info.availability).any(HouseZones::HZ_CLIMATE_ALL)
+        && HouseZones::from_base(info.availability).any(HouseZones::HZ_ZONE_ALL)
+        && HouseZones::from_base(info.availability).any(HouseZones::HZ_CLIMATE_ALL)
     {
         set_enabled(s, spec, false);
         if report {
@@ -586,21 +598,21 @@ fn early_house(s: &Services, mask: HouseZones) {
     let mut min_year = CalendarTime::MAX_YEAR;
     for id in 0..(s.count)() {
         let info = (s.early)(HouseSpec::get(s.shared(), id as HouseID).cast());
-        if !info.enabled || !HouseZones(info.availability).all(mask) {
+        if !info.enabled || !HouseZones::from_base(info.availability).all(mask) {
             continue;
         }
-        min_year = std::cmp::min(min_year, CalendarYear(info.year));
+        min_year = std::cmp::min(min_year, CalendarYear::from_base(info.year));
     }
-    if min_year == CalendarYear(0) {
+    if min_year == CalendarYear::from_base(0) {
         return;
     }
     for id in 0..(s.count)() {
         let spec = HouseSpec::get(s.shared(), id as HouseID).cast();
         let info = (s.early)(spec);
-        if !info.enabled || !HouseZones(info.availability).all(mask) {
+        if !info.enabled || !HouseZones::from_base(info.availability).all(mask) {
             continue;
         }
-        if CalendarYear(info.year) == min_year {
+        if CalendarYear::from_base(info.year) == min_year {
             (s.set_min_year)(spec, CalendarTime::MIN_YEAR.base());
         }
     }
@@ -707,28 +719,29 @@ pub fn finalise(s: &Services) {
             // GetHouseNorthPart checks the three preceding houses for multitile flags.
             // Disabled invalid houses must not influence valid following tiles: clear
             // their flags so the following house is handled correctly as a 1x1 house.
-            (s.set_flags)(spec, BuildingFlags(0).0);
+            (s.set_flags)(spec, BuildingFlags::from_base(0).base());
         }
         // Apply the default cargo translation map for unset cargo slots.
         for index in 0..HOUSE_ORIGINAL_NUM_ACCEPTS {
             let info = (s.cargo)(spec, index);
-            let cargo = if is_valid_cargo_type(CargoType(info.cargo)) {
+            let cargo = if is_valid_cargo_type(CargoType::from_base(info.cargo)) {
                 info.cargo
             } else {
-                let cargo = get_cargo_type_by_label(CargoLabel(info.label)).0;
+                let cargo = get_cargo_type_by_label(CargoLabel::from_base(info.label)).base();
                 (s.set_cargo)(spec, index, cargo);
                 cargo
             };
             // Disable acceptance if the cargo type is invalid.
-            if !is_valid_cargo_type(CargoType(cargo)) {
+            if !is_valid_cargo_type(CargoType::from_base(cargo)) {
                 (s.set_acceptance)(spec, index, 0);
             }
         }
         id += 1;
     }
-    let climate_mask = crate::house::get_climate_mask_for_landscape(LandscapeType(unsafe {
-        (*s.resolver).shared().settings().climate.read()
-    }));
+    let climate_mask =
+        crate::house::get_climate_mask_for_landscape(LandscapeType::from_underlying(unsafe {
+            (*s.resolver).shared().settings().climate.read()
+        }));
     for climate in climate_mask.iter() {
         for zone in HouseZones::HZ_ZONE_ALL.iter() {
             early_house(

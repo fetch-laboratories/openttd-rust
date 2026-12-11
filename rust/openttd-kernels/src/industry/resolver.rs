@@ -52,15 +52,15 @@ pub struct ResolverContext {
 impl ResolverContext {
     /// `tile`: the tile related to the object.
     fn tile(&self) -> TileIndex {
-        TileIndex(self.tile)
+        TileIndex::from_base(self.tile)
     }
     /// `industry->index`, or `IndustryID::Invalid()` for a construction check.
     fn index(&self) -> IndustryID {
-        IndustryID(self.id)
+        IndustryID::from_base(self.id)
     }
     /// `IndustriesScopeResolver::type`: the type of the industry.
     fn industry_type(&self) -> IndustryType {
-        IndustryType(self.kind)
+        IndustryType::from_base(self.kind)
     }
 }
 #[repr(C)]
@@ -136,7 +136,7 @@ impl ResolverServices {
     fn is_industry_tile(&self, tile: TileIndex) -> bool {
         crate::tile_map::is_tile_type(
             self.shared(),
-            TileIndex(tile.0),
+            TileIndex::from_base(tile.base()),
             crate::tile_type::TileType::MP_INDUSTRY,
         )
     }
@@ -146,11 +146,11 @@ impl ResolverServices {
     }
     /// `GetCleanIndustryGfx`.
     fn get_clean_industry_gfx(&self, tile: TileIndex) -> IndustryGfx {
-        IndustryGfx(unsafe { (self.clean_gfx)(tile.0) })
+        IndustryGfx::from_base(unsafe { (self.clean_gfx)(tile.base()) })
     }
     /// `GetClosestWaterDistance`.
     fn get_closest_water_distance(&self, tile: TileIndex, water: bool) -> u32 {
-        unsafe { (self.water_distance)(tile.0, water) }
+        unsafe { (self.water_distance)(tile.base(), water) }
     }
     /// `GetAnimationFrame` of an industry tile.
     fn get_animation_frame(&self, tile: TileIndex) -> u8 {
@@ -158,7 +158,7 @@ impl ResolverServices {
     }
     /// `GetIndustryRandomBits`.
     fn get_industry_random_bits(&self, tile: TileIndex) -> u8 {
-        unsafe { (self.lifecycle().random_bits)(tile.0) }
+        unsafe { (self.lifecycle().random_bits)(tile.base()) }
     }
     /// `industry->psa`.
     ///
@@ -171,11 +171,11 @@ impl ResolverServices {
 }
 /// `Town::xy`.
 fn town_xy(town: *const TownHandle, s: &ResolverServices) -> TileIndex {
-    TileIndex(unsafe { (s.town_tile)(town.cast()) })
+    TileIndex::from_base(unsafe { (s.town_tile)(town.cast()) })
 }
 /// `Town::index`.
 pub(crate) fn town_index(town: *const TownHandle, s: &ResolverServices) -> TownID {
-    TownID(unsafe { (s.town_id)(town.cast()) })
+    TownID::from_base(unsafe { (s.town_id)(town.cast()) })
 }
 
 /// `MapNewGRFIndustryType`: map the GRF local type `grf_type` of the GRF `grf_id` to an
@@ -188,13 +188,13 @@ pub(crate) fn map_new_grf_industry_type(grf_type: IndustryType, grf_id: u32) -> 
     if grf_type == IndustryType::IT_INVALID {
         return IndustryType::IT_INVALID;
     }
-    if !has_bit(grf_type.0, 7) {
-        return IndustryType(gb(u32::from(grf_type.0), 0, 7) as u8);
+    if !has_bit(grf_type.base(), 7) {
+        return IndustryType::from_base(gb(u32::from(grf_type.base()), 0, 7) as u8);
     }
-    IndustryType(
+    IndustryType::from_base(
         (unsafe {
             (*crate::override_manager::industry_mngr())
-                .industry_get_id(gb(u32::from(grf_type.0), 0, 7) as u16, grf_id)
+                .industry_get_id(gb(u32::from(grf_type.base()), 0, 7) as u16, grf_id)
         }) as u8,
     )
 }
@@ -218,13 +218,14 @@ fn get_industry_id_at_offset(
     if gfx < IndustryGfx::NEW_INDUSTRYTILEOFFSET {
         // It is an old tile.  We have to see if it's been overridden
         // has it been overridden?
-        if IndustryGfx(indtsp.override_id) == IndustryGfx::INVALID_INDUSTRYTILE {
+        if IndustryGfx::from_base(indtsp.override_id) == IndustryGfx::INVALID_INDUSTRYTILE {
             // no. Tag FF + the gfx id of that tile
-            return 0xFF << 8 | u32::from(gfx.0);
+            return 0xFF << 8 | u32::from(gfx.base());
         }
         // Overridden
-        let tile_ovr =
-            unsafe { (*get_industry_tile_spec(IndustryGfx(indtsp.override_id))).grf_prop };
+        let tile_ovr = unsafe {
+            (*get_industry_tile_spec(IndustryGfx::from_base(indtsp.override_id))).grf_prop
+        };
         return if tile_ovr.grfid == cur_grfid {
             // same grf file
             u32::from(tile_ovr.local_id)
@@ -273,7 +274,8 @@ fn get_nearby_industry_tile_information(
         );
     }
     let is_same_industry = s.tile_belongs_to_industry(tile, index);
-    (s.shared().nearby_tile_information)(tile.0, grf_version8) | (u32::from(is_same_industry) << 8)
+    (s.shared().nearby_tile_information)(tile.base(), grf_version8)
+        | (u32::from(is_same_industry) << 8)
 }
 /// `GetRelativePosition`: the position of `tile` relative to `ind_tile`, the northernmost tile
 /// of the industry.
@@ -301,7 +303,7 @@ pub(crate) fn get_relative_position(
 }
 /// `Industry::industries[type].size()`.
 unsafe fn industries_of_type_count(builder: *const Builder, kind: IndustryType) -> usize {
-    unsafe { (&(*builder).registry)[usize::from(kind.0)].len() }
+    unsafe { (&(*builder).registry)[usize::from(kind.base())].len() }
 }
 /// `Industry::industries[type][n]`.
 unsafe fn industries_of_type_at(
@@ -309,7 +311,7 @@ unsafe fn industries_of_type_at(
     kind: IndustryType,
     n: usize,
 ) -> IndustryID {
-    unsafe { (&(*builder).registry)[usize::from(kind.0)][n] }
+    unsafe { (&(*builder).registry)[usize::from(kind.base())][n] }
 }
 /// `GetClosestIndustry`.
 fn get_closest_industry(
@@ -326,7 +328,7 @@ fn get_closest_industry(
         if industry == current.index() {
             continue;
         }
-        let other = unsafe { (s.get)(industry.0) };
+        let other = unsafe { (s.get)(industry.base()) };
         best_dist = best_dist
             .min(map.distance_manhattan(tile, unsafe { super::location_tile(other.owner) }));
     }
@@ -357,12 +359,12 @@ fn get_count_and_distance_of_closest_instance(
     // Determine what will be the industry type to look for
     let industry_type = if grf_id == 0 {
         // this is a default industry type
-        IndustryType(param_set_id)
+        IndustryType::from_base(param_set_id)
     } else {
         // current grf
         if grf_id == 0xFFFF_FFFF {
             grf_id = unsafe {
-                (*get_industry_spec(IndustryType((*current.owner).metadata.kind)))
+                (*get_industry_spec(IndustryType::from_base((*current.owner).metadata.kind)))
                     .grf_prop
                     .grfid
             };
@@ -371,7 +373,7 @@ fn get_count_and_distance_of_closest_instance(
         let mut param_set_id = u32::from(param_set_id);
         // bit 7 means it is not an old type
         set_bit(&mut param_set_id, 7);
-        map_new_grf_industry_type(IndustryType(param_set_id as u8), grf_id)
+        map_new_grf_industry_type(IndustryType::from_base(param_set_id as u8), grf_id)
     };
     // If the industry type is invalid, there is none and the closest is far away.
     if industry_type >= IndustryType::NUM_INDUSTRYTYPES {
@@ -397,7 +399,7 @@ fn get_count_and_distance_of_closest_instance(
             if industry == current.index() {
                 continue;
             }
-            let i = unsafe { (s.get)(industry.0) };
+            let i = unsafe { (s.get)(industry.base()) };
             if (layout_filter == 0
                 || unsafe { (*i.owner).metadata.selected_layout } == layout_filter)
                 && (!town_filter || i.town == current.town)
@@ -421,7 +423,7 @@ fn unhandled_variable(
     s: &ResolverServices,
 ) -> u32 {
     unsafe {
-        (s.unhandled)(variable, tile, missing, callback.0);
+        (s.unhandled)(variable, tile, missing, callback.to_underlying());
         *available = false;
     }
     u32::MAX
@@ -462,16 +464,16 @@ pub(crate) fn industries_get_variable(
                     parameter,
                 );
             }
-            0x80 => return c.tile().0,
-            0x81 => return gb(c.tile().0, 8, 8),
+            0x80 => return c.tile().base(),
+            0x81 => return gb(c.tile().base(), 8, 8),
             // Pointer to the town the industry is associated with
-            0x82 => return u32::from(town_index(c.town, s).0),
+            0x82 => return u32::from(town_index(c.town, s).base()),
             // not supported
             0x83..=0x85 => debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic"),
             // Number of the layout
             0x86 => return u32::from(unsafe { (*i).metadata.selected_layout }),
             // Ground type
-            0x87 => return (s.shared().terrain_type)(c.tile().0),
+            0x87 => return (s.shared().terrain_type)(c.tile().base()),
             // Town zone
             0x88 => {
                 return u32::from(
@@ -482,7 +484,7 @@ pub(crate) fn industries_get_variable(
                             s.shared().map(),
                         )
                     }
-                    .0,
+                    .to_underlying(),
                 );
             }
             // Manhattan distance of the closest town
@@ -507,7 +509,7 @@ pub(crate) fn industries_get_variable(
             0x8B => {
                 return s.get_closest_water_distance(
                     c.tile(),
-                    !spec_behaviour(get_industry_spec(IndustryType(unsafe {
+                    !spec_behaviour(get_industry_spec(IndustryType::from_base(unsafe {
                         (*i).metadata.kind
                     })))
                     .test(IndustryBehaviour::BuiltOnWater),
@@ -564,9 +566,9 @@ pub(crate) fn industries_get_variable(
         0x44 => u32::from(unsafe { (*i).metadata.selected_layout }),
         // Company info
         0x45 => {
-            let founder: Owner = CompanyID(unsafe { (*i).metadata.founder });
-            let c = unsafe { (s.founder_info)(founder.0) };
-            u32::from(founder.0) | (u32::from(c.is_ai) << 16) | (u32::from(c.colours) << 24)
+            let founder: Owner = CompanyID::from_base(unsafe { (*i).metadata.founder });
+            let c = unsafe { (s.founder_info)(founder.base()) };
+            u32::from(founder.base()) | (u32::from(c.is_ai) << 16) | (u32::from(c.colours) << 24)
         }
         // Date when built - long format - (in days)
         0x46 => (unsafe { (*i).metadata.construction_date }) as u32,
@@ -626,9 +628,10 @@ pub(crate) fn industries_get_variable(
         }
         // Distance of nearest industry of given type
         0x64 if c.tile() != TileIndex::INVALID => {
-            let kind = map_new_grf_industry_type(IndustryType(parameter as u8), unsafe {
-                (*indspec).grf_prop.grfid
-            });
+            let kind =
+                map_new_grf_industry_type(IndustryType::from_base(parameter as u8), unsafe {
+                    (*indspec).grf_prop.grfid
+                });
             if kind >= IndustryType::NUM_INDUSTRYTYPES {
                 u32::MAX
             } else {
@@ -652,7 +655,7 @@ pub(crate) fn industries_get_variable(
                         s.shared().map(),
                     )
                 }
-                .0,
+                .to_underlying(),
             ) << 16)
                 | s.map()
                     .distance_manhattan(tile, town_xy(c.town, s))
@@ -731,10 +734,10 @@ pub(crate) fn industries_get_variable(
             }
         }
         // Industry structure access
-        0x80 => unsafe { super::location_tile(i) }.0,
-        0x81 => gb(unsafe { super::location_tile(i) }.0, 8, 8),
+        0x80 => unsafe { super::location_tile(i) }.base(),
+        0x81 => gb(unsafe { super::location_tile(i) }.base(), 8, 8),
         // Pointer to the town the industry is associated with
-        0x82 => u32::from(town_index(c.town, s).0),
+        0x82 => u32::from(town_index(c.town, s).base()),
         // not supported
         0x83..=0x85 => {
             debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic");
@@ -797,7 +800,7 @@ pub(crate) fn industries_get_variable(
         0xA7 => u32::from(unsafe { (*i).metadata.founder }),
         0xA8 => u32::from(unsafe { (*i).metadata.random_colour }),
         0xA9 => {
-            let year = (EconomyYear(unsafe { (*i).fields.last_prod_year })
+            let year = (EconomyYear::from_base(unsafe { (*i).fields.last_prod_year })
                 - EconomyTime::ORIGINAL_BASE_YEAR)
                 .base();
             u32::from(crate::math::clamp_to_u8(i64::from(year)))
@@ -807,7 +810,7 @@ pub(crate) fn industries_get_variable(
         0xAC => u32::from(unsafe { (*i).fields.was_cargo_delivered }),
         // Date when built since 1920 (in days)
         0xB0 => u32::from(crate::math::clamp_to_u16(i64::from(
-            (CalendarDate(unsafe { (*i).metadata.construction_date })
+            (CalendarDate::from_base(unsafe { (*i).metadata.construction_date })
                 - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR)
                 .base(),
         ))),
@@ -820,7 +823,7 @@ pub(crate) fn industries_get_variable(
         }
         .map_or(0, |date| {
             u32::from(crate::math::clamp_to_u16(i64::from(
-                (EconomyDate(date) - EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR).base(),
+                (EconomyDate::from_base(date) - EconomyTime::DAYS_TILL_ORIGINAL_BASE_YEAR).base(),
             )))
         }),
         _ => unhandled_variable(variable, available, false, false, callback, s),
@@ -844,13 +847,13 @@ pub(crate) fn industry_tile_get_variable(
         // Construction state of the tile: a value between 0 and 3
         0x40 => {
             if s.is_industry_tile(c.tile()) {
-                u32::from(unsafe { (s.tile().construction_stage)(c.tile().0) })
+                u32::from(unsafe { (s.tile().construction_stage)(c.tile().base()) })
             } else {
                 0
             }
         }
         // Terrain type
-        0x41 => (s.shared().terrain_type)(c.tile().0),
+        0x41 => (s.shared().terrain_type)(c.tile().base()),
         // Current town zone of the tile in the nearest town
         0x42 => {
             let town = crate::town::spatial::closest_town_from_tile(s.shared(), c.tile(), u32::MAX);
@@ -862,7 +865,7 @@ pub(crate) fn industry_tile_get_variable(
                         s.shared().map(),
                     )
                 }
-                .0,
+                .to_underlying(),
             )
         }
         // Relative position
@@ -894,7 +897,7 @@ pub(crate) fn industry_tile_get_variable(
                 Axis::INVALID_AXIS,
             );
             if s.is_industry_tile(tile)
-                && unsafe { (s.tile().industry)(tile.0).shell.cast::<c_void>() } == c.industry
+                && unsafe { (s.tile().industry)(tile.base()).shell.cast::<c_void>() } == c.industry
             {
                 u32::from(s.get_animation_frame(tile))
             } else {
@@ -1058,7 +1061,7 @@ impl ResolverContext {
         if self.index() == IndustryID::INVALID {
             0
         } else {
-            u32::from(unsafe { ((*s.lifecycle).random_triggers)(self.tile().0) })
+            u32::from(unsafe { ((*s.lifecycle).random_triggers)(self.tile().base()) })
         }
     }
     /// `IndustriesScopeResolver::IndustriesScopeResolver`: scope resolver for industries.
@@ -1076,10 +1079,10 @@ impl ResolverContext {
             owner,
             industry: industry.cast(),
             town,
-            tile: tile.0,
+            tile: tile.base(),
             random_bits,
-            id: id.0,
-            kind: kind.0,
+            id: id.base(),
+            kind: kind.base(),
         }
     }
     /// `IndustryTileScopeResolver::IndustryTileScopeResolver`: scope resolver for the
@@ -1094,9 +1097,9 @@ impl ResolverContext {
             owner,
             industry: industry.cast(),
             town,
-            tile: tile.0,
+            tile: tile.base(),
             random_bits: 0,
-            id: id.0,
+            id: id.base(),
             kind: 0,
         }
     }
@@ -1193,7 +1196,7 @@ fn get_grffile(kind: IndustryType) -> *const GRFFile {
 /// `GetGrffile`, for the C++ `IndustriesResolverObject`'s base initialiser.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_industry_grffile(kind: u8) -> *const GRFFile {
-    get_grffile(IndustryType(kind))
+    get_grffile(IndustryType::from_base(kind))
 }
 /// `GetIndTileGrffile`: get the associated `NewGRF` file from the industry graphics, if any.
 fn get_ind_tile_grffile(gfx: IndustryGfx) -> *const GRFFile {
@@ -1208,7 +1211,7 @@ fn get_ind_tile_grffile(gfx: IndustryGfx) -> *const GRFFile {
 /// `GetIndTileGrffile`, for the C++ `IndustryTileResolverObject`'s base initialiser.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_industry_tile_grffile(gfx: u16) -> *const GRFFile {
-    get_ind_tile_grffile(IndustryGfx(gfx))
+    get_ind_tile_grffile(IndustryGfx::from_base(gfx))
 }
 /// The body of `IndustriesResolverObject`'s constructor: the root group of `ro`.
 ///
@@ -1239,7 +1242,7 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_root(
     kind: u8,
     s: *const ResolverServices,
 ) {
-    unsafe { industries_resolver_object_body(ro, indus, IndustryType(kind), &*s) };
+    unsafe { industries_resolver_object_body(ro, indus, IndustryType::from_base(kind), &*s) };
 }
 /// The body of `IndustryTileResolverObject`'s constructor: the root group of `ro`.
 ///
@@ -1269,7 +1272,7 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_root(
     gfx: u16,
     s: *const ResolverServices,
 ) {
-    unsafe { industry_tile_resolver_object_body(ro, indus, IndustryGfx(gfx), &*s) };
+    unsafe { industry_tile_resolver_object_body(ro, indus, IndustryGfx::from_base(gfx), &*s) };
 }
 crate::abi::shared_records! {
     fn abi_record;
@@ -1342,10 +1345,10 @@ impl IndustryTileResolverArgs {
 )]
 impl RandomTriggersBase for IndustryRandomTriggers {
     fn base(self) -> u32 {
-        u32::from(self.0)
+        u32::from(self.base())
     }
     fn from_base(value: u32) -> Self {
-        Self(value as u8)
+        Self::from_base(value as u8)
     }
 }
 /// `IndustriesResolverObject`: resolver for industries.
@@ -1504,7 +1507,7 @@ pub unsafe extern "C" fn openttd_rust_industry_resolver_scope(
 ) -> *mut c_void {
     let s = unsafe { &*s };
     industries_get_scope(
-        VarSpriteGroupScope(scope),
+        VarSpriteGroupScope::from_underlying(scope),
         own,
         // SAFETY: The caller's contract.
         || unsafe {
@@ -1540,7 +1543,7 @@ pub extern "C" fn openttd_rust_industry_tile_scope(
     scope: u8,
 ) -> *mut c_void {
     industry_tile_get_scope(
-        VarSpriteGroupScope(scope),
+        VarSpriteGroupScope::from_underlying(scope),
         indtile_scope,
         ind_scope,
         default_scope,
@@ -1615,7 +1618,7 @@ impl<'a> IndustryTileResolverObject<'a> {
     }
     /// `ResolverObject::reseed[scope]`.
     pub(crate) fn reseed(&self, scope: VarSpriteGroupScope) -> u32 {
-        self.base.base.reseed[usize::from(scope.0)]
+        self.base.base.reseed[usize::from(scope.to_underlying())]
     }
 }
 
@@ -1738,8 +1741,9 @@ unsafe fn get_simple_industry_callback(
     tile: TileIndex,
 ) -> u16 {
     // SAFETY: The caller's contract: both addresses are in the one spec table.
-    let gfx =
-        IndustryGfx(unsafe { spec.offset_from(get_industry_tile_spec(IndustryGfx(0))) } as u16);
+    let gfx = IndustryGfx::from_base(unsafe {
+        spec.offset_from(get_industry_tile_spec(IndustryGfx::from_base(0)))
+    } as u16);
     get_industry_tile_callback(
         s,
         &IndustryTileResolverArgs {
@@ -1799,13 +1803,15 @@ impl crate::newgrf_animation_base::AnimationBase for IndustryAnimationBase {
         spec: *const crate::industrytype::IndustryTileSpec,
     ) -> crate::newgrf_animation_type::AnimationStatus {
         // SAFETY: The animation module's contract: a live spec.
-        crate::newgrf_animation_type::AnimationStatus(unsafe { (*spec).animation.status })
+        crate::newgrf_animation_type::AnimationStatus::from_underlying(unsafe {
+            (*spec).animation.status
+        })
     }
     fn callback_mask(
         spec: *const crate::industrytype::IndustryTileSpec,
     ) -> IndustryTileCallbackMasks {
         // SAFETY: The animation module's contract: a live spec.
-        IndustryTileCallbackMasks(unsafe { (*spec).callback_mask })
+        IndustryTileCallbackMasks::from_base(unsafe { (*spec).callback_mask })
     }
     fn grffile(spec: *const crate::industrytype::IndustryTileSpec) -> *const GRFFile {
         // SAFETY: The animation module's contract: a live spec.
@@ -1832,7 +1838,7 @@ pub(crate) fn get_industry_probability_callback(
             s,
             &IndustriesResolverArgs {
                 callback: CallbackID::CBID_INDUSTRY_PROBABILITY,
-                callback_param2: u32::from(creation_type.0),
+                callback_param2: u32::from(creation_type.to_underlying()),
                 ..IndustriesResolverArgs::new(TileIndex::INVALID, ptr::null_mut(), kind)
             },
             RegisterSpan::EMPTY,
@@ -1873,8 +1879,8 @@ pub unsafe extern "C" fn openttd_rust_industry_probability(
     s: *const ResolverServices,
 ) -> u32 {
     get_industry_probability_callback(
-        IndustryType(kind),
-        IndustryAvailabilityCallType(creation),
+        IndustryType::from_base(kind),
+        IndustryAvailabilityCallType::from_underlying(creation),
         default,
         unsafe { &*s },
     )
@@ -1888,7 +1894,9 @@ pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
     cargo: u8,
     s: *const ResolverServices,
 ) -> u8 {
-    u8::from(unsafe { industry_temporarily_refuses_cargo(industry, owner, CargoType(cargo), &*s) })
+    u8::from(unsafe {
+        industry_temporarily_refuses_cargo(industry, owner, CargoType::from_base(cargo), &*s)
+    })
 }
 /// `IndustryTemporarilyRefusesCargo`: check whether an industry temporarily refuses to accept
 /// a certain cargo. Precondition: `cargo_type` is in the industry's accepted cargo.
@@ -1902,7 +1910,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
     s: &ResolverServices,
 ) -> bool {
     witness::hit(witness::INDUSTRY_RESOLVER_REFUSAL);
-    let kind = IndustryType(unsafe { (*owner).metadata.kind });
+    let kind = IndustryType::from_base(unsafe { (*owner).metadata.kind });
     let indspec = get_industry_spec(kind);
     if spec_callback_mask(indspec).test(IndustryCallbackMask::RefuseCargo) {
         // SAFETY: A spec's file is live until the loader's next reset.
@@ -1921,7 +1929,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
         if res != CALLBACK_FAILED {
             return !(s.shared().grf_boolean_callback)(
                 grffile.as_ptr().cast(),
-                CallbackID::CBID_INDUSTRY_REFUSE_CARGO.0,
+                CallbackID::CBID_INDUSTRY_REFUSE_CARGO.to_underlying(),
                 res,
             );
         }
@@ -1973,7 +1981,7 @@ mod tests {
         static PSA: Cell<*mut PersistentStorageArray<256>> = const { Cell::new(ptr::null_mut()) };
         static PSA_READS: Cell<usize> = const { Cell::new(0) };
         /// The live `Industry::index`.
-        static INDEX: Cell<IndustryID> = const { Cell::new(IndustryID(4)) };
+        static INDEX: Cell<IndustryID> = const { Cell::new(IndustryID::from_base(4)) };
     }
     extern "C" fn industry_id(_: *mut crate::industry::tile::ShellHandle) -> IndustryID {
         INDEX.get()
@@ -2064,10 +2072,13 @@ mod tests {
         // SAFETY: The owner and the spec table, which only this child uses.
         unsafe {
             (*OWNER.load(Ordering::SeqCst)).metadata.kind = 3;
-            let default =
-                usize::try_from(crate::newgrf_commons::StandardSpriteGroup::Default.0).unwrap();
-            (*get_industry_spec(IndustryType(3))).grf_prop.spritegroups[default] =
-                (&raw const ROOT).cast();
+            let default = usize::try_from(
+                crate::newgrf_commons::StandardSpriteGroup::Default.to_underlying(),
+            )
+            .unwrap();
+            (*get_industry_spec(IndustryType::from_base(3)))
+                .grf_prop
+                .spritegroups[default] = (&raw const ROOT).cast();
         }
         CATCHMENT.store(
             Box::leak(Box::new(crate::station::CatchmentServices {
@@ -2110,14 +2121,17 @@ mod tests {
             Box::leak(Box::new(crate::newgrf_spritegroup::parent_scope_table(s))),
             Ordering::SeqCst,
         );
-        for (index, readonly) in [(IndustryID(4), false), (IndustryID::INVALID, true)] {
+        for (index, readonly) in [
+            (IndustryID::from_base(4), false),
+            (IndustryID::INVALID, true),
+        ] {
             INDEX.set(index);
             let mut object = IndustriesResolverObject::new(
                 s,
                 &IndustriesResolverArgs::new(
-                    crate::tile_type::TileIndex(5),
+                    crate::tile_type::TileIndex::from_base(5),
                     ptr::dangling_mut(),
-                    IndustryType(3),
+                    IndustryType::from_base(3),
                 ),
             );
             TOWN_READS.set(0);
@@ -2155,7 +2169,9 @@ mod tests {
         unsafe {
             (*owner).metadata.kind = 3;
             (*owner).metadata.tile = 0x0102;
-            (*get_industry_spec(IndustryType(3))).grf_prop.grfid = 0x4142_4344;
+            (*get_industry_spec(IndustryType::from_base(3)))
+                .grf_prop
+                .grfid = 0x4142_4344;
         }
         CATCHMENT.store(
             Box::leak(Box::new(crate::station::CatchmentServices {
@@ -2191,28 +2207,68 @@ mod tests {
             town: ptr::null_mut(),
             tile: 0,
             random_bits: 0,
-            id: id.0,
+            id: id.base(),
             kind: 3,
         };
         // SAFETY (each call): the context's owner lives for the test, and each storage
         // the fixture creates lives for the process.
         // A scope that captured a valid index, of an industry whose index is now invalid.
         INDEX.set(IndustryID::INVALID);
-        unsafe { store_psa(&s, &fixture::STORAGE, context(IndustryID(4)), 15, 7) };
+        unsafe {
+            store_psa(
+                &s,
+                &fixture::STORAGE,
+                context(IndustryID::from_base(4)),
+                15,
+                7,
+            )
+        };
         assert_eq!(PSA_READS.get(), 0);
-        INDEX.set(IndustryID(4));
-        unsafe { store_psa(&s, &fixture::STORAGE, context(IndustryID(4)), 15, 0) };
+        INDEX.set(IndustryID::from_base(4));
+        unsafe {
+            store_psa(
+                &s,
+                &fixture::STORAGE,
+                context(IndustryID::from_base(4)),
+                15,
+                0,
+            )
+        };
         assert_eq!((PSA_READS.get(), PSA.get()), (1, ptr::null_mut()));
         assert_eq!(fixture::created(), []);
-        unsafe { store_psa(&s, &fixture::STORAGE, context(IndustryID(4)), 256, 7) };
+        unsafe {
+            store_psa(
+                &s,
+                &fixture::STORAGE,
+                context(IndustryID::from_base(4)),
+                256,
+                7,
+            )
+        };
         assert_eq!(fixture::created(), [(0x4142_4344, 10, 0x0102)]);
         assert!(!PSA.get().is_null());
         // SAFETY: the storage just created.
         let get =
             |pos| unsafe { crate::newgrf_storage::openttd_rust_storage256_get(PSA.get(), pos) };
         assert_eq!(get(256), 0);
-        unsafe { store_psa(&s, &fixture::STORAGE, context(IndustryID(4)), 15, 7) };
-        unsafe { store_psa(&s, &fixture::STORAGE, context(IndustryID(4)), 16, -1) };
+        unsafe {
+            store_psa(
+                &s,
+                &fixture::STORAGE,
+                context(IndustryID::from_base(4)),
+                15,
+                7,
+            )
+        };
+        unsafe {
+            store_psa(
+                &s,
+                &fixture::STORAGE,
+                context(IndustryID::from_base(4)),
+                16,
+                -1,
+            )
+        };
         assert_eq!(fixture::created(), []);
         assert_eq!((get(15), get(16), PSA_READS.get()), (7, -1, 4));
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::SeqCst), 0);

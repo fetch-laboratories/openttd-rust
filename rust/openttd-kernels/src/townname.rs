@@ -690,7 +690,9 @@ fn czech(builder: &mut String, seed: u32, shared: &Services) {
     if do_prefix {
         let a = NAME_CZECH_ADJ[prefix];
         builder.push_str(a.name);
-        builder.push_str(NAME_CZECH_PATMOD[gender.0 as usize][a.pattern.0 as usize]);
+        builder.push_str(
+            NAME_CZECH_PATMOD[gender.to_underlying() as usize][a.pattern.to_underlying() as usize],
+        );
         builder.push(' ');
     }
     if dynamic_subst {

@@ -129,7 +129,7 @@ impl ImportServices {
             }
             _ => {
                 (s.not_reached)();
-                TileIndex(0)
+                TileIndex::from_base(0)
             }
         }
     }
@@ -227,7 +227,7 @@ impl ImportServices {
             }
             towns.push((
                 town_id,
-                (shared.town_owner_by_id)(u32::from(town_id.0)),
+                (shared.town_owner_by_id)(u32::from(town_id.base())),
                 feature.population,
             ));
         }
@@ -262,7 +262,7 @@ impl ImportServices {
                 (self.expand)(
                     town_id,
                     HOUSES_TO_GROW,
-                    (TownExpandMode::Buildings | TownExpandMode::Roads).0,
+                    (TownExpandMode::Buildings | TownExpandMode::Roads).base(),
                 );
                 if unsafe { super::num_houses(state) } <= before {
                     fail_limit -= 1;
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn openttd_rust_load_town_data(
     frame: *mut Frame,
     rotation: u8,
 ) {
-    unsafe { &*services }.load_town_data(frame, HeightmapRotation(rotation));
+    unsafe { &*services }.load_town_data(frame, HeightmapRotation::from_underlying(rotation));
 }
 
 crate::abi::layouts! {

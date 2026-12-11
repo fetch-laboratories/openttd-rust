@@ -14,7 +14,7 @@ use super::{
     ConstructionServices, Industry, IndustryCost, IndustryCostServices, Services, SpecHandle,
 };
 use crate::animated_tile::add_animated_tile;
-use crate::bitmath_func::{gb, has_bit, set_bit64};
+use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
@@ -83,7 +83,7 @@ impl TileServices {
     }
     /// `SetIndustryGfx`.
     fn set_industry_gfx(&self, tile: TileIndex, gfx: IndustryGfx) {
-        unsafe { (self.set_gfx)(tile.0, gfx.0) };
+        unsafe { (self.set_gfx)(tile.base(), gfx.base()) };
     }
     /// `GetAnimationFrame`.
     fn get_animation_frame(&self, tile: TileIndex) -> u8 {
@@ -100,15 +100,15 @@ impl TileServices {
     }
     /// `SetIndustryCompleted`.
     fn set_industry_completed(&self, tile: TileIndex) {
-        unsafe { (self.set_completed)(tile.0) };
+        unsafe { (self.set_completed)(tile.base()) };
     }
     /// `ResetIndustryConstructionStage`.
     pub(crate) fn reset_industry_construction_stage(&self, tile: TileIndex) {
-        unsafe { (self.reset_construction)(tile.0) };
+        unsafe { (self.reset_construction)(tile.base()) };
     }
     /// `SetIndustryAnimationLoop`.
     fn set_industry_animation_loop(&self, tile: TileIndex, count: u8) {
-        unsafe { (self.set_animation_loop)(tile.0, count) };
+        unsafe { (self.set_animation_loop)(tile.base(), count) };
     }
     /// `GetIndustryTileCallback(callback, 0, 0, gfx, Industry::GetByTile(tile), tile)`.
     fn tile_callback(&self, tile: TileIndex, gfx: IndustryGfx, callback: CallbackID) -> u16 {
@@ -143,7 +143,7 @@ fn ambient(s: &Services) -> bool {
     s.shared().settings().ambient()
 }
 fn snd_play_tile_fx(sound: SoundID, tile: TileIndex, s: &Services) {
-    (s.shared().play_sound)(tile.0, sound.0);
+    (s.shared().play_sound)(tile.base(), sound.base());
 }
 /// `if (_settings_client.sound.ambient) SndPlayTileFx(sound, tile)`.
 fn ambient_sound(tile: TileIndex, sound: SoundFx, s: &Services) {
@@ -152,7 +152,7 @@ fn ambient_sound(tile: TileIndex, sound: SoundFx, s: &Services) {
     }
 }
 fn mark_tile_dirty_by_tile(tile: TileIndex, s: &Services) {
-    (s.shared().mark_dirty)(tile.0);
+    (s.shared().mark_dirty)(tile.base());
 }
 fn delete_animated_tile(tile: TileIndex) {
     crate::animated_tile::delete_animated_tile(tile, false);
@@ -225,7 +225,7 @@ fn animate_toy_factory(tile: TileIndex, s: &Services, t: &TileServices) {
         28 => ambient_sound(tile, SoundFx::SND_2A_TOY_FACTORY_3, s),
         _ => {
             if m >= 50 {
-                let mut n = u32::from(unsafe { (t.animation_loop)(tile.0) }).wrapping_add(1);
+                let mut n = u32::from(unsafe { (t.animation_loop)(tile.base()) }).wrapping_add(1);
                 m = 0;
                 if n >= 8 {
                     n = 0;
@@ -241,7 +241,7 @@ fn animate_toy_factory(tile: TileIndex, s: &Services, t: &TileServices) {
 /// `AnimatePlasticFountain`.
 fn animate_plastic_fountain(tile: TileIndex, gfx: IndustryGfx, s: &Services, t: &TileServices) {
     let gfx = if gfx < IndustryGfx::GFX_PLASTIC_FOUNTAIN_ANIMATED_8 {
-        IndustryGfx(gfx.0.wrapping_add(1))
+        IndustryGfx::from_base(gfx.base().wrapping_add(1))
     } else {
         IndustryGfx::GFX_PLASTIC_FOUNTAIN_ANIMATED_1
     };
@@ -262,8 +262,8 @@ fn animate_oil_well(
     let last = m == 4
         && {
             m = 0;
-            gfx = IndustryGfx(gfx.0.wrapping_add(1));
-            gfx.0 == IndustryGfx::GFX_OILWELL_ANIMATED_3.0 + 1
+            gfx = IndustryGfx::from_base(gfx.base().wrapping_add(1));
+            gfx.base() == IndustryGfx::GFX_OILWELL_ANIMATED_3.base() + 1
         }
         && {
             gfx = IndustryGfx::GFX_OILWELL_ANIMATED_1;
@@ -271,7 +271,7 @@ fn animate_oil_well(
         };
     if last {
         tiles.set_industry_gfx(tile, IndustryGfx::GFX_OILWELL_NOT_ANIMATED);
-        unsafe { (cons.set_construction_stage)(tile.0, 3) };
+        unsafe { (cons.set_construction_stage)(tile.base(), 3) };
         delete_animated_tile(tile);
     } else {
         tiles.set_animation_frame(tile, m);
@@ -333,7 +333,7 @@ pub(crate) fn animate_new_industry_tile(tile: TileIndex, t: &TileServices) {
         t.industry_get_by_tile(tile),
         tile,
         // SAFETY: A non-null tile spec is a live record of the process-lifetime table.
-        IndustryTileSpecialFlags(unsafe { (*itspec).special_flags })
+        IndustryTileSpecialFlags::from_base(unsafe { (*itspec).special_flags })
             .test(IndustryTileSpecialFlag::NextFrameRandomBits),
         0,
     );
@@ -342,7 +342,7 @@ pub(crate) fn animate_new_industry_tile(tile: TileIndex, t: &TileServices) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animate_industry(tile: u32) {
     // SAFETY: The installed animated-tile table points at the process-lifetime tile table.
-    animate_new_industry_tile(TileIndex(tile), unsafe {
+    animate_new_industry_tile(TileIndex::from_base(tile), unsafe {
         &*crate::animated_tile::services().industry_tiles
     });
 }
@@ -354,7 +354,8 @@ pub(crate) fn animate_tile_industry(
     t: &TileServices,
 ) {
     let gfx = t.get_industry_gfx(tile);
-    if unsafe { (*get_industry_tile_spec(gfx)).animation.status } != AnimationStatus::NoAnimation.0
+    if unsafe { (*get_industry_tile_spec(gfx)).animation.status }
+        != AnimationStatus::NoAnimation.to_underlying()
     {
         animate_new_industry_tile(tile, t);
         return;
@@ -404,7 +405,7 @@ pub(crate) fn animate_tile_industry(
 fn create_chimney_smoke(tile: TileIndex, map: crate::map_func::Map, t: &TileServices) {
     let x = map.tile_x(tile).wrapping_mul(TILE_SIZE);
     let y = map.tile_y(tile).wrapping_mul(TILE_SIZE);
-    let z = unsafe { (t.pixel_max_z)(tile.0) };
+    let z = unsafe { (t.pixel_max_z)(tile.base()) };
     let _ = crate::effect::create_effect_vehicle(
         x.wrapping_add(15) as i32,
         y.wrapping_add(14) as i32,
@@ -420,15 +421,15 @@ fn make_industry_tile_bigger(
     c: &ConstructionServices,
     t: &TileServices,
 ) {
-    let cnt = unsafe { (t.construction_counter)(tile.0) }.wrapping_add(1);
+    let cnt = unsafe { (t.construction_counter)(tile.base()) }.wrapping_add(1);
     if cnt != 4 {
-        unsafe { (c.set_construction_counter)(tile.0, cnt) };
+        unsafe { (c.set_construction_counter)(tile.base(), cnt) };
         return;
     }
-    let stage = unsafe { (t.construction_stage)(tile.0) }.wrapping_add(1);
+    let stage = unsafe { (t.construction_stage)(tile.base()) }.wrapping_add(1);
     unsafe {
-        (c.set_construction_counter)(tile.0, 0);
-        (c.set_construction_stage)(tile.0, stage);
+        (c.set_construction_counter)(tile.base(), 0);
+        (c.set_construction_stage)(tile.base(), stage);
         // `TriggerIndustryTileAnimation_ConstructionStageChanged(tile, false)`.
         super::trigger_industry_tile_animation(
             tile,
@@ -441,7 +442,7 @@ fn make_industry_tile_bigger(
         }
     }
     mark_tile_dirty_by_tile(tile, s);
-    if !unsafe { (t.completed)(tile.0) } {
+    if !unsafe { (t.completed)(tile.base()) } {
         return;
     }
     let gfx = t.get_industry_gfx(tile);
@@ -455,12 +456,13 @@ fn make_industry_tile_bigger(
             // Do not require an industry tile to be after the first two GFX_OILRIG_1 tiles
             // (like the default oil rig). Do a proper check to ensure the tiles belong to
             // the same industry and based on that build the oil rig's station.
-            let other = TileIndex(tile.0.wrapping_add(map.diff(0, 1).cast_unsigned()));
+            let other =
+                TileIndex::from_base(tile.base().wrapping_add(map.diff(0, 1).cast_unsigned()));
             if crate::map_func::World::new(s.shared()).is_tile_type(other, TileType::MP_INDUSTRY)
                 && t.get_industry_gfx(other) == IndustryGfx::GFX_OILRIG_1
-                && unsafe { (t.industry_index)(tile.0) == (t.industry_index)(other.0) }
+                && unsafe { (t.industry_index)(tile.base()) == (t.industry_index)(other.base()) }
             {
-                unsafe { (t.build_oilrig)(tile.0) };
+                unsafe { (t.build_oilrig)(tile.base()) };
             }
         }
         IndustryGfx::GFX_TOY_FACTORY
@@ -537,7 +539,7 @@ pub(crate) unsafe fn tile_loop(
     if !world.is_tile_type(tile, TileType::MP_INDUSTRY) {
         return;
     }
-    let industry = unsafe { (tiles.industry)(tile.0) };
+    let industry = unsafe { (tiles.industry)(tile.base()) };
     unsafe {
         super::trigger_industry_tile_randomisation(
             tile,
@@ -548,26 +550,26 @@ pub(crate) unsafe fn tile_loop(
             life,
         );
     };
-    if !unsafe { (tiles.completed)(tile.0) } {
+    if !unsafe { (tiles.completed)(tile.base()) } {
         make_industry_tile_bigger(tile, map, prod, cons, tiles);
         return;
     }
     if (generation.environment.editor)() {
         return;
     }
-    if unsafe { (tiles.transport)(tile.0) } {
-        let industry = unsafe { (tiles.industry)(tile.0) };
+    if unsafe { (tiles.transport)(tile.base()) } {
+        let industry = unsafe { (tiles.industry)(tile.base()) };
         if !unsafe {
             super::trigger_industry_animation(
                 industry.owner,
-                crate::industry_type::IndustryID((tiles.industry_index)(tile.0)),
+                crate::industry_type::IndustryID::from_base((tiles.industry_index)(tile.base())),
                 IndustryAnimationTrigger::CargoDistributed,
                 map.size_x(),
                 prod,
             )
         } {
             let gfx = tiles.get_industry_gfx(tile);
-            let newgfx = IndustryGfx(u16::from(unsafe {
+            let newgfx = IndustryGfx::from_base(u16::from(unsafe {
                 (*get_industry_tile_spec(gfx)).anim_production
             }));
             if newgfx != IndustryGfx::INDUSTRYTILE_NOANIM {
@@ -585,7 +587,7 @@ pub(crate) unsafe fn tile_loop(
         return;
     }
     let gfx = tiles.get_industry_gfx(tile);
-    let newgfx = IndustryGfx(u16::from(unsafe {
+    let newgfx = IndustryGfx::from_base(u16::from(unsafe {
         (*get_industry_tile_spec(gfx)).anim_next
     }));
     if newgfx != IndustryGfx::INDUSTRYTILE_NOANIM {
@@ -637,7 +639,7 @@ pub(crate) unsafe fn tile_loop(
                 };
                 tiles.set_industry_gfx(tile, gfx);
                 tiles.set_industry_completed(tile);
-                unsafe { (cons.set_construction_stage)(tile.0, 3) };
+                unsafe { (cons.set_construction_stage)(tile.base(), 3) };
                 delete_animated_tile(tile);
                 mark_tile_dirty_by_tile(tile, prod);
             }
@@ -657,7 +659,7 @@ pub(crate) unsafe fn tile_loop(
             );
         }
         IndustryGfx::GFX_TOY_FACTORY => {
-            let i = unsafe { (tiles.industry)(tile.0) };
+            let i = unsafe { (tiles.industry)(tile.base()) };
             let delivered =
                 unsafe { ptr::read(ptr::addr_of!((*i.owner).fields.was_cargo_delivered)) };
             if delivered != 0 {
@@ -686,7 +688,7 @@ pub unsafe extern "C" fn openttd_rust_industry_tile_acceptance(
 ) {
     unsafe {
         add_accepted_cargo_industry(
-            TileIndex(tile),
+            TileIndex::from_base(tile),
             &mut *acceptance.cast::<CargoArray>(),
             &mut *always_accepted.cast::<CargoTypes>(),
             &*services,
@@ -712,34 +714,39 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
 ) {
     let gfx = t.get_industry_gfx(tile);
     let itspec = get_industry_tile_spec(gfx);
-    let ind = unsafe { (t.industry)(tile.0) };
+    let ind = unsafe { (t.industry)(tile.base()) };
     // Starting point for acceptance.
     let mut info = unsafe {
         TileAcceptance {
             cargo: (*itspec).accepts_cargo,
             amount: (*itspec).acceptance,
-            accepts_all: IndustryTileSpecialFlags((*itspec).special_flags)
+            accepts_all: IndustryTileSpecialFlags::from_base((*itspec).special_flags)
                 .test(IndustryTileSpecialFlag::AcceptsAllCargo),
-            accepts_callback: IndustryTileCallbackMasks((*itspec).callback_mask)
+            accepts_callback: IndustryTileCallbackMasks::from_base((*itspec).callback_mask)
                 .test(IndustryTileCallbackMask::AcceptCargo),
-            amount_callback: IndustryTileCallbackMasks((*itspec).callback_mask)
+            amount_callback: IndustryTileCallbackMasks::from_base((*itspec).callback_mask)
                 .test(IndustryTileCallbackMask::CargoAcceptance),
         }
     };
     if info.accepts_all {
         // Copy all accepted cargoes from industry itself.
         for n in 0..super::accepted_count(ind.owner) {
-            let cargo = CargoType(unsafe { (*super::accepted(ind.owner, n)).cargo });
+            let cargo = CargoType::from_base(unsafe { (*super::accepted(ind.owner, n)).cargo });
             // Not found, insert
-            let Some(pos) = info.cargo.iter().position(|&c| c == cargo.0).or_else(|| {
-                info.cargo
-                    .iter()
-                    .position(|&c| c == CargoType::INVALID_CARGO.0)
-            }) else {
+            let Some(pos) = info
+                .cargo
+                .iter()
+                .position(|&c| CargoType::from_base(c) == cargo)
+                .or_else(|| {
+                    info.cargo
+                        .iter()
+                        .position(|&c| CargoType::from_base(c) == CargoType::INVALID_CARGO)
+                })
+            else {
                 // nowhere to place, give up on this one
                 continue;
             };
-            info.cargo[pos] = cargo.0;
+            info.cargo[pos] = cargo.base();
             info.amount[pos] = info.amount[pos].wrapping_add(8);
         }
     }
@@ -747,7 +754,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
         // Try callback for accepts list, if success override all existing accepts.
         let res = t.tile_callback(tile, gfx, CallbackID::CBID_INDTILE_ACCEPT_CARGO);
         if res != CALLBACK_FAILED {
-            info.cargo.fill(CargoType::INVALID_CARGO.0);
+            info.cargo.fill(CargoType::INVALID_CARGO.base());
             for i in 0..INDUSTRY_ORIGINAL_NUM_INPUTS {
                 info.cargo[i] = crate::cargo_registry::get_cargo_translation(
                     gb(u32::from(res), (i * 5) as u8, 5) as u8,
@@ -757,7 +764,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
                     },
                     false,
                 )
-                .0;
+                .base();
             }
         }
     }
@@ -772,28 +779,27 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
         }
     }
     for i in 0..INDUSTRY_NUM_INPUTS {
-        let cargo = CargoType(info.cargo[i]);
+        let cargo = CargoType::from_base(info.cargo[i]);
         let amount = info.amount[i];
         // Work only with valid cargoes.
         if cargo == CargoType::INVALID_CARGO || amount <= 0 {
             continue;
         }
         // Add accepted cargo.
-        let entry = &mut acceptance[usize::from(cargo.0)];
+        let entry = &mut acceptance[usize::from(cargo.base())];
         *entry = entry.wrapping_add(amount as u32);
         // Maybe set 'always accepted' bit (if it's not set already).
-        let bit = 1_u64.wrapping_shl(u32::from(cargo.0));
-        if always_accepted.0 & bit != 0 {
+        if always_accepted.has_bit(cargo) {
             continue;
         }
         // Test whether the industry itself accepts the cargo type.
-        if (0..super::accepted_count(ind.owner))
-            .any(|slot| unsafe { (*super::accepted(ind.owner, slot)).cargo == cargo.0 })
-        {
+        if (0..super::accepted_count(ind.owner)).any(|slot| unsafe {
+            CargoType::from_base((*super::accepted(ind.owner, slot)).cargo) == cargo
+        }) {
             continue;
         }
         // If the industry itself doesn't accept this cargo, set 'always accepted' bit.
-        set_bit64(&mut always_accepted.0, cargo.0);
+        always_accepted.set_bit(cargo);
     }
 }
 
@@ -818,12 +824,12 @@ pub(crate) unsafe fn clear_tile_industry(
     generation: *const super::GenerationServices,
 ) {
     let (tiles, policy, costs, generation) = unsafe { (&*tiles, &*policy, &*costs, &*generation) };
-    let i = unsafe { (tiles.industry)(tile.0) };
-    let indspec = get_industry_spec(crate::industry_type::IndustryType(unsafe {
+    let i = unsafe { (tiles.industry)(tile.base()) };
+    let indspec = get_industry_spec(crate::industry_type::IndustryType::from_base(unsafe {
         (*i.owner).metadata.kind
     }));
     // SAFETY: The shared table is immutable for the process lifetime.
-    let current_company = || CompanyID((unsafe { &*tiles.shared }.current_company)());
+    let current_company = || CompanyID::from_base((unsafe { &*tiles.shared }.current_company)());
     // water can destroy industries
     // in editor you can bulldoze industries
     // with magic_bulldozer cheat you can destroy industries
@@ -836,7 +842,7 @@ pub(crate) unsafe fn clear_tile_industry(
         })
         || flags.test(DoCommandFlag::Auto)
         || (current_company() == Owner::WATER
-            && (IndustryBehaviours(unsafe { (*indspec).behaviour })
+            && (IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })
                 .test(IndustryBehaviour::BuiltOnWater)
                 || has_bit(
                     unsafe {
@@ -848,7 +854,7 @@ pub(crate) unsafe fn clear_tile_industry(
         if flags.test(DoCommandFlag::Auto) {
             unsafe { (policy.object_in_way)(out, indspec) };
         } else {
-            unsafe { (costs.error)(out, StringID::INVALID_STRING_ID.0) };
+            unsafe { (costs.error)(out, StringID::INVALID_STRING_ID.base()) };
         }
         return;
     }
@@ -868,7 +874,13 @@ pub(crate) unsafe fn clear_tile_industry(
         }
     }
     let removal = unsafe { super::removal_cost((*indspec).removal_cost_multiplier) };
-    unsafe { (costs.expense_money)(out, ExpensesType::EXPENSES_CONSTRUCTION.0, removal) };
+    unsafe {
+        (costs.expense_money)(
+            out,
+            ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+            removal,
+        )
+    };
 }
 /// The tables `TerraformTile_Industry` reaches.
 pub(crate) struct TerraformServices<'a> {
@@ -894,7 +906,7 @@ pub(crate) fn get_foundation_industry(
         let indts: *const IndustryTileSpec = get_industry_tile_spec(gfx);
         // SAFETY: The Rust-owned tile spec storage holds every valid graphics ID.
         if unsafe {
-            IndustryTileCallbackMasks((*indts).callback_mask)
+            IndustryTileCallbackMasks::from_base((*indts).callback_mask)
                 .test(IndustryTileCallbackMask::DrawFoundations)
         } {
             let callback_res =
@@ -903,7 +915,7 @@ pub(crate) fn get_foundation_industry(
                 && !(shared.grf_boolean_callback)(
                     // SAFETY: As above.
                     unsafe { (*indts).grf_prop.grffile },
-                    CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS.0,
+                    CallbackID::CBID_INDTILE_DRAW_FOUNDATIONS.to_underlying(),
                     callback_res,
                 )
             {
@@ -944,7 +956,7 @@ pub(crate) unsafe fn terraform_tile_industry(
             let itspec: *const IndustryTileSpec = get_industry_tile_spec(gfx);
             // Call callback 3C 'disable autosloping for industry tiles'.
             let allow = if unsafe {
-                IndustryTileCallbackMasks((*itspec).callback_mask)
+                IndustryTileCallbackMasks::from_base((*itspec).callback_mask)
                     .test(IndustryTileCallbackMask::Autoslope)
             } {
                 // If the callback fails, allow autoslope.
@@ -952,7 +964,7 @@ pub(crate) unsafe fn terraform_tile_industry(
                 res == CALLBACK_FAILED
                     || !(shared.grf_boolean_callback)(
                         unsafe { (*itspec).grf_prop.grffile },
-                        CallbackID::CBID_INDTILE_AUTOSLOPE.0,
+                        CallbackID::CBID_INDTILE_AUTOSLOPE.to_underlying(),
                         res,
                     )
             } else {
@@ -962,7 +974,11 @@ pub(crate) unsafe fn terraform_tile_industry(
             if allow {
                 let foundation = crate::company::price(Price::PR_BUILD_FOUNDATION);
                 unsafe {
-                    (c.expense_money)(out, ExpensesType::EXPENSES_CONSTRUCTION.0, foundation);
+                    (c.expense_money)(
+                        out,
+                        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
+                        foundation,
+                    );
                 };
                 return;
             }

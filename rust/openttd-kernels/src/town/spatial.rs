@@ -9,7 +9,7 @@ static TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
 
 /// Kd-tree coordinate of a town: `TileX` or `TileY` of its `xy`.
 fn coordinate(s: &Services, map: crate::map_func::Map, id: TownID, dim: usize) -> u16 {
-    let owner = (s.town_owner_by_id)(u32::from(id.0));
+    let owner = (s.town_owner_by_id)(u32::from(id.base()));
     let tile = unsafe { super::position(owner) };
     if dim == 0 {
         map.tile_x(tile) as u16
@@ -63,7 +63,7 @@ pub(crate) fn is_close_to_town(s: &Services, tile: TileIndex, dist: u32) -> bool
         return false;
     }
     let t = find_nearest(s, tile);
-    let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(t.0))) };
+    let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(t.base()))) };
     s.map().distance_manhattan(tile, xy) < dist
 }
 /// Return the town closest to the given tile within `threshold`
@@ -79,9 +79,9 @@ pub(crate) fn calc_closest_town_from_tile(
         return ptr::null();
     }
     let tid = find_nearest(s, tile);
-    let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(tid.0))) };
+    let xy = unsafe { super::position((s.town_owner_by_id)(u32::from(tid.base()))) };
     if s.map().distance_manhattan(tile, xy) < threshold {
-        (s.town_by_id)(u32::from(tid.0))
+        (s.town_by_id)(u32::from(tid.base()))
     } else {
         ptr::null()
     }
@@ -101,7 +101,7 @@ pub(crate) fn closest_town_from_tile(
                 return calc_closest_town_from_tile(s, tile, threshold);
             }
             if !world.has_town_owned_road(tile) {
-                let tid = TownID((s.town_index)(tile.0));
+                let tid = TownID::from_base((s.town_index)(tile.base()));
                 if tid == TownID::INVALID {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
@@ -111,8 +111,10 @@ pub(crate) fn closest_town_from_tile(
                     world.assert_with(|| (s.town_count)() == 0);
                     return ptr::null();
                 }
-                world.assert_with(|| (s.town_next_id)(u32::from(tid.0)) == u32::from(tid.0));
-                let town = (s.town_by_id)(u32::from(tid.0));
+                world.assert_with(|| {
+                    (s.town_next_id)(u32::from(tid.base())) == u32::from(tid.base())
+                });
+                let town = (s.town_by_id)(u32::from(tid.base()));
                 let xy = unsafe { super::position((s.town_owner)(town)) };
                 if world.dimensions.distance_manhattan(tile, xy) >= threshold {
                     return ptr::null();
@@ -120,9 +122,9 @@ pub(crate) fn closest_town_from_tile(
                 return town;
             }
             // Fall through to `MP_HOUSE`.
-            (s.town_by_id)(u32::from((s.town_index)(tile.0)))
+            (s.town_by_id)(u32::from((s.town_index)(tile.base())))
         }
-        TileType::MP_HOUSE => (s.town_by_id)(u32::from((s.town_index)(tile.0))),
+        TileType::MP_HOUSE => (s.town_by_id)(u32::from((s.town_index)(tile.base()))),
         _ => calc_closest_town_from_tile(s, tile, threshold),
     }
 }
@@ -137,7 +139,7 @@ pub(crate) fn get_random_town(s: &Services) -> TownRef {
         };
     }
     let mut num = s.random_range(u32::from(count as u16));
-    let mut id = (s.town_next_id)(u32::from(TownID::BEGIN.0));
+    let mut id = (s.town_next_id)(u32::from(TownID::BEGIN.base()));
     while num != 0 {
         num -= 1;
         id = (s.town_next_id)(id + 1);
@@ -145,7 +147,7 @@ pub(crate) fn get_random_town(s: &Services) -> TownRef {
     TownRef {
         shell: (s.town_by_id)(id),
         state: (s.town_owner_by_id)(id),
-        id: TownID(id as u16),
+        id: TownID::from_base(id as u16),
     }
 }
 #[unsafe(no_mangle)]
@@ -158,7 +160,7 @@ pub unsafe extern "C" fn openttd_rust_town_calc_closest(
     tile: u32,
     threshold: u32,
 ) -> *const crate::town_type::TownHandle {
-    calc_closest_town_from_tile(unsafe { &*s }, TileIndex(tile), threshold)
+    calc_closest_town_from_tile(unsafe { &*s }, TileIndex::from_base(tile), threshold)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_closest(
@@ -166,5 +168,5 @@ pub unsafe extern "C" fn openttd_rust_town_closest(
     tile: u32,
     threshold: u32,
 ) -> *const crate::town_type::TownHandle {
-    closest_town_from_tile(unsafe { &*s }, TileIndex(tile), threshold)
+    closest_town_from_tile(unsafe { &*s }, TileIndex::from_base(tile), threshold)
 }

@@ -108,7 +108,7 @@ static SHARED_TABLE: AtomicPtr<crate::services::Services> = AtomicPtr::new(ptr::
 extern "C" fn play_sound(tile: u32, sound: u16) {
     // SAFETY: `tables` stored a leaked table before any sound can play.
     let shared = unsafe { &*SHARED_TABLE.load(Ordering::SeqCst) };
-    let frame = crate::map_func::World::new(shared).get_animation_frame(TileIndex(tile));
+    let frame = crate::map_func::World::new(shared).get_animation_frame(TileIndex::from_base(tile));
     record([11, tile, sound.into(), frame.into()]);
 }
 extern "C" fn set_construction_stage(tile: u32, stage: u8) {
@@ -173,7 +173,7 @@ extern "C" fn tile_industry(_: u32) -> TileIndustry {
 /// stub `AnimateNewIndustryTile` reaches, through `Industry::GetByTile`, and records the
 /// custom animation there.
 extern "C" fn industry_by_id(index: IndustryID) -> *mut ShellHandle {
-    assert_eq!(index, IndustryID(0));
+    assert_eq!(index, IndustryID::from_base(0));
     if with(|w| w.builtin) {
         record([12, 2, 0, 0]);
     }
@@ -185,7 +185,7 @@ extern "C" fn native_assert(condition: bool) {
 }
 /// The fixture's industry `Industry::index`.
 extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
-    IndustryID(0)
+    IndustryID::from_base(0)
 }
 /// The fixture's industry's canonical owner.
 extern "C" fn industry_owner(_: *mut ShellHandle) -> *mut Industry {
@@ -250,7 +250,7 @@ unsafe extern "C" fn resolver_group(
         }
         return ResolverResult::Monostate.into();
     }
-    record([14, tile, callback.0.into(), 0]);
+    record([14, tile, callback.to_underlying().into(), 0]);
     let (accept, amount, mutate, owner) = with(|w| {
         (
             w.accept_result,
@@ -292,9 +292,9 @@ extern "C" fn resolver() -> *const crate::industry::resolver::ResolverServices {
     reason = "the process-wide spec table, serialized by the test lock"
 )]
 fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
-    let default = StandardSpriteGroup::Default.0 as usize;
+    let default = StandardSpriteGroup::Default.to_underlying() as usize;
     gfx.map(|gfx| {
-        let spec = get_industry_tile_spec(IndustryGfx(gfx));
+        let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
         // SAFETY: Serialized by the lock; restored by `restore_roots`.
         unsafe { std::mem::replace(&mut (*spec).grf_prop.spritegroups[default], root(gfx)) }
     })
@@ -306,11 +306,11 @@ fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
     reason = "the process-wide spec table, serialized by the test lock"
 )]
 fn restore_roots(first: u16, saved: Vec<*const c_void>) {
-    let default = StandardSpriteGroup::Default.0 as usize;
+    let default = StandardSpriteGroup::Default.to_underlying() as usize;
     for (gfx, group) in (first..).zip(saved) {
         // SAFETY: Serialized by the lock.
         unsafe {
-            (*get_industry_tile_spec(IndustryGfx(gfx)))
+            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
                 .grf_prop
                 .spritegroups[default] = group;
         }
@@ -468,9 +468,9 @@ fn install_map(
     let mut base: Vec<_> = (0..16_u32)
         .map(|tile| crate::map_func::BaseTileLayout {
             kind: if belongs(tile) {
-                crate::tile_type::TileType::MP_INDUSTRY.0
+                crate::tile_type::TileType::MP_INDUSTRY.to_underlying()
             } else {
-                crate::tile_type::TileType::MP_CLEAR.0
+                crate::tile_type::TileType::MP_CLEAR.to_underlying()
             } << 4,
             height: 0,
             m2: 0,
@@ -533,7 +533,7 @@ fn lifecycle_case(
     for tile in 0..7_u32 {
         // SAFETY: Serialized by the lock; the caller restores the specs' triggers.
         unsafe {
-            (*get_industry_tile_spec(IndustryGfx(tile as u16)))
+            (*get_industry_tile_spec(IndustryGfx::from_base(tile as u16)))
                 .animation
                 .triggers = (tile * 13 + variant) as u8;
         }
@@ -556,15 +556,15 @@ fn lifecycle_case(
             0 => trigger_industry_randomisation(
                 shell(),
                 owner,
-                IndustryID(0),
-                IndustryRandomTrigger(trigger),
+                IndustryID::from_base(0),
+                IndustryRandomTrigger::from_underlying(trigger),
                 4,
                 industries,
                 &LIFECYCLE,
             ),
             1 => trigger_industry_tile_randomisation(
-                TileIndex(2),
-                IndustryRandomTrigger(trigger),
+                TileIndex::from_base(2),
+                IndustryRandomTrigger::from_underlying(trigger),
                 shell(),
                 owner,
                 industries,
@@ -579,8 +579,8 @@ fn lifecycle_case(
                     0
                 };
                 result = trigger_industry_tile_animation(
-                    TileIndex(2),
-                    IndustryAnimationTrigger(trigger),
+                    TileIndex::from_base(2),
+                    IndustryAnimationTrigger::from_underlying(trigger),
                     extra,
                     industries,
                 );
@@ -588,8 +588,8 @@ fn lifecycle_case(
             _ => {
                 result = trigger_industry_animation(
                     owner,
-                    IndustryID(0),
-                    IndustryAnimationTrigger(trigger),
+                    IndustryID::from_base(0),
+                    IndustryAnimationTrigger::from_underlying(trigger),
                     4,
                     industries,
                 );
@@ -631,7 +631,7 @@ fn lifecycle_triggers_match_original() {
     // SAFETY: Serialized by the lock; restored below.
     let saved_triggers: Vec<u8> = (0..7_u16)
         .map(|gfx| unsafe {
-            (*get_industry_tile_spec(IndustryGfx(gfx)))
+            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
                 .animation
                 .triggers
         })
@@ -672,7 +672,7 @@ fn lifecycle_triggers_match_original() {
     for (gfx, triggers) in (0..7_u16).zip(saved_triggers) {
         // SAFETY: Serialized by the lock.
         unsafe {
-            (*get_industry_tile_spec(IndustryGfx(gfx)))
+            (*get_industry_tile_spec(IndustryGfx::from_base(gfx)))
                 .animation
                 .triggers = triggers;
         };
@@ -712,7 +712,7 @@ fn builtin_case(
     crate::animated_tile::openttd_rust_animation_append(2);
     let animation = crate::animated_tile::services();
     let map = crate::map_func::World::new(animation.shared());
-    let tile = crate::tile_type::TileIndex(2);
+    let tile = crate::tile_type::TileIndex::from_base(2);
     map.set_animated_tile_state(tile, AnimatedTileState::Animated);
     map.set_animation_frame(tile, frame);
     with(|w| {
@@ -741,7 +741,11 @@ fn builtin_case(
         .collect()
     });
     fields.push(draws().to_string());
-    fields.push(map.get_animated_tile_state(tile).0.to_string());
+    fields.push(
+        map.get_animated_tile_state(tile)
+            .to_underlying()
+            .to_string(),
+    );
     format!("{} |{}", fields.join(" "), trace())
 }
 
@@ -757,9 +761,9 @@ fn set_builtin_spec(gfx: u16, custom: bool) {
     } else {
         AnimationStatus::NoAnimation
     };
-    let spec = get_industry_tile_spec(IndustryGfx(gfx));
+    let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
     // SAFETY: Serialized by the lock; the test restores the spec.
-    unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status.0, 1) };
+    unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status.to_underlying(), 1) };
 }
 
 #[test]
@@ -809,7 +813,7 @@ fn builtin_animation_matches_original() {
     let saved: Vec<(u8, u8)> = GFXS
         .iter()
         .map(|&gfx| {
-            let spec = get_industry_tile_spec(IndustryGfx(gfx));
+            let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
             // SAFETY: Serialized by the lock; each spec is restored below.
             unsafe { ((*spec).animation.status, (*spec).animation.speed) }
         })
@@ -823,7 +827,7 @@ fn builtin_animation_matches_original() {
             for tick in TICKS {
                 for frame in FRAMES {
                     // The original has no defined read outside its rendering table.
-                    if IndustryGfx(gfx) == IndustryGfx::GFX_TOFFEE_QUARRY
+                    if IndustryGfx::from_base(gfx) == IndustryGfx::GFX_TOFFEE_QUARRY
                         && usize::from(frame) >= toffee.len()
                     {
                         continue;
@@ -854,7 +858,7 @@ fn builtin_animation_matches_original() {
         }
     }
     for (&gfx, &(status, speed)) in GFXS.iter().zip(&saved) {
-        let spec = get_industry_tile_spec(IndustryGfx(gfx));
+        let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
         // SAFETY: Serialized by the lock.
         unsafe { ((*spec).animation.status, (*spec).animation.speed) = (status, speed) };
     }
@@ -880,7 +884,7 @@ fn acceptance_case(
     amount: i8,
     mutation: bool,
 ) -> String {
-    let spec = get_industry_tile_spec(IndustryGfx(2));
+    let spec = get_industry_tile_spec(IndustryGfx::from_base(2));
     with(|w| {
         w.trace.clear();
         (w.accept_result, w.amount_result, w.mutate_accepted) = (accept, amounts, mutation);
@@ -888,7 +892,7 @@ fn acceptance_case(
     // SAFETY: The live owner and spec; serialized by the lock.
     unsafe {
         openttd_rust_industry_accepted_resize(owner, 4);
-        for (slot, cargo) in [2, 5, CargoType::INVALID_CARGO.0, 2]
+        for (slot, cargo) in [2, 5, CargoType::INVALID_CARGO.base(), 2]
             .into_iter()
             .enumerate()
         {
@@ -896,18 +900,19 @@ fn acceptance_case(
         }
         // Case bit 0 sets `AcceptsAllCargo`, bit 1 the `AcceptCargo` callback and bit 2 the
         // `CargoAcceptance` callback.
-        (*spec).special_flags =
-            (flags & 1) << crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.0;
+        (*spec).special_flags = (flags & 1)
+            << crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.to_underlying();
         (*spec).callback_mask = (((flags >> 1) & 1)
-            << crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.0)
+            << crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.to_underlying())
             | (((flags >> 2) & 1)
-                << crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.0);
+                << crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance
+                    .to_underlying());
         for n in 0..16_u8 {
             (*spec).accepts_cargo[usize::from(n)] = match pattern {
-                0 => CargoType::INVALID_CARGO.0,
+                0 => CargoType::INVALID_CARGO.base(),
                 1 => n,
                 2 => 2,
-                _ if n % 3 == 0 => CargoType::INVALID_CARGO.0,
+                _ if n % 3 == 0 => CargoType::INVALID_CARGO.base(),
                 _ => n,
             };
             (*spec).acceptance[usize::from(n)] = amount;
@@ -916,13 +921,13 @@ fn acceptance_case(
     }
     let initial = u32::MAX - 4;
     let mut acceptance: CargoArray = [initial; 64];
-    let mut always = CargoTypes(4);
+    let mut always = CargoTypes::from_base(4);
     // SAFETY: The fixture's tile, owner and tables.
     unsafe {
-        add_accepted_cargo_industry(TileIndex(2), &mut acceptance, &mut always, tiles);
+        add_accepted_cargo_industry(TileIndex::from_base(2), &mut acceptance, &mut always, tiles);
     }
     // The always-accepted mask, then the cargoes the call changed as cargo=amount.
-    let mut out = always.0.to_string();
+    let mut out = always.base().to_string();
     for (cargo, value) in acceptance.iter().enumerate() {
         if *value != initial {
             let _ = write!(out, " {cargo}={value}");
@@ -937,17 +942,17 @@ fn acceptance_case(
 /// encodings are pinned here, independently of the constants the acceptance body tests.
 #[test]
 fn acceptance_fixture_encodings_are_the_originals() {
-    assert_eq!(CargoType::INVALID_CARGO.0, 0xFF);
+    assert_eq!(CargoType::INVALID_CARGO.base(), 0xFF);
     assert_eq!(
-        crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.0,
+        crate::industrytype::IndustryTileSpecialFlag::AcceptsAllCargo.to_underlying(),
         1
     );
     assert_eq!(
-        crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.0,
+        crate::newgrf_callbacks::IndustryTileCallbackMask::CargoAcceptance.to_underlying(),
         2
     );
     assert_eq!(
-        crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.0,
+        crate::newgrf_callbacks::IndustryTileCallbackMask::AcceptCargo.to_underlying(),
         3
     );
 }
@@ -983,7 +988,7 @@ fn tile_acceptance_matches_original() {
     crate::cargo_registry::install_test_labels(&LABELS, &cargos);
     let owner = openttd_rust_industry_new();
     with(|w| w.owner = owner as usize);
-    let spec = get_industry_tile_spec(IndustryGfx(2));
+    let spec = get_industry_tile_spec(IndustryGfx::from_base(2));
     // SAFETY: Serialized by the lock; restored below.
     let saved = unsafe {
         (

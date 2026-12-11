@@ -25,7 +25,7 @@ use crate::{newgrf_loading, override_manager};
 use std::ptr;
 /// `CT_INVALID` as a default cargo label.
 const INVALID_LABEL: crate::newgrf::CargoLabelChoice = crate::newgrf::CargoLabelChoice {
-    value: CargoLabel::CT_INVALID.0,
+    value: CargoLabel::CT_INVALID.base(),
     mixed: false,
 };
 /// `GRFFile::industryspec[id]`, or null.
@@ -133,9 +133,9 @@ fn validate_industry_layout(layout: &[LayoutTile]) -> bool {
             }
         }
     }
-    layout
-        .iter()
-        .any(|tilelayout| IndustryGfx(tilelayout.gfx) != IndustryGfx::GFX_WATERTILE_SPECIALCHECK)
+    layout.iter().any(|tilelayout| {
+        IndustryGfx::from_base(tilelayout.gfx) != IndustryGfx::GFX_WATERTILE_SPECIALCHECK
+    })
 }
 /// Industry property 0x0A: set industry layout(s).
 #[allow(
@@ -180,7 +180,7 @@ unsafe fn read_industry_layouts(
             bytes_read = bytes_read.wrapping_add(1);
             if it.ti.x == 0xFE && k == 0 {
                 // This means we have to borrow the layout from an old industry
-                let kind = IndustryType(buf.read_byte()?);
+                let kind = IndustryType::from_base(buf.read_byte()?);
                 let laynbr = buf.read_byte()?;
                 bytes_read = bytes_read.wrapping_add(2);
                 // `lengthof(_origin_industry_specs)` is `NEW_INDUSTRYOFFSET`.
@@ -193,7 +193,8 @@ unsafe fn read_industry_layouts(
                     newgrf_loading::disable_grf(loading, STR_NEWGRF_ERROR_INVALID_ID, None);
                     return Ok(ChangeInfoResult::CIR_DISABLED);
                 }
-                let originals = unsafe { (*s.origin.add(usize::from(kind.0))).layouts.as_slice() };
+                let originals =
+                    unsafe { (*s.origin.add(usize::from(kind.base()))).layouts.as_slice() };
                 if usize::from(laynbr) >= originals.len() {
                     grf_msg!(
                         1,
@@ -221,7 +222,7 @@ unsafe fn read_industry_layouts(
                 let local_tile_id = buf.read_word()?;
                 bytes_read = bytes_read.wrapping_add(2);
                 // Read the ID from the _industile_mngr.
-                let tempid = IndustryGfx(unsafe {
+                let tempid = IndustryGfx::from_base(unsafe {
                     (*override_manager::industile_mngr()).get_id(local_tile_id, grffile.grfid())
                 });
                 if tempid == IndustryGfx::INVALID_INDUSTRYTILE {
@@ -233,9 +234,9 @@ unsafe fn read_industry_layouts(
                     );
                 } else {
                     // Declared as been valid, can be used
-                    it.gfx = tempid.0;
+                    it.gfx = tempid.base();
                 }
-            } else if IndustryGfx(it.gfx) == IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
+            } else if IndustryGfx::from_base(it.gfx) == IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
                 it.ti.x = i16::from(gb(it.ti.x as u32, 0, 8) as i8);
                 it.ti.y = i16::from(gb(it.ti.y as u32, 0, 8) as i8);
                 // When there were only 256x256 maps, TileIndex was a uint16_t and
@@ -285,12 +286,12 @@ pub(crate) unsafe fn industrytiles_change_info(
     buf: &mut ByteReaderRef<'_>,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    if last > u32::from(IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.0) {
+    if last > u32::from(IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.base()) {
         grf_msg!(
             1,
             "IndustryTilesChangeInfo: Too many industry tiles loaded ({}), max ({}). Ignoring.",
             last,
-            IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.0
+            IndustryGfx::NUM_INDUSTRYTILES_PER_GRF.base()
         );
         return Ok(ChangeInfoResult::CIR_INVALID_ID);
     }
@@ -311,7 +312,8 @@ pub(crate) unsafe fn industrytiles_change_info(
             // Substitute industry tile type
             0x08 => {
                 let subs_id = buf.read_byte()?;
-                if IndustryGfx(u16::from(subs_id)) >= IndustryGfx::NEW_INDUSTRYTILEOFFSET {
+                if IndustryGfx::from_base(u16::from(subs_id)) >= IndustryGfx::NEW_INDUSTRYTILEOFFSET
+                {
                     // The substitute id must be one of the original industry tile.
                     grf_msg!(
                         2,
@@ -325,14 +327,15 @@ pub(crate) unsafe fn industrytiles_change_info(
                 if tsp.is_null() {
                     // A copy of the current, not the original, substitute tile.
                     let mut tile = unsafe {
-                        (*get_industry_tile_spec(IndustryGfx(u16::from(subs_id)))).clone()
+                        (*get_industry_tile_spec(IndustryGfx::from_base(u16::from(subs_id))))
+                            .clone()
                     };
                     tile.enabled = true;
                     // A copied tile should not have the animation infos copied too.
                     // The anim_state should be left untouched, though
                     // It is up to the author to animate them
-                    tile.anim_production = IndustryGfx::INDUSTRYTILE_NOANIM.0 as u8;
-                    tile.anim_next = IndustryGfx::INDUSTRYTILE_NOANIM.0 as u8;
+                    tile.anim_production = IndustryGfx::INDUSTRYTILE_NOANIM.base() as u8;
+                    tile.anim_next = IndustryGfx::INDUSTRYTILE_NOANIM.base() as u8;
                     tile.grf_prop.local_id = id as u16;
                     tile.grf_prop.subst_id = u16::from(subs_id);
                     tile.grf_prop.set_grf_file(Some(grffile));
@@ -354,7 +357,7 @@ pub(crate) unsafe fn industrytiles_change_info(
             0x09 => {
                 let ovrid = buf.read_byte()?;
                 // The industry being overridden must be an original industry.
-                if IndustryGfx(u16::from(ovrid)) >= IndustryGfx::NEW_INDUSTRYTILEOFFSET {
+                if IndustryGfx::from_base(u16::from(ovrid)) >= IndustryGfx::NEW_INDUSTRYTILEOFFSET {
                     grf_msg!(
                         2,
                         "IndustryTilesChangeInfo: Attempt to override new industry tile {} with industry tile id {}. Ignoring.",
@@ -377,7 +380,7 @@ pub(crate) unsafe fn industrytiles_change_info(
                 let slot = (prop - 0x0A) as usize;
                 let cargo = get_cargo_translation(gb(acctp, 0, 8) as u8, grffile, false);
                 unsafe {
-                    (*tsp).accepts_cargo[slot] = cargo.0;
+                    (*tsp).accepts_cargo[slot] = cargo.base();
                     (*tsp).acceptance[slot] = crate::math::clamp(
                         gb(acctp, 8, 8) as i32,
                         0,
@@ -427,14 +430,14 @@ pub(crate) unsafe fn industrytiles_change_info(
                 for i in 0..INDUSTRY_NUM_INPUTS {
                     if i < num_cargoes {
                         let cargo = get_cargo_translation(buf.read_byte()?, grffile, false);
-                        unsafe { (*tsp).accepts_cargo[i] = cargo.0 };
+                        unsafe { (*tsp).accepts_cargo[i] = cargo.base() };
                         // Tile acceptance can be negative to counteract the
                         // IndustryTileSpecialFlag::AcceptsAllCargo flag
                         let acceptance = buf.read_byte()? as i8;
                         unsafe { (*tsp).acceptance[i] = acceptance };
                     } else {
                         unsafe {
-                            (*tsp).accepts_cargo[i] = CargoType::INVALID_CARGO.0;
+                            (*tsp).accepts_cargo[i] = CargoType::INVALID_CARGO.base();
                             (*tsp).acceptance[i] = 0;
                         }
                     }
@@ -447,7 +450,8 @@ pub(crate) unsafe fn industrytiles_change_info(
             0x14 => {
                 let ids = buf.read_badge_list(GrfSpecFeature::GSF_INDUSTRYTILES)?;
                 unsafe {
-                    (*tsp).badges = NativeVec::from_vec(ids.into_iter().map(|id| id.0).collect());
+                    (*tsp).badges =
+                        NativeVec::from_vec(ids.into_iter().map(|id| id.base()).collect());
                 }
             }
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
@@ -473,12 +477,12 @@ pub(crate) unsafe fn industries_change_info(
     buf: &mut ByteReaderRef<'_>,
     loading: &newgrf_loading::Services,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
-    if last > u32::from(IndustryType::NUM_INDUSTRYTYPES_PER_GRF.0) {
+    if last > u32::from(IndustryType::NUM_INDUSTRYTYPES_PER_GRF.base()) {
         grf_msg!(
             1,
             "IndustriesChangeInfo: Too many industries loaded ({}), max ({}). Ignoring.",
             last,
-            IndustryType::NUM_INDUSTRYTYPES_PER_GRF.0
+            IndustryType::NUM_INDUSTRYTYPES_PER_GRF.base()
         );
         return Ok(ChangeInfoResult::CIR_INVALID_ID);
     }
@@ -504,10 +508,12 @@ pub(crate) unsafe fn industries_change_info(
                 if subs_id == 0xFF {
                     // Instead of defining a new industry, a substitute industry id
                     // of 0xFF disables the old industry with the current id.
-                    unsafe { (*get_industry_spec(IndustryType(id as u8))).enabled = false };
+                    unsafe {
+                        (*get_industry_spec(IndustryType::from_base(id as u8))).enabled = false
+                    };
                     continue;
                 }
-                if IndustryType(subs_id) >= IndustryType::NEW_INDUSTRYOFFSET {
+                if IndustryType::from_base(subs_id) >= IndustryType::NEW_INDUSTRYOFFSET {
                     // The substitute id must be one of the original industry.
                     grf_msg!(
                         2,
@@ -528,7 +534,7 @@ pub(crate) unsafe fn industries_change_info(
                     industry.grf_prop.set_grf_file(Some(grffile));
                     // If the grf industry needs to check its surrounding upon creation, it should
                     // rely on callbacks, not on the original placement functions
-                    industry.check_proc = CheckProc::CHECK_NOTHING.0;
+                    industry.check_proc = CheckProc::CHECK_NOTHING.to_underlying();
                     unsafe { industrytype::file_specs(grffile.as_ptr()) }.industries[id as usize] =
                         Some(Box::new(industry));
                     indsp = file_industry(grffile.as_ptr(), id);
@@ -538,7 +544,7 @@ pub(crate) unsafe fn industries_change_info(
             0x09 => {
                 let ovrid = buf.read_byte()?;
                 // The industry being overridden must be an original industry.
-                if IndustryType(ovrid) >= IndustryType::NEW_INDUSTRYOFFSET {
+                if IndustryType::from_base(ovrid) >= IndustryType::NEW_INDUSTRYOFFSET {
                     grf_msg!(
                         2,
                         "IndustriesChangeInfo: Attempt to override new industry {} with industry id {}. Ignoring.",
@@ -570,21 +576,21 @@ pub(crate) unsafe fn industries_change_info(
             // Industry closure message
             0x0C => unsafe {
                 (shared.add_string_for_mapping)(
-                    GRFStringID(u32::from(buf.read_word()?)),
+                    GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).closure_text).cast(),
                 );
             },
             // Production increase message
             0x0D => unsafe {
                 (shared.add_string_for_mapping)(
-                    GRFStringID(u32::from(buf.read_word()?)),
+                    GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).production_up_text).cast(),
                 );
             },
             // Production decrease message
             0x0E => unsafe {
                 (shared.add_string_for_mapping)(
-                    GRFStringID(u32::from(buf.read_word()?)),
+                    GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).production_down_text).cast(),
                 );
             },
@@ -604,12 +610,12 @@ pub(crate) unsafe fn industries_change_info(
                     let cargo = get_cargo_translation(buf.read_byte()?, grffile, false);
                     if produced {
                         unsafe {
-                            (*indsp).produced_cargo[j] = cargo.0;
+                            (*indsp).produced_cargo[j] = cargo.base();
                             (*indsp).produced_cargo_label[j] = INVALID_LABEL;
                         }
                     } else {
                         unsafe {
-                            (*indsp).accepts_cargo[j] = cargo.0;
+                            (*indsp).accepts_cargo[j] = cargo.base();
                             (*indsp).accepts_cargo_label[j] = INVALID_LABEL;
                         }
                     }
@@ -644,12 +650,14 @@ pub(crate) unsafe fn industries_change_info(
             }
             // Probability in random game
             0x17 => unsafe {
-                (*indsp).appear_creation[usize::from(shared.settings().landscape().0)] =
+                (*indsp).appear_creation
+                    [usize::from(shared.settings().landscape().to_underlying())] =
                     buf.read_byte()?;
             },
             // Probability during gameplay
             0x18 => unsafe {
-                (*indsp).appear_ingame[usize::from(shared.settings().landscape().0)] =
+                (*indsp).appear_ingame
+                    [usize::from(shared.settings().landscape().to_underlying())] =
                     buf.read_byte()?;
             },
             // Map colour
@@ -663,7 +671,7 @@ pub(crate) unsafe fn industries_change_info(
             // New industry text ID
             0x1B => unsafe {
                 (shared.add_string_for_mapping)(
-                    GRFStringID(u32::from(buf.read_word()?)),
+                    GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).new_industry_text).cast(),
                 );
             },
@@ -679,7 +687,7 @@ pub(crate) unsafe fn industries_change_info(
             // Industry name
             0x1F => unsafe {
                 (shared.add_string_for_mapping)(
-                    GRFStringID(u32::from(buf.read_word()?)),
+                    GRFStringID::from_base(u32::from(buf.read_word()?)),
                     (&raw mut (*indsp).name).cast(),
                 );
             },
@@ -706,11 +714,11 @@ pub(crate) unsafe fn industries_change_info(
             0x24 => {
                 let str = buf.read_word()?;
                 if str == 0 {
-                    unsafe { (*indsp).station_name = STR_NULL.0 };
+                    unsafe { (*indsp).station_name = STR_NULL.base() };
                 } else {
                     unsafe {
                         (shared.add_string_for_mapping)(
-                            GRFStringID(u32::from(str)),
+                            GRFStringID::from_base(u32::from(str)),
                             (&raw mut (*indsp).station_name).cast(),
                         );
                     }
@@ -746,9 +754,9 @@ pub(crate) unsafe fn industries_change_info(
                         CargoType::INVALID_CARGO
                     };
                     if produced {
-                        unsafe { (*indsp).produced_cargo[i] = cargo.0 };
+                        unsafe { (*indsp).produced_cargo[i] = cargo.base() };
                     } else {
-                        unsafe { (*indsp).accepts_cargo[i] = cargo.0 };
+                        unsafe { (*indsp).accepts_cargo[i] = cargo.base() };
                     }
                     if i < labels {
                         if produced {
@@ -804,7 +812,8 @@ pub(crate) unsafe fn industries_change_info(
             0x29 => {
                 let ids = buf.read_badge_list(GrfSpecFeature::GSF_INDUSTRIES)?;
                 unsafe {
-                    (*indsp).badges = NativeVec::from_vec(ids.into_iter().map(|id| id.0).collect());
+                    (*indsp).badges =
+                        NativeVec::from_vec(ids.into_iter().map(|id| id.base()).collect());
                 }
             }
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,

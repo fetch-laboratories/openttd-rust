@@ -180,7 +180,7 @@ pub struct SubstituteProps {
     pub local_id: u16,
     pub grfid: u32,
     pub grffile: *const c_void,
-    pub spritegroups: [*const c_void; StandardSpriteGroup::End.0 as usize],
+    pub spritegroups: [*const c_void; StandardSpriteGroup::End.to_underlying() as usize],
     pub subst_id: u16,
     pub override_id: u16,
 }
@@ -191,7 +191,7 @@ impl SubstituteProps {
             local_id: 0,
             grfid: 0,
             grffile: std::ptr::null(),
-            spritegroups: [std::ptr::null(); StandardSpriteGroup::End.0 as usize],
+            spritegroups: [std::ptr::null(); StandardSpriteGroup::End.to_underlying() as usize],
             subst_id,
             override_id: subst_id,
         }
@@ -216,21 +216,21 @@ impl SubstituteProps {
         index: StandardSpriteGroup,
         spritegroup: *const crate::newgrf_spritegroup::SpriteGroup,
     ) {
-        self.spritegroups[index.0 as usize] = spritegroup.cast();
+        self.spritegroups[index.to_underlying() as usize] = spritegroup.cast();
     }
     /// `StandardGRFFileProps::HasSpriteGroups`.
     pub fn has_sprite_groups(&self) -> bool {
-        !self.spritegroups[StandardSpriteGroup::Default.0 as usize].is_null()
+        !self.spritegroups[StandardSpriteGroup::Default.to_underlying() as usize].is_null()
     }
     /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`.
     pub fn sprite_group(&self, entity_exists: bool) -> *const c_void {
         let purchase = if entity_exists {
             std::ptr::null()
         } else {
-            self.spritegroups[StandardSpriteGroup::Purchase.0 as usize]
+            self.spritegroups[StandardSpriteGroup::Purchase.to_underlying() as usize]
         };
         if purchase.is_null() {
-            self.spritegroups[StandardSpriteGroup::Default.0 as usize]
+            self.spritegroups[StandardSpriteGroup::Default.to_underlying() as usize]
         } else {
             purchase
         }
@@ -393,7 +393,7 @@ pub const EMPTY_TILE: IndustryTileSpec = IndustryTileSpec {
     callback_mask: 0,
     animation: AnimationInfo {
         frames: 0,
-        status: AnimationStatus::NoAnimation.0,
+        status: AnimationStatus::NoAnimation.to_underlying(),
         speed: 2,
         triggers: 0,
     },
@@ -405,11 +405,11 @@ pub const EMPTY_TILE: IndustryTileSpec = IndustryTileSpec {
 };
 
 /// `_industry_specs`.
-static SPECS: GameState<[IndustrySpec; IndustryType::NUM_INDUSTRYTYPES.0 as usize]> =
-    GameState::new([EMPTY_INDUSTRY; IndustryType::NUM_INDUSTRYTYPES.0 as usize]);
+static SPECS: GameState<[IndustrySpec; IndustryType::NUM_INDUSTRYTYPES.base() as usize]> =
+    GameState::new([EMPTY_INDUSTRY; IndustryType::NUM_INDUSTRYTYPES.base() as usize]);
 /// `_industry_tile_specs`.
-static TILES: GameState<[IndustryTileSpec; IndustryGfx::NUM_INDUSTRYTILES.0 as usize]> =
-    GameState::new([EMPTY_TILE; IndustryGfx::NUM_INDUSTRYTILES.0 as usize]);
+static TILES: GameState<[IndustryTileSpec; IndustryGfx::NUM_INDUSTRYTILES.base() as usize]> =
+    GameState::new([EMPTY_TILE; IndustryGfx::NUM_INDUSTRYTILES.base() as usize]);
 
 /// `GRFFile::industryspec` and `GRFFile::indtspec`, keyed by file. Boxes keep the
 /// string-mapping addresses stable until publication.
@@ -439,8 +439,8 @@ fn spec_assert(ok: bool) {
 pub(crate) fn get_industry_spec(thistype: IndustryType) -> *mut IndustrySpec {
     spec_index(
         SPECS.get().cast(),
-        u16::from(thistype.0),
-        u16::from(IndustryType::NUM_INDUSTRYTYPES.0),
+        u16::from(thistype.base()),
+        u16::from(IndustryType::NUM_INDUSTRYTYPES.base()),
         spec_assert,
     )
 }
@@ -449,8 +449,8 @@ pub(crate) fn get_industry_spec(thistype: IndustryType) -> *mut IndustrySpec {
 pub(crate) fn get_industry_tile_spec(gfx: IndustryGfx) -> *mut IndustryTileSpec {
     spec_index(
         TILES.get().cast(),
-        gfx.0,
-        IndustryGfx::NUM_INDUSTRYTILES.0,
+        gfx.base(),
+        IndustryGfx::NUM_INDUSTRYTILES.base(),
         spec_assert,
     )
 }
@@ -464,7 +464,7 @@ pub(crate) fn spec_callback_mask(
     spec: *const IndustrySpec,
 ) -> crate::newgrf_callbacks::IndustryCallbackMasks {
     // SAFETY: Callers pass a spec from `GetIndustrySpec`, live for the process.
-    crate::newgrf_callbacks::IndustryCallbackMasks(unsafe { (*spec).callback_mask })
+    crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe { (*spec).callback_mask })
 }
 /// The per-file specs of `file`, created empty on first use.
 ///
@@ -496,20 +496,20 @@ pub(crate) unsafe fn reset(
     SHARED.exchange(shared);
     let specs = unsafe { &mut *SPECS.get() };
     for (id, spec) in specs.iter_mut().enumerate() {
-        *spec = if id < usize::from(IndustryType::NEW_INDUSTRYOFFSET.0) {
+        *spec = if id < usize::from(IndustryType::NEW_INDUSTRYOFFSET.base()) {
             unsafe { (*origin.add(id)).clone() }
         } else {
             EMPTY_INDUSTRY
         };
     }
     // Enable only the current climate industries
-    for spec in &mut specs[..usize::from(IndustryType::NEW_INDUSTRYOFFSET.0)] {
-        spec.enabled =
-            crate::landscape_type::LandscapeTypes(spec.climate_availability).test(climate);
+    for spec in &mut specs[..usize::from(IndustryType::NEW_INDUSTRYOFFSET.base())] {
+        spec.enabled = crate::landscape_type::LandscapeTypes::from_base(spec.climate_availability)
+            .test(climate);
     }
     let tiles = unsafe { &mut *TILES.get() };
     for (gfx, spec) in tiles.iter_mut().enumerate() {
-        *spec = if gfx < usize::from(IndustryGfx::NEW_INDUSTRYTILEOFFSET.0) {
+        *spec = if gfx < usize::from(IndustryGfx::NEW_INDUSTRYTILEOFFSET.base()) {
             unsafe { (*origin_tiles.add(gfx)).clone() }
         } else {
             EMPTY_TILE
@@ -521,11 +521,11 @@ pub(crate) unsafe fn reset(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_industry_specs() -> *mut IndustrySpec {
-    get_industry_spec(IndustryType(0))
+    get_industry_spec(IndustryType::from_base(0))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_industry_tile_specs() -> *mut IndustryTileSpec {
-    get_industry_tile_spec(IndustryGfx(0))
+    get_industry_tile_spec(IndustryGfx::from_base(0))
 }
 /// `AddBadgeToSpecs` over the file's industry or industry-tile specs; whether any exists.
 ///
@@ -537,7 +537,7 @@ pub unsafe extern "C" fn openttd_rust_industry_file_badge_abi(
     tiles: bool,
     badge: u32,
 ) -> u8 {
-    u8::from(unsafe { add_badge_to_specs(file.cast(), tiles, BadgeID(badge)) })
+    u8::from(unsafe { add_badge_to_specs(file.cast(), tiles, BadgeID::from_base(badge)) })
 }
 /// `AddBadgeToSpecs` over the file's industry or industry-tile specs; whether any exists.
 ///
@@ -550,12 +550,12 @@ unsafe fn add_badge_to_specs(file: *const GRFFile, tiles: bool, badge: BadgeID) 
     let mut any = false;
     if tiles {
         for spec in specs.tiles.iter_mut().flatten() {
-            spec.badges.push(badge.0);
+            spec.badges.push(badge.base());
             any = true;
         }
     } else {
         for spec in specs.industries.iter_mut().flatten() {
-            spec.badges.push(badge.0);
+            spec.badges.push(badge.base());
             any = true;
         }
     }
@@ -588,8 +588,8 @@ pub unsafe extern "C" fn openttd_rust_industry_original_economy_abi(
     // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
     let economy = unsafe { (*shared).settings().economy_type.read() };
     u8::from(crate::industry::uses_original_economy(
-        crate::newgrf_callbacks::IndustryCallbackMasks(unsafe { (*spec).callback_mask }),
-        crate::economy_type::EconomyType(economy),
+        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe { (*spec).callback_mask }),
+        crate::economy_type::EconomyType::from_underlying(economy),
     ))
 }
 /// `IndustrySpec::GetConstructionCost` under the raw-industry construction setting.

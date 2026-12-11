@@ -13,7 +13,7 @@ use super::{
     AuthorityServices, Leaves, State, TownCouncilAttitudes, TownFlag, TownFlags, TownRef,
     change_population, engine, update_town_radius,
 };
-use crate::bitmath_func::{gb, has_bit, set_bit64};
+use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -227,7 +227,7 @@ impl StationFinder<'_> {
 
 /// `produced[cargo]++`.
 fn add_one(cargoes: &mut CargoArray, cargo: CargoType) {
-    let slot = &mut cargoes[usize::from(cargo.0)];
+    let slot = &mut cargoes[usize::from(cargo.base())];
     *slot = slot.wrapping_add(1);
 }
 
@@ -277,7 +277,7 @@ fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
 }
 /// `HouseSpec::Get(house)->building_flags`.
 pub(super) fn building_flags(leaves: &Leaves, house: HouseID) -> BuildingFlags {
-    BuildingFlags((leaves.house_flags)(house))
+    BuildingFlags::from_base((leaves.house_flags)(house))
 }
 /// Determines if a given `HouseID` is part of a multitile house (`GetHouseNorthPart`).
 /// The given ID is set to the ID of the north tile and the `TileIndexDiff` to the north
@@ -334,23 +334,26 @@ impl<'a> House<'a> {
     }
     /// `HouseSpec::Get(house)->callback_mask`.
     fn callback_mask(&self, house: HouseID) -> HouseCallbackMasks {
-        HouseCallbackMasks((self.l.house_callbacks)(house))
+        HouseCallbackMasks::from_base((self.l.house_callbacks)(house))
     }
     /// `GetHouseType`.
     fn get_house_type(&self, tile: TileIndex) -> HouseID {
-        (self.h.house_type)(tile.0)
+        (self.h.house_type)(tile.base())
     }
     /// `IsTileType(tile, MP_HOUSE)`.
     fn is_house_tile(&self, tile: TileIndex) -> bool {
         is_tile_type(
             self.s,
-            TileIndex(tile.0),
+            TileIndex::from_base(tile.base()),
             crate::tile_type::TileType::MP_HOUSE,
         )
     }
     /// `tile + TileDiffXY(x, y)`.
     fn tile_diff_xy(&self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
-        TileIndex(tile.0.wrapping_add(self.map().diff(x, y).cast_unsigned()))
+        TileIndex::from_base(
+            tile.base()
+                .wrapping_add(self.map().diff(x, y).cast_unsigned()),
+        )
     }
     /// `TileAddXY`.
     fn tile_add_xy(&self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
@@ -358,7 +361,7 @@ impl<'a> House<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.0);
+        (self.s.mark_dirty)(tile.base());
     }
     fn get_house_north_part(&self, house: &mut HouseID) -> TileIndexDiff {
         get_house_north_part(self.l, house, self.map())
@@ -383,16 +386,16 @@ impl<'a> House<'a> {
                 tile,
                 random,
                 u32::from(first_call),
-                CargoTypes(0),
+                CargoTypes::from_base(0),
             );
         }
     }
     /// `CanDeleteHouse`.
     fn can_delete_house(&self, town: TownRef, tile: TileIndex, house: HouseID) -> bool {
-        let company = CompanyID((self.s.current_company)());
+        let company = CompanyID::from_base((self.s.current_company)());
         // Humans are always allowed to remove buildings, as is water and disasters and
         // anyone using the scenario editor.
-        if (self.s.company_human)(company.0)
+        if (self.s.company_human)(company.base())
             || company == CompanyID::WATER
             || company == CompanyID::NONE
             || (self.l.environment.editor)()
@@ -412,11 +415,11 @@ impl<'a> House<'a> {
             callback_res == CALLBACK_FAILED
                 || !(self.s.grf_boolean_callback)(
                     (self.h.cargo_file)(house),
-                    callback.0,
+                    callback.to_underlying(),
                     callback_res,
                 )
         } else {
-            !(self.h.protected)(tile.0)
+            !(self.h.protected)(tile.base())
         }
     }
     /// `RemoveNearbyStations`: remove stations from the nearby station list if the town
@@ -457,18 +460,18 @@ impl<'a> House<'a> {
         // SAFETY: Live owner; count access ends before the map services below.
         unsafe { super::decrease_building(town.state, house, class) };
         crate::ground::do_clear_square(tile, self.s);
-        delete_newgrf_inspect_window(GrfSpecFeature::GSF_HOUSES, tile.0);
+        delete_newgrf_inspect_window(GrfSpecFeature::GSF_HOUSES, tile.base());
     }
     /// `ClearTownHouse`: population, counts and flags precede the footprint.
     fn clear_town_house(&self, town: TownRef, tile: TileIndex, mut house: HouseID) {
         // The northernmost tile of the house is the main house.
-        let tile = TileIndex(
-            tile.0
+        let tile = TileIndex::from_base(
+            tile.base()
                 .wrapping_add_signed(self.get_house_north_part(&mut house)),
         );
         let flags = self.building_flags(house);
         // Remove population from the town if the house is finished.
-        if (self.h.completed)(tile.0) {
+        if (self.h.completed)(tile.base()) {
             // SAFETY: Live owner; presentation callbacks run after the write.
             unsafe {
                 change_population(
@@ -524,8 +527,10 @@ impl<'a> House<'a> {
         let house = self.get_house_type(tile);
         let spec = (self.h.animation_spec)(house);
         // Check whether the matching trigger is enabled.
-        if HouseCallbackMasks(spec.callbacks).test(HouseCallbackMask::AnimationTriggerTileLoop)
-            && HouseExtraFlags(spec.extra_flags).test(HouseExtraFlag::SynchronisedCallback1B)
+        if HouseCallbackMasks::from_base(spec.callbacks)
+            .test(HouseCallbackMask::AnimationTriggerTileLoop)
+            && HouseExtraFlags::from_base(spec.extra_flags)
+                .test(HouseExtraFlag::SynchronisedCallback1B)
                 == sync
         {
             let param = if sync {
@@ -540,7 +545,7 @@ impl<'a> House<'a> {
                 tile,
                 param,
                 0,
-                CargoTypes(0),
+                CargoTypes::from_base(0),
             );
         }
     }
@@ -567,14 +572,14 @@ impl<'a> House<'a> {
         let mut waiting_random_triggers = super::resolver::get_house_random_triggers(r, tile);
         waiting_random_triggers.set(trigger);
         // Store now for var 5F.
-        (self.h.set_random_triggers)(tile.0, waiting_random_triggers.0);
+        (self.h.set_random_triggers)(tile.base(), waiting_random_triggers.base());
         object.set_waiting_random_triggers(waiting_random_triggers);
 
         object.resolve_rerandomisation();
 
         // Store remaining triggers.
         waiting_random_triggers.reset(object.get_used_random_triggers());
-        (self.h.set_random_triggers)(tile.0, waiting_random_triggers.0);
+        (self.h.set_random_triggers)(tile.base(), waiting_random_triggers.base());
 
         // Rerandomise bits. Scopes other than SELF are invalid for houses. For
         // bug-to-bug-compatibility with TTDP we ignore the scope.
@@ -584,7 +589,7 @@ impl<'a> House<'a> {
         random_bits = (u32::from(random_bits) & !reseed) as u8;
         random_bits |=
             (u32::from(if first { new_random_bits } else { base_random }) & reseed) as u8;
-        (self.h.set_random_bits)(tile.0, random_bits);
+        (self.h.set_random_bits)(tile.base(), random_bits);
         // `HouseRandomTrigger::TileLoop`: random value already set.
         if trigger == HouseRandomTrigger::TileLoopNorth {
             if !first {
@@ -619,12 +624,12 @@ impl<'a> House<'a> {
     }
     /// `NewHouseTileLoop`; false when callback 21 destroyed the house.
     fn new_house_tile_loop(&self, town: TownRef, tile: TileIndex, house: HouseID) -> bool {
-        if (self.h.processing)(tile.0) > 0 {
-            (self.h.dec_processing)(tile.0);
+        if (self.h.processing)(tile.base()) > 0 {
+            (self.h.dec_processing)(tile.base());
             return true;
         }
         let hs = (self.h.new_spec)(house);
-        let flags = BuildingFlags(hs.flags);
+        let flags = BuildingFlags::from_base(hs.flags);
         self.trigger_house_randomisation(town, tile, HouseRandomTrigger::TileLoop);
         if flags.any(BuildingFlags::BUILDING_HAS_1_TILE) {
             self.trigger_house_randomisation(town, tile, HouseRandomTrigger::TileLoopNorth);
@@ -649,7 +654,7 @@ impl<'a> House<'a> {
             }
         }
         // Check callback 21, which determines if a house should be destroyed.
-        if HouseCallbackMasks(hs.callbacks).test(HouseCallbackMask::Destruction) {
+        if HouseCallbackMasks::from_base(hs.callbacks).test(HouseCallbackMask::Destruction) {
             let callback = CallbackID::CBID_HOUSE_DESTRUCTION;
             let house = self.get_house_type(tile);
             // SAFETY: Live town; the destruction command follows resolution.
@@ -657,21 +662,21 @@ impl<'a> House<'a> {
                 super::resolver::get_house_callback(callback, 0, 0, house, town.shell, tile, false)
             };
             if callback_res != CALLBACK_FAILED
-                && (self.h.convert_8bit)(house, callback.0, callback_res)
+                && (self.h.convert_8bit)(house, callback.to_underlying(), callback_res)
             {
                 self.clear_town_house(town, tile, house);
                 return false;
             }
         }
-        (self.h.set_processing)(tile.0, hs.processing_time);
+        (self.h.set_processing)(tile.base(), hs.processing_time);
         self.mark_tile_dirty_by_tile(tile);
         true
     }
     /// `AdvanceSingleHouseConstruction`: house construction stage progression.
     fn advance_single_house_construction(&self, town: TownRef, tile: TileIndex) {
         // Progress in construction stages.
-        (self.h.inc_construction)(tile.0);
-        let rec = (self.h.construction)(tile.0);
+        (self.h.inc_construction)(tile.base());
+        let rec = (self.h.construction)(tile.base());
         if rec.tick != 0 {
             return;
         }
@@ -693,7 +698,7 @@ impl<'a> House<'a> {
                     i32::from(population),
                 );
             }
-            (self.h.reset_age)(tile.0);
+            (self.h.reset_age)(tile.base());
         }
         self.mark_tile_dirty_by_tile(tile);
     }
@@ -828,7 +833,7 @@ impl<'a> House<'a> {
     }
     /// `TileLoop_Town`: periodic tick handler for the tiles of a town.
     fn tile_loop_town(&self, tile: TileIndex) {
-        let entry = (self.h.entry)(tile.0);
+        let entry = (self.h.entry)(tile.base());
         let t = entry.town;
         let house_id = entry.house;
         // NewHouseTileLoop returns false if Callback 21 succeeded, i.e. the house
@@ -837,14 +842,14 @@ impl<'a> House<'a> {
             return;
         }
         // NewGRF callbacks finish before the source observes completion/age.
-        let rec = (self.h.loop_tile)(tile.0);
+        let rec = (self.h.loop_tile)(tile.base());
         if !rec.completed {
             // Construction is not completed, so we advance a construction stage.
             self.advance_house_construction(t, tile, house_id);
             return;
         }
         let hs = (self.h.loop_spec)(house_id);
-        let flags = BuildingFlags(hs.flags);
+        let flags = BuildingFlags::from_base(hs.flags);
         // If the lift has a destination, it is already an animated tile.
         if flags.test(BuildingFlag::IsAnimated)
             && house_id < NEW_HOUSE_OFFSET
@@ -855,7 +860,7 @@ impl<'a> House<'a> {
         }
         let r = self.s.random();
         let stations = StationFinder::new(tile);
-        if HouseCallbackMasks(hs.callbacks).test(HouseCallbackMask::ProduceCargo) {
+        if HouseCallbackMasks::from_base(hs.callbacks).test(HouseCallbackMask::ProduceCargo) {
             for i in 0..256 {
                 // SAFETY: Live town; no owner borrow spans the callback.
                 let callback = unsafe {
@@ -883,7 +888,7 @@ impl<'a> House<'a> {
         } else {
             let pax = TownProductionEffect::TPE_PASSENGERS;
             let mail = TownProductionEffect::TPE_MAIL;
-            match TownCargoGenMode((self.h.cargogen_mode)()) {
+            match TownCargoGenMode::from_underlying((self.h.cargogen_mode)()) {
                 TownCargoGenMode::TCGM_ORIGINAL => {
                     // Original (quadratic) cargo generation algorithm.
                     self.town_generate_cargo_original(t, pax, hs.population, &stations);
@@ -893,7 +898,7 @@ impl<'a> House<'a> {
                     // Binomial distribution per tick, by a series of coin flips.
                     // Reduce generation rate to a 1/4, using tile bits to spread out distribution.
                     // As tick counter is incremented by 256 between each call, we ignore the lower 8 bits.
-                    if gb((self.s.tick_counter)() as u32, 8, 2) == gb(tile.0, 0, 2) {
+                    if gb((self.s.tick_counter)() as u32, 8, 2) == gb(tile.base(), 0, 2) {
                         self.town_generate_cargo_binomial(t, pax, hs.population, &stations);
                         self.town_generate_cargo_binomial(t, mail, hs.mail, &stations);
                     }
@@ -901,7 +906,7 @@ impl<'a> House<'a> {
                 _ => crate::services_assert::not_reached(),
             }
         }
-        let cur_company = (self.l.exchange_company)(u32::from(CompanyID::TOWN.0));
+        let cur_company = (self.l.exchange_company)(u32::from(CompanyID::TOWN.base()));
         // SAFETY: Immediate owner reads/writes in source short-circuit order;
         // each access ends before the next service.
         let growing = TownFlags(unsafe { (*t.state).growth.flags }).test(TownFlag::IsGrowing);
@@ -972,10 +977,11 @@ impl<'a> House<'a> {
 
         HouseAnimationBase::animate_tile(
             hs,
-            (self.h.town)(tile.0).shell,
+            (self.h.town)(tile.base()).shell,
             tile,
-            HouseExtraFlags((self.h.extra_flags)(hs)).test(HouseExtraFlag::Callback1ARandomBits),
-            CargoTypes(0),
+            HouseExtraFlags::from_base((self.h.extra_flags)(hs))
+                .test(HouseExtraFlag::Callback1ARandomBits),
+            CargoTypes::from_base(0),
         );
     }
     /// `AnimateTile_Town`: animate a tile for a town. Only certain houses can be
@@ -997,7 +1003,7 @@ impl<'a> House<'a> {
             crate::animated_tile::delete_animated_tile(tile, false);
             return;
         }
-        let rec = (self.h.lift)(tile.0);
+        let rec = (self.h.lift)(tile.base());
         if !rec.has_destination {
             witness::hit(W_LIFT_START);
             let mut i;
@@ -1011,16 +1017,16 @@ impl<'a> House<'a> {
                     break;
                 }
             }
-            (self.h.set_lift_destination)(tile.0, i as u8);
+            (self.h.set_lift_destination)(tile.base(), i as u8);
         }
-        let lift = (self.h.lift)(tile.0);
+        let lift = (self.h.lift)(tile.base());
         let mut pos = i32::from(lift.position);
         let dest = i32::from(lift.destination) * 6;
         pos += if pos < dest { 1 } else { -1 };
-        (self.h.set_lift_position)(tile.0, pos as u8);
+        (self.h.set_lift_position)(tile.base(), pos as u8);
         if pos == dest {
             witness::hit(W_LIFT_STOP);
-            (self.h.halt_lift)(tile.0);
+            (self.h.halt_lift)(tile.base());
             crate::animated_tile::delete_animated_tile(tile, false);
         }
         self.mark_tile_dirty_by_tile(tile);
@@ -1030,39 +1036,39 @@ impl<'a> House<'a> {
         let c = self.costs();
         if flags.test(DoCommandFlag::Auto) {
             witness::hit(W_CLEAR_AUTO);
-            (c.error)(result, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.0);
+            (c.error)(result, STR_ERROR_BUILDING_MUST_BE_DEMOLISHED.base());
             return;
         }
-        let entry = (self.h.entry)(tile.0);
+        let entry = (self.h.entry)(tile.base());
         let house = entry.house;
         let t = entry.town;
         if !self.can_delete_house(t, tile, house) {
             witness::hit(W_PROTECTED);
-            (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.0);
+            (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.base());
             return;
         }
         let hs = (self.h.removal)(house);
         (c.expense_money)(
             result,
-            ExpensesType::EXPENSES_CONSTRUCTION.0,
+            ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
             super::policy::get_removal_cost(hs.factor),
         );
         let rating = i32::from(hs.rating);
-        let company = CompanyID((self.s.current_company)());
+        let company = CompanyID::from_base((self.s.current_company)());
         let authority = self.authority();
-        if (self.s.company_valid)(company.0)
+        if (self.s.company_valid)(company.base())
             && !(authority.bulldozer)()
             && !flags.test(DoCommandFlag::NoTestTownRating)
         {
             // NewGRFs can add indestructible houses.
             if rating > RATING_MAXIMUM {
-                (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.0);
+                (c.error)(result, STR_ERROR_BUILDING_IS_PROTECTED.base());
                 return;
             }
             // If town authority controls removal, check the company's rating.
             // SAFETY: Valid company; immediate canonical (not scratch) rating read.
             let current =
-                i32::from(unsafe { (*t.state).simulation.ratings[usize::from(company.0)] });
+                i32::from(unsafe { (*t.state).simulation.ratings[usize::from(company.base())] });
             if rating > current
                 && TownCouncilAttitudes(crate::town::council_tolerance(self.s))
                     != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
@@ -1070,8 +1076,8 @@ impl<'a> House<'a> {
                 witness::hit(W_CLEAR_REFUSED);
                 (c.error_param)(
                     result,
-                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.0,
-                    u64::from(t.id.0),
+                    STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
+                    u64::from(t.id.base()),
                 );
                 return;
             }
@@ -1115,7 +1121,7 @@ impl<'a> House<'a> {
                 .test(HouseCallbackMask::DrawFoundations)
         {
             let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
-            let town = (self.h.town)(tile.0);
+            let town = (self.h.town)(tile.base());
             // SAFETY: Live town; no owner borrow spans the callback.
             let callback_res = unsafe {
                 super::resolver::get_house_callback(callback, 0, 0, hid, town.shell, tile, false)
@@ -1123,7 +1129,7 @@ impl<'a> House<'a> {
             if callback_res != CALLBACK_FAILED
                 && !(self.s.grf_boolean_callback)(
                     (self.h.cargo_file)(hid),
-                    callback.0,
+                    callback.to_underlying(),
                     callback_res,
                 )
             {
@@ -1156,7 +1162,7 @@ impl<'a> House<'a> {
                 let house = self.get_house_type(tile);
                 if self.callback_mask(house).test(HouseCallbackMask::Autoslope) {
                     let callback = CallbackID::CBID_HOUSE_AUTOSLOPE;
-                    let town = (self.h.town)(tile.0);
+                    let town = (self.h.town)(tile.base());
                     // If the callback fails, allow autoslope.
                     // SAFETY: Live town; no owner borrow spans the callback.
                     let res = unsafe {
@@ -1167,7 +1173,7 @@ impl<'a> House<'a> {
                     if res != CALLBACK_FAILED
                         && (self.s.grf_boolean_callback)(
                             (self.h.cargo_file)(house),
-                            callback.0,
+                            callback.to_underlying(),
                             res,
                         )
                     {
@@ -1178,7 +1184,7 @@ impl<'a> House<'a> {
                     witness::hit(W_AUTOSLOPE);
                     (self.costs().expense_money)(
                         result,
-                        ExpensesType::EXPENSES_CONSTRUCTION.0,
+                        ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
                         crate::company::price(crate::economy_type::Price::PR_BUILD_FOUNDATION),
                     );
                     return;
@@ -1195,14 +1201,14 @@ impl<'a> House<'a> {
         let replace = args.replace;
         let c = self.costs();
         if !(self.l.environment.editor)()
-            && PlaceHouses((self.h.place_houses)()) == PlaceHouses::PH_FORBIDDEN
+            && PlaceHouses::from_underlying((self.h.place_houses)()) == PlaceHouses::PH_FORBIDDEN
         {
             // CMD_ERROR.
             crate::command_func::cmd_error(crate::services::Cost(call.result, c));
             return;
         }
         if (self.s.town_count)() == 0 {
-            (c.error)(call.result, STR_ERROR_MUST_FOUND_TOWN_FIRST.0);
+            (c.error)(call.result, STR_ERROR_MUST_FOUND_TOWN_FIRST.base());
             return;
         }
         if u32::from(house) >= (self.l.house_count)() || !(self.l.house_availability)(house).enabled
@@ -1241,23 +1247,23 @@ impl<'a> House<'a> {
             // Houses cannot be built on steep slopes.
             let slope = crate::map_func::World::new(self.s).tile_slope(subtile);
             if is_steep_slope(slope) {
-                (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.base());
                 return;
             }
             // Houses cannot be built under bridges.
             if crate::map_func::World::new(self.s).is_bridge_above(subtile) {
-                (c.error)(call.result, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.0);
+                (c.error)(call.result, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST.base());
                 return;
             }
             // Make sure there is no slope?
             let noslope = building_flags.test(BuildingFlag::NotSloped);
             if noslope && slope != Slope::SLOPE_FLAT {
-                (c.error)(call.result, STR_ERROR_FLAT_LAND_REQUIRED.0);
+                (c.error)(call.result, STR_ERROR_FLAT_LAND_REQUIRED.base());
                 return;
             }
             // All tiles of a multi-tile house must have the same z-level.
             if crate::map_func::World::new(self.s).tile_max_z(subtile) != maxz {
-                (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.0);
+                (c.error)(call.result, STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION.base());
                 return;
             }
             // We might be replacing an existing house, otherwise check if we can clear land.
@@ -1284,7 +1290,7 @@ impl<'a> House<'a> {
                 for subtile in ta.tiles(map) {
                     if crate::map_func::World::new(self.s).kind(subtile) == TileType::MP_HOUSE {
                         self.clear_town_house(
-                            (self.h.town)(subtile.0),
+                            (self.h.town)(subtile.base()),
                             subtile,
                             self.get_house_type(subtile),
                         );
@@ -1292,9 +1298,9 @@ impl<'a> House<'a> {
                 }
             }
             let town = crate::town::spatial::closest_town_from_tile(self.s, tile, u32::MAX);
-            let id = TownID((self.authority().town_index)(town));
-            let house_completed =
-                PlaceHouses((self.h.place_houses)()) == PlaceHouses::PH_ALLOWED_CONSTRUCTED;
+            let id = TownID::from_base((self.authority().town_index)(town));
+            let house_completed = PlaceHouses::from_underlying((self.h.place_houses)())
+                == PlaceHouses::PH_ALLOWED_CONSTRUCTED;
             // `BuildTownHouse` takes `uint8_t random_bits`.
             let random_bits = gb(self.s.random(), 0, 8) as u8;
             let t = TownRef {
@@ -1323,9 +1329,9 @@ impl<'a> House<'a> {
         if !is_valid_cargo_type(cargo) || amount == 0 {
             return;
         }
-        let slot = &mut acceptance[usize::from(cargo.0)];
+        let slot = &mut acceptance[usize::from(cargo.base())];
         *slot = slot.wrapping_add(amount);
-        set_bit64(&mut always_accepted.0, cargo.0);
+        always_accepted.set_bit(cargo);
     }
     /// `AddAcceptedCargoOfHouse`: determine accepted cargo for a house.
     /// `TileIndex::INVALID` with a null town is a prototype not yet built.
@@ -1341,7 +1347,7 @@ impl<'a> House<'a> {
         let callback_mask = self.callback_mask(house);
         let not_yet_constructed = tile == TileIndex::INVALID;
         // Set the initial accepted cargo types.
-        let mut accepts = hs.accepts.map(CargoType);
+        let mut accepts = hs.accepts.map(CargoType::from_base);
         // Check for custom accepted cargo types.
         if callback_mask.test(HouseCallbackMask::AcceptCargo) {
             let id = CallbackID::CBID_HOUSE_ACCEPT_CARGO;
@@ -1391,7 +1397,7 @@ impl<'a> House<'a> {
                     &mut *a,
                     &mut *always,
                 );
-                if LandscapeType((self.l.climate)()) != LandscapeType::Temperate
+                if LandscapeType::from_underlying((self.l.climate)()) != LandscapeType::Temperate
                     && has_bit(callback, 12)
                 {
                     // The 'S' bit indicates food instead of goods.
@@ -1420,16 +1426,16 @@ impl<'a> House<'a> {
         acceptance: &mut CargoArray,
         always: &mut CargoTypes,
     ) {
-        let entry = (self.h.entry)(tile.0);
+        let entry = (self.h.entry)(tile.base());
         self.add_accepted_cargo_of_house(tile, entry.house, entry.town.shell, acceptance, always);
     }
     /// `AddProducedCargo_Town`.
     fn add_produced_cargo_town(&self, tile: TileIndex, produced: &mut CargoArray) {
-        let entry = (self.h.entry)(tile.0);
+        let entry = (self.h.entry)(tile.base());
         let house_id = entry.house;
         let hs = (self.h.production)(house_id);
         let t = entry.town;
-        if HouseCallbackMasks(hs.callbacks).test(HouseCallbackMask::ProduceCargo) {
+        if HouseCallbackMasks::from_base(hs.callbacks).test(HouseCallbackMask::ProduceCargo) {
             for i in 0..256 {
                 // SAFETY: Live town; no owner borrow spans the callback.
                 let callback = unsafe {
@@ -1474,21 +1480,21 @@ impl<'a> House<'a> {
         trigger_cargoes: CargoTypes,
     ) {
         let mut id = self.get_house_type(tile);
-        let trigger_cargoes = CargoTypes(trigger_cargoes.0 & (self.h.watched)(id));
+        let trigger_cargoes = CargoTypes::from_base(trigger_cargoes.base() & (self.h.watched)(id));
         // None of the trigger cargoes is watched?
-        if trigger_cargoes.0 == 0 {
+        if trigger_cargoes.base() == 0 {
             return;
         }
         // Same random value for all tiles of a multi-tile house.
         let r = self.s.random() as u16;
         let map = self.map();
         // Do the callback, start at northern tile.
-        let north = TileIndex(
-            tile.0
+        let north = TileIndex::from_base(
+            tile.base()
                 .wrapping_add_signed(self.get_house_north_part(&mut id)),
         );
         let flags = self.building_flags(id);
-        let town = (self.h.town)(tile.0);
+        let town = (self.h.town)(tile.base());
         // `DoTriggerHouseAnimation_WatchedCargoAccepted`: run the callback for a single
         // house tile, with `TileIndexToTileIndexDiffC(origin, tile)`.
         let trigger = |part: TileIndex| {
@@ -1523,7 +1529,7 @@ impl<'a> House<'a> {
     /// `Town::Iterate`.
     fn towns(&self, mut visit: impl FnMut(*mut State)) {
         for town in super::iterate(|from| self.l.next_town(from)) {
-            visit((self.s.town_owner_by_id)(u32::from(town.0)));
+            visit((self.s.town_owner_by_id)(u32::from(town.base())));
         }
     }
     /// `RebuildTownCaches`: rebuild all the cached variables of towns; canonical
@@ -1549,7 +1555,7 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            let rec = (self.h.cache)(t.0);
+            let rec = (self.h.cache)(t.base());
             let house_id = rec.house;
             let town = (self.s.town_owner_by_id)(u32::from(rec.town));
             let class = (self.l.house_class)(house_id);
@@ -1588,7 +1594,7 @@ impl<'a> House<'a> {
     }
     /// `IsTileType(tile, MP_HOUSE) && GetCleanHouseType(tile) == house_type`.
     fn is_house_part(&self, tile: TileIndex, house_type: u32) -> bool {
-        self.is_house_tile(tile) && u32::from((self.h.clean_type)(tile.0)) == house_type
+        self.is_house_tile(tile) && u32::from((self.h.clean_type)(tile.base())) == house_type
     }
     /// `UpdateHousesAndTowns`: check the `HouseID`s and update the town population, the
     /// number of houses per town, the town radius and the max passengers of the town.
@@ -1597,11 +1603,11 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            let house_id = (self.h.clean_type)(t.0);
+            let house_id = (self.h.clean_type)(t.base());
             if !(self.l.house_availability)(house_id).enabled && house_id >= NEW_HOUSE_OFFSET {
                 // The specs for this type of house are not available any more, so
                 // replace it with the substitute original house type.
-                (self.h.set_type)(t.0, unsafe {
+                (self.h.set_type)(t.base(), unsafe {
                     (*crate::override_manager::house_mngr()).get_substitute_id(house_id)
                 });
             }
@@ -1611,10 +1617,12 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            let mut house_type = (self.h.clean_type)(t.0);
+            let mut house_type = (self.h.clean_type)(t.base());
             // Modifies 'house_type'!
-            let north_tile =
-                TileIndex(t.0.wrapping_add_signed(self.get_house_north_part(&mut house_type)));
+            let north_tile = TileIndex::from_base(
+                t.base()
+                    .wrapping_add_signed(self.get_house_north_part(&mut house_type)),
+            );
             let id = u32::from(house_type);
             if t == north_tile {
                 let flags = self.building_flags(house_type);
@@ -1669,7 +1677,7 @@ pub(crate) unsafe fn tile_loop(leaves: *const Leaves, services: *const Services,
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animate_house(tile: u32) {
     let a = crate::animated_tile::services();
-    house(a.town, a.shared).animate_new_house_tile(TileIndex(tile));
+    house(a.town, a.shared).animate_new_house_tile(TileIndex::from_base(tile));
 }
 /// `AnimateTile_Town`, for the animated-tile dispatch.
 pub(crate) unsafe fn animate(leaves: *const Leaves, services: *const Services, tile: TileIndex) {
@@ -1720,10 +1728,10 @@ pub unsafe extern "C" fn openttd_rust_house_place(
     house(leaves, services).cmd_place_house(
         HouseCommandCall {
             result,
-            flags: DoCommandFlags(flags),
+            flags: DoCommandFlags::from_base(flags),
         },
         CmdPlaceHouse {
-            tile: TileIndex(tile),
+            tile: TileIndex::from_base(tile),
             house: id,
             is_protected: protected,
             replace,
@@ -1782,7 +1790,7 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_tile(
         add_accepted_cargo_town(
             leaves,
             services,
-            TileIndex(tile),
+            TileIndex::from_base(tile),
             &mut *acceptance.cast::<CargoArray>(),
             &mut *always.cast::<CargoTypes>(),
         );
@@ -1802,7 +1810,7 @@ pub unsafe extern "C" fn openttd_rust_house_produced(
         add_produced_cargo_town(
             leaves,
             services,
-            TileIndex(tile),
+            TileIndex::from_base(tile),
             &mut *produced.cast::<CargoArray>(),
         );
     }
@@ -1951,10 +1959,10 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_prototype(
         std::ptr::write_bytes(
             acceptance,
             0,
-            usize::from(crate::cargo_type::CargoType::NUM_CARGO.0),
+            usize::from(crate::cargo_type::CargoType::NUM_CARGO.base()),
         );
     }
-    let mut always = CargoTypes(0);
+    let mut always = CargoTypes::from_base(0);
     house(leaves, services).add_accepted_cargo_of_house(
         TileIndex::INVALID,
         id,
