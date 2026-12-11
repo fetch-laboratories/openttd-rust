@@ -60,7 +60,7 @@ impl World<'_> {
     /// the native handler sees every assertion the original makes there, in its order.
     #[inline]
     pub(crate) fn is_bridge_tile(&self, t: TileIndex) -> bool {
-        if t.0 < self.types.count()
+        if t < self.types.count()
             && let Some(fields) = self.types.require_range(t)
         {
             return crate::tile_map::get_tile_type_from_fields(&fields)
@@ -293,8 +293,8 @@ mod tests {
     fn bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
         let tunnel = xy(0, 0);
         let w = map_with(|base| {
-            base[tunnel.0 as usize].kind = 0x90;
-            base[tunnel.0 as usize].m5 = 0x04;
+            base[tunnel.base() as usize].kind = 0x90;
+            base[tunnel.base() as usize].m5 = 0x04;
             base[64].kind = 0x90;
             base[64].m5 = 0x80;
         });
@@ -303,7 +303,7 @@ mod tests {
         assert!(!w.is_bridge_tile(tunnel));
         assert!(!w.is_bridge_tile(xy(7, 7)));
         assert!(CHECKS.with(|c| c.borrow().is_empty()));
-        assert!(w.is_bridge_tile(TileIndex(64)));
+        assert!(w.is_bridge_tile(TileIndex::from_base(64)));
         assert_eq!(failed_checks(), 2);
     }
 }

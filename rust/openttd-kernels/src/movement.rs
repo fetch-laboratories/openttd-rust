@@ -310,7 +310,7 @@ impl Context<'_> {
         // map and write nothing. `kind` alone proves nothing: past the map it can return
         // `MP_ROAD` after a failed range assertion, so any other tile keeps the asserting
         // readers.
-        let road = if kind == TileType::MP_ROAD && tile.0 < self.world.types.count() {
+        let road = if kind == TileType::MP_ROAD && tile < self.world.types.count() {
             self.world.types.require_range(tile)
         } else {
             None

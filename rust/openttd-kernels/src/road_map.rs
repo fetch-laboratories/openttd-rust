@@ -33,19 +33,19 @@ fn road_tile_type_of(m5: u8) -> RoadTileType {
 /// `GetRoadBits`' bits of `m5` (`RTT_ROAD`) or `m3` (`RTT_TRAM`).
 #[inline]
 fn road_bits_of(field: u8) -> RoadBits {
-    RoadBits(gb_u8(field, 0, 4))
+    RoadBits::from_underlying(gb_u8(field, 0, 4))
 }
 
 /// `GetRoadTypeRoad`'s bits of `m4`.
 #[inline]
 fn road_type_road_of(m4: u8) -> RoadType {
-    RoadType(gb_u8(m4, 0, 6))
+    RoadType::from_underlying(gb_u8(m4, 0, 6))
 }
 
 /// `GetRoadOwner`'s `RTT_ROAD` bits of `m1` (a normal road) or `m7` (any other road tile).
 #[inline]
 fn road_owner_of(field: u8) -> Owner {
-    CompanyID(gb_u8(field, 0, 5))
+    CompanyID::from_base(gb_u8(field, 0, 5))
 }
 
 /// The different types of road tiles.
@@ -419,7 +419,7 @@ impl World<'_> {
     /// original makes, the nested `HasTileRoadType`'s included.
     #[inline]
     pub(crate) fn has_town_owned_road(&self, t: TileIndex) -> bool {
-        if t.0 < self.types.count()
+        if t < self.types.count()
             && let Some(fields) = self.types.require_range(t)
             && crate::tile_map::get_tile_type_from_fields(&fields) == TileType::MP_ROAD
         {
@@ -829,8 +829,8 @@ mod crossing_tests {
     fn town_owned_road_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
         use crate::company_type::Owner;
         use crate::road_type::RoadTramType;
-        let road = crate::tile_type::TileType::MP_ROAD.0 << 4;
-        let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.0;
+        let road = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
+        let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.to_underlying();
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.
         let crossing = super::RoadTileType::Crossing.0 << 6;
         let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
@@ -843,18 +843,18 @@ mod crossing_tests {
             m5,
         };
         let base: Box<[BaseTileLayout]> = Box::new([
-            tile(Owner::TOWN.0, 0, 0),
+            tile(Owner::TOWN.base(), 0, 0),
             tile(1, 0, 0),
-            tile(Owner::TOWN.0, invalid, 0),
+            tile(Owner::TOWN.base(), invalid, 0),
             tile(1, 0, crossing),
-            tile(Owner::TOWN.0, 0, 0),
+            tile(Owner::TOWN.base(), 0, 0),
         ]);
         // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
         // owner in `m1`.
         let extended: Box<[ExtendedTileLayout]> = (0..5)
             .map(|t| ExtendedTileLayout {
                 m6: 0,
-                m7: if t == 3 { Owner::TOWN.0 } else { 1 },
+                m7: if t == 3 { Owner::TOWN.base() } else { 1 },
                 m8: 0,
             })
             .collect();
@@ -876,12 +876,12 @@ mod crossing_tests {
             ..crate::test_tables::SHARED
         })));
         take_checks();
-        assert!(world.has_town_owned_road(TileIndex(0)));
-        assert!(!world.has_town_owned_road(TileIndex(1)));
-        assert!(!world.has_town_owned_road(TileIndex(2)));
-        assert!(world.has_town_owned_road(TileIndex(3)));
+        assert!(world.has_town_owned_road(TileIndex::from_base(0)));
+        assert!(!world.has_town_owned_road(TileIndex::from_base(1)));
+        assert!(!world.has_town_owned_road(TileIndex::from_base(2)));
+        assert!(world.has_town_owned_road(TileIndex::from_base(3)));
         assert_eq!(take_checks(), Vec::<bool>::new());
-        let padded = TileIndex(4);
+        let padded = TileIndex::from_base(4);
         assert!(
             world.has_tile_road_type(padded, RoadTramType::RTT_ROAD)
                 && world.is_road_owner(padded, RoadTramType::RTT_ROAD, Owner::TOWN)

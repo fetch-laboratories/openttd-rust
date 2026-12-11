@@ -244,7 +244,7 @@ extern "C" fn foundation_as_height(
     slope: Slope,
 ) -> crate::services::FoundationSlope {
     crate::services::FoundationSlope {
-        z: i32::from(f.0),
+        z: i32::from(f.to_underlying()),
         slope,
     }
 }
@@ -289,7 +289,7 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         &*movement
     };
     let road = |height: u8, m5: u8, m3: u8| BaseTileLayout {
-        kind: crate::tile_type::TileType::MP_ROAD.0 << 4,
+        kind: crate::tile_type::TileType::MP_ROAD.to_underlying() << 4,
         height,
         m2: 0,
         m1: 0,
@@ -297,7 +297,7 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         m4: 0,
         m5,
     };
-    let road_x = RoadBits::ROAD_X.0;
+    let road_x = RoadBits::ROAD_X.to_underlying();
     let mut tiles: Vec<_> = (0..258)
         .map(|_| BaseTileLayout {
             kind: 0,
@@ -311,7 +311,7 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         .collect();
     tiles[17] = road(4, road_x, 0);
     tiles[18] = road(3, road_x, 0);
-    tiles[21] = road(4, 0, RoadBits::ROAD_NW.0);
+    tiles[21] = road(4, 0, RoadBits::ROAD_NW.to_underlying());
     tiles[25] = road(4, 0, 0);
     tiles[256] = road(4, road_x, 0);
     let extended: Vec<_> = (0..tiles.len())
