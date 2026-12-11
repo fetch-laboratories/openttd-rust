@@ -11,7 +11,6 @@
 struct CargoSpec;
 struct GRFFile;
 struct SpriteGroup;
-struct OpenTTDSpriteGroupServices;
 struct OpenTTDCargoRegistryServices;
 const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept;
 extern "C" {

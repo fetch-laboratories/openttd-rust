@@ -36,8 +36,9 @@ use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
 use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::{
-    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
-    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
+    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
+    VarSpriteGroupScope,
 };
 use crate::services::{CommandCost, Services as Shared};
 use crate::slope_type::{Corner, Slope};
@@ -53,7 +54,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
-use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
@@ -1421,7 +1422,7 @@ pub(crate) struct StationResolverObject {
     /// The station scope resolver.
     station_scope: StationScopeResolver,
     /// The town scope resolver (created on the first call).
-    town_scope: Option<TownScope>,
+    pub(crate) town_scope: Option<TownScope>,
 }
 
 impl StationResolverObject {
@@ -1456,31 +1457,6 @@ impl StationResolverObject {
         object
     }
 
-    /// The record, with the station's scope bound where the object is now.
-    fn bind(&mut self) -> *mut ResolverObject {
-        let state = (&raw mut *self).cast::<c_void>();
-        self.base.base.scopes = ResolverScopes {
-            self_scope: ScopeResolver::new(
-                ScopeClass::STATION,
-                ScopeData {
-                    station: &raw mut self.station_scope,
-                },
-            ),
-            ..ResolverScopes::of(ResolverClass::STATION, state)
-        };
-        &raw mut self.base.base
-    }
-
-    /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = services().shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
-    }
-
     /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn set_waiting_random_triggers(&mut self, triggers: StationRandomTriggers) {
@@ -1490,27 +1466,11 @@ impl StationResolverObject {
         }
     }
 
-    /// `ResolverObject::ResolveRerandomisation`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = services().shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
-    }
-
     /// `SpecializedResolverObject::GetUsedRandomTriggers`.
     #[allow(unsafe_code, reason = "the object's own record")]
     pub(crate) fn get_used_random_triggers(&self) -> StationRandomTriggers {
         // SAFETY: The object's own record.
         unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
-    }
-
-    /// `ResolverObject::GetReseedSum`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn get_reseed_sum(&self) -> u32 {
-        // SAFETY: The object's own record.
-        unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
     }
 
     /// `object.station_scope.axis = axis`.
@@ -1605,6 +1565,29 @@ impl StationResolverObject {
     }
 }
 
+impl ResolverObjectMethods<'static> for StationResolverObject {
+    fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
+        services().shared().sprite_groups()
+    }
+    /// The record, with the station's scope bound where the object is now.
+    fn bind(&mut self) -> *mut ResolverObject {
+        let state = (&raw mut *self).cast::<c_void>();
+        self.base.base.scopes = ResolverScopes {
+            self_scope: ScopeResolver::new(
+                ScopeClass::STATION,
+                ScopeData {
+                    station: &raw mut self.station_scope,
+                },
+            ),
+            ..ResolverScopes::of(ResolverClass::STATION, state)
+        };
+        &raw mut self.base.base
+    }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base.base
+    }
+}
+
 /// `StationResolverObject::StationResolverObject`'s body, after the base and the station scope
 /// are built: choose the root sprite group of the record `ro` by the cargo waiting at the
 /// station of `station_scope`, and remember the cargo type picked.
@@ -1663,17 +1646,6 @@ pub unsafe extern "C" fn openttd_rust_station_resolver_object(
 ) {
     // SAFETY: The caller's contract.
     unsafe { station_resolver_object_body(ro, station_scope) };
-}
-
-/// `StationResolverObject::town_scope` of the Rust-built object `state`, which `bind` stored
-/// in the record's scopes.
-///
-/// # Safety
-/// `state` is a live `StationResolverObject`.
-#[allow(unsafe_code, reason = "the module's contract")]
-pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
-    // SAFETY: The caller's contract.
-    RustTownHolder::new(unsafe { &raw mut (*state.cast::<StationResolverObject>()).town_scope })
 }
 
 /// The holder of the C++ `StationResolverObject` `ro`'s town scope.

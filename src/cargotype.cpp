@@ -24,7 +24,6 @@
 #include "rust/services_cargo.h"
 #include "newgrf.h"
 #include "newgrf_spritegroup.h"
-#include "rust/newgrf_spritegroup_ffi.h"
 
 #include "safeguards.h"
 
@@ -185,7 +184,6 @@ const OpenTTDCargoRegistryServices &GetRustCargoRegistryServices() noexcept
 {
 	static_assert(sizeof(CargoLabel) == sizeof(uint32_t) && alignof(CargoLabel) == alignof(uint32_t));
 	static const OpenTTDCargoRegistryServices services{
-		.common = &GetRustSpriteGroupServices(),
 		.shared = &GetRustSharedServices(),
 
 		.spec = RustCargoSpec,

@@ -12,9 +12,9 @@ use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_spritegroup::{
-    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
-    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
-    get_register,
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
+    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
+    VarSpriteGroupScope, get_register,
 };
 use crate::newgrf_storage::{self, PersistentStorageRef};
 use crate::services::Services;
@@ -97,8 +97,6 @@ pub struct ResolverServices {
     file_identity: extern "C" fn(u16) -> FileIdentity,
     badges: extern "C" fn(u16) -> crate::newgrf_specs::BadgeSpan,
     pub(crate) spec_house: extern "C" fn(*const HouseSpec) -> u16,
-    /// The sprite-group table, which this table's initialiser cannot name: it is read at use.
-    pub(crate) common: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
@@ -117,7 +115,6 @@ pub(crate) const TEST_TABLE: ResolverServices = ResolverServices {
     file_identity: crate::test_tables::unreachable1,
     badges: crate::test_tables::unreachable1,
     spec_house: crate::test_tables::unreachable1,
-    common: crate::test_tables::unreachable0,
 };
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &Services {
@@ -922,7 +919,7 @@ crate::abi::layouts! {
     "OpenTTDHouseResolverServices" ["probe"] => ResolverServices {
         towns, shared, storage, commands, larger_towns, stage, age, random_bits,
         random_triggers, search_spec, nearby_spec, file_identity,
-        badges, spec_house, common, };
+        badges, spec_house, };
 }
 
 /// Immutable process-lifetime native leaves, installed on house-class reset
@@ -1268,6 +1265,36 @@ impl HouseResolverObject {
         }
         object
     }
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    pub(super) fn set_waiting_random_triggers(&mut self, triggers: HouseRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    pub(super) fn get_used_random_triggers(&self) -> HouseRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+    /// The object of `DoTriggerHouseRandomisation`: `HouseResolverObject object(hid, tile,
+    /// town, CBID_RANDOM_TRIGGER)`.
+    pub(super) fn random_trigger(
+        house_id: HouseID,
+        tile: TileIndex,
+        town: *mut TownHandle,
+    ) -> Self {
+        Self::new(&CallbackArgs {
+            callback: CallbackID::CBID_RANDOM_TRIGGER.0,
+            ..CallbackArgs::new(house_id, tile, town)
+        })
+    }
+}
+
+impl ResolverObjectMethods<'static> for HouseResolverObject {
+    fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
+        services().shared().sprite_groups()
+    }
     /// The record, with the house's scopes bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         self.base.base.scopes = ResolverScopes {
@@ -1287,49 +1314,8 @@ impl HouseResolverObject {
         };
         &raw mut self.base.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = (services().common)();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(&*common, ro, regs100) }
-    }
-    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
-    pub(super) fn set_waiting_random_triggers(&mut self, triggers: HouseRandomTriggers) {
-        // SAFETY: The object's own record.
-        unsafe {
-            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
-        }
-    }
-    /// `ResolverObject::ResolveRerandomisation`.
-    pub(super) fn resolve_rerandomisation(&mut self) {
-        let common = (services().common)();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_rerandomisation(&*common, ro) };
-    }
-    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
-    pub(super) fn get_used_random_triggers(&self) -> HouseRandomTriggers {
-        // SAFETY: The object's own record.
-        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
-    }
-    /// `ResolverObject::GetReseedSum`.
-    pub(super) fn get_reseed_sum(&self) -> u32 {
-        // SAFETY: The object's own record.
-        unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
-    }
-    /// The object of `DoTriggerHouseRandomisation`: `HouseResolverObject object(hid, tile,
-    /// town, CBID_RANDOM_TRIGGER)`.
-    pub(super) fn random_trigger(
-        house_id: HouseID,
-        tile: TileIndex,
-        town: *mut TownHandle,
-    ) -> Self {
-        Self::new(&CallbackArgs {
-            callback: CallbackID::CBID_RANDOM_TRIGGER.0,
-            ..CallbackArgs::new(house_id, tile, town)
-        })
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base.base
     }
 }
 /// `GetHouseCallback`, with `regs100`.

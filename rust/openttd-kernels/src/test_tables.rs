@@ -767,8 +767,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     rotation: unreachable1,
     rotor_image: unreachable1,
     rotor_image_if_changed: unreachable1,
-    service_interval: unreachable1,
-    service_order: unreachable2,
     shared: ptr::null(),
     station: unreachable1,
     station_owner: unreachable1,
@@ -1637,7 +1635,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         town_view_dirty: unreachable1,
         aircraft_vehicle: unreachable1,
         hangar_count: unreachable2,
-        hangar_tile: unreachable3,
         delete_airport_storage: unreachable1,
         clear_airport: unreachable1,
         clear: ptr::null(),
@@ -1737,7 +1734,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         existing_town: unreachable1,
         make_town: unreachable3,
         town: unreachable1,
-        common: unreachable0,
     };
 
 /// `crate::industry::LifecycleServices` with every callback unreachable.
@@ -1921,7 +1917,6 @@ pub(crate) const VEHICLE_SELECTION: crate::vehicle_transactions::SelectionServic
         vehicles: &VEHICLE,
         links: &STATION_LINKS,
         shared: &SHARED,
-        in_depot: unreachable1,
         list_clear: unreachable1,
         list_push: unreachable2,
     };
@@ -2023,6 +2018,5 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     manual_pax: unreachable0,
     any_manual: unreachable0,
     dirty: unreachable0,
-    station: unreachable1,
     assert_destination: unreachable1,
 };
