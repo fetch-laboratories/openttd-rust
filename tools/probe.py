@@ -135,12 +135,11 @@ def compile(
     compares the tree's game with the one the run recorded."""
     from simulation import continuation
 
-    continuation.native_inputs(BUILD)
     argv = compile_only(command) if GENERATED else list(map(str, command))
     if argv is None:
         Path(log).write_text("compile-only: not a compile; not run\n")
         return
-    with Path(log).open("wb") as handle:
+    with continuation.candidate_link(BUILD), Path(log).open("wb") as handle:
         code = subprocess.run(
             argv, cwd=cwd, env=env or ENV, stdout=handle, stderr=subprocess.STDOUT
         ).returncode

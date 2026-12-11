@@ -8,7 +8,6 @@ the child starts no further scenario, ends its games and prints `Unfinished:`.
 """
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -19,7 +18,7 @@ import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, cast
 from urllib.parse import quote
 
 # A run record this code does not know is refused, not misread.
@@ -33,6 +32,21 @@ UNFINISHED = "Unfinished:"
 # Exit status of a child ended at its deadline, or by a link input that changed,
 # when no run_logged supervisor leads its process group.
 STOPPED = 3
+
+
+class RunRecord(TypedDict):
+    """`DIR/run.json`: what a continuing call must repeat, and the links."""
+
+    version: int
+    commit: str
+    status: str
+    options: dict[str, Any]
+    scenarios: list[str]
+    # Each runtime copy's files by relative path, by role.
+    build: dict[str, dict[str, str]]
+    # Each live input a scenario linked or copied, by path.
+    links: dict[str, str]
+    calls: int
 
 
 class Refused(Exception):
@@ -63,16 +77,32 @@ def tree_digests(folder: Path) -> dict[str, str]:
     }
 
 
-def stop(line: str) -> None:
-    """Print `line`, then end this child and every game it started at once.
+def own_group() -> None:
+    """Lead a process group of this child and its games, so a stop ends them
+    and nothing else. A supervisor that kills its own group no longer reaches
+    them, so the child ends its group when its parent goes."""
+    try:
+        os.setpgid(0, 0)
+    except OSError:
+        return
+    parent = os.getppid()
 
-    Under `run_logged` the supervisor leads the child's process group, so one
-    SIGKILL to the group ends the games in flight with the child: nothing more
-    is written to the run directory. Run directly, the child kills what it
+    def watch() -> None:
+        while os.getppid() == parent:
+            time.sleep(0.2)
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+def stop(line: str) -> None:
+    """Print `line`, then end this child and every game it started at once:
+    one SIGKILL to the group it leads (`own_group`), so nothing more is
+    written to the run directory. Without its own group, it kills what it
     started and exits."""
     print(line, flush=True)
     sys.stderr.flush()
-    if os.getpgrp() == os.getppid():
+    if os.getpgrp() == os.getpid():
         os.killpg(os.getpgrp(), signal.SIGKILL)
     for _ in range(3):
         for pid in descendants(os.getpid()):
@@ -134,7 +164,9 @@ class RunDirectory:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
         self.results = folder / RESULTS
-        self.record: dict[str, Any] = {}
+        self.record: RunRecord | None = None
+        # Whether this call passed the comparisons and owns the run's files.
+        self.begun = False
         self.names: list[str] = []
         self.guard = threading.Lock()
         self.digests: dict[tuple[str, int, int, int], str] = {}
@@ -143,6 +175,8 @@ class RunDirectory:
     @contextlib.contextmanager
     def held(self) -> Generator["RunDirectory"]:
         global active
+        import fcntl  # Unix only: Windows imports this module and never continues
+
         self.folder.mkdir(parents=True, exist_ok=True)
         with (self.folder / LOCK).open("a+b") as handle:
             try:
@@ -180,10 +214,10 @@ class RunDirectory:
         self.names = list(names)
         path = self.folder / RECORD
         if path.is_file():
-            self.record = json.loads(path.read_text())
-            compare(self.record, {**identity, "scenarios": self.names}, build)
+            record = json.loads(path.read_text())
+            compare(record, {**identity, "scenarios": self.names}, build)
         else:
-            self.record = {
+            record = {
                 "version": VERSION,
                 **identity,
                 "scenarios": self.names,
@@ -191,6 +225,8 @@ class RunDirectory:
                 "links": {},
                 "calls": 0,
             }
+        self.record = record = cast(RunRecord, record)
+        self.begun = True
         done = self.done()
         cut = [n for n in self.names if n not in done and (self.folder / n).exists()]
         for name in self.names:
@@ -201,8 +237,8 @@ class RunDirectory:
         self.results.mkdir(exist_ok=True)
         for stale in self.results.glob("*.tmp"):
             stale.unlink()
-        self.record["calls"] += 1
-        write_json(path, self.record)
+        record["calls"] += 1
+        write_json(path, record)
         rest = [n for n in self.names if n not in done and n not in cut]
         return cut + rest
 
@@ -242,34 +278,45 @@ class RunDirectory:
         threading.Thread(target=wait, daemon=True).start()
 
     def native(self, build: Path) -> None:
-        """Inside the lock that protects a link from a live build tree: the
-        first link records the tree's game executable, later links compare."""
-        resolved = build.resolve()
-        executable = next(
-            (
-                path
-                for path in (resolved / "openttd-rust", resolved / "openttd")
-                if path.is_file()
-            ),
-            None,
-        )
-        if executable is None:
-            return
-        state = executable.stat()
-        key = (str(executable), state.st_ino, state.st_size, state.st_mtime_ns)
+        """Inside the lock that protects a link or copy from a live build tree:
+        each input the link reads is hashed and compared with the run's. The
+        game executable's first expected digest is its frozen runtime copy's,
+        so a rebuild between the copy and the first link refuses too."""
+        assert self.record is not None
         with self.guard:
-            if key not in self.digests:
-                self.digests[key] = file_digest(executable)
-            digest = self.digests[key]
-            links = self.record.setdefault("links", {})
-            recorded = links.setdefault(str(executable), digest)
-            if recorded != digest:
-                self.finished.set()
-                stop(
-                    f"{REFUSED} link input {executable}: recorded {recorded}, "
-                    f"now {digest}"
-                )
+            for path in link_inputs(build):
+                state = path.stat()
+                key = (str(path), state.st_ino, state.st_size, state.st_mtime_ns)
+                if key not in self.digests:
+                    self.digests[key] = file_digest(path)
+                digest = self.digests[key]
+                role = "candidate" if path.name == "openttd-rust" else "reference"
+                frozen = self.record["build"].get(role, {}).get(path.name)
+                recorded = self.record["links"].setdefault(str(path), frozen or digest)
+                if recorded != digest:
+                    self.finished.set()
+                    stop(
+                        f"{REFUSED} link input {path}: recorded {recorded}, "
+                        f"now {digest}"
+                    )
             write_json(self.folder / RECORD, self.record)
+
+
+def link_inputs(build: Path) -> list[Path]:
+    """What a scenario's link or copy reads from a live build tree: its game
+    executable and the Rust archives an adapter or probe links instead."""
+    import migration
+
+    resolved = build.resolve()
+    found = [
+        path
+        for path in (resolved / "openttd-rust", resolved / "openttd")
+        if path.is_file()
+    ][:1]
+    for target in (None, resolved / "cargo-native-test-support"):
+        with contextlib.suppress(Exception):  # a tree without Rust has none
+            found.append(migration.rust_archive(resolved, target_dir=target))
+    return found
 
 
 active: RunDirectory | None = None
@@ -280,3 +327,17 @@ def native_inputs(build: Path) -> None:
     the live tree; a no-op outside a `--run-dir` run."""
     if active is not None:
         active.native(build)
+
+
+@contextlib.contextmanager
+def candidate_link(build: Path) -> Generator[None]:
+    """A probe's link from the live candidate tree: in a continued run, under
+    the tree's shared build lock, after comparing its inputs."""
+    if active is None:
+        yield
+        return
+    import migration
+
+    with migration.candidate_lock(build, shared=True):
+        active.native(build)
+        yield

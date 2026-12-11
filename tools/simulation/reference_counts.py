@@ -13,13 +13,12 @@ packages that changed it.
 """
 
 import contextlib
-import fcntl
 import json
 import os
 import subprocess
 from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 # Two counts agree within this share of the smaller. Provisional: above ten of
 # the eleven repeated pairs the retained profiles hold, a factor of 3.5 below
@@ -28,6 +27,28 @@ AGREEMENT = 0.0025
 COUNTS = "instruction-counts"
 NOT_RECORDED = "previous components not recorded"
 ROLES = ("reference", "candidate")
+
+
+class Components(TypedDict):
+    """One role's identity, by part, as a profile measured it."""
+
+    executable: list[str]  # path, digest
+    inputs: dict[str, str]
+    libraries: dict[str, str]  # by the path `ldd` gave
+    settings: str | None
+    machine: str | None
+    tool: list[Any]
+    scenario: Any
+
+
+class HistoryRecord(TypedDict):
+    """A profile whose identity differed from the one before it."""
+
+    # Each role's own full identity, executable included.
+    digests: dict[str, str]
+    # The candidate's compatible identity, which anchors name.
+    anchor: str
+    components: dict[str, Components]
 
 
 def write_json(path: Path, value: object) -> None:
@@ -39,6 +60,8 @@ def write_json(path: Path, value: object) -> None:
 
 @contextlib.contextmanager
 def locked(path: Path) -> Generator[None]:
+    import fcntl  # Unix only: Windows imports this module and never profiles
+
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -84,7 +107,12 @@ def confirm(
     """The reference's count for this profile, and its record fields. A new
     count is appended under the entry's lock, read again inside it."""
     if cached is not None:
-        counts = read_counts(entry, cache)
+        with locked(entry.with_name(entry.name + ".lock")):
+            counts = read_counts(entry, cache)
+            # A publication cut between the entry and the integer is repaired,
+            # so a checkout at an older commit reads the agreed count too.
+            if not cache.exists() or json.loads(cache.read_text()) != cached:
+                write_json(cache, cached)
         return dict(
             Ir=cached,
             reference_measurements=len(counts),
@@ -108,10 +136,10 @@ def confirm(
     )
 
 
-def components(details: Mapping[str, Any]) -> dict[str, Any]:
+def components(details: Mapping[str, Any]) -> Components:
     """One role's components, from the identity's diagnostic details."""
     inputs = details.get("inputs", {})
-    return dict(
+    return Components(
         executable=list(details.get("executable", ("", ""))),
         inputs={k: v for k, v in inputs.items() if k != "libraries"},
         libraries=dict(details.get("library_digests", {})),
@@ -148,7 +176,7 @@ def package(path: str) -> str:
     return f"{path} ({name} {version.stdout})"
 
 
-def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
+def changes(old: Components, new: Components) -> list[str]:
     """What differs between two components of one role."""
     found = []
     if old["executable"][1] != new["executable"][1]:
@@ -162,8 +190,13 @@ def changes(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
                 )
     found += [
         key
-        for key in ("settings", "machine", "tool", "scenario")
-        if old[key] != new[key]
+        for key, before, after in (
+            ("settings", old["settings"], new["settings"]),
+            ("machine", old["machine"], new["machine"]),
+            ("tool", old["tool"], new["tool"]),
+            ("scenario", old["scenario"], new["scenario"]),
+        )
+        if before != after
     ]
     return found
 
@@ -172,7 +205,7 @@ def history_path(common_local: Path, scenario: str) -> Path:
     return common_local / COUNTS / "components" / f"{scenario}.json"
 
 
-def read_history(path: Path) -> list[dict[str, Any]]:
+def read_history(path: Path) -> list[HistoryRecord]:
     try:
         history = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -181,10 +214,13 @@ def read_history(path: Path) -> list[dict[str, Any]]:
 
 
 def record(
-    path: Path, digests: Mapping[str, str], current: Mapping[str, Any]
+    path: Path,
+    digests: Mapping[str, str],
+    anchor: str,
+    current: Mapping[str, Components],
 ) -> dict[str, Any]:
-    """Append this profile's components when a digest differs from the newest
-    record's; return each changed role's differences."""
+    """Append this profile's components when a role's own identity differs
+    from the newest record's; return each changed role's differences."""
     with locked(path.with_name(path.name + ".lock")):
         history = read_history(path)
         newest = history[-1] if history else None
@@ -195,7 +231,11 @@ def record(
             elif newest["digests"][role] != digests[role]:
                 changed[role] = changes(newest["components"][role], current[role])
         if newest is None or newest["digests"] != dict(digests):
-            history.append(dict(digests=dict(digests), components=dict(current)))
+            history.append(
+                HistoryRecord(
+                    digests=dict(digests), anchor=anchor, components=dict(current)
+                )
+            )
             write_json(path, history)
     return changed
 
@@ -207,9 +247,7 @@ def anchor_lines(
     role's current identity details."""
     current = {role: components(fields) for role, fields in details.items()}
     history = read_history(path)
-    match = next(
-        (r for r in reversed(history) if r["digests"]["candidate"] == anchor), None
-    )
+    match = next((r for r in reversed(history) if r.get("anchor") == anchor), None)
     if match is not None:
         label = "Changed since the anchor's profile"
     elif history:

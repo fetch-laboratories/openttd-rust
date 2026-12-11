@@ -452,7 +452,10 @@ def changed_identity(
         return {}
     changed = reference_counts.record(
         reference_counts.history_path(migration.COMMON_LOCAL, result["scenario"]),
-        {role: m["identity"]["compatible"] for role, m in measurements.items()},
+        # Each role's own identity: the candidate's compatible digest holds the
+        # reference's, and the reference's compatible digest no executable.
+        {role: digest(info["identity"]) for role, info in infos.items()},
+        measurements["candidate"]["identity"]["compatible"],
         {
             role: reference_counts.components(info["details"])
             for role, info in infos.items()

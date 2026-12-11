@@ -266,6 +266,7 @@ def continued_run(
     out = args.run_dir.resolve()
     run = continuation.RunDirectory(out)
     migration.COMMON_LOCAL.mkdir(parents=True, exist_ok=True)
+    continuation.own_group()
     try:
         with run.held():
             if (published := run.published()) is not None:
@@ -274,7 +275,8 @@ def continued_run(
             try:
                 report = run_simulation(args, scenarios, migration, out, parser, stamp)
             finally:
-                for role in ("reference", "candidate"):
+                # A refused call leaves the run's files as it found them.
+                for role in ("reference", "candidate") if run.begun else ():
                     shutil.rmtree(out / f"{role}-runtime", ignore_errors=True)
             code = publish(report, out)
             run.remove_results()
@@ -472,7 +474,7 @@ def run_simulation(
         "results": results,
         "passed": all(r["passed"] for r in results),
     }
-    if run:
+    if run and run.record:
         report["calls"] = run.record["calls"]
     return report
 

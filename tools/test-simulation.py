@@ -37,6 +37,7 @@ from simulation import (
     newgrf_loading,
     newgrf_sets,
     platform_subset,
+    reference_counts,
     registry,
     runtime,
     savegame,
@@ -869,6 +870,8 @@ class ContinuedRunTests(unittest.TestCase):
             patch.object(simulation_cli, "run_scenario", side_effect=self.scenario),
             patch.object(sys, "argv", argv),
             patch.object(configuration, "_current", configuration.configuration()),
+            # In-process, the child must not lead the test runner's group.
+            patch.object(simulation_cli.continuation, "own_group"),
             contextlib.redirect_stdout(output),
         ):
             code = simulate.main(self.driver)
@@ -943,6 +946,10 @@ class ContinuedRunTests(unittest.TestCase):
         ]
         for field_name, change, arguments, scenarios in cases:
             with self.subTest(field_name, arguments=arguments):
+                # A killed call's copy stays until a call passes the checks.
+                leftover = self.run_dir / "reference-runtime/leftover"
+                leftover.parent.mkdir(exist_ok=True)
+                leftover.write_text("from the killed call")
                 undo = change()
                 try:
                     code, output = self.main(*arguments, scenarios=scenarios)
@@ -950,6 +957,8 @@ class ContinuedRunTests(unittest.TestCase):
                     undo()
                 self.assertEqual(code, 2)
                 self.assertIn(f"Continue refused: {field_name}", output)
+                self.assertTrue(leftover.exists())
+                self.assertFalse(list(self.run_dir.glob(".staging-*")))
                 self.assertEqual(
                     {
                         p.name: p.read_bytes()
@@ -979,6 +988,66 @@ class ContinuedRunTests(unittest.TestCase):
             {p.name: p.read_bytes() for p in (self.run_dir / "results").iterdir()},
             results,
         )
+
+    def link_refusal(self, during: Callable[[], None]) -> list[str]:
+        from simulation import continuation
+
+        lines: list[str] = []
+
+        def stop(line: str) -> None:
+            lines.append(line)
+            raise Stopped
+
+        self.during = during
+        with patch.object(continuation, "stop", stop), self.assertRaises(Stopped):
+            self.main()
+        return lines
+
+    def test_a_rebuild_before_the_first_link_refuses(self) -> None:
+        """Review finding 5: the first link compares with the frozen copy."""
+        from simulation import continuation
+
+        def rebuilt() -> None:
+            self.binaries["reference"].write_text("rebuilt after the copy")
+            continuation.native_inputs(self.root / "reference")
+
+        lines = self.link_refusal(rebuilt)
+        self.assertTrue(lines[0].startswith("Continue refused: link input"), lines)
+        self.assertIn("reference/openttd", lines[0])
+
+    def test_a_changed_support_archive_refuses_with_the_game_unchanged(self) -> None:
+        """Review finding 5: an adapter's native-test archive is an input."""
+        from simulation import continuation
+
+        archive = self.root / "build-rust/support/libopenttd_kernels.a"
+        archive.parent.mkdir()
+        archive.write_bytes(b"support")
+
+        def rust_archive(build: Path, *, target_dir: Path | None = None) -> Path:
+            if target_dir is None:
+                raise RuntimeError("no production archive in this fixture")
+            return archive
+
+        def changed() -> None:
+            continuation.native_inputs(self.root / "build-rust")
+            archive.write_bytes(b"support rebuilt")
+            continuation.native_inputs(self.root / "build-rust")
+
+        with patch.object(migration, "rust_archive", side_effect=rust_archive):
+            lines = self.link_refusal(changed)
+        self.assertIn(str(archive), lines[0])
+
+    def test_windows_imports_the_child_without_fcntl(self) -> None:
+        """Review finding 1: `simulate.py platform` imports these modules."""
+        code = (
+            "import sys; sys.modules['fcntl'] = None; "
+            f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r}); "
+            "import simulation.cli, simulation.reference_counts"
+        )
+        imported = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=False
+        )
+        self.assertEqual(imported.returncode, 0, imported.stderr)
 
     def test_a_published_run_runs_nothing_and_reports_again(self) -> None:
         self.assertEqual(self.main()[0], 1)
@@ -1195,6 +1264,44 @@ class ReferenceCountTests(unittest.TestCase):
             ["library /lib/libc.so.6 (libc6 2)"],
         )
 
+    def test_an_executable_only_change_is_named_for_its_role(self) -> None:
+        """Review finding 11: the reference's compatible digest holds no
+        executable, so each role's own identity is compared."""
+
+        executables = {"reference": "exe1", "candidate": "cand"}
+
+        def identity(*args: object) -> dict[str, Any]:
+            role = "reference" if args[6] else "candidate"
+            cast(dict[str, Any], args[7]).update(
+                executable=(str(args[1]), executables[role]),
+                inputs={},
+                library_digests={},
+                configuration="-O2",
+                machine="x86_64",
+                tool=("valgrind",),
+                scenario={},
+            )
+            return {**self.IDENTITY, "executable": executables[role]}
+
+        with patch.object(ir, "identity", side_effect=identity):
+            _, runs = self.prepare()
+            self.finish(runs, 1000)
+            executables["reference"] = "exe2"
+            _, runs = self.prepare()
+            changed = self.finish(runs, 1000)["identity_change"]
+        self.assertEqual(changed["reference"], ["executable reference"])
+
+    def test_a_served_count_repairs_the_shared_integer(self) -> None:
+        """Review finding 12: a cut between the entry and the integer."""
+        self.entry.parent.mkdir(parents=True)
+        self.entry.write_text("[1000, 1100, 1099]")
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_text("1000")
+        profiled, reference = self.profile(1)
+        self.assertFalse(profiled)
+        self.assertEqual(reference["Ir"], 1100)
+        self.assertEqual(json.loads(self.cache.read_text()), 1100)
+
     def test_two_profiles_that_overlap_each_add_their_count(self) -> None:
         _, first = self.prepare()
         _, second = self.prepare()
@@ -1207,11 +1314,14 @@ class IdentityHistoryTests(unittest.TestCase):
     """A changed identity names what changed it, for either role (#1213)."""
 
     def test_the_identity_and_key_of_a_fixed_input_are_base_s(self) -> None:
-        # Taken from base's instructions.identity on this input: no anchor moves.
-        root = Path(tempfile.gettempdir()) / "openttd-1213-identity"
-        shutil.rmtree(root, ignore_errors=True)
-        self.addCleanup(shutil.rmtree, root, True)
-        build, run, tools = (root / n for n in ("build", "run", "tools"))
+        # Taken from base's instructions.identity on this input, whose paths are
+        # relative or fixed so no scratch folder name enters a digest: no
+        # anchor moves.
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(scratch.name)
+        build, run, tools = Path("build"), Path("run"), Path("tools")
         for folder in (build, run, tools, build / "lang"):
             folder.mkdir(parents=True)
         binary = build / "openttd"
@@ -1222,8 +1332,6 @@ class IdentityHistoryTests(unittest.TestCase):
         valgrind.write_bytes(b"dispatcher")
         for name in ("callgrind-test", "vgpreload_core-test.so"):
             (tools / name).write_bytes(b"tool")
-        library = root / "libz.so"
-        library.write_bytes(b"library")
         (build / "instruction-build.json").write_text(
             json.dumps(
                 dict(
@@ -1234,7 +1342,7 @@ class IdentityHistoryTests(unittest.TestCase):
         )
 
         def output(command: list[str], **kwargs: object) -> str:
-            return f"{library} (0x1)" if command[0] == "ldd" else "tool-v1"
+            return "/dev/null (0x1)" if command[0] == "ldd" else "tool-v1"
 
         details = cast(ir.IdentityDetails, {})
         with (
@@ -1246,7 +1354,7 @@ class IdentityHistoryTests(unittest.TestCase):
                 binary,
                 build,
                 run,
-                {"VALGRIND_LIB": str(tools)},
+                {"VALGRIND_LIB": "tools"},
                 valgrind,
                 True,
                 details,
@@ -1254,17 +1362,15 @@ class IdentityHistoryTests(unittest.TestCase):
         self.assertEqual(
             measured,
             {
-                "compatible": "7be6f3a79b0932d736c959d79a8720369fb04f72abffb0770030cf231619dd26",
+                "compatible": "3e3b34d3844ebe2b876fd834b4a708fcc262422d70ae8130827fa29c870c8e9d",
                 "executable": "6ca5cab77e702c787b4c14b3d3bf26bad43da606be6eed04ab0b9720120ae081",
             },
         )
         self.assertEqual(
             ir.digest(measured),
-            "f194ac3f3d865ca500d1a654c61d58b9e80901d8d8bdcb8bd7240ee3b0a0b744",
+            "08cd60daf8b024a131c6cc042a23c16444bdf2073313a6c176888119f8615701",
         )
-        self.assertEqual(
-            details["library_digests"], {str(library): ir.digest(b"library")}
-        )
+        self.assertEqual(details["library_digests"], {"/dev/null": ir.digest(b"")})
         self.assertEqual(details["executable"], (str(binary), measured["executable"]))
 
     def details(self, **changes: object) -> dict[str, Any]:
@@ -1280,7 +1386,7 @@ class IdentityHistoryTests(unittest.TestCase):
         )
         return base | changes
 
-    def components(self, **changes: object) -> dict[str, Any]:
+    def components(self, **changes: object) -> reference_counts.Components:
         from simulation import reference_counts as counts
 
         return counts.components(self.details(**changes))
@@ -1308,7 +1414,7 @@ class IdentityHistoryTests(unittest.TestCase):
             with patch.object(counts.subprocess, "run", side_effect=query):
                 self.assertEqual(
                     counts.record(
-                        history, {"reference": "r1", "candidate": "c1"}, first
+                        history, {"reference": "r1", "candidate": "c1"}, "a1", first
                     ),
                     {
                         "reference": counts.NOT_RECORDED,
@@ -1321,9 +1427,9 @@ class IdentityHistoryTests(unittest.TestCase):
                     "candidate": self.components(),
                 }
                 found = counts.record(
-                    history, {"reference": "r2", "candidate": "c2"}, changed
+                    history, {"reference": "r2", "candidate": "c2"}, "a2", changed
                 )
-            self.assertEqual(
+            self.assertCountEqual(
                 found["reference"],
                 ["library /lib/libz.so.1", f"library {link} (zlib1g:amd64 1:1.3)"],
             )
@@ -1342,7 +1448,9 @@ class IdentityHistoryTests(unittest.TestCase):
             )
             anchored = {"reference": self.components(), "candidate": self.components()}
             # speed prepare passes each role's identity details.
-            counts.record(history, {"reference": "r", "candidate": "anchor"}, anchored)
+            counts.record(
+                history, {"reference": "r", "candidate": "c"}, "anchor", anchored
+            )
             settings = {
                 "reference": self.details(),
                 "candidate": self.details(configuration="-O3"),
