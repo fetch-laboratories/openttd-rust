@@ -783,7 +783,7 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut crate::station::BaseS
                 STR_NEWS_FIRST_SHIP_ARRIVAL,
                 &[Integer(u64::from(index.base()))],
             ),
-            if v.owner().base() == (t.ss.local_company)() {
+            if v.owner() == (t.ss.local_company)() {
                 NewsType::ArrivalCompany
             } else {
                 NewsType::ArrivalOther
@@ -986,13 +986,11 @@ pub(crate) fn is_ship_destination_tile(
 ) -> bool {
     world.assert_with(|| world.is_docking_tile(tile));
     /* Check each tile adjacent to docking tile. */
-    for d in
-        DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
-    {
+    for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
         let t = tile
             + world
                 .dimensions
-                .tile_offs_by_diag_dir(DiagDirection::from_underlying(d), |ok| world.check(ok));
+                .tile_offs_by_diag_dir(d, |ok| world.check(ok));
         if !world.is_valid_tile(t) {
             continue;
         }

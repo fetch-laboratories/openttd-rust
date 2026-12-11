@@ -45,7 +45,7 @@ pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType)
         /* Not yet introduced at this date. */
         let introduction_date = rti.introduction_date();
         if crate::timer_game_calendar::is_introduction_date(introduction_date)
-            && introduction_date.base() > crate::timer_game_common::calendar_date().base()
+            && introduction_date > crate::timer_game_common::calendar_date()
         {
             return false;
         }
@@ -115,8 +115,8 @@ pub fn add_date_introduced_road_types(
 ) -> RoadTypes {
     loop {
         let mut rts = current;
-        for rt in RoadType::ROADTYPE_BEGIN.to_underlying()..RoadType::ROADTYPE_END.to_underlying() {
-            let rti = get_road_type_info(s, RoadType::from_underlying(rt));
+        for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
+            let rti = get_road_type_info(s, rt);
             /* Unused road type. */
             if rti.label().base() == 0 {
                 continue;
@@ -129,7 +129,7 @@ pub fn add_date_introduced_road_types(
             }
 
             /* Not yet introduced at this date. */
-            if introduction_date.base() > date.base() {
+            if introduction_date > date {
                 continue;
             }
 

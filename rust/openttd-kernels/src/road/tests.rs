@@ -1423,18 +1423,14 @@ mod controller {
         };
 
         /* The depot one tile on costs 100. */
-        SERVICE_DEPOT.set(TileIndex::from_base(VEHICLE_TILE.base() - 1));
+        SERVICE_DEPOT.set(VEHICLE_TILE - 1);
         assert_eq!(
             day(&mut f, 99),
             TileIndex::from_base(42),
             "a penalty below the depot's cost"
         );
         assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (0, 0));
-        assert_eq!(
-            day(&mut f, 100),
-            TileIndex::from_base(VEHICLE_TILE.base() - 1),
-            "a penalty covering it"
-        );
+        assert_eq!(day(&mut f, 100), VEHICLE_TILE - 1, "a penalty covering it");
         assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (1, 0));
 
         /* The depot three tiles on costs 300. */
@@ -1448,7 +1444,7 @@ mod controller {
         );
         road(&mut base[VEHICLE_TILE.base() as usize - 3], depot);
         install(&base);
-        SERVICE_DEPOT.set(TileIndex::from_base(VEHICLE_TILE.base() - 3));
+        SERVICE_DEPOT.set(VEHICLE_TILE - 3);
         assert_eq!(
             day(&mut f, 150),
             TileIndex::from_base(42),
@@ -1464,7 +1460,7 @@ mod controller {
         let unlimited = f.game().find_closest_road_depot(part, 0);
         assert_eq!(
             (unlimited.tile, unlimited.best_length),
-            (TileIndex::from_base(VEHICLE_TILE.base() - 3), 300),
+            (VEHICLE_TILE - 3, 300),
             "an unlimited search reaches the depot"
         );
         assert!(

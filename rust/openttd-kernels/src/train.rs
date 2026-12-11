@@ -1611,7 +1611,7 @@ impl Game<'_> {
         for dir in [dir1, dir2] {
             let mut t = tile;
             while !forced_state
-                && t.base() < self.services.map_size()
+                && t < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == axis
             {
@@ -1625,7 +1625,7 @@ impl Game<'_> {
         self.update_level_crossing_tile(tile, sound, forced_state);
         for dir in [dir1, dir2] {
             let mut t = self.tile_add_by_diag_dir(tile, dir);
-            while t.base() < self.services.map_size()
+            while t < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == axis
             {
@@ -1642,7 +1642,7 @@ impl Game<'_> {
         let dir2 = reverse_diag_dir(dir1, self.check());
         for dir in [dir1, dir2] {
             let t = self.tile_add_by_diag_dir(tile, dir);
-            if t.base() < self.services.map_size()
+            if t < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == road_axis
             {
@@ -1666,7 +1666,7 @@ impl Game<'_> {
             let diff = self.tile_offs_by_diag_dir(dir);
             let mut occupied = false;
             let mut t = tile + diff;
-            while t.base() < self.services.map_size()
+            while t < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == road_axis
             {
@@ -1676,7 +1676,7 @@ impl Game<'_> {
             if occupied {
                 /* Mark the immediately adjacent tile dirty */
                 let t = tile + diff;
-                if t.base() < self.services.map_size()
+                if t < self.services.map_size()
                     && self.is_level_crossing_tile(t)
                     && self.get_crossing_road_axis(t) == road_axis
                 {
@@ -1685,7 +1685,7 @@ impl Game<'_> {
             } else {
                 /* Unbar the crossing tiles in this direction as necessary */
                 let mut t = tile + diff;
-                while t.base() < self.services.map_size()
+                while t < self.services.map_size()
                     && self.is_level_crossing_tile(t)
                     && self.get_crossing_road_axis(t) == road_axis
                 {
@@ -2486,7 +2486,7 @@ impl Game<'_> {
                     STR_NEWS_FIRST_TRAIN_ARRIVAL,
                     &[Integer(u64::from(station.base()))],
                 ),
-                if v.vehicle().owner().base() == (self.services.local_company)() {
+                if v.vehicle().owner() == (self.services.local_company)() {
                     NewsType::ArrivalCompany
                 } else {
                     NewsType::ArrivalOther
@@ -2917,13 +2917,9 @@ impl Game<'_> {
                                 chosen_track =
                                     crate::track_func::track_to_track_bits(track, self.check());
                                 crate::services_assert::assert_with(|| {
-                                    chosen_track.to_underlying()
-                                        & (bits.to_underlying()
-                                            | self
-                                                .pbs()
-                                                .get_reserved_trackbits(gp.new_tile)
-                                                .to_underlying())
-                                        != 0
+                                    chosen_track
+                                        & (bits | self.pbs().get_reserved_trackbits(gp.new_tile))
+                                        != TrackBits::TRACK_BIT_NONE
                                 });
 
                                 if v.force_proceed() != TrainForceProceeding::TFP_NONE
@@ -3946,7 +3942,7 @@ impl Game<'_> {
                 {
                     /* Show message to player. */
                     if self.lost_vehicle_warn()
-                        && v.vehicle().owner().base() == (self.services.local_company)()
+                        && v.vehicle().owner() == (self.services.local_company)()
                     {
                         add_vehicle_advice_news_item(
                             AdviceType::TrainStuck,

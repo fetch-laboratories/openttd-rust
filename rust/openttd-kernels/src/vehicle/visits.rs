@@ -126,7 +126,7 @@ fn orders(v: VehicleRef) -> *mut std::ffi::c_void {
 
 /// `v->owner == _local_company`.
 fn owner_is_local_company(v: VehicleRef, s: &Services) -> bool {
-    v.owner().base() == (s.shared.local_company)()
+    v.owner() == (s.shared.local_company)()
 }
 
 /// Arguments of `IncreaseStats(Station *, CargoType, StationID, uint, uint, uint32_t,

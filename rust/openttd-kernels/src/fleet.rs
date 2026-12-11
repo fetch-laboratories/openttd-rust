@@ -730,16 +730,9 @@ pub(crate) fn update_after_load(w: &GroupServices) {
     let company = w.company();
     /* Set up the engine count for all companies */
     crate::company_identity::companies(company.identity, |c| {
-        for r#type in
-            VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
-        {
-            GroupStatisticsRef::of((company.group_all)(c, VehicleType::from_underlying(r#type)))
-                .clear();
-            GroupStatisticsRef::of((company.group_default)(
-                c,
-                VehicleType::from_underlying(r#type),
-            ))
-            .clear();
+        for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
+            GroupStatisticsRef::of((company.group_all)(c, r#type)).clear();
+            GroupStatisticsRef::of((company.group_default)(c, r#type)).clear();
         }
         true
     });
@@ -837,16 +830,9 @@ pub(crate) fn update_profits(w: &GroupServices) {
     let company = w.company();
     /* Set up the engine count for all companies */
     crate::company_identity::companies(company.identity, |c| {
-        for r#type in
-            VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
-        {
-            GroupStatisticsRef::of((company.group_all)(c, VehicleType::from_underlying(r#type)))
-                .clear_profits();
-            GroupStatisticsRef::of((company.group_default)(
-                c,
-                VehicleType::from_underlying(r#type),
-            ))
-            .clear_profits();
+        for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
+            GroupStatisticsRef::of((company.group_all)(c, r#type)).clear_profits();
+            GroupStatisticsRef::of((company.group_default)(c, r#type)).clear_profits();
         }
         true
     });
@@ -874,16 +860,9 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
     let tables = w.company();
     /* Set up the engine count for all companies */
     let c = (tables.identity.company)(company);
-    for r#type in
-        VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
-    {
-        GroupStatisticsRef::of((tables.group_all)(c, VehicleType::from_underlying(r#type)))
-            .clear_autoreplace();
-        GroupStatisticsRef::of((tables.group_default)(
-            c,
-            VehicleType::from_underlying(r#type),
-        ))
-        .clear_autoreplace();
+    for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
+        GroupStatisticsRef::of((tables.group_all)(c, r#type)).clear_autoreplace();
+        GroupStatisticsRef::of((tables.group_default)(c, r#type)).clear_autoreplace();
     }
 
     /* Recalculate */
@@ -1136,7 +1115,7 @@ pub(crate) fn cmd_delete_group(
         /* Update backupped orders if needed */
         crate::orders::order_backup_clear_group(g.index(), w.orders());
 
-        if g.owner().base() < MAX_COMPANIES {
+        if g.owner() < MAX_COMPANIES {
             let tables = w.company();
             let c = (tables.identity.company)(g.owner());
 

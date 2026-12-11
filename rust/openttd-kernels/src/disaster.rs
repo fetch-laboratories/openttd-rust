@@ -1898,7 +1898,7 @@ pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryI
         let subtype = DisasterSubType::from_underlying(v.v.subtype());
         if subtype == DisasterSubType::ST_AIRPLANE || subtype == DisasterSubType::ST_HELICOPTER {
             /* if it has chosen target, and it is this industry (yes, dest_tile is IndustryID here), set order to "leaving map peacefully" */
-            if v.state() > 0 && v.v.dest_tile().base() == u32::from(i.base()) {
+            if v.state() > 0 && v.v.dest_tile() == u32::from(i.base()) {
                 v.set_state(3);
             }
         }

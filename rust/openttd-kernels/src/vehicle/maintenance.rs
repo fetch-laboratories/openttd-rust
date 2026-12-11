@@ -281,11 +281,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         // Service interval is in days.
         branch!(C, VEHICLE_MAINT_DAYS);
         let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
-        if svc!(C, VehicleRef::date_of_last_service, v, r)
-            .base()
-            .wrapping_add(interval)
-            >= economy_date().base()
-        {
+        if svc!(C, VehicleRef::date_of_last_service, v, r) + interval >= economy_date() {
             return false;
         }
     }
@@ -666,7 +662,7 @@ fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices
     if economy_age < EconomyTime::MAX_DATE {
         let economy_age = economy_age + 1;
         svc!(C, VehicleRef::set_economy_age, v, m, economy_age);
-        if v.is_primary_vehicle() && economy_age.base() == VEHICLE_PROFIT_MIN_AGE.base() + 1 {
+        if v.is_primary_vehicle() && economy_age == VEHICLE_PROFIT_MIN_AGE + 1 {
             fleet::vehicle_reached_min_age(m.group(), v);
             branch!(C, VEHICLE_MAINT_PROFIT_AGE);
         }

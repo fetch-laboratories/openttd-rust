@@ -404,10 +404,8 @@ fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
 #[inline]
 fn neighbour_is_normal(c: &TileLoop<'_>, tile: TileIndex) -> bool {
     let w = &c.world;
-    for dir in
-        DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
-    {
-        let t = c.neighbour(tile, DiagDirection::from_underlying(dir));
+    for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
+        let t = c.neighbour(tile, dir);
         if !w.is_valid_tile(t) {
             continue;
         }
@@ -563,11 +561,7 @@ fn fence_ground(c: &TileLoop<'_>, tile: TileIndex) -> RailGroundType {
     let owner = w.owner(tile);
     let mut fences = DiagDirections::EMPTY;
 
-    for d in
-        DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
-    {
-        let d = DiagDirection::from_underlying(d);
-
+    for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
         /* Track bit on this edge => no fence. */
         if rail & DIR_TO_TRACKBITS[usize::from(d.to_underlying())] != TrackBits::TRACK_BIT_NONE {
             continue;

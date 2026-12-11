@@ -360,10 +360,7 @@ pub(crate) fn clean_up_road_bits(
     if !world.is_valid_tile(tile) {
         return RoadBits::ROAD_NONE;
     }
-    for dir in (DiagDirection::DIAGDIR_BEGIN.to_underlying()
-        ..DiagDirection::DIAGDIR_END.to_underlying())
-        .map(DiagDirection::from_underlying)
-    {
+    for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
         let neighbour_tile =
             world
                 .dimensions
@@ -1320,7 +1317,7 @@ impl<'a> Game<'a> {
         } else {
             get_encoded_string(STR_NEWS_ROAD_VEHICLE_CRASH, &[Integer(u64::from(victims))])
         };
-        let newstype = if v.v.owner().base() == service!(self.ss.local_company)() {
+        let newstype = if v.v.owner() == service!(self.ss.local_company)() {
             NewsType::Accident
         } else {
             NewsType::AccidentOther
@@ -1541,7 +1538,7 @@ impl<'a> Game<'a> {
                         },
                         &[Integer(u64::from(st.index().base()))],
                     ),
-                    if v.v.owner().base() == service!(self.ss.local_company)() {
+                    if v.v.owner() == service!(self.ss.local_company)() {
                         NewsType::ArrivalCompany
                     } else {
                         NewsType::ArrivalOther
@@ -1574,7 +1571,7 @@ impl<'a> Game<'a> {
                         },
                         &[Integer(u64::from(st.index().base()))],
                     ),
-                    if v.v.owner().base() == service!(self.ss.local_company)() {
+                    if v.v.owner() == service!(self.ss.local_company)() {
                         NewsType::ArrivalCompany
                     } else {
                         NewsType::ArrivalOther
@@ -1691,7 +1688,7 @@ impl<'a> Game<'a> {
 
         /* Track does not continue along overtaking direction || track has junction || levelcrossing is barred */
         if !crate::bitmath_func::has_bit(trackdirbits.to_underlying(), od.trackdir.to_underlying())
-            || (trackbits.to_underlying() & !TrackBits::TRACK_BIT_CROSS.to_underlying()) != 0
+            || (trackbits & !TrackBits::TRACK_BIT_CROSS) != TrackBits::TRACK_BIT_NONE
             || red_signals != TrackdirBits::TRACKDIR_BIT_NONE
         {
             return true;
@@ -1924,8 +1921,7 @@ impl<'a> Game<'a> {
                         diag_dir_to_axis(enterdir, self.check()),
                         self.check(),
                     );
-                    reverse = ((rb.to_underlying() & straight.to_underlying())
-                        == straight.to_underlying())
+                    reverse = ((rb & straight) == straight)
                         || (rb == crate::road_func::diag_dir_to_road_bits(enterdir, self.check()));
                 }
                 if reverse {
@@ -2163,18 +2159,10 @@ impl<'a> Game<'a> {
         const REQUIRED_ROADBITS: [RoadBits; 8] = [
             RoadBits::ROAD_X,
             RoadBits::ROAD_Y,
-            RoadBits::from_underlying(
-                RoadBits::ROAD_NW.to_underlying() | RoadBits::ROAD_NE.to_underlying(),
-            ),
-            RoadBits::from_underlying(
-                RoadBits::ROAD_SW.to_underlying() | RoadBits::ROAD_SE.to_underlying(),
-            ),
-            RoadBits::from_underlying(
-                RoadBits::ROAD_NW.to_underlying() | RoadBits::ROAD_SW.to_underlying(),
-            ),
-            RoadBits::from_underlying(
-                RoadBits::ROAD_NE.to_underlying() | RoadBits::ROAD_SE.to_underlying(),
-            ),
+            RoadBits::ROAD_NW.union(RoadBits::ROAD_NE),
+            RoadBits::ROAD_SW.union(RoadBits::ROAD_SE),
+            RoadBits::ROAD_NW.union(RoadBits::ROAD_SW),
+            RoadBits::ROAD_NE.union(RoadBits::ROAD_SE),
             RoadBits::ROAD_X,
             RoadBits::ROAD_Y,
         ];

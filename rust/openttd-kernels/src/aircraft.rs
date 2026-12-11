@@ -2171,7 +2171,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         Self::call(|| crate::game::new_event(&event()));
 
         let mut newstype = NewsType::Accident;
-        if owner.base() != Self::call(|| (self.ss.local_company)()) {
+        if owner != Self::call(|| (self.ss.local_company)()) {
             newstype = NewsType::AccidentOther;
         }
 
@@ -2257,7 +2257,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             unsafe { *had_vehicle_of_type |= hvot_aircraft };
             /* show newsitem of celebrating citizens */
             let owner = v.base().owner();
-            let local = owner.base() == Self::call(|| (self.ss.local_company)());
+            let local = owner == Self::call(|| (self.ss.local_company)());
             Self::call(|| {
                 add_vehicle_news_item(
                     &get_encoded_string(
@@ -3038,7 +3038,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 Self::call(|| {
                     crate::ai::new_event(owner, &ScriptEvent::aircraft_dest_too_far(v.index()));
                 });
-                if owner.base() == Self::call(|| (self.ss.local_company)()) {
+                if owner == Self::call(|| (self.ss.local_company)()) {
                     /* Post a news message. */
                     Self::call(|| {
                         add_vehicle_advice_news_item(
