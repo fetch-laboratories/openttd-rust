@@ -420,27 +420,35 @@ def save(pr: int, entries: list[LedgerEntry]) -> None:
     os.replace(temporary, path)
 
 
+@dataclass(frozen=True)
+class Posted:
+    """What the PR's comment at one URL says about the report in it."""
+
+    at: str  # when it was posted, so that an edit does not reorder it
+    disposition: str  # the disposition it states (`stated`)
+    void: bool = False  # signed off the review row
+    review: bool = True  # one attribution and a disposition: a review at all
+
+
 def reviews(
     pr: int,
     found: list[review_report.ReviewReport],
     starts: list[LedgerEntry],
-    void: frozenset[str] | set[str] = frozenset(),
-    undecided: frozenset[str] | set[str] = frozenset(),
-    posted: Mapping[str, tuple[str, str]] | None = None,
+    posted: Mapping[str, Posted] | None = None,
 ) -> list[Review]:
     """The PR's reviews: each report, and each start printed here that has none.
-    A report whose URL is in `void` was signed off the review row; one in
-    `undecided`, or with no agent, recorded no disposition and is no review.
-    `posted` gives a report's posting time and stated disposition by URL, so
-    that editing a report moves it neither in the order nor out of it."""
+    A report `posted` says is no review, or that has no agent, counts for
+    nothing; one it says is void was signed off the review row."""
     posted = posted or {}
     seen: dict[str, Review] = {}
 
     def at(report: review_report.ReviewReport) -> str:
-        return posted.get(report.url, ("", ""))[0] or report.reported_at
+        known = posted.get(report.url)
+        return (known.at if known else "") or report.reported_at
 
     for report in sorted(found, key=at):
-        if report.agent == review_report.UNKNOWN or report.url in undecided:
+        known = posted.get(report.url, Posted("", report.disposition))
+        if report.agent == review_report.UNKNOWN or not known.review:
             continue
         name = report.agent.rsplit("/", 1)[-1]
         seen.setdefault(
@@ -450,8 +458,8 @@ def reviews(
                 stage(pr, report.agent),
                 at(report),
                 report.url,
-                posted.get(report.url, ("", ""))[1] or report.disposition,
-                report.url in void,
+                known.disposition,
+                known.void,
             ),
         )
     for start in starts:
@@ -578,6 +586,17 @@ def first_stage(files: list[str]) -> tuple[str, ...]:
     return FIRST_STAGE if game else ("behaviour",)
 
 
+def posting(item: status_comment.Comment | review_report.Review) -> Posted:
+    """What one PR comment or submitted review says about the report in it."""
+    body = item.get("body") or ""
+    return Posted(
+        item.get("created_at") or item.get("submitted_at") or "",
+        stated(body),
+        bool(off_row(body)),
+        decided(body) and len(review_report.attributions(body)) == 1,
+    )
+
+
 def read_reviews(repository: str, pr: int) -> Facts:
     """The PR's head and its reviews, from GitHub and this checkout's ledger."""
     facts = pull(repository, pr)
@@ -585,25 +604,10 @@ def read_reviews(repository: str, pr: int) -> Facts:
     comments = status_comment.comments(Target(repository, pr, "PR", str(pr)))
     submitted = pull_reviews(repository, pr)
     found = review_report.review_reports(comments, submitted, head)
-    bodies = {
-        item["html_url"]: item.get("body") or "" for item in [*comments, *submitted]
-    }
-    void = {url for url, body in bodies.items() if off_row(body)}
     # A report has one attribution and a disposition (`ci.py report`); any other
     # text under a header is no review.
-    undecided = {
-        url
-        for url, body in bodies.items()
-        if not decided(body) or len(review_report.attributions(body)) != 1
-    }
-    posted = {
-        item["html_url"]: (
-            item.get("created_at") or item.get("submitted_at") or "",
-            stated(item.get("body") or ""),
-        )
-        for item in [*comments, *submitted]
-    }
-    earlier = reviews(pr, found, started(pr), void, undecided, posted)
+    posted = {item["html_url"]: posting(item) for item in [*comments, *submitted]}
+    earlier = reviews(pr, found, started(pr), posted)
     return Facts(head, earlier, first_stage(pull_files(repository, pr)))
 
 
