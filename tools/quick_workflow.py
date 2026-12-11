@@ -69,9 +69,18 @@ def ty_line() -> str:
     return run_lines("uvx ty@")[0]
 
 
-# Quick's step that runs every tools/test-*.py, in name order. Preflight runs
-# each file as a step of its own, so the files share its jobs (#1170).
-TOOL_TESTS = "python3 tools/tool-tests.py"
+# Quick's step that runs every tools/test-*.py in name order and stops at the
+# first failure. It stays inline: a requested run takes the workflow from the
+# merge and the tools from the PR head (#863). Preflight runs each file of the
+# step whose run is exactly this as a step of its own (#1170).
+TOOL_TESTS = """python3 - <<'PY'
+from pathlib import Path
+import subprocess
+for test in sorted(Path('tools').glob('test-*.py')):
+    print(f'Running {test}', flush=True)
+    subprocess.run(['python3', str(test)], check=True)
+PY
+"""
 
 
 def tool_tests() -> list[Path]:

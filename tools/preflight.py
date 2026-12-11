@@ -198,7 +198,7 @@ def workflow_steps(workflow: quick_workflow.Workflow, base: str) -> list[Step]:
         if EXPRESSION.search(entry["run"]):
             raise ValueError(f"step {name!r}: unsupported expression in run")
         env = step_env(name, entry.get("env", {}), base)
-        if entry["run"].strip() == quick_workflow.TOOL_TESTS:
+        if entry["run"].strip() == quick_workflow.TOOL_TESTS.strip():
             steps += tool_test_steps(name, env)
         else:
             steps.append(Step(name, [*SHELL, entry["run"]], env))

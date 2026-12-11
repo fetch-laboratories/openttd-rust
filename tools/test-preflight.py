@@ -135,23 +135,38 @@ class WorkflowTests(unittest.TestCase):
             [step.name for step in steps[1:]],
         )
 
-    def test_quicks_tool_tests_step_runs_every_test_file(self) -> None:
-        """Quick runs the same files: every tools/test-*.py, stopping at the
-        first failure, and none of them is the runner itself."""
-        self.assertIn(
-            quick_workflow.TOOL_TESTS,
-            [
-                step.get("run", "").strip()
-                for step in quick_workflow.steps(
-                    yaml.safe_load(preflight.WORKFLOW.read_text())
-                )
-            ],
-        )
+    def test_quicks_tool_tests_step_runs_every_test_file_in_order(self) -> None:
+        """Quick's own step, run as CI runs it on a scratch suite, runs every
+        tools/test-*.py by name and nothing else, and fails at the first
+        failure without running the rest: the files preflight splits (#1170)."""
+        quick = yaml.safe_load(preflight.WORKFLOW.read_text())
+        (run,) = [
+            step["run"]
+            for step in quick_workflow.steps(quick)
+            if step.get("run", "").strip() == quick_workflow.TOOL_TESTS.strip()
+        ]
         names = [test.name for test in quick_workflow.tool_tests()]
         self.assertEqual(
             names, sorted(path.name for path in (REPO / "tools").glob("test-*.py"))
         )
         self.assertIn("test-preflight.py", names)
+        for failing, ran, code in ((None, "abc", 0), ("b", "ab", 1)):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                (root / "tools").mkdir()
+                for name in ("c", "a", "b", "x"):
+                    exit = 1 if name == failing else 0
+                    path = "tools/" + (
+                        "helper.py" if name == "x" else f"test-{name}.py"
+                    )
+                    (root / path).write_text(
+                        f"open('ran', 'a').write({name!r})\nraise SystemExit({exit})\n"
+                    )
+                result = subprocess.run(
+                    [*preflight.SHELL, run], cwd=root, capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode != 0, bool(code), result.stderr)
+                self.assertEqual((root / "ran").read_text(), ran)
 
     def test_a_pending_suppression_passes_quicks_lint_policy_step(self) -> None:
         """Preflight runs Quick's lint-policy line with no event set, so a

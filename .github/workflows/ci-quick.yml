@@ -288,7 +288,14 @@ jobs:
         uvx --from ruff==0.16.8 ruff format --check tools/
         uvx ty@0.0.92 check
     - name: Python maintenance regression checks
-      run: python3 tools/tool-tests.py
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        import subprocess
+        for test in sorted(Path('tools').glob('test-*.py')):
+            print(f'Running {test}', flush=True)
+            subprocess.run(['python3', str(test)], check=True)
+        PY
 
   cleanup:
     name: Cleanup gates
