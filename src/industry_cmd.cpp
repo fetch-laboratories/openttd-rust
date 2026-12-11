@@ -345,6 +345,16 @@ static void GetTileDesc_Industry(TileIndex tile, TileDesc &td)
 }
 
 
+/**
+ * Move produced cargo from industry to nearby stations.
+ * @param tile Industry tile
+ * @return true if any cargo was moved.
+ */
+static bool TransportIndustryGoods(TileIndex tile)
+{
+	Industry *i = Industry::GetByTile(tile);
+	return openttd_rust_industry_transport(i, i->production_owner.get(), GetIndustrySpec(i->type)->minimal_cargo, EconomyIsInRecession(), &GetIndustryRustServices());
+}
 
 
 const OpenTTDIndustryLoopServices &GetRustIndustryLoopServices() noexcept
@@ -789,6 +799,7 @@ const OpenTTDIndustryTileServices &GetIndustryTileServices() noexcept
 		.reset_construction = RustResetIndustryConstruction,
 		.industry = [](uint32_t tile) noexcept -> OpenTTDIndustryTileOwner { Industry *i = RustIndustryByTile(tile); return {i, i == nullptr ? nullptr : RustIndustryCanonicalOwner(i)}; },
 		.toffee_offset = [](uint8_t frame) noexcept -> uint8_t { return _industry_anim_offs_toffee[frame]; },
+		.transport = [](uint32_t tile) noexcept -> bool { return TransportIndustryGoods(TileIndex(tile)); },
 		.resolver = []() noexcept { return &GetIndustryResolverServices(); },
 	};
 	return services;

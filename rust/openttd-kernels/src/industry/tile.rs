@@ -69,6 +69,7 @@ pub struct TileServices {
     pub reset_construction: unsafe extern "C" fn(u32),
     pub industry: unsafe extern "C" fn(u32) -> TileIndustry,
     pub toffee_offset: unsafe extern "C" fn(u8) -> u8,
+    pub transport: unsafe extern "C" fn(u32) -> bool,
     /// The industry resolver table, which points at this table.
     pub resolver: unsafe extern "C" fn() -> *const super::resolver::ResolverServices,
 }
@@ -559,19 +560,7 @@ pub(crate) unsafe fn tile_loop(
     if (generation.environment.editor)() {
         return;
     }
-    // `TransportIndustryGoods(tile)` begins with `Industry::GetByTile(tile)`.
-    let shared = prod.shared();
-    // SAFETY: The catchment table lives for the process.
-    let catchment = unsafe { &*(shared.station_catchment)() };
-    let shell = crate::industry_map::get_industry_by_tile(
-        &world.types,
-        tile,
-        catchment.industry_by_id,
-        crate::movement::table(shared).native_assert,
-    );
-    if unsafe {
-        super::transport_industry_goods(shell.cast(), (catchment.industry_owner)(shell), prod)
-    } {
+    if unsafe { (tiles.transport)(tile.base()) } {
         let industry = unsafe { (tiles.industry)(tile.base()) };
         if !unsafe {
             super::trigger_industry_animation(

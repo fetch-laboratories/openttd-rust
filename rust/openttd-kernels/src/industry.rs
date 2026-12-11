@@ -943,6 +943,18 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
         }
     }
 }
+/// # Safety
+/// As `transport_industry_goods`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_industry_transport_abi(
+    i: *mut c_void,
+    owner: *mut Industry,
+    minimal_cargo: u8,
+    recession: bool,
+    services: *const Services,
+) -> u8 {
+    u8::from(unsafe { transport_industry_goods(i, owner, minimal_cargo, recession, &*services) })
+}
 /// `TransportIndustryGoods`: move the waiting produced cargo of an industry to its
 /// stations; whether any cargo moved.
 /// # Safety
@@ -952,14 +964,19 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
     clippy::cast_possible_truncation,
     reason = "TransportIndustryGoods keeps the original's implicit C++ integer conversions"
 )]
-unsafe fn transport_industry_goods(i: *mut c_void, owner: *mut Industry, s: &Services) -> bool {
-    let indspec = spec_of(owner);
+unsafe fn transport_industry_goods(
+    i: *mut c_void,
+    owner: *mut Industry,
+    minimal_cargo: u8,
+    recession: bool,
+    s: &Services,
+) -> bool {
     let mut moved_cargo = false;
     let mut catchment = None;
     for n in 0..produced_count(owner) {
         let p = produced(owner, n);
         let mut cw = unsafe { u32::from((*p).waiting).min(u32::from(u8::MAX)) };
-        if cw <= u32::from(unsafe { (*indspec).minimal_cargo })
+        if cw <= u32::from(minimal_cargo)
             || unsafe { !is_valid_cargo_type(CargoType::from_base((*p).cargo)) }
         {
             continue;
@@ -968,7 +985,7 @@ unsafe fn transport_industry_goods(i: *mut c_void, owner: *mut Industry, s: &Ser
             (*p).waiting = (*p).waiting.wrapping_sub(cw as u16);
         }
         // fluctuating economy?
-        if crate::economy_func::economy_is_in_recession() {
+        if recession {
             cw = cw.div_ceil(2);
         }
         unsafe {
@@ -2803,6 +2820,7 @@ crate::abi::layouts! {
         reset_construction,
         industry,
         toffee_offset,
+        transport,
         resolver,
     };
     "OpenTTDIndustryPair" ["industry"] => Pair { first, second, };

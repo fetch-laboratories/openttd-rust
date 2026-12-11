@@ -734,6 +734,7 @@ pub(crate) const INDUSTRY_TILES: crate::industry::tile::TileServices =
         reset_construction: unreachable1,
         industry: unreachable1,
         toffee_offset: unreachable1,
+        transport: unreachable1,
         resolver: unreachable0,
     };
 
