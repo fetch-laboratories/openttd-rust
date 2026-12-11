@@ -93,7 +93,7 @@ pub(crate) fn rail_vehicle_change_info(
 
                 match tracktype {
                     0 => {
-                        let label = if rvi.engclass().0 >= 2 {
+                        let label = if rvi.engclass().to_underlying() >= 2 {
                             RailTypeLabel::RAILTYPE_LABEL_ELECTRIC
                         } else {
                             RailTypeLabel::RAILTYPE_LABEL_RAIL
@@ -133,7 +133,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x09 Speed (1 unit is 1 km-ish/h)
-            p if p == i32::from(PropertyID::PROP_TRAIN_SPEED.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_SPEED.to_underlying()) => {
                 let mut speed = buf.read_word()?;
                 if speed == 0xFFFF {
                     speed = 0;
@@ -143,7 +143,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x0B Power
-            p if p == i32::from(PropertyID::PROP_TRAIN_POWER.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_POWER.to_underlying()) => {
                 rvi.set_power(buf.read_word()?);
 
                 // Set engine / wagon state based on power
@@ -157,7 +157,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x0D Running cost factor
-            p if p == i32::from(PropertyID::PROP_TRAIN_RUNNING_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_RUNNING_COST_FACTOR.to_underlying()) => {
                 rvi.set_running_cost(buf.read_byte()?);
             }
 
@@ -173,7 +173,9 @@ pub(crate) fn rail_vehicle_change_info(
 
                 // TTD sprite IDs point to a location in a 16bit array, but we use it as an
                 // array index, so we need it to be half the original value.
-                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                if u32::from(spriteid)
+                    < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
+                {
                     spriteid >>= 1;
                 }
 
@@ -205,7 +207,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x14 Cargo capacity
-            p if p == i32::from(PropertyID::PROP_TRAIN_CARGO_CAPACITY.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_CARGO_CAPACITY.to_underlying()) => {
                 rvi.set_capacity(buf.read_byte()?);
             }
 
@@ -232,13 +234,13 @@ pub(crate) fn rail_vehicle_change_info(
                     }
                 }
                 ei.set_cargo_label(CargoLabelChoice {
-                    value: CargoLabel::CT_INVALID.0,
+                    value: CargoLabel::CT_INVALID.base(),
                     mixed: false,
                 });
             }
 
             // 0x16 Weight
-            p if p == i32::from(PropertyID::PROP_TRAIN_WEIGHT.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_WEIGHT.to_underlying()) => {
                 let byte = buf.read_byte()?;
                 let mut weight = rvi.weight();
                 sb_u16(&mut weight, 0, 8, u16::from(byte));
@@ -246,7 +248,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x17 Cost factor
-            p if p == i32::from(PropertyID::PROP_TRAIN_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_COST_FACTOR.to_underlying()) => {
                 rvi.set_cost_factor(buf.read_byte()?);
             }
 
@@ -335,13 +337,13 @@ pub(crate) fn rail_vehicle_change_info(
 
             // Callback
             0x1E => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // 0x1F Tractive effort coefficient
-            p if p == i32::from(PropertyID::PROP_TRAIN_TRACTIVE_EFFORT.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_TRACTIVE_EFFORT.to_underlying()) => {
                 rvi.set_tractive_effort(buf.read_byte()?);
             }
 
@@ -349,7 +351,7 @@ pub(crate) fn rail_vehicle_change_info(
             0x20 => rvi.set_air_drag(buf.read_byte()?),
 
             // 0x21 Shorter vehicle
-            p if p == i32::from(PropertyID::PROP_TRAIN_SHORTEN_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_SHORTEN_FACTOR.to_underlying()) => {
                 rvi.set_shorten_factor(buf.read_byte()?);
             }
 
@@ -358,13 +360,18 @@ pub(crate) fn rail_vehicle_change_info(
                 rvi.set_visual_effect(buf.read_byte()?);
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
-                if rvi.visual_effect() == VisualEffect::VE_DEFAULT.0 {
-                    assert_with(|| has_bit(rvi.visual_effect(), VisualEffect::VE_DISABLE_EFFECT.0));
+                if rvi.visual_effect() == VisualEffect::VE_DEFAULT.to_underlying() {
+                    assert_with(|| {
+                        has_bit(
+                            rvi.visual_effect(),
+                            VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
+                        )
+                    });
                     let mut visual_effect = rvi.visual_effect();
                     sb_u8(
                         &mut visual_effect,
-                        VisualEffect::VE_TYPE_START.0,
-                        VisualEffect::VE_TYPE_COUNT.0,
+                        VisualEffect::VE_TYPE_START.to_underlying(),
+                        VisualEffect::VE_TYPE_COUNT.to_underlying(),
                         0,
                     );
                     rvi.set_visual_effect(visual_effect);
@@ -392,7 +399,7 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x25 User-defined bit mask to set when checking veh. var. 42
-            p if p == i32::from(PropertyID::PROP_TRAIN_USER_DATA.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_USER_DATA.to_underlying()) => {
                 rvi.set_user_def_data(buf.read_byte()?);
             }
 
@@ -401,7 +408,7 @@ pub(crate) fn rail_vehicle_change_info(
 
             // Miscellaneous flags
             0x27 => {
-                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
                 let has_2cc = s.shared().settings().has_2cc;
                 // SAFETY: The module's contract.
                 unsafe {
@@ -414,7 +421,7 @@ pub(crate) fn rail_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
                     let any = !(*gted(index)).cargo_allowed.none();
                     (*gted(index)).update_refittability(any);
                     (*gted(index)).defaultcargo_grf = grffile.as_ptr();
@@ -426,16 +433,16 @@ pub(crate) fn rail_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
                     (*gted(index)).update_refittability(false);
                 }
             }
 
             // Long format introduction date (days since year 0)
-            0x2A => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+            0x2A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // 0x2B Cargo aging period
-            p if p == i32::from(PropertyID::PROP_TRAIN_CARGO_AGE_PERIOD.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_CARGO_AGE_PERIOD.to_underlying()) => {
                 ei.set_cargo_age_period(buf.read_word()?);
             }
 
@@ -456,7 +463,7 @@ pub(crate) fn rail_vehicle_change_info(
                     } else {
                         &raw mut (*gted(index)).ctt_exclude_mask
                     };
-                    *ctt = CargoTypes(0);
+                    *ctt = CargoTypes::from_base(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
                         if is_valid_cargo_type(ctype) {
@@ -467,28 +474,31 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // 0x2E Curve speed modifier
-            p if p == i32::from(PropertyID::PROP_TRAIN_CURVE_SPEED_MOD.0) => {
+            p if p == i32::from(PropertyID::PROP_TRAIN_CURVE_SPEED_MOD.to_underlying()) => {
                 rvi.set_curve_speed_mod(buf.read_word()? as i16);
             }
 
             // Engine variant
-            0x2F => ei.set_variant_id(EngineID(buf.read_word()?)),
+            0x2F => ei.set_variant_id(EngineID::from_base(buf.read_word()?)),
 
             // Extra miscellaneous flags
-            0x30 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+            0x30 => ei.set_extra_flags(ExtraEngineFlags::from_base(buf.read_dword()? as u8)),
 
             // Callback additional mask
             0x31 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Cargo classes required for a refit.
             0x32 => {
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract.
-                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+                unsafe {
+                    (*gted(index)).cargo_allowed_required =
+                        CargoClasses::from_base(buf.read_word()?);
+                }
             }
 
             // Badge list
@@ -578,7 +588,7 @@ pub(crate) fn road_vehicle_change_info(
             0x08 => rvi.set_max_speed(u16::from(buf.read_byte()?)),
 
             // 0x09 Running cost factor
-            p if p == i32::from(PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_RUNNING_COST_FACTOR.to_underlying()) => {
                 rvi.set_running_cost(buf.read_byte()?);
             }
 
@@ -594,10 +604,13 @@ pub(crate) fn road_vehicle_change_info(
 
                 // cars have different custom id in the GRF file
                 if spriteid == 0xFF {
-                    spriteid = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
+                    spriteid =
+                        CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying() as u8;
                 }
 
-                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                if u32::from(spriteid)
+                    < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
+                {
                     spriteid >>= 1;
                 }
 
@@ -614,7 +627,7 @@ pub(crate) fn road_vehicle_change_info(
             }
 
             // 0x0F Cargo capacity
-            p if p == i32::from(PropertyID::PROP_ROADVEH_CARGO_CAPACITY.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_CARGO_CAPACITY.to_underlying()) => {
                 rvi.set_capacity(buf.read_byte()?);
             }
 
@@ -641,33 +654,36 @@ pub(crate) fn road_vehicle_change_info(
                     }
                 }
                 ei.set_cargo_label(CargoLabelChoice {
-                    value: CargoLabel::CT_INVALID.0,
+                    value: CargoLabel::CT_INVALID.base(),
                     mixed: false,
                 });
             }
 
             // 0x11 Cost factor
-            p if p == i32::from(PropertyID::PROP_ROADVEH_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_COST_FACTOR.to_underlying()) => {
                 rvi.set_cost_factor(buf.read_byte()?);
             }
 
             // SFX
             0x12 => {
-                rvi.set_sfx(s.get_new_grf_sound_id(grffile, SoundID(u16::from(buf.read_byte()?))));
+                rvi.set_sfx(s.get_new_grf_sound_id(
+                    grffile,
+                    SoundID::from_base(u16::from(buf.read_byte()?)),
+                ));
             }
 
             // Power in units of 10 HP.
-            p if p == i32::from(PropertyID::PROP_ROADVEH_POWER.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_POWER.to_underlying()) => {
                 rvi.set_power(buf.read_byte()?);
             }
 
             // Weight in units of 1/4 tons.
-            p if p == i32::from(PropertyID::PROP_ROADVEH_WEIGHT.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_WEIGHT.to_underlying()) => {
                 rvi.set_weight(buf.read_byte()?);
             }
 
             // Speed in mph/0.8
-            p if p == i32::from(PropertyID::PROP_ROADVEH_SPEED.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_SPEED.to_underlying()) => {
                 let rv_max_speed = buf.read_byte()?;
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract.
@@ -687,13 +703,13 @@ pub(crate) fn road_vehicle_change_info(
 
             // Callback mask
             0x17 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Tractive effort coefficient in 1/256.
-            p if p == i32::from(PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_TRACTIVE_EFFORT.to_underlying()) => {
                 rvi.set_tractive_effort(buf.read_byte()?);
             }
 
@@ -708,7 +724,7 @@ pub(crate) fn road_vehicle_change_info(
 
             // Miscellaneous flags
             0x1C => {
-                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
                 let has_2cc = s.shared().settings().has_2cc;
                 // SAFETY: The module's contract.
                 unsafe {
@@ -721,7 +737,7 @@ pub(crate) fn road_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
                     let any = !(*gted(index)).cargo_allowed.none();
                     (*gted(index)).update_refittability(any);
                     (*gted(index)).defaultcargo_grf = grffile.as_ptr();
@@ -733,13 +749,13 @@ pub(crate) fn road_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
                     (*gted(index)).update_refittability(false);
                 }
             }
 
             // Long format introduction date (days since year 0)
-            0x1F => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+            0x1F => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
             0x20 => alter_vehicle_list_order(
@@ -752,13 +768,18 @@ pub(crate) fn road_vehicle_change_info(
                 rvi.set_visual_effect(buf.read_byte()?);
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
-                if rvi.visual_effect() == VisualEffect::VE_DEFAULT.0 {
-                    assert_with(|| has_bit(rvi.visual_effect(), VisualEffect::VE_DISABLE_EFFECT.0));
+                if rvi.visual_effect() == VisualEffect::VE_DEFAULT.to_underlying() {
+                    assert_with(|| {
+                        has_bit(
+                            rvi.visual_effect(),
+                            VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
+                        )
+                    });
                     let mut visual_effect = rvi.visual_effect();
                     sb_u8(
                         &mut visual_effect,
-                        VisualEffect::VE_TYPE_START.0,
-                        VisualEffect::VE_TYPE_COUNT.0,
+                        VisualEffect::VE_TYPE_START.to_underlying(),
+                        VisualEffect::VE_TYPE_COUNT.to_underlying(),
                         0,
                     );
                     rvi.set_visual_effect(visual_effect);
@@ -766,12 +787,12 @@ pub(crate) fn road_vehicle_change_info(
             }
 
             // 0x22 Cargo aging period
-            p if p == i32::from(PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_CARGO_AGE_PERIOD.to_underlying()) => {
                 ei.set_cargo_age_period(buf.read_word()?);
             }
 
             // 0x23 Shorter vehicle
-            p if p == i32::from(PropertyID::PROP_ROADVEH_SHORTEN_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_ROADVEH_SHORTEN_FACTOR.to_underlying()) => {
                 rvi.set_shorten_factor(buf.read_byte()?);
             }
 
@@ -792,7 +813,7 @@ pub(crate) fn road_vehicle_change_info(
                     } else {
                         &raw mut (*gted(index)).ctt_exclude_mask
                     };
-                    *ctt = CargoTypes(0);
+                    *ctt = CargoTypes::from_base(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
                         if is_valid_cargo_type(ctype) {
@@ -803,23 +824,26 @@ pub(crate) fn road_vehicle_change_info(
             }
 
             // Engine variant
-            0x26 => ei.set_variant_id(EngineID(buf.read_word()?)),
+            0x26 => ei.set_variant_id(EngineID::from_base(buf.read_word()?)),
 
             // Extra miscellaneous flags
-            0x27 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+            0x27 => ei.set_extra_flags(ExtraEngineFlags::from_base(buf.read_dword()? as u8)),
 
             // Callback additional mask
             0x28 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Cargo classes required for a refit.
             0x29 => {
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract.
-                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+                unsafe {
+                    (*gted(index)).cargo_allowed_required =
+                        CargoClasses::from_base(buf.read_word()?);
+                }
             }
 
             // Badge list
@@ -874,10 +898,13 @@ pub(crate) fn ship_vehicle_change_info(
 
                 // ships have different custom id in the GRF file
                 if spriteid == 0xFF {
-                    spriteid = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
+                    spriteid =
+                        CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying() as u8;
                 }
 
-                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                if u32::from(spriteid)
+                    < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
+                {
                     spriteid >>= 1;
                 }
 
@@ -897,12 +924,12 @@ pub(crate) fn ship_vehicle_change_info(
             0x09 => svi.set_old_refittable(buf.read_byte()? != 0),
 
             // 0x0A Cost factor
-            p if p == i32::from(PropertyID::PROP_SHIP_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_SHIP_COST_FACTOR.to_underlying()) => {
                 svi.set_cost_factor(buf.read_byte()?);
             }
 
             // 0x0B Speed (1 unit is 0.5 km-ish/h). Use 0x23 to achieve higher speeds.
-            p if p == i32::from(PropertyID::PROP_SHIP_SPEED.0) => {
+            p if p == i32::from(PropertyID::PROP_SHIP_SPEED.to_underlying()) => {
                 svi.set_max_speed(u16::from(buf.read_byte()?));
             }
 
@@ -929,24 +956,27 @@ pub(crate) fn ship_vehicle_change_info(
                     }
                 }
                 ei.set_cargo_label(CargoLabelChoice {
-                    value: CargoLabel::CT_INVALID.0,
+                    value: CargoLabel::CT_INVALID.base(),
                     mixed: false,
                 });
             }
 
             // 0x0D Cargo capacity
-            p if p == i32::from(PropertyID::PROP_SHIP_CARGO_CAPACITY.0) => {
+            p if p == i32::from(PropertyID::PROP_SHIP_CARGO_CAPACITY.to_underlying()) => {
                 svi.set_capacity(buf.read_word()?);
             }
 
             // 0x0F Running cost factor
-            p if p == i32::from(PropertyID::PROP_SHIP_RUNNING_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_SHIP_RUNNING_COST_FACTOR.to_underlying()) => {
                 svi.set_running_cost(buf.read_byte()?);
             }
 
             // SFX
             0x10 => {
-                svi.set_sfx(s.get_new_grf_sound_id(grffile, SoundID(u16::from(buf.read_byte()?))));
+                svi.set_sfx(s.get_new_grf_sound_id(
+                    grffile,
+                    SoundID::from_base(u16::from(buf.read_byte()?)),
+                ));
             }
 
             // Cargoes available for refitting
@@ -962,9 +992,9 @@ pub(crate) fn ship_vehicle_change_info(
 
             // Callback mask
             0x12 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Refit cost
@@ -981,7 +1011,7 @@ pub(crate) fn ship_vehicle_change_info(
 
             // Miscellaneous flags
             0x17 => {
-                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
                 let has_2cc = s.shared().settings().has_2cc;
                 // SAFETY: The module's contract.
                 unsafe {
@@ -994,7 +1024,7 @@ pub(crate) fn ship_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
                     let any = !(*gted(index)).cargo_allowed.none();
                     (*gted(index)).update_refittability(any);
                     (*gted(index)).defaultcargo_grf = grffile.as_ptr();
@@ -1006,13 +1036,13 @@ pub(crate) fn ship_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
                     (*gted(index)).update_refittability(false);
                 }
             }
 
             // Long format introduction date (days since year 0)
-            0x1A => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+            0x1A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
             0x1B => alter_vehicle_list_order(
@@ -1025,13 +1055,18 @@ pub(crate) fn ship_vehicle_change_info(
                 svi.set_visual_effect(buf.read_byte()?);
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
-                if svi.visual_effect() == VisualEffect::VE_DEFAULT.0 {
-                    assert_with(|| has_bit(svi.visual_effect(), VisualEffect::VE_DISABLE_EFFECT.0));
+                if svi.visual_effect() == VisualEffect::VE_DEFAULT.to_underlying() {
+                    assert_with(|| {
+                        has_bit(
+                            svi.visual_effect(),
+                            VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
+                        )
+                    });
                     let mut visual_effect = svi.visual_effect();
                     sb_u8(
                         &mut visual_effect,
-                        VisualEffect::VE_TYPE_START.0,
-                        VisualEffect::VE_TYPE_COUNT.0,
+                        VisualEffect::VE_TYPE_START.to_underlying(),
+                        VisualEffect::VE_TYPE_COUNT.to_underlying(),
                         0,
                     );
                     svi.set_visual_effect(visual_effect);
@@ -1039,7 +1074,7 @@ pub(crate) fn ship_vehicle_change_info(
             }
 
             // 0x1D Cargo aging period
-            p if p == i32::from(PropertyID::PROP_SHIP_CARGO_AGE_PERIOD.0) => {
+            p if p == i32::from(PropertyID::PROP_SHIP_CARGO_AGE_PERIOD.to_underlying()) => {
                 ei.set_cargo_age_period(buf.read_word()?);
             }
 
@@ -1060,7 +1095,7 @@ pub(crate) fn ship_vehicle_change_info(
                     } else {
                         &raw mut (*gted(index)).ctt_exclude_mask
                     };
-                    *ctt = CargoTypes(0);
+                    *ctt = CargoTypes::from_base(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
                         if is_valid_cargo_type(ctype) {
@@ -1071,16 +1106,16 @@ pub(crate) fn ship_vehicle_change_info(
             }
 
             // Engine variant
-            0x20 => ei.set_variant_id(EngineID(buf.read_word()?)),
+            0x20 => ei.set_variant_id(EngineID::from_base(buf.read_word()?)),
 
             // Extra miscellaneous flags
-            0x21 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+            0x21 => ei.set_extra_flags(ExtraEngineFlags::from_base(buf.read_dword()? as u8)),
 
             // Callback additional mask
             0x22 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Speed (1 unit is 0.5 km-ish/h)
@@ -1093,7 +1128,10 @@ pub(crate) fn ship_vehicle_change_info(
             0x25 => {
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract.
-                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+                unsafe {
+                    (*gted(index)).cargo_allowed_required =
+                        CargoClasses::from_base(buf.read_word()?);
+                }
             }
 
             // Badge list
@@ -1149,10 +1187,13 @@ pub(crate) fn aircraft_vehicle_change_info(
 
                 // aircraft have different custom id in the GRF file
                 if spriteid == 0xFF {
-                    spriteid = CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 as u8;
+                    spriteid =
+                        CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying() as u8;
                 }
 
-                if u32::from(spriteid) < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0 {
+                if u32::from(spriteid)
+                    < CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
+                {
                     spriteid >>= 1;
                 }
 
@@ -1171,7 +1212,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             // Helicopter
             0x09 => {
                 if buf.read_byte()? == 0 {
-                    avi.set_subtype(AircraftSubTypeBits::AIR_HELI.0);
+                    avi.set_subtype(AircraftSubTypeBits::AIR_HELI.to_underlying());
                 } else {
                     let mut subtype = avi.subtype();
                     sb_u8(&mut subtype, 0, 1, 1); // AIR_CTOL
@@ -1188,12 +1229,12 @@ pub(crate) fn aircraft_vehicle_change_info(
             }
 
             // 0x0B Cost factor
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_COST_FACTOR.to_underlying()) => {
                 avi.set_cost_factor(buf.read_byte()?);
             }
 
             // 0x0C Speed (1 unit is 8 mph, we translate to 1 unit is 1 km-ish/h)
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_SPEED.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_SPEED.to_underlying()) => {
                 avi.set_max_speed((u16::from(buf.read_byte()?) * 128) / 10);
             }
 
@@ -1201,23 +1242,26 @@ pub(crate) fn aircraft_vehicle_change_info(
             0x0D => avi.set_acceleration(buf.read_byte()?),
 
             // 0x0E Running cost factor
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_RUNNING_COST_FACTOR.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_RUNNING_COST_FACTOR.to_underlying()) => {
                 avi.set_running_cost(buf.read_byte()?);
             }
 
             // 0x0F Passenger capacity
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_PASSENGER_CAPACITY.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_PASSENGER_CAPACITY.to_underlying()) => {
                 avi.set_passenger_capacity(buf.read_word()?);
             }
 
             // 0x11 Mail capacity
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_MAIL_CAPACITY.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_MAIL_CAPACITY.to_underlying()) => {
                 avi.set_mail_capacity(buf.read_byte()?);
             }
 
             // SFX
             0x12 => {
-                avi.set_sfx(s.get_new_grf_sound_id(grffile, SoundID(u16::from(buf.read_byte()?))));
+                avi.set_sfx(s.get_new_grf_sound_id(
+                    grffile,
+                    SoundID::from_base(u16::from(buf.read_byte()?)),
+                ));
             }
 
             // Cargoes available for refitting
@@ -1233,9 +1277,9 @@ pub(crate) fn aircraft_vehicle_change_info(
 
             // Callback mask
             0x14 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 0, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Refit cost
@@ -1246,7 +1290,7 @@ pub(crate) fn aircraft_vehicle_change_info(
 
             // Miscellaneous flags
             0x17 => {
-                ei.set_misc_flags(EngineMiscFlags(buf.read_byte()?));
+                ei.set_misc_flags(EngineMiscFlags::from_base(buf.read_byte()?));
                 let has_2cc = s.shared().settings().has_2cc;
                 // SAFETY: The module's contract.
                 unsafe {
@@ -1259,7 +1303,7 @@ pub(crate) fn aircraft_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_allowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_allowed = CargoClasses::from_base(buf.read_word()?);
                     let any = !(*gted(index)).cargo_allowed.none();
                     (*gted(index)).update_refittability(any);
                     (*gted(index)).defaultcargo_grf = grffile.as_ptr();
@@ -1271,13 +1315,13 @@ pub(crate) fn aircraft_vehicle_change_info(
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract; each statement ends its access.
                 unsafe {
-                    (*gted(index)).cargo_disallowed = CargoClasses(buf.read_word()?);
+                    (*gted(index)).cargo_disallowed = CargoClasses::from_base(buf.read_word()?);
                     (*gted(index)).update_refittability(false);
                 }
             }
 
             // Long format introduction date (days since year 0)
-            0x1A => ei.set_base_intro(CalendarDate(buf.read_dword()? as i32)),
+            0x1A => ei.set_base_intro(CalendarDate::from_base(buf.read_dword()? as i32)),
 
             // Alter purchase list sort order
             0x1B => alter_vehicle_list_order(
@@ -1286,7 +1330,7 @@ pub(crate) fn aircraft_vehicle_change_info(
             ),
 
             // 0x1C Cargo aging period
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_CARGO_AGE_PERIOD.to_underlying()) => {
                 ei.set_cargo_age_period(buf.read_word()?);
             }
 
@@ -1307,7 +1351,7 @@ pub(crate) fn aircraft_vehicle_change_info(
                     } else {
                         &raw mut (*gted(index)).ctt_exclude_mask
                     };
-                    *ctt = CargoTypes(0);
+                    *ctt = CargoTypes::from_base(0);
                     for _ in 0..count {
                         let ctype = get_cargo_translation(buf.read_byte()?, grffile, false);
                         if is_valid_cargo_type(ctype) {
@@ -1318,28 +1362,31 @@ pub(crate) fn aircraft_vehicle_change_info(
             }
 
             // 0x1F Max aircraft range
-            p if p == i32::from(PropertyID::PROP_AIRCRAFT_RANGE.0) => {
+            p if p == i32::from(PropertyID::PROP_AIRCRAFT_RANGE.to_underlying()) => {
                 avi.set_max_range(buf.read_word()?);
             }
 
             // Engine variant
-            0x20 => ei.set_variant_id(EngineID(buf.read_word()?)),
+            0x20 => ei.set_variant_id(EngineID::from_base(buf.read_word()?)),
 
             // Extra miscellaneous flags
-            0x21 => ei.set_extra_flags(ExtraEngineFlags(buf.read_dword()? as u8)),
+            0x21 => ei.set_extra_flags(ExtraEngineFlags::from_base(buf.read_dword()? as u8)),
 
             // Callback additional mask
             0x22 => {
-                let mut mask = ei.callback_mask().0;
+                let mut mask = ei.callback_mask().base();
                 sb_u16(&mut mask, 8, 8, u16::from(buf.read_byte()?));
-                ei.set_callback_mask(VehicleCallbackMasks(mask));
+                ei.set_callback_mask(VehicleCallbackMasks::from_base(mask));
             }
 
             // Cargo classes required for a refit.
             0x23 => {
                 let index = engine_capabilities::index(s.capabilities, e);
                 // SAFETY: The module's contract.
-                unsafe { (*gted(index)).cargo_allowed_required = CargoClasses(buf.read_word()?) };
+                unsafe {
+                    (*gted(index)).cargo_allowed_required =
+                        CargoClasses::from_base(buf.read_word()?);
+                }
             }
 
             // Badge list

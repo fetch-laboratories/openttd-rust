@@ -80,7 +80,7 @@ impl BuildType {
     reason = "script_road.cpp's (::RoadType) and ::RoadType() casts of the script RoadType"
 )]
 fn game_road_type(road_type: RoadType) -> GameRoadType {
-    GameRoadType(road_type.0 as u8)
+    GameRoadType::from_underlying(road_type.0 as u8)
 }
 
 /// `ScriptRoad::IsRoadTile`: checks whether the given tile is actually a tile with road that
@@ -159,7 +159,7 @@ pub(crate) fn is_road_type_available(
 
 /// `ScriptRoad::GetCurrentRoadType`: get the current `RoadType`.
 pub(crate) fn get_current_road_type() -> RoadType {
-    RoadType(i32::from(script_host::get_road_type().0))
+    RoadType(i32::from(script_host::get_road_type().to_underlying()))
 }
 
 /// `ScriptRoad::SetCurrentRoadType`: set the `RoadType` for all further `Build*Road` calls.
@@ -253,8 +253,8 @@ pub(crate) fn are_road_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileInd
         DisallowedRoadDirections::DRD_NONE
     };
 
-    crate::bitmath_func::has_bit(r1.0, dir_1 as u8)
-        && crate::bitmath_func::has_bit(r2.0, dir_2 as u8)
+    crate::bitmath_func::has_bit(r1.to_underlying(), dir_1 as u8)
+        && crate::bitmath_func::has_bit(r2.to_underlying(), dir_2 as u8)
         && drd2 != DisallowedRoadDirections::DRD_BOTH
         && drd2
             != (if dir_1 > dir_2 {
@@ -440,12 +440,12 @@ fn lookup_with_build_on_slopes(
      * same but are only rotated. So to reduce the amount of lookup work that
      * needs to be done the data is made uniform. This means rotating the
      * existing parts and updating the slope. */
-    if usize::from(slope.0) >= BASE_SLOPES.len() {
+    if usize::from(slope.to_underlying()) >= BASE_SLOPES.len() {
         /* This slope is an invalid slope, so ignore it. */
         return -1;
     }
-    let base_rotate = BASE_ROTATES[usize::from(slope.0)];
-    slope = BASE_SLOPES[usize::from(slope.0)];
+    let base_rotate = BASE_ROTATES[usize::from(slope.to_underlying())];
+    slope = BASE_SLOPES[usize::from(slope.to_underlying())];
 
     /* Some slopes don't need rotating, so return early when we know we do
      * not need to rotate. */
@@ -587,7 +587,7 @@ pub(crate) fn can_build_connected_road_parts(
     start: TileIndex,
     end: TileIndex,
 ) -> i64 {
-    let slope = Slope(slope_.0 as u8);
+    let slope = Slope::from_underlying(slope_.to_underlying() as u8);
 
     /* The start tile and end tile cannot be the same tile either. */
     if start == end {
@@ -661,7 +661,7 @@ pub(crate) fn can_build_connected_road_parts_here(
 
     let mut existing = Vec::new();
     for (i, &neighbour) in (0_u8..).zip(neighbours.iter()) {
-        if crate::bitmath_func::has_bit(rb.0, i) {
+        if crate::bitmath_func::has_bit(rb.to_underlying(), i) {
             existing.push(neighbour);
         }
     }
@@ -670,8 +670,8 @@ pub(crate) fn can_build_connected_road_parts_here(
         w,
         script_tile::get_slope(w, tile),
         &existing,
-        TileIndex(start.0.wrapping_sub(tile.0)),
-        TileIndex(end.0.wrapping_sub(tile.0)),
+        start - tile,
+        end - tile,
     )
 }
 
@@ -1166,7 +1166,7 @@ pub extern "C" fn openttd_rust_script_road_neighbour_count(s: &Services, tile: T
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_depot_front_tile(s: &Services, depot: TileIndex) -> u32 {
-    get_road_depot_front_tile(&script_host::world(s), depot).0
+    get_road_depot_front_tile(&script_host::world(s), depot).base()
 }
 
 /// `ScriptRoad::GetRoadStationFrontTile`.
@@ -1176,7 +1176,7 @@ pub extern "C" fn openttd_rust_script_road_station_front_tile(
     s: &Services,
     station: TileIndex,
 ) -> u32 {
-    get_road_station_front_tile(&script_host::world(s), station).0
+    get_road_station_front_tile(&script_host::world(s), station).base()
 }
 
 /// `ScriptRoad::GetDriveThroughBackTile`.
@@ -1186,7 +1186,7 @@ pub extern "C" fn openttd_rust_script_road_drive_through_back_tile(
     s: &Services,
     station: TileIndex,
 ) -> u32 {
-    get_drive_through_back_tile(&script_host::world(s), station).0
+    get_drive_through_back_tile(&script_host::world(s), station).base()
 }
 
 /// `ScriptRoad::_BuildRoadInternal`'s preconditions; the axis, or `INVALID_AXIS`.

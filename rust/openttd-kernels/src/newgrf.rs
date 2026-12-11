@@ -321,14 +321,17 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::badge_list[index]`: the global ID of the file's local badge `index`.
     pub(crate) fn badge_list(self, index: usize) -> crate::newgrf_badge_type::BadgeID {
-        crate::newgrf_badge_type::BadgeID((self.shared.grf_file_badge_list)(self.as_ptr(), index))
+        crate::newgrf_badge_type::BadgeID::from_base((self.shared.grf_file_badge_list)(
+            self.as_ptr(),
+            index,
+        ))
     }
 
     /// `GRFFile::badge_map.find(id)`: the badge the file's local ID maps to, if any.
     pub(crate) fn badge_map_find(self, id: u16) -> Option<crate::newgrf_badge_type::BadgeID> {
         let mut badge = 0;
         (self.shared.grf_file_badge_map_find)(self.as_ptr(), id, &raw mut badge)
-            .then_some(crate::newgrf_badge_type::BadgeID(badge))
+            .then_some(crate::newgrf_badge_type::BadgeID::from_base(badge))
     }
 
     /// `GRFFile::grf_features.Set(feature)`: mark the feature as used by the file.
@@ -338,7 +341,7 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::cargo_map`: inverse cargo translation table (`CargoType` -> local ID).
     pub(crate) fn cargo_map(self, cargo: CargoType) -> u8 {
-        (self.shared.grf_cargo_map)(self.file(), cargo.0)
+        (self.shared.grf_cargo_map)(self.file(), cargo.base())
     }
 
     /// `GRFFile::cargo_list`: cargo translation table (local ID -> label), live until the
@@ -354,12 +357,12 @@ impl<'a> GRFFileRef<'a> {
 
     /// `GRFFile::cargo_list.resize(size, label)`.
     pub(crate) fn cargo_list_resize(self, size: usize, label: CargoLabel) {
-        (self.shared.grf_file_cargo_list_resize)(self.file_mut(), size, label.0);
+        (self.shared.grf_file_cargo_list_resize)(self.file_mut(), size, label.base());
     }
 
     /// Store `GRFFile::cargo_list[id]`.
     pub(crate) fn set_cargo_list(self, id: u32, label: CargoLabel) {
-        (self.shared.grf_file_set_cargo_list)(self.file_mut(), id, label.0);
+        (self.shared.grf_file_set_cargo_list)(self.file_mut(), id, label.base());
     }
 
     /// `GRFFile::cargo_list_is_fallback`: set if cargo types have been created but a cargo
@@ -380,7 +383,7 @@ impl<'a> GRFFileRef<'a> {
 
     /// Store `GRFFile::cargo_map[cargo]`.
     pub(crate) fn set_cargo_map(self, cargo: CargoType, value: u8) {
-        (self.shared.grf_file_set_cargo_map)(self.file_mut(), cargo.0, value);
+        (self.shared.grf_file_set_cargo_map)(self.file_mut(), cargo.base(), value);
     }
 
     /// `GRFFile::railtype_list`: railtype translation table, live until the next write to it.
@@ -688,7 +691,7 @@ pub(crate) fn get_global_variable(
         // current date
         0x00 => std::cmp::max(
             calendar_date() - CalendarTime::DAYS_TILL_ORIGINAL_BASE_YEAR,
-            CalendarDate(0),
+            CalendarDate::from_base(0),
         )
         .base() as u32,
 
@@ -713,7 +716,7 @@ pub(crate) fn get_global_variable(
         }
 
         // current climate, 0=temp, 1=arctic, 2=trop, 3=toyland
-        0x03 => u32::from(shared.settings().landscape().0),
+        0x03 => u32::from(shared.settings().landscape().to_underlying()),
 
         // road traffic side, bit 4 clear=left, set=right
         0x06 => u32::from(shared.settings().road_side()) << 4,
@@ -736,7 +739,7 @@ pub(crate) fn get_global_variable(
         // TTD Version, 00=DOS, 01=Windows
         0x0D => {
             let config = (s.get_grf_config)(file().grfid(), u32::MAX);
-            u32::from((s.palette)(config) & GRFPalette::GRFP_USE_MASK.0)
+            u32::from((s.palette)(config) & GRFPalette::GRFP_USE_MASK.to_underlying())
         }
 
         // Y-offset for train sprites
@@ -772,7 +775,7 @@ pub(crate) fn get_global_variable(
         0x11 => 0, // constant fake value to avoid desync
 
         // Game mode
-        0x12 => u32::from(crate::session::game_mode().0),
+        0x12 => u32::from(crate::session::game_mode().to_underlying()),
 
         // case 0x13: // Tile refresh offset to left    not implemented
         // case 0x14: // Tile refresh offset to right   not implemented
@@ -828,13 +831,13 @@ pub(crate) fn get_global_variable(
         0x21 => (s.openttd_newgrf_version)(),
 
         // difficulty level
-        0x22 => u32::from(SettingsProfile::SP_CUSTOM.0),
+        0x22 => u32::from(SettingsProfile::SP_CUSTOM.to_underlying()),
 
         // long format date
-        0x23 => calendar_date().0 as u32,
+        0x23 => calendar_date().base() as u32,
 
         // long format year
-        0x24 => calendar_year().0 as u32,
+        0x24 => calendar_year().base() as u32,
 
         _ => return None,
     };
@@ -892,13 +895,13 @@ pub(crate) fn get_active_cargo_label_of(labels: &[CargoLabel]) -> CargoLabel {
 /// `GetActiveCargoLabel(const std::variant<CargoLabel, MixedCargoType> &)`.
 pub(crate) fn get_active_cargo_label(label: CargoLabelChoice) -> CargoLabel {
     if !label.mixed {
-        return CargoLabel(label.value);
+        return CargoLabel::from_base(label.value);
     }
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the record widens the uint8_t enum MixedCargoType (cargo_type.h)"
     )]
-    let mixed = MixedCargoType(label.value as u8);
+    let mixed = MixedCargoType::from_underlying(label.value as u8);
     match mixed {
         MixedCargoType::MCT_LIVESTOCK_FRUIT => {
             get_active_cargo_label_of(&[CargoLabel::CT_LIVESTOCK, CargoLabel::CT_FRUIT])

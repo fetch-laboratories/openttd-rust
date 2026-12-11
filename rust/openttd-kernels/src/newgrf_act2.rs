@@ -324,7 +324,7 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
         grf_sprite.sprite.write(SpriteID::from(buf.read_word()?));
         grf_sprite.pal.write(u32::from(buf.read_word()?));
         let flags = if read_flags {
-            TileLayoutFlags(buf.read_word()? as u8)
+            TileLayoutFlags::from_underlying(buf.read_word()? as u8)
         } else {
             TileLayoutFlags::TLF_NOTHING
         };
@@ -369,8 +369,8 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
                 set_bit(&mut value, SPRITE_MODIFIER_CUSTOM_SPRITE);
                 grf_sprite.sprite.write(value);
             }
-        } else if (flags & TileLayoutFlags::TLF_SPRITE_VAR10).0 != 0
-            && (flags & TileLayoutFlags::TLF_SPRITE_REG_FLAGS).0 == 0
+        } else if (flags & TileLayoutFlags::TLF_SPRITE_VAR10) != TileLayoutFlags::TLF_NOTHING
+            && (flags & TileLayoutFlags::TLF_SPRITE_REG_FLAGS) == TileLayoutFlags::TLF_NOTHING
         {
             grf_msg!(
                 1,
@@ -380,7 +380,7 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
             return Ok(flags);
         }
 
-        if (flags & TileLayoutFlags::TLF_CUSTOM_PALETTE).0 != 0 {
+        if (flags & TileLayoutFlags::TLF_CUSTOM_PALETTE) != TileLayoutFlags::TLF_NOTHING {
             // Use palette from Action 1
             let index = gb(grf_sprite.pal.read(), 0, 14);
             if use_cur_spritesets
@@ -413,8 +413,8 @@ pub(crate) fn read_sprite_layout_sprite<R: Read>(
                 set_bit(&mut value, SPRITE_MODIFIER_CUSTOM_SPRITE);
                 grf_sprite.pal.write(value);
             }
-        } else if (flags & TileLayoutFlags::TLF_PALETTE_VAR10).0 != 0
-            && (flags & TileLayoutFlags::TLF_PALETTE_REG_FLAGS).0 == 0
+        } else if (flags & TileLayoutFlags::TLF_PALETTE_VAR10) != TileLayoutFlags::TLF_NOTHING
+            && (flags & TileLayoutFlags::TLF_PALETTE_REG_FLAGS) == TileLayoutFlags::TLF_NOTHING
         {
             grf_msg!(
                 1,
@@ -441,7 +441,7 @@ fn read_sprite_layout_registers<R: Read>(
     dts: *mut NewGRFSpriteLayout,
     index: u32,
 ) -> Result<(), OTTDByteReaderSignal> {
-    if (flags & TileLayoutFlags::TLF_DRAWING_FLAGS).0 == 0 {
+    if (flags & TileLayoutFlags::TLF_DRAWING_FLAGS) == TileLayoutFlags::TLF_NOTHING {
         return Ok(());
     }
 
@@ -455,34 +455,34 @@ fn read_sprite_layout_registers<R: Read>(
         let regs = (a2.registers)(dts, index);
         (*regs).flags = flags & TileLayoutFlags::TLF_DRAWING_FLAGS;
 
-        if (flags & TileLayoutFlags::TLF_DODRAW).0 != 0 {
+        if (flags & TileLayoutFlags::TLF_DODRAW) != TileLayoutFlags::TLF_NOTHING {
             (*regs).dodraw = buf.read_byte()?;
         }
-        if (flags & TileLayoutFlags::TLF_SPRITE).0 != 0 {
+        if (flags & TileLayoutFlags::TLF_SPRITE) != TileLayoutFlags::TLF_NOTHING {
             (*regs).sprite = buf.read_byte()?;
         }
-        if (flags & TileLayoutFlags::TLF_PALETTE).0 != 0 {
+        if (flags & TileLayoutFlags::TLF_PALETTE) != TileLayoutFlags::TLF_NOTHING {
             (*regs).palette = buf.read_byte()?;
         }
 
         if is_parent {
-            if (flags & TileLayoutFlags::TLF_BB_XY_OFFSET).0 != 0 {
+            if (flags & TileLayoutFlags::TLF_BB_XY_OFFSET) != TileLayoutFlags::TLF_NOTHING {
                 (*regs).delta[0] = buf.read_byte()?;
                 (*regs).delta[1] = buf.read_byte()?;
             }
-            if (flags & TileLayoutFlags::TLF_BB_Z_OFFSET).0 != 0 {
+            if (flags & TileLayoutFlags::TLF_BB_Z_OFFSET) != TileLayoutFlags::TLF_NOTHING {
                 (*regs).delta[2] = buf.read_byte()?;
             }
         } else {
-            if (flags & TileLayoutFlags::TLF_CHILD_X_OFFSET).0 != 0 {
+            if (flags & TileLayoutFlags::TLF_CHILD_X_OFFSET) != TileLayoutFlags::TLF_NOTHING {
                 (*regs).delta[0] = buf.read_byte()?;
             }
-            if (flags & TileLayoutFlags::TLF_CHILD_Y_OFFSET).0 != 0 {
+            if (flags & TileLayoutFlags::TLF_CHILD_Y_OFFSET) != TileLayoutFlags::TLF_NOTHING {
                 (*regs).delta[1] = buf.read_byte()?;
             }
         }
 
-        if (flags & TileLayoutFlags::TLF_SPRITE_VAR10).0 != 0 {
+        if (flags & TileLayoutFlags::TLF_SPRITE_VAR10) != TileLayoutFlags::TLF_NOTHING {
             (*regs).sprite_var10 = buf.read_byte()?;
             if u32::from((*regs).sprite_var10) > TLR_MAX_VAR10 {
                 grf_msg!(
@@ -496,7 +496,7 @@ fn read_sprite_layout_registers<R: Read>(
             }
         }
 
-        if (flags & TileLayoutFlags::TLF_PALETTE_VAR10).0 != 0 {
+        if (flags & TileLayoutFlags::TLF_PALETTE_VAR10) != TileLayoutFlags::TLF_NOTHING {
             (*regs).palette_var10 = buf.read_byte()?;
             if u32::from((*regs).palette_var10) > TLR_MAX_VAR10 {
                 grf_msg!(
@@ -595,11 +595,11 @@ pub(crate) fn read_sprite_layout<R: Read>(
         }
 
         let invalid = flags & !(valid_flags & !TileLayoutFlags::TLF_NON_GROUND_FLAGS);
-        if invalid.0 != 0 {
+        if invalid != TileLayoutFlags::TLF_NOTHING {
             grf_msg!(
                 1,
                 "ReadSpriteLayout: Spritelayout uses invalid flag 0x{:X} for ground sprite",
-                invalid.0
+                invalid.to_underlying()
             );
             disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
             return Ok(true);
@@ -631,11 +631,11 @@ pub(crate) fn read_sprite_layout<R: Read>(
                 return Ok(true);
             }
 
-            if (flags & !valid_flags).0 != 0 {
+            if (flags & !valid_flags) != TileLayoutFlags::TLF_NOTHING {
                 grf_msg!(
                     1,
                     "ReadSpriteLayout: Spritelayout uses unknown flag 0x{:X}",
-                    (flags & !valid_flags).0
+                    (flags & !valid_flags).to_underlying()
                 );
                 disable_grf(s, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT, None);
                 return Ok(true);
@@ -750,14 +750,14 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
         && first == value
     {
         // SAFETY: The module's contract: the index is of a live group.
-        return unsafe { (a2.get)(second.0) };
+        return unsafe { (a2.get)(second.base()) };
     }
 
     // Result value is not present, so make it and add to cache.
     // SAFETY: The module's contract; the leaf asserts that the pool can allocate.
     let group = unsafe { (a2.callback_result_sprite_group_new)(value) };
     // SAFETY: The module's contract.
-    let index = SpriteGroupID(unsafe { (a2.index)(group) });
+    let index = SpriteGroupID::from_base(unsafe { (a2.index)(group) });
     cached_callback_groups().insert(it, (value, index));
     group
 }
@@ -874,12 +874,12 @@ pub(crate) fn new_sprite_group(
     let common = s.shared().sprite_groups();
     let mut act_group: *const SpriteGroup = ptr::null();
 
-    let feature = GrfSpecFeature(buf.read_byte()?);
+    let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
     if feature >= GrfSpecFeature::GSF_END {
         grf_msg!(
             1,
             "NewSpriteGroup: Unsupported feature 0x{:02X}, skipping",
-            feature.0
+            feature.to_underlying()
         );
         return Ok(());
     }
@@ -914,20 +914,20 @@ pub(crate) fn new_sprite_group(
                     } else {
                         VarSpriteGroupScope::VSG_SCOPE_SELF
                     }
-                    .0,
+                    .to_underlying(),
                 );
 
                 let varsize: u8 = match gb(u32::from(r#type), 2, 2) {
                     0 => {
-                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_BYTE.0);
+                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_BYTE.to_underlying());
                         1
                     }
                     1 => {
-                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_WORD.0);
+                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_WORD.to_underlying());
                         2
                     }
                     2 => {
-                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_DWORD.0);
+                        (a2.deterministic_set_size)(group, DeterministicSpriteGroupSize::DSG_SIZE_DWORD.to_underlying());
                         4
                     }
                     _ => services_assert::not_reached(),
@@ -942,7 +942,7 @@ pub(crate) fn new_sprite_group(
                     (*adjust).operation = if newgrf_spritegroup::adjusts_size(common, group) == 1 {
                         DeterministicSpriteGroupAdjustOperation::DSGA_OP_ADD
                     } else {
-                        DeterministicSpriteGroupAdjustOperation(buf.read_byte()?)
+                        DeterministicSpriteGroupAdjustOperation::from_underlying(buf.read_byte()?)
                     };
                     (*adjust).variable = buf.read_byte()?;
                     if (*adjust).variable == 0x7E {
@@ -961,7 +961,7 @@ pub(crate) fn new_sprite_group(
                     let varadjust = buf.read_byte()?;
                     (*adjust).shift_num = gb(u32::from(varadjust), 0, 5) as u8;
                     (*adjust).r#type =
-                        DeterministicSpriteGroupAdjustType(gb(u32::from(varadjust), 6, 2) as u8);
+                        DeterministicSpriteGroupAdjustType::from_underlying(gb(u32::from(varadjust), 6, 2) as u8);
                     (*adjust).and_mask = buf.read_var_size(varsize)?;
 
                     if (*adjust).r#type != DeterministicSpriteGroupAdjustType::DSGA_TYPE_NONE {
@@ -1089,14 +1089,14 @@ pub(crate) fn new_sprite_group(
                     } else {
                         VarSpriteGroupScope::VSG_SCOPE_SELF
                     }
-                    .0,
+                    .to_underlying(),
                 );
 
                 if has_bit(r#type, 2) {
                     if feature <= GrfSpecFeature::GSF_AIRCRAFT {
                         (a2.randomized_set_var_scope)(
                             group,
-                            VarSpriteGroupScope::VSG_SCOPE_RELATIVE.0,
+                            VarSpriteGroupScope::VSG_SCOPE_RELATIVE.to_underlying(),
                         );
                     }
                     (a2.randomized_set_count)(group, buf.read_byte()?);
@@ -1111,7 +1111,7 @@ pub(crate) fn new_sprite_group(
                     } else {
                         RandomizedSpriteGroupCompareMode::RSG_CMP_ANY
                     }
-                    .0,
+                    .to_underlying(),
                 );
                 (a2.randomized_set_lowest_randbit)(group, buf.read_byte()?);
 
@@ -1380,7 +1380,7 @@ pub(crate) fn new_sprite_group(
                     _ => grf_msg!(
                         1,
                         "NewSpriteGroup: Unsupported feature 0x{:02X}, skipping",
-                        feature.0
+                        feature.to_underlying()
                     ),
                 }
             }

@@ -473,7 +473,7 @@ unsafe fn game_loop(host: *mut Host, s: &Services) -> Step {
         }
     }
 
-    (s.command.finance.set_current_company)(get_company().0);
+    (s.command.finance.set_current_company)(get_company().base());
 
     // SAFETY: caller contract; no other borrow is live.
     let h = unsafe { &mut owner(host).host };
@@ -525,7 +525,7 @@ fn set_company(h: &mut Host, s: &Services, company: CompanyID) {
     }
     h.company = company;
 
-    (s.command.finance.set_current_company)(company.0);
+    (s.command.finance.set_current_company)(company.base());
 }
 
 /// `ScriptObject::SetCallbackVariable`: set the value of one of the callback variables.
@@ -583,7 +583,9 @@ fn do_command_process_result(
 
     /* We failed; set the error and bail out */
     if !(c.success)(res) {
-        set_last_error((s.string_to_error)(StringID((c.error_message)(res))));
+        set_last_error((s.string_to_error)(StringID::from_base((c.error_message)(
+            res,
+        ))));
         return done(Outcome::FAILED, 0);
     }
 
@@ -651,7 +653,9 @@ fn do_command_callback(
         increase_do_command_costs((c.money)(result));
         set_last_cost((c.money)(result));
     } else {
-        set_last_error((s.string_to_error)(StringID((c.error_message)(result))));
+        set_last_error((s.string_to_error)(StringID::from_base((c.error_message)(
+            result,
+        ))));
     }
 
     // SAFETY: the module's active-instance contract; the borrow ends at the statement.

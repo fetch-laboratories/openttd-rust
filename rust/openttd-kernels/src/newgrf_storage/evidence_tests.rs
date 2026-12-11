@@ -36,7 +36,7 @@ extern "C" fn shell_feature(shell: *const BasePersistentStorageArray) -> u8 {
 #[allow(unsafe_code, reason = "a load of the test's live shell")]
 extern "C" fn shell_tile(shell: *const BasePersistentStorageArray) -> u32 {
     // SAFETY: as `shell_grfid`.
-    unsafe { (*shell.cast::<Shell>()).tile.0 }
+    unsafe { (*shell.cast::<Shell>()).tile.base() }
 }
 static SERVICES: Services = Services {
     can_allocate_item: unused_can_allocate_item,
@@ -68,7 +68,7 @@ fn message(shell: &Shell) -> String {
         "warning: discarding persistent storage changes: Feature {}, GrfID {:08X}, Tile {}",
         shell.feature,
         shell.grfid.swap_bytes(),
-        shell.tile.0
+        shell.tile.base()
     )
 }
 
@@ -95,12 +95,12 @@ fn store_rollback_and_ownership_policy() {
         Shell {
             grfid: 0x1234_5678,
             feature: 10,
-            tile: TileIndex(7),
+            tile: TileIndex::from_base(7),
         },
         Shell {
             grfid: 0x0102_0304,
             feature: 13,
-            tile: TileIndex(9),
+            tile: TileIndex::from_base(9),
         },
     ];
     let shell = |index: usize| {
@@ -234,7 +234,7 @@ pub(crate) mod fixture {
     }
     extern "C" fn new(grfid: u32, feature: u8, tile: u32) -> *mut PersistentStorageArray<256> {
         CREATED.lock().unwrap().push((grfid, feature, tile));
-        storage(grfid, feature, TileIndex(tile))
+        storage(grfid, feature, TileIndex::from_base(tile))
     }
     /// The storage table over the stand-in records.
     pub(crate) static STORAGE: Services = Services {

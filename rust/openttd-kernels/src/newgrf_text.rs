@@ -288,10 +288,10 @@ pub(crate) fn add_grf_string(s: &Services, args: &AddGRFString<'_>) -> StringID 
         "Added 0x{:X} grfid {:08X} string 0x{:X} lang 0x{:X} string '{}' ({:X})",
         it,
         grfid,
-        stringid.0,
+        stringid.base(),
         langid_to_add,
         Bytes(&newtext),
-        id.0
+        id.base()
     );
 
     id
@@ -350,7 +350,7 @@ fn get_grf_string_from_grf_text(langids: impl Iterator<Item = u8>) -> Option<usi
     reason = "the process-wide text table (the module's contract)"
 )]
 fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> {
-    let index = stringid.0 as usize;
+    let index = stringid.base() as usize;
     // SAFETY: The module's contract; each read ends before the assertion handler, which may
     // return.
     crate::services_assert::assert_with(|| index < unsafe { &*GRF_TEXT.get() }.len());
@@ -421,7 +421,7 @@ pub(crate) fn clean_up_strings() {
     reason = "TranslateTTDPatchCodes' StringControlCode, which the facade passes as uint32_t"
 )]
 const fn string_control_code(byte80: u32) -> crate::control_codes::StringControlCode {
-    crate::control_codes::StringControlCode(byte80 as u16)
+    crate::control_codes::StringControlCode::from_underlying(byte80 as u16)
 }
 
 /// A `StringIndexInTab` from a `usize`: the `uint32_t` base the C++ facade widens to the export's
@@ -433,7 +433,7 @@ const fn string_control_code(byte80: u32) -> crate::control_codes::StringControl
     reason = "GetGRFStringPtr's StringIndexInTab, whose uint32_t base the facade widens to size_t, and AddGRFString's `StringIndexInTab id(it - std::begin(_grf_text))`"
 )]
 const fn string_index_in_tab(stringid: usize) -> StringIndexInTab {
-    StringIndexInTab(stringid as u32)
+    StringIndexInTab::from_base(stringid as u32)
 }
 
 /// `TranslateTTDPatchCodes` for the C++ `AddGRFTextToList` overloads and the town-name loader.
@@ -489,23 +489,23 @@ pub unsafe extern "C" fn openttd_rust_grf_text_add(
         s,
         &AddGRFString {
             grfid,
-            stringid: GRFStringID(stringid),
+            stringid: GRFStringID::from_base(stringid),
             langid_to_add,
             new_scheme,
             allow_newlines,
             // SAFETY: The caller passes a live byte range.
             text_to_add: unsafe { crate::utf8::borrow(text_to_add, length) },
-            def_string: StringID(def_string),
+            def_string: StringID::from_base(def_string),
         },
     )
-    .0
+    .base()
 }
 
 /// `GetGRFStringID` for its C++ callers.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "export")]
 pub extern "C" fn openttd_rust_grf_text_id(grfid: u32, stringid: u32) -> u32 {
-    get_grf_string_id(grfid, GRFStringID(stringid)).0
+    get_grf_string_id(grfid, GRFStringID::from_base(stringid)).base()
 }
 
 /// `GetGRFStringPtr`: the text, or a null span and the default string ID in `def_string`.
@@ -523,7 +523,9 @@ pub unsafe extern "C" fn openttd_rust_grf_text_get(
         Ok(text) => text,
         Err(fallback) => {
             // SAFETY: The caller passes a live slot.
-            unsafe { def_string.write(fallback.0) };
+            unsafe {
+                def_string.write(fallback.base());
+            }
             ByteSpan {
                 data: std::ptr::null(),
                 size: 0,
@@ -602,10 +604,11 @@ pub(crate) unsafe fn visit(
                 visitor(
                     context,
                     grfid,
-                    stringid.0,
+                    stringid.base(),
                     langid,
-                    def_string.0,
-                    make_string_id(StringTab::TEXT_TAB_NEWGRF_START, string_index_in_tab(index)).0,
+                    def_string.base(),
+                    make_string_id(StringTab::TEXT_TAB_NEWGRF_START, string_index_in_tab(index))
+                        .base(),
                     bytes,
                 );
             };
@@ -630,7 +633,10 @@ mod tests {
     }
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)`.
     fn newgrf_string_id(index: u32) -> StringID {
-        make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(index))
+        make_string_id(
+            StringTab::TEXT_TAB_NEWGRF_START,
+            StringIndexInTab::from_base(index),
+        )
     }
     /// Seeds the table through the production path.
     fn add(s: &Services, grfid: u32, stringid: u32, langid: u8, text: &[u8], def: u32) -> StringID {
@@ -638,12 +644,12 @@ mod tests {
             s,
             &AddGRFString {
                 grfid,
-                stringid: GRFStringID(stringid),
+                stringid: GRFStringID::from_base(stringid),
                 langid_to_add: langid,
                 new_scheme: true,
                 allow_newlines: false,
                 text_to_add: text,
-                def_string: StringID(def),
+                def_string: StringID::from_base(def),
             },
         )
     }
@@ -660,9 +666,9 @@ mod tests {
                 0 => {
                     (*GRF_TEXT.get()).push(GRFTextEntry {
                         textholder: GRFTextList::new(),
-                        def_string: StringID(42),
+                        def_string: StringID::from_base(42),
                         grfid: 0,
-                        stringid: GRFStringID(0xd000),
+                        stringid: GRFStringID::from_base(0xd000),
                     });
                 }
                 1 => {
@@ -709,17 +715,17 @@ mod tests {
             // The same language replaces its text, and the first default stays.
             assert_eq!(add(&services, 123, 0xd000, 1, b"Replaced", 99), first);
             assert_eq!((&*GRF_TEXT.get())[0].textholder.len(), 1);
-            assert_eq!((&*GRF_TEXT.get())[0].def_string, StringID(42));
+            assert_eq!((&*GRF_TEXT.get())[0].def_string, StringID::from_base(42));
             for (local, expected) in [
-                (0xd000, newgrf_string_id(0).0),
-                (0xd400, newgrf_string_id(0).0),
-                (0xd800, STR_UNDEFINED.0),
-                (0xffff, STR_UNDEFINED.0),
+                (0xd000, newgrf_string_id(0).base()),
+                (0xd400, newgrf_string_id(0).base()),
+                (0xd800, STR_UNDEFINED.base()),
+                (0xffff, STR_UNDEFINED.base()),
                 (0x10000, 0x30000),
                 (1, 0x20001),
             ] {
                 assert_eq!(
-                    map_grf_string_id(&services, 123, GRFStringID(local)).0,
+                    map_grf_string_id(&services, 123, GRFStringID::from_base(local)).base(),
                     expected
                 );
             }
@@ -729,7 +735,7 @@ mod tests {
                 1,
                 false,
                 b"\x81\x00\xd4",
-                crate::control_codes::StringControlCode(0),
+                crate::control_codes::StringControlCode::from_underlying(0),
             );
             assert_eq!(inline, b"\xee\x81\xb4\xf0\xa0\x80\x80");
             let native = [2, 3].map(|language| NativeText {
@@ -780,7 +786,7 @@ mod tests {
             let text = openttd_rust_grf_text_get(&shared(), 0, &raw mut default);
             assert_eq!(crate::utf8::borrow(text.data, text.size), b"Deutsch");
             clean_up_strings();
-            assert_eq!(openttd_rust_grf_text_id(123, 0xd000), STR_UNDEFINED.0);
+            assert_eq!(openttd_rust_grf_text_id(123, 0xd000), STR_UNDEFINED.base());
             openttd_rust_grf_text_set_language(1);
         }
     }

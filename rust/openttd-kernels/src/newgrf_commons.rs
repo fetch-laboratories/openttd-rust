@@ -183,7 +183,7 @@ pub(crate) fn get_company_info(
     owner: crate::company_type::CompanyID,
     l: *const crate::livery::Livery,
 ) -> u32 {
-    (shared.get_company_info)(owner.0, l)
+    (shared.get_company_info)(owner.base(), l)
 }
 
 /// `FixedGRFFileProps::GetFirstSpriteGroupOf` and `VariableGRFFileProps::GetFirstSpriteGroupOf`:
@@ -224,9 +224,9 @@ impl CargoGRFFileProps {
     /// Default type used when no more-specific cargo matches.
     pub const SG_DEFAULT: CargoType = CargoType::NUM_CARGO;
     /// Used in purchase lists before an item exists.
-    pub const SG_PURCHASE: CargoType = CargoType(CargoType::NUM_CARGO.0 + 1);
+    pub const SG_PURCHASE: CargoType = CargoType::from_base(CargoType::NUM_CARGO.base() + 1);
     /// Used only by stations and roads when no more-specific cargo matches.
-    pub const SG_DEFAULT_NA: CargoType = CargoType(CargoType::NUM_CARGO.0 + 2);
+    pub const SG_DEFAULT_NA: CargoType = CargoType::from_base(CargoType::NUM_CARGO.base() + 2);
 }
 
 /// `LabelObject`: container for a label for rail or road type conversion.
@@ -298,7 +298,7 @@ mod tests {
     fn get_nearby_tile_matches_the_original() {
         let mut base: Vec<BaseTileLayout> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: TileType::MP_CLEAR.0 << 4,
+                kind: TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -315,9 +315,9 @@ mod tests {
             })
             .collect();
         // A rail station (type 0) with graphics 0, axis X.
-        base[1300].kind = TileType::MP_STATION.0 << 4;
+        base[1300].kind = TileType::MP_STATION.to_underlying() << 4;
         // A rail waypoint (type 7) with graphics 1, axis Y.
-        base[1950].kind = TileType::MP_STATION.0 << 4;
+        base[1950].kind = TileType::MP_STATION.to_underlying() << 4;
         base[1950].m5 = 1;
         extended[1950].m6 = 7 << 3;
         let allocation = TileTypeAllocation {
@@ -340,7 +340,14 @@ mod tests {
                 let mut results = [0; 8];
                 for (i, result) in results.iter_mut().enumerate() {
                     let parameter = PARAMETERS[i % 4];
-                    *result = get_nearby_tile(&world, parameter, TileIndex(tile), i >= 4, axis).0;
+                    *result = get_nearby_tile(
+                        &world,
+                        parameter,
+                        TileIndex::from_base(tile),
+                        i >= 4,
+                        axis,
+                    )
+                    .base();
                 }
                 assert_eq!(results, expected, "{name}, axis {axis:?}");
             }

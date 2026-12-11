@@ -148,8 +148,9 @@ struct SpriteSet {
 }
 
 /// `GrfProcessingState::spritesets`: currently referenceable spritesets.
-static SPRITESETS: GameState<[BTreeMap<u32, SpriteSet>; GrfSpecFeature::GSF_END.0 as usize]> =
-    GameState::new([const { BTreeMap::new() }; GrfSpecFeature::GSF_END.0 as usize]);
+static SPRITESETS: GameState<
+    [BTreeMap<u32, SpriteSet>; GrfSpecFeature::GSF_END.to_underlying() as usize],
+> = GameState::new([const { BTreeMap::new() }; GrfSpecFeature::GSF_END.to_underlying() as usize]);
 
 /// `_cur_gps`: the record's address, valid for the process.
 pub(crate) fn cur_gps() -> *mut GrfProcessingState {
@@ -192,7 +193,7 @@ impl GrfProcessingState {
         for i in 0..numsets {
             // SAFETY: The module's contract; the borrow ends with the statement.
             let spritesets = unsafe { &mut *SPRITESETS.get() };
-            let set = spritesets[usize::from(feature.0)]
+            let set = spritesets[usize::from(feature.to_underlying())]
                 .entry(first_set.wrapping_add(i))
                 .or_insert(SpriteSet {
                     sprite: 0,
@@ -209,7 +210,7 @@ impl GrfProcessingState {
         assert_with(|| feature < GrfSpecFeature::GSF_END);
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
-        !spritesets[usize::from(feature.0)].is_empty()
+        !spritesets[usize::from(feature.to_underlying())].is_empty()
     }
 
     /// `IsValidSpriteSet`: check whether a specific set is defined. Spritesets with zero
@@ -218,7 +219,7 @@ impl GrfProcessingState {
         assert_with(|| feature < GrfSpecFeature::GSF_END);
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
-        spritesets[usize::from(feature.0)].contains_key(&set)
+        spritesets[usize::from(feature.to_underlying())].contains_key(&set)
     }
 
     /// `GetSprite`: returns the first sprite of a spriteset.
@@ -226,7 +227,7 @@ impl GrfProcessingState {
         assert_with(|| Self::is_valid_sprite_set(feature, set));
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
-        spritesets[usize::from(feature.0)][&set].sprite
+        spritesets[usize::from(feature.to_underlying())][&set].sprite
     }
 
     /// `GetNumEnts`: returns the number of sprites in a spriteset.
@@ -234,7 +235,7 @@ impl GrfProcessingState {
         assert_with(|| Self::is_valid_sprite_set(feature, set));
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
-        spritesets[usize::from(feature.0)][&set].num_sprites
+        spritesets[usize::from(feature.to_underlying())][&set].num_sprites
     }
 }
 
@@ -256,7 +257,7 @@ pub extern "C" fn openttd_rust_grf_add_sets(
     numents: u32,
 ) {
     GrfProcessingState::add_sprite_sets(
-        GrfSpecFeature(feature),
+        GrfSpecFeature::from_underlying(feature),
         first_sprite,
         first_set,
         numsets,
@@ -268,9 +269,9 @@ pub extern "C" fn openttd_rust_grf_add_sets(
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_has_sets_abi(feature: u8) -> u8 {
-    u8::from(GrfProcessingState::has_valid_sprite_sets(GrfSpecFeature(
-        feature,
-    )))
+    u8::from(GrfProcessingState::has_valid_sprite_sets(
+        GrfSpecFeature::from_underlying(feature),
+    ))
 }
 
 /// [`GrfProcessingState::is_valid_sprite_set`] for C++'s view.
@@ -278,7 +279,7 @@ pub extern "C" fn openttd_rust_grf_has_sets_abi(feature: u8) -> u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_has_set_abi(feature: u8, set: u32) -> u8 {
     u8::from(GrfProcessingState::is_valid_sprite_set(
-        GrfSpecFeature(feature),
+        GrfSpecFeature::from_underlying(feature),
         set,
     ))
 }
@@ -287,14 +288,14 @@ pub extern "C" fn openttd_rust_grf_has_set_abi(feature: u8, set: u32) -> u8 {
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_set_sprite(feature: u8, set: u32) -> SpriteID {
-    GrfProcessingState::get_sprite(GrfSpecFeature(feature), set)
+    GrfProcessingState::get_sprite(GrfSpecFeature::from_underlying(feature), set)
 }
 
 /// [`GrfProcessingState::get_num_ents`] for C++'s view.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_set_size(feature: u8, set: u32) -> u32 {
-    GrfProcessingState::get_num_ents(GrfSpecFeature(feature), set)
+    GrfProcessingState::get_num_ents(GrfSpecFeature::from_underlying(feature), set)
 }
 
 /// `GRFLocation`: a GRF ID and a pseudo sprite number. The derived order is the original's
@@ -326,8 +327,8 @@ static TTDPATCH_FLAGS: GameState<[u32; 8]> = GameState::new([0; 8]);
 static GRM_ENGINES: GameState<[u32; 256]> = GameState::new([0; 256]);
 
 /// `_grm_cargoes`: contains the GRF ID of the owner of a cargo if it has been reserved.
-static GRM_CARGOES: GameState<[u32; CargoType::NUM_CARGO.0 as usize * 2]> =
-    GameState::new([0; CargoType::NUM_CARGO.0 as usize * 2]);
+static GRM_CARGOES: GameState<[u32; CargoType::NUM_CARGO.base() as usize * 2]> =
+    GameState::new([0; CargoType::NUM_CARGO.base() as usize * 2]);
 
 /// `_grm_sprites`.
 static GRM_SPRITES: GameState<BTreeMap<GRFLocation, (SpriteID, u16)>> =
@@ -570,7 +571,7 @@ pub struct Services {
 impl Services {
     /// `GRFConfig::flags`.
     pub(crate) fn flags(&self, config: *const GRFConfig) -> GRFConfigFlags {
-        GRFConfigFlags((self.flags)(config))
+        GRFConfigFlags::from_base((self.flags)(config))
     }
 
     /// The shared table.
@@ -878,7 +879,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     // Reset the industries structures
     unsafe {
         crate::industry::definitions::reset(
-            LandscapeType(s.shared().settings().climate.read()),
+            LandscapeType::from_underlying(s.shared().settings().climate.read()),
             &*s.industry,
         );
     }
@@ -917,22 +918,24 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     // Set up the default cargo types
     crate::cargo_registry::setup_cargo_for_climate(
         s.cargo(),
-        LandscapeType(unsafe { s.shared().settings().climate.read() }),
+        LandscapeType::from_underlying(unsafe { s.shared().settings().climate.read() }),
     );
 
     // Reset misc GRF features and train list display variables
-    (s.global().set_misc_grf_features)(GrfMiscBits(0).0);
+    (s.global().set_misc_grf_features)(GrfMiscBits::from_base(0).base());
 
     let settings = s.shared().settings();
     unsafe {
         settings.has_2cc.write(false);
         settings
             .used_liveries
-            .write(1 << LiveryScheme::LS_DEFAULT.0);
-        settings.shore.write(ShoreReplacement::SHORE_REPLACE_NONE.0);
+            .write(1 << LiveryScheme::LS_DEFAULT.to_underlying());
+        settings
+            .shore
+            .write(ShoreReplacement::SHORE_REPLACE_NONE.to_underlying());
         settings
             .tram
-            .write(TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE.0);
+            .write(TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE.to_underlying());
     }
 
     // Clear all GRF overrides
@@ -1347,26 +1350,26 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
         // Tests that ignore 'param'
         match condtype {
             0x0B => !is_valid_cargo_type(crate::cargo_registry::get_cargo_type_by_label(
-                CargoLabel(cond_val.swap_bytes()),
+                CargoLabel::from_base(cond_val.swap_bytes()),
             )),
             0x0C => is_valid_cargo_type(crate::cargo_registry::get_cargo_type_by_label(
-                CargoLabel(cond_val.swap_bytes()),
+                CargoLabel::from_base(cond_val.swap_bytes()),
             )),
             0x0D => {
                 crate::type_registry::get_rail_type_by_label(
-                    RailTypeLabel(cond_val.swap_bytes()),
+                    RailTypeLabel::from_base(cond_val.swap_bytes()),
                     true,
                 ) == RailType::INVALID_RAILTYPE
             }
             0x0E => {
                 crate::type_registry::get_rail_type_by_label(
-                    RailTypeLabel(cond_val.swap_bytes()),
+                    RailTypeLabel::from_base(cond_val.swap_bytes()),
                     true,
                 ) != RailType::INVALID_RAILTYPE
             }
             0x0F => {
                 let rt = crate::type_registry::get_road_type_by_label(
-                    RoadTypeLabel(cond_val.swap_bytes()),
+                    RoadTypeLabel::from_base(cond_val.swap_bytes()),
                     true,
                 );
                 rt == RoadType::INVALID_ROADTYPE
@@ -1374,14 +1377,14 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
             }
             0x10 => {
                 let rt = crate::type_registry::get_road_type_by_label(
-                    RoadTypeLabel(cond_val.swap_bytes()),
+                    RoadTypeLabel::from_base(cond_val.swap_bytes()),
                     true,
                 );
                 rt != RoadType::INVALID_ROADTYPE && crate::road::availability::road_type_is_road(rt)
             }
             0x11 => {
                 let rt = crate::type_registry::get_road_type_by_label(
-                    RoadTypeLabel(cond_val.swap_bytes()),
+                    RoadTypeLabel::from_base(cond_val.swap_bytes()),
                     true,
                 );
                 rt == RoadType::INVALID_ROADTYPE
@@ -1389,7 +1392,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
             }
             0x12 => {
                 let rt = crate::type_registry::get_road_type_by_label(
-                    RoadTypeLabel(cond_val.swap_bytes()),
+                    RoadTypeLabel::from_base(cond_val.swap_bytes()),
                     true,
                 );
                 rt != RoadType::INVALID_ROADTYPE && crate::road::availability::road_type_is_tram(rt)
@@ -1664,7 +1667,7 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
         version,
         grfid.swap_bytes(),
         Bytes(&str_make_valid(name)),
-        if (s.global().palette)(config.cast()) & GRFPalette::GRFP_USE_MASK.0 != 0 {
+        if (s.global().palette)(config.cast()) & GRFPalette::GRFP_USE_MASK.to_underlying() != 0 {
             "Windows"
         } else {
             "DOS"
@@ -2032,7 +2035,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             } else {
                 // GRF Resource Management
                 let op = src1 as u8;
-                let feature = GrfSpecFeature(gb(data, 8, 8) as u8);
+                let feature = GrfSpecFeature::from_underlying(gb(data, 8, 8) as u8);
                 let count = gb(data, 16, 16) as u16;
 
                 // SAFETY: The module's contract; each access ends with its statement.
@@ -2092,7 +2095,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                 }
                             } else {
                                 let engine = s.engine();
-                                let vt = VehicleType(feature.0);
+                                let vt = VehicleType::from_underlying(feature.to_underlying());
                                 // SAFETY: `_engine_offsets[feature]` is an index into
                                 // `_grm_engines`, as the original's span begins there.
                                 let grm = unsafe {
@@ -2156,7 +2159,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                             src1 = perform_grm(
                                 s,
                                 grm,
-                                CargoType::NUM_CARGO.0 as usize * 2,
+                                CargoType::NUM_CARGO.base() as usize * 2,
                                 count,
                                 op,
                                 target,
@@ -2168,7 +2171,11 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                         }
 
                         _ => {
-                            grf_msg!(1, "ParamSet: GRM: Unsupported feature 0x{:X}", feature.0);
+                            grf_msg!(
+                                1,
+                                "ParamSet: GRM: Unsupported feature 0x{:X}",
+                                feature.to_underlying()
+                            );
                             return Ok(());
                         }
                     }
@@ -2267,7 +2274,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
 
         // Miscellaneous GRF features
         0x9E => {
-            let mut bits = GrfMiscBits(res as u8);
+            let mut bits = GrfMiscBits::from_base(res as u8);
 
             // Set train list engine width
             cur_grffile(s).set_traininfo_vehicle_width(
@@ -2287,14 +2294,14 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             {
                 let safe_bits = GrfMiscBits::from_element(GrfMiscBit::SecondRockyTileSet);
 
-                let mut misc_grf_features = GrfMiscBits((global.misc_grf_features)());
+                let mut misc_grf_features = GrfMiscBits::from_base((global.misc_grf_features)());
                 misc_grf_features.reset_all(safe_bits);
-                (global.set_misc_grf_features)(misc_grf_features.0);
-                let mut misc_grf_features = GrfMiscBits((global.misc_grf_features)());
+                (global.set_misc_grf_features)(misc_grf_features.base());
+                let mut misc_grf_features = GrfMiscBits::from_base((global.misc_grf_features)());
                 misc_grf_features.set_all(bits & safe_bits);
-                (global.set_misc_grf_features)(misc_grf_features.0);
+                (global.set_misc_grf_features)(misc_grf_features.base());
             } else {
-                (global.set_misc_grf_features)(bits.0);
+                (global.set_misc_grf_features)(bits.base());
             }
         }
 
@@ -2482,7 +2489,7 @@ fn invoke_grf_action_handler(
         7,
         "DecodeSpecialSprite: Handling action 0x{:02X} in stage {}",
         action,
-        stage.0
+        stage.to_underlying()
     );
     match (action, stage) {
         (0x00, G::GLS_SAFETYSCAN) => crate::newgrf_act0::safe_change_info(s, buf),
@@ -2826,7 +2833,7 @@ fn load_new_grf_file(
     }
 
     let needs_palette_remap =
-        (s.global().palette)(config.cast()) & GRFPalette::GRFP_USE_MASK.0 != 0;
+        (s.global().palette)(config.cast()) & GRFPalette::GRFP_USE_MASK.to_underlying() != 0;
     if temporary.is_null() {
         let file = (s.open_cached)(filename, subdir, needs_palette_remap);
         load_new_grf_file_from_file(s, config, stage, file);
@@ -3051,7 +3058,9 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
         ));
         timer::set_calendar_date_fract(0);
 
-        timer::set_economy_year(EconomyYear(s.shared().settings().starting_year().base()));
+        timer::set_economy_year(EconomyYear::from_base(
+            s.shared().settings().starting_year().base(),
+        ));
         timer::set_economy_date(crate::timer_game_economy::convert_ymd_to_date(
             s.clocks,
             timer::economy_year(),
@@ -3204,7 +3213,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
             }
         }
-        stage = GrfLoadingStage(stage.0 + 1);
+        stage.increment();
     }
 
     // We've finished reading files.

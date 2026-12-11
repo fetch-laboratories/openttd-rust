@@ -23,7 +23,7 @@ pub(crate) struct WaterFeatureRef<'a> {
 pub(crate) fn water_feature(shared: &Shared, feature: CanalFeature) -> WaterFeatureRef<'_> {
     WaterFeatureRef {
         shared,
-        water_feature: (shared.water_feature)(feature.0),
+        water_feature: (shared.water_feature)(feature.to_underlying()),
     }
 }
 

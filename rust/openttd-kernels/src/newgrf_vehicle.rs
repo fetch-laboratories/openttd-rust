@@ -220,12 +220,14 @@ impl VehicleRef {
     /// `Vehicle::build_year`: year the vehicle has been built.
     pub(crate) fn build_year(self, r: &Services) -> crate::timer_game_calendar::CalendarYear {
         // SAFETY: The slot reads the live record's shell.
-        crate::timer_game_calendar::CalendarYear(unsafe { (r.build_year)(self.0.as_ptr()) })
+        crate::timer_game_calendar::CalendarYear::from_base(unsafe {
+            (r.build_year)(self.0.as_ptr())
+        })
     }
     /// `Vehicle::date_of_last_service_newgrf`: date of the last service for `NewGRF` purposes.
     pub(crate) fn date_of_last_service_newgrf(self, r: &Services) -> CalendarDate {
         // SAFETY: As `build_year`.
-        CalendarDate(unsafe { (r.date_of_last_service_newgrf)(self.0.as_ptr()) })
+        CalendarDate::from_base(unsafe { (r.date_of_last_service_newgrf)(self.0.as_ptr()) })
     }
     /// `Vehicle::load_unload_ticks`: ticks to wait before starting next cycle.
     pub(crate) fn load_unload_ticks(self, r: &Services) -> u16 {
@@ -256,12 +258,14 @@ impl VehicleRef {
     /// random bits.
     pub(crate) fn waiting_random_triggers(self, r: &Services) -> VehicleRandomTriggers {
         // SAFETY: As `build_year`.
-        VehicleRandomTriggers(unsafe { (r.waiting_random_triggers)(self.0.as_ptr()) })
+        VehicleRandomTriggers::from_base(unsafe { (r.waiting_random_triggers)(self.0.as_ptr()) })
     }
     /// Store `Vehicle::waiting_random_triggers`.
     pub(crate) fn set_waiting_random_triggers(self, r: &Services, value: VehicleRandomTriggers) {
         // SAFETY: As `build_year`.
-        unsafe { (r.set_waiting_random_triggers)(self.0.as_ptr(), value.0) };
+        unsafe {
+            (r.set_waiting_random_triggers)(self.0.as_ptr(), value.base());
+        }
     }
 }
 
@@ -753,16 +757,21 @@ fn livery_helper(
             }
             // SAFETY: The slot reads the engine and company the original passes.
             unsafe {
-                (s.get_engine_livery)(engine.0, company, EngineID::INVALID.0, ptr::null_mut())
+                (s.get_engine_livery)(
+                    engine.base(),
+                    company,
+                    EngineID::INVALID.base(),
+                    ptr::null_mut(),
+                )
             }
         }
         Some(v) if v.is_ground_vehicle() => {
             // SAFETY: As above; `v` is a live ground vehicle.
             unsafe {
                 (s.get_engine_livery)(
-                    v.engine_type().0,
-                    v.owner().0,
-                    v.gcache().first_engine().0,
+                    v.engine_type().base(),
+                    v.owner().base(),
+                    v.gcache().first_engine().base(),
                     v.0.as_ptr(),
                 )
             }
@@ -771,9 +780,9 @@ fn livery_helper(
             // SAFETY: As above; `v` is a live vehicle.
             unsafe {
                 (s.get_engine_livery)(
-                    v.engine_type().0,
-                    v.owner().0,
-                    EngineID::INVALID.0,
+                    v.engine_type().base(),
+                    v.owner().base(),
+                    EngineID::INVALID.base(),
                     v.0.as_ptr(),
                 )
             }
@@ -837,7 +846,7 @@ fn cargo_spec(cargo_type: CargoType) -> crate::cargotype::CargoSpecRef<'static> 
 fn cargo_classes(cargo_type: CargoType) -> u16 {
     cargo_spec_get(crate::cargo_registry::services(), cargo_type)
         .classes()
-        .0
+        .base()
 }
 
 /// `object->ro.grffile`, which the original dereferences without a test.
@@ -930,12 +939,12 @@ unsafe fn vehicle_get_variable(
             unsafe {
                 if !has_bit(
                     (*grf_cache).cache_valid,
-                    NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.0,
+                    NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.to_underlying(),
                 ) {
                     (*grf_cache).position_consist_length = position_helper(v, false);
                     set_bit8(
                         &mut (*grf_cache).cache_valid,
-                        NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.0,
+                        NewGRFCacheValidValues::NCVV_POSITION_CONSIST_LENGTH.to_underlying(),
                     );
                 }
                 return (*grf_cache).position_consist_length;
@@ -948,12 +957,12 @@ unsafe fn vehicle_get_variable(
             unsafe {
                 if !has_bit(
                     (*grf_cache).cache_valid,
-                    NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.0,
+                    NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.to_underlying(),
                 ) {
                     (*grf_cache).position_same_id_length = position_helper(v, true);
                     set_bit8(
                         &mut (*grf_cache).cache_valid,
-                        NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.0,
+                        NewGRFCacheValidValues::NCVV_POSITION_SAME_ID_LENGTH.to_underlying(),
                     );
                 }
                 return (*grf_cache).position_same_id_length;
@@ -966,11 +975,11 @@ unsafe fn vehicle_get_variable(
             let valid = unsafe {
                 has_bit(
                     (*grf_cache).cache_valid,
-                    NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.0,
+                    NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.to_underlying(),
                 )
             };
             if !valid {
-                let mut common_cargoes = [0_u8; CargoType::NUM_CARGO.0 as usize];
+                let mut common_cargoes = [0_u8; CargoType::NUM_CARGO.base() as usize];
                 let mut cargo_classes_bits: u8 = 0;
                 let mut user_def_data: u8 = 0;
 
@@ -988,7 +997,7 @@ unsafe fn vehicle_get_variable(
 
                     let cargo_type = part.cargo_type(s);
                     cargo_classes_bits |= cargo_classes(cargo_type) as u8;
-                    let count = &mut common_cargoes[usize::from(cargo_type.0)];
+                    let count = &mut common_cargoes[usize::from(cargo_type.base())];
                     *count = count.wrapping_add(1);
                 }
 
@@ -996,7 +1005,7 @@ unsafe fn vehicle_get_variable(
                 let cargo_it = max_element(&common_cargoes);
                 /* Return INVALID_CARGO if nothing is carried */
                 let common_cargo_type = if common_cargoes[cargo_it] == 0 {
-                    CargoType::INVALID_CARGO.0
+                    CargoType::INVALID_CARGO.base()
                 } else {
                     cargo_it as u8
                 };
@@ -1007,7 +1016,7 @@ unsafe fn vehicle_get_variable(
                 while let Some(part) = u {
                     u = part.next();
                     /* Skip empty engines and engines not carrying common_cargo_type */
-                    if part.cargo_type(s).0 != common_cargo_type
+                    if part.cargo_type(s).base() != common_cargo_type
                         || !crate::engine_capabilities::can_carry_cargo((s.vehicle.engine)(part))
                     {
                         continue;
@@ -1036,7 +1045,7 @@ unsafe fn vehicle_get_variable(
                         | (u32::from(user_def_data) << 24);
                     set_bit8(
                         &mut (*grf_cache).cache_valid,
-                        NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.0,
+                        NewGRFCacheValidValues::NCVV_CONSIST_CARGO_INFORMATION.to_underlying(),
                     );
                 }
             }
@@ -1056,20 +1065,21 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile_or_none(s, ro) };
-            let common_bitnum = if CargoType(common_cargo_type) == CargoType::INVALID_CARGO {
-                0xFF
-            } else {
-                match grffile {
-                    Some(grffile) if grffile.grf_version() >= 8 => {
-                        grffile.cargo_map(CargoType(common_cargo_type))
+            let common_bitnum =
+                if CargoType::from_base(common_cargo_type) == CargoType::INVALID_CARGO {
+                    0xFF
+                } else {
+                    match grffile {
+                        Some(grffile) if grffile.grf_version() >= 8 => {
+                            grffile.cargo_map(CargoType::from_base(common_cargo_type))
+                        }
+                        _ => cargo_spec_get(
+                            crate::cargo_registry::services(),
+                            CargoType::from_base(common_cargo_type),
+                        )
+                        .bitnum(),
                     }
-                    _ => cargo_spec_get(
-                        crate::cargo_registry::services(),
-                        CargoType(common_cargo_type),
-                    )
-                    .bitnum(),
-                }
-            };
+                };
 
             return (consist_cargo_information & 0xFFFF_00FF) | u32::from(common_bitnum) << 8;
         }
@@ -1080,14 +1090,14 @@ unsafe fn vehicle_get_variable(
             unsafe {
                 if !has_bit(
                     (*grf_cache).cache_valid,
-                    NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.0,
+                    NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.to_underlying(),
                 ) {
                     let livery = livery_helper(s, v.engine_type(), Some(v));
                     (*grf_cache).company_information =
                         crate::newgrf_commons::get_company_info(shared, v.owner(), livery);
                     set_bit8(
                         &mut (*grf_cache).cache_valid,
-                        NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.0,
+                        NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION.to_underlying(),
                     );
                 }
                 return (*grf_cache).company_information;
@@ -1107,7 +1117,8 @@ unsafe fn vehicle_get_variable(
             // SAFETY: An aircraft has its shadow.
             let w = unsafe { v.next_unchecked() };
             let altitude = clamp_to_u16(i64::from(v.z_pos().wrapping_sub(w.z_pos()))); // Aircraft height - shadow height
-            let mut airporttype = crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.0;
+            let mut airporttype =
+                crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying();
 
             let leaves = s.aircraft();
             let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
@@ -1117,7 +1128,7 @@ unsafe fn vehicle_get_variable(
                 airporttype = (airports.ttd_airport_type)(
                     crate::station_base::station_airport_get_spec(st.cast(), airports),
                 )
-                .0;
+                .to_underlying();
             }
 
             return (u32::from(clamp_to_u8(i64::from(altitude))) << 8) | u32::from(airporttype);
@@ -1149,9 +1160,9 @@ unsafe fn vehicle_get_variable(
 
             let encode = |d: DirDiff| {
                 u32::from(if d > DirDiff::DIRDIFF_REVERSE {
-                    d.0 | 8
+                    d.to_underlying() | 8
                 } else {
-                    d.0
+                    d.to_underlying()
                 })
             };
             return (encode(t) << 16) | (encode(b) << 8) | encode(f);
@@ -1178,13 +1189,13 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile(s, ro) };
-            return (u32::from(cs.classes().0) << 16)
+            return (u32::from(cs.classes().base()) << 16)
                 | (cargo_weight(cs) << 8)
                 | u32::from(grffile.cargo_map(cargo_type));
         }
 
         // Vehicle Type Info
-        0x48 => return u32::from((s.vehicle.engine)(v).flags().0),
+        0x48 => return u32::from((s.vehicle.engine)(v).flags().base()),
         0x49 => return v.build_year(s).base() as u32,
 
         0x4A => match v.vehicle_type() {
@@ -1247,7 +1258,7 @@ unsafe fn vehicle_get_variable(
             let valid = unsafe {
                 has_bit(
                     (*grf_cache).cache_valid,
-                    NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.0,
+                    NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.to_underlying(),
                 )
             };
             if !valid {
@@ -1271,7 +1282,7 @@ unsafe fn vehicle_get_variable(
                         u32::from(artic_before) | u32::from(artic_after) << 8;
                     set_bit8(
                         &mut (*grf_cache).cache_valid,
-                        NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.0,
+                        NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE.to_underlying(),
                     );
                 }
             }
@@ -1373,9 +1384,9 @@ unsafe fn vehicle_get_variable(
                 } else {
                     dir_difference(v.direction(), u.direction(), check)
                 }
-                .0,
+                .to_underlying(),
             );
-            if ret > u32::from(DirDiff::DIRDIFF_REVERSE.0) {
+            if ret > u32::from(DirDiff::DIRDIFF_REVERSE.to_underlying()) {
                 ret |= 0x08;
             }
 
@@ -1568,22 +1579,22 @@ unsafe fn vehicle_get_variable(
      * (see http://marcin.ttdpatch.net/sv1codec/TTD-locations.html#_VehicleArray)
      */
     match variable.wrapping_sub(0x80) {
-        0x00 => return u32::from(v.vehicle_type().0) + 0x10,
+        0x00 => return u32::from(v.vehicle_type().to_underlying()) + 0x10,
         0x01 => return map_old_sub_type(v),
         0x02 => {} // not implemented
         0x03 => {} // not implemented
-        0x04 => return v.index(s).0,
-        0x05 => return gb(v.index(s).0, 8, 8),
+        0x04 => return v.index(s).base(),
+        0x05 => return gb(v.index(s).base(), 8, 8),
         0x06 => {} // not implemented
         0x07 => {} // not implemented
         0x08 => {} // not implemented
         0x09 => {} // not implemented
         0x0A => return u32::from(v.current_order().map_old_order()),
-        0x0B => return u32::from(v.current_order().destination().0),
+        0x0B => return u32::from(v.current_order().destination().base()),
         0x0C => {
-            return u32::from(crate::orders::get_num_orders(v, s.vehicle.orders()).0);
+            return u32::from(crate::orders::get_num_orders(v, s.vehicle.orders()).base());
         }
-        0x0D => return u32::from(v.cur_real_order_index().0),
+        0x0D => return u32::from(v.cur_real_order_index().base()),
         0x0E => {} // not implemented
         0x0F => {} // not implemented
         0x10 | 0x11 => {
@@ -1617,7 +1628,7 @@ unsafe fn vehicle_get_variable(
         }
         0x14 => return u32::from(v.get_service_interval(s)),
         0x15 => return gb(u32::from(v.get_service_interval(s)), 8, 8),
-        0x16 => return u32::from(v.last_station_visited().0),
+        0x16 => return u32::from(v.last_station_visited().base()),
         0x17 => return u32::from(v.tick_counter()),
         0x18 | 0x19 => {
             let max_speed: u32 = match v.vehicle_type() {
@@ -1649,7 +1660,7 @@ unsafe fn vehicle_get_variable(
                 } else {
                     v.direction()
                 }
-                .0,
+                .to_underlying(),
             );
         }
         0x20 => {}        // not implemented
@@ -1670,7 +1681,7 @@ unsafe fn vehicle_get_variable(
         0x2F => {}        // not implemented
         0x30 => {}        // not implemented
         0x31 => {}        // not implemented
-        0x32 => return u32::from(v.vehstatus().0),
+        0x32 => return u32::from(v.vehstatus().base()),
         0x33 => return 0, // non-existent high byte of vehstatus
         0x34 => {
             return if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
@@ -1693,7 +1704,7 @@ unsafe fn vehicle_get_variable(
         0x36 => return u32::from(v.subspeed()),
         0x37 => return u32::from(v.acceleration()),
         0x38 => {} // not implemented
-        0x39 => return u32::from(v.cargo_type(s).0),
+        0x39 => return u32::from(v.cargo_type(s).base()),
         0x3A => return u32::from(v.cargo_cap()),
         0x3B => return gb(u32::from(v.cargo_cap()), 8, 8),
         // SAFETY: The shell's live list.
@@ -1709,7 +1720,7 @@ unsafe fn vehicle_get_variable(
         }
         0x3E => {
             // SAFETY: As 0x3C.
-            return u32::from(unsafe { (*v.cargo(s)).get_first_station(s.cargo_storage()) }.0);
+            return u32::from(unsafe { (*v.cargo(s)).get_first_station(s.cargo_storage()) }.base());
         }
         0x3F => {
             // SAFETY: As 0x3C.
@@ -1733,7 +1744,8 @@ unsafe fn vehicle_get_variable(
         0x48 => {
             use crate::vehicle_func::CustomVehicleSpriteNum;
             if v.vehicle_type() != VehicleType::VEH_TRAIN
-                || u32::from(v.spritenum(s)) != CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0
+                || u32::from(v.spritenum(s))
+                    != CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
             {
                 return u32::from(v.spritenum(s));
             }
@@ -1741,9 +1753,9 @@ unsafe fn vehicle_get_variable(
                 .flags()
                 .test(crate::train::VehicleRailFlag::Flipped)
             {
-                CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM_REVERSED.0
+                CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM_REVERSED.to_underlying()
             } else {
-                CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0
+                CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
             };
         }
 
@@ -1805,7 +1817,7 @@ unsafe fn vehicle_get_variable(
                 None => VehicleID::INVALID,
                 Some(next) => next.index(s),
             }
-            .0;
+            .base();
         }
         0x5B => {} // not implemented
         0x5C => return clamp_to_i32(v.value(s)) as u32,
@@ -1852,14 +1864,14 @@ unsafe fn vehicle_get_variable(
         VehicleType::VEH_TRAIN => {
             let t = crate::train::Handle::from_vehicle(v);
             match variable.wrapping_sub(0x80) {
-                0x62 => return u32::from(t.track().0),
+                0x62 => return u32::from(t.track().to_underlying()),
                 0x66 => {
                     return u32::from(
-                        crate::base_bitset_type::get_nth_set_bit(t.railtypes().0, 0)
+                        crate::base_bitset_type::get_nth_set_bit(t.railtypes().base(), 0)
                             .map_or(crate::rail_type::RailType::INVALID_RAILTYPE, |bit| {
-                                crate::rail_type::RailType(bit)
+                                crate::rail_type::RailType::from_underlying(bit)
                             })
-                            .0,
+                            .to_underlying(),
                     );
                 }
                 0x73 => {
@@ -1870,8 +1882,8 @@ unsafe fn vehicle_get_variable(
                 0x75 => return gb(v.gcache().cached_power(), 8, 24),
                 0x76 => return gb(v.gcache().cached_power(), 16, 16),
                 0x77 => return gb(v.gcache().cached_power(), 24, 8),
-                0x7C => return v.first().index(s).0,
-                0x7D => return gb(v.first().index(s).0, 8, 8),
+                0x7C => return v.first().index(s).base(),
+                0x7D => return gb(v.first().index(s).base(), 8, 8),
                 0x7F => return 0, // Used for vehicle reversing hack in TTDP
                 _ => {}
             }
@@ -1897,7 +1909,7 @@ unsafe fn vehicle_get_variable(
         VehicleType::VEH_SHIP => {
             let ship = crate::ship_control::Ship::from_vehicle(v);
             if variable.wrapping_sub(0x80) == 0x62 {
-                return u32::from(ship.state().0);
+                return u32::from(ship.state().to_underlying());
             }
         }
 
@@ -1918,7 +1930,7 @@ unsafe fn vehicle_get_variable(
         1,
         "Unhandled vehicle variable 0x{:X}, type 0x{:X}",
         variable,
-        u32::from(v.vehicle_type().0)
+        u32::from(v.vehicle_type().to_underlying())
     );
 
     // SAFETY: The caller's writable flag.
@@ -1960,7 +1972,7 @@ pub(crate) unsafe fn get_variable(
                 let livery = livery_helper(s, self_type, None);
                 return crate::newgrf_commons::get_company_info(
                     shared,
-                    crate::company_type::CompanyID((shared.current_company)()),
+                    crate::company_type::CompanyID::from_base((shared.current_company)()),
                     livery,
                 );
             }
@@ -1973,13 +1985,13 @@ pub(crate) unsafe fn get_variable(
                     let cs = cargo_spec(cargo_type);
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };
-                    return (u32::from(cs.classes().0) << 16)
+                    return (u32::from(cs.classes().base()) << 16)
                         | (cargo_weight(cs) << 8)
                         | u32::from(grffile.cargo_map(cargo_type));
                 }
                 return 0x0000_00FF;
             }
-            0x48 => return u32::from(engine().flags().0), // Vehicle Type Info
+            0x48 => return u32::from(engine().flags().base()), // Vehicle Type Info
             0x49 => return crate::timer_game_common::calendar_year().base() as u32, // 'Long' format build year
             0x4B => return crate::timer_game_common::calendar_date().base() as u32, // Long date of last service
 
@@ -2008,8 +2020,8 @@ pub(crate) unsafe fn get_variable(
             }
             0xC6 => return u32::from(engine().grf_prop().local_id()),
             0xC7 => return gb(u32::from(engine().grf_prop().local_id()), 8, 8),
-            0xDA => return VehicleID::INVALID.0, // Next vehicle
-            0xF2 => return 0,                    // Cargo subtype
+            0xDA => return VehicleID::INVALID.base(), // Next vehicle
+            0xF2 => return 0,                         // Cargo subtype
             _ => {}
         }
 
@@ -2024,14 +2036,14 @@ pub(crate) unsafe fn get_variable(
 
 impl RandomTriggersBase for VehicleRandomTriggers {
     fn base(self) -> u32 {
-        u32::from(self.0)
+        u32::from(self.base())
     }
     #[allow(
         clippy::cast_possible_truncation,
         reason = "static_cast<VehicleRandomTriggers> keeps the original's implicit C++ integer conversion"
     )]
     fn from_base(value: u32) -> Self {
-        Self(value as u8)
+        Self::from_base(value as u8)
     }
 }
 
@@ -2379,7 +2391,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
     // SAFETY: The caller's contract.
     unsafe {
         vehicle_get_scope(
-            VarSpriteGroupScope(scope),
+            VarSpriteGroupScope::from_underlying(scope),
             relative,
             self_scope,
             parent_scope,
@@ -2387,7 +2399,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_resolver_scope(
             cached_relative_count,
         )
     }
-    .0
+    .to_underlying()
 }
 
 /// `VehicleScopeResolver::SetVehicle`, for the C++ scope.
@@ -2536,9 +2548,9 @@ pub extern "C" fn openttd_rust_vehicle_wagon_override(
     overriding_engine: u16,
 ) -> *const SpriteGroup {
     crate::engine::bindings::get_wagon_override_sprite_set(
-        crate::engine_capabilities::get(s.capabilities, EngineID(engine)),
-        CargoType(cargo),
-        EngineID(overriding_engine),
+        crate::engine_capabilities::get(s.capabilities, EngineID::from_base(engine)),
+        CargoType::from_base(cargo),
+        EngineID::from_base(overriding_engine),
     )
 }
 
@@ -2635,10 +2647,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_callback(
         get_vehicle_callback_parent(
             s,
             &VehicleCallbackParent {
-                callback: CallbackID(callback),
+                callback: CallbackID::from_underlying(callback),
                 param1,
                 param2,
-                engine: EngineID(engine),
+                engine: EngineID::from_base(engine),
                 v,
                 parent: std::ptr::NonNull::new(parent).map(VehicleRef),
                 regs100,
@@ -2647,10 +2659,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_callback(
     } else {
         get_vehicle_callback(
             s,
-            CallbackID(callback),
+            CallbackID::from_underlying(callback),
             param1,
             param2,
-            EngineID(engine),
+            EngineID::from_base(engine),
             v,
             regs100,
         )
@@ -2682,7 +2694,7 @@ pub(crate) fn get_engine_property(
     let callback = get_vehicle_callback(
         s,
         CallbackID::CBID_VEHICLE_MODIFY_PROPERTY,
-        u32::from(property.0),
+        u32::from(property.to_underlying()),
         0,
         engine,
         v,
@@ -2715,8 +2727,8 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
 ) -> i32 {
     get_engine_property(
         s,
-        EngineID(engine),
-        PropertyID(property),
+        EngineID::from_base(engine),
+        PropertyID::from_underlying(property),
         orig_value,
         std::ptr::NonNull::new(v).map(VehicleRef),
         is_signed,
@@ -2780,7 +2792,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_build_probability(
     match test_vehicle_build_probability(
         s,
         std::ptr::NonNull::new(v).map(VehicleRef),
-        EngineID(engine),
+        EngineID::from_base(engine),
         BuildProbabilityType(r#type),
     ) {
         None => -1,
@@ -2928,7 +2940,11 @@ pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
     trigger: u8,
 ) {
     services_assert::native_check(!v.is_null());
-    trigger_vehicle_randomisation(s, VehicleRef::of(v), VehicleRandomTrigger(trigger));
+    trigger_vehicle_randomisation(
+        s,
+        VehicleRef::of(v),
+        VehicleRandomTrigger::from_underlying(trigger),
+    );
 }
 
 /// `FillNewGRFVehicleCache`: fill the `grf_cache` of the given vehicle.
@@ -2945,7 +2961,8 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
         (0x43, NewGRFCacheValidValues::NCVV_COMPANY_INFORMATION),
         (0x4D, NewGRFCacheValidValues::NCVV_POSITION_IN_VEHICLE),
     ];
-    const _: () = assert!(NewGRFCacheValidValues::NCVV_END.0 as usize == CACHE_ENTRIES.len());
+    const _: () =
+        assert!(NewGRFCacheValidValues::NCVV_END.to_underlying() as usize == CACHE_ENTRIES.len());
 
     let mut ro = VehicleResolverObject::new(
         s,
@@ -2963,7 +2980,7 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
     for (variable, bit) in CACHE_ENTRIES {
         /* Only resolve when the cache isn't valid. */
         // SAFETY: The module's contract; a field-sized load.
-        if has_bit(unsafe { (*grf_cache).cache_valid }, bit.0) {
+        if has_bit(unsafe { (*grf_cache).cache_valid }, bit.to_underlying()) {
             continue;
         }
         let mut stub = true;
@@ -2984,7 +3001,7 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
     // SAFETY: The module's contract; a field-sized load.
     let cache_valid = unsafe { (*grf_cache).cache_valid };
     services_assert::assert_with(|| {
-        u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.0) - 1
+        u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1
     });
 }
 
@@ -3237,7 +3254,7 @@ mod property_tests {
     extern "C" fn answer(_: *const SpriteGroup, ro: *mut ResolverObject) -> ResultValue {
         // SAFETY: The evaluator passes its live record.
         let (callback, param1) = unsafe { ((*ro).callback, (*ro).callback_param1) };
-        ASKED.set(Some((callback.0, param1)));
+        ASKED.set(Some((callback.to_underlying(), param1)));
         let answer = ANSWER.get();
         if answer == CALLBACK_FAILED {
             return ResolverResult::Monostate.into();
@@ -3290,8 +3307,8 @@ mod property_tests {
             assert_eq!(
                 ASKED.get(),
                 Some((
-                    CallbackID::CBID_VEHICLE_MODIFY_PROPERTY.0,
-                    u32::from(property.0)
+                    CallbackID::CBID_VEHICLE_MODIFY_PROPERTY.to_underlying(),
+                    u32::from(property.to_underlying())
                 ))
             );
             ANSWER.set(200);
@@ -3354,8 +3371,10 @@ mod assertion_tests {
         let record =
             crate::vehicle_base::VehicleRecord::new(std::ptr::null_mut(), VehicleType::VEH_TRAIN);
         // SAFETY: The test's fresh record.
-        unsafe { (*record).engine_type = EngineID(3) };
-        let self_scope = VehicleScopeResolver::new(EngineID(4), record, false);
+        unsafe {
+            (*record).engine_type = EngineID::from_base(3);
+        }
+        let self_scope = VehicleScopeResolver::new(EngineID::from_base(4), record, false);
         let mut ro = ResolverObject::new(std::ptr::null(), CallbackID::CBID_NO_CALLBACK, 0, 0);
         // SAFETY: The test's own records; the body ends at the assertion.
         unsafe {

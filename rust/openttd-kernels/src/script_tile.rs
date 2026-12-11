@@ -41,9 +41,11 @@ crate::enum_type::impl_underlying!(Slope, u32);
 impl Slope {
     /// Indicates the slope is steep (The corner opposite of the not-raised corner is raised
     /// two times).
-    pub const SLOPE_STEEP: Self = Self(crate::slope_type::Slope::SLOPE_STEEP.0 as u32);
+    pub const SLOPE_STEEP: Self =
+        Self(crate::slope_type::Slope::SLOPE_STEEP.to_underlying() as u32);
     /// Bit mask containing all 'simple' slopes. Does not appear as a slope.
-    pub const SLOPE_ELEVATED: Self = Self(crate::slope_type::Slope::SLOPE_ELEVATED.0 as u32);
+    pub const SLOPE_ELEVATED: Self =
+        Self(crate::slope_type::Slope::SLOPE_ELEVATED.to_underlying() as u32);
     /// An invalid slope.
     pub const SLOPE_INVALID: Self = Self(0xFFFF);
 }
@@ -65,10 +67,10 @@ crate::enum_type::impl_underlying!(TransportType, i32);
 impl TransportType {
     /// Tile with rail.
     pub const TRANSPORT_RAIL: Self =
-        Self(crate::transport_type::TransportType::TRANSPORT_RAIL.0 as i32);
+        Self(crate::transport_type::TransportType::TRANSPORT_RAIL.to_underlying() as i32);
     /// Tile with road.
     pub const TRANSPORT_ROAD: Self =
-        Self(crate::transport_type::TransportType::TRANSPORT_ROAD.0 as i32);
+        Self(crate::transport_type::TransportType::TRANSPORT_ROAD.to_underlying() as i32);
 }
 
 /// `ScriptTile::BuildType`: get the base cost for building/clearing several things.
@@ -136,7 +138,8 @@ pub(crate) fn is_buildable(w: &World<'_>, tile: TileIndex) -> bool {
                 return false;
             }
             if !crate::bitmath_func::has_exactly_one_bit(
-                w.get_road_bits(tile, RoadTramType::RTT_ROAD).0,
+                w.get_road_bits(tile, RoadTramType::RTT_ROAD)
+                    .to_underlying(),
             ) {
                 return false;
             }
@@ -242,7 +245,7 @@ pub(crate) fn is_station_tile(w: &World<'_>, tile: TileIndex) -> bool {
 /// `SLOPE_ELEVATED | SLOPE_STEEP | SLOPE_HALFTILE_MASK`, the last the in-game mask.
 const KNOWN_SLOPE_BITS: u32 = Slope::SLOPE_ELEVATED.0
     | Slope::SLOPE_STEEP.0
-    | crate::slope_type::Slope::SLOPE_HALFTILE_MASK.0 as u32;
+    | crate::slope_type::Slope::SLOPE_HALFTILE_MASK.to_underlying() as u32;
 
 /// `ScriptTile::IsSteepSlope`: check if a tile has a steep slope.
 #[allow(
@@ -254,7 +257,7 @@ pub(crate) fn is_steep_slope(slope: Slope) -> bool {
         return false;
     }
 
-    crate::slope_func::is_steep_slope(crate::slope_type::Slope(slope.0 as u8))
+    crate::slope_func::is_steep_slope(crate::slope_type::Slope::from_underlying(slope.0 as u8))
 }
 
 /// `ScriptTile::IsHalftileSlope`: check if a tile has a halftile slope.
@@ -267,7 +270,7 @@ pub(crate) fn is_halftile_slope(slope: Slope) -> bool {
         return false;
     }
 
-    crate::slope_func::is_halftile_slope(crate::slope_type::Slope(slope.0 as u8))
+    crate::slope_func::is_halftile_slope(crate::slope_type::Slope::from_underlying(slope.0 as u8))
 }
 
 /// `ScriptTile::HasTreeOnTile`: check if the tile has any tree on it.
@@ -351,7 +354,7 @@ pub(crate) fn get_terrain_type(w: &World<'_>, tile: TileIndex) -> TerrainType {
         return TerrainType::TERRAIN_NORMAL;
     }
 
-    match (w.shared.terrain_type)(tile.0) {
+    match (w.shared.terrain_type)(tile.base()) {
         1 => TerrainType::TERRAIN_DESERT,
         2 => TerrainType::TERRAIN_RAINFOREST,
         4 => TerrainType::TERRAIN_SNOW,
@@ -365,7 +368,7 @@ pub(crate) fn get_slope(w: &World<'_>, tile: TileIndex) -> Slope {
         return Slope::SLOPE_INVALID;
     }
 
-    Slope(u32::from(w.tile_slope(tile).0))
+    Slope(u32::from(w.tile_slope(tile).to_underlying()))
 }
 
 /// `ScriptTile::GetComplementSlope`: get the complement of the slope.
@@ -379,10 +382,13 @@ pub(crate) fn get_complement_slope(slope: Slope) -> Slope {
     }
 
     Slope(u32::from(
-        crate::slope_func::complement_slope(crate::slope_type::Slope(slope.0 as u8), |ok| {
-            crate::services_assert::native_check(ok);
-        })
-        .0,
+        crate::slope_func::complement_slope(
+            crate::slope_type::Slope::from_underlying(slope.0 as u8),
+            |ok| {
+                crate::services_assert::native_check(ok);
+            },
+        )
+        .to_underlying(),
     ))
 }
 
@@ -410,7 +416,7 @@ pub(crate) fn get_max_height(w: &World<'_>, tile: TileIndex) -> i64 {
     reason = "ScriptTile::GetCornerHeight's (::Corner)corner"
 )]
 pub(crate) fn get_corner_height(w: &World<'_>, tile: TileIndex, corner: Corner) -> i64 {
-    let game_corner = crate::slope_type::Corner(corner.0 as u8);
+    let game_corner = crate::slope_type::Corner::from_underlying(corner.0 as u8);
     if !w.is_valid_tile(tile) || !crate::slope_func::is_valid_corner(game_corner) {
         return -1;
     }
@@ -453,7 +459,7 @@ pub(crate) fn has_transport_type(
         return false;
     }
 
-    let mode = crate::transport_type::TransportType(transport_type.0 as u8);
+    let mode = crate::transport_type::TransportType::from_underlying(transport_type.0 as u8);
     let movement = crate::movement::table(w.shared);
     let status = |sub_mode| {
         movement.get_tile_track_status_in_world(
@@ -709,7 +715,7 @@ pub extern "C" fn openttd_rust_script_tile_corner_height(
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_owner(s: &Services, tile: TileIndex) -> i32 {
-    get_owner(&script_host::world(s), tile).0
+    get_owner(&script_host::world(s), tile).to_underlying()
 }
 
 /// `ScriptTile::HasTransportType`, as a C byte.
@@ -743,5 +749,5 @@ pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
     width: i64,
     height: i64,
 ) -> u32 {
-    plant_tree_rectangle(&script_host::world(s), tile, width, height).0
+    plant_tree_rectangle(&script_host::world(s), tile, width, height).base()
 }

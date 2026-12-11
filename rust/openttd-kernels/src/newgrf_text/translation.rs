@@ -393,7 +393,9 @@ pub(crate) fn translate_ttdpatch_codes(
             0x81 => {
                 let string = consumer.read_uint16_le();
                 builder.put_utf8(SCC_NEWGRF_STRINL);
-                builder.put_utf8(map_grf_string_id(s, grfid, GRFStringID(u32::from(string))).0);
+                builder.put_utf8(
+                    map_grf_string_id(s, grfid, GRFStringID::from_base(u32::from(string))).base(),
+                );
             }
             0x82..=0x84 => builder.put_utf8(SCC_NEWGRF_PRINT_WORD_DATE_LONG + c - 0x82),
             0x85 => builder.put_utf8(SCC_NEWGRF_DISCARD_WORD),
@@ -691,7 +693,7 @@ pub(super) mod tests {
                     language,
                     newlines,
                     input,
-                    StringControlCode(0x7f)
+                    StringControlCode::from_underlying(0x7f)
                 ),
                 expected,
                 "input {input:?}"
@@ -703,7 +705,14 @@ pub(super) mod tests {
         let mut expected = b"\xee\x80\xbd\x00\x02\xff\xff".to_vec();
         expected.extend_from_slice(&[b'D'; 510]);
         assert_eq!(
-            translate_ttdpatch_codes(&services, 123, 1, false, &saturated, StringControlCode(0)),
+            translate_ttdpatch_codes(
+                &services,
+                123,
+                1,
+                false,
+                &saturated,
+                StringControlCode::from_underlying(0)
+            ),
             expected
         );
         messages();
@@ -714,7 +723,7 @@ pub(super) mod tests {
                 1,
                 false,
                 b"a\x0d\x9a\x10\x07\x9a\x12\x9a\x22\x01",
-                StringControlCode(0)
+                StringControlCode::from_underlying(0)
             ),
             b"a "
         );

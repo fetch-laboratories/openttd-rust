@@ -129,10 +129,10 @@ impl Default for RailVehicleInfo {
     fn default() -> Self {
         Self {
             image_index: 0,
-            railveh_type: crate::engine_type::RailVehicleTypes::RAILVEH_WAGON.0,
+            railveh_type: crate::engine_type::RailVehicleTypes::RAILVEH_WAGON.to_underlying(),
             cost_factor: 0,
-            railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
-            intended_railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).0,
+            railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).base(),
+            intended_railtypes: RailTypes::from_element(RailType::RAILTYPE_RAIL).base(),
             ai_passenger_only: 0,
             max_speed: 0,
             power: 0,
@@ -143,7 +143,7 @@ impl Default for RailVehicleInfo {
             capacity: 0,
             pow_wag_power: 0,
             pow_wag_weight: 0,
-            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.0,
+            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.to_underlying(),
             shorten_factor: 0,
             tractive_effort: 0,
             air_drag: 0,
@@ -166,7 +166,7 @@ impl Default for RoadVehicleInfo {
             power: 0,
             tractive_effort: 0x4C,
             air_drag: 0,
-            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.0,
+            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.to_underlying(),
             shorten_factor: 0,
             roadtype: 0,
         }
@@ -183,7 +183,7 @@ impl Default for ShipVehicleInfo {
             capacity: 0,
             sfx: 0,
             old_refittable: false,
-            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.0,
+            visual_effect: crate::engine_type::VisualEffect::VE_DEFAULT.to_underlying(),
             ocean_speed_frac: 0,
             canal_speed_frac: 0,
         }
@@ -209,9 +209,9 @@ impl Default for EngineInfo {
             callback_mask: 0,
             retire_early: 0,
             extra_flags: 0,
-            string_id: crate::strings_type::StringID::INVALID_STRING_ID.0,
+            string_id: crate::strings_type::StringID::INVALID_STRING_ID.base(),
             cargo_age_period: 0,
-            variant_id: EngineID(0),
+            variant_id: EngineID::from_base(0),
         }
     }
 }
@@ -247,10 +247,10 @@ impl super::Lifecycle {
         this.r#type = r#type;
         this.bindings.grf_prop.local_id = local_id;
         this.list_position = local_id;
-        this.preview_company = crate::company_type::CompanyID::INVALID.0;
+        this.preview_company = crate::company_type::CompanyID::INVALID.base();
 
         /* Check if this base engine is within the original engine data range */
-        if local_id >= u16::from(defaults.counts[usize::from(r#type.0)]) {
+        if local_id >= u16::from(defaults.counts[usize::from(r#type.to_underlying())]) {
             /* Initialise default type-specific information. */
             match r#type {
                 VehicleType::VEH_TRAIN => {
@@ -282,12 +282,12 @@ impl super::Lifecycle {
             /* Set model life to maximum to make wagons available */
             this.info.base_life = 0xFF;
             /* Aircraft must have CT_INVALID as default, as there is no property */
-            this.info.cargo_type = CargoType::INVALID_CARGO.0;
+            this.info.cargo_type = CargoType::INVALID_CARGO.base();
             this.info.cargo_label = CargoLabelChoice {
                 value: if r#type == VehicleType::VEH_AIRCRAFT {
-                    CargoLabel::CT_INVALID.0
+                    CargoLabel::CT_INVALID.base()
                 } else {
-                    CargoLabel::CT_PASSENGERS.0
+                    CargoLabel::CT_PASSENGERS.base()
                 },
                 mixed: false,
             };
@@ -301,9 +301,10 @@ impl super::Lifecycle {
         /* Copy the original engine info for this slot */
         // SAFETY: The offset and local ID index the original `_orig_engine_info`.
         this.info = unsafe {
-            *defaults
-                .info
-                .add(usize::from(defaults.offsets[usize::from(r#type.0)]) + usize::from(local_id))
+            *defaults.info.add(
+                usize::from(defaults.offsets[usize::from(r#type.to_underlying())])
+                    + usize::from(local_id),
+            )
         };
 
         /* Copy the original engine data for this slot */
@@ -315,11 +316,13 @@ impl super::Lifecycle {
                 this.vehicle_info_type = r#type;
                 this.original_image_index = rvi.image_index;
                 this.info.string_id = STR_VEHICLE_NAME_TRAIN_ENGINE_RAIL_KIRBY_PAUL_TANK_STEAM
-                    .0
+                    .base()
                     .wrapping_add(u32::from(local_id));
 
                 /* Set the default model life of original wagons to "infinite" */
-                if RailVehicleTypes(rvi.railveh_type) == RailVehicleTypes::RAILVEH_WAGON {
+                if RailVehicleTypes::from_underlying(rvi.railveh_type)
+                    == RailVehicleTypes::RAILVEH_WAGON
+                {
                     this.info.base_life = 0xFF;
                 }
             }
@@ -331,7 +334,7 @@ impl super::Lifecycle {
                 this.vehicle_info_type = r#type;
                 this.original_image_index = rvi.image_index;
                 this.info.string_id = STR_VEHICLE_NAME_ROAD_VEHICLE_MPS_REGAL_BUS
-                    .0
+                    .base()
                     .wrapping_add(u32::from(local_id));
             }
 
@@ -342,7 +345,7 @@ impl super::Lifecycle {
                 this.vehicle_info_type = r#type;
                 this.original_image_index = svi.image_index;
                 this.info.string_id = STR_VEHICLE_NAME_SHIP_MPS_OIL_TANKER
-                    .0
+                    .base()
                     .wrapping_add(u32::from(local_id));
             }
 
@@ -353,7 +356,7 @@ impl super::Lifecycle {
                 this.vehicle_info_type = r#type;
                 this.original_image_index = avi.image_index;
                 this.info.string_id = STR_VEHICLE_NAME_AIRCRAFT_SAMPSON_U52
-                    .0
+                    .base()
                     .wrapping_add(u32::from(local_id));
             }
 
@@ -412,7 +415,10 @@ mod tests {
             unsafe {
                 openttd_rust_engine_construct(&raw mut record, &tables, kind, u16::MAX);
             }
-            assert_eq!(record.vehicle_info_type.0, kind.0);
+            assert_eq!(
+                record.vehicle_info_type.to_underlying(),
+                kind.to_underlying()
+            );
             assert!(!record.info.cargo_label.mixed);
             let extra = match kind {
                 VehicleType::VEH_TRAIN => {
@@ -432,12 +438,12 @@ mod tests {
             writeln!(
                 observed,
                 "prototype {} {} {} {} {} {} {}",
-                record.r#type.0,
+                record.r#type.to_underlying(),
                 record.info.base_life,
                 record.info.cargo_type,
                 record.info.cargo_label.value,
                 record.info.cargo_age_period,
-                record.info.variant_id.0,
+                record.info.variant_id.base(),
                 extra
             )
             .unwrap();

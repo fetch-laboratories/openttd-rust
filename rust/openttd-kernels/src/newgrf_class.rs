@@ -64,18 +64,18 @@ pub trait ClassIndex: Copy {
 }
 impl ClassIndex for crate::newgrf_station::StationClassID {
     fn from_index(index: u16) -> Self {
-        Self(index)
+        Self::from_underlying(index)
     }
     fn index(self) -> u16 {
-        self.0
+        self.to_underlying()
     }
 }
 impl ClassIndex for crate::newgrf_roadstop::RoadStopClassID {
     fn from_index(index: u16) -> Self {
-        Self(index)
+        Self::from_underlying(index)
     }
     fn index(self) -> u16 {
-        self.0
+        self.to_underlying()
     }
 }
 impl ClassIndex for crate::newgrf_airport::AirportClassID {
@@ -84,18 +84,18 @@ impl ClassIndex for crate::newgrf_airport::AirportClassID {
         reason = "static_cast<AirportClassID> narrows to the enum's uint8_t"
     )]
     fn from_index(index: u16) -> Self {
-        Self(index as u8)
+        Self::from_underlying(index as u8)
     }
     fn index(self) -> u16 {
-        u16::from(self.0)
+        u16::from(self.to_underlying())
     }
 }
 impl ClassIndex for crate::newgrf_object::ObjectClassID {
     fn from_index(index: u16) -> Self {
-        Self(index)
+        Self::from_underlying(index)
     }
     fn index(self) -> u16 {
-        self.0
+        self.to_underlying()
     }
 }
 
@@ -503,7 +503,9 @@ pub unsafe extern "C" fn openttd_rust_station_class_set_name(
     name: u32,
 ) {
     // SAFETY: The caller's spec contract.
-    unsafe { set_class_name(spec, StringID(name)) };
+    unsafe {
+        set_class_name(spec, StringID::from_base(name));
+    }
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[allow(unsafe_code)]
@@ -605,7 +607,9 @@ pub unsafe extern "C" fn openttd_rust_roadstop_class_set_name(
     name: u32,
 ) {
     // SAFETY: The caller's spec contract.
-    unsafe { set_class_name(spec, StringID(name)) };
+    unsafe {
+        set_class_name(spec, StringID::from_base(name));
+    }
 }
 /// `NewGRFClass::classes`, which `Classes()` and `Get` read in place.
 #[allow(unsafe_code)]
@@ -889,9 +893,9 @@ mod tests {
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
         let count = u16::try_from(ObjectClass::get_class_count()).unwrap();
         assert_eq!(count, 2);
-        ObjectClass::get(ObjectClassID(count - 1));
+        ObjectClass::get(ObjectClassID::from_underlying(count - 1));
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 0);
-        ObjectClass::get(ObjectClassID(count));
+        ObjectClass::get(ObjectClassID::from_underlying(count));
         assert_eq!(FAILED_ASSERTIONS.load(Ordering::Relaxed), 1);
     }
 
@@ -977,7 +981,7 @@ mod tests {
             AirportClass::assign((&raw mut second).cast());
         }
         assert_eq!(*SET_INDEX.lock().unwrap(), [0, 1]);
-        let class = AirportClass::get(AirportClassID(1));
+        let class = AirportClass::get(AirportClassID::from_underlying(1));
         assert_eq!(class.get_spec_count(), 2);
         assert_eq!(class.get_ui_spec_count(), 2);
         assert_eq!(class.get_spec(1), (&raw const second).cast());
@@ -997,14 +1001,15 @@ mod tests {
         _: *const crate::objects::ObjectSpec,
     ) -> *const crate::landscape_type::LandscapeTypes {
         static CLIMATE: crate::landscape_type::LandscapeTypes =
-            crate::landscape_type::LandscapeTypes(u8::MAX);
+            crate::landscape_type::LandscapeTypes::from_base(u8::MAX);
         &raw const CLIMATE
     }
     /// `&spec->flags` of a stand-in: no flags.
     extern "C" fn flags(
         _: *const crate::objects::ObjectSpec,
     ) -> *const crate::newgrf_object::ObjectFlags {
-        static FLAGS: crate::newgrf_object::ObjectFlags = crate::newgrf_object::ObjectFlags(0);
+        static FLAGS: crate::newgrf_object::ObjectFlags =
+            crate::newgrf_object::ObjectFlags::from_base(0);
         &raw const FLAGS
     }
 
@@ -1052,7 +1057,7 @@ mod tests {
             ObjectClass::assign((&raw mut shown).cast());
         }
         assert_eq!(*SET_INDEX.lock().unwrap(), [0, 1]);
-        let class = ObjectClass::get(ObjectClassID(1));
+        let class = ObjectClass::get(ObjectClassID::from_underlying(1));
         assert_eq!(class.get_spec_count(), 2);
         assert_eq!(class.get_ui_spec_count(), 1);
         assert_eq!(class.get_spec(1), (&raw const shown).cast());

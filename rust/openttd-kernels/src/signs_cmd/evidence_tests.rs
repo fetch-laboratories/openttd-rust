@@ -43,7 +43,7 @@ thread_local! {
     /// The one stand-in sign of this thread.
     static RECORD: Cell<Record> = const {
         Cell::new(Record {
-            owner: CompanyID(0),
+            owner: CompanyID::from_base(0),
             x: 0,
             y: 0,
             z: 0,
@@ -105,7 +105,7 @@ fn member<T>(si: *mut Sign, offset: usize) -> *mut T {
 }
 
 extern "C" fn sign(id: SignID) -> *mut Sign {
-    if id == SignID(7) {
+    if id == SignID::from_base(7) {
         sign_address()
     } else {
         std::ptr::null_mut()
@@ -188,7 +188,7 @@ extern "C" fn no_error(_: *mut CommandCost, _: u32) {
 /// `IsObjectType(tile, OBJECT_OWNED_LAND)`, which `GetSlopePixelZ` asks of the object tile:
 /// owned land, whose height is its slope's.
 extern "C" fn owned_land(tile: u32) -> bool {
-    assert_eq!(tile, TILE.0);
+    assert_eq!(tile, TILE.base());
     record(Call::Height(state()));
     true
 }
@@ -246,10 +246,10 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     use crate::tile_type::TileType;
     let base: Vec<_> = (0..16_u32)
         .map(|index| BaseTileLayout {
-            kind: if index == TILE.0 {
-                TileType::MP_OBJECT.0 << 4
+            kind: if index == TILE.base() {
+                TileType::MP_OBJECT.to_underlying() << 4
             } else {
-                TileType::MP_CLEAR.0 << 4
+                TileType::MP_CLEAR.to_underlying() << 4
             },
             height: 2,
             m2: 0,
@@ -287,11 +287,11 @@ const COSTS: crate::services::CommandCostServices = crate::services::CommandCost
     ..crate::test_tables::COMMAND_COSTS
 };
 /// Tile (1, 1) of the 4 by 4 map: pixel (16, 16), height 16.
-const TILE: TileIndex = TileIndex(5);
+const TILE: TileIndex = TileIndex::from_base(5);
 /// `_current_company`.
-const COMPANY: CompanyID = CompanyID(3);
+const COMPANY: CompanyID = CompanyID::from_base(3);
 /// The owner of the sign a rename or move edits.
-const OTHER: CompanyID = CompanyID(5);
+const OTHER: CompanyID = CompanyID::from_base(5);
 
 /// The sign table of the leaves above.
 fn recording_services() -> Services {
@@ -329,7 +329,7 @@ fn text(text: &'static str) -> ByteSpan {
 fn sign_list(data: i32) -> Call {
     Call::Window(Effect::InvalidateWindowData(
         WindowClass::WC_SIGN_LIST,
-        WindowNumber(0),
+        WindowNumber::from_base(0),
         data,
         false,
     ))
@@ -357,7 +357,10 @@ fn check_place(s: &Services, editor: bool) {
         tile: TILE,
         text: text("Alpha"),
     };
-    assert_eq!(cmd_place_sign(s, out(), execute(), cmd), SignID(7));
+    assert_eq!(
+        cmd_place_sign(s, out(), execute(), cmd),
+        SignID::from_base(7)
+    );
     assert_eq!(
         take(),
         [
@@ -376,7 +379,7 @@ fn check_place(s: &Services, editor: bool) {
 fn check_rename(s: &Services, editor: bool) {
     RECORD.set(placed(OTHER));
     let cmd = CmdRenameSign {
-        sign_id: SignID(7),
+        sign_id: SignID::from_base(7),
         text: text("Beta"),
     };
     cmd_rename_sign(s, out(), execute(), cmd);
@@ -407,7 +410,7 @@ fn check_delete(s: &Services, editor: bool) {
             ..placed(OTHER)
         });
         let cmd = CmdRenameSign {
-            sign_id: SignID(7),
+            sign_id: SignID::from_base(7),
             text: text(""),
         };
         cmd_rename_sign(s, out(), execute(), cmd);
@@ -419,7 +422,7 @@ fn check_delete(s: &Services, editor: bool) {
             }),
         ];
         if valid {
-            expected.push(Call::KdtreeRemove(SignID(7)));
+            expected.push(Call::KdtreeRemove(SignID::from_base(7)));
         }
         expected.extend([Call::DeleteSign, sign_list(0)]);
         assert_eq!(take(), expected, "delete, kdtree {valid}, editor {editor}");
@@ -440,7 +443,7 @@ fn check_move(s: &Services, editor: bool) {
     };
     RECORD.set(before);
     let cmd = CmdMoveSign {
-        sign_id: SignID(7),
+        sign_id: SignID::from_base(7),
         tile: TILE,
     };
     cmd_move_sign(s, out(), execute(), cmd);
@@ -504,7 +507,7 @@ fn ordinary_company_sign_is_editable_without_actor_or_mode_reads() {
         ..crate::test_tables::SIGN_COMMANDS
     };
     RECORD.set(Record {
-        owner: CompanyID(0),
+        owner: CompanyID::from_base(0),
         ..state()
     });
     // The owner leaf supplies the sole read, from the stand-in record.
@@ -527,7 +530,7 @@ extern "C" fn ascii_length(data: *const u8, size: usize) -> usize {
     text.len()
 }
 extern "C" fn sign_or_other(id: SignID) -> *mut Sign {
-    assert!(matches!(id.0, 0 | 2));
+    assert!(matches!(id.base(), 0 | 2));
     // Only the owner leaf receives this address, which names the stand-in record.
     sign_address()
 }
@@ -542,10 +545,10 @@ fn result(id: Option<SignID>) -> String {
     let mut output = format!(
         "{} {}",
         error.is_none(),
-        error.unwrap_or(StringID::INVALID_STRING_ID.0)
+        error.unwrap_or(StringID::INVALID_STRING_ID.base())
     );
     if let Some(id) = id {
-        write!(output, " {}", id.0).unwrap();
+        write!(output, " {}", id.base()).unwrap();
     }
     output
 }
@@ -569,19 +572,19 @@ fn sign_test_mode_matches_original_without_mutations() {
         ..crate::test_tables::SIGN_COMMANDS
     };
     RECORD.set(Record {
-        owner: CompanyID(0),
+        owner: CompanyID::from_base(0),
         ..state()
     });
     *ERROR.lock().unwrap() = None;
     let out = Cost(std::ptr::null_mut(), &COSTS);
-    let test = DoCommandFlags(0);
+    let test = DoCommandFlags::from_base(0);
     let mut actual = Vec::new();
     let placed = cmd_place_sign(
         &services,
         out,
         test,
         CmdPlaceSign {
-            tile: TileIndex(3860),
+            tile: TileIndex::from_base(3860),
             text: span("Alpha"),
         },
     );
@@ -591,7 +594,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         out,
         test,
         CmdRenameSign {
-            sign_id: SignID(0),
+            sign_id: SignID::from_base(0),
             text: span("Beta"),
         },
     );
@@ -601,8 +604,8 @@ fn sign_test_mode_matches_original_without_mutations() {
         out,
         test,
         CmdMoveSign {
-            sign_id: SignID(2),
-            tile: TileIndex(1022),
+            sign_id: SignID::from_base(2),
+            tile: TileIndex::from_base(1022),
         },
     );
     actual.push(("move-other-test".into(), result(None)));
@@ -611,7 +614,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         out,
         test,
         CmdRenameSign {
-            sign_id: SignID(2),
+            sign_id: SignID::from_base(2),
             text: span(""),
         },
     );
@@ -629,7 +632,7 @@ fn sign_test_mode_matches_original_without_mutations() {
         out,
         test,
         CmdPlaceSign {
-            tile: TileIndex(3860),
+            tile: TileIndex::from_base(3860),
             text: span("Full"),
         },
     );

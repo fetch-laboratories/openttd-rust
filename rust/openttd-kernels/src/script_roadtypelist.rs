@@ -26,10 +26,10 @@ pub(crate) fn script_road_type_list(
         return;
     }
     let owner = script_host::get_company();
-    for rt in (RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0).map(RoadType) {
+    for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
         if !crate::bitmath_func::has_bit(
-            rtts.0,
-            u8::from(crate::road::availability::get_road_tram_type(rt).0),
+            rtts.to_underlying(),
+            u8::from(crate::road::availability::get_road_tram_type(rt).to_underlying()),
         ) {
             continue;
         }
@@ -38,7 +38,7 @@ pub(crate) fn script_road_type_list(
             owner,
             rt,
         ) {
-            list.add_item(i64::from(rt.0), 0);
+            list.add_item(i64::from(rt.to_underlying()), 0);
         }
     }
 }

@@ -180,7 +180,7 @@ fn terraform_tile_height(
     tile: TileIndex,
     height: i32,
 ) -> TileIndex {
-    crate::services_assert::assert_with(|| tile.0 < w.map.types.count());
+    crate::services_assert::assert_with(|| tile < w.map.types.count());
 
     /* Check range of destination height */
     if height < 0 {
@@ -236,8 +236,8 @@ fn terraform_tile_height(
     total_cost.add_money(crate::company::price(Price::PR_TERRAFORM));
 
     /* Recurse to neighboured corners if height difference is larger than 1 */
-    for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-        let neighbour_tile = map.add_diff_c_wrap(tile, DiagDirection(dir), w.map.size_y());
+    for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
+        let neighbour_tile = map.add_diff_c_wrap(tile, dir, w.map.size_y());
 
         /* Not using IsValidTile as we want to also change MP_VOID tiles, which IsValidTile excludes. */
         if neighbour_tile == TileIndex::INVALID {
@@ -510,7 +510,7 @@ impl<'a> World<'a> {
         slope: Slope,
         dir_up: bool,
     ) -> TileIndex {
-        TileIndex(crate::command::command_do(
+        TileIndex::from_base(crate::command::command_do(
             self.cmd,
             out,
             tile,
@@ -525,7 +525,7 @@ impl<'a> World<'a> {
                         dir_up,
                     },
                 )
-                .0
+                .base()
             },
         ))
     }
@@ -558,7 +558,7 @@ impl<'a> World<'a> {
             }
             /* Buoy tiles are special as they can be cleared by anyone, but the underlying tile shouldn't be cleared if it has a different owner. */
             if !self.map.is_buoy_tile(tile)
-                || self.map.owner(tile) == CompanyID((self.s.current_company)())
+                || self.map.owner(tile) == CompanyID::from_base((self.s.current_company)())
             {
                 do_clear = true;
                 cost.add_money(if self.map.get_water_class(tile) == WaterClass::Canal {
@@ -618,7 +618,7 @@ impl<'a> World<'a> {
             if do_clear {
                 if self.map.is_water_tile(tile) && self.map.is_canal(tile) {
                     let owner = self.map.owner(tile);
-                    if (self.s.company_valid)(owner.0) {
+                    if (self.s.company_valid)(owner.base()) {
                         // SAFETY: A valid company's live infrastructure record.
                         unsafe {
                             CompanyInfrastructure::add_water(
@@ -626,7 +626,7 @@ impl<'a> World<'a> {
                                 u32::MAX,
                             );
                         }
-                        (self.cmd.infrastructure_dirty)(owner.0);
+                        (self.cmd.infrastructure_dirty)(owner.base());
                     }
                 }
                 crate::ground::do_clear_square(tile, self.s);
@@ -662,7 +662,7 @@ impl<'a> World<'a> {
             start_tile,
             diagonal,
         } = *args;
-        if start_tile.0 >= self.map.types.count() {
+        if start_tile >= self.map.types.count() {
             // CMD_ERROR
             cost.error(StringID::INVALID_STRING_ID);
             return 0;
@@ -820,28 +820,34 @@ impl<'a> World<'a> {
             }
         };
 
-        if (slope & Slope::SLOPE_W).0 != 0 && (tile + map.diff(1, 0)).0 < self.map.types.count() {
+        if (slope & Slope::SLOPE_W).to_underlying() != 0
+            && (tile + map.diff(1, 0)) < self.map.types.count()
+        {
             let t = tile + map.diff(1, 0);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
             }
         }
 
-        if (slope & Slope::SLOPE_S).0 != 0 && (tile + map.diff(1, 1)).0 < self.map.types.count() {
+        if (slope & Slope::SLOPE_S).to_underlying() != 0
+            && (tile + map.diff(1, 1)) < self.map.types.count()
+        {
             let t = tile + map.diff(1, 1);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
             }
         }
 
-        if (slope & Slope::SLOPE_E).0 != 0 && (tile + map.diff(0, 1)).0 < self.map.types.count() {
+        if (slope & Slope::SLOPE_E).to_underlying() != 0
+            && (tile + map.diff(0, 1)) < self.map.types.count()
+        {
             let t = tile + map.diff(0, 1);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
             }
         }
 
-        if (slope & Slope::SLOPE_N).0 != 0 {
+        if (slope & Slope::SLOPE_N).to_underlying() != 0 {
             let t = tile + map.diff(0, 0);
             if let Some(err_tile) = terraform_corner(&mut ts, t) {
                 return err_tile;
@@ -856,7 +862,7 @@ impl<'a> World<'a> {
                 crate::witness::hit(crate::witness::LANDSCAPE_CMD_TWO_PASS);
             }
             for &t in &ts.dirty_tiles {
-                crate::services_assert::assert_with(|| t.0 < self.map.types.count());
+                crate::services_assert::assert_with(|| t < self.map.types.count());
                 /* MP_VOID tiles can be terraformed but as tunnels and bridges
                  * cannot go under / over these tiles they don't need checking. */
                 if self.map.is_tile_type(t, TileType::MP_VOID) {
@@ -977,11 +983,11 @@ impl<'a> World<'a> {
         if flags.test(DoCommandFlag::Execute) {
             /* Mark affected areas dirty. */
             for &t in &ts.dirty_tiles {
-                (self.s.mark_dirty)(t.0);
+                (self.s.mark_dirty)(t.base());
                 let Some(&new_height) = ts.tile_to_new_height.get(&t) else {
                     continue;
                 };
-                (self.a.mark_dirty_height)(t.0, new_height);
+                (self.a.mark_dirty_height)(t.base(), new_height);
             }
 
             /* change the height */
@@ -1035,7 +1041,7 @@ impl<'a> World<'a> {
             diagonal,
             lm,
         } = *args;
-        if start_tile.0 >= self.map.types.count() {
+        if start_tile >= self.map.types.count() {
             // CMD_ERROR
             cost.error(StringID::INVALID_STRING_ID);
             return (0, TileIndex::INVALID);
@@ -1212,7 +1218,11 @@ pub unsafe extern "C" fn openttd_rust_landscape_clear(
 ) {
     // SAFETY: The module's entry contract.
     let w = unsafe { World::new(a) };
-    w.cmd_landscape_clear(w.cost(out), DoCommandFlags(flags), TileIndex(tile));
+    w.cmd_landscape_clear(
+        w.cost(out),
+        DoCommandFlags::from_base(flags),
+        TileIndex::from_base(tile),
+    );
 }
 /// `CmdClearArea`; returns the tuple's `Money`.
 /// # Safety
@@ -1235,10 +1245,10 @@ pub unsafe extern "C" fn openttd_rust_landscape_clear_area(
         w.cost(out),
         w.cost(last_error),
         w.cost(ret),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         &CmdClearArea {
-            tile: TileIndex(tile),
-            start_tile: TileIndex(start_tile),
+            tile: TileIndex::from_base(tile),
+            start_tile: TileIndex::from_base(start_tile),
             diagonal,
         },
     )
@@ -1261,14 +1271,14 @@ pub unsafe extern "C" fn openttd_rust_landscape_terraform(
     let w = unsafe { World::new(a) };
     w.cmd_terraform_land(
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         &CmdTerraformLand {
-            tile: TileIndex(tile),
-            slope: Slope(slope),
+            tile: TileIndex::from_base(tile),
+            slope: Slope::from_underlying(slope),
             dir_up,
         },
     )
-    .0
+    .base()
 }
 /// `CmdLevelLand`; returns the tuple's `TileIndex` and writes its `Money` to `extra`.
 /// # Safety
@@ -1293,16 +1303,16 @@ pub unsafe extern "C" fn openttd_rust_landscape_level(
         w.cost(out),
         w.cost(last_error),
         w.cost(ret),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         &CmdLevelLand {
-            tile: TileIndex(tile),
-            start_tile: TileIndex(start_tile),
+            tile: TileIndex::from_base(tile),
+            start_tile: TileIndex::from_base(start_tile),
             diagonal,
-            lm: LevelMode(lm),
+            lm: LevelMode::from_underlying(lm),
         },
     );
     *extra = money;
-    error_tile.0
+    error_tile.base()
 }
 
 #[cfg(test)]
@@ -1400,7 +1410,7 @@ mod tests {
             &w,
             &mut ts,
             w.cost(std::ptr::null_mut()),
-            TileIndex(4096),
+            TileIndex::from_base(4096),
             -1,
         );
 
@@ -1409,7 +1419,7 @@ mod tests {
             CALLS.take(),
             [
                 Call::FailedCheck,
-                Call::Error(STR_ERROR_ALREADY_AT_SEA_LEVEL.0)
+                Call::Error(STR_ERROR_ALREADY_AT_SEA_LEVEL.base())
             ]
         );
         assert!(ts.dirty_tiles.is_empty() && ts.tile_to_new_height.is_empty());

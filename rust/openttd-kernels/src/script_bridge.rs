@@ -25,7 +25,8 @@ use crate::tunnelbridge_cmd::TunnelBridgeServices;
 /// `ScriptBridge::IsValidBridge`: checks whether the given bridge type is valid.
 pub(crate) fn is_valid_bridge(tb: &TunnelBridgeServices, bridge_type: BridgeType) -> bool {
     bridge_type < crate::bridge::MAX_BRIDGES
-        && (tb.availability)(bridge_type).avail_year <= crate::timer_game_common::calendar_year().0
+        && (tb.availability)(bridge_type).avail_year
+            <= crate::timer_game_common::calendar_year().base()
 }
 
 /// `ScriptBridge::IsBridgeTile`: checks whether the given tile is actually a bridge start or
@@ -254,7 +255,7 @@ pub extern "C" fn openttd_rust_script_bridge_build_bridge_road1(
     start: TileIndex,
     road_bits: &mut RoadBits,
 ) -> u32 {
-    _build_bridge_road1(&script_host::world(s), end, start, road_bits).0
+    _build_bridge_road1(&script_host::world(s), end, start, road_bits).base()
 }
 
 /// `ScriptBridge::_BuildBridgeRoad2`'s tile, with its road bits written in place.
@@ -270,7 +271,7 @@ pub extern "C" fn openttd_rust_script_bridge_build_bridge_road2(
     start: TileIndex,
     road_bits: &mut RoadBits,
 ) -> u32 {
-    _build_bridge_road2(&script_host::world(s), end, start, road_bits).0
+    _build_bridge_road2(&script_host::world(s), end, start, road_bits).base()
 }
 
 /// `ScriptBridge::GetMaxSpeed`.
@@ -319,5 +320,5 @@ pub extern "C" fn openttd_rust_script_bridge_min_length(
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_bridge_other_end(s: &Services, tile: TileIndex) -> u32 {
-    get_other_bridge_end(&script_host::world(s), tile).0
+    get_other_bridge_end(&script_host::world(s), tile).base()
 }

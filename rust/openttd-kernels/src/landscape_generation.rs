@@ -146,7 +146,7 @@ impl<'a> World<'a> {
     }
     /// `MakeClear(tile, g, density)`.
     pub(crate) fn make_clear(&self, tile: TileIndex, g: ClearGround, density: u32) {
-        (self.clear.make_clear)(tile.0, g, density);
+        (self.clear.make_clear)(tile.base(), g, density);
     }
     /// The two loops the original writes wherever freeform edges void the map's north
     /// edges: `MakeVoid(TileXY(x, 0))` along x, then `MakeVoid(TileXY(0, y))` along y.
@@ -210,8 +210,11 @@ impl World<'_> {
             while x < map.max_x() {
                 self.make_clear(map.tile_xy(x, y), ClearGround::CLEAR_GRASS, 3);
                 set_tile_height(&view, map.tile_xy(x, y), 0);
-                (self.s.set_tropic_zone)(map.tile_xy(x, y).0, TropicZone::TROPICZONE_NORMAL.0);
-                (self.s.clear_bridge_middle)(map.tile_xy(x, y).0);
+                (self.s.set_tropic_zone)(
+                    map.tile_xy(x, y).base(),
+                    TropicZone::TROPICZONE_NORMAL.to_underlying(),
+                );
+                (self.s.clear_bridge_middle)(map.tile_xy(x, y).base());
                 x += 1;
             }
             y += 1;
@@ -271,7 +274,7 @@ impl World<'_> {
             return;
         }
 
-        let direction = DiagDirection(crate::bitmath_func::gb(r, 22, 2) as u8);
+        let direction = DiagDirection::from_underlying(crate::bitmath_func::gb(r, 22, 2) as u8);
         let mut w = templ.width;
         let mut h = templ.height;
 
@@ -434,7 +437,7 @@ impl World<'_> {
         let update_freq = view.types.count() / 4;
 
         for tile in Map::iterate(view.types.count()) {
-            if (tile.0 % update_freq) == 0 {
+            if (tile.base() % update_freq) == 0 {
                 if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
                     return false;
                 }
@@ -456,7 +459,10 @@ impl World<'_> {
                 .iter()
                 .all(allows_desert)
             {
-                (self.s.set_tropic_zone)(tile.0, TropicZone::TROPICZONE_DESERT.0);
+                (self.s.set_tropic_zone)(
+                    tile.base(),
+                    TropicZone::TROPICZONE_DESERT.to_underlying(),
+                );
                 w::hit(w::GENERATION_DESERT);
             }
         }
@@ -472,7 +478,7 @@ impl World<'_> {
         let mut view = self.view();
         (map, size_y) = (view.dimensions, view.size_y());
         for tile in Map::iterate(view.types.count()) {
-            if (tile.0 % update_freq) == 0 {
+            if (tile.base() % update_freq) == 0 {
                 if !self.increase_progress(frame, GenWorldProgress::GWP_LANDSCAPE) {
                     return false;
                 }
@@ -494,7 +500,10 @@ impl World<'_> {
                 .iter()
                 .all(allows_rainforest)
             {
-                (self.s.set_tropic_zone)(tile.0, TropicZone::TROPICZONE_RAINFOREST.0);
+                (self.s.set_tropic_zone)(
+                    tile.base(),
+                    TropicZone::TROPICZONE_RAINFOREST.to_underlying(),
+                );
                 w::hit(w::GENERATION_RAINFOREST);
             }
         }
@@ -587,11 +596,10 @@ impl World<'_> {
                 if !self.is_valid_river_terminus_tile(tile, height_lake) {
                     continue;
                 }
-                for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-                    let t = tile
-                        + view
-                            .dimensions
-                            .tile_offs_by_diag_dir(DiagDirection(d), native_check);
+                for d in
+                    DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
+                {
+                    let t = tile + view.dimensions.tile_offs_by_diag_dir(d, native_check);
                     if view.is_water_tile(t) {
                         make_river_and_modify_desert_zone_around(self.water_commands(), tile);
                         break;
@@ -749,8 +757,8 @@ impl World<'_> {
              */
 
             /* First, determine the desired slope based on adjacent river tiles. This doesn't necessarily match the origin tile for the SpiralTileSequence. */
-            for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-                let d = DiagDirection(d);
+            for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
+            {
                 let other_tile = map.tile_add_by_diag_dir(tile, d, native_check);
                 let other_slope = view.tile_slope(other_tile);
 
@@ -792,8 +800,10 @@ impl World<'_> {
             /* If the river is flat and the adjacent tile has one corner lowered, we want to raise it. */
             if desired_slope == Slope::SLOPE_FLAT && is_slope_with_three_corners_raised(cur_slope) {
                 /* Make sure we're not affecting an existing river slope tile. */
-                for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-                    let other_tile = map.tile_add_by_diag_dir(tile, DiagDirection(d), native_check);
+                for d in
+                    DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
+                {
+                    let other_tile = map.tile_add_by_diag_dir(tile, d, native_check);
                     if is_inclined_slope(view.tile_slope(other_tile))
                         && view.is_water_tile(other_tile)
                     {
@@ -809,8 +819,9 @@ impl World<'_> {
                 let river_direction =
                     reverse_diag_dir(get_inclined_slope_direction(desired_slope), native_check);
 
-                for d in DiagDirDiff::DIAGDIRDIFF_BEGIN.0..DiagDirDiff::DIAGDIRDIFF_END.0 {
-                    let d = DiagDirDiff(d);
+                for d in
+                    DiagDirDiff::range(DiagDirDiff::DIAGDIRDIFF_BEGIN, DiagDirDiff::DIAGDIRDIFF_END)
+                {
                     /* We don't care about downstream or upstream tiles, just the riverbanks. */
                     if d == DiagDirDiff::DIAGDIRDIFF_SAME || d == DiagDirDiff::DIAGDIRDIFF_REVERSE {
                         continue;
@@ -967,11 +978,8 @@ fn count_connected_sea_tiles(
     }
 
     /* Count adjacent tiles using recusion. */
-    for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-        let t = tile
-            + view
-                .dimensions
-                .tile_offs_by_diag_dir(DiagDirection(d), native_check);
+    for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
+        let t = tile + view.dimensions.tile_offs_by_diag_dir(d, native_check);
         if view.is_valid_tile(t)
             && !sea.contains(t)
             && count_connected_sea_tiles(view, t, sea, limit)
@@ -1062,8 +1070,9 @@ impl World<'_> {
                 _ => {}
             }
 
-            for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-                let t = end + map.tile_offs_by_diag_dir(DiagDirection(d), native_check);
+            for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
+            {
+                let t = end + map.tile_offs_by_diag_dir(d, native_check);
                 if view.is_valid_tile(t) && !marks.contains(&t) && river_flows_down(&view, end, t) {
                     marks.insert(t);
                     queue.push(t);
@@ -1223,10 +1232,12 @@ impl World<'_> {
 
             if edge_multiplier != 0 {
                 /* Check if any of our neighbours is below us. */
-                for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+                for dir in
+                    DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
+                {
                     let neighbour_tile = map.add_tile_index_diff_c_wrap(
                         tile,
-                        tile_index_diff_c_by_diag_dir(DiagDirection(dir), native_check),
+                        tile_index_diff_c_by_diag_dir(dir, native_check),
                         size_y,
                     );
                     if view.is_valid_tile(neighbour_tile)
@@ -1754,17 +1765,17 @@ impl World<'_> {
                  * during the generation. */
                 match slope {
                     Slope::SLOPE_FLAT => {
-                        (water.make_sea)(tile.0);
+                        (water.make_sea)(tile.base());
                     }
 
                     Slope::SLOPE_N | Slope::SLOPE_E | Slope::SLOPE_S | Slope::SLOPE_W => {
-                        (self.s.make_shore)(tile.0);
+                        (self.s.make_shore)(tile.base());
                     }
 
                     _ => {
                         // `_flood_from_dirs[slope & ~SLOPE_STEEP]`, in direction order.
                         let dirs = crate::water::FLOOD_FROM_DIRS
-                            [usize::from((slope & !Slope::SLOPE_STEEP).0)];
+                            [usize::from((slope & !Slope::SLOPE_STEEP).to_underlying())];
                         for dir in dirs.iter() {
                             let dest = map.tile_add_by_dir(tile, dir, native_check);
                             let slope_dest = view.tile_slope(dest) & !Slope::SLOPE_STEEP;
@@ -1772,7 +1783,7 @@ impl World<'_> {
                                 || is_slope_with_one_corner_raised(slope_dest)
                                 || view.is_tile_type(dest, TileType::MP_VOID)
                             {
-                                (self.s.make_shore)(tile.0);
+                                (self.s.make_shore)(tile.base());
                                 break;
                             }
                         }
@@ -1856,7 +1867,7 @@ impl SeaSet {
     }
     /// `_M_bucket_index`: the identity hash modulo the bucket count.
     fn bucket_index(&self, tile: TileIndex) -> usize {
-        tile.0 as usize % self.bucket_count()
+        tile.base() as usize % self.bucket_count()
     }
     /// `contains(tile)`: `_M_find_before_node`'s walk of the tile's bucket.
     fn contains(&self, tile: TileIndex) -> bool {
@@ -1965,7 +1976,7 @@ impl SeaSet {
                 let mut bbegin_bkt = 0;
                 while p != NONE {
                     let next = self.nodes[p].next;
-                    let bkt = self.nodes[p].tile.0 as usize % bkt_count;
+                    let bkt = self.nodes[p].tile.base() as usize % bkt_count;
                     if new_buckets[bkt] == NONE {
                         self.nodes[p].next = self.before_begin;
                         self.before_begin = p;
@@ -2116,7 +2127,7 @@ mod tests {
             let mut sea = SeaSet::new();
             let (mut contained, mut sized) = (0, 0);
             for i in 0..count {
-                let tile = TileIndex((i * 197 + 64) & 8191);
+                let tile = TileIndex::from_base((i * 197 + 64) & 8191);
                 sea.insert(tile);
                 contained += u32::from(sea.contains(tile));
                 sized += u32::from(sea.size() == i as usize + 1);
@@ -2125,10 +2136,12 @@ mod tests {
                 format!("count={count}"),
                 format!("{count} {contained} {sized}"),
             ));
-            let order = sea
-                .iter()
-                .enumerate()
-                .map(|(i, tile)| (format!("count={count},position={i}"), tile.0.to_string()));
+            let order = sea.iter().enumerate().map(|(i, tile)| {
+                (
+                    format!("count={count},position={i}"),
+                    tile.base().to_string(),
+                )
+            });
             assert_eq!(
                 crate::oracle::check(&oracle, &format!("order-{count}"), order),
                 count as usize
@@ -2156,9 +2169,9 @@ mod tests {
                 BaseTileLayout {
                     // Sea: `MP_WATER`, `WATER_CLASS_SEA` and `WATER_TILE_CLEAR`.
                     kind: if sea {
-                        TileType::MP_WATER.0
+                        TileType::MP_WATER.to_underlying()
                     } else {
-                        TileType::MP_CLEAR.0
+                        TileType::MP_CLEAR.to_underlying()
                     } << 4,
                     height: 0,
                     m2: 0,
@@ -2191,8 +2204,12 @@ mod tests {
         );
         let view = crate::map_func::World::new(&s);
         let mut sea = SeaSet::new();
-        let found_edge =
-            super::count_connected_sea_tiles(&view, TileIndex(2 * SIZE + 2), &mut sea, 1024);
+        let found_edge = super::count_connected_sea_tiles(
+            &view,
+            TileIndex::from_base(2 * SIZE + 2),
+            &mut sea,
+            1024,
+        );
 
         let oracle = crate::oracle::parse(include_str!("landscape_generation/sea-set-oracle.txt"));
         assert_eq!(
@@ -2209,7 +2226,7 @@ mod tests {
         let order = sea
             .iter()
             .enumerate()
-            .map(|(i, tile)| (format!("position={i}"), tile.0.to_string()));
+            .map(|(i, tile)| (format!("position={i}"), tile.base().to_string()));
         assert_eq!(crate::oracle::check(&oracle, "order-cutoff", order), 1271);
     }
 }

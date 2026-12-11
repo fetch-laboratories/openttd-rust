@@ -38,7 +38,7 @@ extern "C" fn errors_emplace_back(
     _: u32,
     message: StringID,
 ) -> *mut GRFError {
-    ERRORS.lock().unwrap().push(message.0);
+    ERRORS.lock().unwrap().push(message.base());
     std::ptr::dangling_mut()
 }
 extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
@@ -293,7 +293,7 @@ fn action_0f_parsing_and_generation_match_the_original() {
     }
     assert_eq!(name_type(1), 1);
     assert_eq!(name_id(4), 0);
-    assert_eq!(u32::from(name_type(4)), SPECSTR_TOWNNAME_START.0);
+    assert_eq!(u32::from(name_type(4)), SPECSTR_TOWNNAME_START.base());
 
     let (tna, tnb, tns, tnx) = (
         grfid(*b"TNA5"),
@@ -313,7 +313,10 @@ fn action_0f_parsing_and_generation_match_the_original() {
     assert!(unsafe { get_grf_town_name(tnx) }.is_null());
     assert_eq!(Fixture::name(tnx, 0, 0), b"");
     assert_eq!(*STATUSES.lock().unwrap(), [GRFStatus::GCS_DISABLED]);
-    assert_eq!(*ERRORS.lock().unwrap(), [STR_NEWGRF_ERROR_INVALID_ID.0]);
+    assert_eq!(
+        *ERRORS.lock().unwrap(),
+        [STR_NEWGRF_ERROR_INVALID_ID.base()]
+    );
     // The read failure of the truncated file keeps the parts read before it.
     assert_eq!(Fixture::name(tns, 0, 0), b"Shortort");
 
@@ -350,7 +353,7 @@ fn check_oracle(list: &[StringID]) {
             assert_eq!(u32::from(name_type(gen_)), field[3].parse::<u32>().unwrap());
             if field[4] == "true" {
                 // The console's default language selects the US name of the first style.
-                let name = list[usize::from(gen_)].0;
+                let name = list[usize::from(gen_)].base();
                 let language = if gen_ == 0 { 1 } else { 0x7F };
                 let matched: Vec<_> = rows
                     .iter()

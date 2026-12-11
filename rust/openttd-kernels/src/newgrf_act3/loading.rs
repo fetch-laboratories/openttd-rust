@@ -81,7 +81,7 @@ fn last_engines<'a>() -> &'a mut Vec<EngineID> {
 
 /// `last_engines.resize(idcount)`: new IDs are value-initialized.
 fn last_engines_resize(idcount: u8) {
-    last_engines().resize(usize::from(idcount), EngineID(0));
+    last_engines().resize(usize::from(idcount), EngineID::from_base(0));
 }
 
 /// `last_engines[i] = engine`.
@@ -133,7 +133,7 @@ fn vehicle_map_sprite_group(
         let Some(e) = get_new_engine(
             s.engine(),
             grffile,
-            VehicleType(feature.0),
+            VehicleType::from_underlying(feature.to_underlying()),
             buf.read_extended_byte()?,
             false,
         ) else {
@@ -178,7 +178,11 @@ fn vehicle_map_sprite_group(
         }
 
         for (i, &(e, engine)) in engines.iter().enumerate() {
-            grf_msg!(7, "VehicleMapSpriteGroup: [{}] Engine {}...", i, engine.0);
+            grf_msg!(
+                7,
+                "VehicleMapSpriteGroup: [{i}] Engine {}...",
+                engine.base()
+            );
 
             if wagover {
                 // The callee copies the list and does not reach the static.
@@ -325,7 +329,7 @@ impl StandardGrfProps for HouseSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().house();
-        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().house().set_grf_file)(spec, grffile.as_ptr());
@@ -348,7 +352,7 @@ impl StandardGrfProps for AirportSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().airport();
-        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().airport().set_grf_file)(spec, grffile.as_ptr());
@@ -371,7 +375,7 @@ impl StandardGrfProps for AirportTileSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().airport_tile();
-        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().airport_tile().set_grf_file)(spec, grffile.as_ptr());
@@ -394,7 +398,7 @@ impl StandardGrfProps for ObjectSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().object();
-        (table.standard().set_sprite_group)(spec, index.0 as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().object().set_grf_file)(spec, grffile.as_ptr());
@@ -602,14 +606,17 @@ impl MapSpriteGroupHandler for CanalMapSpriteGroupHandler<'_> {
         reason = "_water_feature[local_id] indexes the array below CF_END"
     )]
     fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
-        if local_id >= u16::from(CanalFeature::CF_END.0) {
+        if local_id >= u16::from(CanalFeature::CF_END.to_underlying()) {
             grf_msg!(
                 1,
                 "CanalMapSpriteGroup: Canal subset {} out of range, skipping",
                 local_id
             );
         } else {
-            let wf = water_feature(self.s.shared(), CanalFeature(local_id as u8));
+            let wf = water_feature(
+                self.s.shared(),
+                CanalFeature::from_underlying(local_id as u8),
+            );
             wf.set_grffile(cur_grffile(self.s).as_ptr());
             wf.set_group(group);
         }
@@ -629,14 +636,14 @@ impl MapSpriteGroupHandler for CargoMapSpriteGroupHandler<'_> {
         reason = "CargoSpec::Get(local_id) takes the size_t index below NUM_CARGO"
     )]
     fn map_default(&self, local_id: u16, group: *const SpriteGroup) {
-        if local_id >= u16::from(CargoType::NUM_CARGO.0) {
+        if local_id >= u16::from(CargoType::NUM_CARGO.base()) {
             grf_msg!(
                 1,
                 "CargoMapSpriteGroup: Cargo type {} out of range, skipping",
                 local_id
             );
         } else {
-            let cs = cargo_spec_get(self.s.cargo(), CargoType(local_id as u8));
+            let cs = cargo_spec_get(self.s.cargo(), CargoType::from_base(local_id as u8));
             cs.set_grffile(cur_grffile(self.s).as_ptr());
             cs.set_group(group);
         }
@@ -651,7 +658,7 @@ struct RailTypeMapSpriteGroupHandler<'a> {
 impl MapSpriteGroupHandler for RailTypeMapSpriteGroupHandler<'_> {
     #[allow(unsafe_code, reason = "the file's rail type map, read in place")]
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        if cid >= RailTypeSpriteGroup::RTSG_END.0 {
+        if cid >= RailTypeSpriteGroup::RTSG_END.to_underlying() {
             return;
         }
 
@@ -688,7 +695,7 @@ impl MapSpriteGroupHandler for RoadTypeMapSpriteGroupHandler<'_> {
         reason = "the file's road or tram type map, read in place"
     )]
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        if cid >= RoadTypeSpriteGroup::ROTSG_END.0 {
+        if cid >= RoadTypeSpriteGroup::ROTSG_END.to_underlying() {
             return;
         }
 
@@ -724,7 +731,7 @@ struct BadgeMapSpriteGroupHandler<'a> {
 
 impl MapSpriteGroupHandler for BadgeMapSpriteGroupHandler<'_> {
     fn map_specific(&self, local_id: u16, cid: u8, group: *const SpriteGroup) {
-        if cid >= GrfSpecFeature::GSF_END.0 {
+        if cid >= GrfSpecFeature::GSF_END.to_underlying() {
             return;
         }
 
@@ -736,7 +743,7 @@ impl MapSpriteGroupHandler for BadgeMapSpriteGroupHandler<'_> {
             ),
             Some(found) => {
                 let badge = get_badge(self.s.shared(), found);
-                badge.set_sprite_group(GrfSpecFeature(cid), group);
+                badge.set_sprite_group(GrfSpecFeature::from_underlying(cid), group);
             }
         }
     }
@@ -816,14 +823,14 @@ pub(crate) fn feature_map_sprite_group(
     // W cid           cargo ID (sprite group ID) for this type of cargo
     // W def-cid       default cargo ID (sprite group ID)
 
-    let feature = GrfSpecFeature(buf.read_byte()?);
+    let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
     let idcount = buf.read_byte()?;
 
     if feature >= GrfSpecFeature::GSF_END {
         grf_msg!(
             1,
             "FeatureMapSpriteGroup: Unsupported feature 0x{:02X}, skipping",
-            feature.0
+            feature.to_underlying()
         );
         return Ok(());
     }
@@ -840,7 +847,7 @@ pub(crate) fn feature_map_sprite_group(
         grf_msg!(
             6,
             "FeatureMapSpriteGroup: Adding generic feature callback for feature 0x{:02X}",
-            feature.0
+            feature.to_underlying()
         );
 
         add_generic_callback(
@@ -857,7 +864,7 @@ pub(crate) fn feature_map_sprite_group(
     grf_msg!(
         6,
         "FeatureMapSpriteGroup: Feature 0x{:02X}, {} ids",
-        feature.0,
+        feature.to_underlying(),
         idcount
     );
 
@@ -902,7 +909,7 @@ pub(crate) fn feature_map_sprite_group(
             grf_msg!(
                 1,
                 "FeatureMapSpriteGroup: Unsupported feature 0x{:02X}, skipping",
-                feature.0
+                feature.to_underlying()
             );
             Ok(())
         }
@@ -920,8 +927,8 @@ mod tests {
         last_engines_resize(0);
         std::thread::spawn(|| {
             last_engines_resize(2);
-            last_engines_set(0, EngineID(42));
-            last_engines_set(1, EngineID(99));
+            last_engines_set(0, EngineID::from_base(42));
+            last_engines_set(1, EngineID::from_base(99));
         })
         .join()
         .unwrap();
@@ -929,11 +936,18 @@ mod tests {
             last_engines_resize(3);
             assert_eq!(
                 last_engines().as_slice(),
-                &[EngineID(42), EngineID(99), EngineID(0)]
+                &[
+                    EngineID::from_base(42),
+                    EngineID::from_base(99),
+                    EngineID::from_base(0)
+                ]
             );
             last_engines_resize(1);
             last_engines_resize(2);
-            assert_eq!(last_engines().as_slice(), &[EngineID(42), EngineID(0)]);
+            assert_eq!(
+                last_engines().as_slice(),
+                &[EngineID::from_base(42), EngineID::from_base(0)]
+            );
         })
         .join()
         .unwrap();

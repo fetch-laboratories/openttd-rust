@@ -24,12 +24,12 @@ pub(crate) struct BadgeRef<'a> {
 impl BadgeRef<'_> {
     /// `Badge::name`: short name.
     pub(crate) fn set_name(self, name: StringID) {
-        (self.shared.badge_set_name)(self.badge, name.0);
+        (self.shared.badge_set_name)(self.badge, name.base());
     }
 
     /// `Badge::grf_prop.SetSpriteGroup(feature, group)`.
     pub(crate) fn set_sprite_group(self, feature: GrfSpecFeature, group: *const SpriteGroup) {
-        (self.shared.badge_set_sprite_group)(self.badge, feature.0, group);
+        (self.shared.badge_set_sprite_group)(self.badge, feature.to_underlying(), group);
     }
 
     /// `Badge::grf_prop.SetGRFFile(grffile)`.
@@ -48,6 +48,6 @@ impl BadgeRef<'_> {
 pub(crate) fn get_badge(shared: &Shared, index: BadgeID) -> BadgeRef<'_> {
     BadgeRef {
         shared,
-        badge: (shared.get_badge)(index.0),
+        badge: (shared.get_badge)(index.base()),
     }
 }

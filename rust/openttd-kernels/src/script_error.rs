@@ -20,11 +20,11 @@ use crate::services::Services;
 /// `ScriptError::ErrorMessages`: all general related error messages.
 impl ScriptErrorType {
     /// Initial error value.
-    pub const ERR_NONE: Self = Self(0);
+    pub const ERR_NONE: Self = Self::from_base(0);
     /// If a precondition is not met.
-    pub const ERR_PRECONDITION_FAILED: Self = Self(2);
+    pub const ERR_PRECONDITION_FAILED: Self = Self::from_base(2);
     /// The company you use is invalid.
-    pub const ERR_PRECONDITION_INVALID_COMPANY: Self = Self(4);
+    pub const ERR_PRECONDITION_INVALID_COMPANY: Self = Self::from_base(4);
 }
 
 /// `EnforcePrecondition`: helper to write precondition enforcers for the script API in an

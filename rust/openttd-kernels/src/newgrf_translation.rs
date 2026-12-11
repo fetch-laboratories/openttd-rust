@@ -138,5 +138,5 @@ pub unsafe extern "C" fn openttd_rust_load_translation(
     // SAFETY: the caller's contract.
     let file = unsafe { GRFFileRef::of(s.shared(), file) };
     load_translation_table(s, &mut buf, file, first, last, name)
-        .map_or(-1, |result| i32::from(result.0))
+        .map_or(-1, |result| i32::from(result.to_underlying()))
 }

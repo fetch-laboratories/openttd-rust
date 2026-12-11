@@ -24,7 +24,7 @@ use crate::type_registry::{
 
 /// `GRFStringID{buf.ReadWord()}`.
 fn grf_string_id(buf: &mut ByteReaderRef<'_>) -> Result<GRFStringID, OTTDByteReaderSignal> {
-    Ok(GRFStringID(u32::from(buf.read_word()?)))
+    Ok(GRFStringID::from_base(u32::from(buf.read_word()?)))
 }
 
 /// `RailTypeChangeInfo`: define properties for railtypes.
@@ -109,7 +109,7 @@ pub(crate) fn rail_type_change_info(
                 for _ in 0..n {
                     let label = buf.read_dword()?;
                     let resolved_rt =
-                        get_rail_type_by_label(RailTypeLabel(label.swap_bytes()), false);
+                        get_rail_type_by_label(RailTypeLabel::from_base(label.swap_bytes()), false);
                     if resolved_rt != RailType::INVALID_RAILTYPE {
                         match prop {
                             0x0F => {
@@ -127,7 +127,7 @@ pub(crate) fn rail_type_change_info(
             }
 
             // Rail Type flags
-            0x10 => (rail.set_flags)(rti, RailTypeFlags(buf.read_byte()?)),
+            0x10 => (rail.set_flags)(rti, RailTypeFlags::from_base(buf.read_byte()?)),
 
             // Curve speed advantage
             0x11 => (rail.set_curve_speed)(rti, buf.read_byte()?),
@@ -145,7 +145,7 @@ pub(crate) fn rail_type_change_info(
             0x15 => {
                 (rail.set_acceleration_type)(
                     rti,
-                    VehicleAccelerationModel(buf.read_byte()?.min(2)),
+                    VehicleAccelerationModel::from_underlying(buf.read_byte()?.min(2)),
                 );
             }
 
@@ -153,7 +153,12 @@ pub(crate) fn rail_type_change_info(
             0x16 => (rail.set_map_colour)(rti, buf.read_byte()?),
 
             // Introduction date
-            0x17 => (rail.set_introduction_date)(rti, CalendarDate(buf.read_dword()? as i32)),
+            0x17 => {
+                (rail.set_introduction_date)(
+                    rti,
+                    CalendarDate::from_base(buf.read_dword()? as i32),
+                );
+            }
 
             // Sort order
             0x1A => (rail.set_sorting_order)(rti, buf.read_byte()?),
@@ -217,7 +222,7 @@ pub(crate) fn rail_type_reserve_info(
             // Label of rail type
             0x08 => {
                 let rtl = buf.read_dword()?;
-                let rtl = RailTypeLabel(rtl.swap_bytes());
+                let rtl = RailTypeLabel::from_base(rtl.swap_bytes());
 
                 let mut rt = get_rail_type_by_label(rtl, false);
                 if rt == RailType::INVALID_RAILTYPE {
@@ -262,7 +267,7 @@ pub(crate) fn rail_type_reserve_info(
                     for _ in 0..n {
                         (rail.alternate_labels_insert)(
                             rti,
-                            RailTypeLabel(buf.read_dword()?.swap_bytes()),
+                            RailTypeLabel::from_base(buf.read_dword()?.swap_bytes()),
                         );
                     }
                 }
@@ -385,7 +390,7 @@ pub(crate) fn road_type_change_info(
                 for _ in 0..n {
                     let label = buf.read_dword()?;
                     let resolved_rt =
-                        get_road_type_by_label(RoadTypeLabel(label.swap_bytes()), false);
+                        get_road_type_by_label(RoadTypeLabel::from_base(label.swap_bytes()), false);
                     if resolved_rt != RoadType::INVALID_ROADTYPE {
                         match prop {
                             0x0F => {
@@ -395,8 +400,8 @@ pub(crate) fn road_type_change_info(
                                     grf_msg!(
                                         1,
                                         "RoadTypeChangeInfo: Powered road type list: Road type {} road/tram type does not match road type {}, ignoring",
-                                        resolved_rt.0,
-                                        rt.0
+                                        resolved_rt.to_underlying(),
+                                        rt.to_underlying()
                                     );
                                 }
                             }
@@ -409,7 +414,7 @@ pub(crate) fn road_type_change_info(
             }
 
             // Road Type flags
-            0x10 => (road.set_flags)(rti, RoadTypeFlags(buf.read_byte()?)),
+            0x10 => (road.set_flags)(rti, RoadTypeFlags::from_base(buf.read_byte()?)),
 
             // Construction cost factor
             0x13 => (road.set_cost_multiplier)(rti, buf.read_word()?),
@@ -421,7 +426,12 @@ pub(crate) fn road_type_change_info(
             0x16 => (road.set_map_colour)(rti, buf.read_byte()?),
 
             // Introduction date
-            0x17 => (road.set_introduction_date)(rti, CalendarDate(buf.read_dword()? as i32)),
+            0x17 => {
+                (road.set_introduction_date)(
+                    rti,
+                    CalendarDate::from_base(buf.read_dword()? as i32),
+                );
+            }
 
             // Sort order
             0x1A => (road.set_sorting_order)(rti, buf.read_byte()?),
@@ -490,7 +500,7 @@ pub(crate) fn road_type_reserve_info(
             // Label of road type
             0x08 => {
                 let rtl = buf.read_dword()?;
-                let rtl = RoadTypeLabel(rtl.swap_bytes());
+                let rtl = RoadTypeLabel::from_base(rtl.swap_bytes());
 
                 let mut rt = get_road_type_by_label(rtl, false);
                 if rt == RoadType::INVALID_ROADTYPE {
@@ -541,7 +551,7 @@ pub(crate) fn road_type_reserve_info(
                     for _ in 0..n {
                         (road.alternate_labels_insert)(
                             rti,
-                            RoadTypeLabel(buf.read_dword()?.swap_bytes()),
+                            RoadTypeLabel::from_base(buf.read_dword()?.swap_bytes()),
                         );
                     }
                 }
@@ -601,8 +611,8 @@ mod tests {
     thread_local! {
         static STORES: RefCell<Vec<Store>> = const { RefCell::new(Vec::new()) };
         static VERSION: Cell<u8> = const { Cell::new(8) };
-        static RAIL_MAP: RefCell<[RailType; 64]> = const { RefCell::new([RailType(1); 64]) };
-        static ROAD_MAP: RefCell<[RoadType; 63]> = const { RefCell::new([RoadType(1); 63]) };
+        static RAIL_MAP: RefCell<[RailType; 64]> = const { RefCell::new([RailType::from_underlying(1); 64]) };
+        static ROAD_MAP: RefCell<[RoadType; 63]> = const { RefCell::new([RoadType::from_underlying(1); 63]) };
     }
 
     /// The `StringID` members, by the code their fake address carries.
@@ -625,7 +635,7 @@ mod tests {
     }
 
     extern "C" fn add_string_for_mapping(source: GRFStringID, target: *mut StringID) {
-        record(STRINGS[target.addr()], u64::from(source.0));
+        record(STRINGS[target.addr()], u64::from(source.base()));
     }
     extern "C" fn grf_file_version(_: *const c_void) -> u8 {
         VERSION.with(Cell::get)
@@ -652,7 +662,7 @@ mod tests {
     }
 
     extern "C" fn rail_spec(rt: RailType) -> *mut RailTypeInfo {
-        ptr::without_provenance_mut(usize::from(rt.0))
+        ptr::without_provenance_mut(usize::from(rt.to_underlying()))
     }
     extern "C" fn rail_toolbar(_: *mut RailTypeInfo) -> *mut StringID {
         string(1)
@@ -673,17 +683,17 @@ mod tests {
         string(6)
     }
     extern "C" fn rail_compatible(_: *mut RailTypeInfo, rt: RailType) {
-        record("compatible_railtypes.Set", u64::from(rt.0));
+        record("compatible_railtypes.Set", u64::from(rt.to_underlying()));
     }
     extern "C" fn rail_fallback(_: *mut RailTypeInfo, value: u8) {
         record("fallback_railtype", u64::from(value));
     }
     extern "C" fn rail_acceleration(_: *mut RailTypeInfo, value: VehicleAccelerationModel) {
-        record("acceleration_type", u64::from(value.0));
+        record("acceleration_type", u64::from(value.to_underlying()));
     }
 
     extern "C" fn road_spec(rt: RoadType) -> *mut RoadTypeInfo {
-        ptr::without_provenance_mut(usize::from(rt.0))
+        ptr::without_provenance_mut(usize::from(rt.to_underlying()))
     }
     extern "C" fn road_toolbar(_: *mut RoadTypeInfo) -> *mut StringID {
         string(1)

@@ -1500,7 +1500,9 @@ impl<RandomTriggers: RandomTriggersBase> SpecializedResolverObject<RandomTrigger
     #[allow(unsafe_code, reason = "a field-sized store to the live record")]
     pub(crate) unsafe fn set_waiting_random_triggers(ro: *mut Self, triggers: RandomTriggers) {
         // SAFETY: The caller's contract.
-        unsafe { (*ro).base.waiting_random_triggers = triggers.base() };
+        unsafe {
+            (*ro).base.waiting_random_triggers = triggers.base();
+        }
     }
 
     /// `SpecializedResolverObject::GetUsedRandomTriggers`: get the triggers, which were
@@ -1727,7 +1729,7 @@ unsafe fn get_variable(
     // SAFETY: The module's contract.
     unsafe {
         match variable {
-            0x0C => u32::from((*ro).callback.0),
+            0x0C => u32::from((*ro).callback.to_underlying()),
             0x10 => (*ro).callback_param1,
             0x18 => (*ro).callback_param2,
             0x1C => (*ro).last_value,
@@ -2338,7 +2340,7 @@ impl<'a> ProductionGroup<'a> {
     /// `cargo_input[i]`: which input cargoes to take from (only cb version 2).
     pub(crate) fn cargo_input(self, i: usize) -> crate::cargo_type::CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_INPUTS`.
-        crate::cargo_type::CargoType(unsafe { *(self.s.cargo_input)(self.group).add(i) })
+        crate::cargo_type::CargoType::from_base(unsafe { *(self.s.cargo_input)(self.group).add(i) })
     }
 
     /// `num_output`: how many `add_output` values are valid.
@@ -2357,7 +2359,9 @@ impl<'a> ProductionGroup<'a> {
     /// `cargo_output[i]`: which output cargoes to add to (only cb version 2).
     pub(crate) fn cargo_output(self, i: usize) -> crate::cargo_type::CargoType {
         // SAFETY: As above; `i` is below `INDUSTRY_NUM_OUTPUTS`.
-        crate::cargo_type::CargoType(unsafe { *(self.s.cargo_output)(self.group).add(i) })
+        crate::cargo_type::CargoType::from_base(unsafe {
+            *(self.s.cargo_output)(self.group).add(i)
+        })
     }
 
     /// `again`.
@@ -2403,7 +2407,7 @@ impl<'a> ProductionGroup<'a> {
             (self.s.cargo_input)(self.group)
                 .cast_mut()
                 .add(i)
-                .write(cargo.0);
+                .write(cargo.base());
         }
     }
 
@@ -2433,7 +2437,7 @@ impl<'a> ProductionGroup<'a> {
             (self.s.cargo_output)(self.group)
                 .cast_mut()
                 .add(i)
-                .write(cargo.0);
+                .write(cargo.base());
         }
     }
 
@@ -2493,7 +2497,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_init(
 ) {
     let mut record = ResolverObject::new(
         grffile,
-        CallbackID(callback),
+        CallbackID::from_underlying(callback),
         callback_param1,
         callback_param2,
     );
@@ -2566,7 +2570,7 @@ pub unsafe extern "C" fn openttd_rust_resolver_feature(
     ro: *const ResolverObject,
 ) -> u8 {
     // SAFETY: The caller's contract.
-    unsafe { ResolverObject::get_feature(s, ro).0 }
+    unsafe { ResolverObject::get_feature(s, ro).to_underlying() }
 }
 
 /// `GetDebugID` of the C++ view of a Rust-built record.

@@ -91,7 +91,7 @@ fn store<T>(member: *mut T, value: T) {
 
 /// `_current_company`.
 fn current_company(s: &Services) -> CompanyID {
-    CompanyID((s.shared.current_company)())
+    CompanyID::from_base((s.shared.current_company)())
 }
 
 /// `Utf8StringLength(text)`.
@@ -168,8 +168,13 @@ pub(crate) fn cmd_place_sign(
         let si = (s.new_sign)(owner, x, y, z, text);
 
         (s.update_virt_coord)(si.item.cast());
-        invalidate_window_data(WindowClass::WC_SIGN_LIST, WindowNumber(0), 0, false);
-        return SignID(si.index as u16);
+        invalidate_window_data(
+            WindowClass::WC_SIGN_LIST,
+            WindowNumber::from_base(0),
+            0,
+            false,
+        );
+        return SignID::from_base(si.index as u16);
     }
 
     SignID::INVALID
@@ -216,7 +221,12 @@ pub(crate) fn cmd_rename_sign(
             }
 
             (s.update_virt_coord)(si);
-            invalidate_window_data(WindowClass::WC_SIGN_LIST, WindowNumber(0), 1, false);
+            invalidate_window_data(
+                WindowClass::WC_SIGN_LIST,
+                WindowNumber::from_base(0),
+                1,
+                false,
+            );
         }
     } else {
         // Delete sign
@@ -227,7 +237,12 @@ pub(crate) fn cmd_rename_sign(
             }
             (s.delete_sign)(si);
 
-            invalidate_window_data(WindowClass::WC_SIGN_LIST, WindowNumber(0), 0, false);
+            invalidate_window_data(
+                WindowClass::WC_SIGN_LIST,
+                WindowNumber::from_base(0),
+                0,
+                false,
+            );
         }
     }
 }
@@ -281,7 +296,7 @@ pub extern "C" fn openttd_rust_sign_place(
     text: ByteSpan,
 ) -> SignID {
     let cmd = CmdPlaceSign { tile, text };
-    cmd_place_sign(s, Cost(out, s.costs), DoCommandFlags(flags), cmd)
+    cmd_place_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd)
 }
 
 /// `CmdRenameSign`.
@@ -295,7 +310,7 @@ pub extern "C" fn openttd_rust_sign_rename(
     text: ByteSpan,
 ) {
     let cmd = CmdRenameSign { sign_id, text };
-    cmd_rename_sign(s, Cost(out, s.costs), DoCommandFlags(flags), cmd);
+    cmd_rename_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd);
 }
 
 /// `CmdMoveSign`.
@@ -309,7 +324,7 @@ pub extern "C" fn openttd_rust_sign_move(
     tile: TileIndex,
 ) {
     let cmd = CmdMoveSign { sign_id, tile };
-    cmd_move_sign(s, Cost(out, s.costs), DoCommandFlags(flags), cmd);
+    cmd_move_sign(s, Cost(out, s.costs), DoCommandFlags::from_base(flags), cmd);
 }
 
 /// `CompanyCanEditSign(si)`, for the native callers.

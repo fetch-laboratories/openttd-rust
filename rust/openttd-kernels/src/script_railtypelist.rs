@@ -21,7 +21,7 @@ pub(crate) fn script_rail_type_list(shared: &crate::services::Services, list: &m
     }
     let is_deity = crate::script_companymode::is_deity();
     let owner = script_host::get_company();
-    for rt in (RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0).map(RailType) {
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
         if is_deity
             || crate::rail::has_rail_type_avail(
                 crate::type_availability::services(shared),
@@ -29,7 +29,7 @@ pub(crate) fn script_rail_type_list(shared: &crate::services::Services, list: &m
                 rt,
             )
         {
-            list.add_item(i64::from(rt.0), 0);
+            list.add_item(i64::from(rt.to_underlying()), 0);
         }
     }
 }

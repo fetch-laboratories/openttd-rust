@@ -87,7 +87,7 @@ pub(crate) fn translate_cargo(
         label_char(cl, 16),
         label_char(cl, 8),
         label_char(cl, 0),
-        cargo_type.0
+        cargo_type.base()
     );
     cargo_type
 }

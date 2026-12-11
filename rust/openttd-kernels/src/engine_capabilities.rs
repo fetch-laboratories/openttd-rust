@@ -55,18 +55,18 @@ pub struct Services {
 
 /// `Engine::Get(index)`.
 pub(crate) fn get(s: &Services, index: EngineID) -> EngineRef {
-    EngineRef::of((s.engine)(index.0))
+    EngineRef::of((s.engine)(index.base()))
 }
 
 /// `Engine::Get(index)` where the original tests its result: the engine, or `None` for a free
 /// slot. The binding keeps `Engine::Get`'s index assertion.
 pub(crate) fn get_or_null(s: &Services, index: EngineID) -> Option<EngineRef> {
-    EngineRef::new((s.engine)(index.0))
+    EngineRef::new((s.engine)(index.base()))
 }
 
 /// `Engine::GetIfValid(index)`: the engine, or `None` for an index with no engine.
 pub(crate) fn get_if_valid(s: &Services, index: EngineID) -> Option<EngineRef> {
-    EngineRef::new((s.engine_if_valid)(index.0))
+    EngineRef::new((s.engine_if_valid)(index.base()))
 }
 
 /// `Engine::IsValidID(index)`.
@@ -76,7 +76,7 @@ pub(crate) fn is_valid_id(s: &Services, index: EngineID) -> bool {
 
 /// `e->index`.
 pub(crate) fn index(s: &Services, e: EngineRef) -> EngineID {
-    EngineID((s.id)(e.as_ptr()))
+    EngineID::from_base((s.id)(e.as_ptr()))
 }
 
 /// `Engine::Iterate()`: each engine in ascending ID order. The next engine is looked up when
@@ -86,7 +86,7 @@ pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = EngineRef> + '_ {
     let mut from = 0_u32;
     std::iter::from_fn(move || {
         let e = EngineRef::new((s.next)(from))?;
-        from = u32::from(index(s, e).0) + 1;
+        from = u32::from(index(s, e).base()) + 1;
         Some(e)
     })
 }
@@ -494,10 +494,10 @@ pub(crate) fn get_life_length_in_days(s: &Services, e: EngineRef) -> CalendarDat
     // SAFETY: The shared table names the process-wide settings catalog.
     let extend_vehicle_life = unsafe { s.shared.settings().extend_vehicle_life.read() };
     /* Assume leap years; this gives the player a bit more than the given amount of years, but never less. */
-    CalendarDate(
+    CalendarDate::from_base(
         e.info()
             .lifelength()
-            .0
+            .base()
             .wrapping_add(i32::from(extend_vehicle_life))
             .wrapping_mul(crate::timer_game_calendar::CalendarTime::DAYS_IN_LEAP_YEAR),
     )
@@ -535,7 +535,7 @@ pub(crate) fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
     }
 
     let ei = e.info();
-    if ei.refit_mask().0 == 0 {
+    if ei.refit_mask().base() == 0 {
         return false;
     }
 
@@ -547,7 +547,7 @@ pub(crate) fn is_engine_refittable(s: &Services, engine: EngineID) -> bool {
 
     /* Is there any cargo except the default cargo? */
     let default_cargo = e.get_default_cargo_type();
-    let mut default_cargo_mask = CargoTypes(0);
+    let mut default_cargo_mask = CargoTypes::from_base(0);
     default_cargo_mask.set_bit(default_cargo);
     is_valid_cargo_type(default_cargo) && ei.refit_mask() != default_cargo_mask
 }
@@ -666,7 +666,10 @@ pub(crate) fn count_articulated_parts(
     if !purchase_window {
         let temporary = VehicleRef::of((s.new_temporary)());
         temporary.set_engine_type(engine_type);
-        temporary.set_owner(crate::company_type::CompanyID((s.shared.current_company)()));
+        temporary.set_owner(crate::company_type::CompanyID::from_base((s
+            .shared
+            .current_company)(
+        )));
         v = Some(temporary);
     }
 
@@ -715,7 +718,7 @@ pub(crate) fn get_available_vehicle_cargo_types(
 ) -> CargoTypes {
     let e = get(s, engine);
     if !can_carry_cargo(e) {
-        return CargoTypes(0);
+        return CargoTypes::from_base(0);
     }
 
     let mut cargoes = e.info().refit_mask();
@@ -729,12 +732,12 @@ pub(crate) fn get_available_vehicle_cargo_types(
 
 /// `GetCapacityOfArticulatedParts`: get the capacity of the parts of a given engine.
 pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) -> CargoArray {
-    let mut capacity: CargoArray = [0; CargoType::NUM_CARGO.0 as usize];
+    let mut capacity: CargoArray = [0; CargoType::NUM_CARGO.base() as usize];
     let e = get(s, engine);
 
     let (cargo, cap) = get_vehicle_default_capacity(s, engine);
     if is_valid_cargo_type(cargo) {
-        capacity[usize::from(cargo.0)] = u32::from(cap);
+        capacity[usize::from(cargo.base())] = u32::from(cap);
     }
 
     if !e.is_ground_vehicle() {
@@ -757,8 +760,8 @@ pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) 
 
         let (cargo, cap) = get_vehicle_default_capacity(s, artic_engine);
         if is_valid_cargo_type(cargo) {
-            capacity[usize::from(cargo.0)] =
-                capacity[usize::from(cargo.0)].wrapping_add(u32::from(cap));
+            capacity[usize::from(cargo.base())] =
+                capacity[usize::from(cargo.base())].wrapping_add(u32::from(cap));
         }
     }
 
@@ -767,7 +770,7 @@ pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) 
 
 /// `GetCargoTypesOfArticulatedParts`: get the cargo mask of the parts of a given engine.
 pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineID) -> CargoTypes {
-    let mut cargoes = CargoTypes(0);
+    let mut cargoes = CargoTypes::from_base(0);
     let e = get(s, engine);
 
     let (cargo, cap) = get_vehicle_default_capacity(s, engine);
@@ -849,7 +852,7 @@ pub(crate) fn get_articulated_refit_masks(
     let e = get(s, engine);
     let mut veh_cargoes = get_available_vehicle_cargo_types(s, engine, include_initial_cargo_type);
     let mut union_mask = veh_cargoes;
-    let mut intersection_mask = if veh_cargoes == CargoTypes(0) {
+    let mut intersection_mask = if veh_cargoes == CargoTypes::from_base(0) {
         CargoTypes::ALL_CARGOTYPES
     } else {
         veh_cargoes
@@ -875,7 +878,7 @@ pub(crate) fn get_articulated_refit_masks(
         veh_cargoes =
             get_available_vehicle_cargo_types(s, artic_engine, include_initial_cargo_type);
         union_mask |= veh_cargoes;
-        if veh_cargoes != CargoTypes(0) {
+        if veh_cargoes != CargoTypes::from_base(0) {
             intersection_mask &= veh_cargoes;
         }
     }
@@ -909,7 +912,7 @@ pub(crate) fn get_cargo_types_of_articulated_vehicle(
     mut cargo_type: Option<&mut CargoType>,
 ) -> CargoTypes {
     let r = s.vehicles.newgrf();
-    let mut cargoes = CargoTypes(0);
+    let mut cargoes = CargoTypes::from_base(0);
     let mut first_cargo = CargoType::INVALID_CARGO;
 
     let mut part = Some(v);
@@ -989,7 +992,7 @@ pub unsafe extern "C" fn openttd_rust_engine_capacity(
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_refittable_abi(s: &Services, engine: u16) -> u8 {
-    u8::from(is_engine_refittable(s, EngineID(engine)))
+    u8::from(is_engine_refittable(s, EngineID::from_base(engine)))
 }
 
 /// [`get_running_cost`] for `Engine::GetRunningCost`.
@@ -1010,7 +1013,7 @@ pub extern "C" fn openttd_rust_engine_cost(s: &Services, e: *const Lifecycle) ->
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_life_days(s: &Services, e: *const Lifecycle) -> i32 {
-    get_life_length_in_days(s, EngineRef::of(e)).0
+    get_life_length_in_days(s, EngineRef::of(e)).base()
 }
 
 /// [`get_range`] for `Engine::GetRange`.
@@ -1024,7 +1027,7 @@ pub extern "C" fn openttd_rust_engine_range(s: &Services, e: *const Lifecycle) -
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_is_abi(s: &Services, engine_type: u16) -> u8 {
-    u8::from(is_articulated_engine(s, EngineID(engine_type)))
+    u8::from(is_articulated_engine(s, EngineID::from_base(engine_type)))
 }
 
 /// [`count_articulated_parts`] for `CountArticulatedParts`.
@@ -1035,7 +1038,7 @@ pub extern "C" fn openttd_rust_articulated_count(
     engine_type: u16,
     purchase_window: bool,
 ) -> u32 {
-    count_articulated_parts(s, EngineID(engine_type), purchase_window)
+    count_articulated_parts(s, EngineID::from_base(engine_type), purchase_window)
 }
 
 /// [`get_capacity_of_articulated_parts`] for `GetCapacityOfArticulatedParts`, into the
@@ -1050,7 +1053,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_capacity(
     engine: u16,
     capacity: *mut CargoArray,
 ) {
-    let result = get_capacity_of_articulated_parts(s, EngineID(engine));
+    let result = get_capacity_of_articulated_parts(s, EngineID::from_base(engine));
     // SAFETY: The caller's writable array (the caller's contract).
     unsafe { capacity.write(result) };
 }
@@ -1059,14 +1062,17 @@ pub unsafe extern "C" fn openttd_rust_articulated_capacity(
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_cargoes(s: &Services, engine: u16) -> u64 {
-    get_cargo_types_of_articulated_parts(s, EngineID(engine)).0
+    get_cargo_types_of_articulated_parts(s, EngineID::from_base(engine)).base()
 }
 
 /// [`is_articulated_vehicle_refittable`] for `IsArticulatedVehicleRefittable`.
 #[allow(unsafe_code)] // Export attribute only.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_articulated_refittable_abi(s: &Services, engine: u16) -> u8 {
-    u8::from(is_articulated_vehicle_refittable(s, EngineID(engine)))
+    u8::from(is_articulated_vehicle_refittable(
+        s,
+        EngineID::from_base(engine),
+    ))
 }
 
 /// [`get_articulated_refit_masks`] for `GetArticulatedRefitMasks`.
@@ -1083,11 +1089,11 @@ pub unsafe extern "C" fn openttd_rust_articulated_refit_masks(
     intersection_mask: *mut u64,
 ) {
     let (union, intersection) =
-        get_articulated_refit_masks(s, EngineID(engine), include_initial_cargo_type);
+        get_articulated_refit_masks(s, EngineID::from_base(engine), include_initial_cargo_type);
     // SAFETY: The caller's writable outputs (the caller's contract).
     unsafe {
-        union_mask.write(union.0);
-        intersection_mask.write(intersection.0);
+        union_mask.write(union.base());
+        intersection_mask.write(intersection.base());
     }
 }
 
@@ -1099,7 +1105,8 @@ pub extern "C" fn openttd_rust_articulated_refit_union(
     engine: u16,
     include_initial_cargo_type: bool,
 ) -> u64 {
-    get_union_of_articulated_refit_masks(s, EngineID(engine), include_initial_cargo_type).0
+    get_union_of_articulated_refit_masks(s, EngineID::from_base(engine), include_initial_cargo_type)
+        .base()
 }
 
 /// [`get_cargo_types_of_articulated_vehicle`] for `GetCargoTypesOfArticulatedVehicle`; a null
@@ -1116,7 +1123,7 @@ pub unsafe extern "C" fn openttd_rust_articulated_live_cargoes(
 ) -> u64 {
     // SAFETY: A non-null `cargo_type` is writable (the caller's contract).
     let cargo_type = unsafe { cargo_type.cast::<CargoType>().as_mut() };
-    get_cargo_types_of_articulated_vehicle(s, VehicleRef::of(v), cargo_type).0
+    get_cargo_types_of_articulated_vehicle(s, VehicleRef::of(v), cargo_type).base()
 }
 
 crate::abi::layouts! {
@@ -1220,7 +1227,7 @@ mod tests {
             record.info.cargo_type = cargo;
             let engine = EngineRef::of(&raw const record);
             assert_eq!(can_carry_cargo(engine), carries);
-            assert_eq!(engine.get_default_cargo_type(), CargoType(cargo));
+            assert_eq!(engine.get_default_cargo_type(), CargoType::from_base(cargo));
         }
     }
 }

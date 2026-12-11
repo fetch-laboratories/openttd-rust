@@ -282,7 +282,7 @@ impl<'a> ByteReaderRef<'a> {
         if unsafe {
             (self.services.read_badge_ids)(
                 self.native,
-                feature.0,
+                feature.to_underlying(),
                 count,
                 ids.as_mut_ptr().cast(),
                 &raw mut len,

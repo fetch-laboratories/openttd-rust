@@ -148,7 +148,7 @@ pub extern "C" fn openttd_rust_script_tunnel_is_tile(s: &Services, tile: TileInd
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tunnel_other_end(s: &Services, tile: TileIndex) -> u32 {
-    get_other_tunnel_end(&script_host::world(s), tile).0
+    get_other_tunnel_end(&script_host::world(s), tile).base()
 }
 
 /// `ScriptTunnel::BuildTunnel`'s preconditions, as a C byte.
@@ -174,7 +174,7 @@ pub extern "C" fn openttd_rust_script_tunnel_build_tunnel_road1(
     end: TileIndex,
     road_bits: &mut RoadBits,
 ) -> u32 {
-    _build_tunnel_road1(&script_host::world(s), end, road_bits).0
+    _build_tunnel_road1(&script_host::world(s), end, road_bits).base()
 }
 
 /// `ScriptTunnel::_BuildTunnelRoad2`'s tile, with its road bits written in place.
@@ -189,5 +189,5 @@ pub extern "C" fn openttd_rust_script_tunnel_build_tunnel_road2(
     end: TileIndex,
     road_bits: &mut RoadBits,
 ) -> u32 {
-    _build_tunnel_road2(&script_host::world(s), end, road_bits).0
+    _build_tunnel_road2(&script_host::world(s), end, road_bits).base()
 }

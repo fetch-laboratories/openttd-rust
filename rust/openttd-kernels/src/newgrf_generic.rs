@@ -30,9 +30,9 @@ use std::ffi::c_void;
 use std::ptr;
 
 /// The AI has no specific industry in mind.
-pub const IT_AI_UNKNOWN: IndustryType = IndustryType(0xFE);
+pub const IT_AI_UNKNOWN: IndustryType = IndustryType::from_base(0xFE);
 /// The AI actually wants to transport to/from a town, not an industry.
-pub const IT_AI_TOWN: IndustryType = IndustryType(0xFF);
+pub const IT_AI_TOWN: IndustryType = IndustryType::from_base(0xFF);
 
 /// `AIConstructionEvent`: AI events for asking the `NewGRF` for information.
 #[repr(transparent)]
@@ -63,10 +63,10 @@ impl GenericScopeResolver {
     /// Generic scope resolver; `ai_callback`: callback comes from the AI.
     const fn new(ai_callback: bool) -> Self {
         Self {
-            cargo_type: CargoType(0),
+            cargo_type: CargoType::from_base(0),
             default_selection: 0,
-            src_industry: IndustryType(0),
-            dst_industry: IndustryType(0),
+            src_industry: IndustryType::from_base(0),
+            dst_industry: IndustryType::from_base(0),
             distance: 0,
             event: AIConstructionEvent(0),
             count: 0,
@@ -103,15 +103,15 @@ impl GenericScopeResolver {
                     return u32::from(grffile.cargo_map(this.cargo_type));
                 }
 
-                0x80 => return u32::from(this.cargo_type.0),
+                0x80 => return u32::from(this.cargo_type.base()),
                 0x81 => {
                     return u32::from(
                         cargo_spec_get(crate::cargo_registry::services(), this.cargo_type).bitnum(),
                     );
                 }
                 0x82 => return u32::from(this.default_selection),
-                0x83 => return u32::from(this.src_industry.0),
-                0x84 => return u32::from(this.dst_industry.0),
+                0x83 => return u32::from(this.src_industry.base()),
+                0x84 => return u32::from(this.dst_industry.base()),
                 0x85 => return u32::from(this.distance),
                 0x86 => return u32::from(this.event.0),
                 0x87 => return u32::from(this.count),
@@ -226,8 +226,8 @@ struct GenericCallback {
 }
 
 /// `_gcl`, one list for each feature below `GSF_END`.
-static GCL: GameState<[Vec<GenericCallback>; GrfSpecFeature::GSF_END.0 as usize]> =
-    GameState::new([const { Vec::new() }; GrfSpecFeature::GSF_END.0 as usize]);
+static GCL: GameState<[Vec<GenericCallback>; GrfSpecFeature::GSF_END.to_underlying() as usize]> =
+    GameState::new([const { Vec::new() }; GrfSpecFeature::GSF_END.to_underlying() as usize]);
 /// The generic callback table, installed by `reset_generic_callbacks`.
 static SERVICES: GameState<*const Services> = GameState::new(ptr::null());
 
@@ -278,7 +278,7 @@ pub(crate) fn add_generic_callback(
         grf_msg!(
             5,
             "AddGenericCallback: Unsupported feature 0x{:02X}",
-            feature.0
+            feature.to_underlying()
         );
         return;
     }
@@ -288,7 +288,8 @@ pub(crate) fn add_generic_callback(
     // evaluated from the back.
     // SAFETY: Loading is outside every evaluation, so nothing borrows the registry.
     unsafe {
-        (&mut *GCL.get())[usize::from(feature.0)].push(GenericCallback { file, group });
+        (&mut *GCL.get())[usize::from(feature.to_underlying())]
+            .push(GenericCallback { file, group });
     }
 }
 
@@ -300,7 +301,7 @@ pub extern "C" fn openttd_rust_generic_add(
     file: *const GRFFile,
     group: *const c_void,
 ) {
-    add_generic_callback(GrfSpecFeature(feature), file, group);
+    add_generic_callback(GrfSpecFeature::from_underlying(feature), file, group);
 }
 
 /// `GetGenericCallbackResult`: follow a generic feature callback list and return the first
@@ -325,10 +326,10 @@ unsafe fn get_generic_callback_result(
     // Test each feature callback sprite group.
     // SAFETY: Only loading writes the registry; each entry is copied out, so no borrow of the
     // list is held across the callback.
-    let count = unsafe { (&*GCL.get())[usize::from(feature.0)].len() };
+    let count = unsafe { (&*GCL.get())[usize::from(feature.to_underlying())].len() };
     for index in (0..count).rev() {
         // SAFETY: As above.
-        let it = unsafe { (&*GCL.get())[usize::from(feature.0)][index] };
+        let it = unsafe { (&*GCL.get())[usize::from(feature.to_underlying())][index] };
         // SAFETY: Registered files are live until the loader's next reset.
         let file = unsafe { GRFFileRef::of(s.shared(), it.file) };
         // SAFETY: The caller's contract.
@@ -401,8 +402,8 @@ pub(crate) unsafe fn get_ai_purchase_callback_result(
         // If this is no original industry, use the substitute type
         // SAFETY: `GetIndustrySpec` returns a live spec of the table.
         let subst_id = unsafe { (*is).grf_prop.subst_id };
-        if subst_id != u16::from(IndustryType::IT_INVALID.0) {
-            src_industry = IndustryType(subst_id as u8);
+        if subst_id != u16::from(IndustryType::IT_INVALID.base()) {
+            src_industry = IndustryType::from_base(subst_id as u8);
         }
     }
 
@@ -411,8 +412,8 @@ pub(crate) unsafe fn get_ai_purchase_callback_result(
         // If this is no original industry, use the substitute type
         // SAFETY: `GetIndustrySpec` returns a live spec of the table.
         let subst_id = unsafe { (*is).grf_prop.subst_id };
-        if subst_id != u16::from(IndustryType::IT_INVALID.0) {
-            dst_industry = IndustryType(subst_id as u8);
+        if subst_id != u16::from(IndustryType::IT_INVALID.base()) {
+            dst_industry = IndustryType::from_base(subst_id as u8);
         }
     }
 
@@ -462,11 +463,11 @@ pub extern "C" fn openttd_rust_generic_ai(
     // SAFETY: Only the answering file's pointer leaves this call.
     let (file, result) = unsafe {
         get_ai_purchase_callback_result(&AiPurchaseCallback {
-            feature: GrfSpecFeature(feature),
-            cargo_type: CargoType(cargo_type),
+            feature: GrfSpecFeature::from_underlying(feature),
+            cargo_type: CargoType::from_base(cargo_type),
             default_selection,
-            src_industry: IndustryType(src_industry),
-            dst_industry: IndustryType(dst_industry),
+            src_industry: IndustryType::from_base(src_industry),
+            dst_industry: IndustryType::from_base(dst_industry),
             distance,
             event: AIConstructionEvent(event),
             count,
@@ -508,7 +509,12 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     let mut object = GenericResolverObject::new(false, CallbackID::CBID_SOUNDS_AMBIENT_EFFECT);
     object.generic_scope.feature = GrfSpecFeature::GSF_SOUNDFX;
 
-    let tile_type = || u32::from(map.asserted(|m| crate::tile_map::get_tile_type(m, tile)).0);
+    let tile_type = || {
+        u32::from(
+            map.asserted(|m| crate::tile_map::get_tile_type(m, tile))
+                .to_underlying(),
+        )
+    };
     let param1_v7 = tile_type() << 28
         | (clamp(
             crate::tile_map::tile_height_in(&map, tile) as i32,
@@ -518,16 +524,16 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
         ) as u32)
             << 24
         | gb(r, 16, 8) << 16
-        | (shared.terrain_type)(tile.0);
+        | (shared.terrain_type)(tile.base());
     let param1_v8 = tile_type() << 24
         | (map.tile_z(tile) as u32) << 16
         | gb(r, 16, 8) << 8
         | (if map.has_tile_water_class(tile) {
-            u32::from(map.get_water_class(tile).0)
+            u32::from(map.get_water_class(tile).to_underlying())
         } else {
             0
         }) << 3
-        | (shared.terrain_type)(tile.0);
+        | (shared.terrain_type)(tile.base());
 
     // Run callback.
     // SAFETY: The object is this frame's local.
@@ -542,7 +548,7 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     };
 
     if let (Some(file), result) = callback {
-        (s.shared().play_tile_sound)(file.as_ptr(), result, tile.0);
+        (s.shared().play_tile_sound)(file.as_ptr(), result, tile.base());
     }
 }
 

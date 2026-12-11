@@ -229,10 +229,10 @@ extern "C" fn industry_production_sprite_group_new() -> *const SpriteGroup {
             version: 0,
             num_input: 0,
             subtract_input: [0; crate::industry_type::INDUSTRY_NUM_INPUTS],
-            cargo_input: [CargoType(0); crate::industry_type::INDUSTRY_NUM_INPUTS],
+            cargo_input: [CargoType::from_base(0); crate::industry_type::INDUSTRY_NUM_INPUTS],
             num_output: 0,
             add_output: [0; crate::industry_type::INDUSTRY_NUM_OUTPUTS],
-            cargo_output: [CargoType(0); crate::industry_type::INDUSTRY_NUM_OUTPUTS],
+            cargo_output: [CargoType::from_base(0); crate::industry_type::INDUSTRY_NUM_OUTPUTS],
             again: 0,
         },
     ))))
@@ -310,7 +310,7 @@ extern "C" fn set_data(_: *mut GRFError, data: *const u8, length: usize) {
     world().error_data.push(text.to_vec());
 }
 extern "C" fn set_status(_: *mut GRFConfig, status: GRFStatus) {
-    world().statuses.push(status.0);
+    world().statuses.push(status.to_underlying());
 }
 extern "C" fn errors_find(_: *mut GRFConfig, _: u32) -> *mut GRFError {
     ptr::null_mut()
@@ -321,7 +321,7 @@ extern "C" fn errors_emplace_back(
     _: u32,
     message: StringID,
 ) -> *mut GRFError {
-    world().errors.push(message.0);
+    world().errors.push(message.base());
     std::ptr::dangling_mut()
 }
 extern "C" fn set_param_value(_: *mut GRFError, _: usize, _: u32) {}
@@ -502,9 +502,12 @@ fn partial_reads_publication_and_interner() {
     );
     assert_eq!(
         world().errors.last(),
-        Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.0)
+        Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.base())
     );
-    assert_eq!(world().statuses.last(), Some(&GRFStatus::GCS_DISABLED.0));
+    assert_eq!(
+        world().statuses.last(),
+        Some(&GRFStatus::GCS_DISABLED.to_underlying())
+    );
     assert!(slot(206).is_null());
     assert_eq!(skip_sprites(), -1);
 
@@ -513,9 +516,12 @@ fn partial_reads_publication_and_interner() {
     assert!(f.parse(&[9, 209, 0x41, 1, 0, 0, 0, 16, 0]).0);
     assert_eq!(
         world().errors.last(),
-        Some(&STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.0)
+        Some(&STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT.base())
     );
-    assert_eq!(world().statuses.last(), Some(&GRFStatus::GCS_DISABLED.0));
+    assert_eq!(
+        world().statuses.last(),
+        Some(&GRFStatus::GCS_DISABLED.to_underlying())
+    );
     assert!(slot(209).is_null());
 }
 
@@ -531,9 +537,12 @@ fn production_duplicate_and_invalid_cargo() {
     assert_eq!(world().error_data.last().unwrap(), b"duplicate input cargo");
     assert_eq!(
         world().errors.last(),
-        Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.0)
+        Some(&STR_NEWGRF_ERROR_INDPROD_CALLBACK.base())
     );
-    assert_eq!(world().statuses.last(), Some(&GRFStatus::GCS_DISABLED.0));
+    assert_eq!(
+        world().statuses.last(),
+        Some(&GRFStatus::GCS_DISABLED.to_underlying())
+    );
     assert!(slot(207).is_null());
     assert_eq!(skip_sprites(), -1);
 

@@ -97,9 +97,9 @@ impl GrfPropsRef {
     pub(crate) fn get_sprite_group(self, index: CargoType) -> *const SpriteGroup {
         // SAFETY: The record is live; the borrow ends before the return.
         let spritegroups = unsafe { &(*self.0).spritegroups }.as_slice();
-        let it = spritegroups.partition_point(|entry| entry.cargo < index.0);
+        let it = spritegroups.partition_point(|entry| entry.cargo < index.base());
         match spritegroups.get(it) {
-            Some(entry) if entry.cargo == index.0 => entry.group.cast(),
+            Some(entry) if entry.cargo == index.base() => entry.group.cast(),
             _ => std::ptr::null(),
         }
     }
@@ -108,12 +108,12 @@ impl GrfPropsRef {
     pub(crate) fn set_sprite_group(self, index: CargoType, spritegroup: *const SpriteGroup) {
         // SAFETY: The record is live and nothing else borrows its vector during the call.
         unsafe { &mut (*self.0).spritegroups }.edit(|spritegroups| {
-            let it = spritegroups.partition_point(|entry| entry.cargo < index.0);
-            if it == spritegroups.len() || spritegroups[it].cargo != index.0 {
+            let it = spritegroups.partition_point(|entry| entry.cargo < index.base());
+            if it == spritegroups.len() || spritegroups[it].cargo != index.base() {
                 spritegroups.insert(
                     it,
                     CargoBinding {
-                        cargo: index.0,
+                        cargo: index.base(),
                         group: spritegroup.cast(),
                     },
                 );
@@ -141,13 +141,13 @@ pub(crate) fn set_wagon_override_sprites(
     engine_ids: &[EngineID],
 ) {
     // Include SpriteGroupCargo::SG_DEFAULT and SpriteGroupCargo::SG_PURCHASE pseudo cargoes.
-    crate::services_assert::assert_with(|| cargo.0 < CargoType::NUM_CARGO.0 + 2);
+    crate::services_assert::assert_with(|| cargo.base() < CargoType::NUM_CARGO.base() + 2);
 
     // SAFETY: The record is live and nothing else borrows its vector during the call.
     let overrides = unsafe { &mut (*e.0.as_ptr()).bindings.overrides };
     overrides.push(WagonOverride {
         engines: NativeVec::from_vec(engine_ids.to_vec()),
-        cargo: cargo.0,
+        cargo: cargo.base(),
         group: group.cast(),
     });
 }
@@ -162,7 +162,7 @@ pub(crate) fn get_wagon_override_sprite_set(
 ) -> *const SpriteGroup {
     // SAFETY: The record is live; the borrow ends before the return.
     for wo in unsafe { &(*e.0.as_ptr()).bindings.overrides }.as_slice() {
-        if wo.cargo != cargo.0 && wo.cargo != CargoGRFFileProps::SG_DEFAULT.0 {
+        if wo.cargo != cargo.base() && wo.cargo != CargoGRFFileProps::SG_DEFAULT.base() {
             continue;
         }
         if wo.engines.as_slice().contains(&overriding_engine) {
@@ -183,8 +183,8 @@ pub(crate) fn set_custom_engine_sprites(
         grf_msg!(
             6,
             "SetCustomEngineSprites: engine {} cargo {} already has group -- replacing",
-            engine.0,
-            cargo.0
+            engine.base(),
+            cargo.base()
         );
     }
     e.grf_prop().set_sprite_group(cargo, group);
@@ -208,8 +208,8 @@ pub(crate) fn append_copyable_badge_list(
     let dst = e.badges();
     // The leaf writes at most every badge of both lists.
     let mut result = vec![0; dst.len + src.len];
-    let count = (shared.copyable_badges)(dst, src, feature.0, result.as_mut_ptr());
+    let count = (shared.copyable_badges)(dst, src, feature.to_underlying(), result.as_mut_ptr());
     result.truncate(count);
     // The leaf has returned, so nothing borrows the vector.
-    e.set_badges(result.into_iter().map(BadgeID).collect());
+    e.set_badges(result.into_iter().map(BadgeID::from_base).collect());
 }

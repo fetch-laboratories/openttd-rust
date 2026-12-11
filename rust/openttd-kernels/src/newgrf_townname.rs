@@ -291,7 +291,7 @@ pub(crate) unsafe fn get_grf_town_name_type(mut gen_: u16) -> u16 {
         gen_ = gen_.wrapping_sub(t.styles.len() as u16);
     }
     // Fallback to the first built in town name (English).
-    SPECSTR_TOWNNAME_START.0 as u16
+    SPECSTR_TOWNNAME_START.base() as u16
 }
 
 /// Action 0x0F - Define Town names (`FeatureTownName`).
@@ -364,7 +364,7 @@ pub(crate) unsafe fn feature_town_name(
                     s.text(),
                     &AddGRFString {
                         grfid,
-                        stringid: GRFStringID(u32::from(id)),
+                        stringid: GRFStringID::from_base(u32::from(id)),
                         langid_to_add: lang,
                         new_scheme,
                         allow_newlines: false,

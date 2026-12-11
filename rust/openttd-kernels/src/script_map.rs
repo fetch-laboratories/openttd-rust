@@ -148,7 +148,7 @@ pub extern "C" fn openttd_rust_script_map_tile_y(s: &Services, tile: TileIndex) 
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_map_tile_index(s: &Services, x: i64, y: i64) -> u32 {
-    get_tile_index(&script_host::world(s), x, y).0
+    get_tile_index(&script_host::world(s), x, y).base()
 }
 
 /// `ScriptMap::DistanceManhattan`, also `ScriptTile::GetDistanceManhattanToTile`.

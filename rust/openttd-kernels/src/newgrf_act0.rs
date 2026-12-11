@@ -46,7 +46,7 @@ pub(crate) fn handle_change_info_result(
                 "{}: Ignoring property 0x{:02X} of feature 0x{:02X} (not implemented)",
                 caller,
                 property,
-                feature.0
+                feature.to_underlying()
             );
             false
         }
@@ -58,7 +58,7 @@ pub(crate) fn handle_change_info_result(
                     "{}: Unknown property 0x{:02X} of feature 0x{:02X}, disabling",
                     caller,
                     property,
-                    feature.0
+                    feature.to_underlying()
                 );
             }
 
@@ -260,7 +260,7 @@ pub(crate) fn feature_change_info(
      * B property      what property to change, depends on the feature
      * V new-info      new bytes of info (variable size; depends on properties) */
 
-    let feature = GrfSpecFeature(buf.read_byte()?);
+    let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
     let mut numprops = buf.read_byte()?;
     let numinfo = u32::from(buf.read_byte()?);
     let engine = u32::from(buf.read_extended_byte()?);
@@ -269,7 +269,7 @@ pub(crate) fn feature_change_info(
         grf_msg!(
             1,
             "FeatureChangeInfo: Unsupported feature 0x{:02X}, skipping",
-            feature.0
+            feature.to_underlying()
         );
         return Ok(());
     }
@@ -277,7 +277,7 @@ pub(crate) fn feature_change_info(
     grf_msg!(
         6,
         "FeatureChangeInfo: Feature 0x{:02X}, {} properties, to apply to {}+{}",
-        feature.0,
+        feature.to_underlying(),
         numprops,
         engine,
         numinfo
@@ -293,7 +293,7 @@ pub(crate) fn feature_change_info(
         grf_msg!(
             1,
             "FeatureChangeInfo: Unsupported feature 0x{:02X}, skipping",
-            feature.0
+            feature.to_underlying()
         );
         return Ok(());
     }
@@ -326,7 +326,7 @@ pub(crate) fn safe_change_info(
     s: &Services,
     buf: &mut ByteReader,
 ) -> Result<(), OTTDByteReaderSignal> {
-    let feature = GrfSpecFeature(buf.read_byte()?);
+    let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
     let numprops = buf.read_byte()?;
     let numinfo = u32::from(buf.read_byte()?);
     buf.read_extended_byte()?; // id
@@ -367,7 +367,7 @@ pub(crate) fn reserve_change_info(
     s: &Services,
     buf: &mut ByteReaderRef<'_>,
 ) -> Result<(), OTTDByteReaderSignal> {
-    let feature = GrfSpecFeature(buf.read_byte()?);
+    let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
 
     // Test if feature handles reservation.
     let cir_test =
@@ -379,7 +379,7 @@ pub(crate) fn reserve_change_info(
         grf_msg!(
             1,
             "ReserveChangeInfo: Unsupported feature 0x{:02X}, skipping",
-            feature.0
+            feature.to_underlying()
         );
         return Ok(());
     }
