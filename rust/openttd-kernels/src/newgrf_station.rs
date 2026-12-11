@@ -2356,7 +2356,6 @@ impl ClassSpec for crate::station_cmd::RailSpec {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationSpecFlag(u8);
-crate::enum_type::impl_underlying!(StationSpecFlag, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the original's enum class StationSpecFlag names its values in CamelCase"
@@ -2393,7 +2392,6 @@ pub mod station_spec {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TileFlag(u8);
-    crate::enum_type::impl_underlying!(TileFlag, u8);
     #[allow(
         non_upper_case_globals,
         reason = "the original's enum class StationSpec::TileFlag names its values in CamelCase"
@@ -2410,7 +2408,7 @@ pub mod station_spec {
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct TileFlags(u8);
-    crate::strong_typedef_type::impl_base!(TileFlags, u8);
+    crate::strong_typedef_type::impl_base!(TileFlags, u8; from_base);
     impl TileFlags {
         /// `TileFlags{}`: no flag set.
         pub const EMPTY: Self = Self(0);

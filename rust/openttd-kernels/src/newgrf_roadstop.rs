@@ -1681,7 +1681,6 @@ impl RoadStopAvailabilityType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopDrawMode(u8);
-crate::enum_type::impl_underlying!(RoadStopDrawMode, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerators of the original enum class RoadStopDrawMode"
@@ -1717,7 +1716,6 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlag(u8);
-crate::enum_type::impl_underlying!(RoadStopSpecFlag, u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerators of the original enum class RoadStopSpecFlag"
@@ -1742,7 +1740,6 @@ impl RoadStopSpecFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopSpecFlags(u8);
-crate::strong_typedef_type::impl_base!(RoadStopSpecFlags, u8);
 impl RoadStopSpecFlags {
     /// `BaseBitSet::Test`: whether the element is set.
     #[must_use]
@@ -1761,7 +1758,6 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadStopView(u8);
-crate::enum_type::impl_underlying!(RoadStopView, u8);
 impl RoadStopView {
     /// Bay road stop, facing Northeast
     pub const RSV_BAY_NE: Self = Self(0);

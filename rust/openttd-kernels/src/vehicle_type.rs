@@ -69,7 +69,6 @@ impl VehicleType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotCommandFlag(u8);
-crate::enum_type::impl_underlying!(DepotCommandFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -88,7 +87,7 @@ impl DepotCommandFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleRandomTrigger(u8);
-crate::enum_type::impl_underlying!(VehicleRandomTrigger, u8);
+crate::enum_type::impl_underlying!(VehicleRandomTrigger, u8; #[cfg(test)] to_underlying, from_underlying);
 
 #[allow(
     non_upper_case_globals,
@@ -182,5 +181,5 @@ impl VehicleRandomTriggers {
     }
 }
 
-crate::base_bitset_type::impl_bitset_ops!(DepotCommandFlags; union, intersection, complement);
-crate::base_bitset_type::impl_bitset_ops!(VehicleRandomTriggers; union, intersection, complement);
+crate::base_bitset_type::impl_bitset_ops!(DepotCommandFlags);
+crate::base_bitset_type::impl_bitset_ops!(VehicleRandomTriggers);

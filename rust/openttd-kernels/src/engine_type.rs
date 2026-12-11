@@ -68,7 +68,7 @@ pub struct NativeEngine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineID(u16);
 crate::strong_typedef_type::impl_base!(EngineID, u16);
-crate::enum_type::impl_increment!(EngineID, u16);
+crate::enum_type::impl_increment!(EngineID, u16; increment);
 impl EngineID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u16::MAX);
@@ -131,7 +131,6 @@ impl VehicleAccelerationModel {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExtraEngineFlag(u8);
-crate::enum_type::impl_underlying!(ExtraEngineFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -152,7 +151,6 @@ impl ExtraEngineFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineMiscFlag(u8);
-crate::enum_type::impl_underlying!(EngineMiscFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -183,7 +181,6 @@ impl EngineMiscFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineFlag(u8);
-crate::enum_type::impl_underlying!(EngineFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -290,9 +287,9 @@ impl EngineFlags {
     }
 }
 
-crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags; union, intersection, complement);
-crate::base_bitset_type::impl_bitset_ops!(EngineMiscFlags; union, intersection, complement);
-crate::base_bitset_type::impl_bitset_ops!(EngineFlags; union, intersection, complement);
+crate::base_bitset_type::impl_bitset_ops!(ExtraEngineFlags);
+crate::base_bitset_type::impl_bitset_ops!(EngineMiscFlags);
+crate::base_bitset_type::impl_bitset_ops!(EngineFlags);
 
 /// Native `EngineDisplayFlag` (`engine_base.h`): flags used client-side in the
 /// purchase/autorenew engine list.

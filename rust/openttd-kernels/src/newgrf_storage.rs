@@ -582,7 +582,6 @@ pub(crate) mod evidence_tests;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistentStorageID(u32);
-crate::strong_typedef_type::impl_base!(PersistentStorageID, u32);
 
 impl PersistentStorageID {
     /// Native `PoolID::Begin()`.
