@@ -221,3 +221,100 @@ fn extreme_coordinates_match_original() {
     assert!(oracle.next().is_none());
     assert_eq!(cases, 9880);
 }
+
+#[cfg(test)]
+thread_local! {
+    static FAILED: Cell<usize> = const { Cell::new(0) };
+}
+extern "C" fn record(ok: bool) {
+    if !ok {
+        FAILED.set(FAILED.get() + 1);
+    }
+}
+
+/// `GetSlopePixelZ` on a normal road, which the road arm reads under its proof inside the
+/// map and through the asserting readers past it. A 16x16 map with two tiles of real padding
+/// past its count of 256: tile (1, 1) is a normal `ROAD_X` road with its north corner raised
+/// (`SLOPE_N`), and tile (2, 1) the same road on flat ground; the padded tile 256, which
+/// `TileVirtXY` gives for (0, 256), is the same sloped road, with its west corner on the
+/// padded tile 257. Inside the map no assertion fails; on the padded tile the failed
+/// assertions are those the readers make there. The heights and the failed-assertion counts
+/// are those of the asserting readers alone, recorded before the proof was added.
+#[test]
+fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
+    let shared: &'static mut Services =
+        Box::leak(Box::new(crate::services::fixture(ptr::null_mut(), random)));
+    shared.map_max_x = max_x;
+    shared.map_max_y = max_y;
+    let movement: &'static mut MovementServices = Box::leak(Box::new(services(shared)));
+    movement.native_assert = record;
+    shared.movement = movement;
+    let road = |height: u8| BaseTileLayout {
+        kind: crate::tile_type::TileType::MP_ROAD.0 << 4,
+        height,
+        m2: 0,
+        m1: 0,
+        m3: 0,
+        m4: 0,
+        m5: RoadBits::ROAD_X.0,
+    };
+    let mut tiles: Vec<_> = (0..258)
+        .map(|_| BaseTileLayout {
+            kind: 0,
+            height: 3,
+            m2: 0,
+            m1: 0,
+            m3: 0,
+            m4: 0,
+            m5: 0,
+        })
+        .collect();
+    tiles[17] = road(4);
+    tiles[18] = road(3);
+    tiles[256] = road(4);
+    let extended: Vec<_> = (0..tiles.len())
+        .map(|_| ExtendedTileLayout {
+            m6: 0,
+            m7: 0,
+            m8: 0,
+        })
+        .collect();
+    DIMENSIONS.set((16, 16));
+    fixture::set(
+        TileTypeAllocation {
+            base: tiles.as_mut_ptr(),
+            extended: extended.as_ptr(),
+            count: 256,
+            assertions: true,
+        },
+        4,
+    );
+    let mut observed = Vec::new();
+    for (x, y) in [(16, 16), (24, 24), (31, 19), (40, 20), (0, 256), (8, 260)] {
+        FAILED.set(0);
+        // Initialized tables and allocation remain live for this entry; the handler
+        // returns and neither resets nor yields the map.
+        let z = movement.get_slope_pixel_z(x, y, true);
+        observed.push((x, y, z, FAILED.get()));
+    }
+    fixture::set(
+        TileTypeAllocation {
+            base: ptr::null(),
+            extended: ptr::null(),
+            count: 0,
+            assertions: true,
+        },
+        0,
+    );
+    assert_eq!(
+        observed,
+        [
+            (16, 16, 32, 0),
+            (24, 24, 24, 0),
+            (31, 19, 24, 0),
+            (40, 20, 24, 0),
+            (0, 256, 32, 6),
+            (8, 260, 26, 6),
+        ]
+    );
+}
