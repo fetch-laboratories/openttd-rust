@@ -3605,10 +3605,50 @@ class InputViewportTests(unittest.TestCase):
                 + (-60000).to_bytes(4, "big", signed=True)
                 + unpacked[begin + 4 :]
             )
+            # Version 294: VIEW and MAPS as one CH_ARRAY element each, untabled.
+            arrays = bytearray(unpacked)
+            arrays[4:6] = (294).to_bytes(2, "big")
+            # The later chunk first keeps the earlier one's span valid.
+            for cid in sorted(("MAPS", "VIEW"), key=lambda c: -legacy[c]["span"][0]):
+                begin, end = legacy[cid]["span"]
+                raw = legacy[cid]["raw"]
+                array = (
+                    cid.encode() + b"\x01" + savegame.gamma(len(raw) + 1) + raw + b"\0"
+                )
+                arrays[begin:end] = array
+            version_294 = root / "version-294.sav"
+            version_294.write_bytes(arrays)
+            self.assertEqual(
+                savegame.viewport_input(version_294, root / "copy.sav", (640, 480)),
+                version_294,
+            )
+            begin, end = chunks["VIEW"]["span"]
+            header = data[begin:end].find(b"\x05\x01x")
+            array_x = root / "array-x.sav"
+            view = bytearray(data[begin:end])
+            view[header] = 0x15  # SLE_FILE_I32 with a length: x becomes an array.
+            # The element (length 10, nine bytes, then the end) gains a count of 1.
+            view[-11:] = b"\x0b\x01" + view[-10:-1] + b"\0"
+            array_x.write_bytes(data[:begin] + bytes(view) + data[end:])
+            begin, end = chunks["MAPS"]["span"]
+            empty = bytearray(data)
+            maps = data[begin:end].replace(
+                savegame.struct.pack(">II", 256, 256), bytes(8), 1
+            )
+            empty[begin:end] = maps
+            begin, end = savegame.parse_save(bytes(empty))["MAPH"]["span"]
+            empty[begin:end] = b"MAPH\0\0\0\0"
+            zero = root / "zero-area.sav"
+            zero.write_bytes(bytes(empty))
             for path, cause in (
+                (array_x, "array-x.sav: VIEW, MAPS or PATS lacks an integer field"),
+                (zero, "zero-area.sav: MAPH holds 0 heights for 0x0"),
                 (off_map, "legacy-off-map.sav: a save from before table chunks"),
                 (short, "short-heights.sav: MAPH holds 1 heights for 256x256"),
-                (renamed, "renamed-view.sav: VIEW, MAPS or PATS lacks a field"),
+                (
+                    renamed,
+                    "renamed-view.sav: VIEW, MAPS or PATS lacks an integer field",
+                ),
             ):
                 with (
                     self.subTest(save=path.name),

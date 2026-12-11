@@ -561,14 +561,20 @@ ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom 
 
 
 def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
-    """VIEW and MAPS rows of a save from before table chunks, whose VIEW and MAPS
-    are untabled (`_view_desc` and `_map_desc` at that version). PATS there is
+    """VIEW and MAPS rows of a save from before table chunks (295), whose VIEW
+    and MAPS are untabled (`_view_desc` and `_map_desc` at that version). PATS there is
     positional, so `freeform_edges` is taken as on: its box is the smaller one,
     inside the other, and the viewport is copied only from a table save."""
     if version < 6:  # SLV_6 widened VIEW's x and y to 32 bits.
         raise Corrupt(f"save version {version} has a 16-bit VIEW")
-    x, y, zoom = struct.unpack(">iiB", chunks["VIEW"]["raw"])
-    dim_x, dim_y = struct.unpack(">II", chunks["MAPS"]["raw"])
+
+    def body(cid: str) -> Buffer:
+        # CH_RIFF until SLV_RIFF_TO_ARRAY (294), then one CH_ARRAY element.
+        chunk = chunks[cid]
+        return chunk["raw"] if chunk["kind"] == 0 else chunk["elements"][0][1]
+
+    x, y, zoom = struct.unpack(">iiB", body("VIEW"))
+    dim_x, dim_y = struct.unpack(">II", body("MAPS"))
     return [
         {"x": x, "y": y, "zoom": zoom},
         {"dim_x": dim_x, "dim_y": dim_y},
@@ -591,7 +597,7 @@ def read_viewport(
         chunks = parse_save(data, source.name)
         fields = (
             legacy_viewport(chunks, int.from_bytes(data[4:6], "big"))
-            if chunks["VIEW"]["kind"] == 0
+            if chunks["VIEW"]["header"] is None
             else [
                 decode_element(chunks[cid], chunks[cid]["elements"][0][1])
                 for cid in ("VIEW", "MAPS", "PATS")
@@ -606,12 +612,14 @@ def read_viewport(
         ("construction.freeform_edges",),
     )
     if any(
-        row is None or any(key not in row for key in keys)
+        row is None or any(not isinstance(row.get(key), int) for key in keys)
         for row, keys in zip(fields, required, strict=True)
     ):
-        raise refuse("VIEW, MAPS or PATS lacks a field the viewport check reads")
+        raise refuse(
+            "VIEW, MAPS or PATS lacks an integer field the viewport check reads"
+        )
     view, size, settings = cast(list[Row], fields)
-    if len(heights) != size["dim_x"] * size["dim_y"]:
+    if not heights or len(heights) != size["dim_x"] * size["dim_y"]:
         # MAPHChunkHandler::Load reads one height per tile.
         raise refuse(
             f"MAPH holds {len(heights)} heights for {size['dim_x']}x{size['dim_y']} tiles"
