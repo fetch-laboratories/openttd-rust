@@ -634,7 +634,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     // SAFETY: The process-lifetime order table.
     crate::orders::remove_order_from_all_vehicles(
         crate::order_type::OrderType::OT_GOTO_STATION,
-        crate::order_type::DestinationID::from_base(id.base()),
+        crate::order_type::DestinationID::from(id),
         false,
         unsafe { &*(vehicles.orders)() },
     );

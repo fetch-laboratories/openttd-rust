@@ -1297,7 +1297,7 @@ pub(crate) fn get_platform_length_by_tile(
 ) -> u32 {
     // The native leaves resolve `BaseStation::GetByTile` and the virtual
     // station/waypoint dispatch, preserving native pool identity.
-    let station = (crate::pbs::Pbs::acquire(w.shared).0.station)(tile.base());
+    let station = crate::base_station_base::get_by_tile(w.shared, tile);
     // SAFETY: These immutable process-lifetime tables contain only operations.
     let catchment = unsafe { &*(w.shared.station_catchment)() };
     // SAFETY: As above.

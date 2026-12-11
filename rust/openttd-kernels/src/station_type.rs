@@ -237,6 +237,11 @@ impl StationFacilities {
     pub const fn from_element(element: StationFacility) -> Self {
         Self(crate::base_bitset_type::set_u8(0, element.0))
     }
+    /// `BaseBitSet::Count`: the number of facilities in the set.
+    #[must_use]
+    pub const fn count(self) -> u32 {
+        self.0.count_ones()
+    }
 }
 
 /// Native `StationRandomTriggers`, retaining every underlying `u8` value.

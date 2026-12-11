@@ -2136,17 +2136,9 @@ impl Ctx<'_> {
             crate::newgrf_station::get_station_layout_key(numtracks, plat_len),
         );
         for i in 0..numtracks {
-            let tile_track = TileIndex::from_base(
-                tile_org
-                    .base()
-                    .wrapping_add(u32::from(i).wrapping_mul(track_delta)),
-            );
+            let tile_track = tile_org + u32::from(i).wrapping_mul(track_delta);
             for j in 0..plat_len {
-                let tile = TileIndex::from_base(
-                    tile_track
-                        .base()
-                        .wrapping_add(u32::from(j).wrapping_mul(tile_delta)),
-                );
+                let tile = tile_track + u32::from(j).wrapping_mul(tile_delta);
                 /* Don't check the layout if there's no bridge above anyway. */
                 if !crate::map_func::World::new(self.shared).is_bridge_above(tile) {
                     continue;

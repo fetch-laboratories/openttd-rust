@@ -2074,7 +2074,7 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
     let world = unsafe { &*commands.station };
     stations(s, |st, _| {
         if CompanyID::from_base((world.station_owner)(st)) == owner {
-            num = num.wrapping_add(commands.facilities(st).base().count_ones());
+            num = num.wrapping_add(commands.facilities(st).count());
         }
     });
 
@@ -2240,7 +2240,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
                 // SAFETY: The visited station's live service record; immediate copies.
                 let activity = unsafe { crate::station_service::activity(service) };
                 if activity.time_since_load <= 20 || activity.time_since_unload <= 20 {
-                    num = num.wrapping_add(commands.facilities(st).base().count_ones());
+                    num = num.wrapping_add(commands.facilities(st).count());
                 }
             }
         });

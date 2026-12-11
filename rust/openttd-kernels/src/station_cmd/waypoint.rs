@@ -551,11 +551,7 @@ impl Ctx<'_> {
             return cost.take(ret);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
-        let center_tile = TileIndex::from_base(
-            start_tile
-                .base()
-                .wrapping_add(u32::from(count / 2).wrapping_mul(offset)),
-        );
+        let center_tile = start_tile + u32::from(count / 2).wrapping_mul(offset);
         if wp.is_null() && reuse {
             wp = self.find_deleted_waypoint_close_to(
                 center_tile,
@@ -762,11 +758,7 @@ impl Ctx<'_> {
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
         let offset = self.offs_by_other_axis(axis);
-        let center_tile = TileIndex::from_base(
-            start_tile
-                .base()
-                .wrapping_add(u32::from(count / 2).wrapping_mul(offset)),
-        );
+        let center_tile = start_tile + u32::from(count / 2).wrapping_mul(offset);
         if wp.is_null() && reuse {
             wp = self.find_deleted_waypoint_close_to(
                 center_tile,
