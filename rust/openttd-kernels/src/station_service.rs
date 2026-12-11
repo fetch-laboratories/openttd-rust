@@ -1268,10 +1268,11 @@ pub(crate) unsafe fn reroute_cargo(
     }
     /* Reroute cargo staged to be transferred. */
     let state = (w.owner)(st);
-    // SAFETY: The links table's process-wide vehicle table.
-    let resolver = unsafe { &*l.vehicle_resolver };
     let mut node = unsafe { loading_vehicles_begin(state) };
     while !node.is_null() {
+        // SAFETY: The links table's process-wide vehicle table, present wherever a vehicle
+        // is loading.
+        let resolver = unsafe { &*l.vehicle_resolver };
         let mut u = NonNull::new(unsafe { loading_vehicles_value(node) }).map(|shell| unsafe {
             VehicleRef::from_shell(shell.as_ptr().cast(), resolver.vehicle)
         });
