@@ -67,3 +67,13 @@ def ruff_lines() -> list[str]:
 def ty_line() -> str:
     """Quick's own pinned ty command."""
     return run_lines("uvx ty@")[0]
+
+
+# Quick's step that runs every tools/test-*.py, in name order. Preflight runs
+# each file as a step of its own, so the files share its jobs (#1170).
+TOOL_TESTS = "python3 tools/tool-tests.py"
+
+
+def tool_tests() -> list[Path]:
+    """The maintenance regression tests Quick runs: tools/test-*.py by name."""
+    return sorted(WORKFLOW.parents[2].joinpath("tools").glob("test-*.py"))

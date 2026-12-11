@@ -282,18 +282,13 @@ jobs:
           fi
         done
         $sudo apt-get "${options[@]}" "${install[@]}" "${packages[@]}"
-    - name: Python formatting, lint and maintenance regression checks
+    - name: Python formatting and lint
       run: |
         uvx --from ruff==0.16.8 ruff check tools/
         uvx --from ruff==0.16.8 ruff format --check tools/
         uvx ty@0.0.92 check
-        python3 - <<'PY'
-        from pathlib import Path
-        import subprocess
-        for test in sorted(Path('tools').glob('test-*.py')):
-            print(f'Running {test}', flush=True)
-            subprocess.run(['python3', str(test)], check=True)
-        PY
+    - name: Python maintenance regression checks
+      run: python3 tools/tool-tests.py
 
   cleanup:
     name: Cleanup gates

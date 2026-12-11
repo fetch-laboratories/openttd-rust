@@ -71,7 +71,9 @@ class WorkflowTests(unittest.TestCase):
         }
         ran = [step.name for step in preflight.workflow_steps(quick, "base")]
         self.assertEqual(len(ran), len(set(ran)), "a step runs twice")
-        self.assertEqual(set(ran) | set(preflight.SKIPPED), names, "unlisted step")
+        # The tool tests' step runs as one step a file, named after its step.
+        whole = {name.split(": test-")[0] for name in ran}
+        self.assertEqual(whole | set(preflight.SKIPPED), names, "unlisted step")
         self.assertFalse(set(ran) & set(preflight.SKIPPED))
         self.assertIn("Python complexity debt and lint policy", ran)
 
@@ -100,8 +102,55 @@ class WorkflowTests(unittest.TestCase):
         ran = [step.name for step in preflight.workflow_steps(real, "base")]
         self.assertLess(
             ran.index("Rust formatting, check, warnings and tests"),
-            ran.index("Python formatting, lint and maintenance regression checks"),
+            ran.index("Python formatting and lint"),
         )
+
+    def test_the_tool_tests_step_runs_one_step_a_file(self) -> None:
+        """Each tools/test-*.py is a step of its own, with its step's env, so
+        preflight's jobs share the files instead of one job running them all
+        one after another (#1170); any other step stays whole."""
+        quick = workflow(
+            {"name": "Lint", "run": "true"},
+            {
+                "name": "Tests",
+                "run": f"{quick_workflow.TOOL_TESTS}\n",
+                "env": {"A": "1"},
+            },
+        )
+        steps = preflight.workflow_steps(quick, "base")
+        tests = quick_workflow.tool_tests()
+        self.assertGreater(len(tests), 1)
+        self.assertEqual(
+            [step.name for step in steps],
+            ["Lint", *(f"Tests: {test.name}" for test in tests)],
+        )
+        self.assertEqual(
+            [step.command for step in steps[1:]],
+            [["python3", str(test)] for test in tests],
+        )
+        self.assertTrue(all(step.env == {"A": "1"} for step in steps[1:]))
+        self.assertEqual(
+            preflight.selected([s.name for s in steps], ["tests"]),
+            [step.name for step in steps[1:]],
+        )
+
+    def test_quicks_tool_tests_step_runs_every_test_file(self) -> None:
+        """Quick runs the same files: every tools/test-*.py, stopping at the
+        first failure, and none of them is the runner itself."""
+        self.assertIn(
+            quick_workflow.TOOL_TESTS,
+            [
+                step.get("run", "").strip()
+                for step in quick_workflow.steps(
+                    yaml.safe_load(preflight.WORKFLOW.read_text())
+                )
+            ],
+        )
+        names = [test.name for test in quick_workflow.tool_tests()]
+        self.assertEqual(
+            names, sorted(path.name for path in (REPO / "tools").glob("test-*.py"))
+        )
+        self.assertIn("test-preflight.py", names)
 
     def test_a_pending_suppression_passes_quicks_lint_policy_step(self) -> None:
         """Preflight runs Quick's lint-policy line with no event set, so a
