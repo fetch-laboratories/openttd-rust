@@ -47,6 +47,7 @@ pub(crate) struct MapLeafOracle {
     pub tile_type: u32,
     pub may_have_road: u32,
     pub station_type: u32,
+    pub tile_flat: u32,
 }
 
 /// Compare the production movement context's map reads with the native header

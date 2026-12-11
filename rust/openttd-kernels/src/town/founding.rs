@@ -65,7 +65,6 @@ pub struct FoundingServices {
     pub allocate: extern "C" fn(Tile) -> TownRef,
     pub resolve: extern "C" fn(TownID) -> TownRef,
     pub can_allocate: extern "C" fn() -> bool,
-    pub flat: extern "C" fn(Tile) -> bool,
     pub water_distance: extern "C" fn(Tile, bool) -> u32,
     pub scale_size: extern "C" fn(u32) -> u32,
     pub scale_land: extern "C" fn(u32) -> u32,
@@ -213,7 +212,7 @@ impl<'a> Founding<'a> {
         // Can only build on clear flat areas, possibly with trees.
         let tile_type = world.kind(tile);
         if (tile_type != TileType::MP_CLEAR && tile_type != TileType::MP_TREES)
-            || !observed!((self.s.flat)(tile))
+            || !observed!(world.tile_flat(tile))
         {
             return Some(STR_ERROR_SITE_UNSUITABLE);
         }
@@ -280,7 +279,7 @@ impl<'a> Founding<'a> {
                 while !test.is_end() {
                     let tile = self.map().tile_xy(test.x, test.y);
                     if world.is_tile_type(tile, TileType::MP_CLEAR)
-                        && observed!((self.s.flat)(tile))
+                        && observed!(world.tile_flat(tile))
                         && self.is_tile_aligned_to_grid(tile, layout)
                         && self.town_can_be_placed_here(tile, true).is_none()
                     {
@@ -1056,7 +1055,6 @@ crate::abi::layouts! {
         allocate,
         resolve,
         can_allocate,
-        flat,
         water_distance,
         scale_size,
         scale_land,

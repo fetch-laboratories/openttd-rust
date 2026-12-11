@@ -53,7 +53,6 @@ struct OpenTTDRoadCommandContext;
 struct OpenTTDRoadGroundServices {
 	bool (*snow_or_desert)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(snow_or_desert);
 	void (*toggle_snow_or_desert)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(toggle_snow_or_desert);
-	RoadBits (*all_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(all_bits);
 	const OpenTTDTownLeaves *town;
 };
 const OpenTTDRoadGroundServices &GetRustRoadGroundServices() noexcept;

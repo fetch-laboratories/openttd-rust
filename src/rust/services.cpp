@@ -457,7 +457,6 @@ Town *OpenTTDTownShellByID(uint32_t id) noexcept
 
 void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDITOR || _generating_world); }
 
-bool OpenTTDIsTileFlat(uint32_t tile) noexcept { return RustIsTileFlat(tile); }
 
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
 static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }

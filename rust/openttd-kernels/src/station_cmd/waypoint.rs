@@ -150,8 +150,7 @@ impl Ctx<'_> {
         if !crate::map_func::World::new(self.shared).is_normal_road_tile(tile) {
             return Axis::INVALID_AXIS;
         }
-        let ground = unsafe { &*self.s.road_ground };
-        let bits = (ground.all_bits)(tile.base());
+        let bits = crate::map_func::World::new(self.shared).get_all_road_bits(tile);
         if bits & RoadBits::ROAD_Y == RoadBits::ROAD_NONE {
             Axis::AXIS_X
         } else if bits & RoadBits::ROAD_X == RoadBits::ROAD_NONE {
@@ -931,7 +930,7 @@ impl Ctx<'_> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        if !(self.s.tile_flat)(tile.base()) {
+        if !crate::map_func::World::new(self.shared).tile_flat(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */

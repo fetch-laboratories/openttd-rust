@@ -555,7 +555,6 @@ const OpenTTDTownFoundingServices &GetRustTownFoundingServices() noexcept
 		.allocate = [](uint32_t tile) noexcept -> OpenTTDTownRef { Town *t = new Town(TileIndex(tile)); return {.shell = t, .state = t->growth_owner.get(), .id = t->index.base()}; },
 		.resolve = [](uint16_t id) noexcept -> OpenTTDTownRef { Town *t = Town::GetIfValid(TownID(id)); return {.shell = t, .state = t == nullptr ? nullptr : t->growth_owner.get(), .id = id}; },
 		.can_allocate = []() noexcept { return Town::CanAllocateItem(); },
-		.flat = OpenTTDIsTileFlat,
 		.water_distance = RustClosestWaterDistance,
 		.scale_size = OpenTTDMapScaleSize,
 		.scale_land = OpenTTDMapScaleLandProportion,
