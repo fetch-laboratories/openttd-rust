@@ -506,9 +506,13 @@ impl<'a> Ctx<'a> {
 }
 
 /// `GetTileCatchmentRadius`: get the catchment size of an individual station
-/// tile.
-fn tile_catchment_radius(tile: TileIndex, st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
-    let world = crate::map_func::World::new(c.s);
+/// tile, through the caller's entry descriptor.
+fn tile_catchment_radius(
+    world: &crate::map_func::World<'_>,
+    tile: TileIndex,
+    st: *mut BaseStation,
+    c: &Ctx<'_>,
+) -> u32 {
     c.check(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
     if (c.c.modified_catchment)() {
@@ -780,7 +784,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         if !world.is_tile_type(tile, TileType::MP_STATION) || world.get_station_index(tile) != id {
             continue;
         }
-        let radius = tile_catchment_radius(tile, st, c);
+        let radius = tile_catchment_radius(&world, tile, st, c);
         if radius == CA_NONE {
             continue;
         }

@@ -31,6 +31,12 @@ fn is_bridge_tile_asserted(world: &World<'_>, t: TileIndex) -> bool {
     world.is_tile_type(t, TileType::MP_TUNNELBRIDGE) && world.is_bridge(t)
 }
 
+/// `IsBridge`'s bit 7 of `m5`, shared by the asserting reader and `IsBridgeTile`'s proof.
+#[inline]
+fn is_bridge_of(m5: u8) -> bool {
+    has_bit(m5, 7)
+}
+
 /// `IsBridgeAbove` over a tile whose range the caller's accessor checks.
 fn is_bridge_above(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
     Some(gb_u8(m.kind(t)?, 2, 2) != 0)
@@ -41,7 +47,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn is_bridge(&self, t: TileIndex) -> bool {
         self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
-        has_bit(Self::byte(self.types.m5(t)), 7)
+        is_bridge_of(Self::byte(self.types.m5(t)))
     }
 
     /// `IsBridgeTile`: checks if there is a bridge on this tile.
@@ -59,7 +65,7 @@ impl World<'_> {
         {
             return crate::tile_map::get_tile_type_from_fields(&fields)
                 == TileType::MP_TUNNELBRIDGE
-                && has_bit(fields.m5(), 7);
+                && is_bridge_of(fields.m5());
         }
         is_bridge_tile_asserted(self, t)
     }

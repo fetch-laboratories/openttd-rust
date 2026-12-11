@@ -359,13 +359,13 @@ impl Services {
         }
         let shared = self.shared();
         let xy = unsafe { town::position(owner) };
-        let map = shared.map();
+        let world = crate::map_func::World::new(shared);
+        let map = world.dimensions;
         let mut area = crate::tilearea::TileArea {
             tile: xy,
             w: 1,
             h: 1,
         };
-        let world = crate::map_func::World::new(shared);
         area.expand(SUBSIDY_TOWN_CARGO_RADIUS, map, world.size_y());
         for tile in area.tiles(map) {
             if !world.is_tile_type(tile, TileType::MP_HOUSE) {
