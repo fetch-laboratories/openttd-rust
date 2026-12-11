@@ -531,7 +531,7 @@ def runtime_copies(
     """Freeze both games and their data in `out` for this call's scenarios.
     A continued run also captures, under each live tree's lock, the inputs its
     scenarios link from that tree later (#1213)."""
-    capture = continuation.captured if args.run_dir else lambda build: {}
+    capture = continuation.captured if continuation.active else lambda build: {}
     builds = {role: out / f"{role}-runtime" for role in ("reference", "candidate")}
     if args.frozen_runtimes:
         if args.self or args.candidate:
