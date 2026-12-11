@@ -878,6 +878,11 @@ mod income_tests {
             crate::newgrf_spritegroup::ResolverResult::CallbackResult(result).into()
         }
     }
+    const CALLBACK_TABLE: crate::newgrf_spritegroup::Services =
+        crate::newgrf_spritegroup::native_table(callback);
+    extern "C" fn sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+        &CALLBACK_TABLE
+    }
     extern "C" fn grffile(_: *const CargoSpec) -> *const crate::newgrf::GRFFile {
         std::ptr::null()
     }
@@ -1090,7 +1095,11 @@ mod income_tests {
         registry.callback_mask = callback_mask;
         registry.current_payment = current_payment;
         registry.transit_periods = transit_periods;
-        registry.common = Box::leak(Box::new(crate::newgrf_spritegroup::native_table(callback)));
+        let shared = crate::services::Services {
+            sprite_groups,
+            ..crate::test_tables::SHARED
+        };
+        registry.shared = &raw const shared;
         registry.grffile = grffile;
         registry.group = group;
         let mut s = CARGO;

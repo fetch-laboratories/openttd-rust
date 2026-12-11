@@ -11,7 +11,6 @@
 #include "engine_services.h"
 #include "services_map.h"
 #include "services_station.h"
-#include "company_services.h"
 #include "vehicle_transaction_ffi.h"
 /* The Rust shared definitions these values name: airport.rs, sound_type.rs, aircraft.rs. */
 static_assert(ORIGINAL_SAMPLE_COUNT == 73 && MAX_TERMINALS == 8 && TERMGROUP == 255 && ROTOR_Z_OFFSET == 5);
@@ -74,12 +73,6 @@ static uint8_t OPENTTD_RUST_CALL Aircraft_hangar_exit(const OpenTTDStation *stat
 	return StationOf(station)->airport.GetHangarExitDirection(TileIndex{tile}, spec);
 }
 
-static uint16_t OPENTTD_RUST_CALL Aircraft_service_interval(OpenTTDAircraftVehicle vehicle) noexcept
-{
-	const Vehicle *v = VehicleOf(vehicle.handle);
-	return RustCompanyAircraftServiceInterval(v->GetOwner());
-}
-
 static OpenTTDAircraftVehicle OPENTTD_RUST_CALL Aircraft_next_aircraft(uint32_t last) noexcept
 {
 	for (Aircraft *v : Aircraft::Iterate(last == VehicleID::Invalid().base() ? 0 : last + 1)) return RustAircraftVehicle(v);
@@ -104,11 +97,6 @@ static void OPENTTD_RUST_CALL Aircraft_copy_sprite(OpenTTDVehicle *vehicle, Open
 static void OPENTTD_RUST_CALL Aircraft_truncate_cargo(OpenTTDVehicle *vehicle) noexcept
 {
 	VehicleOf(vehicle)->cargo.Truncate();
-}
-
-static void OPENTTD_RUST_CALL Aircraft_service_order(OpenTTDAircraftVehicle vehicle, uint16_t station) noexcept
-{
-	Aircraft::From(VehicleOf(vehicle.handle))->current_order.MakeGoToDepot(StationID{static_cast<uint16_t>(station)}, OrderDepotTypeFlag::Service);
 }
 
 static bool OPENTTD_RUST_CALL Aircraft_rotor_image_if_changed(OpenTTDAircraftVehicle vehicle) noexcept
@@ -148,8 +136,6 @@ static const OpenTTDAircraftLeaves _aircraft_leaves{
 	.rotation = Aircraft_rotation,
 	.rotor_image = Aircraft_rotor_image,
 	.rotor_image_if_changed = Aircraft_rotor_image_if_changed,
-	.service_interval = Aircraft_service_interval,
-	.service_order = Aircraft_service_order,
 	.shared = &GetRustSharedServices(),
 	.station = Aircraft_station,
 	.station_owner = Aircraft_station_owner,

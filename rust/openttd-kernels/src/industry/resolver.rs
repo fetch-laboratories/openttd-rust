@@ -24,14 +24,15 @@ use crate::newgrf_callbacks::{
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{
-    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
-    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
+    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
+    VarSpriteGroupScope,
 };
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
-use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
@@ -98,8 +99,6 @@ pub struct ResolverServices {
     pub make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// `Industry::town`.
     pub town: unsafe extern "C" fn(*mut ShellHandle) -> *const TownHandle,
-    /// The sprite-group table.
-    pub common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &crate::services::Services {
@@ -129,11 +128,6 @@ impl ResolverServices {
     pub(crate) fn town(&self, industry: *mut ShellHandle) -> *const TownHandle {
         // SAFETY: A live shell.
         unsafe { (self.town)(industry) }
-    }
-    /// The sprite-group table.
-    fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        // SAFETY: The sprite-group table lives for the process.
-        unsafe { &*(self.common)() }
     }
     fn map(&self) -> crate::map_func::Map {
         self.shared().map()
@@ -1361,7 +1355,7 @@ pub(crate) struct IndustriesResolverObject<'a> {
     /// Scope resolver for the industry.
     industries_scope: ResolverContext,
     /// Scope resolver for the associated town (if needed and available, else `None`).
-    town_scope: Option<TownScope>,
+    pub(crate) town_scope: Option<TownScope>,
     /// The resolver table.
     s: &'a ResolverServices,
 }
@@ -1391,6 +1385,20 @@ impl<'a> IndustriesResolverObject<'a> {
         unsafe { industries_resolver_object_body(&raw mut object.base, args.indus, kind, s) };
         object
     }
+    /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the production group, or
+    /// null.
+    pub(crate) fn resolve_industry_production_sprite_group(&mut self) -> *const SpriteGroup {
+        let common = self.s.shared().sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_industry_production_sprite_group(common, ro) }
+    }
+}
+
+impl<'a> ResolverObjectMethods<'a> for IndustriesResolverObject<'a> {
+    fn sprite_groups(&self) -> &'a crate::newgrf_spritegroup::Services {
+        self.s.shared().sprite_groups()
+    }
     /// The record, with the industry's scope bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -1405,33 +1413,9 @@ impl<'a> IndustriesResolverObject<'a> {
         };
         &raw mut self.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = self.s.common();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base
     }
-    /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the production group, or
-    /// null.
-    pub(crate) fn resolve_industry_production_sprite_group(&mut self) -> *const SpriteGroup {
-        let common = self.s.common();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_industry_production_sprite_group(common, ro) }
-    }
-}
-/// `IndustriesResolverObject::town_scope` of the Rust-built object `state`, which `bind`
-/// stored in the record's scopes.
-///
-/// # Safety
-/// `state` is a live `IndustriesResolverObject`.
-pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
-    // SAFETY: The caller's contract.
-    RustTownHolder::new(unsafe {
-        &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope
-    })
 }
 /// `IndustriesResolverObject::GetTown`: get or create the town scope object associated with
 /// the industry of `industries_scope`, in `holder`. Returns the associated town scope, if it
@@ -1617,6 +1601,28 @@ impl<'a> IndustryTileResolverObject<'a> {
         }
         object
     }
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: IndustryRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    pub(crate) fn get_used_random_triggers(&self) -> IndustryRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+    /// `ResolverObject::reseed[scope]`.
+    pub(crate) fn reseed(&self, scope: VarSpriteGroupScope) -> u32 {
+        self.base.base.reseed[usize::from(scope.0)]
+    }
+}
+
+impl<'a> ResolverObjectMethods<'a> for IndustryTileResolverObject<'a> {
+    fn sprite_groups(&self) -> &'a crate::newgrf_spritegroup::Services {
+        self.s.shared().sprite_groups()
+    }
     /// The record, with the tile's and the industry's scopes bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -1637,36 +1643,8 @@ impl<'a> IndustryTileResolverObject<'a> {
         };
         &raw mut self.base.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = self.s.common();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
-    }
-    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
-    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: IndustryRandomTriggers) {
-        // SAFETY: The object's own record.
-        unsafe {
-            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
-        }
-    }
-    /// `ResolverObject::ResolveRerandomisation`.
-    pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = self.s.common();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
-    }
-    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
-    pub(crate) fn get_used_random_triggers(&self) -> IndustryRandomTriggers {
-        // SAFETY: The object's own record.
-        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
-    }
-    /// `ResolverObject::reseed[scope]`.
-    pub(crate) fn reseed(&self, scope: VarSpriteGroupScope) -> u32 {
-        self.base.base.reseed[usize::from(scope.0)]
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base.base
     }
 }
 /// `IndustryTileResolverObject::GetDebugID`: the local ID of the graphics of the Rust-built
@@ -1972,7 +1950,6 @@ crate::abi::layouts! {
         existing_town,
         make_town,
         town,
-        common,
     };
 }
 
@@ -1980,15 +1957,13 @@ crate::abi::layouts! {
 mod tests {
     use super::{
         IndustriesResolverArgs, IndustriesResolverObject, RegisterSpan, ResolverContext,
-        ResolverServices, ShellHandle, store_psa,
+        ResolverObjectMethods, ResolverServices, ShellHandle, store_psa,
     };
     use crate::industry_type::{IndustryID, IndustryType};
     use crate::industrytype::get_industry_spec;
     use crate::newgrf_storage::PersistentStorageArray;
     use crate::newgrf_storage::evidence_tests::fixture;
-    use crate::test_tables::{
-        unreachable0, unreachable1, unreachable2, unreachable3, unreachable4,
-    };
+    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::ptr;
@@ -2105,6 +2080,7 @@ mod tests {
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment,
             town_owner,
+            sprite_groups: common,
             ..crate::test_tables::SHARED
         }));
         // `TownScope::new` reads the town's owner and index through the house table.
@@ -2128,7 +2104,6 @@ mod tests {
         let s: &'static ResolverServices = Box::leak(Box::new(ResolverServices {
             shared,
             town: counted_town,
-            common,
             ..crate::test_tables::INDUSTRY_RESOLVER
         }));
         COMMON.store(
@@ -2209,7 +2184,6 @@ mod tests {
             existing_town: unreachable1,
             make_town: unreachable3,
             town: unreachable1,
-            common: unreachable0,
         };
         let context = |id: IndustryID| ResolverContext {
             owner,

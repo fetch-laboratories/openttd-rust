@@ -116,7 +116,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.town_view_dirty = [](const OpenTTDTownHandle *town) noexcept { SetWindowDirty(WC_TOWN_VIEW, reinterpret_cast<const Town *>(town)->index); },
 		.aircraft_vehicle = GetRustAircraftVehicle,
 		.hangar_count = [](BaseStation *st, const AirportSpec *spec) noexcept { return Station::From(st)->airport.GetNumHangars(spec); },
-		.hangar_tile = RustSelectedHangarTile,
 		.delete_airport_storage = RustStationDeleteAirportStorage,
 		.clear_airport = RustStationClearAirport,
 		.clear = &GetRustClearServices(),

@@ -60,7 +60,6 @@ const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept
 		.file_identity = [](uint16_t house) noexcept -> OpenTTDHouseFileIdentity { const auto *spec = RustHouseSpec(house); return {.grfid = RustSpecGRFID(spec), .has_file = RustSpecHasGRFFile(spec)}; },
 		.badges = RustHouseBadgeView,
 		.spec_house = [](const HouseSpec *spec) noexcept -> uint16_t { return spec - HouseSpec::Get(0); },
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 	};
 	return services;
 }

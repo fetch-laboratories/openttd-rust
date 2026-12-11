@@ -45,7 +45,6 @@ struct OpenTTDSubsidyServices {
 	bool (*manual_pax)() noexcept OPENTTD_SERVICE_DEFAULT(manual_pax);
 	bool (*any_manual)() noexcept OPENTTD_SERVICE_DEFAULT(any_manual);
 	void (*dirty)() noexcept OPENTTD_SERVICE_DEFAULT(dirty);
-	const Station *(*station)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(station);
 	void (*assert_destination)(Source) noexcept OPENTTD_SERVICE_DEFAULT(assert_destination);
 };
 extern "C" {

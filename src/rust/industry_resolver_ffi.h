@@ -16,7 +16,6 @@ struct Town;
 struct IndustrySpec;
 struct IndustryTileSpec;
 struct SpriteGroup;
-struct OpenTTDSpriteGroupServices;
 enum CallbackID : uint16_t;
 /* The arguments of the two resolver objects' constructors, defined once in Rust
  * (`industry/resolver.rs`). */
@@ -48,7 +47,6 @@ struct OpenTTDIndustryResolverServices {
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	const OpenTTDTownHandle *(*town)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(town);
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 };
 const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept;
 extern "C" {

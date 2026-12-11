@@ -21,7 +21,7 @@ use crate::landscape_type::{LandscapeType, NUM_LANDSCAPE};
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{
-    self, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, SpriteGroup,
+    RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, SpriteGroup,
 };
 use crate::services_assert::assert_with;
 use crate::table::strings::{
@@ -67,10 +67,8 @@ impl Labels {
 /// `ResultSpriteGroup`.
 #[repr(C)]
 pub struct Services {
-    /// The common sprite-group table.
-    pub(crate) common: *const newgrf_spritegroup::Services,
     /// The shared table.
-    shared: *const crate::services::Services,
+    pub(crate) shared: *const crate::services::Services,
 
     /// `CargoSpec::Get`, with its native index assertion.
     pub(crate) spec: extern "C" fn(u8) -> *const CargoSpec,
@@ -149,7 +147,6 @@ pub struct Services {
 /// Test-only table for `crate::test_tables`; its private fields keep it in this module.
 #[cfg(test)]
 pub(crate) const TEST_TABLE: Services = Services {
-    common: std::ptr::null(),
     shared: std::ptr::null(),
 
     spec: crate::test_tables::unreachable1,
@@ -338,13 +335,6 @@ impl Services {
     fn shared(&self) -> &crate::services::Services {
         // SAFETY: Both tables are process-lifetime.
         unsafe { &*self.shared }
-    }
-
-    /// The common sprite-group table.
-    #[allow(unsafe_code, reason = "one borrow of the process-lifetime table")]
-    fn common(&self) -> &newgrf_spritegroup::Services {
-        // SAFETY: Both tables are process-lifetime.
-        unsafe { &*self.common }
     }
 }
 
@@ -847,7 +837,9 @@ pub(crate) fn get_custom_cargo_sprite(cs: CargoSpecRef<'_>) -> SpriteID {
     let mut object = CargoResolverObject::new(cs, CallbackID::CBID_NO_CALLBACK, 0, 0);
     let ro = object.bind();
     // SAFETY: The record is this frame's, and the spec's file and groups are live.
-    let group = unsafe { ResolverObject::resolve_result_sprite_group(cs.services().common(), ro) };
+    let group = unsafe {
+        ResolverObject::resolve_result_sprite_group(cs.services().shared().sprite_groups(), ro)
+    };
     if group.is_null() || (cs.services().num_sprites)(group) == 0 {
         return 0;
     }
@@ -874,7 +866,7 @@ pub(crate) fn get_cargo_callback(
     let ro = object.bind();
     // SAFETY: The record is this frame's, the spec's file and groups are live, and the span
     // is the caller's.
-    unsafe { ResolverObject::resolve_callback(cs.services().common(), ro, regs100) }
+    unsafe { ResolverObject::resolve_callback(cs.services().shared().sprite_groups(), ro, regs100) }
 }
 
 /// # Safety
@@ -912,7 +904,6 @@ crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDCargoLabels" ["probe"] => Labels {data,size};
     "OpenTTDCargoRegistryServices" ["probe"] => Services {
-        common,
         shared,
 
         spec,

@@ -4459,6 +4459,7 @@ mod policy_tests {
 mod tunnel_tests {
     use super::*;
     use crate::oracle;
+    use crate::road_type::RoadTypes;
     use crate::test_tables::{SHARED, TOWN_LEAVES};
     use std::cell::RefCell;
     use std::collections::HashMap;
@@ -4866,9 +4867,10 @@ mod tunnel_tests {
     fn tunnel_growth_matches_original_fixture_matrix() {
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         // The fixture's road-type registry and clock: one road type, 1950-01-01 at date 0.
-        let mask = crate::type_registry::openttd_rust_road_mask();
-        // SAFETY: The registry mask is a process-wide scalar serialized by the lock.
-        let saved_mask = unsafe { mask.replace(1) };
+        // The registry mask is a process-wide scalar serialized by the lock.
+        let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
+            RoadType::ROADTYPE_ROAD,
+        ));
         let saved_date = crate::timer_game_common::calendar_date();
         let saved_year = crate::timer_game_common::calendar_year();
         crate::timer_game_common::set_calendar_date(crate::timer_game_calendar::CalendarDate(0));
@@ -4878,8 +4880,7 @@ mod tunnel_tests {
             .into_iter()
             .map(|(inputs, world)| (inputs, run(world)))
             .collect();
-        // SAFETY: Same serialized registry scalar.
-        unsafe { mask.write(saved_mask) };
+        crate::type_registry::exchange_roadtypes_road(saved_mask);
         crate::timer_game_common::set_calendar_date(saved_date);
         crate::timer_game_common::set_calendar_year(saved_year);
         assert_eq!(oracle::check(&oracle, "tunnel", actual), 1508);
@@ -4894,6 +4895,7 @@ mod tunnel_tests {
 mod protocol_tests {
     use super::house::{HouseEntry, HouseLoopSpec, HouseLoopTile};
     use super::*;
+    use crate::road_type::RoadTypes;
     use crate::services::{CommandCost, CommandCostStorage};
     use crate::test_tables::{
         ANIMATION, CATCHMENT, CLEAR_GROUND, COMMAND_COSTS, COMMANDS, HOUSES, LANDSCAPE,
@@ -5572,11 +5574,11 @@ mod protocol_tests {
         let mut callbacks = resolver::TEST_TABLE;
         callbacks.shared = services;
         callbacks.towns = leaves;
-        callbacks.common = common;
         callbacks.spec_house = spec_house;
         if !services.is_null() {
             // SAFETY: The test's own services; no table reads them during this write.
             unsafe {
+                (*services).sprite_groups = common;
                 (*services).newgrf_specs =
                     crate::newgrf_specs::house_test_specs(house_grffile, house_group);
                 (*services).house_spec_get = animation_spec;
@@ -5593,13 +5595,11 @@ mod protocol_tests {
         }
         let mut animation = ANIMATION;
         animation.shared = services;
-        // SAFETY: Both tables are leaked, so they outlive their installation.
-        unsafe {
-            (
-                resolver::exchange(leak(callbacks)),
-                crate::animated_tile::openttd_rust_animation_exchange(leak(animation)),
-            )
-        }
+        // Both tables are leaked, so they outlive their installation.
+        (
+            resolver::exchange(leak(callbacks)),
+            crate::animated_tile::exchange(leak(animation)),
+        )
     }
 
     /// Holds the tables `install_callbacks` replaced and restores them when dropped, so
@@ -5611,11 +5611,9 @@ mod protocol_tests {
     );
     impl Drop for RestoreCallbacks {
         fn drop(&mut self) {
-            // SAFETY: The tables `install_callbacks` replaced, installed again.
-            unsafe {
-                resolver::exchange(self.0);
-                crate::animated_tile::openttd_rust_animation_exchange(self.1);
-            }
+            // The tables `install_callbacks` replaced, installed again.
+            resolver::exchange(self.0);
+            crate::animated_tile::exchange(self.1);
         }
     }
 
@@ -5627,14 +5625,12 @@ mod protocol_tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let installed = || {
-            // SAFETY: Serialized by the lock; each table is put back as it was read.
-            unsafe {
-                let r = resolver::exchange(ptr::null());
-                resolver::exchange(r);
-                let a = crate::animated_tile::openttd_rust_animation_exchange(ptr::null());
-                crate::animated_tile::openttd_rust_animation_exchange(a);
-                (r, a)
-            }
+            // Serialized by the lock; each table is put back as it was read.
+            let r = resolver::exchange(ptr::null());
+            resolver::exchange(r);
+            let a = crate::animated_tile::exchange(ptr::null());
+            crate::animated_tile::exchange(a);
+            (r, a)
         };
         // Seed distinct live predecessors, so restoring differs from clearing; the outer
         // guard puts the process's own tables back after the seeds.
@@ -5642,13 +5638,11 @@ mod protocol_tests {
             *const resolver::ResolverServices,
             *const crate::animated_tile::Services,
         ) = (leak(resolver::TEST_TABLE), leak(ANIMATION));
-        // SAFETY: Both seeds are leaked, so they outlive their installation.
-        let _outer = unsafe {
-            RestoreCallbacks(
-                resolver::exchange(seeds.0),
-                crate::animated_tile::openttd_rust_animation_exchange(seeds.1),
-            )
-        };
+        // Both seeds are leaked, so they outlive their installation.
+        let _outer = RestoreCallbacks(
+            resolver::exchange(seeds.0),
+            crate::animated_tile::exchange(seeds.1),
+        );
         assert_eq!(installed(), seeds);
         let during = std::cell::Cell::new((ptr::null(), ptr::null()));
         let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -5938,9 +5932,8 @@ mod protocol_tests {
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         // Commands the protocol reaches run nested, without the top-level money steps.
         crate::command::openttd_rust_command_enter();
-        let mask = crate::type_registry::openttd_rust_road_mask();
-        // SAFETY: Process-wide registry scalar serialized by the lock.
-        let saved_mask = unsafe { mask.replace(0) };
+        // Process-wide registry scalar serialized by the lock.
+        let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::EMPTY);
         let saved_year = crate::timer_game_common::calendar_year();
         let saved_date = crate::timer_game_common::calendar_date();
         crate::timer_game_common::set_calendar_year(crate::timer_game_calendar::CalendarYear(1950));
@@ -5989,9 +5982,9 @@ mod protocol_tests {
             (*services).town_count = no_towns;
             (*services).town_next_id = no_next_town;
             spatial::openttd_rust_town_rebuild_index(services);
-            mask.write(saved_mask);
             drop(Box::from_raw(regions));
         }
+        crate::type_registry::exchange_roadtypes_road(saved_mask);
         crate::timer_game_common::set_calendar_year(saved_year);
         crate::timer_game_common::set_calendar_date(saved_date);
         crate::command::openttd_rust_command_leave();

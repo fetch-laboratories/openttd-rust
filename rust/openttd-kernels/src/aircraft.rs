@@ -37,7 +37,10 @@ use crate::news_func::{
     add_tile_news_item, add_vehicle_advice_news_item, add_vehicle_news_item, delete_vehicle_news,
 };
 use crate::news_type::{AdviceType, NewsType};
-use crate::order_type::{OrderDepotActionFlag, OrderDepotTypeFlag, OrderType};
+use crate::order_type::{
+    OrderDepotActionFlag, OrderDepotActionFlags, OrderDepotTypeFlag, OrderDepotTypeFlags,
+    OrderNonStopFlag, OrderNonStopFlags, OrderType,
+};
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
@@ -382,10 +385,6 @@ pub struct Leaves {
     pub rotor_image: unsafe extern "C" fn(Vehicle),
     /// `GetRotorImage`; true when the rotor's sprite is unchanged.
     pub rotor_image_if_changed: unsafe extern "C" fn(Vehicle) -> bool,
-    /// `Company::Get(v->owner)->settings.vehicle.servint_aircraft`.
-    pub service_interval: unsafe extern "C" fn(Vehicle) -> u16,
-    /// `v->current_order.MakeGoToDepot(station, OrderDepotTypeFlag::Service)`.
-    pub service_order: unsafe extern "C" fn(Vehicle, u16),
     pub shared: *const Services,
     /// `Station::GetIfValid`.
     pub station: unsafe extern "C" fn(u16) -> *const Station,
@@ -935,7 +934,11 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
     /// Original `CheckIfAircraftNeedsService`.
     fn check_if_aircraft_needs_service(&self, v: Vehicle) {
-        if Self::call(|| unsafe { (self.leaves.service_interval)(v) }) == 0
+        // SAFETY: `company_identity` returns the process-lifetime company identity table.
+        let identity = unsafe { &*Self::call(|| (self.ss.company_identity)()) };
+        let company = Self::call(|| (identity.company)(v.base().owner()));
+        let defaults = Self::call(|| (identity.vehicle_defaults)(company));
+        if crate::raw_field::read_field!(defaults, servint_aircraft) == 0
             || !self.needs_automatic_servicing(v)
         {
             return;
@@ -960,7 +963,14 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         /* only goto depot if the target airport has a depot */
         if Self::airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
-            Self::call(|| unsafe { (self.leaves.service_order)(v, destination.0) });
+            let index = Self::call(|| crate::newgrf_airport::runtime().station_index(st.cast()));
+            crate::orders::current_order(v.base()).make_go_to_depot(
+                crate::order_type::DestinationID::from(index),
+                OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
+                OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
+                OrderDepotActionFlags::EMPTY,
+                crate::cargo_type::CargoType::CARGO_NO_REFIT,
+            );
             Self::set_start_stop_dirty(v);
         } else if Self::current_order_is_type(v, OrderType::OT_GOTO_DEPOT) {
             crate::orders::make_dummy(v.base());
@@ -3705,8 +3715,6 @@ crate::abi::layouts! {
         rotation,
         rotor_image,
         rotor_image_if_changed,
-        service_interval,
-        service_order,
         shared,
         station,
         station_owner,

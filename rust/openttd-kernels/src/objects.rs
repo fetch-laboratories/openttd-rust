@@ -36,7 +36,8 @@ use crate::newgrf_callbacks::{
 use crate::newgrf_object::{ObjectFlag, ObjectFlags};
 use crate::newgrf_spritegroup::{
     NativeResolverObject, NativeScopeResolver, RegisterSpan, ResolverClass, ResolverObject,
-    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, VarSpriteGroupScope,
+    ResolverObjectMethods, ResolverScopes, ScopeClass, ScopeData, ScopeResolver,
+    VarSpriteGroupScope,
 };
 use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, ObjectID, ObjectType};
 use crate::openttd::GameMode;
@@ -55,6 +56,7 @@ use crate::table::strings::{
 use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::{TileArea, TileIterator};
 use crate::timer_game_calendar::CalendarDate;
+use crate::town::resolver::{RustTownHolder, TownHolder};
 use crate::town_type::TownHandle;
 use crate::water_map::WaterClass;
 use crate::window_type::{WindowClass, WindowNumber};
@@ -2917,17 +2919,14 @@ pub unsafe extern "C" fn openttd_rust_object_variable(
 }
 
 /// `ObjectResolverObject::GetTown`: get the town resolver scope that belongs to this object
-/// resolver. On the first call, the town scope is created (if possible). `existing` is
-/// `town_scope.has_value()` with the scope it holds, and `emplace` its
-/// `town_scope.emplace(*this, t, readonly)`, of a Rust-built or a C++-built object. Returns
-/// the town scope, if available.
-pub(crate) fn get_town<T>(
+/// resolver. On the first call, the town scope is created (if possible), in `holder`, the
+/// `town_scope` of a Rust-built or a C++-built object. Returns the town scope, if available.
+pub(crate) fn get_town<H: TownHolder>(
     s: &ObjectServices,
     object_scope: &ObjectScope,
-    existing: impl FnOnce() -> Option<T>,
-    emplace: impl FnOnce(*mut TownHandle, bool) -> T,
-) -> Option<T> {
-    if let Some(town) = existing() {
+    mut holder: H,
+) -> Option<H::Scope> {
+    if let Some(town) = holder.existing() {
         return Some(town);
     }
     let t = if object_scope.obj.is_null() {
@@ -2939,7 +2938,7 @@ pub(crate) fn get_town<T>(
     if t.is_null() {
         return None;
     }
-    Some(emplace(t, object_scope.obj.is_null()))
+    Some(holder.emplace(t, object_scope.obj.is_null()))
 }
 
 /// `ObjectResolverObject::GetScope`'s choice: `object_scope` for `VSG_SCOPE_SELF`, `GetTown`'s
@@ -2958,6 +2957,25 @@ pub(crate) fn object_get_scope<T>(
     }
 }
 
+/// The `town_scope` of the C++-built `ObjectResolverObject` `ro`, through the object
+/// resolver table's two bindings.
+struct NativeObjectTownHolder<'a> {
+    /// The object resolver table.
+    r: &'a ResolverServices,
+    /// The C++ object.
+    ro: *mut NativeResolverObject,
+}
+impl TownHolder for NativeObjectTownHolder<'_> {
+    type Scope = *mut NativeScopeResolver;
+    fn existing(&mut self) -> Option<*mut NativeScopeResolver> {
+        let town = (self.r.existing_town)(self.ro);
+        (!town.is_null()).then_some(town)
+    }
+    fn emplace(&mut self, t: *mut TownHandle, readonly: bool) -> *mut NativeScopeResolver {
+        (self.r.make_town)(self.ro, t, readonly)
+    }
+}
+
 /// `ObjectResolverObject::GetTown` of the C++-built object `ro`, whose object scope is
 /// `object_scope`: its C++ town scope, or null.
 fn native_town(
@@ -2965,16 +2983,11 @@ fn native_town(
     ro: *mut NativeResolverObject,
     object_scope: &ObjectScope,
 ) -> Option<*mut NativeScopeResolver> {
-    let r = table(s.resolver);
-    get_town(
-        s,
-        object_scope,
-        || {
-            let town = (r.existing_town)(ro);
-            (!town.is_null()).then_some(town)
-        },
-        |t, readonly| (r.make_town)(ro, t, readonly),
-    )
+    let holder = NativeObjectTownHolder {
+        r: table(s.resolver),
+        ro,
+    };
+    get_town(s, object_scope, holder)
 }
 
 /// `ObjectResolverObject::GetScope`, for the C++ object's override, which C++ calls on an
@@ -3019,32 +3032,13 @@ pub(crate) unsafe fn evaluating_town(
     let (native, state) = unsafe { ((*ro).native, (*ro).scopes.state) };
     if native.is_null() {
         let object = state.cast::<ObjectResolverObject>();
-        get_town(
-            s,
-            object_scope,
-            // SAFETY: A Rust-built object's state is the object itself, live through its
-            // evaluation; no other access to its town scope is live.
-            || unsafe { (*object).town_scope.as_ref() }.map(town_scope_value),
-            |t, readonly| {
-                let scope = crate::town::resolver::TownScope::new(t, readonly);
-                // SAFETY: As above.
-                let town = unsafe { &mut (*object).town_scope };
-                town_scope_value(town.insert(scope))
-            },
-        )
+        // SAFETY: A Rust-built object's state is the object itself, live through its
+        // evaluation.
+        let holder = RustTownHolder::new(unsafe { &raw mut (*object).town_scope });
+        get_town(s, object_scope, holder)
     } else {
         native_town(s, native, object_scope).map(bind)
     }
-}
-
-/// The scope value over a held town scope.
-fn town_scope_value(town: &crate::town::resolver::TownScope) -> ScopeResolver {
-    ScopeResolver::new(
-        ScopeClass::TOWN,
-        ScopeData {
-            town: ptr::from_ref(town),
-        },
-    )
 }
 
 /// `ObjectResolverObject::GetDebugID`: the object's local ID.
@@ -3114,6 +3108,12 @@ impl ObjectResolverObject {
         object_resolver_object_body(&mut object.base, args.spec, args.obj);
         object
     }
+}
+
+impl ResolverObjectMethods<'static> for ObjectResolverObject {
+    fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
+        table(services().shared).sprite_groups()
+    }
     /// The record, with the object's scope bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -3128,14 +3128,8 @@ impl ObjectResolverObject {
         };
         &raw mut self.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = table(services().shared).sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base
     }
 }
 

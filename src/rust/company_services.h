@@ -35,7 +35,6 @@ inline EngineRenew **RustCompanyRenewalHead(const Company *company) noexcept { r
 inline CompanySettings *RustCompanySettings(uint8_t owner) noexcept { return &Company::Get(CompanyID(owner))->settings; }
 /** `&c->settings.vehicle`, the one member accessor of the company's vehicle defaults. */
 inline VehicleDefaultSettings *OPENTTD_RUST_CALL RustCompanyVehicleDefaultsOf(Company *c) noexcept { return &c->settings.vehicle; }
-inline uint16_t RustCompanyAircraftServiceInterval(CompanyID owner) noexcept { return Company::Get(owner)->settings.vehicle.servint_aircraft; }
 inline uint8_t RustCurrentCompanyID() noexcept { return OpenTTDCurrentCompany().base(); }
 inline void RustSetCurrentCompanyID(uint8_t company) noexcept { OpenTTDSetCurrentCompany(CompanyID(company)); }
 inline void RustInfrastructureDirty(uint8_t owner) noexcept { DirtyCompanyInfrastructureWindows(CompanyID(owner)); }

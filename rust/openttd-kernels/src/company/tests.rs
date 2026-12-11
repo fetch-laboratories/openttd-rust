@@ -462,23 +462,19 @@ mod road_price_tests {
     }
     use crate::company::price;
     use crate::company::testing::set_price;
+    use crate::road_type::RoadTypes;
+    use crate::type_registry::{exchange_roadtypes_road, exchange_roadtypes_tram};
 
     #[test]
     fn road_price_saturation_rounding_and_type_masks() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let (road_mask, tram_mask) = (
-            crate::type_registry::openttd_rust_road_mask(),
-            crate::type_registry::openttd_rust_tram_mask(),
+        // Process-wide scalars, serialized by the lock and restored below.
+        let saved = (
+            price(PR_BUILD_ROAD),
+            price(PR_CLEAR_ROAD),
+            exchange_roadtypes_road(RoadTypes::from_element(RoadType::ROADTYPE_ROAD)),
+            exchange_roadtypes_tram(RoadTypes::from_element(RoadType::ROADTYPE_TRAM)),
         );
-        // SAFETY: Process-wide scalars, serialized by the lock and restored below.
-        let saved = unsafe {
-            (
-                price(PR_BUILD_ROAD),
-                price(PR_CLEAR_ROAD),
-                road_mask.replace(1 << RoadType::ROADTYPE_ROAD.to_underlying()),
-                tram_mask.replace(1 << RoadType::ROADTYPE_TRAM.to_underlying()),
-            )
-        };
         TYPES.with(|t| {
             t.set(Box::leak(Box::new(crate::type_availability::Services {
                 road_cost_multiplier: cost_multiplier,
@@ -499,8 +495,7 @@ mod road_price_tests {
             0
         );
         // Neither road nor tram: the source clear policy still earns removal value.
-        // SAFETY: As above.
-        unsafe { road_mask.write(0) };
+        exchange_roadtypes_road(RoadTypes::EMPTY);
         assert_eq!(road_clear_cost(&s, RoadType::ROADTYPE_ROAD), -28);
         set_price(PR_BUILD_ROAD, -7);
         assert_eq!(road_build_cost(&s, RoadType::ROADTYPE_ROAD), -3);
@@ -525,11 +520,8 @@ mod road_price_tests {
         );
         set_price(PR_BUILD_ROAD, saved.0);
         set_price(PR_CLEAR_ROAD, saved.1);
-        // SAFETY: As above.
-        unsafe {
-            road_mask.write(saved.2);
-            tram_mask.write(saved.3);
-        }
+        exchange_roadtypes_road(saved.2);
+        exchange_roadtypes_tram(saved.3);
     }
 }
 
