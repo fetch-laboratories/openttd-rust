@@ -302,13 +302,30 @@ impl Context<'_> {
         kind: TileType,
     ) -> i32 {
         w::hit(w::MOVE_PIXEL_Z);
+        // The road arm's proof: a tile below the allocation's count whose `kind` was
+        // `MP_ROAD` has that type in its fields, since no write lies between, so
+        // `GetRoadTileType`'s assertions under `IsNormalRoad` cannot fail; a normal road then
+        // fails none of `GetRoadBits`' `assert(IsNormalRoad(t))` under `GetAllRoadBits`. Its
+        // window is `IsNormalRoad`, `GetTilePixelSlope` and `GetAllRoadBits`, which read the
+        // map and write nothing. `kind` alone proves nothing: past the map it can return
+        // `MP_ROAD` after a failed range assertion, so any other tile keeps the asserting
+        // readers.
+        let road = if kind == TileType::MP_ROAD && tile.0 < self.world.types.count() {
+            self.world.types.require_range(tile)
+        } else {
+            None
+        };
         // `GetSlopePixelZ_Town`, `_Industry`, `_Station`, and the non-plain rail,
         // non-normal road and non-owned-land object branches.
         if matches!(
             kind,
             TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_STATION
         ) || (kind == TileType::MP_RAILWAY && !self.world.is_plain_rail(tile))
-            || (kind == TileType::MP_ROAD && !self.world.is_normal_road(tile))
+            || (kind == TileType::MP_ROAD
+                && !match road {
+                    Some(fields) => crate::road_map::is_normal_road_from_fields(&fields),
+                    None => self.world.is_normal_road(tile),
+                })
             || (kind == TileType::MP_OBJECT
                 && !unsafe {
                     ((*(*(*(self.shared().station_commands)()).command)
@@ -334,7 +351,11 @@ impl Context<'_> {
             let f = if kind == TileType::MP_RAILWAY {
                 get_rail_foundation(tileh, self.world.get_track_bits(tile), self.check())
             } else {
-                get_road_foundation(tileh, self.world.get_all_road_bits(tile), self.check())
+                let bits = match road {
+                    Some(fields) => crate::road_map::get_all_road_bits_from_fields(&fields),
+                    None => self.world.get_all_road_bits(tile),
+                };
+                get_road_foundation(tileh, bits, self.check())
             };
             z = z.wrapping_add(
                 crate::landscape::apply_pixel_foundation_to_slope(self.shared(), f, &mut tileh)
