@@ -690,6 +690,20 @@ const _: () = { const fn checked(x: bool) { assert!(x); } };
             [(2, "const assertion", "assert!"), (3, "assertion macro", "assert!")],
         )
 
+    def test_an_inline_const_block_holds_a_const_assertion(self) -> None:
+        """#1213: kdtree.rs's partition-layout check, beside a run-time one."""
+        source = """
+fn split<T>(keys: &mut [T]) -> usize {
+    const { assert!(size_of::<T>() == 2) };
+    assert!(!keys.is_empty());
+    keys.len()
+}
+"""
+        self.assertEqual(
+            self.sites(source),
+            [(3, "const assertion", "assert!"), (4, "assertion macro", "assert!")],
+        )
+
     def test_const_initialisers_hold_const_assertions(self) -> None:
         source = """
 const _: () = assert!(A < B);
