@@ -76,8 +76,8 @@ pub(crate) const TUNNEL_SOUND_FRAME: u8 = 1;
 /// that direction, in this case, is the direction leading into the tunnel. When entering a
 /// tunnel, hide the vehicle when it reaches the given frame. When leaving a tunnel, show the
 /// vehicle when it is one frame further to the 'outside', i.e. at (TILE_SIZE-1) - (frame) + 1
-pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8;
-    crate::direction_type::DiagDirection::DIAGDIR_END.0 as usize] = [12, 8, 8, 12];
+pub(crate) const TUNNEL_VISIBILITY_FRAME: [u8; crate::direction_type::DiagDirection::DIAGDIR_END
+    .to_underlying() as usize] = [12, 8, 8, 12];
 
 /// `_build_tunnel_endtile`: the end of a tunnel; as hidden return from the tunnel build
 /// command for GUI purposes. The GUI thread reads it under the game-state mutex, so it is a
@@ -384,15 +384,15 @@ impl<'a> Ctx<'a> {
     }
     /// `_current_company`.
     fn current_company(&self) -> CompanyID {
-        CompanyID((self.shared.current_company)())
+        CompanyID::from_base((self.shared.current_company)())
     }
     /// `_local_company`.
     fn local_company(&self) -> CompanyID {
-        CompanyID((self.shared.local_company)())
+        CompanyID::from_base((self.shared.local_company)())
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.0)
+        (self.shared.company_valid)(c.base())
     }
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
@@ -420,19 +420,19 @@ impl<'a> Ctx<'a> {
     }
     /// `town->index`.
     fn town_index(&self, town: *const TownHandle) -> TownID {
-        TownID((self.authority.town_index)(town))
+        TownID::from_base((self.authority.town_index)(town))
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        (self.command.infrastructure_dirty)(company.0);
+        (self.command.infrastructure_dirty)(company.base());
     }
     /// `MarkTileDirtyByTile(tile, bridge_level_offset)`.
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
-        (self.shared.mark_dirty_height)(tile.0, bridge_level_offset);
+        (self.shared.mark_dirty_height)(tile.base(), bridge_level_offset);
     }
     /// `SetTunnelBridgeReservation(t, b)`.
     fn set_tunnel_bridge_reservation(&self, t: TileIndex, b: bool) {
-        (crate::pbs::Pbs::acquire(self.shared).0.set_wormhole)(t.0, b);
+        (crate::pbs::Pbs::acquire(self.shared).0.set_wormhole)(t.base(), b);
     }
     /// `TileHeight(tile)`.
     fn tile_height(&self, tile: TileIndex) -> u32 {
@@ -440,11 +440,11 @@ impl<'a> Ctx<'a> {
     }
     /// `SetTileOwner`.
     fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
-        (self.shared.set_tile_owner)(tile.0, owner.0);
+        (self.shared.set_tile_owner)(tile.base(), owner.base());
     }
     /// `SetRoadOwner`.
     fn set_road_owner(&self, tile: TileIndex, rtt: crate::road_type::RoadTramType, owner: Owner) {
-        (self.shared.set_road_owner)(tile.0, u8::from(rtt.0), owner.0);
+        (self.shared.set_road_owner)(tile.base(), u8::from(rtt.to_underlying()), owner.base());
     }
     /// `SetRoadside`.
     fn set_roadside(&self, tile: TileIndex, s: Roadside) {
@@ -607,7 +607,7 @@ impl<'a> Ctx<'a> {
         }
 
         let b = (self.s.availability)(bridge_type);
-        if b.avail_year > crate::timer_game_common::calendar_year().0 {
+        if b.avail_year > crate::timer_game_common::calendar_year().base() {
             return cmd_error(out);
         }
 
@@ -725,14 +725,14 @@ impl<'a> Ctx<'a> {
         /* type of bridge */
         match transport_type {
             TransportType::TRANSPORT_ROAD => {
-                roadtype = RoadType(road_rail_type);
+                roadtype = RoadType::from_underlying(road_rail_type);
                 if !val_param_road_type(self.shared, roadtype) {
                     return cmd_error(cost);
                 }
             }
 
             TransportType::TRANSPORT_RAIL => {
-                railtype = RailType(road_rail_type);
+                railtype = RailType::from_underlying(road_rail_type);
                 if !val_param_rail_type(self.shared, railtype) {
                     return cmd_error(cost);
                 }
@@ -892,7 +892,7 @@ impl<'a> Ctx<'a> {
                         return self.command_cost_with_param(
                             cost,
                             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
-                            u64::from(self.town_index(t).0),
+                            u64::from(self.town_index(t).base()),
                         );
                     }
                     self.change_town_rating(
@@ -1031,7 +1031,7 @@ impl<'a> Ctx<'a> {
                     /* We do this here because when replacing a bridge with another
                      * type calling SetBridgeMiddle isn't needed. After all, the
                      * tile already has the has_bridge_above bits set. */
-                    (self.s.set_middle)(tile.0, direction);
+                    (self.s.set_middle)(tile.base(), direction);
                 }
                 tile += delta;
             }
@@ -1070,10 +1070,16 @@ impl<'a> Ctx<'a> {
                             bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
                         );
                     }
-                    (self.s.make_rail_bridge)(tile_start.0, owner.0, bridge_type, dir, railtype);
                     (self.s.make_rail_bridge)(
-                        tile_end.0,
-                        owner.0,
+                        tile_start.base(),
+                        owner.base(),
+                        bridge_type,
+                        dir,
+                        railtype,
+                    );
+                    (self.s.make_rail_bridge)(
+                        tile_end.base(),
+                        owner.base(),
                         bridge_type,
                         reverse_diag_dir(dir, self.check()),
                         railtype,
@@ -1138,20 +1144,20 @@ impl<'a> Ctx<'a> {
                         company
                     };
                     (self.s.make_road_bridge)(
-                        tile_start.0,
-                        owner.0,
-                        owner_road.0,
-                        owner_tram.0,
+                        tile_start.base(),
+                        owner.base(),
+                        owner_road.base(),
+                        owner_tram.base(),
                         bridge_type,
                         dir,
                         road_rt,
                         tram_rt,
                     );
                     (self.s.make_road_bridge)(
-                        tile_end.0,
-                        owner.0,
-                        owner_road.0,
-                        owner_tram.0,
+                        tile_end.base(),
+                        owner.base(),
+                        owner_road.base(),
+                        owner_tram.base(),
                         bridge_type,
                         reverse_diag_dir(dir, self.check()),
                         road_rt,
@@ -1166,10 +1172,10 @@ impl<'a> Ctx<'a> {
                             bridge_len.wrapping_mul(TUNNELBRIDGE_TRACKBIT_FACTOR),
                         );
                     }
-                    (self.s.make_aqueduct)(tile_start.0, owner.0, dir);
+                    (self.s.make_aqueduct)(tile_start.base(), owner.base(), dir);
                     (self.s.make_aqueduct)(
-                        tile_end.0,
-                        owner.0,
+                        tile_end.base(),
+                        owner.base(),
                         reverse_diag_dir(dir, self.check()),
                     );
                     self.check_for_docking_tile(tile_start);
@@ -1272,14 +1278,14 @@ impl<'a> Ctx<'a> {
         BUILD_TUNNEL_ENDTILE.store(0, Ordering::Relaxed);
         match transport_type {
             TransportType::TRANSPORT_RAIL => {
-                railtype = RailType(road_rail_type);
+                railtype = RailType::from_underlying(road_rail_type);
                 if !val_param_rail_type(self.shared, railtype) {
                     return cmd_error(cost);
                 }
             }
 
             TransportType::TRANSPORT_ROAD => {
-                roadtype = RoadType(road_rail_type);
+                roadtype = RoadType::from_underlying(road_rail_type);
                 if !val_param_road_type(self.shared, roadtype) {
                     return cmd_error(cost);
                 }
@@ -1386,7 +1392,7 @@ impl<'a> Ctx<'a> {
         cost.add_money(ret.money());
 
         /* if the command fails from here on we want the end tile to be highlighted */
-        BUILD_TUNNEL_ENDTILE.store(end_tile.0, Ordering::Relaxed);
+        BUILD_TUNNEL_ENDTILE.store(end_tile.base(), Ordering::Relaxed);
 
         if tiles > i32::from(self.max_tunnel_length()) {
             return cost.error(STR_ERROR_TUNNEL_TOO_LONG);
@@ -1459,10 +1465,10 @@ impl<'a> Ctx<'a> {
                 if let Some(c) = &c {
                     Self::add_rail_infrastructure(self.infrastructure(c), railtype, num_pieces);
                 }
-                (self.s.make_rail_tunnel)(start_tile.0, company.0, direction, railtype);
+                (self.s.make_rail_tunnel)(start_tile.base(), company.base(), direction, railtype);
                 (self.s.make_rail_tunnel)(
-                    end_tile.0,
-                    company.0,
+                    end_tile.base(),
+                    company.base(),
                     reverse_diag_dir(direction, self.check()),
                     railtype,
                 );
@@ -1490,10 +1496,16 @@ impl<'a> Ctx<'a> {
                 } else {
                     RoadType::INVALID_ROADTYPE
                 };
-                (self.s.make_road_tunnel)(start_tile.0, company.0, direction, road_rt, tram_rt);
                 (self.s.make_road_tunnel)(
-                    end_tile.0,
-                    company.0,
+                    start_tile.base(),
+                    company.base(),
+                    direction,
+                    road_rt,
+                    tram_rt,
+                );
+                (self.s.make_road_tunnel)(
+                    end_tile.base(),
+                    company.base(),
                     reverse_diag_dir(direction, self.check()),
                     road_rt,
                     tram_rt,
@@ -1554,7 +1566,7 @@ impl<'a> Ctx<'a> {
             }
 
             TransportType::TRANSPORT_RAIL => {
-                self.check_ownership(out, self.world.owner(tile), TileIndex(0));
+                self.check_ownership(out, self.world.owner(tile), TileIndex::from_base(0));
             }
 
             TransportType::TRANSPORT_WATER => {
@@ -1563,7 +1575,7 @@ impl<'a> Ctx<'a> {
                 if aqueduct_owner == Owner::NONE {
                     aqueduct_owner = self.current_company();
                 }
-                self.check_ownership(out, aqueduct_owner, TileIndex(0));
+                self.check_ownership(out, aqueduct_owner, TileIndex::from_base(0));
             }
 
             _ => crate::services_assert::not_reached(),
@@ -1594,7 +1606,7 @@ impl<'a> Ctx<'a> {
             return cost.take(ret);
         }
 
-        BUILD_TUNNEL_ENDTILE.store(endtile.0, Ordering::Relaxed);
+        BUILD_TUNNEL_ENDTILE.store(endtile.base(), Ordering::Relaxed);
 
         let mut t = std::ptr::null();
         let town_owner = TownOwner::new();
@@ -1847,7 +1859,7 @@ impl<'a> Ctx<'a> {
                         self.set_roadside(c, Roadside::Paved);
                     }
                 }
-                (self.shared.clear_bridge_middle)(c.0);
+                (self.shared.clear_bridge_middle)(c.base());
                 self.mark_tile_dirty_by_tile_offset(
                     c,
                     height
@@ -2129,7 +2141,12 @@ pub extern "C" fn openttd_rust_bridge_available(
     flags: u16,
 ) {
     let x = Ctx::new(s);
-    x.check_bridge_availability(x.c(cost), bridge_type, bridge_len, DoCommandFlags(flags));
+    x.check_bridge_availability(
+        x.c(cost),
+        bridge_type,
+        bridge_len,
+        DoCommandFlags::from_base(flags),
+    );
 }
 
 /// `CmdBuildBridge`.
@@ -2147,9 +2164,9 @@ pub extern "C" fn openttd_rust_build_bridge(
 ) {
     let x = Ctx::new(s);
     let args = CmdBuildBridge {
-        tile_end: TileIndex(tile_end),
-        tile_start: TileIndex(tile_start),
-        transport_type: TransportType(transport_type),
+        tile_end: TileIndex::from_base(tile_end),
+        tile_start: TileIndex::from_base(tile_start),
+        transport_type: TransportType::from_underlying(transport_type),
         bridge_type,
         road_rail_type,
     };
@@ -2161,7 +2178,7 @@ pub extern "C" fn openttd_rust_build_bridge(
                     ret,
                     terraform_cost_north,
                     terraform_cost_south,
-                    DoCommandFlags(flags),
+                    DoCommandFlags::from_base(flags),
                     args,
                 );
             });
@@ -2182,11 +2199,11 @@ pub extern "C" fn openttd_rust_build_tunnel(
 ) {
     let x = Ctx::new(s);
     let args = CmdBuildTunnel {
-        start_tile: TileIndex(start_tile),
-        transport_type: TransportType(transport_type),
+        start_tile: TileIndex::from_base(start_tile),
+        transport_type: TransportType::from_underlying(transport_type),
         road_rail_type,
     };
-    x.with_cost(|ret| x.cmd_build_tunnel(x.c(cost), ret, DoCommandFlags(flags), args));
+    x.with_cost(|ret| x.cmd_build_tunnel(x.c(cost), ret, DoCommandFlags::from_base(flags), args));
 }
 
 /// `ClearTile_TunnelBridge`.
@@ -2200,7 +2217,12 @@ pub extern "C" fn openttd_rust_tunnelbridge_clear(
 ) {
     let x = Ctx::new(s);
     x.with_cost(|ret| {
-        x.clear_tile_tunnel_bridge(x.c(cost), ret, TileIndex(tile), DoCommandFlags(flags));
+        x.clear_tile_tunnel_bridge(
+            x.c(cost),
+            ret,
+            TileIndex::from_base(tile),
+            DoCommandFlags::from_base(flags),
+        );
     });
 }
 
@@ -2220,10 +2242,10 @@ pub extern "C" fn openttd_rust_tunnelbridge_terraform(
         x.terraform_tile_tunnel_bridge(
             x.c(cost),
             res,
-            TileIndex(tile),
-            DoCommandFlags(flags),
+            TileIndex::from_base(tile),
+            DoCommandFlags::from_base(flags),
             z_new,
-            Slope(tileh_new),
+            Slope::from_underlying(tileh_new),
         );
     });
 }
@@ -2242,9 +2264,9 @@ pub extern "C" fn openttd_rust_tunnelbridge_build_above(
     let x = Ctx::new(s);
     x.check_build_above_tunnel_bridge(
         x.c(cost),
-        TileIndex(tile),
-        DoCommandFlags(flags),
-        Axis(axis),
+        TileIndex::from_base(tile),
+        DoCommandFlags::from_base(flags),
+        Axis::from_underlying(axis),
         height,
     );
 }

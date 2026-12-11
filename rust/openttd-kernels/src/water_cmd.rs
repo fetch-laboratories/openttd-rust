@@ -102,17 +102,18 @@ pub(crate) struct CmdBuildCanal {
 /// `GetLockPartMinimalBridgeHeight`: get the minimal height required for a bridge above a
 /// lock part.
 fn get_lock_part_minimal_bridge_height(lock_part: LockPart) -> u8 {
-    const MINIMAL_BRIDGE_HEIGHT: [u8; LockPart::End.0 as usize] = [
+    const MINIMAL_BRIDGE_HEIGHT: [u8; LockPart::End.to_underlying() as usize] = [
         2, // LockPart::Middle
         3, // LockPart::Lower
         2, // LockPart::Upper
     ];
-    MINIMAL_BRIDGE_HEIGHT[usize::from(lock_part.0)]
+    MINIMAL_BRIDGE_HEIGHT[usize::from(lock_part.to_underlying())]
 }
 
 /// `++lock_part`.
-fn next_lock_part(lock_part: LockPart) -> LockPart {
-    LockPart(lock_part.0.wrapping_add(1))
+fn next_lock_part(mut lock_part: LockPart) -> LockPart {
+    lock_part.increment();
+    lock_part
 }
 
 /// `Company::Get(id)`, resolved at its first access in the entry.
@@ -223,11 +224,11 @@ impl<'a> Ctx<'a> {
     }
     /// `_current_company`.
     fn current_company(&self) -> CompanyID {
-        CompanyID((self.shared.current_company)())
+        CompanyID::from_base((self.shared.current_company)())
     }
     /// `Company::IsValidID(c)`.
     fn company_is_valid_id(&self, c: CompanyID) -> bool {
-        (self.shared.company_valid)(c.0)
+        (self.shared.company_valid)(c.base())
     }
     /// `Company::GetIfValid(c)`.
     fn company_get_if_valid(&self, c: CompanyID) -> Option<CompanyRef> {
@@ -247,15 +248,15 @@ impl<'a> Ctx<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared.mark_dirty)(tile.0);
+        (self.shared.mark_dirty)(tile.base());
     }
     /// `SetTileOwner`.
     fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
-        (self.shared.set_tile_owner)(tile.0, owner.0);
+        (self.shared.set_tile_owner)(tile.base(), owner.base());
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
-        (self.command.infrastructure_dirty)(company.0);
+        (self.command.infrastructure_dirty)(company.base());
     }
     /// `MakeRiver(t, random_bits)`.
     #[allow(
@@ -263,7 +264,7 @@ impl<'a> Ctx<'a> {
         reason = "MakeRiver takes Random() as uint8_t random_bits"
     )]
     fn make_river(&self, t: TileIndex, random_bits: u32) {
-        (self.a.restoration.make_river)(t.0, random_bits as u8);
+        (self.a.restoration.make_river)(t.base(), random_bits as u8);
     }
     /// `MakeCanal(t, o, random_bits)`.
     #[allow(
@@ -271,11 +272,11 @@ impl<'a> Ctx<'a> {
         reason = "MakeCanal takes Random() as uint8_t random_bits"
     )]
     fn make_canal(&self, t: TileIndex, o: Owner, random_bits: u32) {
-        (self.a.restoration.make_canal)(t.0, o.0, random_bits as u8);
+        (self.a.restoration.make_canal)(t.base(), o.base(), random_bits as u8);
     }
     /// `MakeSea`.
     fn make_sea(&self, t: TileIndex) {
-        (self.water.make_sea)(t.0);
+        (self.water.make_sea)(t.base());
     }
     /// `GetTropicZone`.
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
@@ -283,7 +284,7 @@ impl<'a> Ctx<'a> {
     }
     /// `SetTropicZone`.
     fn set_tropic_zone(&self, tile: TileIndex, kind: TropicZone) {
-        (self.shared.set_tropic_zone)(tile.0, kind.0);
+        (self.shared.set_tropic_zone)(tile.base(), kind.to_underlying());
     }
     /// `DoClearSquare`.
     fn do_clear_square(&self, tile: TileIndex) {
@@ -317,7 +318,7 @@ impl<'a> Ctx<'a> {
         reason = "CommandCostWithParam encodes its int parameter as the 64-bit string parameter"
     )]
     fn command_cost_with_param(&self, out: Cost<'_>, str: StringID, value: i32) {
-        (self.cost.error_param)(out.0, str.0, i64::from(value) as u64);
+        (self.cost.error_param)(out.0, str.base(), i64::from(value) as u64);
     }
     /// `!IsInsideMM(TileX(tile), 1, Map::MaxX() - 1) || !IsInsideMM(TileY(tile), 1,
     /// Map::MaxY() - 1)`.
@@ -390,7 +391,7 @@ impl<'a> Ctx<'a> {
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            let depot = (self.rail.new_depot)(tile.0);
+            let depot = (self.rail.new_depot)(tile.base());
             let current_company = self.current_company();
 
             let mut new_water_infra = 2 * LOCK_DEPOT_TILE_FACTOR;
@@ -416,17 +417,17 @@ impl<'a> Ctx<'a> {
             self.dirty_company_infrastructure_windows(current_company);
 
             (self.a.make_depot)(
-                tile.0,
-                current_company.0,
-                depot.index.0,
+                tile.base(),
+                current_company.base(),
+                depot.index.base(),
                 DepotPart::North,
                 axis,
                 wc1,
             );
             (self.a.make_depot)(
-                tile2.0,
-                current_company.0,
-                depot.index.0,
+                tile2.base(),
+                current_company.base(),
+                depot.index.base(),
                 DepotPart::South,
                 axis,
                 wc2,
@@ -471,7 +472,7 @@ impl<'a> Ctx<'a> {
             let do_clear = flags.test(DoCommandFlag::ForceClearTile);
 
             if flags.test(DoCommandFlag::Execute) {
-                (self.rail.delete_depot)(tile.0);
+                (self.rail.delete_depot)(tile.base());
 
                 if let Some(c) = self.company_get_if_valid(world.owner(tile)) {
                     let infrastructure = self.infrastructure(&c);
@@ -622,8 +623,8 @@ impl<'a> Ctx<'a> {
             }
 
             (self.a.make_lock)(
-                tile.0,
-                self.current_company().0,
+                tile.base(),
+                self.current_company().base(),
                 dir,
                 wc_lower,
                 wc_upper,
@@ -757,7 +758,7 @@ impl<'a> Ctx<'a> {
         } = args;
         let world = &self.world;
         let size = self.shared.map_size();
-        if start_tile.0 >= size || !is_valid_water_class(wc) {
+        if start_tile >= size || !is_valid_water_class(wc) {
             return cmd_error(cost);
         }
 
@@ -945,7 +946,7 @@ impl<'a> Ctx<'a> {
             WaterTileType::Lock => {
                 use TileIndexDiffC as D;
                 #[rustfmt::skip]
-                const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC; DiagDirection::DIAGDIR_END.0 as usize]; LockPart::End.0 as usize] = [
+                const LOCK_TOMIDDLE_OFFS: [[TileIndexDiffC; DiagDirection::DIAGDIR_END.to_underlying() as usize]; LockPart::End.to_underlying() as usize] = [
                     /*   NE       SE        SW      NW       */
                     [D { x: 0, y: 0 }, D { x: 0, y: 0 }, D { x: 0, y: 0 }, D { x: 0, y: 0 }], // LockPart::Middle
                     [D { x: -1, y: 0 }, D { x: 0, y: 1 }, D { x: 1, y: 0 }, D { x: 0, y: -1 }], // LockPart::Lower
@@ -959,8 +960,9 @@ impl<'a> Ctx<'a> {
                     return cmd_error(cost);
                 }
                 /* move to the middle tile.. */
-                let offs = LOCK_TOMIDDLE_OFFS[usize::from(world.get_lock_part(tile).0)]
-                    [usize::from(world.get_lock_direction(tile).0)];
+                let offs = LOCK_TOMIDDLE_OFFS
+                    [usize::from(world.get_lock_part(tile).to_underlying())]
+                    [usize::from(world.get_lock_direction(tile).to_underlying())];
                 self.remove_lock(cost, tile + self.map().to_tile_index_diff(offs), flags);
             }
 
@@ -1138,9 +1140,9 @@ pub extern "C" fn openttd_rust_water_build_depot(
     let x = Ctx::new(s);
     x.cmd_build_ship_depot(
         x.c(cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdBuildShipDepot {
-            tile: TileIndex(tile),
+            tile: TileIndex::from_base(tile),
             axis,
         },
     );
@@ -1158,9 +1160,9 @@ pub extern "C" fn openttd_rust_water_build_lock(
     let x = Ctx::new(s);
     x.cmd_build_lock(
         x.c(cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdBuildLock {
-            tile: TileIndex(tile),
+            tile: TileIndex::from_base(tile),
         },
     );
 }
@@ -1180,10 +1182,10 @@ pub extern "C" fn openttd_rust_water_build_canal(
     let x = Ctx::new(s);
     x.cmd_build_canal(
         x.c(cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdBuildCanal {
-            tile: TileIndex(tile),
-            start_tile: TileIndex(start_tile),
+            tile: TileIndex::from_base(tile),
+            start_tile: TileIndex::from_base(start_tile),
             wc,
             diagonal,
         },
@@ -1194,7 +1196,7 @@ pub extern "C" fn openttd_rust_water_build_canal(
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_water_make_river(s: &WaterCommandServices, tile: u32) {
-    make_river_and_modify_desert_zone_around(s, TileIndex(tile));
+    make_river_and_modify_desert_zone_around(s, TileIndex::from_base(tile));
 }
 
 /// `ClearTile_Water`.
@@ -1206,7 +1208,12 @@ pub extern "C" fn openttd_rust_water_clear(
     flags: u16,
     tile: u32,
 ) {
-    clear_tile_water(s, cost, TileIndex(tile), DoCommandFlags(flags));
+    clear_tile_water(
+        s,
+        cost,
+        TileIndex::from_base(tile),
+        DoCommandFlags::from_base(flags),
+    );
 }
 
 /// `TerraformTile_Water`.
@@ -1218,7 +1225,12 @@ pub extern "C" fn openttd_rust_water_terraform(
     flags: u16,
     tile: u32,
 ) {
-    terraform_tile_water(s, cost, TileIndex(tile), DoCommandFlags(flags));
+    terraform_tile_water(
+        s,
+        cost,
+        TileIndex::from_base(tile),
+        DoCommandFlags::from_base(flags),
+    );
 }
 
 /// `CheckBuildAbove_Water`.
@@ -1231,7 +1243,13 @@ pub extern "C" fn openttd_rust_water_build_above(
     tile: u32,
     height: i32,
 ) {
-    check_build_above_water(s, cost, TileIndex(tile), DoCommandFlags(flags), height);
+    check_build_above_water(
+        s,
+        cost,
+        TileIndex::from_base(tile),
+        DoCommandFlags::from_base(flags),
+        height,
+    );
 }
 
 crate::abi::layouts! {

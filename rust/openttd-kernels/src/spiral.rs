@@ -42,7 +42,7 @@ impl SpiralState {
     #[must_use]
     pub fn is_end(self) -> bool {
         self.cur_radius == self.max_radius
-            && DiagDirection(self.direction) != DiagDirection::INVALID_DIAGDIR
+            && DiagDirection::from_underlying(self.direction) != DiagDirection::INVALID_DIAGDIR
     }
 
     /// `SpiralTileIterator::InitPosition`: initialise `position` after `direction` was changed.
@@ -69,15 +69,15 @@ impl SpiralState {
             crate::services_assert::check(false);
         }
         /* Special value for first tile in areas with odd diameter */
-        if DiagDirection(self.direction) == DiagDirection::INVALID_DIAGDIR {
+        if DiagDirection::from_underlying(self.direction) == DiagDirection::INVALID_DIAGDIR {
             self.west();
-            self.direction = DiagDirection::DIAGDIR_BEGIN.0;
+            self.direction = DiagDirection::DIAGDIR_BEGIN.to_underlying();
             self.init_position();
             return;
         }
         /* Step to the next 'neighbour' in the circular line */
         self.step(tile_index_diff_c_by_diag_dir(
-            DiagDirection(self.direction),
+            DiagDirection::from_underlying(self.direction),
             native_check,
         ));
         self.position = self.position.wrapping_sub(1);
@@ -89,11 +89,11 @@ impl SpiralState {
         // Valid directions are 0..3 before this increment.
         self.direction += 1;
 
-        if DiagDirection(self.direction) == DiagDirection::DIAGDIR_END {
+        if DiagDirection::from_underlying(self.direction) == DiagDirection::DIAGDIR_END {
             /* Jump to next circle */
             self.west();
             self.cur_radius = self.cur_radius.wrapping_add(1);
-            self.direction = DiagDirection::DIAGDIR_BEGIN.0;
+            self.direction = DiagDirection::DIAGDIR_BEGIN.to_underlying();
         }
         self.init_position();
     }
@@ -132,9 +132,9 @@ pub fn square(x: u32, y: u32, diameter: u32, size_x: u32, size_y: u32) -> Spiral
         x: if odd { x } else { x.wrapping_add(1) },
         y,
         direction: if odd {
-            DiagDirection::INVALID_DIAGDIR.0
+            DiagDirection::INVALID_DIAGDIR.to_underlying()
         } else {
-            DiagDirection::DIAGDIR_BEGIN.0
+            DiagDirection::DIAGDIR_BEGIN.to_underlying()
         },
     };
     if !odd {
@@ -166,7 +166,7 @@ pub fn hole(
         /* first tile is the west corner */
         x: x.wrapping_add(width).wrapping_add(1),
         y,
-        direction: DiagDirection::DIAGDIR_BEGIN.0,
+        direction: DiagDirection::DIAGDIR_BEGIN.to_underlying(),
     };
     state.init_position();
     state.skip_outside(size_x, size_y);

@@ -175,7 +175,10 @@ impl CFollowTrackT {
     fn is_tram(&self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
         self.mode == ROAD
             && road.map_or_else(
-                || (crate::movement::table(w.shared).road_kind)(deref_veh(self.veh)).0,
+                || {
+                    (crate::movement::table(w.shared).road_kind)(deref_veh(self.veh))
+                        .to_underlying()
+                },
                 |r| r.tram,
             )
     }
@@ -293,8 +296,8 @@ impl CFollowTrackT {
         if (self.mode != RAIL && !self.allow90)
             || (self.mode == RAIL
                 && (Pbs::acquire(s).0.rail90)(
-                    w.get_tile_rail_type(self.old_tile).0,
-                    w.get_tile_rail_type(self.new_tile).0,
+                    w.get_tile_rail_type(self.old_tile).to_underlying(),
+                    w.get_tile_rail_type(self.new_tile).to_underlying(),
                     !self.allow90,
                 ))
         {
@@ -395,7 +398,9 @@ impl CFollowTrackT {
     #[inline(always)]
     fn query_new_tile_track_status(&mut self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
         if self.mode == RAIL && w.is_plain_rail_tile(self.new_tile) {
-            self.new_td_bits = TrackdirBits(u16::from(w.get_track_bits(self.new_tile).0) * 0x101);
+            self.new_td_bits = TrackdirBits::from_underlying(
+                u16::from(w.get_track_bits(self.new_tile).to_underlying()) * 0x101,
+            );
         } else if self.mode == ROAD {
             self.new_td_bits = crate::pathfinder_func::get_trackdir_bits_for_road_in_world(
                 crate::movement::table(w.shared),
@@ -514,10 +519,13 @@ impl CFollowTrackT {
 
         /* road transport is possible only on compatible road types */
         if self.mode == ROAD {
-            let roadtype = w.get_road_type(self.new_tile, RoadTramType(self.is_tram(w, road)));
+            let roadtype = w.get_road_type(
+                self.new_tile,
+                RoadTramType::from_underlying(self.is_tram(w, road)),
+            );
             let compatible_roadtypes = road.map_or_else(
                 || {
-                    RoadTypes((crate::movement::table(w.shared).road_compatible)(
+                    RoadTypes::from_base((crate::movement::table(w.shared).road_compatible)(
                         deref_veh(self.veh),
                     ))
                 },

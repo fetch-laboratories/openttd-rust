@@ -41,7 +41,7 @@ const SIG_GLOB_UPDATE: usize = 64; // how many items need to be in _globset to f
 const _: () = assert!(SIG_GLOB_UPDATE <= SIG_GLOB_SIZE);
 
 /// Incidating trackbits with given enterdir.
-const ENTERDIR_TO_TRACKBITS: [TrackBits; DiagDirection::DIAGDIR_END.0 as usize] = [
+const ENTERDIR_TO_TRACKBITS: [TrackBits; DiagDirection::DIAGDIR_END.to_underlying() as usize] = [
     TrackBits::TRACK_BIT_3WAY_NE,
     TrackBits::TRACK_BIT_3WAY_SE,
     TrackBits::TRACK_BIT_3WAY_SW,
@@ -49,27 +49,20 @@ const ENTERDIR_TO_TRACKBITS: [TrackBits; DiagDirection::DIAGDIR_END.0 as usize] 
 ];
 
 /// Incidating trackdirbits with given enterdir.
-const ENTERDIR_TO_TRACKDIRBITS: [TrackdirBits; DiagDirection::DIAGDIR_END.0 as usize] = [
-    TrackdirBits(
-        TrackdirBits::TRACKDIR_BIT_X_SW.0
-            | TrackdirBits::TRACKDIR_BIT_UPPER_W.0
-            | TrackdirBits::TRACKDIR_BIT_RIGHT_S.0,
-    ),
-    TrackdirBits(
-        TrackdirBits::TRACKDIR_BIT_Y_NW.0
-            | TrackdirBits::TRACKDIR_BIT_LOWER_W.0
-            | TrackdirBits::TRACKDIR_BIT_RIGHT_N.0,
-    ),
-    TrackdirBits(
-        TrackdirBits::TRACKDIR_BIT_X_NE.0
-            | TrackdirBits::TRACKDIR_BIT_LOWER_E.0
-            | TrackdirBits::TRACKDIR_BIT_LEFT_N.0,
-    ),
-    TrackdirBits(
-        TrackdirBits::TRACKDIR_BIT_Y_SE.0
-            | TrackdirBits::TRACKDIR_BIT_UPPER_E.0
-            | TrackdirBits::TRACKDIR_BIT_LEFT_S.0,
-    ),
+const ENTERDIR_TO_TRACKDIRBITS: [TrackdirBits;
+    DiagDirection::DIAGDIR_END.to_underlying() as usize] = [
+    TrackdirBits::TRACKDIR_BIT_X_SW
+        .union(TrackdirBits::TRACKDIR_BIT_UPPER_W)
+        .union(TrackdirBits::TRACKDIR_BIT_RIGHT_S),
+    TrackdirBits::TRACKDIR_BIT_Y_NW
+        .union(TrackdirBits::TRACKDIR_BIT_LOWER_W)
+        .union(TrackdirBits::TRACKDIR_BIT_RIGHT_N),
+    TrackdirBits::TRACKDIR_BIT_X_NE
+        .union(TrackdirBits::TRACKDIR_BIT_LOWER_E)
+        .union(TrackdirBits::TRACKDIR_BIT_LEFT_N),
+    TrackdirBits::TRACKDIR_BIT_Y_SE
+        .union(TrackdirBits::TRACKDIR_BIT_UPPER_E)
+        .union(TrackdirBits::TRACKDIR_BIT_LEFT_S),
 ];
 
 /// The `Tdir` of a `SmallSet`: `Trackdir` or `DiagDirection`. Its base integer crosses only
@@ -82,18 +75,18 @@ trait SetDir: Copy + PartialEq {
 }
 impl SetDir for Trackdir {
     fn base(self) -> u8 {
-        self.0
+        self.to_underlying()
     }
     fn from_base(value: u8) -> Self {
-        Self(value)
+        Self::from_underlying(value)
     }
 }
 impl SetDir for DiagDirection {
     fn base(self) -> u8 {
-        self.0
+        self.to_underlying()
     }
     fn from_base(value: u8) -> Self {
-        Self(value)
+        Self::from_underlying(value)
     }
 }
 
@@ -124,7 +117,7 @@ impl<Tdir: SetDir, const ITEMS: usize> SmallSet<Tdir, ITEMS> {
             name,
             full_witness,
             data: [SSdata {
-                tile: TileIndex(0),
+                tile: TileIndex::from_base(0),
                 dir,
             }; ITEMS],
         }
@@ -474,7 +467,8 @@ impl<'a> Signals<'a> {
                     } else {
                         self.source_assert(|| is_valid_diag_direction(enterdir));
                         let mut tracks = map.get_track_bits(tile); // trackbits of tile
-                        let tracks_masked = tracks & ENTERDIR_TO_TRACKBITS[usize::from(enterdir.0)]; // only incidating trackbits
+                        let tracks_masked =
+                            tracks & ENTERDIR_TO_TRACKBITS[usize::from(enterdir.to_underlying())]; // only incidating trackbits
 
                         if tracks == TrackBits::TRACK_BIT_HORZ
                             || tracks == TrackBits::TRACK_BIT_VERT
@@ -501,7 +495,7 @@ impl<'a> Signals<'a> {
                         }
 
                         // Is this a track merge or split?
-                        if !has_at_most_one_bit(u64::from(tracks.0)) {
+                        if !has_at_most_one_bit(u64::from(tracks.to_underlying())) {
                             flags.set(SigFlag::SPLIT);
                             crate::witness::hit(crate::witness::SIGNAL_SPLIT);
                         }
@@ -512,12 +506,15 @@ impl<'a> Signals<'a> {
                             if map.has_signal_on_track(tile, track) {
                                 // now check whole track, not trackdir
                                 let sig = map.get_signal_type(tile, track);
-                                let trackdir = Trackdir(find_first_bit(u64::from(
-                                    (u32::from(tracks.0) * 0x101)
-                                        & u32::from(
-                                            ENTERDIR_TO_TRACKDIRBITS[usize::from(enterdir.0)].0,
-                                        ),
-                                )));
+                                let trackdir =
+                                    Trackdir::from_underlying(find_first_bit(u64::from(
+                                        (u32::from(tracks.to_underlying()) * 0x101)
+                                            & u32::from(
+                                                ENTERDIR_TO_TRACKDIRBITS
+                                                    [usize::from(enterdir.to_underlying())]
+                                                .to_underlying(),
+                                            ),
+                                    )));
                                 let reversedir = reverse_trackdir(trackdir, check);
                                 // add (tile, reversetrackdir) to 'to-be-updated' set when there is
                                 // ANY conventional signal in REVERSE direction
@@ -572,11 +569,14 @@ impl<'a> Signals<'a> {
                             }
                         }
 
-                        for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+                        for dir in DiagDirection::range(
+                            DiagDirection::DIAGDIR_BEGIN,
+                            DiagDirection::DIAGDIR_END,
+                        ) {
                             // test all possible exit directions
-                            let dir = DiagDirection(dir);
                             if dir != enterdir
-                                && (tracks & ENTERDIR_TO_TRACKBITS[usize::from(dir.0)])
+                                && (tracks
+                                    & ENTERDIR_TO_TRACKBITS[usize::from(dir.to_underlying())])
                                     != TrackBits::TRACK_BIT_NONE
                             {
                                 // any track incidating?
@@ -683,7 +683,8 @@ impl<'a> Signals<'a> {
 
             // Signal state of reserved path signals is handled by the reserve/unreserve process.
             if is_pbs_signal(sig)
-                && (read!(self, rail, rail_reservation, tile.0) & track_to_track_bits(track, check))
+                && (read!(self, rail, rail_reservation, tile.base())
+                    & track_to_track_bits(track, check))
                     != TrackBits::TRACK_BIT_NONE
             {
                 crate::witness::hit(crate::witness::SIGNAL_RESERVED_SKIP);
@@ -729,8 +730,15 @@ impl<'a> Signals<'a> {
                     add_to_set(|s| &mut s.globset, tile, exitdir); // do not check for full global set, first update all signals
                     crate::witness::hit(crate::witness::SIGNAL_PROPAGATE);
                 }
-                read!(self, rail, set_signal_state, tile.0, trackdir.0, newstate.0);
-                read!(self, shared, mark_dirty, tile.0);
+                read!(
+                    self,
+                    rail,
+                    set_signal_state,
+                    tile.base(),
+                    trackdir.to_underlying(),
+                    newstate.to_underlying()
+                );
+                read!(self, shared, mark_dirty, tile.base());
                 crate::witness::hit(crate::witness::SIGNAL_CHANGED);
             }
         }
@@ -745,7 +753,8 @@ impl<'a> Signals<'a> {
             0,
             DiagDirection::INVALID_DIAGDIR,
         );
-        (track_status_to_track_bits(status) & ENTERDIR_TO_TRACKBITS[usize::from(dir.0)])
+        (track_status_to_track_bits(status)
+            & ENTERDIR_TO_TRACKBITS[usize::from(dir.to_underlying())])
             != TrackBits::TRACK_BIT_NONE
     }
 
@@ -754,7 +763,7 @@ impl<'a> Signals<'a> {
     /// Precondition: `Company::IsValidID(owner)`.
     fn update_signals_in_buffer_owner(&self, owner: Owner) -> SigSegState {
         let check = self.check();
-        self.source_assert(|| (self.shared.company_valid)(owner.0));
+        self.source_assert(|| (self.shared.company_valid)(owner.base()));
         crate::witness::hit(crate::witness::SIGNAL_UPDATES);
 
         let mut first = true; // first block?
@@ -873,8 +882,16 @@ impl<'a> Signals<'a> {
 
         access(|s| s.last_owner = owner);
 
-        add_to_set(|s| &mut s.globset, tile, SEARCH_DIR_1[usize::from(track.0)]);
-        add_to_set(|s| &mut s.globset, tile, SEARCH_DIR_2[usize::from(track.0)]);
+        add_to_set(
+            |s| &mut s.globset,
+            tile,
+            SEARCH_DIR_1[usize::from(track.to_underlying())],
+        );
+        add_to_set(
+            |s| &mut s.globset,
+            tile,
+            SEARCH_DIR_2[usize::from(track.to_underlying())],
+        );
 
         if access(|s| s.globset.items() >= SIG_GLOB_UPDATE) {
             // too many items, force update
@@ -982,7 +999,11 @@ pub unsafe extern "C" fn openttd_rust_signal_add_track(
         rail,
         native,
     }
-    .add_track_to_signal_buffer(TileIndex(tile), Track(track), CompanyID(owner));
+    .add_track_to_signal_buffer(
+        TileIndex::from_base(tile),
+        Track::from_underlying(track),
+        CompanyID::from_base(owner),
+    );
 }
 /// `AddSideToSignalBuffer`: queue one side with the original owner lifetime and forced flush.
 /// # Safety
@@ -1002,7 +1023,11 @@ pub unsafe extern "C" fn openttd_rust_signal_add_side(
         rail,
         native,
     }
-    .add_side_to_signal_buffer(TileIndex(tile), DiagDirection(side), CompanyID(owner));
+    .add_side_to_signal_buffer(
+        TileIndex::from_base(tile),
+        DiagDirection::from_underlying(side),
+        CompanyID::from_base(owner),
+    );
 }
 /// `UpdateSignalsOnSegment`: update a segment, returning the classification of the first
 /// explored block.
@@ -1023,9 +1048,13 @@ pub unsafe extern "C" fn openttd_rust_signal_segment(
         rail,
         native,
     }
-    .update_signals_on_segment(TileIndex(tile), DiagDirection(side), CompanyID(owner));
+    .update_signals_on_segment(
+        TileIndex::from_base(tile),
+        DiagDirection::from_underlying(side),
+        CompanyID::from_base(owner),
+    );
     crate::witness::hit(crate::witness::SIGNAL_CLASSIFICATION_BYTES);
-    state.0
+    state.to_underlying()
 }
 /// `SetSignalsOnBothDir`: update both track ends with the original private flush owner
 /// lifetime.
@@ -1046,7 +1075,11 @@ pub unsafe extern "C" fn openttd_rust_signal_both(
         rail,
         native,
     }
-    .set_signals_on_both_dir(TileIndex(tile), Track(track), CompanyID(owner));
+    .set_signals_on_both_dir(
+        TileIndex::from_base(tile),
+        Track::from_underlying(track),
+        CompanyID::from_base(owner),
+    );
 }
 
 /// Call-scoped diagnostic image of the private signal work sets. No live map or
@@ -1082,7 +1115,7 @@ pub struct SignalItem {
 impl<Tdir: SetDir> From<SSdata<Tdir>> for SignalItem {
     fn from(item: SSdata<Tdir>) -> Self {
         Self {
-            tile: item.tile.0,
+            tile: item.tile.base(),
             dir: item.dir.base(),
         }
     }
@@ -1113,7 +1146,7 @@ pub unsafe extern "C" fn openttd_rust_signal_inspect(output: *mut Snapshot) {
             s.tbdset.overflowed(),
             s.globset.overflowed(),
         ];
-        out.last_owner = s.last_owner.0;
+        out.last_owner = s.last_owner.base();
         inspect_set(&mut out.tbu, &s.tbuset);
         inspect_set(&mut out.tbd, &s.tbdset);
         inspect_set(&mut out.global, &s.globset);
@@ -1268,11 +1301,14 @@ fn pop_item<Tdir: SetDir, const N: usize>(set: &mut SmallSet<Tdir, N>) -> Signal
 }
 fn probe_set<Tdir: SetDir, const N: usize>(name: &'static str, full_witness: usize) -> SetTrace {
     let mut set = SmallSet::<Tdir, N>::new(name, full_witness, Tdir::from_base(0));
-    let tile = |t: u32| TileIndex(t);
+    let tile = |t: u32| TileIndex::from_base(t);
     let a = (tile(1), Tdir::from_base(0));
     for (t, d) in [
         a,
-        (tile(2), Tdir::from_base(DiagDirection::INVALID_DIAGDIR.0)),
+        (
+            tile(2),
+            Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
+        ),
         a,
         (tile(1), Tdir::from_base(2)),
     ] {
@@ -1287,7 +1323,7 @@ fn probe_set<Tdir: SetDir, const N: usize>(name: &'static str, full_witness: usi
     }
     let full_failed = !set.add(
         tile(u32::MAX),
-        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.0),
+        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
     );
     if full_failed {
         SmallSet::<Tdir, N>::debug_full(set.name);
@@ -1297,7 +1333,7 @@ fn probe_set<Tdir: SetDir, const N: usize>(name: &'static str, full_witness: usi
     let first_after_remove = set.data[0].into();
     let mut refill_succeeded = set.add(
         tile(u32::MAX),
-        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.0),
+        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
     );
     let refill_pop = pop_item(&mut set);
     while set.get().is_some() {}
@@ -1305,7 +1341,7 @@ fn probe_set<Tdir: SetDir, const N: usize>(name: &'static str, full_witness: usi
     let overflow_drained = set.overflowed();
     refill_succeeded &= set.add(
         tile(u32::MAX),
-        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.0),
+        Tdir::from_base(DiagDirection::INVALID_DIAGDIR.to_underlying()),
     );
     set.reset();
     refill_succeeded &= set.is_empty();
@@ -1433,22 +1469,30 @@ mod tests {
             assert!(s.globset.is_empty());
             assert_eq!(s.last_owner, Owner::INVALID);
         });
-        context.add_track_to_signal_buffer(TileIndex(1234), Track::TRACK_X, CompanyID(7));
-        context.add_side_to_signal_buffer(TileIndex(4321), DiagDirection::DIAGDIR_NE, CompanyID(7));
+        context.add_track_to_signal_buffer(
+            TileIndex::from_base(1234),
+            Track::TRACK_X,
+            CompanyID::from_base(7),
+        );
+        context.add_side_to_signal_buffer(
+            TileIndex::from_base(4321),
+            DiagDirection::DIAGDIR_NE,
+            CompanyID::from_base(7),
+        );
         access(|s| {
             assert_eq!(s.globset.items(), 3);
-            assert_eq!(s.last_owner, CompanyID(7));
+            assert_eq!(s.last_owner, CompanyID::from_base(7));
             assert_eq!(
                 s.globset.get(),
-                Some(item(TileIndex(4321), DiagDirection::DIAGDIR_NE))
+                Some(item(TileIndex::from_base(4321), DiagDirection::DIAGDIR_NE))
             );
             assert_eq!(
                 s.globset.get(),
-                Some(item(TileIndex(1234), DiagDirection::DIAGDIR_SW))
+                Some(item(TileIndex::from_base(1234), DiagDirection::DIAGDIR_SW))
             );
             assert_eq!(
                 s.globset.get(),
-                Some(item(TileIndex(1234), DiagDirection::DIAGDIR_NE))
+                Some(item(TileIndex::from_base(1234), DiagDirection::DIAGDIR_NE))
             );
             assert!(s.globset.is_empty());
             s.last_owner = Owner::INVALID;
@@ -1460,15 +1504,16 @@ mod tests {
         let _lock = LOCK.lock().unwrap();
         access(|s| {
             s.globset.reset();
-            s.last_owner = CompanyID(7);
-            s.globset.add(TileIndex(1234), DiagDirection::DIAGDIR_SW);
+            s.last_owner = CompanyID::from_base(7);
+            s.globset
+                .add(TileIndex::from_base(1234), DiagDirection::DIAGDIR_SW);
         });
         std::thread::spawn(|| {
             access(|s| {
-                assert_eq!(s.last_owner, CompanyID(7));
+                assert_eq!(s.last_owner, CompanyID::from_base(7));
                 assert_eq!(
                     s.globset.get(),
-                    Some(item(TileIndex(1234), DiagDirection::DIAGDIR_SW))
+                    Some(item(TileIndex::from_base(1234), DiagDirection::DIAGDIR_SW))
                 );
             });
         })
@@ -1489,7 +1534,10 @@ mod tests {
             0x1 | 0x8 | 0x1000,     // X_NE | LOWER_E | LEFT_N
             0x2 | 0x4 | 0x10,       // Y_SE | UPPER_E | LEFT_S
         ];
-        assert_eq!(ENTERDIR_TO_TRACKDIRBITS.map(|bits| bits.0), expected);
+        assert_eq!(
+            ENTERDIR_TO_TRACKDIRBITS.map(TrackdirBits::to_underlying),
+            expected
+        );
     }
 
     /// `SmallSet::Add` on a full set prints `Debug(misc, 0, "SignalSegment too complex. Set {}
@@ -1501,29 +1549,31 @@ mod tests {
         reset_sets();
         access(|s| {
             for t in 0..SIG_TBU_SIZE {
-                s.tbuset.add(TileIndex(t as u32), Trackdir::TRACKDIR_X_NE);
+                s.tbuset
+                    .add(TileIndex::from_base(t as u32), Trackdir::TRACKDIR_X_NE);
             }
             for t in 0..SIG_TBD_SIZE {
-                s.tbdset.add(TileIndex(t as u32), DiagDirection::DIAGDIR_NE);
+                s.tbdset
+                    .add(TileIndex::from_base(t as u32), DiagDirection::DIAGDIR_NE);
             }
             for t in 0..SIG_GLOB_SIZE {
                 s.globset
-                    .add(TileIndex(t as u32), DiagDirection::DIAGDIR_NE);
+                    .add(TileIndex::from_base(t as u32), DiagDirection::DIAGDIR_NE);
             }
         });
         assert!(!add_to_set(
             |s| &mut s.tbuset,
-            TileIndex(0),
+            TileIndex::from_base(0),
             Trackdir::TRACKDIR_X_NE
         ));
         assert!(!add_to_set(
             |s| &mut s.tbdset,
-            TileIndex(0),
+            TileIndex::from_base(0),
             DiagDirection::DIAGDIR_NE
         ));
         assert!(!add_to_set(
             |s| &mut s.globset,
-            TileIndex(0),
+            TileIndex::from_base(0),
             DiagDirection::DIAGDIR_NE
         ));
         access(|s| {
@@ -1562,7 +1612,7 @@ mod tests {
                 native: &raw const native,
             }
             .signals()
-            .update_signals_in_buffer_owner(CompanyID(3));
+            .update_signals_in_buffer_owner(CompanyID::from_base(3));
             assert_eq!(signals, SigSegState::SIGSEG_FREE);
             let expected: &[bool] = if assertions { &[false] } else { &[] };
             assert_eq!(ASSERTIONS.with(|a| a.borrow().clone()), expected);

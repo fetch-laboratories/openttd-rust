@@ -31,8 +31,8 @@ pub(crate) fn calc_closest_station_tile(
     tile: TileIndex,
     station_type: StationType,
 ) -> TileIndex {
-    let st = (s.base_station)(station.0);
-    let ta = (commands.tile_area)(st, station_type.0);
+    let st = (s.base_station)(station.base());
+    let ta = (commands.tile_area)(st, station_type.to_underlying());
 
     /* If the rail station is (temporarily) not present, use the station sign to drive near the station */
     if ta.tile == TileIndex::INVALID {
@@ -91,7 +91,7 @@ pub(crate) fn get_trackdir_bits_for_road_in_world(
         map,
         tile,
         TransportType::TRANSPORT_ROAD,
-        u32::from(rtt.0),
+        u32::from(rtt.to_underlying()),
         DiagDirection::INVALID_DIAGDIR,
     ));
 
@@ -122,5 +122,6 @@ pub unsafe extern "C" fn openttd_rust_road_trackdirs(
     tile: u32,
     rtt: RoadTramType,
 ) -> u16 {
-    get_trackdir_bits_for_road(unsafe { &*movement }, TileIndex(tile), rtt).0
+    get_trackdir_bits_for_road(unsafe { &*movement }, TileIndex::from_base(tile), rtt)
+        .to_underlying()
 }

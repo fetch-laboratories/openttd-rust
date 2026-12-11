@@ -57,7 +57,9 @@ impl RailTypeInfoRef<'_> {
     /// `RailTypeInfo::acceleration_type`: acceleration type of this rail type.
     #[inline]
     pub(crate) fn acceleration_type(self) -> VehicleAccelerationModel {
-        VehicleAccelerationModel((self.shared.rail_type_acceleration_type)(self.rti))
+        VehicleAccelerationModel::from_underlying((self.shared.rail_type_acceleration_type)(
+            self.rti,
+        ))
     }
     /// `RailTypeInfo::badges`.
     #[inline]
@@ -68,7 +70,7 @@ impl RailTypeInfoRef<'_> {
     /// compatible with this rail type.
     #[inline]
     pub(crate) fn compatible_railtypes(self) -> RailTypes {
-        RailTypes((self.shared.rail_type_compatible_railtypes)(self.rti))
+        RailTypes::from_base((self.shared.rail_type_compatible_railtypes)(self.rti))
     }
     /// `RailTypeInfo::cost_multiplier`: cost multiplier for building this rail type.
     #[inline]
@@ -95,27 +97,27 @@ impl RailTypeInfoRef<'_> {
     /// introduced when this rail type is introduced.
     #[inline]
     pub(crate) fn introduces_railtypes(self) -> RailTypes {
-        RailTypes((self.shared.rail_type_introduces_railtypes)(self.rti))
+        RailTypes::from_base((self.shared.rail_type_introduces_railtypes)(self.rti))
     }
     /// `RailTypeInfo::introduction_date`: introduction date. When `INVALID_DATE` or a
     /// vehicle using this rail type gets introduced earlier, the vehicle's introduction
     /// date will be used instead for this rail type.
     #[inline]
     pub(crate) fn introduction_date(self) -> CalendarDate {
-        CalendarDate((self.shared.rail_type_introduction_date)(self.rti))
+        CalendarDate::from_base((self.shared.rail_type_introduction_date)(self.rti))
     }
     /// `RailTypeInfo::introduction_required_railtypes`: bitmask of rail types that are
     /// required for this rail type to be introduced at a given `introduction_date`.
     #[inline]
     pub(crate) fn introduction_required_railtypes(self) -> RailTypes {
-        RailTypes((self.shared.rail_type_introduction_required_railtypes)(
+        RailTypes::from_base((self.shared.rail_type_introduction_required_railtypes)(
             self.rti,
         ))
     }
     /// `RailTypeInfo::label`: unique 32 bit rail type identifier.
     #[inline]
     pub(crate) fn label(self) -> RailTypeLabel {
-        RailTypeLabel((self.shared.rail_type_label)(self.rti))
+        RailTypeLabel::from_base((self.shared.rail_type_label)(self.rti))
     }
     /// `RailTypeInfo::max_speed`: maximum speed for vehicles travelling on this rail type.
     #[inline]
@@ -126,7 +128,7 @@ impl RailTypeInfoRef<'_> {
     /// on this rail type.
     #[inline]
     pub(crate) fn powered_railtypes(self) -> RailTypes {
-        RailTypes((self.shared.rail_type_powered_railtypes)(self.rti))
+        RailTypes::from_base((self.shared.rail_type_powered_railtypes)(self.rti))
     }
 }
 
@@ -202,7 +204,7 @@ impl RailTypeSpriteGroup {
 /// `GetAllCompatibleRailTypes`: returns all compatible rail types for a set of rail types.
 pub(crate) fn get_all_compatible_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
     let mut compatible = RailTypes::EMPTY;
-    for rt in SetBitIterator::new(railtypes.0).map(RailType) {
+    for rt in SetBitIterator::new(railtypes.base()).map(RailType::from_underlying) {
         compatible = compatible.with(get_rail_type_info(shared, rt).compatible_railtypes());
     }
     compatible
@@ -211,7 +213,7 @@ pub(crate) fn get_all_compatible_rail_types(shared: &Shared, railtypes: RailType
 /// `GetAllPoweredRailTypes`: returns all powered rail types for a set of rail types.
 pub(crate) fn get_all_powered_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
     let mut powered = RailTypes::EMPTY;
-    for rt in SetBitIterator::new(railtypes.0).map(RailType) {
+    for rt in SetBitIterator::new(railtypes.base()).map(RailType::from_underlying) {
         powered = powered.with(get_rail_type_info(shared, rt).powered_railtypes());
     }
     powered
@@ -220,7 +222,7 @@ pub(crate) fn get_all_powered_rail_types(shared: &Shared, railtypes: RailTypes) 
 /// `GetAllIntroducesRailTypes`: returns all introduced rail types for a set of rail types.
 pub(crate) fn get_all_introduces_rail_types(shared: &Shared, railtypes: RailTypes) -> RailTypes {
     let mut introduces = RailTypes::EMPTY;
-    for rt in SetBitIterator::new(railtypes.0).map(RailType) {
+    for rt in SetBitIterator::new(railtypes.base()).map(RailType::from_underlying) {
         introduces = introduces.with(get_rail_type_info(shared, rt).introduces_railtypes());
     }
     introduces
@@ -364,7 +366,7 @@ pub(crate) fn val_param_rail_type(shared: &Shared, rail: RailType) -> bool {
     rail < RailType::RAILTYPE_END
         && has_rail_type_avail(
             services(shared),
-            CompanyID((shared.current_company)()),
+            CompanyID::from_base((shared.current_company)()),
             rail,
         )
 }
@@ -391,10 +393,10 @@ pub(crate) fn add_date_introduced_rail_types(
     let shared = shared_of(s);
     let mut rts = current;
 
-    for rt in RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0 {
-        let rti = get_rail_type_info(shared, RailType(rt));
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
+        let rti = get_rail_type_info(shared, rt);
         /* Unused rail type. */
-        if rti.label() == RailTypeLabel(0) {
+        if rti.label() == RailTypeLabel::from_base(0) {
             continue;
         }
 
@@ -499,22 +501,31 @@ pub(crate) fn get_rail_types(s: &Services, introduces: bool) -> RailTypes {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_has_rail_type(s: &Services, company: u8, rt: u8) -> u8 {
-    u8::from(has_rail_type_avail(s, CompanyID(company), RailType(rt)))
+    u8::from(has_rail_type_avail(
+        s,
+        CompanyID::from_base(company),
+        RailType::from_underlying(rt),
+    ))
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_has_any_rail_types_abi(s: &Services, company: u8) -> u8 {
-    u8::from(has_any_rail_types_avail(s, CompanyID(company)))
+    u8::from(has_any_rail_types_avail(s, CompanyID::from_base(company)))
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_val_rail_type(shared: &Shared, rt: u8) -> u8 {
-    u8::from(val_param_rail_type(shared, RailType(rt)))
+    u8::from(val_param_rail_type(shared, RailType::from_underlying(rt)))
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_add_date_rail_types(s: &Services, current: u64, date: i32) -> u64 {
-    add_date_introduced_rail_types(s, RailTypes(current), CalendarDate(date)).0
+    add_date_introduced_rail_types(
+        s,
+        RailTypes::from_base(current),
+        CalendarDate::from_base(date),
+    )
+    .base()
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -523,12 +534,12 @@ pub extern "C" fn openttd_rust_company_rail_types(
     company: u8,
     introduces: bool,
 ) -> u64 {
-    get_company_rail_types(s, CompanyID(company), introduces).0
+    get_company_rail_types(s, CompanyID::from_base(company), introduces).base()
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_types(s: &Services, introduces: bool) -> u64 {
-    get_rail_types(s, introduces).0
+    get_rail_types(s, introduces).base()
 }
 
 /// `RailMaintenanceCost`: calculates the maintenance cost of a number of track bits of
@@ -681,8 +692,8 @@ mod tests {
         TYPES.with(|t| t.borrow()[usize::from(rt)])
     }
     extern "C" fn rail_type_info(rt: RailType) -> *const RailTypeInfo {
-        READS.with(|r| r.borrow_mut().push((rt.0, 'i')));
-        std::ptr::without_provenance(usize::from(rt.0))
+        READS.with(|r| r.borrow_mut().push((rt.to_underlying(), 'i')));
+        std::ptr::without_provenance(usize::from(rt.to_underlying()))
     }
     extern "C" fn label(rti: *const RailTypeInfo) -> u32 {
         read(rti, 'l').label
@@ -728,7 +739,7 @@ mod tests {
         })
     }
     extern "C" fn avail_railtypes(_: *mut crate::company_type::OpenTTDCompany) -> RailTypes {
-        RailTypes(u64::MAX)
+        RailTypes::from_base(u64::MAX)
     }
 
     /// The shared table over the fixture rail types, and an availability table over it and
@@ -773,7 +784,7 @@ mod tests {
         READS.with(|r| std::mem::take(&mut *r.borrow_mut()))
     }
     fn set(bits: &[u8]) -> RailTypes {
-        RailTypes(bits.iter().fold(0, |m, &b| m | 1 << b))
+        RailTypes::from_base(bits.iter().fold(0, |m, &b| m | 1 << b))
     }
 
     /// The `rail.h` unions over a two-type set return the union of each type's member and
@@ -807,25 +818,60 @@ mod tests {
         reads();
         assert_eq!(
             get_all_compatible_rail_types(shared, both),
-            RailTypes(0b1011)
+            RailTypes::from_base(0b1011)
         );
         assert_eq!(reads(), [(1, 'i'), (1, 'c'), (2, 'i'), (2, 'c')]);
-        assert_eq!(get_all_powered_rail_types(shared, both), RailTypes(0b0110));
+        assert_eq!(
+            get_all_powered_rail_types(shared, both),
+            RailTypes::from_base(0b0110)
+        );
         assert_eq!(reads(), [(1, 'i'), (1, 'p'), (2, 'i'), (2, 'p')]);
         assert_eq!(
             get_all_introduces_rail_types(shared, both),
-            RailTypes(0b11_0000)
+            RailTypes::from_base(0b11_0000)
         );
         assert_eq!(reads(), [(1, 'i'), (1, 'n'), (2, 'i'), (2, 'n')]);
 
-        assert!(is_compatible_rail(shared, RailType(1), RailType(0)));
-        assert!(!is_compatible_rail(shared, RailType(1), RailType(3)));
-        assert!(is_compatible_rail_types(shared, both, RailType(3)));
-        assert!(!is_compatible_rail_types(shared, both, RailType(2)));
-        assert!(!has_power_on_rail(shared, RailType(1), RailType(1)));
-        assert!(has_power_on_rail(shared, RailType(2), RailType(1)));
-        assert!(has_power_on_rail_types(shared, both, RailType(2)));
-        assert!(!has_power_on_rail_types(shared, both, RailType(0)));
+        assert!(is_compatible_rail(
+            shared,
+            RailType::from_underlying(1),
+            RailType::from_underlying(0)
+        ));
+        assert!(!is_compatible_rail(
+            shared,
+            RailType::from_underlying(1),
+            RailType::from_underlying(3)
+        ));
+        assert!(is_compatible_rail_types(
+            shared,
+            both,
+            RailType::from_underlying(3)
+        ));
+        assert!(!is_compatible_rail_types(
+            shared,
+            both,
+            RailType::from_underlying(2)
+        ));
+        assert!(!has_power_on_rail(
+            shared,
+            RailType::from_underlying(1),
+            RailType::from_underlying(1)
+        ));
+        assert!(has_power_on_rail(
+            shared,
+            RailType::from_underlying(2),
+            RailType::from_underlying(1)
+        ));
+        assert!(has_power_on_rail_types(
+            shared,
+            both,
+            RailType::from_underlying(2)
+        ));
+        assert!(!has_power_on_rail_types(
+            shared,
+            both,
+            RailType::from_underlying(0)
+        ));
     }
 
     /// `rail.h`'s cost helpers: the build cost scales `PR_BUILD_RAIL` by the type's
@@ -866,21 +912,48 @@ mod tests {
         let build = set_price(Price::PR_BUILD_RAIL, 800);
         let clear = set_price(Price::PR_CLEAR_RAIL, -100);
 
-        assert_eq!(rail_build_cost(shared, RailType(1)), 800);
-        assert_eq!(rail_build_cost(shared, RailType(2)), 2400);
-        assert_eq!(rail_clear_cost(shared, RailType(1)), -100);
+        assert_eq!(rail_build_cost(shared, RailType::from_underlying(1)), 800);
+        assert_eq!(rail_build_cost(shared, RailType::from_underlying(2)), 2400);
+        assert_eq!(rail_clear_cost(shared, RailType::from_underlying(1)), -100);
         // Upgrade 2400 / 8 + (2400 - 800) is below the rebuild 2400 + -100.
-        assert_eq!(rail_convert_cost(shared, RailType(1), RailType(2)), 1900);
+        assert_eq!(
+            rail_convert_cost(
+                shared,
+                RailType::from_underlying(1),
+                RailType::from_underlying(2)
+            ),
+            1900
+        );
         // No power either way: build 1600 plus clear max(-100, -1800).
-        assert_eq!(rail_convert_cost(shared, RailType(2), RailType(3)), 1500);
+        assert_eq!(
+            rail_convert_cost(
+                shared,
+                RailType::from_underlying(2),
+                RailType::from_underlying(3)
+            ),
+            1500
+        );
 
         set_price(Price::PR_CLEAR_RAIL, -1000);
-        assert_eq!(rail_clear_cost(shared, RailType(1)), -600);
+        assert_eq!(rail_clear_cost(shared, RailType::from_underlying(1)), -600);
         // The rebuild 2400 + -600 is now below the upgrade 1900.
-        assert_eq!(rail_convert_cost(shared, RailType(1), RailType(2)), 1800);
+        assert_eq!(
+            rail_convert_cost(
+                shared,
+                RailType::from_underlying(1),
+                RailType::from_underlying(2)
+            ),
+            1800
+        );
 
-        assert!(rail_no_level_crossings(shared, RailType(1)));
-        assert!(!rail_no_level_crossings(shared, RailType(2)));
+        assert!(rail_no_level_crossings(
+            shared,
+            RailType::from_underlying(1)
+        ));
+        assert!(!rail_no_level_crossings(
+            shared,
+            RailType::from_underlying(2)
+        ));
 
         set_price(Price::PR_BUILD_RAIL, build);
         set_price(Price::PR_CLEAR_RAIL, clear);
@@ -897,7 +970,7 @@ mod tests {
                 0,
                 Info {
                     label: 0,
-                    introduces: set(&[5]).0,
+                    introduces: set(&[5]).base(),
                     ..Info::default()
                 },
             ),
@@ -906,7 +979,7 @@ mod tests {
                 Info {
                     label: l,
                     date: -1,
-                    introduces: set(&[6]).0,
+                    introduces: set(&[6]).base(),
                     ..Info::default()
                 },
             ),
@@ -915,7 +988,7 @@ mod tests {
                 Info {
                     label: l,
                     date: CalendarTime::MAX_DATE.base(),
-                    introduces: set(&[6]).0,
+                    introduces: set(&[6]).base(),
                     ..Info::default()
                 },
             ),
@@ -924,7 +997,7 @@ mod tests {
                 Info {
                     label: l,
                     date: 200,
-                    introduces: set(&[7]).0,
+                    introduces: set(&[7]).base(),
                     ..Info::default()
                 },
             ),
@@ -933,8 +1006,8 @@ mod tests {
                 Info {
                     label: l,
                     date: 50,
-                    required: set(&[9]).0,
-                    introduces: set(&[8]).0,
+                    required: set(&[9]).base(),
+                    introduces: set(&[8]).base(),
                     ..Info::default()
                 },
             ),
@@ -943,7 +1016,7 @@ mod tests {
                 Info {
                     label: l,
                     date: 100,
-                    introduces: set(&[10]).0,
+                    introduces: set(&[10]).base(),
                     ..Info::default()
                 },
             ),
@@ -952,8 +1025,8 @@ mod tests {
                 Info {
                     label: l,
                     date: 50,
-                    required: set(&[21]).0,
-                    introduces: set(&[22]).0,
+                    required: set(&[21]).base(),
+                    introduces: set(&[22]).base(),
                     ..Info::default()
                 },
             ),
@@ -962,14 +1035,14 @@ mod tests {
                 Info {
                     label: l,
                     date: 0,
-                    introduces: set(&[21]).0,
+                    introduces: set(&[21]).base(),
                     ..Info::default()
                 },
             ),
         ];
         let s = tables(&types);
         reads();
-        let rts = add_date_introduced_rail_types(s, RailTypes::EMPTY, CalendarDate(100));
+        let rts = add_date_introduced_rail_types(s, RailTypes::EMPTY, CalendarDate::from_base(100));
         assert_eq!(rts, set(&[10, 21, 22]));
         let first: String = reads()
             .into_iter()
@@ -984,7 +1057,7 @@ mod tests {
         assert_eq!(first, "0l 1l 1d 2l 2d 3l 3d 4l 4d 4r 5l 5d 5r 5n 0l ");
         // A fixed point is returned as it is.
         assert_eq!(
-            add_date_introduced_rail_types(s, rts, CalendarDate(100)),
+            add_date_introduced_rail_types(s, rts, CalendarDate::from_base(100)),
             rts
         );
     }
@@ -1003,9 +1076,9 @@ mod tests {
             record.info.climates = 1;
             record.vehicle_info = crate::engine::records::VehicleInfo {
                 rail: crate::engine::records::RailVehicleInfo {
-                    railtypes: set(&[railtypes]).0,
+                    railtypes: set(&[railtypes]).base(),
                     railveh_type: if wagon {
-                        RailVehicleTypes::RAILVEH_WAGON.0
+                        RailVehicleTypes::RAILVEH_WAGON.to_underlying()
                     } else {
                         0
                     },
@@ -1021,22 +1094,28 @@ mod tests {
             (
                 0,
                 Info {
-                    introduces: set(&[3]).0,
+                    introduces: set(&[3]).base(),
                     ..Info::default()
                 },
             ),
             (
                 1,
                 Info {
-                    introduces: set(&[4]).0,
+                    introduces: set(&[4]).base(),
                     ..Info::default()
                 },
             ),
         ];
         let s = tables(&types);
-        assert_eq!(get_company_rail_types(s, CompanyID(0), false), set(&[1]));
+        assert_eq!(
+            get_company_rail_types(s, CompanyID::from_base(0), false),
+            set(&[1])
+        );
         assert_eq!(get_rail_types(s, false), set(&[0, 1]));
-        assert_eq!(get_company_rail_types(s, CompanyID(0), true), set(&[4]));
+        assert_eq!(
+            get_company_rail_types(s, CompanyID::from_base(0), true),
+            set(&[4])
+        );
         assert_eq!(get_rail_types(s, true), set(&[3, 4]));
     }
 }

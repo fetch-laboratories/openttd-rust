@@ -168,14 +168,21 @@ impl Trees<'_> {
         ground: TreeGround,
         density: u32,
     ) {
-        (self.t.make_tree)(t.0, r#type.0, count, growth.0, ground.0, density);
+        (self.t.make_tree)(
+            t.base(),
+            r#type.to_underlying(),
+            count,
+            growth.to_underlying(),
+            ground.to_underlying(),
+            density,
+        );
     }
     /// `SetTreeGroundDensity`: set the density and ground type of a tile with trees.
     ///
     /// This functions saves the ground type and the density which belongs to it for a given
     /// tile.
     fn set_tree_ground_density(&self, t: TileIndex, g: TreeGround, d: u32) {
-        (self.t.set_ground_density)(t.0, g.0, d);
+        (self.t.set_ground_density)(t.base(), g.to_underlying(), d);
     }
     /// `AddTreeCount`: add a amount to the tree-count value of a tile with trees.
     ///
@@ -183,27 +190,27 @@ impl Trees<'_> {
     /// to reduce the tree-counter. If the resulting value reach 0 it doesn't get converted to a
     /// "normal" tile.
     fn add_tree_count(&self, t: TileIndex, c: i32) {
-        (self.t.add_count)(t.0, c);
+        (self.t.add_count)(t.base(), c);
     }
     /// `AddTreeGrowth`: add a value to the tree growth stage.
     ///
     /// This function adds a value to the tree grow stage of a tile.
     fn add_tree_growth(&self, t: TileIndex, a: i32) {
-        (self.t.add_growth)(t.0, a);
+        (self.t.add_growth)(t.base(), a);
     }
     /// `SetTreeGrowth`: sets the tree growth stage of a tile.
     ///
     /// This function sets the tree growth stage of a tile directly with the given value.
     fn set_tree_growth(&self, t: TileIndex, g: TreeGrowthStage) {
-        (self.t.set_growth)(t.0, g.0);
+        (self.t.set_growth)(t.base(), g.to_underlying());
     }
     /// `MakeClear`.
     fn make_clear(&self, t: TileIndex, g: ClearGround, density: u32) {
-        (self.t.make_clear)(t.0, g.0, density);
+        (self.t.make_clear)(t.base(), g.to_underlying(), density);
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s.mark_dirty)(tile.0);
+        (self.s.mark_dirty)(tile.base());
     }
     /// `ChangeTownRating(t, add, max, flags)` for `_current_company`; `t` is not null.
     fn change_town_rating(&self, t: *const TownHandle, add: i32, max: i32, flags: DoCommandFlags) {
@@ -216,11 +223,11 @@ impl Trees<'_> {
                 self.s,
                 crate::town::RatedTown {
                     state: (self.s.town_owner)(t),
-                    id: crate::town_type::TownID((authority.town_index)(t)),
+                    id: crate::town_type::TownID::from_base((authority.town_index)(t)),
                     shell: t,
                 },
                 crate::town::RatingChange {
-                    company: CompanyID((self.s.current_company)()),
+                    company: CompanyID::from_base((self.s.current_company)()),
                     add,
                     maximum: max,
                     flags,
@@ -316,10 +323,10 @@ fn plant_trees_on_tile(
 )]
 fn get_random_tree_type(w: &World, tile: TileIndex, seed: u32) -> TreeType {
     let tree = |count: u32, base: TreeType| {
-        TreeType(
+        TreeType::from_underlying(
             seed.wrapping_mul(count)
                 .wrapping_div(256)
-                .wrapping_add(u32::from(base.0)) as u8,
+                .wrapping_add(u32::from(base.to_underlying())) as u8,
         )
     };
     match w.shared.settings().landscape() {
@@ -361,7 +368,7 @@ pub(crate) fn place_tree(c: &Trees, w: &World, tile: TileIndex, r: u32, keep_den
             tile,
             tree,
             gb(r, 22, 2),
-            TreeGrowthStage((gb(r, 16, 3) as u8).min(6)),
+            TreeGrowthStage::from_underlying((gb(r, 16, 3) as u8).min(6)),
         );
         c.mark_tile_dirty_by_tile(tile);
 
@@ -376,7 +383,7 @@ pub(crate) fn place_tree(c: &Trees, w: &World, tile: TileIndex, r: u32, keep_den
             && ground != TreeGround::TREE_GROUND_ROUGH_SNOW
             && ground != TreeGround::TREE_GROUND_SHORE
         {
-            c.set_tree_ground_density(tile, TreeGround(gb(r, 28, 1) as u8), 3);
+            c.set_tree_ground_density(tile, TreeGround::from_underlying(gb(r, 28, 1) as u8), 3);
         }
     }
 }
@@ -726,7 +733,8 @@ pub(crate) fn place_tree_group_around_tile(
     let w = World::new(c.s);
     w.assert_with(editor); // Due to InteractiveRandom being used in this function
     w.assert_with(|| {
-        u32::from(treetype.0) < u32::from(TreeType::TREE_TOYLAND.0) + TREE_COUNT_TOYLAND
+        u32::from(treetype.to_underlying())
+            < u32::from(TreeType::TREE_TOYLAND.to_underlying()) + TREE_COUNT_TOYLAND
     });
     let allow_desert = treetype == TreeType::TREE_CACTUS;
     let mut planted = 0_u32;
@@ -760,9 +768,9 @@ pub(crate) fn place_tree_group_around_tile(
 
     if set_zone
         && is_inside_mm(
-            usize::from(treetype.0),
-            usize::from(TreeType::TREE_RAINFOREST.0),
-            usize::from(TreeType::TREE_CACTUS.0),
+            usize::from(treetype.to_underlying()),
+            usize::from(TreeType::TREE_RAINFOREST.to_underlying()),
+            usize::from(TreeType::TREE_CACTUS.to_underlying()),
         )
     {
         let map = w.dimensions;
@@ -773,7 +781,7 @@ pub(crate) fn place_tree_group_around_tile(
             if w.kind(t) != TileType::MP_VOID
                 && map.distance_square(tile, t) < radius.wrapping_mul(radius)
             {
-                (c.s.set_tropic_zone)(t.0, TropicZone::TROPICZONE_RAINFOREST.0);
+                (c.s.set_tropic_zone)(t.base(), TropicZone::TROPICZONE_RAINFOREST.to_underlying());
             }
         }
     }
@@ -861,8 +869,8 @@ fn cmd_plant_tree(
         return;
     }
     // Check the tree type within the current climate
-    let climate = usize::from(s.settings().landscape().0);
-    if TreeType(args.tree_to_plant) != TreeType::TREE_INVALID
+    let climate = usize::from(s.settings().landscape().to_underlying());
+    if TreeType::from_underlying(args.tree_to_plant) != TreeType::TREE_INVALID
         && !is_inside_bs(
             usize::from(args.tree_to_plant),
             usize::from(TREE_BASE_BY_LANDSCAPE[climate]),
@@ -904,8 +912,8 @@ fn cmd_plant_tree(
     let mut iter = crate::tilearea::TileIterator::create(
         w.dimensions,
         w.types.count(),
-        TileIndex(args.tile),
-        TileIndex(args.start_tile),
+        TileIndex::from_base(args.tile),
+        TileIndex::from_base(args.start_tile),
         args.diagonal,
         check,
     );
@@ -954,7 +962,7 @@ fn cmd_plant_tree(
                         break 'next;
                     }
 
-                    let mut treetype = TreeType(args.tree_to_plant);
+                    let mut treetype = TreeType::from_underlying(args.tree_to_plant);
                     let zone = || w.asserted(|m| crate::tile_map::get_tropic_zone(m, current_tile));
                     // Be a bit picky about which trees go where.
                     if s.settings().landscape() == LandscapeType::Tropic
@@ -965,16 +973,16 @@ fn cmd_plant_tree(
                                 && zone() != TropicZone::TROPICZONE_DESERT)
                                 // No rainforest trees outside the rainforest, except in the editor mode where it makes those tiles rainforest tile
                                 || (is_inside_mm(
-                                    usize::from(treetype.0),
-                                    usize::from(TreeType::TREE_RAINFOREST.0),
-                                    usize::from(TreeType::TREE_CACTUS.0),
+                                    usize::from(treetype.to_underlying()),
+                                    usize::from(TreeType::TREE_RAINFOREST.to_underlying()),
+                                    usize::from(TreeType::TREE_CACTUS.to_underlying()),
                                 ) && zone() != TropicZone::TROPICZONE_RAINFOREST
                                     && !editor())
                                 // And no subtropical trees in the desert/rainforest
                                 || (is_inside_mm(
-                                    usize::from(treetype.0),
-                                    usize::from(TreeType::TREE_SUB_TROPICAL.0),
-                                    usize::from(TreeType::TREE_TOYLAND.0),
+                                    usize::from(treetype.to_underlying()),
+                                    usize::from(TreeType::TREE_SUB_TROPICAL.to_underlying()),
+                                    usize::from(TreeType::TREE_TOYLAND.to_underlying()),
                                 ) && zone() != TropicZone::TROPICZONE_NORMAL)
                         )
                     {
@@ -1051,14 +1059,14 @@ fn cmd_plant_tree(
                             // When planting rainforest-trees, set tropiczone to rainforest in editor.
                             if editor()
                                 && is_inside_mm(
-                                    usize::from(treetype.0),
-                                    usize::from(TreeType::TREE_RAINFOREST.0),
-                                    usize::from(TreeType::TREE_CACTUS.0),
+                                    usize::from(treetype.to_underlying()),
+                                    usize::from(TreeType::TREE_RAINFOREST.to_underlying()),
+                                    usize::from(TreeType::TREE_CACTUS.to_underlying()),
                                 )
                             {
                                 (s.set_tropic_zone)(
-                                    current_tile.0,
-                                    TropicZone::TROPICZONE_RAINFOREST.0,
+                                    current_tile.base(),
+                                    TropicZone::TROPICZONE_RAINFOREST.to_underlying(),
                                 );
                             }
                         }
@@ -1082,7 +1090,7 @@ fn cmd_plant_tree(
     if cost == 0 {
         out.error(msg);
     } else {
-        (out.1.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.0, cost);
+        (out.1.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), cost);
     }
 }
 
@@ -1109,9 +1117,9 @@ pub(crate) fn clear_tile_trees(c: &Trees, tile: TileIndex, flags: DoCommandFlags
     let w = World::new(s);
     let mut num = u32::from(w.asserted(|m| get_tree_count(m, tile)));
     if is_inside_mm(
-        usize::from(w.asserted(|m| get_tree_type(m, tile)).0),
-        usize::from(TreeType::TREE_RAINFOREST.0),
-        usize::from(TreeType::TREE_CACTUS.0),
+        usize::from(w.asserted(|m| get_tree_type(m, tile)).to_underlying()),
+        usize::from(TreeType::TREE_RAINFOREST.to_underlying()),
+        usize::from(TreeType::TREE_CACTUS.to_underlying()),
     ) {
         num *= 4;
     }
@@ -1145,7 +1153,10 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
             let r = c.s.random();
 
             if chance16_i(1, 200, r) && settings.ambient {
-                (c.s.play_sound)(tile.0, u16::from(FOREST_SOUNDS[gb(r, 16, 2) as usize].0));
+                (c.s.play_sound)(
+                    tile.base(),
+                    u16::from(FOREST_SOUNDS[gb(r, 16, 2) as usize].to_underlying()),
+                );
             }
         }
 
@@ -1191,7 +1202,7 @@ fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSet
                     } else {
                         SoundFx::SND_34_ARCTIC_SNOW_1
                     };
-                    (c.s.play_sound)(tile.0, u16::from(sound.0));
+                    (c.s.play_sound)(tile.base(), u16::from(sound.to_underlying()));
                 }
             }
             return;
@@ -1325,13 +1336,12 @@ pub(crate) fn tile_loop_trees(
                 if spread && trees_on_tile_can_spread(&w, tile, *settings) {
                     let treetype = w.asserted(|m| get_tree_type(m, tile));
 
-                    let direction = crate::direction_type::Direction(
-                        (c.s.random() % u32::from(crate::direction_type::Direction::DIR_END.0))
+                    let direction = crate::direction_type::Direction::from_underlying(
+                        (c.s.random()
+                            % u32::from(crate::direction_type::Direction::DIR_END.to_underlying()))
                             as u8,
                     );
-                    tile = TileIndex(tile.0.wrapping_add_signed(
-                        w.dimensions.tile_offs_by_dir(direction, |ok| w.check(ok)),
-                    ));
+                    tile += w.dimensions.tile_offs_by_dir(direction, |ok| w.check(ok));
 
                     if !can_plant_trees_on_tile(&w, tile, false) {
                         return;
@@ -1363,7 +1373,7 @@ pub(crate) fn tile_loop_trees(
             } else {
                 // just one tree, change type into MP_CLEAR
                 match w.asserted(|m| get_tree_ground(m, tile)) {
-                    TreeGround::TREE_GROUND_SHORE => (c.s.make_shore)(tile.0),
+                    TreeGround::TREE_GROUND_SHORE => (c.s.make_shore)(tile.base()),
                     TreeGround::TREE_GROUND_GRASS => c.make_clear(
                         tile,
                         ClearGround::CLEAR_GRASS,
@@ -1375,7 +1385,7 @@ pub(crate) fn tile_loop_trees(
                     TreeGround::TREE_GROUND_ROUGH_SNOW => {
                         let density = u32::from(w.asserted(|m| get_tree_density(m, tile)));
                         c.make_clear(tile, ClearGround::CLEAR_ROUGH, 3);
-                        (c.s.make_snow)(tile.0, density);
+                        (c.s.make_snow)(tile.base(), density);
                     }
                     // snow or desert
                     _ => {
@@ -1388,7 +1398,7 @@ pub(crate) fn tile_loop_trees(
                         } else {
                             let density = u32::from(w.asserted(|m| get_tree_density(m, tile)));
                             c.make_clear(tile, ClearGround::CLEAR_GRASS, 3);
-                            (c.s.make_snow)(tile.0, density);
+                            (c.s.make_snow)(tile.base(), density);
                         }
                     }
                 }
@@ -1555,8 +1565,8 @@ pub unsafe extern "C" fn openttd_rust_trees_place_group(
     place_tree_group_around_tile(
         &c,
         random,
-        TileIndex(tile),
-        TreeType(treetype),
+        TileIndex::from_base(tile),
+        TreeType::from_underlying(treetype),
         radius,
         count,
         set_zone,
@@ -1582,7 +1592,7 @@ pub unsafe extern "C" fn openttd_rust_trees_cmd_plant(
         cmd_plant_tree(
             &Trees::new(services, shared),
             commands,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             &*args,
             Cost(out, commands.cost),
         );
@@ -1677,7 +1687,7 @@ pub(crate) mod tests {
         let count = 1_usize << (2 * log_x);
         let mut base: Vec<_> = (0..count)
             .map(|_| BaseTileLayout {
-                kind: kind.0 << 4,
+                kind: kind.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -1715,19 +1725,19 @@ pub(crate) mod tests {
     }
     fn edit(tile: TileIndex, f: impl FnOnce(&mut BaseTileLayout)) {
         // SAFETY: The installed test map; no other reference to the tile is live.
-        f(unsafe { &mut *BASE.get().add(tile.0 as usize) });
+        f(unsafe { &mut *BASE.get().add(tile.base() as usize) });
     }
     fn byte(tile: TileIndex, f: impl FnOnce(&BaseTileLayout) -> u8) -> u8 {
         // SAFETY: As `edit`.
-        f(unsafe { &*BASE.get().add(tile.0 as usize) })
+        f(unsafe { &*BASE.get().add(tile.base() as usize) })
     }
     fn set_type(b: &mut BaseTileLayout, kind: TileType) {
-        b.kind = (kind.0 << 4) | (b.kind & 0x0f);
+        b.kind = (kind.to_underlying() << 4) | (b.kind & 0x0f);
     }
     fn clear(tile: TileIndex, ground: ClearGround, density: u8) {
         edit(tile, |b| {
             set_type(b, TileType::MP_CLEAR);
-            b.m5 = (ground.0 << 2) | density;
+            b.m5 = (ground.to_underlying() << 2) | density;
             b.m3 = 0;
         });
     }
@@ -1740,18 +1750,16 @@ pub(crate) mod tests {
     ) {
         edit(tile, |b| {
             set_type(b, TileType::MP_TREES);
-            b.m3 = r#type.0;
-            b.m2 = (u16::from(ground.0) << 6) | (3 << 4);
-            b.m5 = ((count - 1) << 6) | growth.0;
+            b.m3 = r#type.to_underlying();
+            b.m2 = (u16::from(ground.to_underlying()) << 6) | (3 << 4);
+            b.m5 = ((count - 1) << 6) | growth.to_underlying();
         });
     }
-    fn tree_ground(TileIndex(tile): TileIndex) -> TreeGround {
-        TreeGround(byte(TileIndex(tile), |b| {
-            u8::try_from((b.m2 >> 6) & 7).unwrap()
-        }))
+    fn tree_ground(tile: TileIndex) -> TreeGround {
+        TreeGround::from_underlying(byte(tile, |b| u8::try_from((b.m2 >> 6) & 7).unwrap()))
     }
-    pub(crate) fn growth(TileIndex(tile): TileIndex) -> TreeGrowthStage {
-        TreeGrowthStage(byte(TileIndex(tile), |b| b.m5 & 7))
+    pub(crate) fn growth(tile: TileIndex) -> TreeGrowthStage {
+        TreeGrowthStage::from_underlying(byte(tile, |b| b.m5 & 7))
     }
 
     extern "C" fn random(_: *mut c_void) -> u32 {
@@ -1908,7 +1916,7 @@ pub(crate) mod tests {
     ) {
         log(Event::Write("make_tree", tile));
         let ground = PLANTED_GROUND.get().unwrap_or(ground);
-        edit(TileIndex(tile), |b| {
+        edit(TileIndex::from_base(tile), |b| {
             set_type(b, TileType::MP_TREES);
             b.m2 = (u16::from(ground) << 6) | ((density as u16) << 4);
             b.m3 = r#type;
@@ -1921,7 +1929,7 @@ pub(crate) mod tests {
     )]
     extern "C" fn set_ground_density(tile: u32, ground: u8, density: u32) {
         log(Event::Write("ground", tile));
-        edit(TileIndex(tile), |b| {
+        edit(TileIndex::from_base(tile), |b| {
             b.m2 = (b.m2 & !0x1f0) | (u16::from(ground) << 6) | ((density as u16) << 4);
         });
     }
@@ -1932,7 +1940,7 @@ pub(crate) mod tests {
     )]
     extern "C" fn add_count(tile: u32, c: i32) {
         log(Event::Write("count", tile));
-        edit(TileIndex(tile), |b| {
+        edit(TileIndex::from_base(tile), |b| {
             b.m5 = b.m5.wrapping_add(((c as u8) & 3) << 6);
         });
     }
@@ -1943,13 +1951,13 @@ pub(crate) mod tests {
     )]
     extern "C" fn add_growth(tile: u32, a: i32) {
         log(Event::Write("add_growth", tile));
-        edit(TileIndex(tile), |b| {
+        edit(TileIndex::from_base(tile), |b| {
             b.m5 = (b.m5 & !7) | (b.m5.wrapping_add(a as u8) & 7);
         });
     }
     extern "C" fn set_growth(tile: u32, g: u8) {
         log(Event::Write("set_growth", tile));
-        edit(TileIndex(tile), |b| b.m5 = (b.m5 & !7) | g);
+        edit(TileIndex::from_base(tile), |b| b.m5 = (b.m5 & !7) | g);
     }
     #[allow(
         clippy::cast_possible_truncation,
@@ -1957,7 +1965,11 @@ pub(crate) mod tests {
     )]
     extern "C" fn make_clear(tile: u32, g: u8, density: u32) {
         log(Event::Write("clear", tile));
-        clear(TileIndex(tile), ClearGround(g), density as u8);
+        clear(
+            TileIndex::from_base(tile),
+            ClearGround::from_underlying(g),
+            density as u8,
+        );
     }
     extern "C" fn progress() -> bool {
         log(Event::Progress);
@@ -2030,9 +2042,9 @@ pub(crate) mod tests {
     ) {
         let commands = commands(c.s);
         let args = PlantTreeArgs {
-            tile: tile.0,
-            start_tile: start_tile.0,
-            tree_to_plant: tree_to_plant.0,
+            tile: tile.base(),
+            start_tile: start_tile.base(),
+            tree_to_plant: tree_to_plant.to_underlying(),
             diagonal,
         };
         cmd_plant_tree(
@@ -2123,11 +2135,23 @@ pub(crate) mod tests {
     fn tile_add_wrap_reads_freeform_edges() {
         let _map = install(6, TileType::MP_CLEAR, true);
         let w = World::new(shared());
-        assert_eq!(tile_add_wrap(&w, TileIndex(65), -1, 0), TileIndex::INVALID);
-        assert_eq!(tile_add_wrap(&w, TileIndex(65), 1, 1), TileIndex(130));
-        assert_eq!(tile_add_wrap(&w, TileIndex(65), 62, 0), TileIndex::INVALID);
+        assert_eq!(
+            tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
+            TileIndex::INVALID
+        );
+        assert_eq!(
+            tile_add_wrap(&w, TileIndex::from_base(65), 1, 1),
+            TileIndex::from_base(130)
+        );
+        assert_eq!(
+            tile_add_wrap(&w, TileIndex::from_base(65), 62, 0),
+            TileIndex::INVALID
+        );
         FREEFORM.set(false);
-        assert_eq!(tile_add_wrap(&w, TileIndex(65), -1, 0), TileIndex(64));
+        assert_eq!(
+            tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
+            TileIndex::from_base(64)
+        );
         FREEFORM.set(true);
     }
 
@@ -2167,7 +2191,7 @@ pub(crate) mod tests {
     #[test]
     fn generation_abort_returns_at_the_progress_call() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_TREES, true);
         ABORT_AT.set(1);
         assert!(place_trees_randomly(&trees()));
@@ -2197,15 +2221,15 @@ pub(crate) mod tests {
     fn quiet_temperate_tile_calls_no_service() {
         let _map = install(6, TileType::MP_CLEAR, true);
         tree(
-            TileIndex(0),
-            TreeType(0),
+            TileIndex::from_base(0),
+            TreeType::from_underlying(0),
             1,
             TreeGrowthStage::Grown,
             TreeGround::TREE_GROUND_GRASS,
         );
         let c = trees();
         let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(0), &s, 0);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(0), &s, 0);
         assert_eq!(events(), []);
     }
 
@@ -2213,29 +2237,35 @@ pub(crate) mod tests {
     fn growth_bitpattern_seven_takes_the_default_arm() {
         let _map = install(6, TileType::MP_CLEAR, true);
         tree(
-            TileIndex(2),
-            TreeType(0),
+            TileIndex::from_base(2),
+            TreeType::from_underlying(0),
             1,
-            TreeGrowthStage(7),
+            TreeGrowthStage::from_underlying(7),
             TreeGround::TREE_GROUND_GRASS,
         );
         let c = trees();
         let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_NO_SPREAD);
         // Tile 2: cycle 31.
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(2), &s, 2304);
+        tile_loop_trees(
+            &c,
+            &World::new(c.s).types,
+            TileIndex::from_base(2),
+            &s,
+            2304,
+        );
         assert_eq!(events(), [Event::Write("add_growth", 2), Event::Dirty(2)]);
-        assert_eq!(growth(TileIndex(2)), TreeGrowthStage::Growing1);
+        assert_eq!(growth(TileIndex::from_base(2)), TreeGrowthStage::Growing1);
     }
 
     #[test]
     fn arctic_loop_uses_configured_snow_line() {
         let _map = install(6, TileType::MP_CLEAR, true);
         for tile in 0..4096 {
-            edit(TileIndex(tile), |b| b.height = 8);
+            edit(TileIndex::from_base(tile), |b| b.height = 8);
         }
         tree(
-            TileIndex(65),
-            TreeType(12),
+            TileIndex::from_base(65),
+            TreeType::from_underlying(12),
             1,
             TreeGrowthStage::Growing1,
             TreeGround::TREE_GROUND_SNOW_DESERT,
@@ -2244,19 +2274,22 @@ pub(crate) mod tests {
         let c = trees();
         let s = loop_settings(LandscapeType::Arctic, ExtraTreePlacement::ETP_SPREAD_ALL);
         // Height 8 above snow line 4 is full density: the snow sound is the only effect.
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s, 0);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(65), &s, 0);
         assert_eq!(
             events(),
             [
                 Event::Draw,
-                Event::Sound(u16::from(SoundFx::SND_39_ARCTIC_SNOW_2.0))
+                Event::Sound(u16::from(SoundFx::SND_39_ARCTIC_SNOW_2.to_underlying()))
             ]
         );
         // Below the snow line, snow turns back into grass.
         SNOW_LINE.set(10);
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(65), &s, 0);
+        tile_loop_trees(&c, &World::new(c.s).types, TileIndex::from_base(65), &s, 0);
         assert_eq!(events(), [Event::Write("ground", 65), Event::Dirty(65)]);
-        assert_eq!(tree_ground(TileIndex(65)), TreeGround::TREE_GROUND_GRASS);
+        assert_eq!(
+            tree_ground(TileIndex::from_base(65)),
+            TreeGround::TREE_GROUND_GRASS
+        );
         SNOW_LINE.set(4);
     }
 
@@ -2269,20 +2302,20 @@ pub(crate) mod tests {
         let saved = set_mode(GameMode::GM_EDITOR);
         set_prices(15, 0);
         let _map = install(6, TileType::MP_VOID, true);
-        clear(TileIndex(1), ClearGround::CLEAR_GRASS, 3);
-        clear(TileIndex(2), ClearGround::CLEAR_GRASS, 3);
-        CLIMATE.set(LandscapeType::Tropic.0);
+        clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
+        clear(TileIndex::from_base(2), ClearGround::CLEAR_GRASS, 3);
+        CLIMATE.set(LandscapeType::Tropic.to_underlying());
         // The diagonal from corner 2 to corner 1 starts at 2; the orthogonal area would
         // start at 1.
         plant(
             &trees(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
-            TileIndex(2),
-            TileIndex(1),
-            TreeType(20),
+            TileIndex::from_base(2),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(20),
             true,
         );
-        let rainforest = TropicZone::TROPICZONE_RAINFOREST.0;
+        let rainforest = TropicZone::TROPICZONE_RAINFOREST.to_underlying();
         assert_eq!(
             events(),
             [
@@ -2292,11 +2325,11 @@ pub(crate) mod tests {
                 Event::Write("make_tree", 1),
                 Event::Dirty(1),
                 Event::Zone(1, rainforest),
-                Event::Expense(ExpensesType::EXPENSES_OTHER.0, 30),
+                Event::Expense(ExpensesType::EXPENSES_OTHER.to_underlying(), 30),
             ]
         );
         // Full grown trees in the scenario editor.
-        assert_eq!(growth(TileIndex(1)), TreeGrowthStage::Grown);
+        assert_eq!(growth(TileIndex::from_base(1)), TreeGrowthStage::Grown);
         CLIMATE.set(0);
         set_mode(saved);
     }
@@ -2304,42 +2337,42 @@ pub(crate) mod tests {
     #[test]
     fn explicit_tree_type_checks_and_wrong_tropical_zone() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_VOID, true);
-        clear(TileIndex(1), ClearGround::CLEAR_GRASS, 3);
+        clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
         // Rainforest is outside the temperate range.
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(1),
-            TileIndex(1),
-            TreeType(20),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(1),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(20),
             false,
         );
         // Start tile outside the map.
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(2),
-            TileIndex(4096),
-            TreeType(255),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(2),
+            TileIndex::from_base(4096),
+            TreeType::from_underlying(255),
             false,
         );
-        CLIMATE.set(LandscapeType::Tropic.0);
+        CLIMATE.set(LandscapeType::Tropic.to_underlying());
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(1),
-            TileIndex(1),
-            TreeType(20),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(1),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(20),
             false,
         );
         assert_eq!(
             events(),
             [
-                Event::Error(StringID::INVALID_STRING_ID.0),
-                Event::Error(StringID::INVALID_STRING_ID.0),
-                Event::Error(STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE.0),
+                Event::Error(StringID::INVALID_STRING_ID.base()),
+                Event::Error(StringID::INVALID_STRING_ID.base()),
+                Event::Error(STR_ERROR_TREE_WRONG_TERRAIN_FOR_TREE_TYPE.base()),
             ]
         );
         CLIMATE.set(0);
@@ -2349,22 +2382,27 @@ pub(crate) mod tests {
     #[test]
     fn non_coast_water_reports_water_before_bridge_and_zone() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_VOID, true);
         // Plain water under a bridge, in the desert, for a rainforest tree.
-        edit(TileIndex(1), |b| {
-            b.kind = (TileType::MP_WATER.0 << 4) | 0x04 | TropicZone::TROPICZONE_DESERT.0;
+        edit(TileIndex::from_base(1), |b| {
+            b.kind = (TileType::MP_WATER.to_underlying() << 4)
+                | 0x04
+                | TropicZone::TROPICZONE_DESERT.to_underlying();
         });
-        CLIMATE.set(LandscapeType::Tropic.0);
+        CLIMATE.set(LandscapeType::Tropic.to_underlying());
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(1),
-            TileIndex(1),
-            TreeType(20),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(1),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(20),
             false,
         );
-        assert_eq!(events(), [Event::Error(STR_ERROR_CAN_T_BUILD_ON_WATER.0)]);
+        assert_eq!(
+            events(),
+            [Event::Error(STR_ERROR_CAN_T_BUILD_ON_WATER.base())]
+        );
         CLIMATE.set(0);
         set_mode(saved);
     }
@@ -2372,22 +2410,22 @@ pub(crate) mod tests {
     #[test]
     fn exhausted_limit_checks_zero_and_negative_separately() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_VOID, true);
         let mut company = finances(1 << 16, 0);
         COMPANY.set(&raw mut *company);
-        clear(TileIndex(1), ClearGround::CLEAR_GRASS, 3);
+        clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
         tree(
-            TileIndex(2),
-            TreeType(0),
+            TileIndex::from_base(2),
+            TreeType::from_underlying(0),
             4,
             TreeGrowthStage::Grown,
             TreeGround::TREE_GROUND_GRASS,
         );
-        clear(TileIndex(3), ClearGround::CLEAR_GRASS, 3);
+        clear(TileIndex::from_base(3), ClearGround::CLEAR_GRASS, 3);
         tree(
-            TileIndex(4),
-            TreeType(0),
+            TileIndex::from_base(4),
+            TreeType::from_underlying(0),
             4,
             TreeGrowthStage::Grown,
             TreeGround::TREE_GROUND_GRASS,
@@ -2395,25 +2433,25 @@ pub(crate) mod tests {
         // A limit of zero is reached but not exceeded: tile 2 is still visited.
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(2),
-            TileIndex(1),
-            TreeType(255),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(2),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(255),
             false,
         );
-        assert_eq!(events(), [Event::Error(STR_ERROR_TREE_ALREADY_HERE.0)]);
+        assert_eq!(events(), [Event::Error(STR_ERROR_TREE_ALREADY_HERE.base())]);
         // A negative limit stops before tile 4.
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(4),
-            TileIndex(1),
-            TreeType(255),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(4),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(255),
             false,
         );
         assert_eq!(
             events(),
-            [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.0)]
+            [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.base())]
         );
         COMPANY.set(std::ptr::null_mut());
         set_mode(saved);
@@ -2422,34 +2460,37 @@ pub(crate) mod tests {
     #[test]
     fn tree_limit_is_debited_per_planted_tile_under_execute() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         set_prices(15, 0);
         let _map = install(6, TileType::MP_VOID, true);
         for tile in 1..=3 {
-            clear(TileIndex(tile), ClearGround::CLEAR_GRASS, 3);
+            clear(TileIndex::from_base(tile), ClearGround::CLEAR_GRASS, 3);
         }
         // `--limit < 1` leaves a limit of 3 room for two plantings.
         let mut company = finances(3 << 16, 0);
         COMPANY.set(&raw mut *company);
         plant(
             &trees(),
-            DoCommandFlags(0),
-            TileIndex(3),
-            TileIndex(1),
-            TreeType(0),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(3),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(0),
             false,
         );
         assert_eq!(
             events(),
-            [Event::Expense(ExpensesType::EXPENSES_OTHER.0, 30)]
+            [Event::Expense(
+                ExpensesType::EXPENSES_OTHER.to_underlying(),
+                30
+            )]
         );
         assert_eq!(company.tree_limit, 3 << 16);
         plant(
             &trees(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
-            TileIndex(3),
-            TileIndex(1),
-            TreeType(0),
+            TileIndex::from_base(3),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(0),
             false,
         );
         assert_eq!(
@@ -2459,21 +2500,21 @@ pub(crate) mod tests {
                 Event::Dirty(1),
                 Event::Write("make_tree", 2),
                 Event::Dirty(2),
-                Event::Expense(ExpensesType::EXPENSES_OTHER.0, 30),
+                Event::Expense(ExpensesType::EXPENSES_OTHER.to_underlying(), 30),
             ]
         );
         assert_eq!(company.tree_limit, 1 << 16);
         plant(
             &trees(),
             DoCommandFlags::from_element(DoCommandFlag::Execute),
-            TileIndex(3),
-            TileIndex(3),
-            TreeType(0),
+            TileIndex::from_base(3),
+            TileIndex::from_base(3),
+            TreeType::from_underlying(0),
             false,
         );
         assert_eq!(
             events(),
-            [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.0)]
+            [Event::Error(STR_ERROR_TREE_PLANT_LIMIT_REACHED.base())]
         );
         COMPANY.set(std::ptr::null_mut());
         set_mode(saved);
@@ -2501,9 +2542,9 @@ pub(crate) mod tests {
             !LOG.with_borrow(|l| l.iter().any(|e| matches!(e, Event::Error(_))))
         }
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_VOID, true);
-        clear(TileIndex(1), ClearGround::CLEAR_FIELDS, 3);
+        clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 3);
         // The tree limit allows planting; the clear limit fails the nested clear.
         let mut company = finances(5 << 16, 0);
         COMPANY.set(&raw mut *company);
@@ -2537,10 +2578,10 @@ pub(crate) mod tests {
             events(),
             [
                 Event::Expense(
-                    crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.0,
+                    crate::economy_type::ExpensesType::EXPENSES_CONSTRUCTION.to_underlying(),
                     0
                 ),
-                Event::Error(STR_ERROR_CLEARING_LIMIT_REACHED.0)
+                Event::Error(STR_ERROR_CLEARING_LIMIT_REACHED.base())
             ]
         );
         assert_eq!(company.tree_limit, 5 << 16);
@@ -2551,7 +2592,7 @@ pub(crate) mod tests {
     #[test]
     fn town_rating_steps_and_limits_of_planting_and_clearing() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         set_prices(15, 4);
         let _map = install(6, TileType::MP_VOID, true);
         let mut town = Box::new(crate::town::State::default());
@@ -2560,31 +2601,31 @@ pub(crate) mod tests {
         COMPANY_VALID.set(true);
         let c = trees();
         crate::town::spatial::rebuild_town_kdtree(c.s);
-        clear(TileIndex(66), ClearGround::CLEAR_GRASS, 3);
+        clear(TileIndex::from_base(66), ClearGround::CLEAR_GRASS, 3);
         // RATING_TREE_UP_STEP, up to RATING_TREE_MAXIMUM.
         town.simulation.ratings[0] = 210;
         plant(
             &c,
-            DoCommandFlags(0),
-            TileIndex(66),
-            TileIndex(66),
-            TreeType(255),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(66),
+            TileIndex::from_base(66),
+            TreeType::from_underlying(255),
             false,
         );
         assert_eq!(town.simulation.ratings[0], 217);
         plant(
             &c,
-            DoCommandFlags(0),
-            TileIndex(66),
-            TileIndex(66),
-            TreeType(255),
+            DoCommandFlags::from_base(0),
+            TileIndex::from_base(66),
+            TileIndex::from_base(66),
+            TreeType::from_underlying(255),
             false,
         );
         assert_eq!(town.simulation.ratings[0], 220);
         // RATING_TREE_DOWN_STEP, down to RATING_TREE_MINIMUM.
         tree(
-            TileIndex(67),
-            TreeType(20),
+            TileIndex::from_base(67),
+            TreeType::from_underlying(20),
             2,
             TreeGrowthStage::Grown,
             TreeGround::TREE_GROUND_GRASS,
@@ -2592,11 +2633,11 @@ pub(crate) mod tests {
         town.simulation.ratings[0] = -960;
         // Two rainforest trees cost four times each.
         assert_eq!(
-            clear_tile_trees(&c, TileIndex(67), DoCommandFlags(0)),
+            clear_tile_trees(&c, TileIndex::from_base(67), DoCommandFlags::from_base(0)),
             2 * 4 * 4
         );
         assert_eq!(town.simulation.ratings[0], -995);
-        clear_tile_trees(&c, TileIndex(67), DoCommandFlags(0));
+        clear_tile_trees(&c, TileIndex::from_base(67), DoCommandFlags::from_base(0));
         assert_eq!(town.simulation.ratings[0], -1000);
         let log = events();
         assert_eq!(log.iter().filter(|e| **e == Event::Authority(0)).count(), 4);
@@ -2609,14 +2650,14 @@ pub(crate) mod tests {
     #[test]
     fn money_extremes_keep_original_saturation_order() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_VOID, true);
         for price in [i64::MIN, i64::MAX] {
             set_prices(price, price);
             for tile in 1..=3 {
                 tree(
-                    TileIndex(tile),
-                    TreeType(20),
+                    TileIndex::from_base(tile),
+                    TreeType::from_underlying(20),
                     1,
                     TreeGrowthStage::Grown,
                     TreeGround::TREE_GROUND_GRASS,
@@ -2624,26 +2665,29 @@ pub(crate) mod tests {
             }
             plant(
                 &trees(),
-                DoCommandFlags(0),
-                TileIndex(3),
-                TileIndex(1),
-                TreeType(255),
+                DoCommandFlags::from_base(0),
+                TileIndex::from_base(3),
+                TileIndex::from_base(1),
+                TreeType::from_underlying(255),
                 false,
             );
             assert_eq!(
                 events(),
-                [Event::Expense(ExpensesType::EXPENSES_OTHER.0, price)]
+                [Event::Expense(
+                    ExpensesType::EXPENSES_OTHER.to_underlying(),
+                    price
+                )]
             );
             tree(
-                TileIndex(1),
-                TreeType(20),
+                TileIndex::from_base(1),
+                TreeType::from_underlying(20),
                 4,
                 TreeGrowthStage::Grown,
                 TreeGround::TREE_GROUND_GRASS,
             );
             let cost = clear_tile_trees(
                 &trees(),
-                TileIndex(1),
+                TileIndex::from_base(1),
                 DoCommandFlags::from_element(DoCommandFlag::Execute),
             );
             assert_eq!(cost, price);
@@ -2656,14 +2700,14 @@ pub(crate) mod tests {
     fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
         for assertions in [true, false] {
             let _map = install(6, TileType::MP_VOID, assertions);
-            clear(TileIndex(1), ClearGround::CLEAR_FIELDS, 2);
+            clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 2);
             let c = trees();
             let w = World::new(c.s);
             plant_trees_on_tile(
                 &c,
                 &w,
-                TileIndex(1),
-                TreeType(0),
+                TileIndex::from_base(1),
+                TreeType::from_underlying(0),
                 0,
                 TreeGrowthStage::Growing1,
             );
@@ -2674,7 +2718,7 @@ pub(crate) mod tests {
             assert_eq!(events(), expected);
             // Fields are neither grass nor rough: snow-or-desert ground keeps the density.
             assert_eq!(
-                tree_ground(TileIndex(1)),
+                tree_ground(TileIndex::from_base(1)),
                 TreeGround::TREE_GROUND_SNOW_DESERT
             );
         }
@@ -2718,8 +2762,8 @@ pub(crate) mod tests {
                 plant_trees_on_tile(
                     &c,
                     &w,
-                    TileIndex(1),
-                    TreeType(0),
+                    TileIndex::from_base(1),
+                    TreeType::from_underlying(0),
                     0,
                     TreeGrowthStage::Growing1,
                 );
@@ -2742,13 +2786,13 @@ pub(crate) mod tests {
     #[test]
     fn place_tree_rerandomizes_from_the_ground_read_back() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let saved = set_mode(GameMode(1));
+        let saved = set_mode(GameMode::from_underlying(1));
         let _map = install(6, TileType::MP_VOID, true);
         let c = trees();
         // Seed 0 plants temperate type 0; bit 28 chooses rough ground.
         let r = 1 << 28;
-        clear(TileIndex(1), ClearGround::CLEAR_GRASS, 3);
-        place_tree(&c, &World::new(c.s), TileIndex(1), r, false);
+        clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
+        place_tree(&c, &World::new(c.s), TileIndex::from_base(1), r, false);
         assert_eq!(
             events(),
             [
@@ -2757,11 +2801,14 @@ pub(crate) mod tests {
                 Event::Write("ground", 1)
             ]
         );
-        assert_eq!(tree_ground(TileIndex(1)), TreeGround::TREE_GROUND_ROUGH);
+        assert_eq!(
+            tree_ground(TileIndex::from_base(1)),
+            TreeGround::TREE_GROUND_ROUGH
+        );
         // A grass tile whose planted ground reads back as shore keeps it.
-        clear(TileIndex(1), ClearGround::CLEAR_GRASS, 3);
-        PLANTED_GROUND.set(Some(TreeGround::TREE_GROUND_SHORE.0));
-        place_tree(&c, &World::new(c.s), TileIndex(1), r, false);
+        clear(TileIndex::from_base(1), ClearGround::CLEAR_GRASS, 3);
+        PLANTED_GROUND.set(Some(TreeGround::TREE_GROUND_SHORE.to_underlying()));
+        place_tree(&c, &World::new(c.s), TileIndex::from_base(1), r, false);
         assert_eq!(events(), [Event::Write("make_tree", 1), Event::Dirty(1)]);
         set_mode(saved);
     }
@@ -2781,8 +2828,8 @@ pub(crate) mod tests {
         }
         let _map = install(6, TileType::MP_CLEAR, true);
         tree(
-            TileIndex(1),
-            TreeType(0),
+            TileIndex::from_base(1),
+            TreeType::from_underlying(0),
             1,
             TreeGrowthStage::Grown,
             TreeGround::TREE_GROUND_GRASS,
@@ -2801,7 +2848,13 @@ pub(crate) mod tests {
         };
         let s = loop_settings(LandscapeType::Temperate, ExtraTreePlacement::ETP_SPREAD_ALL);
         // (11 * 1 + 9 * 0 + 4) % 16 is 15: this cycle updates the tree.
-        tile_loop_trees(&c, &World::new(c.s).types, TileIndex(1), &s, 4 << 8);
+        tile_loop_trees(
+            &c,
+            &World::new(c.s).types,
+            TileIndex::from_base(1),
+            &s,
+            4 << 8,
+        );
         unreachable!("tile 4294967233 is off the map");
     }
 }

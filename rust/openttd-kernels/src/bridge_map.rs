@@ -60,7 +60,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_bridge_axis(&self, t: TileIndex) -> Axis {
         self.assert_with(|| self.is_bridge_above(t));
-        Axis(gb_u8(Self::byte(self.types.kind(t)), 2, 2).wrapping_sub(1))
+        Axis::from_underlying(gb_u8(Self::byte(self.types.kind(t)), 2, 2).wrapping_sub(1))
     }
 
     /// `GetBridgeEnd`: finds the end of a bridge in the specified direction starting at a
@@ -132,7 +132,7 @@ impl World<'_> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_bridge_height(s: *const Services, t: u32) -> i32 {
     // SAFETY: `s` is the canonical immutable table from the native facade.
-    World::new(unsafe { &*s }).get_bridge_height(TileIndex(t))
+    World::new(unsafe { &*s }).get_bridge_height(TileIndex::from_base(t))
 }
 
 #[cfg(test)]
@@ -160,7 +160,7 @@ mod tests {
 
     /// Tile (x, y) of the 8x8 fixture map.
     const fn xy(x: u32, y: u32) -> TileIndex {
-        TileIndex(y * 8 + x)
+        TileIndex::from_base(y * 8 + x)
     }
 
     /// An 8x8 map with two bridges, each with another bridge's ramp between a middle tile and
@@ -192,16 +192,16 @@ mod tests {
             (xy(6, 3), 0x80),
             (xy(6, 5), 0x83),
         ] {
-            base[t.0 as usize].kind = 0x90;
-            base[t.0 as usize].m5 = m5;
+            base[t.base() as usize].kind = 0x90;
+            base[t.base() as usize].m5 = m5;
         }
         // `SetBridgeMiddle` sets bit 2 + axis of the type byte: 0x04 for `AXIS_X`, 0x08 for
         // `AXIS_Y`.
         for x in 2..=4 {
-            base[xy(x, 2).0 as usize].kind |= 0x04;
+            base[xy(x, 2).base() as usize].kind |= 0x04;
         }
         for y in 2..=4 {
-            base[xy(6, y).0 as usize].kind |= 0x08;
+            base[xy(6, y).base() as usize].kind |= 0x08;
         }
         let extended: Box<[ExtendedTileLayout]> = (0..64)
             .map(|_| ExtendedTileLayout {

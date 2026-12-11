@@ -68,7 +68,7 @@ impl CYapfRailSegmentKey {
     /// `CYapfRailSegmentKey(const CYapfNodeKeyTrackDir &)`.
     #[inline]
     fn new(node_key: CYapfNodeKeyTrackDir) -> Self {
-        Self((node_key.0.tile.0 << 4) | u32::from(node_key.0.td.0))
+        Self((node_key.0.tile.base() << 4) | u32::from(node_key.0.td.to_underlying()))
     }
 }
 
@@ -475,7 +475,7 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
         let order_type = order.kind();
         if order_type == OrderType::OT_GOTO_WAYPOINT || order_type == OrderType::OT_GOTO_STATION {
             if order_type == OrderType::OT_GOTO_WAYPOINT
-                && !(pf.s.waypoint_is_single_tile)(order.destination().to_station_id().0)
+                && !(pf.s.waypoint_is_single_tile)(order.destination().to_station_id().base())
             {
                 /* In case of 'complex' waypoints we need to do a look
                  * ahead. This look ahead messes a bit about, which
@@ -955,16 +955,17 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     /// `AddMultipleNodes`: add multiple nodes - direct children of the given node.
     #[inline]
     fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
-        let is_choice = kill_first_bit_u16(tf.new_td_bits.0) != TrackdirBits::TRACKDIR_BIT_NONE.0;
+        let is_choice = kill_first_bit_u16(tf.new_td_bits.to_underlying())
+            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying();
         let mut rtds = tf.new_td_bits;
         while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir(find_first_bit(u64::from(rtds.0)));
+            let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
             let n = self.nodes.create_new_node();
             let parent_node = self.nodes.items[parent];
             self.nodes.items[n] =
                 CYapfRailNode::set(Some((parent, &parent_node)), tf.new_tile, td, is_choice);
             self.add_new_node(n, tf);
-            rtds = TrackdirBits(kill_first_bit_u16(rtds.0));
+            rtds = TrackdirBits::from_underlying(kill_first_bit_u16(rtds.to_underlying()));
         }
     }
     /// `AddNewNode`: called by `PfFollowNode` for each child node. Nodes are
@@ -1139,13 +1140,13 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                             self.check(ok);
                         },
                     ))
-                .0,
-            ) != TrackBits::TRACK_BIT_NONE.0;
+                .to_underlying(),
+            ) != TrackBits::TRACK_BIT_NONE.to_underlying();
             let t2 = kill_first_bit(
                 (self.world.get_track_bits(tile2)
                     & diagdir_reaches_tracks(exitdir, |ok| self.check(ok)))
-                .0,
-            ) != TrackBits::TRACK_BIT_NONE.0;
+                .to_underlying(),
+            ) != TrackBits::TRACK_BIT_NONE.to_underlying();
             if t1 && t2 {
                 return self.penalty(|s| s.rail_doubleslip_penalty);
             }
@@ -1190,7 +1191,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 return true;
             }
             skipped -= 1;
-            tile = TileIndex(tile.0.wrapping_add_signed(diff));
+            tile += diff;
         }
         false
     }
@@ -1587,7 +1588,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 let order = v.current_order();
                 if order.kind() == OrderType::OT_GOTO_WAYPOINT
                     && self.world.get_station_index(cur.tile) == order.destination().to_station_id()
-                    && !(self.s.waypoint_is_single_tile)(order.destination().to_station_id().0)
+                    && !(self.s.waypoint_is_single_tile)(order.destination().to_station_id().base())
                 {
                     /* This waypoint is our destination; maybe this isn't an unreserved
                      * one, so check that and if so see that as the last signal being
@@ -1613,7 +1614,8 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                             td = Trackdir::INVALID_TRACKDIR;
                             break;
                         }
-                        if kill_first_bit_u16(ft.new_td_bits.0) != TrackdirBits::TRACKDIR_BIT_NONE.0
+                        if kill_first_bit_u16(ft.new_td_bits.to_underlying())
+                            != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
                         {
                             /* We encountered a junction; it's going to be too complex to
                              * handle this perfectly, so just bail out. There is no simple
@@ -1739,14 +1741,17 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     end_segment_reason.set(EndSegmentReason::DEAD_END);
                 }
 
-                if T::DO_TRACK_MASKING && !(self.pbs.0.blocking)(cur.tile.0, cur.td.0) {
+                if T::DO_TRACK_MASKING
+                    && !(self.pbs.0.blocking)(cur.tile.base(), cur.td.to_underlying())
+                {
                     end_segment_reason.set(EndSegmentReason::SAFE_TILE);
                 }
                 break;
             }
 
             /* Check if the next tile is not a choice. */
-            if kill_first_bit_u16(follower_local.new_td_bits.0) != TrackdirBits::TRACKDIR_BIT_NONE.0
+            if kill_first_bit_u16(follower_local.new_td_bits.to_underlying())
+                != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
             {
                 /* More than one segment will follow. Close this one. */
                 end_segment_reason.set(EndSegmentReason::CHOICE_FOLLOWS);
@@ -1757,7 +1762,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             let next = TileInfo::new(
                 &self.world,
                 follower_local.new_tile,
-                Trackdir(find_first_bit(u64::from(follower_local.new_td_bits.0))),
+                Trackdir::from_underlying(find_first_bit(u64::from(
+                    follower_local.new_td_bits.to_underlying(),
+                ))),
             );
 
             if T::DO_TRACK_MASKING && self.world.kind(next.tile) == TileType::MP_RAILWAY {
@@ -1869,7 +1876,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             if end_segment_reason.test(EndSegmentReason::STATION) {
                 let last_tile = self.get_last_tile(n);
                 self.world
-                    .assert_with(|| !(self.pbs.0.station)(last_tile.0).is_null());
+                    .assert_with(|| !(self.pbs.0.station)(last_tile.base()).is_null());
                 let platform_length = crate::station::get_platform_length_by_tile(
                     &self.world,
                     last_tile,
@@ -2055,7 +2062,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 return false;
             }
             self.world.set_rail_station_reservation(*tile, true);
-            (self.s.mark_dirty)(tile.0);
+            (self.s.mark_dirty)(tile.base());
             *tile = self
                 .world
                 .dimensions
@@ -2067,7 +2074,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
         }
 
-        let st = (self.pbs.0.station)(start.0);
+        let st = (self.pbs.0.station)(start.base());
         crate::newgrf_station::trigger_station_randomisation(
             st,
             start,
@@ -2108,18 +2115,18 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
 
             /* Green path signal opposing the path? Turn to red. */
-            if (self.pbs.0.has_pbs)(tile.0, rev_td.0)
+            if (self.pbs.0.has_pbs)(tile.base(), rev_td.to_underlying())
                 && self.world.get_signal_state_by_trackdir(tile, rev_td)
                     == SignalState::SIGNAL_STATE_GREEN
             {
                 self.signals_set_to_red.push((tile, rev_td));
                 self.set_signal_state_by_trackdir(tile, rev_td, SignalState::SIGNAL_STATE_RED);
-                (self.s.mark_dirty)(tile.0);
+                (self.s.mark_dirty)(tile.base());
                 witness::hit(witness::RAIL_SIGNALS_RED);
             }
 
             if self.world.is_rail_waypoint_tile(tile) {
-                let st = (self.pbs.0.station)(tile.0);
+                let st = (self.pbs.0.station)(tile.base());
                 crate::newgrf_station::trigger_station_randomisation(
                     st,
                     tile,
@@ -2168,7 +2175,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
     fn set_signal_state_by_trackdir(&self, tile: TileIndex, td: Trackdir, state: SignalState) {
         // SAFETY: The PBS table names the process-lifetime rail map table.
         let rail = unsafe { &*self.pbs.0.rail };
-        (rail.set_signal_state)(tile.0, td.0, state.0);
+        (rail.set_signal_state)(tile.base(), td.to_underlying(), state.to_underlying());
     }
     /// `SetReservationTarget`: set the target to where the reservation should be extended.
     #[inline]
@@ -2296,7 +2303,8 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
             cur = follower.new_tile;
             self.world.assert_with(|| {
-                kill_first_bit_u16(follower.new_td_bits.0) == TrackdirBits::TRACKDIR_BIT_NONE.0
+                kill_first_bit_u16(follower.new_td_bits.to_underlying())
+                    == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
             });
             cur_td = find_first_trackdir(follower.new_td_bits, |ok| self.check(ok));
         }
@@ -2315,23 +2323,23 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             let identity = *identities.entry(n.segment).or_insert(next);
             words.extend_from_slice(&[
                 index_u32(i),
-                n.key.0.tile.0,
-                u32::from(n.key.0.td.0),
+                n.key.0.tile.base(),
+                u32::from(n.key.0.td.to_underlying()),
                 n.parent.map_or(u32::MAX, index_u32),
                 n.cost.cast_unsigned(),
                 n.estimate.cast_unsigned(),
-                segment.last_tile.0,
-                u32::from(segment.last_td.0),
+                segment.last_tile.base(),
+                u32::from(segment.last_td.to_underlying()),
                 segment.cost.cast_unsigned(),
-                segment.last_signal_tile.0,
-                u32::from(segment.last_signal_td.0),
-                u32::from(segment.end_segment_reason.0),
+                segment.last_signal_tile.base(),
+                u32::from(segment.last_signal_td.to_underlying()),
+                u32::from(segment.end_segment_reason.base()),
                 u32::from(n.num_signals_passed),
                 u32::from(n.flags_u.get(CYapfRailNodeFlags::TARGET_SEEN))
                     | (u32::from(n.flags_u.get(CYapfRailNodeFlags::CHOICE_SEEN)) << 1)
                     | (u32::from(n.flags_u.get(CYapfRailNodeFlags::LAST_SIGNAL_WAS_RED)) << 2),
-                u32::from(n.last_red_signal_type.0),
-                u32::from(n.last_signal_type.0),
+                u32::from(n.last_red_signal_type.to_underlying()),
+                u32::from(n.last_signal_type.to_underlying()),
                 identity,
             ]);
         }
@@ -2409,7 +2417,10 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
             if result1 != result2 {
                 debug!(
                     desync,
-                    2, "warning: ChooseRailTrack cache mismatch: {} vs {}", result1.0, result2.0
+                    2,
+                    "warning: ChooseRailTrack cache mismatch: {} vs {}",
+                    result1.to_underlying(),
+                    result2.to_underlying()
                 );
                 dump_state(&pf1, &pf2);
             }
@@ -2991,7 +3002,7 @@ pub(crate) fn yapf_notify_track_layout_change(_tile: TileIndex, _track: Track) {
 /// The native track layout notification's [`yapf_notify_track_layout_change`].
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_invalidate(tile: u32, track: u8) {
-    yapf_notify_track_layout_change(TileIndex(tile), Track(track));
+    yapf_notify_track_layout_change(TileIndex::from_base(tile), Track::from_underlying(track));
 }
 
 /// What the native rail search tests compare after one search: the entry's
@@ -3282,7 +3293,7 @@ mod tests {
             // SAFETY: `t` is on the fixture's map, which only this test writes.
             unsafe {
                 let tile = self.base.add(t as usize);
-                (*tile).kind = kind.0 << 4;
+                (*tile).kind = kind.to_underlying() << 4;
                 (*tile).m5 = m5;
                 tile
             }
@@ -3326,12 +3337,20 @@ mod tests {
         assert_eq!(no90.curve_cost(x_ne, y_se), v.curve45.cast_signed());
 
         // `SwitchCost`: two plain rail tiles whose tracks branch on both sides.
-        f.tile(100, TileType::MP_RAILWAY, TrackBits::TRACK_BIT_ALL.0);
-        f.tile(99, TileType::MP_RAILWAY, TrackBits::TRACK_BIT_ALL.0);
+        f.tile(
+            100,
+            TileType::MP_RAILWAY,
+            TrackBits::TRACK_BIT_ALL.to_underlying(),
+        );
+        f.tile(
+            99,
+            TileType::MP_RAILWAY,
+            TrackBits::TRACK_BIT_ALL.to_underlying(),
+        );
         assert_eq!(
             pf.switch_cost(
-                TileIndex(100),
-                TileIndex(99),
+                TileIndex::from_base(100),
+                TileIndex::from_base(99),
                 crate::direction_type::DiagDirection::DIAGDIR_NE
             ),
             v.doubleslip.cast_signed()
@@ -3341,14 +3360,14 @@ mod tests {
         f.tile(
             200,
             TileType::MP_ROAD,
-            crate::road_map::RoadTileType::Crossing.0 << 6,
+            crate::road_map::RoadTileType::Crossing.to_underlying() << 6,
         );
         assert_eq!(
-            pf.one_tile_cost(TileIndex(200), x_ne),
+            pf.one_tile_cost(TileIndex::from_base(200), x_ne),
             100 + v.crossing.cast_signed()
         );
         assert_eq!(
-            pf.one_tile_cost(TileIndex(200), Trackdir::TRACKDIR_LOWER_E),
+            pf.one_tile_cost(TileIndex::from_base(200), Trackdir::TRACKDIR_LOWER_E),
             71
         );
 
@@ -3358,26 +3377,36 @@ mod tests {
             (*f.base.add(650)).height = 1;
             (*f.base.add(714)).height = 1;
         }
-        assert_eq!(pf.slope_cost(TileIndex(650), x_ne), v.uphill.cast_signed());
-        assert_eq!(pf.slope_cost(TileIndex(650), Trackdir::TRACKDIR_X_SW), 0);
+        assert_eq!(
+            pf.slope_cost(TileIndex::from_base(650), x_ne),
+            v.uphill.cast_signed()
+        );
+        assert_eq!(
+            pf.slope_cost(TileIndex::from_base(650), Trackdir::TRACKDIR_X_SW),
+            0
+        );
 
         // `ReservationCost`: a reserved X track, crossed diagonally and by a
         // corner, then a reserved rail station tile.
-        f.tile(300, TileType::MP_RAILWAY, TrackBits::TRACK_BIT_X.0);
-        let n = node(&mut pf, TileIndex(300), x_ne);
+        f.tile(
+            300,
+            TileType::MP_RAILWAY,
+            TrackBits::TRACK_BIT_X.to_underlying(),
+        );
+        let n = node(&mut pf, TileIndex::from_base(300), x_ne);
         assert_eq!(
-            pf.reservation_cost(&n, TileIndex(300), x_ne, 2),
+            pf.reservation_cost(&n, TileIndex::from_base(300), x_ne, 2),
             3 * v.pbs_cross.cast_signed()
         );
         assert_eq!(
-            pf.reservation_cost(&n, TileIndex(300), Trackdir::TRACKDIR_LOWER_E, 0),
+            pf.reservation_cost(&n, TileIndex::from_base(300), Trackdir::TRACKDIR_LOWER_E, 0),
             v.pbs_cross.cast_signed() * 71 / 100
         );
         f.tile(400, TileType::MP_STATION, 0);
         // SAFETY: Tile 400 is on the fixture's map: a rail station (type 0) with its reservation bit.
         unsafe { (*f.extended.add(400)).m6 = 1 << 2 };
         assert_eq!(
-            pf.reservation_cost(&n, TileIndex(400), x_ne, 1),
+            pf.reservation_cost(&n, TileIndex::from_base(400), x_ne, 1),
             2 * v.pbs_station.cast_signed()
         );
 
@@ -3398,7 +3427,7 @@ mod tests {
             let tile = f.tile(
                 500,
                 TileType::MP_RAILWAY,
-                (1 << 6) | TrackBits::TRACK_BIT_X.0,
+                (1 << 6) | TrackBits::TRACK_BIT_X.to_underlying(),
             );
             // SAFETY: Tile 500 is on the fixture's map.
             unsafe {
@@ -3407,31 +3436,31 @@ mod tests {
                 (*tile).m4 = 0;
             }
         };
-        signal(SignalType::SIGTYPE_BLOCK.0.into(), 0x8);
-        let mut n = node(&mut pf, TileIndex(500), x_ne);
+        signal(SignalType::SIGTYPE_BLOCK.to_underlying().into(), 0x8);
+        let mut n = node(&mut pf, TileIndex::from_base(500), x_ne);
         assert_eq!(
-            pf.signal_cost(&mut n, TileIndex(500), x_ne),
+            pf.signal_cost(&mut n, TileIndex::from_base(500), x_ne),
             v.p0 + v.firstred.cast_signed()
         );
-        signal(SignalType::SIGTYPE_EXIT.0.into(), 0x8);
-        let mut n = node(&mut pf, TileIndex(500), x_ne);
+        signal(SignalType::SIGTYPE_EXIT.to_underlying().into(), 0x8);
+        let mut n = node(&mut pf, TileIndex::from_base(500), x_ne);
         assert_eq!(
-            pf.signal_cost(&mut n, TileIndex(500), x_ne),
+            pf.signal_cost(&mut n, TileIndex::from_base(500), x_ne),
             v.p0 + v.firstred_exit.cast_signed()
         );
-        signal(SignalType::SIGTYPE_PBS.0.into(), 0x4);
-        let mut n = node(&mut pf, TileIndex(500), x_ne);
+        signal(SignalType::SIGTYPE_PBS.to_underlying().into(), 0x4);
+        let mut n = node(&mut pf, TileIndex::from_base(500), x_ne);
         assert_eq!(
-            pf.signal_cost(&mut n, TileIndex(500), x_ne),
+            pf.signal_cost(&mut n, TileIndex::from_base(500), x_ne),
             v.pbs_back.cast_signed()
         );
         // A red two-way block signal as the first signal after a choice ends
         // the branch when `rail_firstred_twoway_eol` is set.
-        signal(SignalType::SIGTYPE_BLOCK.0.into(), 0xC);
+        signal(SignalType::SIGTYPE_BLOCK.to_underlying().into(), 0xC);
         pf.set_treat_first_red_two_way_signal_as_eol(true);
-        let mut n = node(&mut pf, TileIndex(500), x_ne);
+        let mut n = node(&mut pf, TileIndex::from_base(500), x_ne);
         n.flags_u.set(super::CYapfRailNodeFlags::CHOICE_SEEN, true);
-        assert_eq!(pf.signal_cost(&mut n, TileIndex(500), x_ne), -1);
+        assert_eq!(pf.signal_cost(&mut n, TileIndex::from_base(500), x_ne), -1);
         assert!(pf.stopped_on_first_two_way_signal);
         assert!(
             pf.segment(n.segment)
@@ -3457,11 +3486,19 @@ mod tests {
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let f = fixture();
         let mut pf = CYapfRailT::<CYapfRail>::new(f.s, f.v);
-        pf.dest.dest_tile = TileIndex(40 + 40 * 64);
-        let mut parent = node(&mut pf, TileIndex(10 + 10 * 64), Trackdir::TRACKDIR_X_NE);
+        pf.dest.dest_tile = TileIndex::from_base(40 + 40 * 64);
+        let mut parent = node(
+            &mut pf,
+            TileIndex::from_base(10 + 10 * 64),
+            Trackdir::TRACKDIR_X_NE,
+        );
         parent.estimate = 10_000;
         pf.nodes.items.push(parent);
-        let mut child = node(&mut pf, TileIndex(9 + 10 * 64), Trackdir::TRACKDIR_X_NE);
+        let mut child = node(
+            &mut pf,
+            TileIndex::from_base(9 + 10 * 64),
+            Trackdir::TRACKDIR_X_NE,
+        );
         child.parent = Some(0);
         child.cost = 100;
         assert!(<CYapfRail as Types>::PfDestination::pf_calc_estimate(
@@ -3483,7 +3520,7 @@ mod tests {
         let f = fixture();
         // The no-90 search, so that `HasTrackdir` adds no assertion of its own.
         let pf = CYapfRailT::<CYapfRailNo90>::new(f.s, f.v);
-        let reversing = Trackdir(6);
+        let reversing = Trackdir::from_underlying(6);
         assert_eq!(
             pf.curve_cost(Trackdir::TRACKDIR_X_NE, reversing),
             VALUES.curve45.cast_signed()
@@ -3499,7 +3536,7 @@ mod tests {
         // storage would fail the assertions below.
         let _statics = STATICS.lock().unwrap_or_else(PoisonError::into_inner);
         let key = CYapfRailSegmentKey::new(CYapfNodeKeyTrackDir::set(
-            TileIndex(5),
+            TileIndex::from_base(5),
             Trackdir::TRACKDIR_X_NE,
         ));
         std::thread::spawn(move || {
@@ -3541,7 +3578,11 @@ mod tests {
 
         // A search keeps its local segment through the change and the next
         // search's construction.
-        let mut n = node(&mut earlier, TileIndex(6), Trackdir::TRACKDIR_X_NE);
+        let mut n = node(
+            &mut earlier,
+            TileIndex::from_base(6),
+            Trackdir::TRACKDIR_X_NE,
+        );
         n.cost = 1;
         let mut segment = earlier.segment(n.segment);
         segment.cost = 123;
@@ -3612,9 +3653,13 @@ mod tests {
         let mut pf = CYapfRailT::<CYapfAnyDepotRail>::new(s, f.v);
         // No look-ahead signals, so that the new node takes its global segment.
         pf.sig_look_ahead_costs.clear();
-        let destination = TileIndex(10 + 10 * 64);
+        let destination = TileIndex::from_base(10 + 10 * 64);
         // The origin, one tile behind, and a closed node on the destination.
-        let origin = node(&mut pf, TileIndex(11 + 10 * 64), Trackdir::TRACKDIR_X_NE);
+        let origin = node(
+            &mut pf,
+            TileIndex::from_base(11 + 10 * 64),
+            Trackdir::TRACKDIR_X_NE,
+        );
         pf.nodes.items.push(origin);
         let mut closed = node(&mut pf, destination, Trackdir::TRACKDIR_X_NE);
         closed.estimate = 1000;
@@ -3652,7 +3697,7 @@ mod tests {
             s,
             TransportType::TRANSPORT_RAIL,
             None,
-            crate::company_type::CompanyID(0),
+            crate::company_type::CompanyID::from_base(0),
             RailTypes::EMPTY,
             true,
         );

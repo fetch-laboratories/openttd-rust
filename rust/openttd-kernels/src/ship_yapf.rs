@@ -121,11 +121,12 @@ pub struct Input {
     reason = "reads the settings catalog's process-lifetime addresses"
 )]
 fn ship_input(s: &Services, v: VehicleRef) -> Input {
-    let tile = v.tile().0;
-    let dest_tile = v.dest_tile().0;
+    let tile = v.tile().base();
+    let dest_tile = v.dest_tile().base();
     let order = v.current_order();
-    let (order_type, order_destination) = (order.kind().0, order.destination().0);
-    let direction = v.direction().0;
+    let (order_type, order_destination) =
+        (order.kind().to_underlying(), order.destination().base());
+    let direction = v.direction().to_underlying();
     let svi = (crate::movement::table(s).vehicle().engine)(v).ship_veh_info();
     let settings = s.settings();
     // SAFETY: The settings catalog holds canonical process-lifetime addresses.
@@ -562,9 +563,9 @@ impl<'v> CYapfShip<'v> {
     fn set_origin(&mut self, tile: TileIndex, trackdirs: TrackdirBits) {
         let mut tdb = trackdirs;
         while tdb != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir(find_first_bit(u64::from(tdb.0)));
+            let td = Trackdir::from_underlying(find_first_bit(u64::from(tdb.to_underlying())));
             self.add_startup_node(CYapfShipNode::set(None, CYapfNodeKeyExitDir::set(tile, td)));
-            tdb = TrackdirBits(kill_first_bit_u16(tdb.0));
+            tdb = TrackdirBits::from_underlying(kill_first_bit_u16(tdb.to_underlying()));
         }
     }
 
@@ -575,10 +576,10 @@ impl<'v> CYapfShip<'v> {
     fn add_multiple_nodes(&mut self, parent: usize, tf: &CFollowTrackT) {
         let mut rtds = tf.new_td_bits;
         while rtds != TrackdirBits::TRACKDIR_BIT_NONE {
-            let td = Trackdir(find_first_bit(u64::from(rtds.0)));
+            let td = Trackdir::from_underlying(find_first_bit(u64::from(rtds.to_underlying())));
             let n = CYapfShipNode::set(Some(parent), CYapfNodeKeyExitDir::set(tf.new_tile, td));
             self.add_new_node(n, tf);
-            rtds = TrackdirBits(kill_first_bit_u16(rtds.0));
+            rtds = TrackdirBits::from_underlying(kill_first_bit_u16(rtds.to_underlying()));
         }
     }
 
@@ -588,8 +589,8 @@ impl<'v> CYapfShip<'v> {
     #[allow(unsafe_code, reason = "borrows the static station command table")]
     fn set_destination(&mut self) {
         let v = self.v();
-        if OrderType(v.input.order_type) == OrderType::OT_GOTO_STATION {
-            self.dest_station = StationID(v.input.order_destination);
+        if OrderType::from_underlying(v.input.order_type) == OrderType::OT_GOTO_STATION {
+            self.dest_station = StationID::from_base(v.input.order_destination);
             // SAFETY: The shared table returns the static station command table.
             let commands = unsafe { &*(v.s.station_commands)() };
             self.dest_tile = calc_closest_station_tile(
@@ -597,17 +598,17 @@ impl<'v> CYapfShip<'v> {
                 commands,
                 &v.world,
                 self.dest_station,
-                TileIndex(v.input.tile),
+                TileIndex::from_base(v.input.tile),
                 StationType::Dock,
             );
             self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         } else {
             self.dest_station = StationID::INVALID;
-            self.dest_tile = TileIndex(v.input.dest_tile);
+            self.dest_tile = TileIndex::from_base(v.input.dest_tile);
             self.dest_trackdirs = track_status_to_trackdir_bits(
                 crate::movement::table(v.s).get_tile_track_status_in_world(
                     &v.world,
-                    TileIndex(v.input.dest_tile),
+                    TileIndex::from_base(v.input.dest_tile),
                     TransportType::TRANSPORT_WATER,
                     0,
                     DiagDirection::INVALID_DIAGDIR,
@@ -702,8 +703,8 @@ fn is_preferred_ship_direction(map: crate::map_func::Map, tile: TileIndex, td: T
                 | TrackdirBits::TRACKDIR_BIT_LEFT_S
                 | TrackdirBits::TRACKDIR_BIT_UPPER_W
                 | TrackdirBits::TRACKDIR_BIT_LOWER_E)
-                .0,
-            td.0,
+                .to_underlying(),
+            td.to_underlying(),
         )
 }
 
@@ -882,7 +883,7 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
 fn get_random_trackdir(v: &Vehicle<'_>, mut trackdirs: TrackdirBits) -> Trackdir {
     crate::witness::hit(crate::witness::SHIP_YAPF_RANDOM_DRAWS);
     // RandomRange consumes one complete shared word, including for a zero maximum.
-    let strip_amount = v.s.random_range(trackdirs.0.count_ones());
+    let strip_amount = v.s.random_range(trackdirs.to_underlying().count_ones());
     for _ in 0..strip_amount {
         remove_first_trackdir(&mut trackdirs, |ok| v.check(ok));
     }
@@ -922,7 +923,7 @@ fn create_random_path(
     path_cache: &mut ShipPathCache,
     path_length: i32,
 ) -> Trackdir {
-    let mut tile_dir = (TileIndex(v.input.tile), v.trackdir);
+    let mut tile_dir = (TileIndex::from_base(v.input.tile), v.trackdir);
     for _ in 0..path_length {
         tile_dir = get_random_follow_up_tile_trackdir(v, tile_dir.0, tile_dir.1);
         if tile_dir.1 == Trackdir::INVALID_TRACKDIR {
@@ -968,7 +969,10 @@ pub(crate) fn choose_ship_track(
         let mut pf = CYapfShip::new(v, MAX_SHIP_PF_NODES);
 
         /* Set origin and destination nodes */
-        pf.set_origin(TileIndex(v.input.tile), forward_dirs | reverse_dirs);
+        pf.set_origin(
+            TileIndex::from_base(v.input.tile),
+            forward_dirs | reverse_dirs,
+        );
         pf.set_destination();
         #[allow(
             clippy::cast_possible_truncation,
@@ -1035,7 +1039,7 @@ pub(crate) fn choose_ship_track(
             }
             node = parent;
         }
-        v.check(items[node].key.tile == TileIndex(v.input.tile));
+        v.check(items[node].key.tile == TileIndex::from_base(v.input.tile));
 
         /* Return INVALID_TRACKDIR to trigger a ship reversal if that is the best option. */
         *best_origin_dir = items[node].key.td;
@@ -1086,7 +1090,7 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
         let reverse_dirs = trackdir_to_trackdir_bits(reverse_dir, check);
         choose_ship_track(
             v,
-            TileIndex(v.input.tile),
+            TileIndex::from_base(v.input.tile),
             forward_dirs,
             reverse_dirs,
             &mut path_found,
@@ -1104,14 +1108,18 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
     /* This gets called when a ship suddenly can't move forward, e.g. due to terraforming. */
     let check = |ok| v.check(ok);
     let entry = reverse_diag_dir(
-        vehicle_exit_dir(Direction(v.input.direction), v.state, check),
+        vehicle_exit_dir(
+            Direction::from_underlying(v.input.direction),
+            v.state,
+            check,
+        ),
         check,
     );
     let reverse_dirs = diagdir_reaches_trackdirs(entry, check)
         & track_status_to_trackdir_bits(
             crate::movement::table(v.s).get_tile_track_status_in_world(
                 &v.world,
-                TileIndex(v.input.tile),
+                TileIndex::from_base(v.input.tile),
                 TransportType::TRANSPORT_WATER,
                 0,
                 entry,
@@ -1119,7 +1127,7 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
         );
     choose_ship_track(
         v,
-        TileIndex(v.input.tile),
+        TileIndex::from_base(v.input.tile),
         TrackdirBits::TRACKDIR_BIT_NONE,
         reverse_dirs,
         &mut path_found,
@@ -1415,19 +1423,21 @@ pub(crate) fn find_water_region_path(
     let mut pf = YapfShipRegions::new(v, node_limit);
     pf.set_destination(start_water_region_patch);
 
-    if OrderType(v.input.order_type) == OrderType::OT_GOTO_STATION {
-        let station_id = StationID(v.input.order_destination);
-        let station = (v.s.base_station)(station_id.0);
+    if OrderType::from_underlying(v.input.order_type) == OrderType::OT_GOTO_STATION {
+        let station_id = StationID::from_base(v.input.order_destination);
+        let station = (v.s.base_station)(station_id.base());
         // SAFETY: The shared table returns the static station command table.
         let commands = unsafe { &*(v.s.station_commands)() };
-        for tile in (commands.tile_area)(station, StationType::Dock.0).tiles(v.world.dimensions) {
+        for tile in (commands.tile_area)(station, StationType::Dock.to_underlying())
+            .tiles(v.world.dimensions)
+        {
             if v.world.is_docking_tile(tile) && is_ship_destination_tile(&v.world, tile, station_id)
             {
                 pf.add_origin(v.get_water_region_patch_info(tile));
             }
         }
     } else {
-        let tile = TileIndex(v.input.dest_tile);
+        let tile = TileIndex::from_base(v.input.dest_tile);
         pf.add_origin(v.get_water_region_patch_info(tile));
     }
 
@@ -1476,7 +1486,7 @@ pub unsafe extern "C" fn openttd_rust_ship_path_size(p: *const ShipPathCache) ->
 #[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_get(p: *const ShipPathCache, index: usize) -> u8 {
     // SAFETY: The path-cache contract of this function.
-    unsafe { &*p }.0[index].0
+    unsafe { &*p }.0[index].to_underlying()
 }
 /// `ShipPathCache::set` for C++.
 ///
@@ -1486,7 +1496,7 @@ pub unsafe extern "C" fn openttd_rust_ship_path_get(p: *const ShipPathCache, ind
 #[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_set(p: *mut ShipPathCache, index: usize, td: u8) {
     // SAFETY: The path-cache contract of this function.
-    unsafe { &mut *p }.0[index] = Trackdir(td);
+    unsafe { &mut *p }.0[index] = Trackdir::from_underlying(td);
 }
 /// `ShipPathCache::push_back` for C++.
 ///
@@ -1496,7 +1506,7 @@ pub unsafe extern "C" fn openttd_rust_ship_path_set(p: *mut ShipPathCache, index
 #[allow(unsafe_code, reason = "an export that borrows its path cache")]
 pub unsafe extern "C" fn openttd_rust_ship_path_push(p: *mut ShipPathCache, td: u8) {
     // SAFETY: The path-cache contract of this function.
-    unsafe { &mut *p }.0.push(Trackdir(td));
+    unsafe { &mut *p }.0.push(Trackdir::from_underlying(td));
 }
 /// Empty the path cache, for the ship YAPF protocol fixture (`src/tests/ship_yapf_protocol.hpp`).
 ///
@@ -1563,7 +1573,7 @@ mod tests {
         let base = Box::leak(
             (0..64 * 64)
                 .map(|_| crate::map_func::BaseTileLayout {
-                    kind: crate::tile_type::TileType::MP_WATER.0 << 4,
+                    kind: crate::tile_type::TileType::MP_WATER.to_underlying() << 4,
                     height: 0,
                     m2: 0,
                     m1: 0,
@@ -1609,7 +1619,7 @@ mod tests {
         Input {
             tile: 0,
             dest_tile: 0,
-            order_type: OrderType::OT_NOTHING.0,
+            order_type: OrderType::OT_NOTHING.to_underlying(),
             order_destination: 0,
             direction: 0,
             max_speed: 0,
@@ -1680,7 +1690,7 @@ mod tests {
         ENGINE.set(&raw mut lifecycle);
         let mut orders = crate::orders::VehicleOrders {
             current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                r#type: OrderType::OT_GOTO_STATION.0 | 0x40,
+                r#type: OrderType::OT_GOTO_STATION.to_underlying() | 0x40,
                 flags: 0,
                 dest: 4321,
                 refit_cargo: 0,
@@ -1698,9 +1708,9 @@ mod tests {
         );
         // SAFETY: The record is live and owned by this test.
         unsafe {
-            (*record).tile = TileIndex(1111);
-            (*record).dest_tile = TileIndex(2222);
-            (*record).direction = crate::direction_type::Direction(5);
+            (*record).tile = TileIndex::from_base(1111);
+            (*record).dest_tile = TileIndex::from_base(2222);
+            (*record).direction = crate::direction_type::Direction::from_underlying(5);
             (*record).orders = &raw mut orders;
         }
         let input = ship_input(&s, VehicleRef(NonNull::new(record).unwrap()));
@@ -1711,7 +1721,7 @@ mod tests {
         );
         assert_eq!(
             (input.order_type, input.order_destination),
-            (OrderType::OT_GOTO_STATION.0, 4321),
+            (OrderType::OT_GOTO_STATION.to_underlying(), 4321),
             "the current order's type and destination"
         );
         assert_eq!(input.direction, 5, "direction");
@@ -1741,16 +1751,16 @@ mod tests {
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let mut pf = CYapfShip::new(&v, 0);
-        pf.dest_tile = TileIndex(40 + 40 * 64);
+        pf.dest_tile = TileIndex::from_base(40 + 40 * 64);
         let mut parent = CYapfShipNode::set(
             None,
-            CYapfNodeKeyExitDir::set(TileIndex(0), Trackdir::TRACKDIR_X_NE),
+            CYapfNodeKeyExitDir::set(TileIndex::from_base(0), Trackdir::TRACKDIR_X_NE),
         );
         parent.estimate = 10_000;
         pf.base.nodes.items.push(parent);
         let mut child = CYapfShipNode::set(
             Some(0),
-            CYapfNodeKeyExitDir::set(TileIndex(39 + 40 * 64), Trackdir::TRACKDIR_X_SW),
+            CYapfNodeKeyExitDir::set(TileIndex::from_base(39 + 40 * 64), Trackdir::TRACKDIR_X_SW),
         );
         child.cost = 100;
         assert!(pf.pf_calc_estimate(&mut child));
@@ -1768,7 +1778,7 @@ mod tests {
         let s = shared(&crate::test_tables::VEHICLE);
         let v = vehicle(&s);
         let mut pf = CYapfShip::new(&v, 0);
-        let key = CYapfNodeKeyExitDir::set(TileIndex(0), Trackdir::TRACKDIR_X_NE);
+        let key = CYapfNodeKeyExitDir::set(TileIndex::from_base(0), Trackdir::TRACKDIR_X_NE);
         let nodes = &mut pf.base.nodes;
         nodes.items.push(CYapfShipNode::set(None, key));
         nodes.items.push(CYapfShipNode::set(None, key));
@@ -1797,7 +1807,7 @@ mod tests {
         assert_eq!(FAILED_ASSERTIONS.get(), 0);
         // Trackdir 7 is not valid: `CurveCost` asserts the second trackdir, and
         // the `HasTrackdir` it then calls asserts it again.
-        pf.curve_cost(Trackdir::TRACKDIR_X_NE, Trackdir(7));
+        pf.curve_cost(Trackdir::TRACKDIR_X_NE, Trackdir::from_underlying(7));
         assert_eq!(FAILED_ASSERTIONS.get(), 2);
     }
 
@@ -1836,7 +1846,7 @@ mod tests {
         unsafe { crate::services_assert::bind_test_policy(no_assertion, s) };
         let v = vehicle(s);
         let mut pf = CYapfShip::new(&v, 0);
-        let destination = TileIndex(10 + 10 * 64);
+        let destination = TileIndex::from_base(10 + 10 * 64);
         pf.dest_tile = destination;
         // A closed node keyed by the destination tile and the north-east exit.
         let mut closed = CYapfShipNode::set(
@@ -1876,7 +1886,7 @@ mod tests {
             let item = nodes.items.len();
             nodes.items.push(CYapfShipNode::set(
                 None,
-                CYapfNodeKeyExitDir::set(TileIndex(tile), Trackdir::TRACKDIR_X_NE),
+                CYapfNodeKeyExitDir::set(TileIndex::from_base(tile), Trackdir::TRACKDIR_X_NE),
             ));
             nodes.insert_open_node(world, item);
         }

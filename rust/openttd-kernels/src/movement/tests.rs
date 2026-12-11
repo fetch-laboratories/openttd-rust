@@ -64,14 +64,24 @@ fn foundations_match_original() {
             let index = 1 + usize::from(bits) * 2;
             assert_eq!(
                 i32::from(
-                    super::get_rail_foundation(Slope(slope), TrackBits(bits), |ok| assert!(ok)).0
+                    super::get_rail_foundation(
+                        Slope::from_underlying(slope),
+                        TrackBits::from_underlying(bits),
+                        |ok| assert!(ok)
+                    )
+                    .to_underlying()
                 ),
                 expected[index],
                 "rail slope {slope}, mask {bits}"
             );
             assert_eq!(
                 i32::from(
-                    super::get_road_foundation(Slope(slope), RoadBits(bits), |ok| assert!(ok)).0
+                    super::get_road_foundation(
+                        Slope::from_underlying(slope),
+                        RoadBits::from_underlying(bits),
+                        |ok| assert!(ok)
+                    )
+                    .to_underlying()
                 ),
                 expected[index + 1],
                 "road slope {slope}, mask {bits}"
@@ -185,8 +195,9 @@ fn extreme_coordinates_match_original() {
                         i32::from(slope)
                     ]
                 );
-                let corner =
-                    |raised: Slope| 3 + u8::from(Slope(slope) & raised != Slope::SLOPE_FLAT);
+                let corner = |raised: Slope| {
+                    3 + u8::from(Slope::from_underlying(slope) & raised != Slope::SLOPE_FLAT)
+                };
                 tiles[0].height = corner(Slope::SLOPE_N);
                 tiles[1].height = corner(Slope::SLOPE_W);
                 tiles[1 << log_x].height = corner(Slope::SLOPE_E);

@@ -11,7 +11,7 @@ pub(crate) fn make_void(
 ) {
     crate::tile_map::set_tile_type(
         w,
-        TileIndex(t.0),
+        TileIndex::from_base(t.base()),
         crate::tile_type::TileType::MP_VOID,
         freeform_edges,
     );

@@ -43,7 +43,7 @@ const _: u32 = 2 * MIN_MAP_SIZE_BITS - TILE_UPDATE_FREQUENCY_LOG;
 
 /// `_cur_tileloop_tile`. Serialized by the game-state mutex on both GUI threads; raw
 /// save/load access occurs only at the original serial boundaries. Never form a Rust reference.
-static mut CUR_TILELOOP_TILE: TileIndex = TileIndex(0);
+static mut CUR_TILELOOP_TILE: TileIndex = TileIndex::from_base(0);
 
 /// Stable canonical storage for DATE, old-loader, reset and afterload repair, as the
 /// base integer of the `#[repr(transparent)]` tile.
@@ -241,12 +241,12 @@ unsafe fn run_batch<const AMBIENT: bool>(
 
     let mut tile = unsafe { CUR_TILELOOP_TILE };
     // The LFSR cannot have a zeroed state.
-    crate::movement::native_assert(shared, tile != TileIndex(0));
+    crate::movement::native_assert(shared, tile != 0);
 
     // Manually update tile 0 every TILE_UPDATE_FREQUENCY ticks - the LFSR never iterates
     // over it itself.
     if tick_counter.is_multiple_of(u64::from(TILE_UPDATE_FREQUENCY)) {
-        unsafe { dispatch::<AMBIENT>(TileIndex(0), settings, tick_counter, s, &ground) };
+        unsafe { dispatch::<AMBIENT>(TileIndex::from_base(0), settings, tick_counter, s, &ground) };
         count -= 1;
     }
 
@@ -255,8 +255,13 @@ unsafe fn run_batch<const AMBIENT: bool>(
         unsafe { dispatch::<AMBIENT>(tile, settings, tick_counter, s, &ground) };
 
         // Get the next tile in sequence using a Galois LFSR.
-        tile = TileIndex(
-            (tile.0 >> 1) ^ ((tile.0 & 1).cast_signed().wrapping_neg().cast_unsigned() & feedback),
+        tile = TileIndex::from_base(
+            (tile.base() >> 1)
+                ^ ((tile.base() & 1)
+                    .cast_signed()
+                    .wrapping_neg()
+                    .cast_unsigned()
+                    & feedback),
         );
     }
 
@@ -392,19 +397,20 @@ mod comparison_tests {
     }
     extern "C" fn station_by_tile(tile: u32) -> *mut crate::station::BaseStation {
         // Each handler visits with the kind it handles, so a misdispatched tile changes the hash.
-        visit(tile, TileType::MP_STATION.0);
+        visit(tile, TileType::MP_STATION.to_underlying());
         ptr::null_mut()
     }
     /// `ObjectSpec::GetByTile`, the object tile loop's first native read: the visit.
     extern "C" fn object_spec_by_tile(tile: TileIndex) -> *const crate::objects::ObjectSpec {
-        visit(tile.0, 10);
+        visit(tile.base(), 10);
         ptr::NonNull::dangling().as_ptr()
     }
     /// The fixture spec's `flags`: no animation.
     extern "C" fn object_flags(
         _: *const crate::objects::ObjectSpec,
     ) -> *const crate::newgrf_object::ObjectFlags {
-        static FLAGS: crate::newgrf_object::ObjectFlags = crate::newgrf_object::ObjectFlags(0);
+        static FLAGS: crate::newgrf_object::ObjectFlags =
+            crate::newgrf_object::ObjectFlags::from_base(0);
         &raw const FLAGS
     }
     /// `GetObjectType`: no fixture object is a headquarters.
@@ -460,7 +466,7 @@ mod comparison_tests {
                 road_command: ptr::null(),
                 tunnel: ptr::null(),
                 water: ptr::null(),
-                climate: crate::landscape_type::LandscapeType(0),
+                climate: crate::landscape_type::LandscapeType::from_underlying(0),
                 editor: false,
                 rebuild: false,
             },
@@ -502,7 +508,7 @@ mod comparison_tests {
     fn station_end_tiles(size: u32) -> Vec<ExtendedTileLayout> {
         (0..size)
             .map(|_| ExtendedTileLayout {
-                m6: crate::station_type::StationType::End.0 << 3,
+                m6: crate::station_type::StationType::End.to_underlying() << 3,
                 m7: 0,
                 m8: 0,
             })
@@ -572,7 +578,7 @@ mod comparison_tests {
         let reader = unsafe { crate::map_func::TileTypeAccess::raw(allocation) };
         for tile in 0..4096 {
             assert_eq!(
-                reader.read(TileIndex(tile)).0,
+                reader.read(TileIndex::from_base(tile)).to_underlying(),
                 NATIVE_TYPES[(tile % 4) as usize]
             );
         }
@@ -591,9 +597,9 @@ mod comparison_tests {
                             shared: &shared,
                             dimensions: crate::map_func::Map::from_log_x(6),
                         }
-                        .kind(TileIndex(tile))
+                        .kind(TileIndex::from_base(tile))
                     } else {
-                        types.read(TileIndex(tile))
+                        types.read(TileIndex::from_base(tile))
                     }
                 });
                 let payload = read.expect_err("no storage to read");
@@ -776,10 +782,10 @@ mod comparison_tests {
         for (tick, grows) in [(2304, true), (0, false)] {
             let _map = t::install(6, TileType::MP_CLEAR, true);
             t::tree(
-                TileIndex(2),
-                TreeType(0),
+                TileIndex::from_base(2),
+                TreeType::from_underlying(0),
                 1,
-                TreeGrowthStage(7),
+                TreeGrowthStage::from_underlying(7),
                 TreeGround::TREE_GROUND_GRASS,
             );
             let shared = t::shared();
@@ -800,7 +806,7 @@ mod comparison_tests {
                     road_command: ptr::null(),
                     tunnel: ptr::null(),
                     water: ptr::null(),
-                    climate: crate::landscape_type::LandscapeType(0),
+                    climate: crate::landscape_type::LandscapeType::from_underlying(0),
                     editor: false,
                     rebuild: false,
                 },
@@ -816,16 +822,24 @@ mod comparison_tests {
             let ground = ground::TileLoop::new(&world, 64, &services.ground, settings);
             t::events();
             // SAFETY: The tree tests' tables and map live for the call.
-            unsafe { dispatch::<false>(TileIndex(2), settings, tick, &services, &ground) };
+            unsafe {
+                dispatch::<false>(TileIndex::from_base(2), settings, tick, &services, &ground);
+            }
             if grows {
                 assert_eq!(
                     t::events(),
                     [t::Event::Write("add_growth", 2), t::Event::Dirty(2)]
                 );
-                assert_eq!(t::growth(TileIndex(2)), TreeGrowthStage::Growing1);
+                assert_eq!(
+                    t::growth(TileIndex::from_base(2)),
+                    TreeGrowthStage::Growing1
+                );
             } else {
                 assert_eq!(t::events(), []);
-                assert_eq!(t::growth(TileIndex(2)), TreeGrowthStage(7));
+                assert_eq!(
+                    t::growth(TileIndex::from_base(2)),
+                    TreeGrowthStage::from_underlying(7)
+                );
             }
         }
     }

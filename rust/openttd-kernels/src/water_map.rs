@@ -311,7 +311,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_ship_depot_axis(&self, t: TileIndex) -> Axis {
         self.assert_with(|| self.is_ship_depot_tile(t));
-        Axis(gb_u8(Self::byte(self.types.m5(t)), WBL_DEPOT_AXIS, 1))
+        Axis::from_underlying(gb_u8(Self::byte(self.types.m5(t)), WBL_DEPOT_AXIS, 1))
     }
 
     /// `GetShipDepotPart`: get the part of a ship depot.
@@ -364,7 +364,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_lock_direction(&self, t: TileIndex) -> DiagDirection {
         self.assert_with(|| self.is_lock(t));
-        DiagDirection(gb_u8(
+        DiagDirection::from_underlying(gb_u8(
             Self::byte(self.types.m5(t)),
             WBL_LOCK_ORIENT_BEGIN,
             WBL_LOCK_ORIENT_COUNT,
@@ -430,9 +430,9 @@ mod tests {
             // SAFETY: The test supplies live backing, without a tile reference.
             unsafe {
                 (*tile).kind = if calls < 3 {
-                    TileType::MP_TREES.0
+                    TileType::MP_TREES.to_underlying()
                 } else {
-                    TileType::MP_INDUSTRY.0
+                    TileType::MP_INDUSTRY.to_underlying()
                 } << 4;
                 (*tile).m1 = 2 << 5;
             }
@@ -472,12 +472,12 @@ mod tests {
                 })
             };
             for (kind, checks) in [
-                (TileType::MP_WATER.0, 1),
-                (TileType::MP_STATION.0, 2),
-                (TileType::MP_INDUSTRY.0, 3),
-                (TileType::MP_OBJECT.0, 4),
-                (TileType::MP_TREES.0, 5),
-                (TileType::MP_CLEAR.0, 5),
+                (TileType::MP_WATER.to_underlying(), 1),
+                (TileType::MP_STATION.to_underlying(), 2),
+                (TileType::MP_INDUSTRY.to_underlying(), 3),
+                (TileType::MP_OBJECT.to_underlying(), 4),
+                (TileType::MP_TREES.to_underlying(), 5),
+                (TileType::MP_CLEAR.to_underlying(), 5),
             ] {
                 unsafe {
                     (*base_pointer.add(1)).kind = kind << 4;
@@ -487,31 +487,37 @@ mod tests {
                 assert_eq!(
                     map.with_native_assert(returning_assert, |m| has_tile_water_class(
                         m,
-                        TileIndex(1)
+                        TileIndex::from_base(1)
                     )),
-                    Some(TileType(kind) != TileType::MP_CLEAR)
+                    Some(TileType::from_underlying(kind) != TileType::MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| get_water_class(m, TileIndex(1))),
+                    map.with_native_assert(returning_assert, |m| get_water_class(
+                        m,
+                        TileIndex::from_base(1)
+                    )),
                     Some(WaterClass(1))
                 );
                 assert_eq!(
                     ASSERTS.get(),
                     if assertions {
-                        checks + u32::from(TileType(kind) == TileType::MP_CLEAR)
+                        checks + u32::from(TileType::from_underlying(kind) == TileType::MP_CLEAR)
                     } else {
                         0
                     }
                 );
             }
             if assertions {
-                unsafe { (*base_pointer.add(1)).kind = TileType::MP_STATION.0 << 4 };
+                unsafe { (*base_pointer.add(1)).kind = TileType::MP_STATION.to_underlying() << 4 };
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| get_water_class(m, TileIndex(1))),
+                    map.with_native_assert(returning_assert, |m| get_water_class(
+                        m,
+                        TileIndex::from_base(1)
+                    )),
                     Some(WaterClass(2))
                 );
                 MUTATE.set(std::ptr::null_mut());
@@ -597,7 +603,9 @@ mod plain_water_tests {
     #[test]
     fn is_water_tile_is_plain_water_only() {
         let w = map();
-        let plain: Vec<bool> = (0..10).map(|t| w.is_water_tile(TileIndex(t))).collect();
+        let plain: Vec<bool> = (0..10)
+            .map(|t| w.is_water_tile(TileIndex::from_base(t)))
+            .collect();
         assert_eq!(
             plain,
             [
@@ -605,7 +613,7 @@ mod plain_water_tests {
             ]
         );
         assert_eq!(
-            [7, 8, 9].map(|t| w.get_lock_part(TileIndex(t))),
+            [7, 8, 9].map(|t| w.get_lock_part(TileIndex::from_base(t))),
             [LockPart::Lower, LockPart::Middle, LockPart::Upper]
         );
     }

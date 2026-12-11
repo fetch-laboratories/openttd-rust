@@ -121,7 +121,7 @@ impl<'a> CachedTable<'a> {
             s.get_tile_track_status(
                 tile,
                 TransportType::TRANSPORT_ROAD,
-                u32::from(rtt.0),
+                u32::from(rtt.to_underlying()),
                 DiagDirection::INVALID_DIAGDIR,
             )
         } else {
@@ -130,7 +130,7 @@ impl<'a> CachedTable<'a> {
             s.get_tile_track_status(
                 tile,
                 TransportType::TRANSPORT_ROAD,
-                u32::from(rtt.0),
+                u32::from(rtt.to_underlying()),
                 DiagDirection::INVALID_DIAGDIR,
             )
         }
@@ -314,7 +314,7 @@ impl Context<'_> {
                     ((*(*(*(self.shared().station_commands)()).command)
                         .rail_map
                         .ground)
-                        .owned_land)(tile.0)
+                        .owned_land)(tile.base())
                 })
         {
             return self.world.tile_max_pixel_z(tile);
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn openttd_rust_movement_foundation_slope(
     s: *const MovementServices,
     tile: u32,
 ) -> FoundationSlope {
-    let (slope, z) = unsafe { &*s }.get_foundation_slope(TileIndex(tile));
+    let (slope, z) = unsafe { &*s }.get_foundation_slope(TileIndex::from_base(tile));
     FoundationSlope { z, slope }
 }
 
@@ -552,15 +552,16 @@ pub(crate) fn get_rail_foundation(
             Foundation::FOUNDATION_STEEP_LOWER
         }
     } else {
-        if !VALID_TRACKS_WITHOUT_FOUNDATION[usize::from(tileh.0)] & bits
+        if !VALID_TRACKS_WITHOUT_FOUNDATION[usize::from(tileh.to_underlying())] & bits
             == TrackBits::TRACK_BIT_NONE
         {
             return Foundation::FOUNDATION_NONE;
         }
 
-        let valid_on_leveled =
-            !crate::rail_cmd::VALID_TRACKS_ON_LEVELED_FOUNDATION[usize::from(tileh.0)] & bits
-                == TrackBits::TRACK_BIT_NONE;
+        let valid_on_leveled = !crate::rail_cmd::VALID_TRACKS_ON_LEVELED_FOUNDATION
+            [usize::from(tileh.to_underlying())]
+            & bits
+            == TrackBits::TRACK_BIT_NONE;
         let leveled = if valid_on_leveled {
             Foundation::FOUNDATION_LEVELED
         } else {
@@ -652,7 +653,7 @@ pub(crate) fn get_road_foundation(
     }
 
     /* Leveled RoadBits on a slope */
-    if crate::road_cmd::INVALID_TILEH_SLOPES_ROAD[0][usize::from(tileh.0)] & bits
+    if crate::road_cmd::INVALID_TILEH_SLOPES_ROAD[0][usize::from(tileh.to_underlying())] & bits
         == RoadBits::ROAD_NONE
     {
         return Foundation::FOUNDATION_LEVELED;
@@ -660,7 +661,7 @@ pub(crate) fn get_road_foundation(
 
     /* Straight roads without foundation on a slope */
     if !is_slope_with_one_corner_raised(tileh)
-        && crate::road_cmd::INVALID_TILEH_SLOPES_ROAD[1][usize::from(tileh.0)] & bits
+        && crate::road_cmd::INVALID_TILEH_SLOPES_ROAD[1][usize::from(tileh.to_underlying())] & bits
             == RoadBits::ROAD_NONE
     {
         return Foundation::FOUNDATION_NONE;
@@ -698,7 +699,7 @@ pub unsafe extern "C" fn openttd_rust_movement_foundation(
     tile: u32,
     tileh: Slope,
 ) -> Foundation {
-    unsafe { &*s }.with_context(|c| c.get_foundation(TileIndex(tile), tileh))
+    unsafe { &*s }.with_context(|c| c.get_foundation(TileIndex::from_base(tile), tileh))
 }
 
 /// `_road_trackbits`: converts `RoadBits` to `TrackBits`.
@@ -710,22 +711,22 @@ const ROAD_TRACKBITS: [TrackBits; 16] = [
     TrackBits::TRACK_BIT_NONE,  // ROAD_SE
     TrackBits::TRACK_BIT_Y,     // ROAD_Y
     TrackBits::TRACK_BIT_LOWER, // ROAD_S
-    TrackBits(
-        TrackBits::TRACK_BIT_LEFT.0 | TrackBits::TRACK_BIT_LOWER.0 | TrackBits::TRACK_BIT_Y.0,
-    ), // ROAD_Y | ROAD_SW
+    TrackBits::TRACK_BIT_LEFT
+        .union(TrackBits::TRACK_BIT_LOWER)
+        .union(TrackBits::TRACK_BIT_Y), // ROAD_Y | ROAD_SW
     TrackBits::TRACK_BIT_NONE,  // ROAD_NE
     TrackBits::TRACK_BIT_UPPER, // ROAD_N
     TrackBits::TRACK_BIT_X,     // ROAD_X
-    TrackBits(
-        TrackBits::TRACK_BIT_LEFT.0 | TrackBits::TRACK_BIT_UPPER.0 | TrackBits::TRACK_BIT_X.0,
-    ), // ROAD_X | ROAD_NW
+    TrackBits::TRACK_BIT_LEFT
+        .union(TrackBits::TRACK_BIT_UPPER)
+        .union(TrackBits::TRACK_BIT_X), // ROAD_X | ROAD_NW
     TrackBits::TRACK_BIT_RIGHT, // ROAD_E
-    TrackBits(
-        TrackBits::TRACK_BIT_RIGHT.0 | TrackBits::TRACK_BIT_UPPER.0 | TrackBits::TRACK_BIT_Y.0,
-    ), // ROAD_Y | ROAD_NE
-    TrackBits(
-        TrackBits::TRACK_BIT_RIGHT.0 | TrackBits::TRACK_BIT_LOWER.0 | TrackBits::TRACK_BIT_X.0,
-    ), // ROAD_X | ROAD_SE
+    TrackBits::TRACK_BIT_RIGHT
+        .union(TrackBits::TRACK_BIT_UPPER)
+        .union(TrackBits::TRACK_BIT_Y), // ROAD_Y | ROAD_NE
+    TrackBits::TRACK_BIT_RIGHT
+        .union(TrackBits::TRACK_BIT_LOWER)
+        .union(TrackBits::TRACK_BIT_X), // ROAD_X | ROAD_SE
     TrackBits::TRACK_BIT_ALL,   // ROAD_ALL
 ];
 impl Context<'_> {
@@ -876,13 +877,14 @@ impl Context<'_> {
             }
 
             TransportType::TRANSPORT_ROAD => {
-                let rtt = RoadTramType(sub_mode != 0);
+                let rtt = RoadTramType::from_underlying(sub_mode != 0);
                 if !self.has_tile_road_type(tile, rtt) {
                     return 0;
                 }
                 match self.world.get_road_tile_type(tile) {
                     RoadTileType::Normal => {
-                        const DRD_TO_MULTIPLIER: [u16; DisallowedRoadDirections::DRD_END.0
+                        const DRD_TO_MULTIPLIER: [u16; DisallowedRoadDirections::DRD_END
+                            .to_underlying()
                             as usize] = [0x101, 0x100, 0x1, 0x0];
                         let bits = self.world.get_road_bits(tile, rtt);
 
@@ -899,12 +901,15 @@ impl Context<'_> {
                         } else {
                             self.world.get_disallowed_road_directions(tile)
                         };
-                        let multiplier = DRD_TO_MULTIPLIER[usize::from(drd.0)];
+                        let multiplier = DRD_TO_MULTIPLIER[usize::from(drd.to_underlying())];
                         if self.world.has_road_works(tile) {
                             w::hit(w::MOVE_ROAD_WORKS);
                         } else {
-                            trackdirbits = TrackdirBits(
-                                u16::from(ROAD_TRACKBITS[usize::from(bits.0)].0) * multiplier,
+                            trackdirbits = TrackdirBits::from_underlying(
+                                u16::from(
+                                    ROAD_TRACKBITS[usize::from(bits.to_underlying())]
+                                        .to_underlying(),
+                                ) * multiplier,
                             );
                         }
                     }
@@ -1033,7 +1038,7 @@ impl Context<'_> {
                     .world
                     .asserted(|m| crate::station_map::is_any_road_stop(m, tile))
                 {
-                    let rtt = RoadTramType(sub_mode != 0);
+                    let rtt = RoadTramType::from_underlying(sub_mode != 0);
                     if !self.has_tile_road_type(tile, rtt) {
                         return 0;
                     }
@@ -1100,7 +1105,7 @@ impl Context<'_> {
             }
             WaterTileType::Coast => {
                 w::hit(w::MOVE_COAST);
-                COAST_TRACKS[usize::from(self.world.tile_slope(tile).0 & 0xF)]
+                COAST_TRACKS[usize::from(self.world.tile_slope(tile).to_underlying() & 0xF)]
             }
             WaterTileType::Lock => {
                 w::hit(w::MOVE_LOCK);
@@ -1144,7 +1149,7 @@ impl Context<'_> {
         let transport_type = self.world.get_tunnel_bridge_transport_type(tile);
         if transport_type != mode
             || (transport_type == TransportType::TRANSPORT_ROAD
-                && !self.has_tile_road_type(tile, RoadTramType(sub_mode != 0)))
+                && !self.has_tile_road_type(tile, RoadTramType::from_underlying(sub_mode != 0)))
         {
             return 0;
         }
@@ -1170,7 +1175,7 @@ pub unsafe extern "C" fn openttd_rust_movement_track_status(
     sub_mode: u32,
     side: DiagDirection,
 ) -> u32 {
-    unsafe { &*s }.get_tile_track_status(TileIndex(tile), mode, sub_mode, side)
+    unsafe { &*s }.get_tile_track_status(TileIndex::from_base(tile), mode, sub_mode, side)
 }
 
 /// `_fractcoords_behind`.
@@ -1183,10 +1188,10 @@ const DELTACOORD_LEAVEOFFSET: [i8; 8] = [-1, 0, 1, 0 /* x */, 0, 1, 0, -1 /* y *
 /// this is the direction the vehicle should be travelling in in order to enter
 /// the depot.
 const ROADVEH_ENTER_DEPOT_DIR: [u8; 4] = [
-    crate::track_type::Trackdir::TRACKDIR_X_SW.0,
-    crate::track_type::Trackdir::TRACKDIR_Y_NW.0,
-    crate::track_type::Trackdir::TRACKDIR_X_NE.0,
-    crate::track_type::Trackdir::TRACKDIR_Y_SE.0,
+    crate::track_type::Trackdir::TRACKDIR_X_SW.to_underlying(),
+    crate::track_type::Trackdir::TRACKDIR_Y_NW.to_underlying(),
+    crate::track_type::Trackdir::TRACKDIR_X_NE.to_underlying(),
+    crate::track_type::Trackdir::TRACKDIR_Y_SE.to_underlying(),
 ];
 impl MovementServices {
     /// `VehicleEnter_Track`: tile callback routine when vehicle enters tile.
@@ -1204,7 +1209,7 @@ impl MovementServices {
         let world = World::new(self.shared());
         /* This routine applies only to trains in depot tiles. */
         if h.kind != VehicleType::VEH_TRAIN || !world.is_rail_depot_tile(tile) {
-            return VehicleEnterTileStates(0);
+            return VehicleEnterTileStates::from_base(0);
         }
 
         /* Depot direction. */
@@ -1213,7 +1218,7 @@ impl MovementServices {
         let fract_coord = ((x & 0xF) + ((y & 0xF) << 4)) as u8;
 
         /* Make sure a train is not entering the tile from behind. */
-        if FRACTCOORDS_BEHIND[usize::from(dir.0)] == fract_coord {
+        if FRACTCOORDS_BEHIND[usize::from(dir.to_underlying())] == fract_coord {
             return VehicleEnterTileStates::from_element(VehicleEnterTileState::CannotEnter);
         }
 
@@ -1225,18 +1230,18 @@ impl MovementServices {
             /* Calculate the point where the following wagon should be activated. */
             let length = h.train.calc_next_vehicle_offset();
 
-            let enter = FRACTCOORDS_ENTER[usize::from(dir.0)];
+            let enter = FRACTCOORDS_ENTER[usize::from(dir.to_underlying())];
             let fract_coord_leave = (i32::from(enter & 0x0F) // x
-                + (length + 1) * i32::from(DELTACOORD_LEAVEOFFSET[usize::from(dir.0)]))
+                + (length + 1) * i32::from(DELTACOORD_LEAVEOFFSET[usize::from(dir.to_underlying())]))
             .wrapping_add(
                 (i32::from(enter >> 4) // y
-                    + (length + 1) * i32::from(DELTACOORD_LEAVEOFFSET[usize::from(dir.0) + 4]))
+                    + (length + 1) * i32::from(DELTACOORD_LEAVEOFFSET[usize::from(dir.to_underlying()) + 4]))
                 .wrapping_shl(4),
             ) as u8;
 
             if fract_coord_leave == fract_coord {
                 /* Leave the depot. */
-                w::hit(w::MOVE_TRAIN_DEPOT_LEAVE_0 + usize::from(dir.0));
+                w::hit(w::MOVE_TRAIN_DEPOT_LEAVE_0 + usize::from(dir.to_underlying()));
                 if let Some(next) = v.next() {
                     next.set_hidden(false);
                     let track = if diag_dir_to_axis(dir, self.check()) == Axis::AXIS_X {
@@ -1247,9 +1252,9 @@ impl MovementServices {
                     (self.resolve)(next).train.set_track(track);
                 }
             }
-        } else if FRACTCOORDS_ENTER[usize::from(dir.0)] == fract_coord {
+        } else if FRACTCOORDS_ENTER[usize::from(dir.to_underlying())] == fract_coord {
             /* Entering depot. */
-            w::hit(w::MOVE_TRAIN_DEPOT_ENTER_0 + usize::from(dir.0));
+            w::hit(w::MOVE_TRAIN_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
             self.native_assert_call(
                 diag_dir_to_dir(reverse_diag_dir(dir, self.check()), self.check()) == direction,
             );
@@ -1270,7 +1275,7 @@ impl MovementServices {
             return VehicleEnterTileStates::from_element(VehicleEnterTileState::EnteredWormhole);
         }
 
-        VehicleEnterTileStates(0)
+        VehicleEnterTileStates::from_base(0)
     }
     /// `VehicleEnter_Road`.
     unsafe fn vehicle_enter_road(
@@ -1282,15 +1287,16 @@ impl MovementServices {
         let world = World::new(self.shared());
         if world.get_road_tile_type(tile) == RoadTileType::Depot {
             if h.kind != VehicleType::VEH_ROAD {
-                return VehicleEnterTileStates(0);
+                return VehicleEnterTileStates::from_base(0);
             }
 
             let rv = h.road;
             if unsafe { crate::road::frame(rv) } == RVC_DEPOT_STOP_FRAME {
                 let dir = world.get_road_depot_direction(tile);
-                if ROADVEH_ENTER_DEPOT_DIR[usize::from(dir.0)] == unsafe { crate::road::state(rv) }
+                if ROADVEH_ENTER_DEPOT_DIR[usize::from(dir.to_underlying())]
+                    == unsafe { crate::road::state(rv) }
                 {
-                    w::hit(w::MOVE_ROAD_DEPOT_ENTER_0 + usize::from(dir.0));
+                    w::hit(w::MOVE_ROAD_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
                     unsafe {
                         crate::road::set_state(rv, RVSB_IN_DEPOT);
                     }
@@ -1313,7 +1319,7 @@ impl MovementServices {
                 }
             }
         }
-        VehicleEnterTileStates(0)
+        VehicleEnterTileStates::from_base(0)
     }
     /// `VehicleEnter_Station`.
     unsafe fn vehicle_enter_station(
@@ -1327,10 +1333,10 @@ impl MovementServices {
         if h.kind == VehicleType::VEH_TRAIN {
             let station_id = World::new(self.shared()).get_station_index(tile);
             if !should_stop_at_station(v, station_id) {
-                return VehicleEnterTileStates(0);
+                return VehicleEnterTileStates::from_base(0);
             }
             if !World::new(self.shared()).is_rail_station(tile) || !v.is_front_engine() {
-                return VehicleEnterTileStates(0);
+                return VehicleEnterTileStates::from_base(0);
             }
 
             let (mut stop, station_ahead, station_length) = crate::train::get_train_stop_location(
@@ -1350,7 +1356,7 @@ impl MovementServices {
                 .wrapping_sub(TILE_SIZE.cast_signed())
                 >= station_length
             {
-                return VehicleEnterTileStates(0);
+                return VehicleEnterTileStates::from_base(0);
             }
 
             let dir = dir_to_diag_dir(v.direction(), self.check());
@@ -1388,7 +1394,7 @@ impl MovementServices {
             let rv = h.road;
             let state = unsafe { crate::road::state(rv) };
             if state < RVSB_IN_ROAD_STOP
-                && !is_reversing_road_trackdir(Trackdir(state), self.check())
+                && !is_reversing_road_trackdir(Trackdir::from_underlying(state), self.check())
                 && unsafe { crate::road::frame(rv) } == 0
                 && World::new(self.shared())
                     .asserted(|m| crate::station_map::is_station_road_stop(m, tile))
@@ -1397,14 +1403,14 @@ impl MovementServices {
                 /* Attempt to allocate a parking bay in a road stop */
                 if unsafe { crate::road_stop::enter_by_tile(self.shared(), tile, v, rv) } {
                     w::hit(w::MOVE_ROAD_STOP_ADMIT);
-                    return VehicleEnterTileStates(0);
+                    return VehicleEnterTileStates::from_base(0);
                 }
                 w::hit(w::MOVE_ROAD_STOP_REFUSE);
                 return VehicleEnterTileStates::from_element(VehicleEnterTileState::CannotEnter);
             }
         }
 
-        VehicleEnterTileStates(0)
+        VehicleEnterTileStates::from_base(0)
     }
     /// `PrepareToEnterBridge`: clears the ground vehicle's slope flags and, when
     /// it was going up, updates the z coordinate that `UpdateInclination` will not.
@@ -1413,19 +1419,19 @@ impl MovementServices {
         let mut flags: u16 = crate::raw_field::read_field!(ground, flags);
         if crate::bitmath_func::has_bit(
             flags,
-            crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.0,
+            crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.to_underlying(),
         ) {
             w::hit(w::MOVE_BRIDGE_UP);
             gv.set_z_pos(gv.z_pos().wrapping_add(1));
             crate::bitmath_func::clr_bit16(
                 &mut flags,
-                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.0,
+                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGUP_BIT.to_underlying(),
             );
         } else {
             w::hit(w::MOVE_BRIDGE_DOWN);
             crate::bitmath_func::clr_bit16(
                 &mut flags,
-                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGDOWN_BIT.0,
+                crate::ground_vehicle::GroundVehicleFlags::GVF_GOINGDOWN_BIT.to_underlying(),
             );
         }
         crate::raw_field::write_field!(ground, flags, flags);
@@ -1462,7 +1468,7 @@ impl MovementServices {
         } else {
             pos
         };
-        let visibility_frame = TUNNEL_VISIBILITY_FRAME[usize::from(dir.0)];
+        let visibility_frame = TUNNEL_VISIBILITY_FRAME[usize::from(dir.to_underlying())];
 
         if world.is_tunnel(tile) {
             if h.kind == VehicleType::VEH_TRAIN {
@@ -1474,22 +1480,26 @@ impl MovementServices {
                         if !(self.vehicle().play_vehicle_sound)(
                             v,
                             crate::newgrf_sound::VehicleSoundEvent::VSE_TUNNEL,
-                        ) && crate::engine_type::EngineClass(
-                            (self.vehicle().engine)(v).rail_veh_info().engclass().0,
+                        ) && crate::engine_type::EngineClass::from_underlying(
+                            (self.vehicle().engine)(v)
+                                .rail_veh_info()
+                                .engclass()
+                                .to_underlying(),
                         ) == crate::engine_type::EngineClass::EC_STEAM
                         {
                             (self.vehicle().play_sound)(
                                 v,
                                 u16::from(
-                                    crate::sound_type::SoundFx::SND_05_TRAIN_THROUGH_TUNNEL.0,
+                                    crate::sound_type::SoundFx::SND_05_TRAIN_THROUGH_TUNNEL
+                                        .to_underlying(),
                                 ),
                             );
                         }
-                        return VehicleEnterTileStates(0);
+                        return VehicleEnterTileStates::from_base(0);
                     }
                     if frame == visibility_frame {
                         w::hit(w::MOVE_TRAIN_TUNNEL_ENTER);
-                        w::hit(w::MOVE_TRAIN_TUNNEL_ENTER_0 + usize::from(dir.0));
+                        w::hit(w::MOVE_TRAIN_TUNNEL_ENTER_0 + usize::from(dir.to_underlying()));
                         v.set_tile(tile);
                         t.set_track(TrackBits::TRACK_BIT_WORMHOLE);
                         v.set_hidden(true);
@@ -1508,7 +1518,7 @@ impl MovementServices {
                     t.set_track(diag_dir_to_diag_track_bits(vdir, self.check()));
                     self.native_assert_call(t.track() != TrackBits::TRACK_BIT_NONE);
                     w::hit(w::MOVE_TRAIN_TUNNEL_EXIT);
-                    w::hit(w::MOVE_TRAIN_TUNNEL_EXIT_0 + usize::from(dir.0));
+                    w::hit(w::MOVE_TRAIN_TUNNEL_EXIT_0 + usize::from(dir.to_underlying()));
                     v.set_hidden(false);
                     return VehicleEnterTileStates::from_element(
                         VehicleEnterTileState::EnteredWormhole,
@@ -1534,7 +1544,7 @@ impl MovementServices {
                             VehicleEnterTileState::EnteredWormhole,
                         );
                     }
-                    return VehicleEnterTileStates(0);
+                    return VehicleEnterTileStates::from_base(0);
                 }
 
                 /* We're at the tunnel exit ?? */
@@ -1544,7 +1554,10 @@ impl MovementServices {
                 {
                     v.set_tile(tile);
                     unsafe {
-                        crate::road::set_state(rv, diag_dir_to_diag_trackdir(vdir, self.check()).0);
+                        crate::road::set_state(
+                            rv,
+                            diag_dir_to_diag_trackdir(vdir, self.check()).to_underlying(),
+                        );
                         crate::road::set_frame(rv, frame);
                     }
                     w::hit(w::MOVE_ROAD_TUNNEL_EXIT);
@@ -1573,7 +1586,7 @@ impl MovementServices {
             if vdir == dir {
                 /* Vehicle enters bridge at the last frame inside this tile. */
                 if frame != TILE_SIZE as u8 - 1 {
-                    return VehicleEnterTileStates(0);
+                    return VehicleEnterTileStates::from_base(0);
                 }
                 match h.kind {
                     VehicleType::VEH_TRAIN => {
@@ -1620,7 +1633,7 @@ impl MovementServices {
                             unsafe {
                                 crate::road::set_state(
                                     h.road,
-                                    diag_dir_to_diag_trackdir(vdir, self.check()).0,
+                                    diag_dir_to_diag_trackdir(vdir, self.check()).to_underlying(),
                                 );
                                 crate::road::set_frame(h.road, 0);
                             }
@@ -1646,7 +1659,7 @@ impl MovementServices {
                 }
             }
         }
-        VehicleEnterTileStates(0)
+        VehicleEnterTileStates::from_base(0)
     }
     /// `VehicleEnterTile`: call the tile callback function for a vehicle entering
     /// a tile. Only the rail, road, station and tunnel/bridge procedures act; the
@@ -1670,7 +1683,7 @@ impl MovementServices {
                 | TileType::MP_STATION
                 | TileType::MP_TUNNELBRIDGE
         ) {
-            return VehicleEnterTileStates(0);
+            return VehicleEnterTileStates::from_base(0);
         }
         let h = (self.resolve)(v);
         unsafe {
@@ -1686,13 +1699,13 @@ impl MovementServices {
     /// depot. Negative means next wagon should have left depot n ticks before.
     pub(crate) fn ticks_to_leave_depot(&self, v: crate::train::Handle) -> i32 {
         w::hit(w::MOVE_DEPOT_TICKS);
-        let dir = DiagDirection(
+        let dir = DiagDirection::from_underlying(
             World::new(self.shared())
                 .get_rail_depot_direction(v.vehicle().tile())
-                .0,
+                .to_underlying(),
         );
         let length = v.calc_next_vehicle_offset();
-        let enter = FRACTCOORDS_ENTER[usize::from(dir.0)];
+        let enter = FRACTCOORDS_ENTER[usize::from(dir.to_underlying())];
         let x_pos = v.vehicle().x_pos();
         let y_pos = v.vehicle().y_pos();
 
@@ -1717,7 +1730,7 @@ pub unsafe extern "C" fn openttd_rust_movement_enter(
     x: i32,
     y: i32,
 ) -> u8 {
-    unsafe { (*s).vehicle_enter_tile(v, TileIndex(tile), x, y) }.0
+    unsafe { (*s).vehicle_enter_tile(v, TileIndex::from_base(tile), x, y) }.base()
 }
 /// # Safety
 /// Live serialized train and immutable native tables throughout this call.

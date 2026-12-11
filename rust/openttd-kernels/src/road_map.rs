@@ -104,9 +104,9 @@ pub(crate) fn get_road_bits(
 ) -> Option<RoadBits> {
     require_normal_road(m, t)?;
     if rtt == RoadTramType::RTT_TRAM {
-        return Some(RoadBits(gb_u8(m.m3(t)?, 0, 4)));
+        return Some(RoadBits::from_underlying(gb_u8(m.m3(t)?, 0, 4)));
     }
-    Some(RoadBits(gb_u8(m.m5(t)?, 0, 4)))
+    Some(RoadBits::from_underlying(gb_u8(m.m5(t)?, 0, 4)))
 }
 
 /// `GetDisallowedRoadDirections`: gets the disallowed directions. Requires `IsNormalRoad(t)`.
@@ -117,7 +117,11 @@ pub(crate) fn get_disallowed_road_directions(
     t: TileIndex,
 ) -> Option<DisallowedRoadDirections> {
     require_normal_road(m, t)?;
-    Some(DisallowedRoadDirections(gb_u8(m.m5(t)?, 4, 2)))
+    Some(DisallowedRoadDirections::from_underlying(gb_u8(
+        m.m5(t)?,
+        4,
+        2,
+    )))
 }
 
 /// `MayHaveRoad` (`road.cpp`): return whether a tile type may have road on it, by its tile
@@ -152,7 +156,7 @@ fn require_may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
 #[inline(always)]
 fn get_road_type_road(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
     require_may_have_road(m, t)?;
-    Some(RoadType(gb_u8(m.m4(t)?, 0, 6)))
+    Some(RoadType::from_underlying(gb_u8(m.m4(t)?, 0, 6)))
 }
 
 /// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
@@ -164,8 +168,8 @@ fn get_road_type_road(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
 )]
 fn get_road_type_tram(m: &TileTypeAccess, t: TileIndex) -> Option<RoadType> {
     require_may_have_road(m, t)?;
-    Some(RoadType(
-        crate::bitmath_func::gb(u32::from(m.m8(t)?), 6, 6) as u8
+    Some(RoadType::from_underlying(
+        crate::bitmath_func::gb(u32::from(m.m8(t)?), 6, 6) as u8,
     ))
 }
 
@@ -335,12 +339,12 @@ impl World<'_> {
             } else {
                 Self::byte(self.types.m7(t))
             };
-            return CompanyID(gb_u8(field, 0, 5));
+            return CompanyID::from_base(gb_u8(field, 0, 5));
         }
 
         /* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
          * to OWNER_TOWN makes it use one bit less */
-        let o = CompanyID(gb_u8(Self::byte(self.types.m3(t)), 4, 4));
+        let o = CompanyID::from_base(gb_u8(Self::byte(self.types.m3(t)), 4, 4));
         if o == Owner::TOWN { Owner::NONE } else { o }
     }
 
@@ -373,7 +377,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_crossing_road_axis(&self, t: TileIndex) -> Axis {
         self.assert_with(|| self.is_level_crossing(t));
-        Axis(gb_u8(Self::byte(self.types.m5(t)), 0, 1))
+        Axis::from_underlying(gb_u8(Self::byte(self.types.m5(t)), 0, 1))
     }
 
     /// `GetCrossingRailAxis`: get the rail axis of a level crossing. Requires
@@ -462,7 +466,7 @@ impl World<'_> {
     #[inline(always)]
     pub(crate) fn get_road_depot_direction(&self, t: TileIndex) -> DiagDirection {
         self.assert_with(|| self.is_road_depot(t));
-        DiagDirection(gb_u8(self.asserted(|m| m.m5(t)), 0, 2))
+        DiagDirection::from_underlying(gb_u8(self.asserted(|m| m.m5(t)), 0, 2))
     }
 }
 
@@ -478,9 +482,9 @@ pub(crate) fn get_any_road_bits(
 ) -> RoadBits {
     // The native body's road stop and road transport assertions hold by `MayHaveRoad`, which
     // it checks first.
-    RoadBits((shared.road_bits)(
-        tile.0,
-        u8::from(rtt.0),
+    RoadBits::from_underlying((shared.road_bits)(
+        tile.base(),
+        u8::from(rtt.to_underlying()),
         straight_tunnel_bridge_entrance,
     ))
 }
@@ -510,14 +514,22 @@ pub(crate) fn set_road_type(
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub fn set_road_type_road(s: &crate::services::Services, t: TileIndex, rt: RoadType) {
-    (s.set_road_type)(t.0, u8::from(RoadTramType::RTT_ROAD.0), rt.0);
+    (s.set_road_type)(
+        t.base(),
+        u8::from(RoadTramType::RTT_ROAD.to_underlying()),
+        rt.to_underlying(),
+    );
 }
 
 /// `SetRoadTypeTram`: set the tram road type of a tile, through the typed map service.
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub fn set_road_type_tram(s: &crate::services::Services, t: TileIndex, rt: RoadType) {
-    (s.set_road_type)(t.0, u8::from(RoadTramType::RTT_TRAM.0), rt.0);
+    (s.set_road_type)(
+        t.base(),
+        u8::from(RoadTramType::RTT_TRAM.to_underlying()),
+        rt.to_underlying(),
+    );
 }
 
 /// `SetRoadside`: set the decorations of a road.
@@ -649,18 +661,21 @@ mod crossing_tests {
     /// m5 bit set; tile 1 is a normal road.
     #[test]
     fn set_crossing_barred_stores_bit_5_and_asserts_a_level_crossing() {
-        let road = crate::tile_type::TileType::MP_ROAD.0;
+        let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let shared = map([0x40 | 0x1F, 0, 0, 0], [road, road, 0, 0], true);
         let world = World::new(shared);
-        world.set_crossing_barred(TileIndex(0), true);
-        assert!(world.is_crossing_barred(TileIndex(0)));
-        assert_eq!(world.types.m5(TileIndex(0)), Some(0x40 | 0x20 | 0x1F));
-        world.set_crossing_barred(TileIndex(0), false);
-        assert!(!world.is_crossing_barred(TileIndex(0)));
-        assert_eq!(world.types.m5(TileIndex(0)), Some(0x40 | 0x1F));
+        world.set_crossing_barred(TileIndex::from_base(0), true);
+        assert!(world.is_crossing_barred(TileIndex::from_base(0)));
+        assert_eq!(
+            world.types.m5(TileIndex::from_base(0)),
+            Some(0x40 | 0x20 | 0x1F)
+        );
+        world.set_crossing_barred(TileIndex::from_base(0), false);
+        assert!(!world.is_crossing_barred(TileIndex::from_base(0)));
+        assert_eq!(world.types.m5(TileIndex::from_base(0)), Some(0x40 | 0x1F));
         assert!(take_checks().iter().all(|&ok| ok));
         // Tile 1 is a normal road: the precondition fails once.
-        world.set_crossing_barred(TileIndex(1), true);
+        world.set_crossing_barred(TileIndex::from_base(1), true);
         assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);
     }
 
@@ -669,26 +684,26 @@ mod crossing_tests {
     /// still stores the bar bit, as the release build's `AssignBit` does.
     #[test]
     fn set_crossing_barred_reads_its_precondition_only_where_the_build_asserts() {
-        let road = crate::tile_type::TileType::MP_ROAD.0;
+        let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let shared = map([0, 0, 0, 0], [road, road, 0, 0], false);
         let world = World::new(shared);
         take_checks();
-        world.set_crossing_barred(TileIndex(1), true);
+        world.set_crossing_barred(TileIndex::from_base(1), true);
         assert_eq!(take_checks(), Vec::<bool>::new());
-        assert_eq!(world.types.m5(TileIndex(1)), Some(0x20));
+        assert_eq!(world.types.m5(TileIndex::from_base(1)), Some(0x20));
     }
 
     /// `GetRailDepotTrack` is `DiagDirToDiagTrack(GetRailDepotDirection(t))`: `TRACK_X` for
     /// the north-east and south-west depots, `TRACK_Y` for the others.
     #[test]
     fn get_rail_depot_track_follows_the_depot_direction() {
-        let rail = crate::tile_type::TileType::MP_RAILWAY.0;
+        let rail = crate::tile_type::TileType::MP_RAILWAY.to_underlying();
         for (dir, track) in [(0, 0), (1, 1), (2, 0), (3, 1)] {
             let shared = map([0, 0xC0 | dir, 0, 0], [0, rail, 0, 0], true);
             let world = World::new(shared);
             assert_eq!(
-                world.get_rail_depot_track(TileIndex(1)),
-                crate::track_type::Track(track),
+                world.get_rail_depot_track(TileIndex::from_base(1)),
+                crate::track_type::Track::from_underlying(track),
                 "direction {dir}"
             );
         }
@@ -701,7 +716,7 @@ mod crossing_tests {
     #[test]
     fn crossing_reservation_track_bits_follow_bit_4_and_the_rail_axis() {
         use crate::track_type::TrackBits;
-        let road = crate::tile_type::TileType::MP_ROAD.0;
+        let road = crate::tile_type::TileType::MP_ROAD.to_underlying();
         let crossing = 0x40;
         let shared = map(
             [crossing | 0x10, crossing | 0x10 | 0x01, crossing, 0],
@@ -711,21 +726,21 @@ mod crossing_tests {
         let world = World::new(shared);
         take_checks();
         assert_eq!(
-            world.get_crossing_reservation_track_bits(TileIndex(0)),
+            world.get_crossing_reservation_track_bits(TileIndex::from_base(0)),
             TrackBits::TRACK_BIT_Y
         );
         assert_eq!(
-            world.get_crossing_reservation_track_bits(TileIndex(1)),
+            world.get_crossing_reservation_track_bits(TileIndex::from_base(1)),
             TrackBits::TRACK_BIT_X
         );
         assert_eq!(
-            world.get_crossing_reservation_track_bits(TileIndex(2)),
+            world.get_crossing_reservation_track_bits(TileIndex::from_base(2)),
             TrackBits::TRACK_BIT_NONE
         );
         assert!(take_checks().iter().all(|&ok| ok));
         // Tile 3 is a normal road: the precondition fails once.
         assert_eq!(
-            world.get_crossing_reservation_track_bits(TileIndex(3)),
+            world.get_crossing_reservation_track_bits(TileIndex::from_base(3)),
             TrackBits::TRACK_BIT_NONE
         );
         assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);

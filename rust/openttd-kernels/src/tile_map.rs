@@ -38,19 +38,23 @@ pub(crate) fn get_tile_type(m: &TileTypeAccess, t: TileIndex) -> Option<TileType
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn get_tile_type_from_fields(fields: &crate::map_func::TileFields<'_>) -> TileType {
-    TileType(crate::bitmath_func::gb_u8(fields.kind(), 4, 4))
+    TileType::from_underlying(crate::bitmath_func::gb_u8(fields.kind(), 4, 4))
 }
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn get_tropic_zone(m: &TileTypeAccess, t: TileIndex) -> Option<TropicZone> {
     let fields = m.require_range(t)?;
-    Some(TropicZone(crate::bitmath_func::gb_u8(fields.kind(), 0, 2)))
+    Some(TropicZone::from_underlying(crate::bitmath_func::gb_u8(
+        fields.kind(),
+        0,
+        2,
+    )))
 }
 #[allow(clippy::inline_always)]
 #[inline(always)]
 pub(crate) fn is_valid_tile(m: &TileTypeAccess, t: TileIndex, count: u32) -> Option<bool> {
-    m.available(TileIndex(0))?;
-    Some(t < TileIndex(count) && get_tile_type(m, t)? != TileType::MP_VOID)
+    m.available(TileIndex::from_base(0))?;
+    Some(t < count && get_tile_type(m, t)? != TileType::MP_VOID)
 }
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -242,7 +246,7 @@ pub(crate) fn tile_height_outside_map(
     let map = crate::map_func::Map::from_log_x(width.trailing_zeros());
     tile_height(
         tiles,
-        TileIndex(
+        TileIndex::from_base(
             map.tile_xy(
                 crate::math::clamp(x, 0, map.max_x().cast_signed(), |ok| {
                     let _ = tiles.check(ok);
@@ -258,7 +262,7 @@ pub(crate) fn tile_height_outside_map(
                 )
                 .cast_unsigned(),
             )
-            .0,
+            .base(),
         ),
     )
 }
@@ -311,7 +315,7 @@ impl crate::map_func::World<'_> {
         self.assert_with(|| self.is_valid_tile(t));
         self.assert_with(|| self.kind(t) != TileType::MP_HOUSE);
         self.assert_with(|| self.kind(t) != TileType::MP_INDUSTRY);
-        crate::company_type::CompanyID(crate::bitmath_func::gb(
+        crate::company_type::CompanyID::from_base(crate::bitmath_func::gb(
             u32::from(Self::byte(self.types.m1(t))),
             0,
             5,
@@ -374,7 +378,7 @@ impl crate::map_func::World<'_> {
     #[inline(always)]
     pub(crate) fn tile_slope_z(&self, t: TileIndex) -> (Slope, i32) {
         let (_, size_y) = self.size();
-        if t.0 < self.types.count() {
+        if t < self.types.count() {
             // Clamped corners of an in-range tile are in range: no `TileHeight` assertion fails.
             let map = self.dimensions;
             let (x1, y1) = (map.tile_x(t), map.tile_y(t));
@@ -464,7 +468,7 @@ pub(crate) fn is_inner_tile(
     t: TileIndex,
     freeform_edges: impl FnOnce() -> bool,
 ) -> bool {
-    w.check(t.0 < w.types.count());
+    w.check(t < w.types.count());
     let map = w.dimensions;
     let x = map.tile_x(t);
     let y = map.tile_y(t);
@@ -475,7 +479,7 @@ pub(crate) fn is_inner_tile(
 /// `SetTileHeight`.
 #[allow(clippy::cast_possible_truncation)] // `tile.height() = height` stores the low byte.
 pub(crate) fn set_tile_height(w: &crate::map_func::World<'_>, t: TileIndex, height: u32) {
-    w.check(t.0 < w.types.count());
+    w.check(t < w.types.count());
     w.check(height <= crate::tile_type::MAX_TILE_HEIGHT);
     let _ = w.types.set_height(t, height as u8);
 }
@@ -487,7 +491,7 @@ pub(crate) fn set_tile_type(
     kind: TileType,
     freeform_edges: impl FnOnce() -> bool,
 ) {
-    w.check(t.0 < w.types.count());
+    w.check(t < w.types.count());
     /* VOID tiles (and no others) are exactly allowed at the lower left and right
      * edges of the map. If _settings_game.construction.freeform_edges is true,
      * the upper edges of the map are also VOID tiles. */
@@ -495,7 +499,7 @@ pub(crate) fn set_tile_type(
         w.check(is_inner_tile(w, t, freeform_edges) == (kind != TileType::MP_VOID));
     }
     let mut value = u32::from(crate::map_func::World::byte(w.types.kind(t)));
-    crate::bitmath_func::sb(&mut value, 4, 4, u32::from(kind.0));
+    crate::bitmath_func::sb(&mut value, 4, 4, u32::from(kind.to_underlying()));
     let _ = w.types.set_kind(t, value as u8);
 }
 
@@ -529,7 +533,7 @@ mod tests {
     fn tiles() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
         let mut base: Vec<BaseTileLayout> = (0..8192)
             .map(|_| BaseTileLayout {
-                kind: crate::tile_type::TileType::MP_CLEAR.0 << 4,
+                kind: crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -575,25 +579,39 @@ mod tests {
     const ROAD_CASES: &[Case] = &[
         (
             "GetRoadTileType",
-            |w, t| [w.get_road_tile_type(TileIndex(t)).0.into(), 0],
+            |w, t| {
+                [
+                    w.get_road_tile_type(TileIndex::from_base(t))
+                        .to_underlying()
+                        .into(),
+                    0,
+                ]
+            },
             [[0, 0], [1, 0]],
             [1, 1, 2],
         ),
         (
             "IsNormalRoad",
-            |w, t| [w.is_normal_road(TileIndex(t)).into(), 0],
+            |w, t| [w.is_normal_road(TileIndex::from_base(t)).into(), 0],
             [[1, 0], [0, 0]],
             [1, 1, 2],
         ),
         (
             "IsNormalRoadTile",
-            |w, t| [w.is_normal_road_tile(TileIndex(t)).into(), 0],
+            |w, t| [w.is_normal_road_tile(TileIndex::from_base(t)).into(), 0],
             [[0, 0]; 2],
             [0, 0, 1],
         ),
         (
             "GetDisallowedRoadDirections",
-            |w, t| [w.get_disallowed_road_directions(TileIndex(t)).0.into(), 0],
+            |w, t| {
+                [
+                    w.get_disallowed_road_directions(TileIndex::from_base(t))
+                        .to_underlying()
+                        .into(),
+                    0,
+                ]
+            },
             [[2, 0]; 2],
             [1, 2, 3],
         ),
@@ -601,8 +619,8 @@ mod tests {
             "GetRoadBits road",
             |w, t| {
                 [
-                    w.get_road_bits(TileIndex(t), RoadTramType::RTT_ROAD)
-                        .0
+                    w.get_road_bits(TileIndex::from_base(t), RoadTramType::RTT_ROAD)
+                        .to_underlying()
                         .into(),
                     0,
                 ]
@@ -614,8 +632,8 @@ mod tests {
             "GetRoadBits tram",
             |w, t| {
                 [
-                    w.get_road_bits(TileIndex(t), RoadTramType::RTT_TRAM)
-                        .0
+                    w.get_road_bits(TileIndex::from_base(t), RoadTramType::RTT_TRAM)
+                        .to_underlying()
                         .into(),
                     0,
                 ]
@@ -625,13 +643,27 @@ mod tests {
         ),
         (
             "GetRoadTypeRoad",
-            |w, t| [w.get_road_type_road(TileIndex(t)).0.into(), 0],
+            |w, t| {
+                [
+                    w.get_road_type_road(TileIndex::from_base(t))
+                        .to_underlying()
+                        .into(),
+                    0,
+                ]
+            },
             [[45, 0]; 2],
             [1, 1, 2],
         ),
         (
             "GetRoadTypeTram",
-            |w, t| [w.get_road_type_tram(TileIndex(t)).0.into(), 0],
+            |w, t| {
+                [
+                    w.get_road_type_tram(TileIndex::from_base(t))
+                        .to_underlying()
+                        .into(),
+                    0,
+                ]
+            },
             [[37, 0]; 2],
             [1, 1, 2],
         ),
@@ -639,13 +671,20 @@ mod tests {
         // where the native build asserts; the direction bits are read either way.
         (
             "GetRoadDepotDirection",
-            |w, t| [w.get_road_depot_direction(TileIndex(t)).0.into(), 0],
+            |w, t| {
+                [
+                    w.get_road_depot_direction(TileIndex::from_base(t))
+                        .to_underlying()
+                        .into(),
+                    0,
+                ]
+            },
             [[3, 0]; 2],
             [2, 2, 3],
         ),
         (
             "HasRoadWorks",
-            |w, t| [w.has_road_works(TileIndex(t)).into(), 0],
+            |w, t| [w.has_road_works(TileIndex::from_base(t)).into(), 0],
             [[1, 0]; 2],
             [0; 3],
         ),
@@ -654,8 +693,8 @@ mod tests {
     /// `GetTropicZone` through the entry's assertion handler: past the map it asserts
     /// `tile < Map::Size()` once, then reads the bits.
     fn tropic_zone(w: &World<'_>, t: u32) -> [i32; 2] {
-        let zone = w.asserted(|m| super::get_tropic_zone(m, TileIndex(t)));
-        [zone.0.into(), 0]
+        let zone = w.asserted(|m| super::get_tropic_zone(m, TileIndex::from_base(t)));
+        [zone.to_underlying().into(), 0]
     }
 
     /// Returning native assertions preserve nested assertion sites and raw results.
@@ -668,11 +707,12 @@ mod tests {
             (
                 "GetTileSlopeZ",
                 |w, t| {
-                    let (slope, z) = w.tile_slope_z(crate::tile_type::TileIndex(t));
-                    [slope.0.into(), z]
+                    let (slope, z) = w.tile_slope_z(TileIndex::from_base(t));
+                    [slope.to_underlying().into(), z]
                 },
                 [
-                    (Slope::SLOPE_W.0 | Slope::SLOPE_S.0 | Slope::SLOPE_E.0 | Slope::SLOPE_STEEP.0)
+                    (Slope::SLOPE_W | Slope::SLOPE_S | Slope::SLOPE_E | Slope::SLOPE_STEEP)
+                        .to_underlying()
                         .into(),
                     3,
                 ],
@@ -681,11 +721,12 @@ mod tests {
             (
                 "GetTilePixelSlope",
                 |w, t| {
-                    let (slope, z) = w.tile_pixel_slope(crate::tile_type::TileIndex(t));
-                    [slope.0.into(), z]
+                    let (slope, z) = w.tile_pixel_slope(TileIndex::from_base(t));
+                    [slope.to_underlying().into(), z]
                 },
                 [
-                    (Slope::SLOPE_W.0 | Slope::SLOPE_S.0 | Slope::SLOPE_E.0 | Slope::SLOPE_STEEP.0)
+                    (Slope::SLOPE_W | Slope::SLOPE_S | Slope::SLOPE_E | Slope::SLOPE_STEEP)
+                        .to_underlying()
                         .into(),
                     24,
                 ],
@@ -693,7 +734,7 @@ mod tests {
             ),
             (
                 "GetTileMaxPixelZ",
-                |w, t| [w.tile_max_pixel_z(crate::tile_type::TileIndex(t)), 0],
+                |w, t| [w.tile_max_pixel_z(TileIndex::from_base(t)), 0],
                 [40, 0],
                 2,
             ),
@@ -701,9 +742,9 @@ mod tests {
                 "GetTilePixelSlopeOutsideMap",
                 |w, _| {
                     let (slope, z) = w.tile_pixel_slope_outside_map(0, 64);
-                    [slope.0.into(), z]
+                    [slope.to_underlying().into(), z]
                 },
-                [(Slope::SLOPE_W.0 | Slope::SLOPE_S.0).into(), 32],
+                [(Slope::SLOPE_W | Slope::SLOPE_S).to_underlying().into(), 32],
                 0,
             ),
             ("GetTropicZone", tropic_zone, [1, 0], 1),
@@ -769,11 +810,11 @@ mod tests {
     /// Store `kind` in the high nibble of padded tile 4096's type byte, keeping its low bits.
     fn set_padded_kind(shared: &crate::services::Services, kind: crate::tile_type::TileType) {
         let world = World::new(shared);
-        let tile = TileIndex(4096);
+        let tile = TileIndex::from_base(4096);
         let low = world.types.kind(tile).expect("padded tile") & 15;
         world
             .types
-            .set_kind(tile, (kind.0 << 4) | low)
+            .set_kind(tile, (kind.to_underlying() << 4) | low)
             .expect("padded tile");
     }
     /// A returning native assertion that counts each failure and makes the padded tile an
@@ -830,7 +871,7 @@ mod tests {
                     TileType::MP_HOUSE
                 };
                 let case = format!("assertions {assertions}, stripped {stripped}");
-                assert_eq!(world.kind(TileIndex(4096)), expected, "{case}");
+                assert_eq!(world.kind(TileIndex::from_base(4096)), expected, "{case}");
                 assert_eq!(ASSERTS.get(), u32::from(assertions), "{case}");
             }
         }
@@ -869,7 +910,7 @@ mod tests {
         };
         crate::map_func::fixture::set(allocation, 6);
         let world = World::new(&shared);
-        let outside = crate::tile_type::TileIndex(4096);
+        let outside = crate::tile_type::TileIndex::from_base(4096);
         ASSERTS.set(0);
         let _ = super::is_inner_tile(&world, outside, || false);
         assert_eq!(ASSERTS.get(), 1, "IsInnerTile");
@@ -897,7 +938,7 @@ mod tests {
         ] {
             reads.set(0);
             assert_eq!(
-                super::is_inner_tile(&world, crate::tile_type::TileIndex(tile), read),
+                super::is_inner_tile(&world, crate::tile_type::TileIndex::from_base(tile), read),
                 inner
             );
             assert_eq!(

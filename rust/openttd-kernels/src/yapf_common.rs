@@ -24,8 +24,9 @@ pub(crate) fn octile_distance_cost(
     const DG_DIR_TO_X_OFFS: [i32; 4] = [-1, 0, 1, 0];
     const DG_DIR_TO_Y_OFFS: [i32; 4] = [0, 1, 0, -1];
 
-    let exitdir =
-        usize::from(trackdir_to_exitdir(start_td, crate::services_assert::native_check).0);
+    let exitdir = usize::from(
+        trackdir_to_exitdir(start_td, crate::services_assert::native_check).to_underlying(),
+    );
 
     // `2 * TileX(..)` is unsigned; the sum converts back to `int`.
     let x1 = (2 * map.tile_x(start_tile))
@@ -55,8 +56,8 @@ mod tests {
     fn octile_distance_cost_follows_the_original_formula_per_exit_direction() {
         // A 64 by 64 map; the start (10, 20) and destination (13, 26).
         let map = Map::from_log_x(6);
-        let start = TileIndex(10 + 20 * 64);
-        let destination = TileIndex(13 + 26 * 64);
+        let start = TileIndex::from_base(10 + 20 * 64);
+        let destination = TileIndex::from_base(13 + 26 * 64);
         // (trackdir, its exit direction's x1, y1): x2 = 26, y2 = 52.
         // NE: x1 19, y1 40 -> dx 7, dy 12: 7 * 71 + 4 * 50 = 697.
         // SE: x1 20, y1 41 -> dx 6, dy 11: 6 * 71 + 4 * 50 = 626.
