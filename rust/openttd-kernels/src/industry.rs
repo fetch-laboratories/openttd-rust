@@ -1555,7 +1555,7 @@ fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u
             (*ind_spc).appear_ingame[usize::from(climate)],
         )
     };
-    let year = crate::timer_game_common::calendar_year().base();
+    let year = crate::timer_game_common::calendar_year();
     if !enabled
         || !layouts
         || (behaviour.test(IndustryBehaviour::Before1950) && year > 1950)

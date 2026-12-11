@@ -284,7 +284,7 @@ pub(crate) const fn uses_original_economy(
     callback_mask: IndustryCallbackMasks,
     economy_type: EconomyType,
 ) -> bool {
-    economy_type.to_underlying() == EconomyType::ET_ORIGINAL.to_underlying()
+    matches!(economy_type, EconomyType::ET_ORIGINAL)
         || callback_mask.any(
             // production callbacks
             IndustryCallbackMasks::from_element(IndustryCallbackMask::Production256Ticks)

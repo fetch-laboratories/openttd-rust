@@ -346,10 +346,7 @@ impl<'a> House<'a> {
     }
     /// `tile + TileDiffXY(x, y)`.
     fn tile_diff_xy(&self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
-        TileIndex::from_base(
-            tile.base()
-                .wrapping_add(self.map().diff(x, y).cast_unsigned()),
-        )
+        tile + self.map().diff(x, y)
     }
     /// `TileAddXY`.
     fn tile_add_xy(&self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
@@ -461,10 +458,7 @@ impl<'a> House<'a> {
     /// `ClearTownHouse`: population, counts and flags precede the footprint.
     fn clear_town_house(&self, town: TownRef, tile: TileIndex, mut house: HouseID) {
         // The northernmost tile of the house is the main house.
-        let tile = TileIndex::from_base(
-            tile.base()
-                .wrapping_add_signed(self.get_house_north_part(&mut house)),
-        );
+        let tile = tile + self.get_house_north_part(&mut house);
         let flags = self.building_flags(house);
         // Remove population from the town if the house is finished.
         if (self.h.completed)(tile.base()) {
@@ -1486,10 +1480,7 @@ impl<'a> House<'a> {
         let r = self.s.random() as u16;
         let map = self.map();
         // Do the callback, start at northern tile.
-        let north = TileIndex::from_base(
-            tile.base()
-                .wrapping_add_signed(self.get_house_north_part(&mut id)),
-        );
+        let north = tile + self.get_house_north_part(&mut id);
         let flags = self.building_flags(id);
         let town = (self.h.town)(tile.base());
         // `DoTriggerHouseAnimation_WatchedCargoAccepted`: run the callback for a single
@@ -1616,10 +1607,7 @@ impl<'a> House<'a> {
             }
             let mut house_type = (self.h.clean_type)(t.base());
             // Modifies 'house_type'!
-            let north_tile = TileIndex::from_base(
-                t.base()
-                    .wrapping_add_signed(self.get_house_north_part(&mut house_type)),
-            );
+            let north_tile = t + self.get_house_north_part(&mut house_type);
             let id = u32::from(house_type);
             if t == north_tile {
                 let flags = self.building_flags(house_type);

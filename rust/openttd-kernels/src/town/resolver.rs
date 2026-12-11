@@ -567,9 +567,7 @@ unsafe fn get_distance_from_nearby_house(
     let mut start_house = start_house;
     let leaves = unsafe { &*s.towns };
     // modifies 'start_house'!
-    let start_north_tile = start_tile
-        .base()
-        .wrapping_add_signed(house::get_house_north_part(leaves, &mut start_house, map));
+    let start_north_tile = start_tile + house::get_house_north_part(leaves, &mut start_house, map);
     let size_y = crate::map_func::World::new(unsafe { &*s.shared }).size_y();
     let mut spiral = crate::spiral::square(
         map.tile_x(start_tile),
@@ -587,10 +585,7 @@ unsafe fn get_distance_from_nearby_house(
             // must be one from a grf file
             // Always ignore origin house
             if hs.has_file
-                && start_north_tile
-                    != tile
-                        .base()
-                        .wrapping_add_signed(house::get_house_north_part(leaves, &mut house, map))
+                && start_north_tile != tile + house::get_house_north_part(leaves, &mut house, map)
             {
                 let matched = match searchtype {
                     0 => {
@@ -639,7 +634,8 @@ pub(crate) unsafe fn house_get_variable(
     let scope = unsafe { *scope };
     let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
-    if TileIndex::from_base(scope.tile) == TileIndex::INVALID {
+    let tile = TileIndex::from_base(scope.tile);
+    if tile == TileIndex::INVALID {
         // House does not yet exist, nor is it being planned to exist. Provide some default values instead.
         return match variable {
             // Construction stage.
@@ -662,29 +658,23 @@ pub(crate) unsafe fn house_get_variable(
     }
     let dimensions = OnceCell::new();
     let map = || *dimensions.get_or_init(|| Map::from_log_x((l.map_log_x)()));
-    let tile = scope.tile;
-    let is_house = |tile: u32| {
-        crate::map_func::World::new(shared)
-            .is_tile_type(TileIndex::from_base(tile), TileType::MP_HOUSE)
+    let is_house = |tile: TileIndex| {
+        crate::map_func::World::new(shared).is_tile_type(tile, TileType::MP_HOUSE)
     };
     match variable {
         // Construction stage.
         0x40 => {
             let stage = if is_house(tile) {
-                u32::from((s.stage)(tile))
+                u32::from((s.stage)(tile.base()))
             } else {
                 0
             };
-            stage
-                | crate::tile_map::tile_hash_2bit(
-                    map().tile_x(TileIndex::from_base(tile)),
-                    map().tile_y(TileIndex::from_base(tile)),
-                ) << 2
+            stage | crate::tile_map::tile_hash_2bit(map().tile_x(tile), map().tile_y(tile)) << 2
         }
         // Building age.
         0x41 => {
             if is_house(tile) {
-                (s.age)(tile) as u32
+                (s.age)(tile.base()) as u32
             } else {
                 0
             }
@@ -693,14 +683,12 @@ pub(crate) unsafe fn house_get_variable(
         0x42 => {
             let map = map();
             u32::from(
-                unsafe {
-                    super::get_town_radius_group(scope.town.owner, TileIndex::from_base(tile), map)
-                }
-                .to_underlying(),
+                unsafe { super::get_town_radius_group(scope.town.owner, tile, map) }
+                    .to_underlying(),
             )
         }
         // Terrain type.
-        0x43 => (shared.terrain_type)(tile),
+        0x43 => (shared.terrain_type)(tile.base()),
         // Number of this type of building on the map.
         0x44 => unsafe {
             get_num_houses(
@@ -714,16 +702,13 @@ pub(crate) unsafe fn house_get_variable(
         // Current animation frame.
         0x46 => {
             if is_house(tile) {
-                u32::from(World::new(shared).get_animation_frame(TileIndex::from_base(tile)))
+                u32::from(World::new(shared).get_animation_frame(tile))
             } else {
                 0
             }
         }
         // Position of the house.
-        0x47 => {
-            map().tile_y(TileIndex::from_base(tile)) << 16
-                | map().tile_x(TileIndex::from_base(tile))
-        }
+        0x47 => map().tile_y(tile) << 16 | map().tile_x(tile),
         // Building counts for old houses with id = parameter.
         0x60 => {
             if parameter < u32::from(NEW_HOUSE_OFFSET) {
@@ -758,7 +743,7 @@ pub(crate) unsafe fn house_get_variable(
             get_nearby_tile(
                 &World::new(shared),
                 parameter as u8,
-                TileIndex::from_base(tile),
+                tile,
                 true,
                 Axis::INVALID_AXIS,
             )
@@ -771,13 +756,12 @@ pub(crate) unsafe fn house_get_variable(
             let tile = get_nearby_tile(
                 &World::new(shared),
                 parameter as u8,
-                TileIndex::from_base(tile),
+                tile,
                 true,
                 Axis::INVALID_AXIS,
-            )
-            .base();
+            );
             if is_house(tile) {
-                u32::from(World::new(shared).get_animation_frame(TileIndex::from_base(tile)))
+                u32::from(World::new(shared).get_animation_frame(tile))
             } else {
                 0
             }
@@ -786,28 +770,21 @@ pub(crate) unsafe fn house_get_variable(
         0x64 => unsafe { acceptance_history(s, scope, ro, parameter, map()) },
         // Distance test for some house types.
         0x65 => unsafe {
-            get_distance_from_nearby_house(
-                s,
-                parameter as u8,
-                TileIndex::from_base(scope.tile),
-                scope.house_id,
-                map(),
-            )
+            get_distance_from_nearby_house(s, parameter as u8, tile, scope.house_id, map())
         },
         // Class and ID of nearby house tile.
         0x66 => {
             let testtile = get_nearby_tile(
                 &World::new(shared),
                 parameter as u8,
-                TileIndex::from_base(tile),
+                tile,
                 true,
                 Axis::INVALID_AXIS,
-            )
-            .base();
+            );
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let nearby_house_id = (unsafe { &*l.houses }.house_type)(testtile);
+            let nearby_house_id = (unsafe { &*l.houses }.house_type)(testtile.base());
             let hs = (s.nearby_spec)(nearby_house_id);
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
@@ -834,15 +811,14 @@ pub(crate) unsafe fn house_get_variable(
             let testtile = get_nearby_tile(
                 &World::new(shared),
                 parameter as u8,
-                TileIndex::from_base(tile),
+                tile,
                 true,
                 Axis::INVALID_AXIS,
-            )
-            .base();
+            );
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let house = (unsafe { &*l.houses }.house_type)(testtile);
+            let house = (unsafe { &*l.houses }.house_type)(testtile.base());
             if house < NEW_HOUSE_OFFSET {
                 0
             } else {
@@ -884,12 +860,10 @@ unsafe fn acceptance_history(
     let register = get_register(0x100) as u32;
     let x_offs = gb(register, 0, 8) as i8;
     let y_offs = gb(register, 8, 8) as i8;
-    let offset = map
-        .diff(i32::from(x_offs), i32::from(y_offs))
-        .cast_unsigned();
+    let offset = map.diff(i32::from(x_offs), i32::from(y_offs));
     let shared = unsafe { &*s.shared };
     let tile = map.wrap_to_map(
-        TileIndex::from_base(scope.tile.wrapping_add(offset)),
+        TileIndex::from_base(scope.tile) + offset,
         crate::map_func::World::new(shared).size_y(),
     );
     let c = crate::station::Ctx::from_shared(shared);

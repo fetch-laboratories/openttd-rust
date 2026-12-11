@@ -948,24 +948,20 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
         if is_steep_slope(refused) {
             return true;
         }
-        let t = complement_slope(current, |ok| crate::services_assert::check(ok)).to_underlying();
-        if refused.to_underlying() & Slope::SLOPE_W.to_underlying() != 0
-            && t & Slope::SLOPE_NW.to_underlying() != 0
+        let t = complement_slope(current, |ok| crate::services_assert::check(ok));
+        if refused & Slope::SLOPE_W != Slope::SLOPE_FLAT && t & Slope::SLOPE_NW != Slope::SLOPE_FLAT
         {
             return true;
         }
-        if refused.to_underlying() & Slope::SLOPE_S.to_underlying() != 0
-            && t & Slope::SLOPE_NE.to_underlying() != 0
+        if refused & Slope::SLOPE_S != Slope::SLOPE_FLAT && t & Slope::SLOPE_NE != Slope::SLOPE_FLAT
         {
             return true;
         }
-        if refused.to_underlying() & Slope::SLOPE_E.to_underlying() != 0
-            && t & Slope::SLOPE_SW.to_underlying() != 0
+        if refused & Slope::SLOPE_E != Slope::SLOPE_FLAT && t & Slope::SLOPE_SW != Slope::SLOPE_FLAT
         {
             return true;
         }
-        if refused.to_underlying() & Slope::SLOPE_N.to_underlying() != 0
-            && t & Slope::SLOPE_SE.to_underlying() != 0
+        if refused & Slope::SLOPE_N != Slope::SLOPE_FLAT && t & Slope::SLOPE_SE != Slope::SLOPE_FLAT
         {
             return true;
         }

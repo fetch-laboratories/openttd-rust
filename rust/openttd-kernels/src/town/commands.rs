@@ -273,7 +273,7 @@ impl<'a> Commands<'a> {
             let c = unsafe { &*self.f.command };
             let avail = crate::company::get_available_money(c.shared, c.finance, cid);
             // Check the action bits for validity and if they are valid add them.
-            for cur in (0..TownAction::End.to_underlying()).map(TownAction::from_underlying) {
+            for cur in TownAction::range(TownAction::AdvertiseSmall, TownAction::End) {
                 // Is the company prohibited from bribing?
                 if cur == TownAction::Bribe {
                     // Company can't bribe if setting is disabled.
@@ -732,7 +732,6 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         tae: effect,
         goal,
     } = cmd;
-    let id = town_id.base();
     let c = unsafe { Commands::new(s) };
     if c.current_company() != CompanyID::DEITY {
         c.error(out);
@@ -754,8 +753,8 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         unsafe {
             (*t.state).simulation.goal[usize::from(effect.to_underlying())] = goal;
         }
-        c.growth(t).update_town_growth(TownID::from_base(id));
-        (s.invalidate_view)(id);
+        c.growth(t).update_town_growth(town_id);
+        (s.invalidate_view)(town_id.base());
         w::hit(w::TOWN_COMMAND_GOAL);
     }
     (c.cost.zero)(out);
@@ -818,16 +817,15 @@ pub(crate) unsafe fn cmd_town_set_text(
     cmd: CmdTownSetText,
 ) {
     let CmdTownSetText { town_id, text } = cmd;
-    let id = town_id.base();
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, TownID::from_base(id)) else {
+    let Some(t) = c.deity(out, town_id) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
             set_town_text(t.state, text);
         }
-        (s.invalidate_view)(id);
+        (s.invalidate_view)(town_id.base());
         w::hit(w::TOWN_COMMAND_TEXT);
     }
     (c.cost.zero)(out);
@@ -865,14 +863,13 @@ pub(crate) unsafe fn cmd_town_growth_rate(
         town_id,
         growth_rate: rate,
     } = cmd;
-    let id = town_id.base();
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, TownID::from_base(id)) else {
+    let Some(t) = c.deity(out, town_id) else {
         return;
     };
     if flags.test(DoCommandFlag::Execute) {
-        c.growth(t).town_growth_rate(TownID::from_base(id), rate);
-        (s.invalidate_view)(id);
+        c.growth(t).town_growth_rate(town_id, rate);
+        (s.invalidate_view)(town_id.base());
         w::hit(w::TOWN_COMMAND_RATE);
     }
     (c.cost.zero)(out);
@@ -914,12 +911,12 @@ pub(crate) unsafe fn cmd_town_rating(
         company_id,
         rating,
     } = cmd;
-    let (id, company) = (town_id.base(), company_id.base());
+
     let c = unsafe { Commands::new(s) };
-    let Some(t) = c.deity(out, TownID::from_base(id)) else {
+    let Some(t) = c.deity(out, town_id) else {
         return;
     };
-    if !(c.shared.company_valid)(company) {
+    if !(c.shared.company_valid)(company_id.base()) {
         c.error(out);
         return;
     }
@@ -931,7 +928,7 @@ pub(crate) unsafe fn cmd_town_rating(
     ) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
-            (*t.state).simulation.ratings[usize::from(company)] = rating;
+            (*t.state).simulation.ratings[usize::from(company_id.base())] = rating;
         }
         invalidate_window_data(
             WindowClass::WC_TOWN_AUTHORITY,
@@ -982,7 +979,6 @@ pub(crate) unsafe fn cmd_expand_town(
         grow_amount: amount,
         modes,
     } = cmd;
-    let id = town_id.base();
     let c = unsafe { Commands::new(s) };
     if (!(unsafe { &*c.f.growth }.environment.editor)() && c.current_company() != CompanyID::DEITY)
         || modes.none()
@@ -990,7 +986,7 @@ pub(crate) unsafe fn cmd_expand_town(
         c.error(out);
         return;
     }
-    let t = c.resolve(TownID::from_base(id));
+    let t = c.resolve(town_id);
     if t.shell.is_null() {
         c.error(out);
         return;
@@ -998,7 +994,7 @@ pub(crate) unsafe fn cmd_expand_town(
     if flags.test(DoCommandFlag::Execute) {
         let mut e = c.growth(t);
         e.road = road;
-        e.expand_town(TownID::from_base(id), amount, modes);
+        e.expand_town(town_id, amount, modes);
         w::hit(w::TOWN_COMMAND_EXPAND);
     }
     (c.cost.zero)(out);
@@ -1029,14 +1025,13 @@ pub(crate) unsafe fn cmd_delete_town(
     flags: DoCommandFlags,
     cmd: CmdDeleteTown,
 ) {
-    let id = cmd.town_id.base();
     let c = unsafe { Commands::new(s) };
     let growth = unsafe { &*c.f.growth };
     if !(growth.environment.editor)() && !crate::genworld::generating() {
         c.error(out);
         return;
     }
-    let t = c.resolve(TownID::from_base(id));
+    let t = c.resolve(cmd.town_id);
     if t.shell.is_null() {
         c.error(out);
         return;
@@ -1074,7 +1069,6 @@ pub(crate) unsafe fn cmd_do_town_action(
     cmd: CmdDoTownAction,
 ) {
     let CmdDoTownAction { town_id, action } = cmd;
-    let id = town_id.base();
     let c = unsafe { Commands::new(s) };
     let t = c.resolve(town_id);
     if t.shell.is_null()
@@ -1093,7 +1087,7 @@ pub(crate) unsafe fn cmd_do_town_action(
         return;
     }
     if flags.test(DoCommandFlag::Execute) {
-        (unsafe { &*c.f.growth }.dirty_authority)(u32::from(id));
+        (unsafe { &*c.f.growth }.dirty_authority)(u32::from(town_id.base()));
         w::hit(w::TOWN_COMMAND_ACTION);
     }
     (c.cost.expense_money)(

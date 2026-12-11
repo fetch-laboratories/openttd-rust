@@ -63,6 +63,7 @@ use crate::slope_func::{
 };
 use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
+use crate::timer_game_calendar::CalendarYear;
 use crate::timer_game_tick::TOWN_GROWTH_TICKS;
 use crate::town_type::{
     RATING_GROWTH_MAXIMUM, RATING_GROWTH_UP_STEP, RATING_MAXIMUM, RATING_MINIMUM,
@@ -181,6 +182,7 @@ impl TownRatingCheckType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownAction(pub u8);
 crate::enum_type::impl_underlying!(TownAction, u8);
+crate::enum_type::impl_increment!(TownAction, u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownAction enumerators"
@@ -3051,8 +3053,10 @@ impl Engine<'_> {
             {
                 continue;
             }
-            let year = crate::timer_game_common::calendar_year().base();
-            if year < hs.min_year || year > hs.max_year {
+            let year = crate::timer_game_common::calendar_year();
+            if year < CalendarYear::from_base(hs.min_year)
+                || year > CalendarYear::from_base(hs.max_year)
+            {
                 continue;
             }
             /* Special houses that there can be only one of. */
@@ -3508,9 +3512,8 @@ pub(crate) unsafe fn change_town_rating(
     {
         return;
     }
-    let company = company.base();
     // SAFETY: Valid company, immediate read through original scratch precedence.
-    let mut rating = unsafe { get_rating(state, t.shell, CompanyID::from_base(company)) };
+    let mut rating = unsafe { get_rating(state, t.shell, company) };
     if add < 0 {
         if rating > maximum {
             rating = rating.wrapping_add(add).max(maximum);
@@ -3532,9 +3535,9 @@ pub(crate) unsafe fn change_town_rating(
         // SAFETY: Field writes finish before native window invalidation.
         unsafe {
             let mut have_ratings = CompanyMask::from_base((*state).simulation.have_ratings);
-            have_ratings.set(CompanyID::from_base(company));
+            have_ratings.set(company);
             (*state).simulation.have_ratings = have_ratings.base();
-            (*state).simulation.ratings[usize::from(company)] = rating as i16;
+            (*state).simulation.ratings[usize::from(company.base())] = rating as i16;
         }
         (leaves.dirty_authority)(u32::from(t.id.base()));
     }
