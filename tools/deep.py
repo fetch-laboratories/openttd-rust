@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict, cast
 
 import vcs
 from validation_execution import run_logged
@@ -217,6 +217,52 @@ def summarize(result: Result, commit: str) -> None:
     )
 
 
+class MemberState(TypedDict):
+    """A member in `run.json`: running or done, across the calls that ran it."""
+
+    done: bool
+    run_dir: str | None
+    logs: list[str]
+    seconds: float
+    # Full calls in a row that cut the member without a new result.
+    streak: int
+    result: dict[str, Any] | None
+
+
+class CallEntry(TypedDict):
+    """A call in `run.json`; one killed from outside has no end."""
+
+    started_at: str
+    ended_at: str | None
+    seconds: float | None
+    exit: int | None
+    ended: str | None
+    members: list[str]
+    refusal: NotRequired[str]
+    # The log of a member attempt the call refused, kept off the member.
+    log: NotRequired[str]
+
+
+class CallIdentity(TypedDict):
+    jobs: int
+    selectors: list[str]
+    selected_members: list[str]
+    member_names: list[str]
+
+
+class RunRecord(CallIdentity):
+    """`run.json` beside a deep run's logs."""
+
+    version: int
+    commit: str
+    started_at: str
+    call_seconds: float
+    calls: list[CallEntry]
+    members: dict[str, MemberState]
+    # Why the run ended before its last member: the report is all that is left.
+    stopped: NotRequired[str]
+
+
 class Refusal(Exception):
     """A continuing call that is not the run's: nothing runs."""
 
@@ -294,7 +340,8 @@ class Caller:
     common_local: Path
     members: Sequence[Member]
     budget_end: float
-    identity: dict[str, Any]
+    seconds: float
+    identity: CallIdentity
 
 
 def run_deep(
@@ -324,6 +371,7 @@ def run_deep(
         common_local,
         members,
         time.monotonic() + options.seconds,
+        options.seconds,
         {
             "jobs": jobs,
             "selectors": list(selectors),
@@ -348,7 +396,7 @@ def start_run(caller: Caller, selected: Sequence[Member], seconds: float) -> int
         out = caller.local / "deep" / f"{stamp}-{commit[:12]}"
         out.mkdir(parents=True)
         simulation = caller.local / "simulation"
-        record: dict[str, Any] = {
+        record: RunRecord = {
             "version": RECORD_VERSION,
             "commit": commit,
             "started_at": stamp,
@@ -374,17 +422,8 @@ def start_run(caller: Caller, selected: Sequence[Member], seconds: float) -> int
 
 
 def continue_run(caller: Caller) -> int:
-    """The newest run, unless it is finished, another call holds the lock or
-    this call is not the run's."""
-    out = newest_run(caller.local)
-    if out is None or (out / "report.json").is_file():
-        print(
-            f"deep --continue refused: no run record under {caller.local / 'deep'}"
-            if out is None
-            else f"deep --continue refused: the newest run {out.name} has its "
-            "report; start a new run with deep"
-        )
-        return REFUSAL
+    """The newest run, chosen under the lock, unless it is finished, another
+    call holds the lock or this call is not the run's."""
     with waiting_run(caller.common_local / LOCK_NAME, caller.budget_end) as acquired:
         if not acquired:
             print(
@@ -393,7 +432,16 @@ def continue_run(caller: Caller) -> int:
                 flush=True,
             )
             return UNFINISHED_RUN
-        record = json.loads((out / RECORD).read_text())
+        out = newest_run(caller.local)
+        if out is None or (out / "report.json").is_file():
+            print(
+                f"deep --continue refused: no run record under {caller.local / 'deep'}"
+                if out is None
+                else f"deep --continue refused: the newest run {out.name} has its "
+                "report; start a new run with deep"
+            )
+            return REFUSAL
+        record = cast(RunRecord, json.loads((out / RECORD).read_text()))
         try:
             check_continuation(caller.root, record, caller.identity)
         except Refusal as refusal:
@@ -416,9 +464,7 @@ def continue_run(caller: Caller) -> int:
         return DeepCall(caller, out, record).run()
 
 
-def check_continuation(
-    root: Path, record: dict[str, Any], identity: dict[str, Any]
-) -> None:
+def check_continuation(root: Path, record: RunRecord, identity: CallIdentity) -> None:
     """Decision 7 of #893's plan: the tip, the checkout, the call, the record."""
     if record.get("version") != RECORD_VERSION:
         raise Refusal(
@@ -430,9 +476,13 @@ def check_continuation(
         raise Refusal(f"commit: recorded {record['commit']}, now {head}")
     if status := git(root, "status", "--short"):
         raise Refusal(f"checkout: recorded clean, now {status}")
-    for key in ("jobs", "selectors", "selected_members"):
-        if record[key] != identity[key]:
-            raise Refusal(f"{key}: recorded {record[key]!r}, now {identity[key]!r}")
+    for key, now in (
+        ("jobs", identity["jobs"]),
+        ("selectors", identity["selectors"]),
+        ("selected_members", identity["selected_members"]),
+    ):
+        if record.get(key) != now:
+            raise Refusal(f"{key}: recorded {record.get(key)!r}, now {now!r}")
 
 
 def scenario_progress(run_dir: str | None) -> tuple[int, list[str]]:
@@ -460,10 +510,12 @@ class Attempt:
     member: Member
     command: list[str]
     commit: str
-    state: dict[str, Any]
+    state: MemberState
     log: Path
+    # The member started the call with its whole budget (decision 6).
     from_start: bool
     progress_before: int
+    seconds_before: float
     before: SourceState
     code: int = 1
     stopped: bool = False
@@ -476,11 +528,11 @@ class Attempt:
 class DeepCall:
     """One call of a run: the members not done yet, in `DEEP_SET`'s order."""
 
-    def __init__(self, caller: Caller, out: Path, record: dict[str, Any]) -> None:
+    def __init__(self, caller: Caller, out: Path, record: RunRecord) -> None:
         self.root, self.out, self.record = caller.root, out, record
         self.members = caller.members
         self.by_name = {member.name: member for member in caller.members}
-        self.budget_end = caller.budget_end
+        self.budget_end, self.seconds = caller.budget_end, caller.seconds
         self.env = dict(os.environ, PYTHONUNBUFFERED="1")
 
     def save(self) -> None:
@@ -492,7 +544,7 @@ class DeepCall:
             if earlier["ended_at"] is None and earlier["ended"] is None:
                 earlier["ended"] = "killed"
         self.index = len(calls)
-        self.call: dict[str, Any] = {
+        self.call: CallEntry = {
             "started_at": utc_now(),
             "ended_at": None,
             "seconds": None,
@@ -505,7 +557,7 @@ class DeepCall:
         self.started = time.monotonic()
         outcome = "finished"
         for name in self.record["selected_members"]:
-            if self.record["members"][name]["done"]:
+            if self.record["members"][name]["done"] or "stopped" in self.record:
                 continue
             if self.budget_end - time.monotonic() <= 0:
                 outcome = "cut"
@@ -533,7 +585,10 @@ class DeepCall:
         refused = re.findall(rf"^{REFUSED} .*$", text, re.M)
         if attempt.coherent and not attempt.stopped and refused:
             print(f"deep: {member.name}: {refused[-1]}", flush=True)
-            self.call["refusal"] = refused[-1]
+            # Decision 7: the record gains the refused call and nothing else.
+            attempt.state["seconds"] = attempt.seconds_before
+            attempt.state["logs"].remove(str(attempt.log))
+            self.call["refusal"], self.call["log"] = refused[-1], str(attempt.log)
             return "refused"
         after = source_state(self.root)
         drifted = after.commit != self.record["commit"] or bool(after.status)
@@ -542,13 +597,20 @@ class DeepCall:
         )
         if cut and not drifted:
             return self.cut(attempt)
+        if not attempt.coherent or drifted:
+            # A later call publishes the report and runs no further member.
+            self.record["stopped"] = f"source drift at {member.name}"
+            self.conclude(attempt, after, cut)
+            return "drift"
         self.conclude(attempt, after, cut)
-        return "drift" if not attempt.coherent or drifted else "done"
+        return "done"
 
     def launch(self, member: Member) -> Attempt:
         state = self.record["members"][member.name]
-        from_start = not self.call["members"]
+        left = self.budget_end - time.monotonic()
+        from_start = not self.call["members"] and left >= self.seconds - DEADLINE_MARGIN
         self.call["members"].append(member.name)
+        seconds_before = state["seconds"]
         if not member.continues:
             # A member that reruns whole keeps nothing of a cut attempt.
             state["logs"], state["seconds"] = [], 0.0
@@ -570,6 +632,7 @@ class DeepCall:
             log,
             from_start,
             progress_before,
+            seconds_before,
             before,
         )
 
@@ -642,6 +705,10 @@ class DeepCall:
             self.save()
             return "cut"
         result = self.result(attempt, attempt.code)
+        if attempt.member.continues and not left and not progress_after:
+            # The child never recorded its list: the build or the sanitized
+            # Cargo tests outlasted both calls. The driver lists it.
+            left = self.listing(attempt)
         result.problems.append(
             f"no progress in two calls: {len(left)} scenarios never ran to a "
             f"result: {', '.join(left)}"
@@ -650,6 +717,20 @@ class DeepCall:
         )
         self.done(attempt, result)
         return "done"
+
+    def listing(self, attempt: Attempt) -> list[str]:
+        try:
+            listed = subprocess.run(
+                [*attempt.command, "--list"],
+                cwd=self.root,
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        return listed.stdout.split() if listed.returncode == 0 else []
 
     def end(self, code: int, ended: str) -> int:
         self.call.update(
@@ -677,9 +758,9 @@ class DeepCall:
     def report(self) -> int:
         record = self.record
         results = [
-            record["members"][name]["result"]
+            result
             for name in record["selected_members"]
-            if record["members"][name]["done"]
+            if (result := record["members"][name]["result"]) is not None
         ]
         selectors = record["selectors"]
         rotation = len(record["selected_members"]) < len(self.members)

@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -69,12 +69,17 @@ from urllib.parse import quote
 sys.path.insert(0, TOOLS)
 from simulation import continuation
 drop = os.environ["FAKE_DROP"]
+path = os.path.join(drop, "control.json")
+control = json.load(open(path)) if os.path.exists(path) else {}
+names = control.get("scenarios", ["a", "b", "c", "d"])
+if "--list" in sys.argv:
+    print(" ".join(names))
+    sys.exit(0)
 value = lambda name: next(a.split("=", 1)[1] for a in sys.argv if a.startswith(name + "="))
 run_dir, deadline = value("--run-dir"), float(value("--deadline"))
 member = os.path.basename(run_dir).split("-", 1)[1]
-path = os.path.join(drop, "control.json")
-control = json.load(open(path)) if os.path.exists(path) else {}
 control = {**control, **control.get(member, {})}
+continuation.own_group()
 def note(*row):
     with open(os.path.join(drop, "events.jsonl"), "a") as log:
         print(json.dumps([member, *row]), file=log)
@@ -82,13 +87,15 @@ note("pid", os.getpid())
 if control.get("refuse"):
     print("Continue refused: " + control["refuse"], flush=True)
     sys.exit(2)
+if control.get("no_record"):  # the build outlasted the call: no child list yet
+    print("Unfinished: all scenarios", flush=True)
+    sys.exit(3)
 report = os.path.join(run_dir, "report.json")
 if os.path.exists(report):
     print("Report: " + report, flush=True)
     sys.exit(0 if json.load(open(report))["passed"] else 1)
 results = os.path.join(run_dir, "results")
 os.makedirs(results, exist_ok=True)
-names = control.get("scenarios", ["a", "b", "c", "d"])
 if not os.path.exists(os.path.join(run_dir, "run.json")):
     json.dump(dict(scenarios=names), open(os.path.join(run_dir, "run.json"), "w"))
 result = lambda name: os.path.join(results, quote(name, safe="") + ".json")
@@ -693,6 +700,7 @@ class DeepTests(unittest.TestCase):
         for field_name, (change, undo, options) in cases.items():
             with self.subTest(field_name):
                 before = len(self.record()["calls"])
+                members = self.record()["members"]
                 change()
                 try:
                     code, output = self.run_deep(resume=True, **options)
@@ -708,7 +716,9 @@ class DeepTests(unittest.TestCase):
                 calls = self.record()["calls"]
                 self.assertEqual(len(calls), before + 1)
                 self.assertEqual(calls[-1]["ended"], "refused")
+                self.assertEqual(self.record()["members"], members)
         self.assertEqual(self.invocations(), [])
+        self.assertIn("simulate-soak.", self.record()["calls"][-1]["log"])
         with patch.object(self, "local", self.root / ".local-none"):
             code, output = self.run_deep(resume=True)
         self.assertEqual(code, 2)
@@ -851,6 +861,95 @@ class DeepTests(unittest.TestCase):
                 return
             threading.Event().wait(0.05)
         self.fail(f"still alive: {[pid for pid in pids if alive(pid)]}")
+
+    def test_a_report_published_while_waiting_is_not_continued(self) -> None:
+        """Review finding 2: the run is chosen under the lock."""
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(stop_after=1)
+        self.assertEqual(self.run_deep()[0], 3)
+        (path,) = (self.local / "deep").glob("*/run.json")
+        waiting = deep.waiting_run
+
+        @contextlib.contextmanager
+        def published(lock: Path, until: float) -> Generator[bool]:
+            (path.parent / "report.json").write_text("{}")
+            with waiting(lock, until) as acquired:
+                yield acquired
+
+        with (
+            patch.object(deep, "waiting_run", published),
+            patch.object(deep.DeepCall, "run", side_effect=AssertionError("ran")),
+        ):
+            code, output = self.run_deep(resume=True)
+        self.assertEqual(code, 2)
+        self.assertIn("has its report", output)
+
+    def test_a_drift_stop_survives_a_kill_before_the_report(self) -> None:
+        """Review finding 3: the stop is in the record, not only in the call."""
+        self.members = (
+            self.plain("simulate-threaded"),
+            deep.Member("simulate-tsan", self.sentinel),
+        )
+        with (
+            patch.object(deep.DeepCall, "report", side_effect=Killed),
+            self.assertRaises(Killed),
+        ):
+            self.run_deep(["dirty"])
+        (self.root / "source.txt").write_text("original")
+        self.assertEqual(self.run_deep(["dirty"], resume=True)[0], 1)
+        report = json.loads(self.report_path().read_text())
+        self.assertEqual([r["name"] for r in report["results"]], ["simulate-threaded"])
+        self.assertIn("dirty after", report["results"][0]["problems"][0])
+
+    def test_a_direct_child_stops_only_its_own_group(self) -> None:
+        """Review finding 6: a stop does not reach the invoking process group."""
+        sibling = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(sibling.kill)
+        child = subprocess.run(
+            [
+                sys.executable,
+                str(self.whole),
+                f"--run-dir={self.local / 'simulation/20260101T000000Z-simulate-soak'}",
+                "--deadline=1",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertIn("Unfinished: 4 scenarios", child.stdout)
+        self.assertIsNone(sibling.poll())
+
+    def test_a_member_without_a_child_list_is_named_by_the_driver(self) -> None:
+        """Review finding 7: the build outlasting two calls names the set."""
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(no_record=True)
+        self.assertEqual(self.run_deep()[0], 3)
+        self.assertEqual(self.run_deep(resume=True)[0], 1)
+        whole = json.loads(self.report_path().read_text())["results"][0]
+        self.assertIn(
+            "4 scenarios never ran to a result: a, b, c, d", whole["problems"][0]
+        )
+
+    def test_a_call_that_waited_for_the_lock_is_no_strike(self) -> None:
+        """Review finding 7: only a member with the whole budget counts a cut."""
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(stop_after=0)
+        waiting = deep.waiting_run
+
+        @contextlib.contextmanager
+        def late(lock: Path, until: float) -> Generator[bool]:
+            threading.Event().wait(1.5)
+            with waiting(lock, until) as acquired:
+                yield acquired
+
+        with patch.object(deep, "DEADLINE_MARGIN", 1):
+            self.assertEqual(self.run_deep(call_seconds=60)[0], 3)
+            with patch.object(deep, "waiting_run", late):
+                for _ in range(2):
+                    self.assertEqual(self.run_deep(resume=True, call_seconds=2)[0], 3)
+        self.assertEqual(self.record()["members"]["simulate-soak"]["streak"], 1)
+        self.assertFalse(self.record()["members"]["simulate-soak"]["done"])
 
     def test_budget_ends_the_call_through_the_real_nesting(self) -> None:
         self.members = (self.continuing(driver=True), self.plain("simulate-threaded"))
