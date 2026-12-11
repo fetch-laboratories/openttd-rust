@@ -244,11 +244,11 @@ pub(crate) fn runtime() -> &'static Services {
 impl Services {
     /// `AirportTileSpec::animation.triggers`.
     fn animation_triggers(&self, ats: *const AirportTileSpec) -> AirportAnimationTriggers {
-        AirportAnimationTriggers((self.animation_triggers)(ats))
+        AirportAnimationTriggers::from_base((self.animation_triggers)(ats))
     }
     /// `st->index`.
     pub(crate) fn station_index(&self, st: *const BaseStation) -> StationID {
-        StationID((self.station_id)(st))
+        StationID::from_base((self.station_id)(st))
     }
     /// The shared table.
     #[allow(unsafe_code, reason = "the process-lifetime shared table")]
@@ -288,7 +288,7 @@ impl Services {
     fn index(&self, st: *const Station) -> StationID {
         // SAFETY: The command table points at the process-lifetime station table.
         let stations = unsafe { &*self.commands().station };
-        StationID((stations.graphs.station_id)(st.cast()))
+        StationID::from_base((stations.graphs.station_id)(st.cast()))
     }
 }
 
@@ -331,14 +331,14 @@ pub(crate) fn airport_spec_is_available(spec: *const AirportSpec, s: &Services) 
     if !(s.shared().specs().airport().substitute().enabled)(spec) {
         return false;
     }
-    if crate::timer_game_common::calendar_year() < CalendarYear((s.min_year)(spec)) {
+    if crate::timer_game_common::calendar_year() < CalendarYear::from_base((s.min_year)(spec)) {
         return false;
     }
     // SAFETY: The settings table names the live game settings.
     if unsafe { s.shared().settings().never_expire_airports.read() } {
         return true;
     }
-    crate::timer_game_common::calendar_year() <= CalendarYear((s.max_year)(spec))
+    crate::timer_game_common::calendar_year() <= CalendarYear::from_base((s.max_year)(spec))
 }
 
 /// `AirportSpec::IsWithinMapBounds`: check if the airport would be within the map bounds at
@@ -361,8 +361,10 @@ pub(crate) fn airport_spec_is_within_map_bounds(
     let mut w = size.w;
     let mut h = size.h;
     let rotation = (c.airport_layout)(spec, table).rotation;
-    if crate::direction_type::Direction(rotation) == crate::direction_type::Direction::DIR_E
-        || crate::direction_type::Direction(rotation) == crate::direction_type::Direction::DIR_W
+    if crate::direction_type::Direction::from_underlying(rotation)
+        == crate::direction_type::Direction::DIR_E
+        || crate::direction_type::Direction::from_underlying(rotation)
+            == crate::direction_type::Direction::DIR_W
     {
         std::mem::swap(&mut w, &mut h);
     }
@@ -414,7 +416,7 @@ pub unsafe extern "C" fn openttd_rust_airport_in_bounds_abi(
     u8::from(airport_spec_is_within_map_bounds(
         spec,
         table,
-        TileIndex(tile),
+        TileIndex::from_base(tile),
         unsafe { &*s },
     ))
 }
@@ -430,7 +432,7 @@ pub unsafe extern "C" fn openttd_rust_airport_get_spec(
     s: *const Services,
 ) -> *const AirportSpec {
     // SAFETY: The caller's contract.
-    crate::station_base::airport_get_spec(TileIndex(tile), || kind, unsafe { &*s })
+    crate::station_base::airport_get_spec(TileIndex::from_base(tile), || kind, unsafe { &*s })
 }
 
 /// `AirportTileSpec::Get`: retrieve airport tile spec for the given airport tile
@@ -440,7 +442,7 @@ pub(crate) fn airport_tile_spec_get(gfx: StationGfx, s: &Services) -> *const Air
     /* should be assert(gfx < lengthof(tiles)), but that gives compiler warnings
      * since it's always true if the following holds: */
     const _: () = assert!(u8::MAX as u16 + 1 == NUM_AIRPORTTILES);
-    (s.tile_spec)(gfx.0)
+    (s.tile_spec)(gfx.base())
 }
 
 /// `AirportTileSpec::GetByTile`: retrieve airport tile spec for the given airport tile.
@@ -476,7 +478,7 @@ fn translated_airport_tile_id(
     if override_id == INVALID_AIRPORTTILE {
         gfx
     } else {
-        StationGfx(override_id as u8)
+        StationGfx::from_base(override_id as u8)
     }
 }
 /// `AirportTileSpec::Get(GetTranslatedAirportTileID(gfx))`, the spec
@@ -504,7 +506,7 @@ fn airport_tile_spec_get_translated(gfx: StationGfx, s: &Services) -> *const Air
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_airport_translate_tile(gfx: u8, s: *const Services) -> u8 {
     // SAFETY: The caller's contract.
-    get_translated_airport_tile_id(StationGfx(gfx), unsafe { &*s }).0
+    get_translated_airport_tile_id(StationGfx::from_base(gfx), unsafe { &*s }).base()
 }
 
 crate::abi::shared_records! {
@@ -612,12 +614,13 @@ impl AirportScopeResolver {
                 };
             }
 
-            0xF0 => return u32::from(s.commands().facilities(st.cast()).0),
+            0xF0 => return u32::from(s.commands().facilities(st.cast()).base()),
             0xFA => {
                 let station = crate::newgrf_station::services();
-                return crate::newgrf_station::clamp_build_date(CalendarDate(
-                    (station.build_date)(st.cast()),
-                ));
+                return crate::newgrf_station::clamp_build_date(CalendarDate::from_base((station
+                    .build_date)(
+                    st.cast(),
+                )));
             }
             _ => {}
         }
@@ -691,7 +694,7 @@ impl AirportScopeResolver {
                 storage,
                 grfid,
                 crate::newgrf::GrfSpecFeature::GSF_AIRPORTS,
-                TileIndex((s.commands().airport_tile)(st)),
+                TileIndex::from_base((s.commands().airport_tile)(st)),
             );
             (s.set_airport_psa)(st, psa.shell());
             psa
@@ -714,7 +717,14 @@ pub unsafe extern "C" fn openttd_rust_airport_scope_new(
     layout: u8,
 ) {
     // SAFETY: The caller's contract.
-    unsafe { scope.write(AirportScopeResolver::new(TileIndex(tile), st, spec, layout)) };
+    unsafe {
+        scope.write(AirportScopeResolver::new(
+            TileIndex::from_base(tile),
+            st,
+            spec,
+            layout,
+        ));
+    }
 }
 
 /// `AirportScopeResolver::GetVariable`, for the C++ scope.
@@ -879,7 +889,7 @@ pub unsafe extern "C" fn openttd_rust_airport_scope(
 ) -> *mut c_void {
     let s = runtime();
     airport_get_scope(
-        VarSpriteGroupScope(scope),
+        VarSpriteGroupScope::from_underlying(scope),
         own,
         // SAFETY: The caller's contract.
         || unsafe { get_town(s, airport_scope, native_town_holder(s, ro)) },
@@ -919,7 +929,8 @@ fn get_nearby_airport_tile_information(
         && world.is_airport(tile)
         && world.get_station_index(tile) == index;
 
-    (world.shared.nearby_tile_information)(tile.0, grf_version8) | u32::from(is_same_airport) << 8
+    (world.shared.nearby_tile_information)(tile.base(), grf_version8)
+        | u32::from(is_same_airport) << 8
 }
 
 /// `GetAirportTileIDAtOffset`: make an analysis of a tile and check whether it belongs to the
@@ -949,16 +960,16 @@ fn get_airport_tile_id_at_offset(
     let ats = airport_tile_spec_get(gfx, s);
     let specs = shared.specs().airport_tile();
 
-    if gfx.0 < NEW_AIRPORTTILE_OFFSET {
+    if gfx.base() < NEW_AIRPORTTILE_OFFSET {
         // Does it belongs to an old type?
         /* It is an old tile.  We have to see if it's been overridden */
         let override_id = (specs.substitute().override_id)(ats);
         if override_id == INVALID_AIRPORTTILE {
             // has it been overridden?
-            return 0xFF << 8 | u32::from(gfx.0); // no. Tag FF + the gfx id of that tile
+            return 0xFF << 8 | u32::from(gfx.base()); // no. Tag FF + the gfx id of that tile
         }
         /* Overridden */
-        let tile_ovr = airport_tile_spec_get(StationGfx(override_id as u8), s);
+        let tile_ovr = airport_tile_spec_get(StationGfx::from_base(override_id as u8), s);
 
         return if (specs.grfid)(tile_ovr) == cur_grfid {
             u32::from((specs.local_id)(tile_ovr)) // same grf file
@@ -1032,7 +1043,7 @@ impl AirportTileScopeResolver {
         let grffile = || unsafe { GRFFileRef::of(shared, (*ro).grffile) };
         match variable {
             /* Terrain type */
-            0x41 => (shared.terrain_type)(this_tile.0),
+            0x41 => (shared.terrain_type)(this_tile.base()),
 
             /* Current town zone of the tile in the nearest town */
             0x42 => {
@@ -1047,14 +1058,14 @@ impl AirportTileScopeResolver {
                             shared.map(),
                         )
                     }
-                    .0,
+                    .to_underlying(),
                 )
             }
 
             /* Position relative to most northern airport tile. */
             0x43 => crate::industry::resolver::get_relative_position(
                 this_tile,
-                TileIndex((s.commands().airport_tile)(st.cast())),
+                TileIndex::from_base((s.commands().airport_tile)(st.cast())),
                 shared.map(),
             ),
 
@@ -1129,7 +1140,7 @@ impl AirportTileScopeResolver {
         }) | if tile == TileIndex::INVALID {
             0
         } else {
-            u32::from((station.get_station_tile_random_bits)(tile.0)) << 16
+            u32::from((station.get_station_tile_random_bits)(tile.base())) << 16
         }
     }
 }
@@ -1146,7 +1157,7 @@ pub unsafe extern "C" fn openttd_rust_airport_tile_scope_new(
     tile: u32,
     st: *mut Station,
 ) {
-    let record = AirportTileScopeResolver::new(ats, TileIndex(tile), st, runtime());
+    let record = AirportTileScopeResolver::new(ats, TileIndex::from_base(tile), st, runtime());
     // SAFETY: The caller's contract.
     unsafe { scope.write(record) };
 }
@@ -1351,7 +1362,7 @@ pub extern "C" fn openttd_rust_airport_tile_scope(
     scope: u8,
 ) -> *mut c_void {
     airport_tile_get_scope(
-        VarSpriteGroupScope(scope),
+        VarSpriteGroupScope::from_underlying(scope),
         tiles_scope,
         airport_scope,
         default_scope,
@@ -1408,7 +1419,7 @@ pub(crate) fn animate_airport_tile(tile: TileIndex) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animate_airport(tile: u32) {
-    animate_airport_tile(TileIndex(tile));
+    animate_airport_tile(TileIndex::from_base(tile));
 }
 
 /// `DoTriggerAirportTileAnimation`: change the animation frame of the airport tile `tile` of
@@ -1432,7 +1443,7 @@ fn do_trigger_airport_tile_animation(
         st,
         tile,
         random,
-        u32::from(trigger.0) | var18_extra,
+        u32::from(trigger.to_underlying()) | var18_extra,
         0,
     );
     true
@@ -1457,8 +1468,8 @@ pub extern "C" fn openttd_rust_trigger_airport_tile_abi(
 ) -> u8 {
     u8::from(trigger_airport_tile_animation(
         st,
-        TileIndex(tile),
-        AirportAnimationTrigger(trigger),
+        TileIndex::from_base(tile),
+        AirportAnimationTrigger::from_underlying(trigger),
     ))
 }
 
@@ -1528,8 +1539,8 @@ pub extern "C" fn openttd_rust_trigger_airport_abi(
 ) -> u8 {
     u8::from(trigger_airport_animation(
         st,
-        AirportAnimationTrigger(trigger),
-        CargoType(cargo_type),
+        AirportAnimationTrigger::from_underlying(trigger),
+        CargoType::from_base(cargo_type),
     ))
 }
 
@@ -1579,7 +1590,7 @@ impl crate::newgrf_animation_base::AnimationBase for AirportTileAnimationBase {
         reason = "the capability widens the set's uint8_t storage to uint16_t"
     )]
     fn callback_mask(spec: *const AirportTileSpec) -> AirportTileCallbackMasks {
-        AirportTileCallbackMasks((runtime()
+        AirportTileCallbackMasks::from_base((runtime()
             .shared()
             .specs()
             .airport_tile()
@@ -1641,7 +1652,7 @@ pub unsafe extern "C" fn openttd_rust_can_engine_use_station_abi(
     s: *const Services,
 ) -> u8 {
     u8::from(crate::vehicle_func::can_engine_use_station(
-        crate::engine_type::EngineID(engine),
+        crate::engine_type::EngineID::from_base(engine),
         station,
         // SAFETY: The caller's contract.
         unsafe { &*s },
@@ -1673,9 +1684,10 @@ pub unsafe extern "C" fn openttd_rust_can_vehicle_use_station_abi(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_is_hangar_abi(tile: u32, s: *const Services) -> u8 {
     // SAFETY: The caller's contract.
-    u8::from(crate::station_map::is_hangar(TileIndex(tile), unsafe {
-        &*s
-    }))
+    u8::from(crate::station_map::is_hangar(
+        TileIndex::from_base(tile),
+        unsafe { &*s },
+    ))
 }
 
 /// `AirportClass`: the class registry of the airport specs.
@@ -1862,7 +1874,7 @@ mod tests {
         };
         for (gfx, spec, calls) in [(41, 41, 1), (40, 41, 2), (42, 42, 1)] {
             TILE_SPEC_CALLS.set(0);
-            let found = super::airport_tile_spec_get_translated(StationGfx(gfx), &s);
+            let found = super::airport_tile_spec_get_translated(StationGfx::from_base(gfx), &s);
             assert_eq!(
                 (gfx_of(found), TILE_SPEC_CALLS.get()),
                 (spec, calls),
@@ -1905,14 +1917,14 @@ mod tests {
         store(st, ptr::null(), 256, 7);
         assert_eq!(
             fixture::created(),
-            [(0, GrfSpecFeature::GSF_AIRPORTS.0, 0x0506)]
+            [(0, GrfSpecFeature::GSF_AIRPORTS.to_underlying(), 0x0506)]
         );
         assert!(!PSA.get().is_null());
         PSA.set(ptr::null_mut());
         store(st, file, 255, 393);
         assert_eq!(
             fixture::created(),
-            [(own, GrfSpecFeature::GSF_AIRPORTS.0, 0x0506)]
+            [(own, GrfSpecFeature::GSF_AIRPORTS.to_underlying(), 0x0506)]
         );
         store(st, file, 254, -1);
         assert_eq!(fixture::created(), []);
@@ -1933,12 +1945,12 @@ mod tests {
         }
         let s = tables();
         let st: *mut Station = ptr::dangling_mut();
-        let scope = AirportTileScopeResolver::new(ptr::null(), TileIndex(9), st, &s);
+        let scope = AirportTileScopeResolver::new(ptr::null(), TileIndex::from_base(9), st, &s);
         assert_eq!(
             (scope.st, scope.airport_id, scope.tile),
-            (st, 7, TileIndex(9))
+            (st, 7, TileIndex::from_base(9))
         );
-        AirportTileScopeResolver::new(ptr::null(), TileIndex(9), ptr::null_mut(), &s);
+        AirportTileScopeResolver::new(ptr::null(), TileIndex::from_base(9), ptr::null_mut(), &s);
         unreachable!("a null station passed the native assertion");
     }
 
@@ -1958,7 +1970,7 @@ mod tests {
         let mut scope = AirportTileScopeResolver {
             st: ptr::dangling_mut(),
             airport_id: 0,
-            tile: TileIndex(9),
+            tile: TileIndex::from_base(9),
             ats: ptr::null(),
         };
         let mut available = true;
@@ -1987,8 +1999,8 @@ mod tests {
                 0x7A,
                 3,
                 &raw mut available,
-            )
-        };
+            );
+        }
         unreachable!("a null station passed the native assertion");
     }
 }

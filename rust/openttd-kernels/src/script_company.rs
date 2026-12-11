@@ -43,7 +43,7 @@ pub(crate) fn from_script_company_id(company: CompanyID) -> crate::company_type:
     if company == CompanyID::COMPANY_INVALID {
         return crate::company_type::CompanyID::INVALID;
     }
-    crate::company_type::CompanyID(company.0 as u8)
+    crate::company_type::CompanyID::from_base(company.0 as u8)
 }
 
 /// `ScriptCompany::ToScriptCompanyID`: internal helper to convert from the game's internal
@@ -52,7 +52,7 @@ pub(crate) fn to_script_company_id(company: crate::company_type::CompanyID) -> C
     if company == crate::company_type::CompanyID::INVALID {
         return CompanyID::COMPANY_INVALID;
     }
-    CompanyID(i32::from(company.0))
+    CompanyID(i32::from(company.base()))
 }
 
 /// `ScriptCompany::ResolveCompanyID`: resolved the given company index to the correct index
@@ -61,14 +61,14 @@ pub(crate) fn to_script_company_id(company: crate::company_type::CompanyID) -> C
 /// `COMPANY_INVALID`. `_current_company` is read here, not the script's company mode.
 pub(crate) fn resolve_company_id(shared: &Services, company: CompanyID) -> CompanyID {
     if company == CompanyID::COMPANY_SELF {
-        let current = crate::company_type::CompanyID((shared.current_company)());
-        if !(shared.company_valid)(current.0) {
+        let current = crate::company_type::CompanyID::from_base((shared.current_company)());
+        if !(shared.company_valid)(current.base()) {
             return CompanyID::COMPANY_INVALID;
         }
         return to_script_company_id(current);
     }
 
-    if (shared.company_valid)(from_script_company_id(company).0) {
+    if (shared.company_valid)(from_script_company_id(company).base()) {
         company
     } else {
         CompanyID::COMPANY_INVALID

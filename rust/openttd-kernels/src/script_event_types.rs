@@ -141,11 +141,11 @@ impl ScriptEvent {
         company: CompanyID,
     ) -> Self {
         Self {
-            vehicle: vehicle.0,
-            tile: crash_site.0,
+            vehicle: vehicle.base(),
+            tile: crash_site.base(),
             crash_reason,
             victims,
-            company: company.0,
+            company: company.base(),
             ..Self::of(ScriptEventType::ET_VEHICLE_CRASHED)
         }
     }
@@ -155,7 +155,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn disaster_zeppeliner_crashed(station: StationID) -> Self {
         Self {
-            station: station.0,
+            station: station.base(),
             ..Self::of(ScriptEventType::ET_DISASTER_ZEPPELINER_CRASHED)
         }
     }
@@ -165,7 +165,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn disaster_zeppeliner_cleared(station: StationID) -> Self {
         Self {
-            station: station.0,
+            station: station.base(),
             ..Self::of(ScriptEventType::ET_DISASTER_ZEPPELINER_CLEARED)
         }
     }
@@ -174,7 +174,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn subsidy_offer(subsidy_id: SubsidyID) -> Self {
         Self {
-            subsidy: subsidy_id.0,
+            subsidy: subsidy_id.base(),
             ..Self::of(ScriptEventType::ET_SUBSIDY_OFFER)
         }
     }
@@ -183,7 +183,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn subsidy_offer_expired(subsidy_id: SubsidyID) -> Self {
         Self {
-            subsidy: subsidy_id.0,
+            subsidy: subsidy_id.base(),
             ..Self::of(ScriptEventType::ET_SUBSIDY_OFFER_EXPIRED)
         }
     }
@@ -192,7 +192,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn subsidy_awarded(subsidy_id: SubsidyID) -> Self {
         Self {
-            subsidy: subsidy_id.0,
+            subsidy: subsidy_id.base(),
             ..Self::of(ScriptEventType::ET_SUBSIDY_AWARDED)
         }
     }
@@ -201,7 +201,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn subsidy_expired(subsidy_id: SubsidyID) -> Self {
         Self {
-            subsidy: subsidy_id.0,
+            subsidy: subsidy_id.base(),
             ..Self::of(ScriptEventType::ET_SUBSIDY_EXPIRED)
         }
     }
@@ -210,7 +210,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn engine_preview(engine: EngineID) -> Self {
         Self {
-            engine: engine.0,
+            engine: engine.base(),
             ..Self::of(ScriptEventType::ET_ENGINE_PREVIEW)
         }
     }
@@ -219,7 +219,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn engine_available(engine: EngineID) -> Self {
         Self {
-            engine: engine.0,
+            engine: engine.base(),
             ..Self::of(ScriptEventType::ET_ENGINE_AVAILABLE)
         }
     }
@@ -228,7 +228,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn industry_open(industry_id: IndustryID) -> Self {
         Self {
-            industry: industry_id.0,
+            industry: industry_id.base(),
             ..Self::of(ScriptEventType::ET_INDUSTRY_OPEN)
         }
     }
@@ -237,7 +237,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn industry_close(industry_id: IndustryID) -> Self {
         Self {
-            industry: industry_id.0,
+            industry: industry_id.base(),
             ..Self::of(ScriptEventType::ET_INDUSTRY_CLOSE)
         }
     }
@@ -246,8 +246,8 @@ impl ScriptEvent {
     #[must_use]
     pub const fn station_first_vehicle(station: StationID, vehicle: VehicleID) -> Self {
         Self {
-            station: station.0,
-            vehicle: vehicle.0,
+            station: station.base(),
+            vehicle: vehicle.base(),
             ..Self::of(ScriptEventType::ET_STATION_FIRST_VEHICLE)
         }
     }
@@ -257,7 +257,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn vehicle_waiting_in_depot(vehicle_id: VehicleID) -> Self {
         Self {
-            vehicle: vehicle_id.0,
+            vehicle: vehicle_id.base(),
             ..Self::of(ScriptEventType::ET_VEHICLE_WAITING_IN_DEPOT)
         }
     }
@@ -267,8 +267,8 @@ impl ScriptEvent {
     #[must_use]
     pub const fn vehicle_auto_replaced(old_id: VehicleID, new_id: VehicleID) -> Self {
         Self {
-            vehicle: old_id.0,
-            other_vehicle: new_id.0,
+            vehicle: old_id.base(),
+            other_vehicle: new_id.base(),
             ..Self::of(ScriptEventType::ET_VEHICLE_AUTOREPLACED)
         }
     }
@@ -277,7 +277,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn town_founded(town: TownID) -> Self {
         Self {
-            town: town.0,
+            town: town.base(),
             ..Self::of(ScriptEventType::ET_TOWN_FOUNDED)
         }
     }
@@ -286,7 +286,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn aircraft_dest_too_far(vehicle_id: VehicleID) -> Self {
         Self {
-            vehicle: vehicle_id.0,
+            vehicle: vehicle_id.base(),
             ..Self::of(ScriptEventType::ET_AIRCRAFT_DEST_TOO_FAR)
         }
     }
@@ -295,8 +295,8 @@ impl ScriptEvent {
     #[must_use]
     pub const fn exclusive_transport_rights(company: CompanyID, town: TownID) -> Self {
         Self {
-            company: company.0,
-            town: town.0,
+            company: company.base(),
+            town: town.base(),
             ..Self::of(ScriptEventType::ET_EXCLUSIVE_TRANSPORT_RIGHTS)
         }
     }
@@ -305,7 +305,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn company_new(owner: CompanyID) -> Self {
         Self {
-            company: owner.0,
+            company: owner.base(),
             ..Self::of(ScriptEventType::ET_COMPANY_NEW)
         }
     }
@@ -314,7 +314,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn company_in_trouble(owner: CompanyID) -> Self {
         Self {
-            company: owner.0,
+            company: owner.base(),
             ..Self::of(ScriptEventType::ET_COMPANY_IN_TROUBLE)
         }
     }
@@ -323,7 +323,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn company_ask_merger(owner: CompanyID, value: i64) -> Self {
         Self {
-            company: owner.0,
+            company: owner.base(),
             value,
             ..Self::of(ScriptEventType::ET_COMPANY_ASK_MERGER)
         }
@@ -333,8 +333,8 @@ impl ScriptEvent {
     #[must_use]
     pub const fn company_merger(old_owner: CompanyID, new_owner: CompanyID) -> Self {
         Self {
-            company: old_owner.0,
-            other_company: new_owner.0,
+            company: old_owner.base(),
+            other_company: new_owner.base(),
             ..Self::of(ScriptEventType::ET_COMPANY_MERGER)
         }
     }
@@ -343,7 +343,7 @@ impl ScriptEvent {
     #[must_use]
     pub const fn company_bankrupt(owner: CompanyID) -> Self {
         Self {
-            company: owner.0,
+            company: owner.base(),
             ..Self::of(ScriptEventType::ET_COMPANY_BANKRUPT)
         }
     }
@@ -352,8 +352,8 @@ impl ScriptEvent {
     #[must_use]
     pub const fn road_reconstruction(company: CompanyID, town: TownID) -> Self {
         Self {
-            company: company.0,
-            town: town.0,
+            company: company.base(),
+            town: town.base(),
             ..Self::of(ScriptEventType::ET_ROAD_RECONSTRUCTION)
         }
     }
@@ -368,8 +368,8 @@ impl ScriptEvent {
     ) -> Self {
         Self {
             unique_id: uniqueid,
-            company: company.0,
-            button: button.0,
+            company: company.base(),
+            button: button.to_underlying(),
             ..Self::of(ScriptEventType::ET_GOAL_QUESTION_ANSWER)
         }
     }
@@ -383,9 +383,9 @@ impl ScriptEvent {
         element_id: StoryPageElementID,
     ) -> Self {
         Self {
-            company: company_id.0,
-            page: page_id.0,
-            element: element_id.0,
+            company: company_id.base(),
+            page: page_id.base(),
+            element: element_id.base(),
             ..Self::of(ScriptEventType::ET_STORYPAGE_BUTTON_CLICK)
         }
     }
@@ -400,10 +400,10 @@ impl ScriptEvent {
         tile_index: TileIndex,
     ) -> Self {
         Self {
-            company: company_id.0,
-            page: page_id.0,
-            element: element_id.0,
-            tile: tile_index.0,
+            company: company_id.base(),
+            page: page_id.base(),
+            element: element_id.base(),
+            tile: tile_index.base(),
             ..Self::of(ScriptEventType::ET_STORYPAGE_TILE_SELECT)
         }
     }
@@ -418,10 +418,10 @@ impl ScriptEvent {
         vehicle_id: VehicleID,
     ) -> Self {
         Self {
-            company: company_id.0,
-            page: page_id.0,
-            element: element_id.0,
-            vehicle: vehicle_id.0,
+            company: company_id.base(),
+            page: page_id.base(),
+            element: element_id.base(),
+            vehicle: vehicle_id.base(),
             ..Self::of(ScriptEventType::ET_STORYPAGE_VEHICLE_SELECT)
         }
     }

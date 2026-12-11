@@ -46,17 +46,17 @@ pub struct RailTrack(pub(crate) u32);
 crate::enum_type::impl_underlying!(RailTrack, u32);
 impl RailTrack {
     /// Track along the x-axis (north-east to south-west).
-    pub const RAILTRACK_NE_SW: Self = Self(TrackBits::TRACK_BIT_X.0 as u32);
+    pub const RAILTRACK_NE_SW: Self = Self(TrackBits::TRACK_BIT_X.to_underlying() as u32);
     /// Track along the y-axis (north-west to south-east).
-    pub const RAILTRACK_NW_SE: Self = Self(TrackBits::TRACK_BIT_Y.0 as u32);
+    pub const RAILTRACK_NW_SE: Self = Self(TrackBits::TRACK_BIT_Y.to_underlying() as u32);
     /// Track in the upper corner of the tile (north).
-    pub const RAILTRACK_NW_NE: Self = Self(TrackBits::TRACK_BIT_UPPER.0 as u32);
+    pub const RAILTRACK_NW_NE: Self = Self(TrackBits::TRACK_BIT_UPPER.to_underlying() as u32);
     /// Track in the lower corner of the tile (south).
-    pub const RAILTRACK_SW_SE: Self = Self(TrackBits::TRACK_BIT_LOWER.0 as u32);
+    pub const RAILTRACK_SW_SE: Self = Self(TrackBits::TRACK_BIT_LOWER.to_underlying() as u32);
     /// Track in the left corner of the tile (west).
-    pub const RAILTRACK_NW_SW: Self = Self(TrackBits::TRACK_BIT_LEFT.0 as u32);
+    pub const RAILTRACK_NW_SW: Self = Self(TrackBits::TRACK_BIT_LEFT.to_underlying() as u32);
     /// Track in the right corner of the tile (east).
-    pub const RAILTRACK_NE_SE: Self = Self(TrackBits::TRACK_BIT_RIGHT.0 as u32);
+    pub const RAILTRACK_NE_SE: Self = Self(TrackBits::TRACK_BIT_RIGHT.to_underlying() as u32);
     /// Flag for an invalid track.
     pub const RAILTRACK_INVALID: Self = Self(0xFF);
 }
@@ -70,14 +70,16 @@ crate::enum_type::impl_underlying!(SignalType, u32);
 impl SignalType {
     /// Block signal.
     pub const SIGNALTYPE_NORMAL: Self =
-        Self(crate::signal_type::SignalType::SIGTYPE_BLOCK.0 as u32);
+        Self(crate::signal_type::SignalType::SIGTYPE_BLOCK.to_underlying() as u32);
     /// Normal PBS signal.
-    pub const SIGNALTYPE_PBS: Self = Self(crate::signal_type::SignalType::SIGTYPE_PBS.0 as u32);
+    pub const SIGNALTYPE_PBS: Self =
+        Self(crate::signal_type::SignalType::SIGTYPE_PBS.to_underlying() as u32);
     /// No-entry PBS signal.
     pub const SIGNALTYPE_PBS_ONEWAY: Self =
-        Self(crate::signal_type::SignalType::SIGTYPE_PBS_ONEWAY.0 as u32);
+        Self(crate::signal_type::SignalType::SIGTYPE_PBS_ONEWAY.to_underlying() as u32);
     /// Combo signal.
-    pub const SIGNALTYPE_COMBO: Self = Self(crate::signal_type::SignalType::SIGTYPE_COMBO.0 as u32);
+    pub const SIGNALTYPE_COMBO: Self =
+        Self(crate::signal_type::SignalType::SIGTYPE_COMBO.to_underlying() as u32);
     /// Bit mask for twoway signal.
     pub const SIGNALTYPE_TWOWAY: Self = Self(8);
     /// Normal twoway signal.
@@ -174,7 +176,7 @@ pub(crate) fn is_rail_type_available(
     if !enforce_deity_or_company_mode_valid(shared) {
         return false;
     }
-    if GameRailType(rail_type.0 as u8) >= GameRailType::RAILTYPE_END {
+    if GameRailType::from_underlying(rail_type.0 as u8) >= GameRailType::RAILTYPE_END {
         return false;
     }
 
@@ -182,13 +184,13 @@ pub(crate) fn is_rail_type_available(
         || crate::rail::has_rail_type_avail(
             crate::type_availability::services(shared),
             script_host::get_company(),
-            GameRailType(rail_type.0 as u8),
+            GameRailType::from_underlying(rail_type.0 as u8),
         )
 }
 
 /// `ScriptRail::GetCurrentRailType`: get the current `RailType`.
 pub(crate) fn get_current_rail_type() -> RailType {
-    RailType(i32::from(script_host::get_rail_type().0))
+    RailType(i32::from(script_host::get_rail_type().to_underlying()))
 }
 
 /// `ScriptRail::SetCurrentRailType`: set the `RailType` for all further `Build*Rail` calls.
@@ -202,7 +204,7 @@ pub(crate) fn set_current_rail_type(shared: &crate::services::Services, rail_typ
         return;
     }
 
-    script_host::set_rail_type(GameRailType(rail_type.0 as u8));
+    script_host::set_rail_type(GameRailType::from_underlying(rail_type.0 as u8));
 }
 
 /// `ScriptRail::TrainCanRunOnRail`: check if a train build for a rail type can run on another
@@ -226,8 +228,8 @@ pub(crate) fn train_can_run_on_rail(
 
     crate::rail::is_compatible_rail(
         shared,
-        GameRailType(engine_rail_type.0 as u8),
-        GameRailType(track_rail_type.0 as u8),
+        GameRailType::from_underlying(engine_rail_type.0 as u8),
+        GameRailType::from_underlying(track_rail_type.0 as u8),
     )
 }
 
@@ -252,8 +254,8 @@ pub(crate) fn train_has_power_on_rail(
 
     crate::rail::has_power_on_rail(
         shared,
-        GameRailType(engine_rail_type.0 as u8),
-        GameRailType(track_rail_type.0 as u8),
+        GameRailType::from_underlying(engine_rail_type.0 as u8),
+        GameRailType::from_underlying(track_rail_type.0 as u8),
     )
 }
 
@@ -263,7 +265,7 @@ pub(crate) fn get_rail_type(w: &World<'_>, tile: TileIndex) -> RailType {
         return RailType::RAILTYPE_INVALID;
     }
 
-    RailType(i32::from(w.get_rail_type(tile).0))
+    RailType(i32::from(w.get_rail_type(tile).to_underlying()))
 }
 
 /// `ScriptRail::ConvertRailType`'s preconditions after the native company-mode check.
@@ -301,7 +303,9 @@ pub(crate) fn get_rail_station_direction(w: &World<'_>, tile: TileIndex) -> Rail
         return RailTrack::RAILTRACK_INVALID;
     }
 
-    RailTrack(u32::from(w.get_rail_station_track_bits(tile).0))
+    RailTrack(u32::from(
+        w.get_rail_station_track_bits(tile).to_underlying(),
+    ))
 }
 
 /// `ScriptRail::BuildRailDepot`'s preconditions after the native company-mode check: the
@@ -427,16 +431,16 @@ pub(crate) fn get_rail_tracks(w: &World<'_>, tile: TileIndex) -> u32 {
             crate::track_func::track_to_track_bits(w.get_rail_station_track(tile), |ok| {
                 w.check(ok);
             })
-            .0,
+            .to_underlying(),
         );
     }
     if is_level_crossing_tile(w, tile) {
-        return u32::from(w.get_crossing_rail_bits(tile).0);
+        return u32::from(w.get_crossing_rail_bits(tile).to_underlying());
     }
     if is_rail_depot_tile(w, tile) {
-        return u32::from(TrackBits::TRACK_BIT_NONE.0);
+        return u32::from(TrackBits::TRACK_BIT_NONE.to_underlying());
     }
-    u32::from(w.get_track_bits(tile).0)
+    u32::from(w.get_track_bits(tile).to_underlying())
 }
 
 /// `ScriptRail::BuildRailTrack`'s preconditions after the native company-mode check: the
@@ -452,7 +456,9 @@ pub(crate) fn build_rail_track(w: &World<'_>, tile: TileIndex, rail_track: RailT
     if !enforce_precondition(rail_track.0 != 0) {
         return Track::INVALID_TRACK;
     }
-    if !enforce_precondition((rail_track.0 & !u32::from(TrackBits::TRACK_BIT_ALL.0)) == 0) {
+    if !enforce_precondition(
+        (rail_track.0 & !u32::from(TrackBits::TRACK_BIT_ALL.to_underlying())) == 0,
+    ) {
         return Track::INVALID_TRACK;
     }
     if !enforce_precondition(crate::bitmath_func::kill_first_bit_u32(rail_track.0) == 0) {
@@ -462,7 +468,7 @@ pub(crate) fn build_rail_track(w: &World<'_>, tile: TileIndex, rail_track: RailT
         return Track::INVALID_TRACK;
     }
 
-    crate::track_func::find_first_track(TrackBits(rail_track.0 as u8))
+    crate::track_func::find_first_track(TrackBits::from_underlying(rail_track.0 as u8))
 }
 
 /// `ScriptRail::RemoveRailTrack`'s preconditions after the native company-mode check: the
@@ -485,7 +491,7 @@ pub(crate) fn remove_rail_track(w: &World<'_>, tile: TileIndex, rail_track: Rail
         return Track::INVALID_TRACK;
     }
 
-    crate::track_func::find_first_track(TrackBits(rail_track.0 as u8))
+    crate::track_func::find_first_track(TrackBits::from_underlying(rail_track.0 as u8))
 }
 
 /// `ScriptRail::AreTilesConnected`: check if a tile connects two adjacent tiles. The tile
@@ -517,21 +523,21 @@ pub(crate) fn are_tiles_connected(
     }
 
     let map_size_x = script_map::get_map_size_x(w) as i32 as u32;
-    if tile.0.wrapping_sub(from.0) == 1 {
-        if to.0.wrapping_sub(tile.0) == 1 {
+    if tile - from == 1 {
+        if to - tile == 1 {
             return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NE_SW.0) != 0;
         }
-        if to.0.wrapping_sub(tile.0) == map_size_x {
+        if to - tile == map_size_x {
             return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NE_SE.0) != 0;
         }
-    } else if tile.0.wrapping_sub(from.0) == map_size_x {
-        if tile.0.wrapping_sub(to.0) == 1 {
+    } else if tile - from == map_size_x {
+        if tile - to == 1 {
             return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NW_NE.0) != 0;
         }
-        if to.0.wrapping_sub(tile.0) == 1 {
+        if to - tile == 1 {
             return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NW_SW.0) != 0;
         }
-        if to.0.wrapping_sub(tile.0) == map_size_x {
+        if to - tile == map_size_x {
             return (get_rail_tracks(w, tile) & RailTrack::RAILTRACK_NW_SE.0) != 0;
         }
     } else {
@@ -569,7 +575,7 @@ fn step_x(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
     let step = crate::math::clamp(tile_x(w, *to).wrapping_sub(tile_x(w, tile)), -1, 1, |ok| {
         w.check(ok);
     });
-    to.0 = to.0.wrapping_sub(step as u32);
+    *to = *to - step as u32;
 }
 
 /// `*to -= ScriptMap::GetMapSizeX() * Clamp((int)::TileY(*to) - (int)::TileY(tile), -1, 1)`:
@@ -586,7 +592,7 @@ fn step_y(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
         1,
         |ok| w.check(ok),
     )));
-    to.0 = to.0.wrapping_sub(step as u32);
+    *to = *to - step as u32;
 }
 
 /// `SimulateDrag`: prepare the second parameter for `CmdBuildRailroadTrack` and
@@ -817,8 +823,9 @@ pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) 
 
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let track = data.track;
-        if u32::from(crate::track_func::track_to_track_bits(track, |ok| w.check(ok)).0)
-            & get_rail_tracks(w, tile)
+        if u32::from(
+            crate::track_func::track_to_track_bits(track, |ok| w.check(ok)).to_underlying(),
+        ) & get_rail_tracks(w, tile)
             == 0
         {
             continue;
@@ -829,7 +836,7 @@ pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) 
         if !w.has_signal_on_trackdir(tile, data.trackdir) {
             continue;
         }
-        let mut st = SignalType(u32::from(w.get_signal_type(tile, track).0));
+        let mut st = SignalType(u32::from(w.get_signal_type(tile, track).to_underlying()));
         if w.has_signal_on_trackdir(
             tile,
             crate::track_func::reverse_trackdir(data.trackdir, |ok| w.check(ok)),
@@ -893,7 +900,7 @@ pub(crate) fn build_signal(
         .cast_signed();
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let t = data.track;
-        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).0)
+        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).to_underlying())
             & get_rail_tracks(w, tile)
             == 0
         {
@@ -914,7 +921,9 @@ pub(crate) fn build_signal(
     } else {
         *signal_cycles = 0;
     }
-    *sig_type = crate::signal_type::SignalType(if signal.0 >= SignalType::SIGNALTYPE_TWOWAY.0 {
+    *sig_type = crate::signal_type::SignalType::from_underlying(if signal.0
+        >= SignalType::SIGNALTYPE_TWOWAY.0
+    {
         signal.0 ^ SignalType::SIGNALTYPE_TWOWAY.0
     } else {
         signal.0
@@ -945,7 +954,7 @@ pub(crate) fn remove_signal(w: &World<'_>, tile: TileIndex, front: TileIndex) ->
         .cast_signed();
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let t = data.track;
-        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).0)
+        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).to_underlying())
             & get_rail_tracks(w, tile)
             == 0
         {
@@ -978,7 +987,9 @@ pub(crate) fn get_build_cost(
 
     let price = |index| crate::economy_func::get_price(shared, index, 1, None, 0);
     match build_type {
-        BuildType::BT_TRACK => crate::rail::rail_build_cost(shared, GameRailType(railtype.0 as u8)),
+        BuildType::BT_TRACK => {
+            crate::rail::rail_build_cost(shared, GameRailType::from_underlying(railtype.0 as u8))
+        }
         BuildType::BT_SIGNAL => price(Price::PR_BUILD_SIGNALS),
         BuildType::BT_DEPOT => price(Price::PR_BUILD_DEPOT_TRAIN),
         BuildType::BT_STATION => price(Price::PR_BUILD_STATION_RAIL)
@@ -999,7 +1010,10 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, railtype: RailTy
         return -1;
     }
 
-    i64::from(crate::rail::get_rail_type_info(shared, GameRailType(railtype.0 as u8)).max_speed())
+    i64::from(
+        crate::rail::get_rail_type_info(shared, GameRailType::from_underlying(railtype.0 as u8))
+            .max_speed(),
+    )
 }
 
 // The exports below are the native `ScriptRail` facade's shims: each builds the entry's
@@ -1129,7 +1143,7 @@ pub extern "C" fn openttd_rust_script_rail_convert(
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_depot_front_tile(s: &Services, depot: TileIndex) -> u32 {
-    get_rail_depot_front_tile(&script_host::world(s), depot).0
+    get_rail_depot_front_tile(&script_host::world(s), depot).base()
 }
 
 /// `ScriptRail::GetRailStationDirection`.

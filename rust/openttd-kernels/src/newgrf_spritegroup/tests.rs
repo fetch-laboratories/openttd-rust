@@ -29,7 +29,7 @@ extern "C" fn var_scope(_: *const SpriteGroup) -> u8 {
     0
 }
 extern "C" fn size(g: *const SpriteGroup) -> u8 {
-    group(g).size.0
+    group(g).size.to_underlying()
 }
 #[allow(unsafe_code, reason = "a store to the evaluator's length")]
 extern "C" fn adjusts(
@@ -91,7 +91,7 @@ fn halving_group(size: DeterministicSpriteGroupSize) -> Group {
 /// Resolve `group` as the root of a record with no file whose `callback_param1` is `param1`.
 #[allow(unsafe_code, reason = "resolves a live stack record")]
 fn resolve(group: &Group, param1: u32) -> (ResolverResult, u32) {
-    let mut ro = ResolverObject::new(ptr::null(), CallbackID(0x123), param1, 0);
+    let mut ro = ResolverObject::new(ptr::null(), CallbackID::from_underlying(0x123), param1, 0);
     ro.root_spritegroup = ptr::from_ref(group).cast();
     // SAFETY: The record, its base scopes and its group are live for the call.
     let result = unsafe { ResolverObject::do_resolve(&TABLE, &raw mut ro) };
@@ -148,8 +148,10 @@ fn invalid_size_is_not_reached() {
         ..crate::test_tables::SHARED
     }));
     // SAFETY: The leaked map statics live through the child's last assertion.
-    unsafe { crate::services_assert::bind_test_policy(abort_on_failure, shared) };
-    let group = halving_group(DeterministicSpriteGroupSize(3));
+    unsafe {
+        crate::services_assert::bind_test_policy(abort_on_failure, shared);
+    }
+    let group = halving_group(DeterministicSpriteGroupSize::from_underlying(3));
     let _ = resolve(&group, 0x0001_8005);
     // Reaching this line would mean the unreachable path returned.
     std::process::exit(0);

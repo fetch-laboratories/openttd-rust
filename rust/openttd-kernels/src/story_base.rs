@@ -59,7 +59,7 @@ impl StoryPageButtonData {
     /// Verify that the data stored a valid Colour value
     #[must_use]
     pub fn validate_colour(self) -> bool {
-        gb(self.referenced_id, 0, 8) < u32::from(Colours::COLOUR_END.0)
+        gb(self.referenced_id, 0, 8) < u32::from(Colours::COLOUR_END.to_underlying())
     }
 
     /// `ValidateFlags`.
@@ -100,7 +100,8 @@ impl StoryPageButtonData {
     #[must_use]
     pub fn validate_vehicle_type(self) -> bool {
         let vehtype = gb(self.referenced_id, 16, 8) as u8;
-        vehtype == VehicleType::VEH_INVALID.0 || vehtype < VehicleType::VEH_COMPANY_END.0
+        vehtype == VehicleType::VEH_INVALID.to_underlying()
+            || vehtype < VehicleType::VEH_COMPANY_END.to_underlying()
     }
 }
 

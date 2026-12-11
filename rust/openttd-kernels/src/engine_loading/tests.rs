@@ -23,10 +23,10 @@ pub(super) fn lock() -> MutexGuard<'static, ()> {
 #[allow(unsafe_code)] // Elements of `_gted` under the module's contract.
 fn loading_state_and_order_queue_cross_serialized_threads() {
     let _lock = lock();
-    let one = EngineID(1);
+    let one = EngineID::from_base(1);
     resize_gted(3);
     unsafe {
-        (*gted(one)).cargo_allowed = CargoClasses(123);
+        (*gted(one)).cargo_allowed = CargoClasses::from_base(123);
         (*gted(one))
             .railtypelabels
             .push(RailTypeLabel::RAILTYPE_LABEL_RAIL);
@@ -34,18 +34,18 @@ fn loading_state_and_order_queue_cross_serialized_threads() {
     }
     alter_vehicle_list_order(one, 7);
     std::thread::spawn(move || unsafe {
-        assert_eq!((*gted(one)).cargo_allowed, CargoClasses(123));
+        assert_eq!((*gted(one)).cargo_allowed, CargoClasses::from_base(123));
         assert_eq!((*gted(one)).refittability, Refittability::EMPTY);
         assert_eq!((&*LIST_ORDER_CHANGES.get())[0].target, 7);
         (*gted(one)).update_refittability(true);
-        (*gted(one)).ctt_include_mask = CargoTypes(7);
-        alter_vehicle_list_order(EngineID(2), 8);
+        (*gted(one)).ctt_include_mask = CargoTypes::from_base(7);
+        alter_vehicle_list_order(EngineID::from_base(2), 8);
     })
     .join()
     .unwrap();
     resize_gted(70);
     unsafe {
-        assert_eq!((*gted(one)).ctt_include_mask, CargoTypes(7));
+        assert_eq!((*gted(one)).ctt_include_mask, CargoTypes::from_base(7));
         assert_eq!(
             (&(*gted(one)).railtypelabels)[0],
             RailTypeLabel::RAILTYPE_LABEL_RAIL
@@ -53,8 +53,14 @@ fn loading_state_and_order_queue_cross_serialized_threads() {
         assert_eq!((*gted(one)).refittability, Refittability::NONEMPTY);
         (*gted(one)).update_refittability(false);
         assert_eq!((*gted(one)).refittability, Refittability::NONEMPTY);
-        assert_eq!((*gted(EngineID(69))).refittability, Refittability::UNSET);
-        assert_eq!((&*LIST_ORDER_CHANGES.get())[1].engine, EngineID(2));
+        assert_eq!(
+            (*gted(EngineID::from_base(69))).refittability,
+            Refittability::UNSET
+        );
+        assert_eq!(
+            (&*LIST_ORDER_CHANGES.get())[1].engine,
+            EngineID::from_base(2)
+        );
         assert_eq!((&*LIST_ORDER_CHANGES.get())[1].target, 8);
     }
     unsafe { (*GTED.get()).clear() };
@@ -124,7 +130,7 @@ pub(super) fn fixture(
             .collect();
     });
     let values: &'static Settings = Box::leak(Box::new(Settings {
-        climate: Cell::new(LandscapeType::Temperate.0),
+        climate: Cell::new(LandscapeType::Temperate.to_underlying()),
         dynamic_engines: Cell::new(false),
         has_2cc: Cell::new(false),
         used_liveries: Cell::new(0),
@@ -183,15 +189,15 @@ fn train(
     let mut e = Lifecycle::default();
     e.r#type = VehicleType::VEH_TRAIN;
     e.vehicle_info_type = VehicleType::VEH_TRAIN;
-    e.info.climates = climates.0;
+    e.info.climates = climates.base();
     e.info.cargo_type = 0;
-    e.info.misc_flags = misc_flags.0;
+    e.info.misc_flags = misc_flags.base();
     e.info.variant_id = variant_id;
     e.bindings.grf_prop.grffile = (&raw const FILE).cast();
     e.vehicle_info.rail = RailVehicleInfo {
-        railveh_type: railveh_type.0,
-        engclass: engclass.0,
-        railtypes: RailTypes::EMPTY.0,
+        railveh_type: railveh_type.to_underlying(),
+        engclass: engclass.to_underlying(),
+        railtypes: RailTypes::EMPTY.base(),
         ..RailVehicleInfo::default()
     };
     e
@@ -223,10 +229,10 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     // The local IDs are the default mappings', so each names the engine of that index.
     let (s, _) = fixture(
         vec![
-            engine_only(EngineID(1)),
+            engine_only(EngineID::from_base(1)),
             engine_only(EngineID::INVALID),
-            engine_only(EngineID(3)),
-            engine_only(EngineID(2)),
+            engine_only(EngineID::from_base(3)),
+            engine_only(EngineID::from_base(2)),
         ],
         [4, 0, 0, 0],
     );
@@ -234,12 +240,12 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     let both = EngineDisplayFlags::from_element(EngineDisplayFlag::HasVariants)
         | EngineDisplayFlags::from_element(EngineDisplayFlag::IsFolded);
     assert_eq!(engine(0).display_flags(), EngineDisplayFlags::EMPTY);
-    assert_eq!(engine(0).info().variant_id(), EngineID(1));
+    assert_eq!(engine(0).info().variant_id(), EngineID::from_base(1));
     assert_eq!(engine(1).display_flags(), both);
     assert_eq!(engine(2).display_flags(), both);
     assert_eq!(engine(2).info().variant_id(), EngineID::INVALID);
     assert_eq!(engine(3).display_flags(), EngineDisplayFlags::EMPTY);
-    assert_eq!(engine(3).info().variant_id(), EngineID(2));
+    assert_eq!(engine(3).info().variant_id(), EngineID::from_base(2));
     clear_mapping();
 }
 
@@ -250,7 +256,11 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
 fn finalise_engine_array_sets_the_liveries_of_each_engine() {
     let _lock = lock();
     let temperate = LandscapeTypes::from_element(LandscapeType::Temperate);
-    let bits = |schemes: &[LiveryScheme]| schemes.iter().fold(0, |m, ls| m | (1_u64 << ls.0));
+    let bits = |schemes: &[LiveryScheme]| {
+        schemes
+            .iter()
+            .fold(0, |m, ls| m | (1_u64 << ls.to_underlying()))
+    };
     let mu = EngineMiscFlags::from_element(EngineMiscFlag::RailIsMU);
     for (record, expected) in [
         (

@@ -106,7 +106,7 @@ pub(crate) fn translate_grf_strings(
             s.text(),
             &AddGRFString {
                 grfid,
-                stringid: GRFStringID(u32::from(first_id) + i),
+                stringid: GRFStringID::from_base(u32::from(first_id) + i),
                 langid_to_add: language,
                 new_scheme: true,
                 allow_newlines: true,
@@ -150,12 +150,12 @@ pub(crate) fn feature_new_name(
     let grffile = cur_grffile(s);
     let new_scheme = grffile.grf_version() >= 7;
 
-    let feature = GrfSpecFeature(buf.read_byte()?);
+    let feature = GrfSpecFeature::from_underlying(buf.read_byte()?);
     if feature >= GrfSpecFeature::GSF_END && feature != GrfSpecFeature::GSF_ORIGINAL_STRINGS {
         grf_msg!(
             1,
             "FeatureNewName: Unsupported feature 0x{:02X}, skipping",
-            feature.0
+            feature.to_underlying()
         );
         return Ok(());
     }
@@ -180,7 +180,7 @@ pub(crate) fn feature_new_name(
         "FeatureNewName: About to rename engines {}..{} (feature 0x{:02X}) in language 0x{:02X}",
         id,
         endid,
-        feature.0,
+        feature.to_underlying(),
         lang
     );
 
@@ -188,7 +188,7 @@ pub(crate) fn feature_new_name(
     let feature_overlay: u32 = if generic {
         0
     } else {
-        (u32::from(feature.0) + 1) << 16
+        (u32::from(feature.to_underlying()) + 1) << 16
     };
 
     let specs = s.shared().specs();
@@ -197,7 +197,7 @@ pub(crate) fn feature_new_name(
             s.text(),
             &AddGRFString {
                 grfid: grffile.grfid(),
-                stringid: GRFStringID(stringid),
+                stringid: GRFStringID::from_base(stringid),
                 langid_to_add: lang,
                 new_scheme,
                 allow_newlines,
@@ -238,14 +238,15 @@ pub(crate) fn feature_new_name(
                     if let Some(e) = crate::engine_loading::get_new_engine(
                         s.engine(),
                         grffile,
-                        VehicleType(feature.0),
+                        VehicleType::from_underlying(feature.to_underlying()),
                         id,
                         static_access,
                     ) {
                         let string = add(
                             feature_overlay
                                 | u32::from(
-                                    crate::engine_capabilities::index(s.engine().capabilities, e).0,
+                                    crate::engine_capabilities::index(s.engine().capabilities, e)
+                                        .base(),
                                 ),
                             new_scheme,
                             false,
@@ -332,7 +333,7 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.station().name)(spec).write(string.0);
+                                    (specs.station().name)(spec).write(string.base());
                                 }
                             }
                         }
@@ -355,7 +356,7 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.airport_tile().name)(spec).write(string.0);
+                                    (specs.airport_tile().name)(spec).write(string.base());
                                 }
                             }
                         }
@@ -378,7 +379,7 @@ pub(crate) fn feature_new_name(
                                     add(u32::from(id), new_scheme, false, name, STR_UNDEFINED);
                                 // SAFETY: The module's contract: the spec is live.
                                 unsafe {
-                                    (specs.house().name)(spec).write(string.0);
+                                    (specs.house().name)(spec).write(string.base());
                                 }
                             }
                         }

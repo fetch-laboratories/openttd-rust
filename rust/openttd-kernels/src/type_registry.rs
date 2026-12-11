@@ -645,10 +645,10 @@ pub(crate) fn reset_rail_types(s: &'static Services) {
 
     // `std::copy` of `_original_railtypes` to the front of `_railtypes`, then `std::fill` of
     // the rest with `RailTypeInfo{}`.
-    for rt in RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0 {
-        let rti = (rail.spec)(RailType(rt));
-        if rt < rail.default_count {
-            (rail.copy_default)(rti, RailType(rt));
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
+        let rti = (rail.spec)(rt);
+        if rt.to_underlying() < rail.default_count {
+            (rail.copy_default)(rti, rt);
         } else {
             (rail.clear)(rti);
         }
@@ -672,8 +672,7 @@ pub(crate) fn init_rail_types() {
 
     with_registry(|r| r.sorted_railtypes.clear());
     set_sorted_railtypes(rail);
-    for rt in RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0 {
-        let rt = RailType(rt);
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
         let rti = (rail.spec)(rt);
 
         (rail.resolve_rail_type_gui_sprites)(rti);
@@ -684,7 +683,7 @@ pub(crate) fn init_rail_types() {
             railtypes_hidden_mask().set(rt, hidden),
         );
 
-        if info.label().0 == 0 {
+        if info.label().base() == 0 {
             continue;
         }
         with_registry(|r| r.sorted_railtypes.push(rt));
@@ -704,10 +703,9 @@ pub(crate) fn allocate_rail_type(label: RailTypeLabel) -> RailType {
     let shared = s.shared();
 
     // `std::ranges::find(_railtypes, 0, &RailTypeInfo::label)`.
-    for rt in RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0 {
-        let rt = RailType(rt);
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
         let rti = (rail.spec)(rt);
-        if RailTypeInfoRef::of(shared, rti).label().0 != 0 {
+        if RailTypeInfoRef::of(shared, rti).label().base() != 0 {
             continue;
         }
 
@@ -731,7 +729,7 @@ pub(crate) fn allocate_rail_type(label: RailTypeLabel) -> RailType {
          * before the first (default) rail type. */
         // The original computes `rt << 4 | 7` in `int` and stores it to a `uint8_t`; the
         // wrapping shift keeps the same low byte.
-        (rail.set_sorting_order)(rti, rt.0.wrapping_shl(4) | 7);
+        (rail.set_sorting_order)(rti, rt.to_underlying().wrapping_shl(4) | 7);
 
         return rt;
     }
@@ -743,14 +741,14 @@ pub(crate) fn get_rail_type_by_label(
     label: RailTypeLabel,
     allow_alternate_labels: bool,
 ) -> RailType {
-    if label.0 == 0 {
+    if label.base() == 0 {
         return RailType::INVALID_RAILTYPE;
     }
     let s = services();
     let rail = s.rail();
     let shared = s.shared();
 
-    let types = || (RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0).map(RailType);
+    let types = || RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END);
     let mut it = types().find(|&rt| RailTypeInfoRef::of(shared, (rail.spec)(rt)).label() == label);
     if it.is_none() && allow_alternate_labels {
         /* Test if any rail type defines the label as an alternate. */
@@ -785,16 +783,16 @@ pub(crate) fn get_rail_type_translation(railtype: u8, grffile: Option<GRFFileRef
         }
         _ => {
             /* No railtype table present. Return railtype as-is (if valid), so it works for original railtypes. */
-            if railtype >= RailType::RAILTYPE_END.0
-                || get_rail_type_info(services().shared(), RailType(railtype))
+            if railtype >= RailType::RAILTYPE_END.to_underlying()
+                || get_rail_type_info(services().shared(), RailType::from_underlying(railtype))
                     .label()
-                    .0
+                    .base()
                     == 0
             {
                 return RailType::INVALID_RAILTYPE;
             }
 
-            RailType(railtype)
+            RailType::from_underlying(railtype)
         }
     }
 }
@@ -812,10 +810,10 @@ pub(crate) fn get_reverse_rail_type_translation(
 ) -> u8 {
     /* No rail type table present, return rail type as-is */
     let Some(list) = grffile.map(GRFFileRef::railtype_list) else {
-        return railtype.0;
+        return railtype.to_underlying();
     };
     if list.is_empty() {
-        return railtype.0;
+        return railtype.to_underlying();
     }
 
     /* Look for a matching rail type label in the table */
@@ -847,7 +845,7 @@ pub(crate) fn convert_rail_types(shared: &Shared, map: &RailMapServices, count: 
         railtype_conversion_map.push(rt);
 
         /* Conversion is needed if the rail type is in a different position than the list. */
-        if it.label.0 != 0 && usize::from(rt.0) != index {
+        if it.label.base() != 0 && usize::from(rt.to_underlying()) != index {
             needs_conversion = true;
         }
     }
@@ -859,7 +857,10 @@ pub(crate) fn convert_rail_types(shared: &Shared, map: &RailMapServices, count: 
     // `railtype_conversion_map[...]` indexes a `std::vector` unchecked in the original; here a
     // tile type past the end of a short saved list ends the game instead.
     let convert = |t: TileIndex, rt: RailType| {
-        (map.set_rail_type)(t.0, railtype_conversion_map[usize::from(rt.0)].0);
+        (map.set_rail_type)(
+            t.base(),
+            railtype_conversion_map[usize::from(rt.to_underlying())].to_underlying(),
+        );
     };
     let w = World::new(shared);
     for t in Map::iterate(count) {
@@ -890,8 +891,8 @@ pub(crate) fn set_current_rail_type_label_list() {
     let shared = services().shared();
     with_registry(|r| r.railtype_list.clear());
 
-    for rt in RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0 {
-        let label = get_rail_type_info(shared, RailType(rt)).label();
+    for rt in RailType::range(RailType::RAILTYPE_BEGIN, RailType::RAILTYPE_END) {
+        let label = get_rail_type_info(shared, rt).label();
         with_registry(|r| r.railtype_list.push(LabelObject { label, subtype: 0 }));
     }
 }
@@ -908,10 +909,10 @@ pub(crate) fn reset_road_types(s: &'static Services) {
 
     // `std::copy` of `_original_roadtypes` to the front of `_roadtypes`, then `std::fill` of
     // the rest with `RoadTypeInfo{}`.
-    for rt in RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0 {
-        let rti = (road.spec)(RoadType(rt));
-        if rt < road.default_count {
-            (road.copy_default)(rti, RoadType(rt));
+    for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
+        let rti = (road.spec)(rt);
+        if rt.to_underlying() < road.default_count {
+            (road.copy_default)(rti, rt);
         } else {
             (road.clear)(rti);
         }
@@ -943,8 +944,7 @@ pub(crate) fn init_road_types() {
 
     with_registry(|r| r.sorted_roadtypes.clear());
     set_sorted_roadtypes(road);
-    for rt in RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0 {
-        let rt = RoadType(rt);
+    for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
         let rti = (road.spec)(rt);
 
         (road.resolve_road_type_gui_sprites)(rti);
@@ -955,7 +955,7 @@ pub(crate) fn init_road_types() {
             roadtypes_hidden_mask().set(rt, hidden),
         );
 
-        if info.label().0 == 0 {
+        if info.label().base() == 0 {
             continue;
         }
         with_registry(|r| r.sorted_roadtypes.push(rt));
@@ -975,10 +975,9 @@ pub(crate) fn allocate_road_type(label: RoadTypeLabel, rtt: RoadTramType) -> Roa
     let types = type_availability::services(s.shared());
 
     // `std::ranges::find(_roadtypes, 0, &RoadTypeInfo::label)`.
-    for rt in RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0 {
-        let rt = RoadType(rt);
+    for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
         let rti = (road.spec)(rt);
-        if RoadTypeInfoRef::of(types, rti).label().0 != 0 {
+        if RoadTypeInfoRef::of(types, rti).label().base() != 0 {
             continue;
         }
 
@@ -993,7 +992,7 @@ pub(crate) fn allocate_road_type(label: RoadTypeLabel, rtt: RoadTramType) -> Roa
         );
         (road.set_label)(rti, label);
         (road.alternate_labels_clear)(rti);
-        (road.set_flags)(rti, RoadTypeFlags(0));
+        (road.set_flags)(rti, RoadTypeFlags::from_base(0));
         (road.set_introduction_date)(rti, CalendarTime::INVALID_DATE);
 
         /* Make us compatible with ourself. */
@@ -1009,7 +1008,7 @@ pub(crate) fn allocate_road_type(label: RoadTypeLabel, rtt: RoadTramType) -> Roa
          * other roadtypes, the 7 is to be able to place something
          * before the first (default) road type. */
         // `rt << 2 | 7` narrows to the `uint8_t` as `AllocateRailType`'s does.
-        (road.set_sorting_order)(rti, rt.0.wrapping_shl(2) | 7);
+        (road.set_sorting_order)(rti, rt.to_underlying().wrapping_shl(2) | 7);
 
         /* Set bitmap of road/tram types */
         store(
@@ -1031,14 +1030,14 @@ pub(crate) fn get_road_type_by_label(
     label: RoadTypeLabel,
     allow_alternate_labels: bool,
 ) -> RoadType {
-    if label.0 == 0 {
+    if label.base() == 0 {
         return RoadType::INVALID_ROADTYPE;
     }
     let s = services();
     let road = s.road();
     let types = type_availability::services(s.shared());
 
-    let roadtypes = || (RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0).map(RoadType);
+    let roadtypes = || RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END);
     let mut it =
         roadtypes().find(|&rt| RoadTypeInfoRef::of(types, (road.spec)(rt)).label() == label);
     if it.is_none() && allow_alternate_labels {
@@ -1110,7 +1109,7 @@ pub(crate) fn get_reverse_road_type_translation(
 ) -> u8 {
     /* No road type table present, return road type as-is */
     let Some(grffile) = grffile else {
-        return roadtype.0;
+        return roadtype.to_underlying();
     };
 
     let list = if road_type_is_road(roadtype) {
@@ -1119,7 +1118,7 @@ pub(crate) fn get_reverse_road_type_translation(
         grffile.tramtype_list()
     };
     if list.len() == 0 {
-        return roadtype.0;
+        return roadtype.to_underlying();
     }
 
     /* Look for a matching road type label in the table */
@@ -1144,7 +1143,9 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
     for index in 0..len {
         let it = with_registry(|r| r.roadtype_list[index]);
         let mut rt = get_road_type_by_label(it.label, true);
-        if rt == RoadType::INVALID_ROADTYPE || u8::from(get_road_tram_type(rt).0) != it.subtype {
+        if rt == RoadType::INVALID_ROADTYPE
+            || u8::from(get_road_tram_type(rt).to_underlying()) != it.subtype
+        {
             rt = if it.subtype != 0 {
                 RoadType::ROADTYPE_TRAM
             } else {
@@ -1155,7 +1156,7 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
         roadtype_conversion_map.push(rt);
 
         /* Conversion is needed if the road type is in a different position than the list. */
-        if it.label.0 != 0 && usize::from(rt.0) != index {
+        if it.label.base() != 0 && usize::from(rt.to_underlying()) != index {
             needs_conversion = true;
         }
     }
@@ -1172,7 +1173,7 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
             crate::road_map::set_road_type_road(
                 shared,
                 t,
-                roadtype_conversion_map[usize::from(rt.0)],
+                roadtype_conversion_map[usize::from(rt.to_underlying())],
             );
         }
         let rt = w.get_road_type_tram(t);
@@ -1180,7 +1181,7 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
             crate::road_map::set_road_type_tram(
                 shared,
                 t,
-                roadtype_conversion_map[usize::from(rt.0)],
+                roadtype_conversion_map[usize::from(rt.to_underlying())],
             );
         }
     };
@@ -1211,10 +1212,9 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
 pub(crate) fn set_current_road_type_label_list() {
     let types = type_availability::services(services().shared());
     with_registry(|r| r.roadtype_list.clear());
-    for rt in RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0 {
-        let rt = RoadType(rt);
+    for rt in RoadType::range(RoadType::ROADTYPE_BEGIN, RoadType::ROADTYPE_END) {
         let label = get_road_type_info(types, rt).label();
-        let subtype = u8::from(get_road_tram_type(rt).0);
+        let subtype = u8::from(get_road_tram_type(rt).to_underlying());
         with_registry(|r| r.roadtype_list.push(LabelObject { label, subtype }));
     }
 }
@@ -1230,42 +1230,42 @@ pub(crate) fn clear_road_type_label_list() {
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_by_label(label: u32, alternate: bool) -> u8 {
-    get_rail_type_by_label(RailTypeLabel(label), alternate).0
+    get_rail_type_by_label(RailTypeLabel::from_base(label), alternate).to_underlying()
 }
 
 /// Shim for `GetRoadTypeByLabel`.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_by_label(label: u32, alternate: bool) -> u8 {
-    get_road_type_by_label(RoadTypeLabel(label), alternate).0
+    get_road_type_by_label(RoadTypeLabel::from_base(label), alternate).to_underlying()
 }
 
 /// Shim for `GetRailTypeTranslation`.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_translate(rt: u8, file: Handle) -> u8 {
-    get_rail_type_translation(rt, grf_file(file)).0
+    get_rail_type_translation(rt, grf_file(file)).to_underlying()
 }
 
 /// Shim for `GetRoadTypeTranslation`.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_translate(rtt: RoadTramType, rt: u8, file: Handle) -> u8 {
-    get_road_type_translation(rtt, rt, grf_file(file)).0
+    get_road_type_translation(rtt, rt, grf_file(file)).to_underlying()
 }
 
 /// Shim for `GetReverseRailTypeTranslation`.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_rail_reverse(rt: u8, file: Handle) -> u8 {
-    get_reverse_rail_type_translation(RailType(rt), grf_file(file))
+    get_reverse_rail_type_translation(RailType::from_underlying(rt), grf_file(file))
 }
 
 /// Shim for `GetReverseRoadTypeTranslation`.
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_reverse(rt: u8, file: Handle) -> u8 {
-    get_reverse_road_type_translation(RoadType(rt), grf_file(file))
+    get_reverse_road_type_translation(RoadType::from_underlying(rt), grf_file(file))
 }
 
 /// Shim for `ConvertRailTypes`.
@@ -1303,7 +1303,7 @@ pub unsafe extern "C" fn openttd_rust_road_saved_convert(shared: *const Shared, 
 pub extern "C" fn openttd_rust_rail_saved_reserve() {
     with_registry(|r| {
         r.railtype_list
-            .reserve(usize::from(RailType::RAILTYPE_END.0));
+            .reserve(usize::from(RailType::RAILTYPE_END.to_underlying()));
     });
 }
 
@@ -1313,7 +1313,7 @@ pub extern "C" fn openttd_rust_rail_saved_reserve() {
 pub extern "C" fn openttd_rust_rail_saved_append(label: u32, subtype: u8) {
     with_registry(|r| {
         r.railtype_list.push(LabelObject {
-            label: RailTypeLabel(label),
+            label: RailTypeLabel::from_base(label),
             subtype,
         });
     });
@@ -1339,7 +1339,7 @@ pub extern "C" fn openttd_rust_rail_saved_current() {
 pub extern "C" fn openttd_rust_road_saved_reserve() {
     with_registry(|r| {
         r.roadtype_list
-            .reserve(usize::from(RoadType::ROADTYPE_END.0));
+            .reserve(usize::from(RoadType::ROADTYPE_END.to_underlying()));
     });
 }
 
@@ -1349,7 +1349,7 @@ pub extern "C" fn openttd_rust_road_saved_reserve() {
 pub extern "C" fn openttd_rust_road_saved_append(label: u32, subtype: u8) {
     with_registry(|r| {
         r.roadtype_list.push(LabelObject {
-            label: RoadTypeLabel(label),
+            label: RoadTypeLabel::from_base(label),
             subtype,
         });
     });
@@ -1477,63 +1477,75 @@ mod tests {
     }
 
     extern "C" fn rail_spec(rt: RailType) -> *mut RailTypeInfo {
-        element(rt.0)
+        element(rt.to_underlying())
     }
     extern "C" fn rail_label(rti: *const RailTypeInfo) -> u32 {
         LABELS.with(|l| l.borrow()[index(rti)])
     }
     extern "C" fn rail_copy_default(rti: *mut RailTypeInfo, source: RailType) {
-        record("copy_default", index(rti), u64::from(source.0));
+        record(
+            "copy_default",
+            index(rti),
+            u64::from(source.to_underlying()),
+        );
     }
     extern "C" fn rail_set_label(rti: *mut RailTypeInfo, label: RailTypeLabel) {
-        record("label", index(rti), u64::from(label.0));
+        record("label", index(rti), u64::from(label.base()));
     }
     extern "C" fn rail_alternate_labels_clear(rti: *mut RailTypeInfo) {
         record("alternate_labels.clear", index(rti), 0);
     }
     extern "C" fn rail_set_powered(rti: *mut RailTypeInfo, value: RailTypes) {
-        record("powered_railtypes", index(rti), value.0);
+        record("powered_railtypes", index(rti), value.base());
     }
     extern "C" fn rail_set_compatible(rti: *mut RailTypeInfo, value: RailTypes) {
-        record("compatible_railtypes", index(rti), value.0);
+        record("compatible_railtypes", index(rti), value.base());
     }
     extern "C" fn rail_set_introduces(rti: *mut RailTypeInfo, value: RailTypes) {
-        record("introduces_railtypes", index(rti), value.0);
+        record("introduces_railtypes", index(rti), value.base());
     }
     extern "C" fn rail_set_sorting_order(rti: *mut RailTypeInfo, value: u8) {
         record("sorting_order", index(rti), u64::from(value));
     }
 
     extern "C" fn road_spec(rt: RoadType) -> *mut RoadTypeInfo {
-        element(rt.0)
+        element(rt.to_underlying())
     }
     extern "C" fn road_label(rti: *const RoadTypeInfo) -> RoadTypeLabel {
-        RoadTypeLabel(LABELS.with(|l| l.borrow()[index(rti)]))
+        RoadTypeLabel::from_base(LABELS.with(|l| l.borrow()[index(rti)]))
     }
     extern "C" fn road_copy_default(rti: *mut RoadTypeInfo, source: RoadType) {
-        record("copy_default", index(rti), u64::from(source.0));
+        record(
+            "copy_default",
+            index(rti),
+            u64::from(source.to_underlying()),
+        );
     }
     extern "C" fn road_set_label(rti: *mut RoadTypeInfo, label: RoadTypeLabel) {
-        record("label", index(rti), u64::from(label.0));
+        record("label", index(rti), u64::from(label.base()));
     }
     extern "C" fn road_alternate_labels_clear(rti: *mut RoadTypeInfo) {
         record("alternate_labels.clear", index(rti), 0);
     }
     extern "C" fn road_set_flags(rti: *mut RoadTypeInfo, value: RoadTypeFlags) {
-        record("flags", index(rti), u64::from(value.0));
+        record("flags", index(rti), u64::from(value.base()));
     }
     #[allow(
         clippy::cast_sign_loss,
         reason = "the bits of the recorded date, `CalendarTime::INVALID_DATE` (-1)"
     )]
     extern "C" fn road_set_introduction_date(rti: *mut RoadTypeInfo, value: CalendarDate) {
-        record("introduction_date", index(rti), u64::from(value.0 as u32));
+        record(
+            "introduction_date",
+            index(rti),
+            u64::from(value.base() as u32),
+        );
     }
     extern "C" fn road_set_powered(rti: *mut RoadTypeInfo, value: RoadTypes) {
-        record("powered_roadtypes", index(rti), value.0);
+        record("powered_roadtypes", index(rti), value.base());
     }
     extern "C" fn road_set_introduces(rti: *mut RoadTypeInfo, value: RoadTypes) {
-        record("introduces_roadtypes", index(rti), value.0);
+        record("introduces_roadtypes", index(rti), value.base());
     }
     extern "C" fn road_set_sorting_order(rti: *mut RoadTypeInfo, value: u8) {
         record("sorting_order", index(rti), u64::from(value));
@@ -1546,13 +1558,13 @@ mod tests {
         rti: *const RailTypeInfo,
         label: RailTypeLabel,
     ) -> bool {
-        ALTERNATE.with(Cell::get) == (index(rti), label.0)
+        ALTERNATE.with(Cell::get) == (index(rti), label.base())
     }
     extern "C" fn road_alternate_labels_contains(
         rti: *const RoadTypeInfo,
         label: RoadTypeLabel,
     ) -> bool {
-        ALTERNATE.with(Cell::get) == (index(rti), label.0)
+        ALTERNATE.with(Cell::get) == (index(rti), label.base())
     }
     extern "C" fn type_availability() -> *const type_availability::Services {
         TYPES.with(Cell::get)
@@ -1622,15 +1634,19 @@ mod tests {
     fn allocate_rail_type_stores_in_the_original_order_after_the_default_copy() {
         let mut labels = [1; 64];
         labels[63] = 0;
-        let label = RailTypeLabel(u32::from_be_bytes(*b"NEW1"));
+        let label = RailTypeLabel::from_base(u32::from_be_bytes(*b"NEW1"));
         let (rt, stores) = with_recording_registry(labels, || allocate_rail_type(label));
         let bit = 1 << 63;
-        assert_eq!(rt, RailType(63));
+        assert_eq!(rt, RailType::from_underlying(63));
         assert_eq!(
             stores,
             [
-                ("copy_default", 63, u64::from(RailType::RAILTYPE_RAIL.0)),
-                ("label", 63, u64::from(label.0)),
+                (
+                    "copy_default",
+                    63,
+                    u64::from(RailType::RAILTYPE_RAIL.to_underlying())
+                ),
+                ("label", 63, u64::from(label.base())),
                 ("alternate_labels.clear", 63, 0),
                 ("powered_railtypes", 63, bit),
                 ("compatible_railtypes", 63, bit),
@@ -1652,21 +1668,25 @@ mod tests {
     fn allocate_road_type_stores_in_the_original_order_after_the_default_copy() {
         let mut labels = [1; 64];
         labels[62] = 0;
-        let label = RoadTypeLabel(u32::from_be_bytes(*b"NEW2"));
+        let label = RoadTypeLabel::from_base(u32::from_be_bytes(*b"NEW2"));
         let ((rt, road, tram), stores) = with_recording_registry(labels, || {
-            store(&ROADTYPES_ROAD, RoadTypes(1 << 62));
+            store(&ROADTYPES_ROAD, RoadTypes::from_base(1 << 62));
             store(&ROADTYPES_TRAM, RoadTypes::EMPTY);
             let rt = allocate_road_type(label, RoadTramType::RTT_TRAM);
             (rt, roadtypes_road(), roadtypes_tram())
         });
         let bit = 1 << 62;
-        assert_eq!(rt, RoadType(62));
-        assert_eq!((road, tram), (RoadTypes::EMPTY, RoadTypes(bit)));
+        assert_eq!(rt, RoadType::from_underlying(62));
+        assert_eq!((road, tram), (RoadTypes::EMPTY, RoadTypes::from_base(bit)));
         assert_eq!(
             stores,
             [
-                ("copy_default", 62, u64::from(RoadType::ROADTYPE_TRAM.0)),
-                ("label", 62, u64::from(label.0)),
+                (
+                    "copy_default",
+                    62,
+                    u64::from(RoadType::ROADTYPE_TRAM.to_underlying())
+                ),
+                ("label", 62, u64::from(label.base())),
                 ("alternate_labels.clear", 62, 0),
                 ("flags", 62, 0),
                 ("introduction_date", 62, u64::from(u32::MAX)),
@@ -1695,8 +1715,12 @@ mod tests {
         labels[0] = first;
         labels[63] = last;
         let (found, _) = with_recording_registry(labels, || {
-            let rail = |label, alternate| get_rail_type_by_label(RailTypeLabel(label), alternate).0;
-            let road = |label, alternate| get_road_type_by_label(RoadTypeLabel(label), alternate).0;
+            let rail = |label, alternate| {
+                get_rail_type_by_label(RailTypeLabel::from_base(label), alternate).to_underlying()
+            };
+            let road = |label, alternate| {
+                get_road_type_by_label(RoadTypeLabel::from_base(label), alternate).to_underlying()
+            };
             let mut found = vec![
                 rail(first, false),
                 rail(last, false),

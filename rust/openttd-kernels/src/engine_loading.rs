@@ -126,7 +126,7 @@ impl Services {
     /// `INVALID_SOUND`. The body stays C++ (`newgrf_sound.cpp`), where `PlayVehicleSound`
     /// and `PlayTileSound` call it too.
     pub(crate) fn get_new_grf_sound_id(&self, file: GRFFileRef<'_>, sound_id: SoundID) -> SoundID {
-        SoundID((self.get_new_grf_sound_id)(file.as_ptr(), sound_id.0))
+        SoundID::from_base((self.get_new_grf_sound_id)(file.as_ptr(), sound_id.base()))
     }
 
     /// `_engine_counts[type]`.
@@ -134,7 +134,11 @@ impl Services {
     pub(crate) fn engine_counts(&self, r#type: VehicleType) -> u8 {
         // SAFETY: `_engine_counts` has an element for each company-buildable vehicle type,
         // which every caller passes.
-        unsafe { self.engine_counts.add(usize::from(r#type.0)).read() }
+        unsafe {
+            self.engine_counts
+                .add(usize::from(r#type.to_underlying()))
+                .read()
+        }
     }
 
     /// `_engine_offsets[type]`.
@@ -142,7 +146,11 @@ impl Services {
     pub(crate) fn engine_offsets(&self, r#type: VehicleType) -> u8 {
         // SAFETY: `_engine_offsets` has an element for each company-buildable vehicle type,
         // which every caller passes.
-        unsafe { self.engine_offsets.add(usize::from(r#type.0)).read() }
+        unsafe {
+            self.engine_offsets
+                .add(usize::from(r#type.to_underlying()))
+                .read()
+        }
     }
 }
 
@@ -203,15 +211,16 @@ impl EngineIDMapping {
 
 /// `_engine_mngr.mappings`: for each company-buildable vehicle type, the mappings sorted by
 /// their key.
-static MAPPINGS: GameState<[Vec<EngineIDMapping>; VehicleType::VEH_COMPANY_END.0 as usize]> =
-    GameState::new([const { Vec::new() }; VehicleType::VEH_COMPANY_END.0 as usize]);
+static MAPPINGS: GameState<
+    [Vec<EngineIDMapping>; VehicleType::VEH_COMPANY_END.to_underlying() as usize],
+> = GameState::new([const { Vec::new() }; VehicleType::VEH_COMPANY_END.to_underlying() as usize]);
 
 /// `_engine_mngr.mappings[type]`, borrowed until the next call of the caller.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
 fn mappings(r#type: VehicleType) -> &'static mut Vec<EngineIDMapping> {
     // SAFETY: The module's contract: the game-state mutex serializes entries, and each
     // caller ends its borrow before any call that reaches the mappings again.
-    unsafe { &mut (*MAPPINGS.get())[usize::from(r#type.0)] }
+    unsafe { &mut (*MAPPINGS.get())[usize::from(r#type.to_underlying())] }
 }
 
 /// `EngineOverrideManager::ResetToDefaultMapping`: initializes the `EngineOverrideManager`
@@ -222,19 +231,21 @@ fn mappings(r#type: VehicleType) -> &'static mut Vec<EngineIDMapping> {
 )]
 pub(crate) fn reset_to_default_mapping(s: &Services) {
     let mut id = EngineID::BEGIN;
-    for r#type in (VehicleType::VEH_TRAIN.0..=VehicleType::VEH_AIRCRAFT.0).map(VehicleType) {
+    let mut r#type = VehicleType::VEH_TRAIN;
+    while r#type <= VehicleType::VEH_AIRCRAFT {
         let map = mappings(r#type);
         map.clear();
         for internal_id in 0..u32::from(s.engine_counts(r#type)) {
             map.push(EngineIDMapping {
                 grfid: INVALID_GRFID,
                 internal_id: internal_id as u16,
-                r#type: r#type.0,
+                r#type: r#type.to_underlying(),
                 substitute_id: internal_id as u8,
-                engine: id.0,
+                engine: id.base(),
             });
-            id = EngineID(id.0 + 1);
+            id.increment();
         }
+        r#type.increment();
     }
 }
 
@@ -248,7 +259,7 @@ pub(crate) fn get_id(r#type: VehicleType, grf_local_id: u16, grfid: u32) -> Engi
     let key = EngineIDMapping::key(grfid, grf_local_id);
     let it = map.partition_point(|m| m.own_key() < key);
     match map.get(it) {
-        Some(m) if m.own_key() == key => EngineID(m.engine),
+        Some(m) if m.own_key() == key => EngineID::from_base(m.engine),
         _ => EngineID::INVALID,
     }
 }
@@ -279,7 +290,7 @@ pub(crate) fn use_unreserved_id(
         it = slide(map, it, it + 1, p).0;
     }
 
-    EngineID(map[it].engine)
+    EngineID::from_base(map[it].engine)
 }
 
 /// `EngineOverrideManager::SetID`.
@@ -299,13 +310,13 @@ pub(crate) fn set_id(
             EngineIDMapping {
                 grfid,
                 internal_id: grf_local_id,
-                r#type: r#type.0,
+                r#type: r#type.to_underlying(),
                 substitute_id,
-                engine: engine.0,
+                engine: engine.base(),
             },
         );
     } else {
-        map[it].engine = engine.0;
+        map[it].engine = engine.base();
     }
 }
 
@@ -316,7 +327,7 @@ pub(crate) fn reset_to_current_newgrf_config(s: &Services) -> bool {
     let r = s.resolver();
     let mut from = 0_u32;
     while let Some(v) = (s.shared().vehicle_next)(from) {
-        from = v.index(r).0 + 1;
+        from = v.index(r).base() + 1;
         if crate::vehicle_func::is_company_buildable_vehicle_type(v.vehicle_type()) {
             return false;
         }
@@ -334,14 +345,14 @@ pub(crate) fn setup_engines(s: &Services) {
     crate::window_func::close_window_by_class(WindowClass::WC_ENGINE_PREVIEW, 0);
     (s.clean_pool)();
 
-    for r#type in (VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0).map(VehicleType) {
+    for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         // Verify that the engine override manager has at least been set up with the default
         // engines.
         assert_with(|| mappings(r#type).len() >= usize::from(s.engine_counts(r#type)));
 
         let mut i = 0;
         while let Some(&eid) = mappings(r#type).get(i) {
-            (s.construct_at)(r#type.0, eid.internal_id, eid.engine);
+            (s.construct_at)(r#type.to_underlying(), eid.internal_id, eid.engine);
             i += 1;
         }
     }
@@ -361,7 +372,7 @@ pub struct MappingView {
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_engine_mappings(r#type: u8) -> MappingView {
-    let map = mappings(VehicleType(r#type));
+    let map = mappings(VehicleType::from_underlying(r#type));
     MappingView {
         data: map.as_ptr(),
         size: map.len(),
@@ -370,7 +381,7 @@ pub extern "C" fn openttd_rust_engine_mappings(r#type: u8) -> MappingView {
 
 /// `EngineOverrideManager::ClearMapping()`.
 pub(crate) fn clear_mapping() {
-    for r#type in (VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0).map(VehicleType) {
+    for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         *mappings(r#type) = Vec::new();
     }
 }
@@ -398,7 +409,7 @@ pub extern "C" fn openttd_rust_engine_mapping_get(
     grf_local_id: u16,
     grfid: u32,
 ) -> u16 {
-    get_id(VehicleType(r#type), grf_local_id, grfid).0
+    get_id(VehicleType::from_underlying(r#type), grf_local_id, grfid).base()
 }
 
 /// [`set_id`] for `EngineOverrideManager::SetID`'s C++ callers.
@@ -412,11 +423,11 @@ pub extern "C" fn openttd_rust_engine_mapping_set(
     engine: u16,
 ) {
     set_id(
-        VehicleType(r#type),
+        VehicleType::from_underlying(r#type),
         grf_local_id,
         grfid,
         substitute_id,
-        EngineID(engine),
+        EngineID::from_base(engine),
     );
 }
 
@@ -566,9 +577,9 @@ pub(crate) fn get_new_engine(
             grf_msg!(
                 5,
                 "Replaced engine at index {} for GRFID {:x}, type {}, index {}",
-                index(s.capabilities, e).0,
+                index(s.capabilities, e).base(),
                 file.grfid().swap_bytes(),
-                r#type.0,
+                r#type.to_underlying(),
                 internal_id
             );
         }
@@ -588,7 +599,7 @@ pub(crate) fn get_new_engine(
     let engine_pool_size = (s.get_pool_size)();
 
     // ... it's not, so create a new one based off an existing engine
-    let e = EngineRef::of((s.construct)(r#type.0, internal_id));
+    let e = EngineRef::of((s.construct)(r#type.to_underlying(), internal_id));
     e.grf_prop().set_grf_file(shared, file.as_ptr());
 
     // Reserve the engine slot
@@ -612,9 +623,9 @@ pub(crate) fn get_new_engine(
     grf_msg!(
         5,
         "Created new engine at index {} for GRFID {:x}, type {}, index {}",
-        index(s.capabilities, e).0,
+        index(s.capabilities, e).base(),
         file.grfid().swap_bytes(),
-        r#type.0,
+        r#type.to_underlying(),
         internal_id
     );
 
@@ -636,8 +647,14 @@ pub unsafe extern "C" fn openttd_rust_get_new_engine(
 ) -> *const Lifecycle {
     // SAFETY: The caller's contract.
     let file = unsafe { GRFFileRef::of(s.shared(), file) };
-    get_new_engine(s, file, VehicleType(r#type), internal_id, static_access)
-        .map_or(std::ptr::null(), EngineRef::as_ptr)
+    get_new_engine(
+        s,
+        file,
+        VehicleType::from_underlying(r#type),
+        internal_id,
+        static_access,
+    )
+    .map_or(std::ptr::null(), EngineRef::as_ptr)
 }
 
 /// `GetNewEngineID`: return the ID of a new engine of the vehicle type `type`, with the
@@ -689,13 +706,13 @@ pub unsafe extern "C" fn openttd_rust_engine_new_id(
 ) -> u16 {
     // SAFETY: The caller's contract.
     let file = unsafe { GRFFileRef::new(s.shared(), file) };
-    get_new_engine_id(s, file, VehicleType(r#type), internal_id).0
+    get_new_engine_id(s, file, VehicleType::from_underlying(r#type), internal_id).base()
 }
 
 /// `TranslateRefitMask`: translate the refit mask. `refit_mask` is `uint32_t` as it has not
 /// been mapped to `CargoTypes`; `grffile` is the file whose cargo translation applies.
 pub(crate) fn translate_refit_mask(refit_mask: u32, grffile: GRFFileRef<'_>) -> CargoTypes {
-    let mut result = CargoTypes(0);
+    let mut result = CargoTypes::from_base(0);
     for bit in crate::bitmath_func::SetBitIterator::new(u64::from(refit_mask)) {
         let cargo = get_cargo_translation(bit, grffile, true);
         if is_valid_cargo_type(cargo) {
@@ -715,7 +732,7 @@ pub(crate) fn is_valid_newgrf_image_index(
     image_index: u8,
     is_valid_image_index: extern "C" fn(u8) -> bool,
 ) -> bool {
-    u32::from(image_index) == CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.0
+    u32::from(image_index) == CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
         || is_valid_image_index(image_index)
 }
 
@@ -736,16 +753,16 @@ pub(crate) fn common_vehicle_change_info(
         0x02 => ei.set_decay_speed(buf.read_byte()?),
 
         // Vehicle life
-        0x03 => ei.set_lifelength(CalendarYear(i32::from(buf.read_byte()?))),
+        0x03 => ei.set_lifelength(CalendarYear::from_base(i32::from(buf.read_byte()?))),
 
         // Model life
-        0x04 => ei.set_base_life(CalendarYear(i32::from(buf.read_byte()?))),
+        0x04 => ei.set_base_life(CalendarYear::from_base(i32::from(buf.read_byte()?))),
 
         // Climates available
-        0x06 => ei.set_climates(LandscapeTypes(buf.read_byte()?)),
+        0x06 => ei.set_climates(LandscapeTypes::from_base(buf.read_byte()?)),
 
         // 0x07 Loading speed
-        p if p == i32::from(PropertyID::PROP_VEHICLE_LOAD_AMOUNT.0) => {
+        p if p == i32::from(PropertyID::PROP_VEHICLE_LOAD_AMOUNT.to_underlying()) => {
             // Amount of cargo loaded during a vehicle's "loading tick"
             ei.set_load_amount(buf.read_byte()?);
         }
@@ -783,7 +800,7 @@ pub(crate) fn convert_ttd_base_price(
 
     if base_pointer < START
         || !(base_pointer - START).is_multiple_of(SIZE)
-        || (base_pointer - START) / SIZE >= u32::from(Price::PR_END.0)
+        || (base_pointer - START) / SIZE >= u32::from(Price::PR_END.to_underlying())
     {
         grf_msg!(
             1,
@@ -794,7 +811,9 @@ pub(crate) fn convert_ttd_base_price(
         return;
     }
 
-    index(Price(((base_pointer - START) / SIZE) as u8));
+    index(Price::from_underlying(
+        ((base_pointer - START) / SIZE) as u8,
+    ));
 }
 
 /* _gted (newgrf.cpp) */
@@ -853,8 +872,8 @@ impl Default for GRFTempEngineData {
             defaultcargo_grf: std::ptr::null(),
             refittability: Refittability::UNSET,
             rv_max_speed: 0,
-            ctt_include_mask: CargoTypes(0),
-            ctt_exclude_mask: CargoTypes(0),
+            ctt_include_mask: CargoTypes::from_base(0),
+            ctt_exclude_mask: CargoTypes::from_base(0),
         }
     }
 }
@@ -883,7 +902,7 @@ pub(crate) static GTED: GameState<Vec<GRFTempEngineData>> = GameState::new(Vec::
 pub(crate) fn gted(engine: EngineID) -> *mut GRFTempEngineData {
     // SAFETY: The module's contract: `_gted` holds an element for every engine of the pool
     // while the loader runs, and this takes only the element's address.
-    unsafe { (*GTED.get()).as_mut_ptr().add(usize::from(engine.0)) }
+    unsafe { (*GTED.get()).as_mut_ptr().add(usize::from(engine.base())) }
 }
 
 /// `_gted.resize(size)`.
@@ -904,7 +923,7 @@ pub(crate) fn fill_rail_type_labels(s: &Services, e: EngineRef) {
     // SAFETY: The module's contract; each borrow ends with its statement.
     unsafe { (*g).railtypelabels.clear() };
     let railtypes = e.rail_veh_info().railtypes();
-    for rt in crate::bitmath_func::SetBitIterator::new(railtypes.0).map(RailType) {
+    for rt in railtypes.iter() {
         let label = crate::rail::get_rail_type_info(s.shared(), rt).label();
         // SAFETY: As above.
         unsafe { (*g).railtypelabels.push(label) };
@@ -1038,8 +1057,8 @@ fn defaultcargo_grf_or_grf(
 pub(crate) fn calculate_refit_masks(s: &Services) {
     let shared = s.shared();
     let cargo_specs = crate::cargo_registry::services();
-    let mut original_known_cargoes = CargoTypes(0);
-    for cargo_type in (0..CargoType::NUM_CARGO.0).map(CargoType) {
+    let mut original_known_cargoes = CargoTypes::from_base(0);
+    for cargo_type in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         if is_default_cargo(cargo_type) {
             original_known_cargoes.set_bit(cargo_type);
         }
@@ -1171,8 +1190,8 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
         let only_defaultcargo;
         // Compute refittability
         {
-            let mut mask = CargoTypes(0);
-            let mut not_mask = CargoTypes(0);
+            let mut mask = CargoTypes::from_base(0);
+            let mut not_mask = CargoTypes::from_base(0);
             let xor_mask = ei.refit_mask();
 
             // If the original masks set by the grf are zero, the vehicle shall only carry the
@@ -1213,7 +1232,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
                     let callback = crate::newgrf_vehicle::get_vehicle_callback(
                         s.resolver(),
                         CallbackID::CBID_VEHICLE_CUSTOM_REFIT,
-                        u32::from(cs.classes().0),
+                        u32::from(cs.classes().base()),
                         u32::from(local_slot),
                         engine,
                         None,
@@ -1262,7 +1281,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
         // Check if this engine's cargo type is valid. If not, set to the first refittable
         // cargo type. Finally disable the vehicle, if there is still no cargo.
-        if !is_valid_cargo_type(ei.cargo_type()) && ei.refit_mask() != CargoTypes(0) {
+        if !is_valid_cargo_type(ei.cargo_type()) && ei.refit_mask() != CargoTypes::from_base(0) {
             // Figure out which CTT to use for the default cargo, if it is 'first refittable'.
             let file = defaultcargo_grf_or_grf(shared, e, g);
             if let Some(file) = file
@@ -1283,8 +1302,8 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
             if !is_valid_cargo_type(ei.cargo_type()) {
                 // Use first refittable cargo slot
-                ei.set_cargo_type(CargoType(crate::bitmath_func::find_first_bit(
-                    ei.refit_mask().0,
+                ei.set_cargo_type(CargoType::from_base(crate::bitmath_func::find_first_bit(
+                    ei.refit_mask().base(),
                 )));
             }
         }
@@ -1297,8 +1316,8 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
             // is invalid. Fallback to the first available instead, if the cargo type has not
             // been changed (as indicated by cargo_label not being CT_INVALID).
             if get_active_cargo_label(ei.cargo_label()) != CargoLabel::CT_INVALID {
-                ei.set_cargo_type(CargoType(crate::bitmath_func::find_first_bit(
-                    standard_cargo_mask().0,
+                ei.set_cargo_type(CargoType::from_base(crate::bitmath_func::find_first_bit(
+                    standard_cargo_mask().base(),
                 )));
             }
         }
@@ -1308,7 +1327,7 @@ pub(crate) fn calculate_refit_masks(s: &Services) {
 
         // Clear refit_mask for not refittable ships
         if e.r#type() == VehicleType::VEH_SHIP && !e.ship_veh_info().old_refittable() {
-            ei.set_refit_mask(CargoTypes(0));
+            ei.set_refit_mask(CargoTypes::from_base(0));
         }
     }
 }
@@ -1325,7 +1344,7 @@ fn set_used_liveries_bit(s: &Services, ls: LiveryScheme) {
     // SAFETY: The settings catalog names the process-wide `_loaded_newgrf_features`, which
     // the serialized loader writes; no reference to it is held.
     let mut value = unsafe { used_liveries.read() };
-    crate::bitmath_func::set_bit64(&mut value, ls.0);
+    crate::bitmath_func::set_bit64(&mut value, ls.to_underlying());
     // SAFETY: As above.
     unsafe { used_liveries.write(value) };
 }
@@ -1343,7 +1362,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             let id = index(s.capabilities, e);
             let found = mappings(e.r#type())
                 .iter()
-                .find(|m| m.engine == id.0)
+                .find(|m| EngineID::from_base(m.engine) == id)
                 .copied();
             if found.is_none_or(|found| {
                 found.grfid != INVALID_GRFID || found.internal_id != u16::from(found.substitute_id)
@@ -1358,7 +1377,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
                 s,
                 e.get_grf(shared),
                 e.r#type(),
-                e.info().variant_id().0,
+                e.info().variant_id().base(),
             ));
         }
 
@@ -1369,7 +1388,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
         match e.r#type() {
             VehicleType::VEH_TRAIN => {
                 let railtypes = e.rail_veh_info().railtypes();
-                for rt in crate::bitmath_func::SetBitIterator::new(railtypes.0).map(RailType) {
+                for rt in railtypes.iter() {
                     crate::engine::bindings::append_copyable_badge_list(
                         shared,
                         e,
@@ -1410,17 +1429,19 @@ pub(crate) fn finalise_engine_array(s: &Services) {
                     | LiveryScheme::LS_MONORAIL
                     | LiveryScheme::LS_MAGLEV => set_used_liveries_bit(
                         s,
-                        LiveryScheme(
-                            LiveryScheme::LS_PASSENGER_WAGON_STEAM.0 + ls.0
-                                - LiveryScheme::LS_STEAM.0,
+                        LiveryScheme::from_underlying(
+                            LiveryScheme::LS_PASSENGER_WAGON_STEAM.to_underlying()
+                                + ls.to_underlying()
+                                - LiveryScheme::LS_STEAM.to_underlying(),
                         ),
                     ),
 
                     LiveryScheme::LS_DMU | LiveryScheme::LS_EMU => set_used_liveries_bit(
                         s,
-                        LiveryScheme(
-                            LiveryScheme::LS_PASSENGER_WAGON_DIESEL.0 + ls.0
-                                - LiveryScheme::LS_DMU.0,
+                        LiveryScheme::from_underlying(
+                            LiveryScheme::LS_PASSENGER_WAGON_DIESEL.to_underlying()
+                                + ls.to_underlying()
+                                - LiveryScheme::LS_DMU.to_underlying(),
                         ),
                     ),
 
@@ -1509,8 +1530,12 @@ fn finalise_file_badges(
         }
         // SAFETY: The engine is live (the module's contract) and nothing else borrows its
         // badge vector during the push.
-        unsafe { (*e.as_ptr().cast_mut()).bindings.badges.push(badge.0) };
-        features.set(GrfSpecFeature(GrfSpecFeature::GSF_TRAINS.0 + e.r#type().0));
+        unsafe {
+            (*e.as_ptr().cast_mut()).bindings.badges.push(badge.base());
+        }
+        features.set(GrfSpecFeature::from_underlying(
+            GrfSpecFeature::GSF_TRAINS.to_underlying() + e.r#type().to_underlying(),
+        ));
     }
     features
 }
@@ -1523,7 +1548,7 @@ pub extern "C" fn openttd_rust_engine_file_badge(
     file: *const GRFFile,
     badge: u32,
 ) -> u32 {
-    finalise_file_badges(s, file, crate::newgrf_badge_type::BadgeID(badge)).0
+    finalise_file_badges(s, file, crate::newgrf_badge_type::BadgeID::from_base(badge)).base()
 }
 
 /* Vehicle purchase list order (newgrf_engine.cpp) */
@@ -1555,14 +1580,18 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
 #[allow(
     unsafe_code,
     clippy::cast_possible_truncation,
-    reason = "the serialized loader's static; `std::iota` over EngineID and the original's `uint16_t` index narrow the pool's size_t count"
+    reason = "the serialized loader's static; the original's `uint16_t` list position narrows the pool's size_t index"
 )]
 pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
     // Build a list of EngineIDs. EngineIDs are sequential from 0 up to the number of pool
     // items with no gaps.
-    let mut ordering: Vec<EngineID> = (0..(s.get_num_items)())
-        .map(|id| EngineID(EngineID::BEGIN.0 + id as u16))
-        .collect();
+    let count = (s.get_num_items)();
+    let mut ordering: Vec<EngineID> = Vec::with_capacity(count);
+    let mut id = EngineID::BEGIN;
+    for _ in 0..count {
+        ordering.push(id);
+        id.increment();
+    }
 
     // Pre-sort engines by scope-grfid and local index
     (s.order_sort)(ordering.as_mut_ptr().cast(), ordering.len());

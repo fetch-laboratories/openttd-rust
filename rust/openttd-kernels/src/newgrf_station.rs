@@ -198,7 +198,7 @@ pub(crate) fn get_platform_info(
     reason = "the binding returns the uint8_t m4 field widened to uint32_t"
 )]
 fn get_custom_station_spec_index(shared: &Shared, t: TileIndex) -> u8 {
-    (commands(shared).custom_rail_index)(t.0) as u8
+    (commands(shared).custom_rail_index)(t.base()) as u8
 }
 
 /// `IsCustomStationSpecIndex`: is there a custom rail station spec on this tile?
@@ -280,7 +280,7 @@ fn get_platform_info_helper(
 
     get_platform_info(
         world.get_rail_station_axis(tile),
-        world.get_station_gfx(tile).0,
+        world.get_station_gfx(tile).base(),
         ex,
         ey,
         tx,
@@ -379,13 +379,12 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
             }
 
             /* If any track reaches our exit direction, set the bit in the lower byte */
-            if trackbits.0
+            if (trackbits
                 & crate::track_func::diagdir_reaches_tracks(
                     diagdir[i],
                     crate::map_func::native_check,
-                )
-                .0
-                != 0
+                ))
+                != crate::track_type::TrackBits::TRACK_BIT_NONE
             {
                 set_bit(&mut res, i as u8);
             }
@@ -582,11 +581,11 @@ impl Services {
     }
     /// `StationSpec::animation.triggers`.
     fn animation_triggers(&self, statspec: *const RailSpec) -> StationAnimationTriggers {
-        StationAnimationTriggers((self.animation_triggers)(statspec))
+        StationAnimationTriggers::from_base((self.animation_triggers)(statspec))
     }
     /// `BaseStation::cached_anim_triggers`.
     fn cached_anim_triggers(&self, st: *mut BaseStation) -> StationAnimationTriggers {
-        StationAnimationTriggers((self.cached_anim_triggers)(st))
+        StationAnimationTriggers::from_base((self.cached_anim_triggers)(st))
     }
     /// `StationSpec::grf_prop.grffile`.
     fn grffile(&self, statspec: *const RailSpec) -> *const crate::newgrf::GRFFile {
@@ -612,7 +611,7 @@ pub(crate) fn stations(shared: &Shared) -> &crate::station_service::World {
 /// entry has no data. The road-stop resolver reads it too.
 #[allow(unsafe_code, reason = "the goods entry's live cargo list")]
 pub(crate) fn cargo_count(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let list = (services().cargo_owner)(st, cargo.0);
+    let list = (services().cargo_owner)(st, cargo.base());
     if list.is_null() {
         0
     } else {
@@ -639,7 +638,7 @@ impl<'w, 'a> RailStationTiles<'w, 'a> {
         Self {
             world,
             waypoint: !(w.is_station)(st),
-            index: crate::station_type::StationID((w.graphs.station_id)(st)),
+            index: crate::station_type::StationID::from_base((w.graphs.station_id)(st)),
         }
     }
 
@@ -656,10 +655,10 @@ impl<'w, 'a> RailStationTiles<'w, 'a> {
 
 /// `GetEmptyMask`: get a mask of the cargo types that are empty at the station.
 pub(crate) fn get_empty_mask(st: *mut BaseStation) -> CargoTypes {
-    let mut mask = CargoTypes(0);
-    for cargo in 0..CargoType::NUM_CARGO.0 {
-        if cargo_count(st, CargoType(cargo)) == 0 {
-            mask.set_bit(CargoType(cargo));
+    let mut mask = CargoTypes::from_base(0);
+    for cargo in 0..CargoType::NUM_CARGO.base() {
+        if cargo_count(st, CargoType::from_base(cargo)) == 0 {
+            mask.set_bit(CargoType::from_base(cargo));
         }
     }
     mask
@@ -705,7 +704,13 @@ pub unsafe extern "C" fn openttd_rust_station_scope_new(
     tile: u32,
 ) {
     // SAFETY: The caller's contract.
-    unsafe { scope.write(StationScopeResolver::new(statspec, st, TileIndex(tile))) };
+    unsafe {
+        scope.write(StationScopeResolver::new(
+            statspec,
+            st,
+            TileIndex::from_base(tile),
+        ));
+    }
 }
 
 /// `StationScopeResolver::GetRandomBits`.
@@ -724,7 +729,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
     }) | if tile == TileIndex::INVALID {
         0
     } else {
-        u32::from((s.get_station_tile_random_bits)(tile.0)) << 16
+        u32::from((s.get_station_tile_random_bits)(tile.base())) << 16
     }
 }
 
@@ -817,7 +822,7 @@ pub(crate) unsafe fn get_variable(
             0x43 => {
                 return crate::newgrf_commons::get_company_info(
                     shared,
-                    crate::company_type::CompanyID((shared.current_company)()),
+                    crate::company_type::CompanyID::from_base((shared.current_company)()),
                     ptr::null(),
                 );
             }
@@ -836,15 +841,17 @@ pub(crate) unsafe fn get_variable(
 
                     let tileh = world.tile_slope(tile);
                     let swap = axis == Axis::AXIS_Y
-                        && has_bit(tileh.0, Corner::CORNER_W.0)
-                            != has_bit(tileh.0, Corner::CORNER_E.0);
+                        && has_bit(tileh.to_underlying(), Corner::CORNER_W.to_underlying())
+                            != has_bit(tileh.to_underlying(), Corner::CORNER_E.to_underlying());
 
-                    return (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8)
-                        ^ if swap {
-                            u32::from(Slope::SLOPE_EW.0)
-                        } else {
-                            0
-                        };
+                    return (shared.nearby_tile_information)(
+                        tile.base(),
+                        grffile().grf_version() >= 8,
+                    ) ^ if swap {
+                        u32::from(Slope::SLOPE_EW.to_underlying())
+                    } else {
+                        0
+                    };
                 }
             }
 
@@ -891,7 +898,7 @@ pub(crate) unsafe fn get_variable(
         },
 
         0x42 => {
-            (shared.terrain_type)(this_tile.0)
+            (shared.terrain_type)(this_tile.base())
                 | (u32::from(crate::type_registry::get_reverse_rail_type_translation(
                     world.get_rail_type(this_tile),
                     // SAFETY: A spec's file is live while the spec is.
@@ -901,7 +908,7 @@ pub(crate) unsafe fn get_variable(
         // Station owner
         0x43 => crate::newgrf_commons::get_company_info(
             shared,
-            crate::company_type::CompanyID((stations(shared).station_owner)(st)),
+            crate::company_type::CompanyID::from_base((stations(shared).station_owner)(st)),
             ptr::null(),
         ),
         // PBS status
@@ -975,11 +982,12 @@ pub(crate) unsafe fn get_variable(
 
             let tileh = world.tile_slope(tile);
             let swap = axis == Axis::AXIS_Y
-                && has_bit(tileh.0, Corner::CORNER_W.0) != has_bit(tileh.0, Corner::CORNER_E.0);
+                && has_bit(tileh.to_underlying(), Corner::CORNER_W.to_underlying())
+                    != has_bit(tileh.to_underlying(), Corner::CORNER_E.to_underlying());
 
-            (shared.nearby_tile_information)(tile.0, grffile().grf_version() >= 8)
+            (shared.nearby_tile_information)(tile.base(), grffile().grf_version() >= 8)
                 ^ if swap {
-                    u32::from(Slope::SLOPE_EW.0)
+                    u32::from(Slope::SLOPE_EW.to_underlying())
                 } else {
                     0
                 }
@@ -1002,7 +1010,7 @@ pub(crate) unsafe fn get_variable(
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
             let same_station =
                 RailStationTiles::of(&world, st).tile_belongs_to_rail_station(nearby_tile);
-            let mut res = gb(u32::from(world.get_station_gfx(nearby_tile).0), 1, 2) << 12
+            let mut res = gb(u32::from(world.get_station_gfx(nearby_tile).base()), 1, 2) << 12
                 | u32::from(perpendicular) << 11
                 | u32::from(same_station) << 10;
 
@@ -1073,7 +1081,7 @@ pub(crate) unsafe fn get_variable(
         0x84 => (commands(shared).string_id)(st),
         0x86 => 0,
         0xF0 => u32::from((stations(shared).facilities)(st)),
-        0xFA => clamp_build_date(CalendarDate((s.build_date)(st))),
+        0xFA => clamp_build_date(CalendarDate::from_base((s.build_date)(st))),
 
         // SAFETY: The caller's contract.
         _ => unsafe {
@@ -1167,7 +1175,7 @@ unsafe fn station_get_newgrf_variable(
         // Accepted cargo types
         0x48 => {
             // SAFETY: The caller's contract: the station's owner is live.
-            let value = unsafe { acceptance_mask((w.owner)(st)) }.0 as u32;
+            let value = unsafe { acceptance_mask((w.owner)(st)) }.base() as u32;
             return value;
         }
 
@@ -1178,8 +1186,8 @@ unsafe fn station_get_newgrf_variable(
             });
         }
         0xF1 => {
-            return if (c.airport_tile)(st) == TileIndex::INVALID.0 {
-                u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.0)
+            return if TileIndex::from_base((c.airport_tile)(st)) == TileIndex::INVALID {
+                u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying())
             } else {
                 // SAFETY: The command table's airport table lives for the process.
                 let airports = unsafe { &*c.airport_runtime };
@@ -1187,7 +1195,7 @@ unsafe fn station_get_newgrf_variable(
                     (airports.ttd_airport_type)(crate::station_base::station_airport_get_spec(
                         st, airports,
                     ))
-                    .0,
+                    .to_underlying(),
                 )
             };
         }
@@ -1264,7 +1272,7 @@ unsafe fn station_get_newgrf_variable(
 
     /* Handle cargo variables (deprecated) */
     if (0x8C..=0xEC).contains(&variable) {
-        let cargo = CargoType(gb(u32::from(variable - 0x8C), 3, 4) as u8);
+        let cargo = CargoType::from_base(gb(u32::from(variable - 0x8C), 3, 4) as u8);
         // `const GoodsEntry *g = &this->goods[...]`, resolved by the cases that read its
         // members.
         // SAFETY: The caller's contract: the station's owner is live, and four bits are a
@@ -1285,7 +1293,7 @@ unsafe fn station_get_newgrf_variable(
                 }
                 2 => u32::from(GoodsEntry::time_since_pickup(g())),
                 3 => u32::from(GoodsEntry::rating(g())),
-                4 => u32::from(first_station(st, cargo).0),
+                4 => u32::from(first_station(st, cargo).base()),
                 5 => periods_in_transit(st, cargo),
                 6 => u32::from(GoodsEntry::last_speed(g())),
                 _ => u32::from(GoodsEntry::last_age(g())),
@@ -1308,7 +1316,7 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
         0
     } else {
         // SAFETY: A live stop's state; one byte-sized load.
-        u32::from(crate::road_stop::status((stops.state)(stop)).0)
+        u32::from(crate::road_stop::status((stops.state)(stop)).base())
     }
 }
 
@@ -1321,14 +1329,14 @@ fn airport_blocks(shared: &Shared, st: *mut BaseStation) -> u64 {
         (*c.aircraft)
             .airport_blocks((stations(shared).as_station)(st))
             .read()
-            .0
+            .base()
     }
 }
 
 /// `ge->HasData() ? ge->GetData().cargo.PeriodsInTransit() : 0`.
 #[allow(unsafe_code, reason = "the goods entry's live cargo list")]
 fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
-    let list = (services().cargo_owner)(st, cargo.0);
+    let list = (services().cargo_owner)(st, cargo.base());
     if list.is_null() {
         0
     } else {
@@ -1341,7 +1349,7 @@ fn periods_in_transit(st: *mut BaseStation, cargo: CargoType) -> u32 {
 #[allow(unsafe_code, reason = "the goods entry's live cargo list")]
 fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type::StationID {
     let s = services();
-    let list = (s.cargo_owner)(st, cargo.0);
+    let list = (s.cargo_owner)(st, cargo.base());
     if list.is_null() {
         crate::station_type::StationID::INVALID
     } else {
@@ -1370,7 +1378,11 @@ unsafe fn waypoint_get_newgrf_variable(
     match variable {
         // Accepted cargo types
         0x48 => return 0,
-        0x8A => return u32::from(crate::station_type::StationHadVehicleOfType::HVOT_WAYPOINT.0),
+        0x8A => {
+            return u32::from(
+                crate::station_type::StationHadVehicleOfType::HVOT_WAYPOINT.to_underlying(),
+            );
+        }
         // airport type
         0xF1 => return 0,
         // truck stop status
@@ -1393,7 +1405,7 @@ unsafe fn waypoint_get_newgrf_variable(
     if (0x8C..=0xEC).contains(&variable) {
         return match gb(u32::from(variable - 0x8C), 0, 3) {
             3 => u32::from(crate::station_base::INITIAL_STATION_RATING),
-            4 => u32::from(crate::station_type::StationID::INVALID.0),
+            4 => u32::from(crate::station_type::StationID::INVALID.base()),
             _ => 0,
         };
     }
@@ -1404,14 +1416,14 @@ unsafe fn waypoint_get_newgrf_variable(
 
 impl RandomTriggersBase for StationRandomTriggers {
     fn base(self) -> u32 {
-        u32::from(self.0)
+        u32::from(self.base())
     }
     #[allow(
         clippy::cast_possible_truncation,
         reason = "static_cast<StationRandomTriggers> keeps the original's implicit C++ integer conversion"
     )]
     fn from_base(value: u32) -> Self {
-        Self(value as u8)
+        Self::from_base(value as u8)
     }
 }
 
@@ -1522,8 +1534,8 @@ impl StationResolverObject {
             _ if cargo_type == CargoType::INVALID_CARGO => cargo = 0,
 
             CargoGRFFileProps::SG_DEFAULT => {
-                for c in 0..CargoType::NUM_CARGO.0 {
-                    cargo = cargo.wrapping_add(cargo_count(st, CargoType(c)));
+                for c in 0..CargoType::NUM_CARGO.base() {
+                    cargo = cargo.wrapping_add(cargo_count(st, CargoType::from_base(c)));
                 }
             }
 
@@ -1614,8 +1626,10 @@ unsafe fn station_resolver_object_body(
         /* Pick the first cargo that we have waiting */
         for i in 0..(s.spritegroups_size)(grf_prop) {
             let cargo = (s.spritegroups_cargo)(grf_prop, i);
-            if CargoType(cargo) < CargoType::NUM_CARGO && cargo_count(st, CargoType(cargo)) > 0 {
-                ctype = CargoType(cargo);
+            if CargoType::from_base(cargo) < CargoType::NUM_CARGO
+                && cargo_count(st, CargoType::from_base(cargo)) > 0
+            {
+                ctype = CargoType::from_base(cargo);
                 break;
             }
         }
@@ -1623,10 +1637,10 @@ unsafe fn station_resolver_object_body(
 
     // SAFETY: The caller's contract; field-sized stores to the records.
     unsafe {
-        (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.0);
+        (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.base());
         if (*ro).root_spritegroup.is_null() {
             ctype = CargoGRFFileProps::SG_DEFAULT;
-            (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.0);
+            (*ro).root_spritegroup = (s.get_sprite_group)(grf_prop, ctype.base());
         }
 
         /* Remember the cargo type we've picked */
@@ -1726,7 +1740,7 @@ pub unsafe extern "C" fn openttd_rust_station_scope(
     scope: u8,
 ) -> *mut c_void {
     station_get_scope(
-        VarSpriteGroupScope(scope),
+        VarSpriteGroupScope::from_underlying(scope),
         own,
         // SAFETY: The caller's contract.
         || unsafe { get_town(station_scope, native_town_holder(ro)) },
@@ -1785,12 +1799,12 @@ pub unsafe extern "C" fn openttd_rust_station_callback(
     // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
     let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
     get_station_callback(
-        CallbackID(callback),
+        CallbackID::from_underlying(callback),
         param1,
         param2,
         statspec,
         st,
-        TileIndex(tile),
+        TileIndex::from_base(tile),
         regs100,
     )
 }
@@ -1841,7 +1855,7 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
         (services().shared().specs().station().animated().status)(spec)
     }
     fn callback_mask(spec: *const RailSpec) -> StationCallbackMasks {
-        StationCallbackMasks((services()
+        StationCallbackMasks::from_base((services()
             .shared()
             .specs()
             .station()
@@ -1874,7 +1888,7 @@ pub(crate) fn perform_station_tile_slope_check(
     let shared = s.shared();
     let world = World::new(shared);
     let map = world.dimensions;
-    let diff = TileIndex(cur_tile.0.wrapping_sub(north_tile.0));
+    let diff = cur_tile - north_tile;
     let slope = world.tile_slope(cur_tile);
 
     let mut object = StationResolverObject::new(
@@ -1882,12 +1896,13 @@ pub(crate) fn perform_station_tile_slope_check(
         ptr::null_mut(),
         cur_tile,
         CallbackID::CBID_STATION_LAND_SLOPE_CHECK,
-        (u32::from(slope.0) << 4)
-            | (u32::from(slope.0)
+        (u32::from(slope.to_underlying()) << 4)
+            | (u32::from(slope.to_underlying())
                 ^ if axis == Axis::AXIS_Y
-                    && has_bit(slope.0, Corner::CORNER_W.0) != has_bit(slope.0, Corner::CORNER_E.0)
+                    && has_bit(slope.to_underlying(), Corner::CORNER_W.to_underlying())
+                        != has_bit(slope.to_underlying(), Corner::CORNER_E.to_underlying())
                 {
-                    u32::from(Slope::SLOPE_EW.0)
+                    u32::from(Slope::SLOPE_EW.to_underlying())
                 } else {
                     0
                 }),
@@ -1942,10 +1957,10 @@ pub extern "C" fn openttd_rust_station_slope_check(
 ) {
     perform_station_tile_slope_check(
         out,
-        TileIndex(north_tile),
-        TileIndex(cur_tile),
+        TileIndex::from_base(north_tile),
+        TileIndex::from_base(cur_tile),
         statspec,
-        Axis(axis),
+        Axis::from_underlying(axis),
         plat_len,
         numtracks,
     );
@@ -1953,7 +1968,7 @@ pub extern "C" fn openttd_rust_station_slope_check(
 
 /// `GetStationSpec`: the station spec of a custom station tile, or null.
 fn get_station_spec(shared: &Shared, t: TileIndex) -> *const RailSpec {
-    (commands(shared).rail_spec)(t.0)
+    (commands(shared).rail_spec)(t.base())
 }
 
 /// `AnimateStationTile`: animate the custom station tile `tile`.
@@ -1978,7 +1993,7 @@ pub(crate) fn animate_station_tile(tile: TileIndex) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animate_station(tile: u32) {
-    animate_station_tile(TileIndex(tile));
+    animate_station_tile(TileIndex::from_base(tile));
 }
 
 /// `TriggerStationAnimation`: trigger the station animation of `st` that `trigger` with
@@ -1995,7 +2010,7 @@ pub(crate) fn trigger_station_animation(
     cargo_type: CargoType,
 ) {
     /* List of coverage areas for each animation trigger */
-    static TAS: [TriggerArea; StationAnimationTrigger::End.0 as usize] = [
+    static TAS: [TriggerArea; StationAnimationTrigger::End.to_underlying() as usize] = [
         TriggerArea::TA_TILE,     // Built
         TriggerArea::TA_WHOLE,    // NewCargo
         TriggerArea::TA_WHOLE,    // CargoTaken
@@ -2023,7 +2038,12 @@ pub(crate) fn trigger_station_animation(
     /* Check all tiles over the station to check if the specindex is still in use */
     let world = World::new(shared);
     let belongs = RailStationTiles::of(&world, st);
-    let area = get_rail_tile_area(shared, st, trigger_tile, TAS[usize::from(trigger.0)]);
+    let area = get_rail_tile_area(
+        shared,
+        st,
+        trigger_tile,
+        TAS[usize::from(trigger.to_underlying())],
+    );
     for tile in area.tiles(shared.map()) {
         if belongs.tile_belongs_to_rail_station(tile) {
             let ss = get_station_spec(shared, tile);
@@ -2040,7 +2060,7 @@ pub(crate) fn trigger_station_animation(
                     st,
                     tile,
                     (u32::from(random_bits) << 16) | gb(shared.random(), 0, 16),
-                    u32::from(trigger.0) | u32::from(var18_extra),
+                    u32::from(trigger.to_underlying()) | u32::from(var18_extra),
                     0,
                 );
             }
@@ -2062,9 +2082,9 @@ pub extern "C" fn openttd_rust_trigger_station(
 ) {
     trigger_station_animation(
         st,
-        TileIndex(trigger_tile),
-        StationAnimationTrigger(trigger),
-        CargoType(cargo_type),
+        TileIndex::from_base(trigger_tile),
+        StationAnimationTrigger::from_underlying(trigger),
+        CargoType::from_base(cargo_type),
     );
 }
 
@@ -2100,8 +2120,8 @@ pub(crate) fn trigger_station_randomisation(
      * to bother with any further processing.
      * Note: cached_cargo_triggers must be non-zero even for cargo-independent triggers. */
     // `st->cached_cargo_triggers`, read once for both tests: nothing between them writes it.
-    let cached_cargo_triggers = CargoTypes((s.cached_cargo_triggers)(st));
-    if cached_cargo_triggers == CargoTypes(0) {
+    let cached_cargo_triggers = CargoTypes::from_base((s.cached_cargo_triggers)(st));
+    if cached_cargo_triggers == CargoTypes::from_base(0) {
         return;
     }
     if is_valid_cargo_type(cargo_type) && !cached_cargo_triggers.has_bit(cargo_type) {
@@ -2111,21 +2131,27 @@ pub(crate) fn trigger_station_randomisation(
     let mut whole_reseed: u32 = 0;
 
     /* Bitmask of completely empty cargo types to be matched. */
-    let mut empty_mask = CargoTypes(0);
+    let mut empty_mask = CargoTypes::from_base(0);
     if trigger == StationRandomTrigger::CargoTaken {
         empty_mask = get_empty_mask(st);
     }
 
     /* Store triggers now for var 5F */
-    let mut waiting_random_triggers = StationRandomTriggers((s.waiting_random_triggers)(st));
+    let mut waiting_random_triggers =
+        StationRandomTriggers::from_base((s.waiting_random_triggers)(st));
     waiting_random_triggers.set(trigger);
-    (s.set_waiting_random_triggers)(st, waiting_random_triggers.0);
+    (s.set_waiting_random_triggers)(st, waiting_random_triggers.base());
     let mut used_random_triggers = StationRandomTriggers::EMPTY;
 
     /* Check all tiles over the station to check if the specindex is still in use */
     let world = World::new(shared);
     let belongs = RailStationTiles::of(&world, st);
-    let area = get_rail_tile_area(shared, st, trigger_tile, TAS[usize::from(trigger.0)]);
+    let area = get_rail_tile_area(
+        shared,
+        st,
+        trigger_tile,
+        TAS[usize::from(trigger.to_underlying())],
+    );
     for tile in area.tiles(shared.map()) {
         if belongs.tile_belongs_to_rail_station(tile) {
             let ss = get_station_spec(shared, tile);
@@ -2136,17 +2162,18 @@ pub(crate) fn trigger_station_randomisation(
             /* Cargo taken "will only be triggered if all of those
              * cargo types have no more cargo waiting." */
             if trigger == StationRandomTrigger::CargoTaken
-                && (CargoTypes((s.cargo_triggers)(ss)) & !empty_mask) != CargoTypes(0)
+                && (CargoTypes::from_base((s.cargo_triggers)(ss)) & !empty_mask)
+                    != CargoTypes::from_base(0)
             {
                 continue;
             }
 
             if !is_valid_cargo_type(cargo_type)
-                || CargoTypes((s.cargo_triggers)(ss)).has_bit(cargo_type)
+                || CargoTypes::from_base((s.cargo_triggers)(ss)).has_bit(cargo_type)
             {
                 let mut object =
                     StationResolverObject::new(ss, st, tile, CallbackID::CBID_RANDOM_TRIGGER, 0, 0);
-                object.set_waiting_random_triggers(StationRandomTriggers((s
+                object.set_waiting_random_triggers(StationRandomTriggers::from_base((s
                     .waiting_random_triggers)(
                     st
                 )));
@@ -2161,21 +2188,22 @@ pub(crate) fn trigger_station_randomisation(
                     reseed >>= 16;
 
                     /* Set individual tile random bits */
-                    let mut random_bits = (s.get_station_tile_random_bits)(tile.0);
+                    let mut random_bits = (s.get_station_tile_random_bits)(tile.base());
                     random_bits &= !reseed as u8;
                     random_bits |= (shared.random() & reseed) as u8;
-                    (commands(shared).set_random_bits)(tile.0, random_bits);
+                    (commands(shared).set_random_bits)(tile.base(), random_bits);
 
-                    (shared.mark_dirty)(tile.0);
+                    (shared.mark_dirty)(tile.base());
                 }
             }
         }
     }
 
     /* Update whole station random bits */
-    let mut waiting_random_triggers = StationRandomTriggers((s.waiting_random_triggers)(st));
+    let mut waiting_random_triggers =
+        StationRandomTriggers::from_base((s.waiting_random_triggers)(st));
     waiting_random_triggers.reset(used_random_triggers);
-    (s.set_waiting_random_triggers)(st, waiting_random_triggers.0);
+    (s.set_waiting_random_triggers)(st, waiting_random_triggers.base());
     if (whole_reseed & 0xFFFF) != 0 {
         (s.set_random_bits)(st, (s.random_bits)(st) & !whole_reseed as u16);
         let random = shared.random() & whole_reseed;
@@ -2197,9 +2225,9 @@ pub extern "C" fn openttd_rust_station_randomisation(
 ) {
     trigger_station_randomisation(
         st,
-        TileIndex(tile),
-        StationRandomTrigger(trigger),
-        CargoType(cargo),
+        TileIndex::from_base(tile),
+        StationRandomTrigger::from_underlying(trigger),
+        CargoType::from_base(cargo),
     );
 }
 
@@ -2413,9 +2441,9 @@ mod tests {
         }
         trigger_station_animation(
             ptr::null_mut(),
-            TileIndex(5),
+            TileIndex::from_base(5),
             StationAnimationTrigger::NewCargo,
-            CargoType(0),
+            CargoType::from_base(0),
         );
     }
 }

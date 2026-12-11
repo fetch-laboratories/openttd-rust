@@ -336,7 +336,7 @@ impl PersistentStorageRef {
         tile: crate::tile_type::TileIndex,
     ) -> Self {
         // SAFETY: `new PersistentStorage` returns its live array.
-        unsafe { Self::of_live((services.new)(grfid, feature.0, tile.0)) }
+        unsafe { Self::of_live((services.new)(grfid, feature.to_underlying(), tile.base())) }
     }
 
     /// `PersistentStorage::CanAllocateItem()`.

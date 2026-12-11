@@ -1079,7 +1079,7 @@ fn height_map_normalize(hm: &mut HeightMap, s: &Services) {
         BORDERFLAGS_ALL
     };
     if water_borders == BorderFlags::from_element(BorderFlag::Random) {
-        water_borders = BorderFlags(crate::bitmath_func::gb(s.random(), 0, 4) as u8);
+        water_borders = BorderFlags::from_base(crate::bitmath_func::gb(s.random(), 0, 4) as u8);
     }
 
     height_map_coast_lines(hm, s, water_borders);

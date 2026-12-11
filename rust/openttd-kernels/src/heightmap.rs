@@ -443,7 +443,8 @@ pub unsafe extern "C" fn openttd_rust_heightmap_dimensions_abi(
     y: *mut u32,
 ) -> u8 {
     // SAFETY: The caller's contract.
-    let Some((width, height)) = get_heightmap_dimensions(unsafe { &*input }, DetailedFileType(dft))
+    let Some((width, height)) =
+        get_heightmap_dimensions(unsafe { &*input }, DetailedFileType::from_underlying(dft))
     else {
         return u8::from(false);
     };

@@ -68,6 +68,7 @@ pub struct NativeEngine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EngineID(pub u16);
 crate::strong_typedef_type::impl_base!(EngineID, u16);
+crate::enum_type::impl_increment!(EngineID, u16);
 impl EngineID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u16::MAX);

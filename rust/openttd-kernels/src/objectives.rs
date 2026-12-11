@@ -323,23 +323,23 @@ fn story_page_element_next_sort_value() -> *mut u32 {
 
 /// `_current_company`.
 fn current_company(s: &Services) -> CompanyID {
-    CompanyID((s.shared.current_company)())
+    CompanyID::from_base((s.shared.current_company)())
 }
 
 /// `_local_company`.
 fn local_company(s: &Services) -> CompanyID {
-    CompanyID((s.shared.local_company)())
+    CompanyID::from_base((s.shared.local_company)())
 }
 
 /// `Company::IsValidID(index)`.
 fn company_is_valid_id(s: &Services, index: CompanyID) -> bool {
-    (s.shared.company_valid)(index.0)
+    (s.shared.company_valid)(index.base())
 }
 
 /// `Company::IsValidID(dest)` of a `uint32_t` destination. The binding takes the pool's
 /// `uint8_t` ID; an ID past that width is past the pool.
 fn company_is_valid_u32(s: &Services, index: u32) -> bool {
-    u8::try_from(index).is_ok_and(|id| company_is_valid_id(s, CompanyID(id)))
+    u8::try_from(index).is_ok_and(|id| company_is_valid_id(s, CompanyID::from_base(id)))
 }
 
 /// `Town::IsValidID(dest)` of a `uint32_t` destination. The binding takes the pool's
@@ -384,7 +384,7 @@ pub(crate) fn is_valid_goal_destination(
         }
 
         GoalType::GT_TILE => {
-            if !is_valid_tile(s, TileIndex(dest)) {
+            if !is_valid_tile(s, TileIndex::from_base(dest)) {
                 return false;
             }
         }
@@ -479,9 +479,14 @@ pub(crate) fn cmd_create_goal(
 
         invalidate_goals_list(load((s.goal_company)(goal)));
         if (s.goal_count)() == 1 {
-            invalidate_window_data(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0), 0, false);
+            invalidate_window_data(
+                WindowClass::WC_MAIN_TOOLBAR,
+                WindowNumber::from_base(0),
+                0,
+                false,
+            );
         }
-        return (true, GoalID(g.index as u16));
+        return (true, GoalID::from_base(g.index as u16));
     }
 
     (true, GoalID::INVALID)
@@ -511,7 +516,12 @@ pub(crate) fn cmd_remove_goal(s: &Services, flags: DoCommandFlags, cmd: CmdRemov
 
         invalidate_goals_list(c);
         if (s.goal_count)() == 0 {
-            invalidate_window_data(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0), 0, false);
+            invalidate_window_data(
+                WindowClass::WC_MAIN_TOOLBAR,
+                WindowNumber::from_base(0),
+                0,
+                false,
+            );
         }
     }
 
@@ -679,8 +689,8 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
         r#type,
         text,
     } = cmd;
-    let company = CompanyID(target as u8);
-    let client = ClientID(target);
+    let company = CompanyID::from_base(target as u8);
+    let client = ClientID::from_underlying(target);
 
     button_mask &= (1_u32 << GOAL_QUESTION_BUTTON_COUNT) - 1;
 
@@ -757,7 +767,7 @@ pub(crate) fn cmd_goal_question_answer(
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
                 WindowClass::WC_GOAL_QUESTION,
-                WindowNumber(i32::from(uniqueid)),
+                WindowNumber::from_base(i32::from(uniqueid)),
                 true,
                 0,
             );
@@ -770,7 +780,7 @@ pub(crate) fn cmd_goal_question_answer(
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
                 WindowClass::WC_GOAL_QUESTION,
-                WindowNumber(i32::from(uniqueid)),
+                WindowNumber::from_base(i32::from(uniqueid)),
                 true,
                 0,
             );
@@ -784,7 +794,7 @@ pub(crate) fn cmd_goal_question_answer(
         crate::game::new_event(&ScriptEvent::goal_question_answer(
             uniqueid,
             current_company(s),
-            QuestionButton(1 << button),
+            QuestionButton::from_underlying(1 << button),
         ));
     }
 
@@ -825,7 +835,7 @@ fn verify_element_content_parameters(
             }
         }
         StoryPageElementType::SPET_GOAL => {
-            let goal = GoalID(reference as u16);
+            let goal = GoalID::from_base(reference as u16);
             let g = (s.goal)(goal);
             if g.is_null() {
                 return false;
@@ -894,7 +904,7 @@ fn update_element(
         }
         StoryPageElementType::SPET_LOCATION => {
             (s.text_assign)((s.element_text)(pe), text);
-            store((s.element_referenced_id)(pe), tile.0);
+            store((s.element_referenced_id)(pe), tile.base());
         }
         StoryPageElementType::SPET_GOAL => {
             store((s.element_referenced_id)(pe), reference);
@@ -952,7 +962,12 @@ pub(crate) fn cmd_create_story_page(
 
         invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, -1, false);
         if (s.page_count)() == 1 {
-            invalidate_window_data(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0), 0, false);
+            invalidate_window_data(
+                WindowClass::WC_MAIN_TOOLBAR,
+                WindowNumber::from_base(0),
+                0,
+                false,
+            );
         }
 
         store(
@@ -1000,7 +1015,7 @@ pub(crate) fn cmd_create_story_page_element(
     if current_company(s) != Owner::DEITY {
         return (false, StoryPageElementID::INVALID);
     }
-    if (s.page)(u32::from(page_id.0)).is_null() {
+    if (s.page)(u32::from(page_id.base())).is_null() {
         return (false, StoryPageElementID::INVALID);
     }
     if !verify_element_content_parameters(s, page_id, r#type, tile, reference, text) {
@@ -1016,13 +1031,17 @@ pub(crate) fn cmd_create_story_page_element(
         let pe = (s.element_allocate)(load(story_page_element_next_sort_value()), r#type, page_id);
         update_element(s, pe.item.cast(), tile, reference, text);
 
-        invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, i32::from(page_id.0), false);
+        invalidate_window_classes_data(
+            WindowClass::WC_STORY_BOOK,
+            i32::from(page_id.base()),
+            false,
+        );
 
         store(
             story_page_element_next_sort_value(),
             load(story_page_element_next_sort_value()).wrapping_add(1),
         );
-        return (true, StoryPageElementID(pe.index as u16));
+        return (true, StoryPageElementID::from_base(pe.index as u16));
     }
 
     (true, StoryPageElementID::INVALID)
@@ -1072,7 +1091,7 @@ pub(crate) fn cmd_update_story_page_element(
         update_element(s, pe, tile, reference, text);
         invalidate_window_classes_data(
             WindowClass::WC_STORY_BOOK,
-            i32::from(load((s.element_page)(pe)).0),
+            i32::from(load((s.element_page)(pe)).base()),
             false,
         );
     }
@@ -1099,7 +1118,7 @@ pub(crate) fn cmd_set_story_page_title(
     if current_company(s) != Owner::DEITY {
         return false;
     }
-    let p = (s.page)(u32::from(page_id.0));
+    let p = (s.page)(u32::from(page_id.base()));
     if p.is_null() {
         return false;
     }
@@ -1107,7 +1126,11 @@ pub(crate) fn cmd_set_story_page_title(
     if flags.test(DoCommandFlag::Execute) {
         (s.text_assign)((s.page_title)(p), text);
 
-        invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, i32::from(page_id.0), false);
+        invalidate_window_classes_data(
+            WindowClass::WC_STORY_BOOK,
+            i32::from(page_id.base()),
+            false,
+        );
     }
 
     true
@@ -1132,7 +1155,7 @@ pub(crate) fn cmd_set_story_page_date(
     if current_company(s) != Owner::DEITY {
         return false;
     }
-    let p = (s.page)(u32::from(page_id.0));
+    let p = (s.page)(u32::from(page_id.base()));
     if p.is_null() {
         return false;
     }
@@ -1140,7 +1163,11 @@ pub(crate) fn cmd_set_story_page_date(
     if flags.test(DoCommandFlag::Execute) {
         store((s.page_date)(p), date);
 
-        invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, i32::from(page_id.0), false);
+        invalidate_window_classes_data(
+            WindowClass::WC_STORY_BOOK,
+            i32::from(page_id.base()),
+            false,
+        );
     }
 
     true
@@ -1164,7 +1191,7 @@ pub(crate) fn cmd_show_story_page(
     if current_company(s) != Owner::DEITY {
         return false;
     }
-    let g = (s.page)(u32::from(page_id.0));
+    let g = (s.page)(u32::from(page_id.base()));
     if g.is_null() {
         return false;
     }
@@ -1209,7 +1236,7 @@ pub(crate) fn cmd_remove_story_page(
     if current_company(s) != Owner::DEITY {
         return false;
     }
-    let p = (s.page)(u32::from(page_id.0));
+    let p = (s.page)(u32::from(page_id.base()));
     if p.is_null() {
         return false;
     }
@@ -1221,7 +1248,12 @@ pub(crate) fn cmd_remove_story_page(
 
         invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, -1, false);
         if (s.page_count)() == 0 {
-            invalidate_window_data(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0), 0, false);
+            invalidate_window_data(
+                WindowClass::WC_MAIN_TOOLBAR,
+                WindowNumber::from_base(0),
+                0,
+                false,
+            );
         }
     }
 
@@ -1255,7 +1287,11 @@ pub(crate) fn cmd_remove_story_page_element(
 
         (s.element_destroy)(pe);
 
-        invalidate_window_classes_data(WindowClass::WC_STORY_BOOK, i32::from(page_id.0), false);
+        invalidate_window_classes_data(
+            WindowClass::WC_STORY_BOOK,
+            i32::from(page_id.base()),
+            false,
+        );
     }
 
     true
@@ -1345,7 +1381,7 @@ pub(crate) fn cmd_story_page_button(
 pub(crate) fn is_valid_link(s: &Services, link: Link) -> bool {
     match link.r#type {
         LinkType::LT_NONE => link.target == 0,
-        LinkType::LT_TILE => is_valid_tile(s, TileIndex(link.target)),
+        LinkType::LT_TILE => is_valid_tile(s, TileIndex::from_base(link.target)),
         LinkType::LT_INDUSTRY => (s.industry_valid)(link.target),
         LinkType::LT_TOWN => town_is_valid_u32(s, link.target),
         LinkType::LT_COMPANY => company_is_valid_u32(s, link.target),
@@ -1600,7 +1636,7 @@ pub extern "C" fn openttd_rust_create_goal_abi(
         dest,
         text,
     };
-    let (success, id) = cmd_create_goal(s, DoCommandFlags(flags), cmd);
+    let (success, id) = cmd_create_goal(s, DoCommandFlags::from_base(flags), cmd);
     // SAFETY: The facade's result slot.
     unsafe { result.write(id) };
     u8::from(success)
@@ -1612,7 +1648,7 @@ pub extern "C" fn openttd_rust_create_goal_abi(
 pub extern "C" fn openttd_rust_remove_goal_abi(s: &Services, flags: u16, goal: GoalID) -> u8 {
     u8::from(cmd_remove_goal(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRemoveGoal { goal },
     ))
 }
@@ -1628,7 +1664,11 @@ pub extern "C" fn openttd_rust_set_goal_destination_abi(
     dest: GoalTypeID,
 ) -> u8 {
     let cmd = CmdSetGoalDestination { goal, r#type, dest };
-    u8::from(cmd_set_goal_destination(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_set_goal_destination(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdSetGoalText`.
@@ -1641,7 +1681,7 @@ pub extern "C" fn openttd_rust_set_goal_text_abi(
     text: *const EncodedString,
 ) -> u8 {
     let cmd = CmdSetGoalText { goal, text };
-    u8::from(cmd_set_goal_text(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_set_goal_text(s, DoCommandFlags::from_base(flags), cmd))
 }
 
 /// `CmdSetGoalProgress`.
@@ -1654,7 +1694,11 @@ pub extern "C" fn openttd_rust_set_goal_progress_abi(
     text: *const EncodedString,
 ) -> u8 {
     let cmd = CmdSetGoalProgress { goal, text };
-    u8::from(cmd_set_goal_progress(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_set_goal_progress(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdSetGoalCompleted`.
@@ -1667,7 +1711,11 @@ pub extern "C" fn openttd_rust_set_goal_completed_abi(
     completed: bool,
 ) -> u8 {
     let cmd = CmdSetGoalCompleted { goal, completed };
-    u8::from(cmd_set_goal_completed(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_set_goal_completed(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdGoalQuestion`.
@@ -1680,7 +1728,7 @@ pub extern "C" fn openttd_rust_goal_question_abi(
 ) -> u8 {
     // SAFETY: The facade's argument record.
     let cmd = unsafe { args.read() };
-    u8::from(cmd_goal_question(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_goal_question(s, DoCommandFlags::from_base(flags), cmd))
 }
 
 /// `CmdGoalQuestionAnswer`.
@@ -1693,7 +1741,11 @@ pub extern "C" fn openttd_rust_goal_question_answer_abi(
     button: u8,
 ) -> u8 {
     let cmd = CmdGoalQuestionAnswer { uniqueid, button };
-    u8::from(cmd_goal_question_answer(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_goal_question_answer(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdCreateStoryPage`.
@@ -1707,7 +1759,7 @@ pub extern "C" fn openttd_rust_create_story_page_abi(
     result: *mut StoryPageID,
 ) -> u8 {
     let cmd = CmdCreateStoryPage { company, text };
-    let (success, id) = cmd_create_story_page(s, DoCommandFlags(flags), cmd);
+    let (success, id) = cmd_create_story_page(s, DoCommandFlags::from_base(flags), cmd);
     // SAFETY: The facade's result slot.
     unsafe { result.write(id) };
     u8::from(success)
@@ -1727,7 +1779,7 @@ pub extern "C" fn openttd_rust_create_story_page_element_abi(
 ) -> u8 {
     // SAFETY: The facade's argument record.
     let cmd = unsafe { args.read() };
-    let (success, id) = cmd_create_story_page_element(s, DoCommandFlags(flags), cmd);
+    let (success, id) = cmd_create_story_page_element(s, DoCommandFlags::from_base(flags), cmd);
     // SAFETY: The facade's result slot.
     unsafe { result.write(id) };
     u8::from(success)
@@ -1750,7 +1802,11 @@ pub extern "C" fn openttd_rust_update_story_page_element_abi(
         reference,
         text,
     };
-    u8::from(cmd_update_story_page_element(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_update_story_page_element(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdSetStoryPageTitle`.
@@ -1763,7 +1819,11 @@ pub extern "C" fn openttd_rust_set_story_page_title_abi(
     text: *const EncodedString,
 ) -> u8 {
     let cmd = CmdSetStoryPageTitle { page_id, text };
-    u8::from(cmd_set_story_page_title(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_set_story_page_title(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdSetStoryPageDate`.
@@ -1776,7 +1836,11 @@ pub extern "C" fn openttd_rust_set_story_page_date_abi(
     date: CalendarDate,
 ) -> u8 {
     let cmd = CmdSetStoryPageDate { page_id, date };
-    u8::from(cmd_set_story_page_date(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_set_story_page_date(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `CmdShowStoryPage`.
@@ -1789,7 +1853,7 @@ pub extern "C" fn openttd_rust_show_story_page_abi(
 ) -> u8 {
     u8::from(cmd_show_story_page(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdShowStoryPage { page_id },
     ))
 }
@@ -1804,7 +1868,7 @@ pub extern "C" fn openttd_rust_remove_story_page_abi(
 ) -> u8 {
     u8::from(cmd_remove_story_page(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRemoveStoryPage { page_id },
     ))
 }
@@ -1819,7 +1883,7 @@ pub extern "C" fn openttd_rust_remove_story_page_element_abi(
 ) -> u8 {
     u8::from(cmd_remove_story_page_element(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRemoveStoryPageElement { page_element_id },
     ))
 }
@@ -1839,7 +1903,11 @@ pub extern "C" fn openttd_rust_story_page_button_abi(
         page_element_id,
         reference,
     };
-    u8::from(cmd_story_page_button(s, DoCommandFlags(flags), cmd))
+    u8::from(cmd_story_page_button(
+        s,
+        DoCommandFlags::from_base(flags),
+        cmd,
+    ))
 }
 
 /// `IsValidLink(Link{type, target})`, for the native callers.
@@ -1865,7 +1933,7 @@ pub extern "C" fn openttd_rust_create_league_table_abi(
         header,
         footer,
     };
-    let (success, id) = cmd_create_league_table(s, DoCommandFlags(flags), cmd);
+    let (success, id) = cmd_create_league_table(s, DoCommandFlags::from_base(flags), cmd);
     // SAFETY: The facade's result slot.
     unsafe { result.write(id) };
     u8::from(success)
@@ -1885,7 +1953,7 @@ pub extern "C" fn openttd_rust_create_league_table_element_abi(
 ) -> u8 {
     // SAFETY: The facade's argument record.
     let cmd = unsafe { args.read() };
-    let (success, id) = cmd_create_league_table_element(s, DoCommandFlags(flags), cmd);
+    let (success, id) = cmd_create_league_table_element(s, DoCommandFlags::from_base(flags), cmd);
     // SAFETY: The facade's result slot.
     unsafe { result.write(id) };
     u8::from(success)
@@ -1912,7 +1980,7 @@ pub extern "C" fn openttd_rust_update_league_table_element_data_abi(
     };
     u8::from(cmd_update_league_table_element_data(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         cmd,
     ))
 }
@@ -1934,7 +2002,7 @@ pub extern "C" fn openttd_rust_update_league_table_element_score_abi(
     };
     u8::from(cmd_update_league_table_element_score(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         cmd,
     ))
 }
@@ -1949,7 +2017,7 @@ pub extern "C" fn openttd_rust_remove_league_table_element_abi(
 ) -> u8 {
     u8::from(cmd_remove_league_table_element(
         s,
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRemoveLeagueTableElement { element },
     ))
 }

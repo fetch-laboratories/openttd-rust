@@ -127,7 +127,7 @@ struct GenWorldInfo {
 static GEN_WORLD_INFO: GameState<GenWorldInfo> = GameState::new(GenWorldInfo {
     abort: Cell::new(false),
     mode: Cell::new(GenWorldMode::GWM_NEWGAME),
-    lc: Cell::new(CompanyID(0)),
+    lc: Cell::new(CompanyID::from_base(0)),
     size_x: Cell::new(0),
     size_y: Cell::new(0),
     proc: Cell::new(None),
@@ -627,8 +627,8 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         (s.trash_company)(frame);
         // `_current_company = _local_company = GenWorldInfo::lc`.
         let company = parent.company();
-        (company.shared.set_local_company_id)(info.lc.get().0);
-        (company.finance.set_current_company)(info.lc.get().0);
+        (company.shared.set_local_company_id)(info.lc.get().base());
+        (company.finance.set_current_company)(info.lc.get().base());
         /* Show all vital windows again, because we have hidden them. */
         if crate::session::game_mode() != GameMode::GM_MENU {
             (s.show_windows)();
@@ -805,7 +805,8 @@ pub(crate) fn generate_world(
         (s.set_modal)(true);
         info.abort.set(false);
         info.abortp.set(None);
-        info.lc.set(CompanyID((parent.shared().local_company)()));
+        info.lc
+            .set(CompanyID::from_base((parent.shared().local_company)()));
 
         /* This disables some commands and stuff */
         crate::company::set_local_company(parent.company(), CompanyID::SPECTATOR);
@@ -970,7 +971,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
             let mut j = gb(r, 16, 4) + 5;
             'get_out: loop {
                 ClearTile::new(&view, tile).set_clear_ground_density(ClearGround::CLEAR_ROCKS, 3);
-                (shared.mark_dirty)(tile.0);
+                (shared.mark_dirty)(tile.base());
                 loop {
                     j -= 1;
                     if j == 0 {
@@ -978,7 +979,7 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
                     }
                     let tile_new = tile
                         + map.tile_offs_by_diag_dir(
-                            DiagDirection(gb(shared.random(), 0, 2) as u8),
+                            DiagDirection::from_underlying(gb(shared.random(), 0, 2) as u8),
                             crate::map_func::native_check,
                         );
                     if view.is_tile_type(tile_new, TileType::MP_CLEAR)
@@ -1204,8 +1205,8 @@ mod tests {
             assert_eq!(height_limit.get(), limit, "estimate {estimate}");
             assert_eq!(seed.get(), 0x8765_4321);
             assert_eq!(DRAWS.get(), 1);
-            assert_eq!(GenWorldInfo::get().lc.get(), CompanyID(3));
-            assert_eq!(CompanyID(LOCAL.get()), CompanyID::SPECTATOR);
+            assert_eq!(GenWorldInfo::get().lc.get(), CompanyID::from_base(3));
+            assert_eq!(CompanyID::from_base(LOCAL.get()), CompanyID::SPECTATOR);
         }
         crate::window_func::testing::take();
     }

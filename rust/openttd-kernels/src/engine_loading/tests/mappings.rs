@@ -33,9 +33,12 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         engine_counts: counts.as_ptr(),
         ..TEST_TABLE
     });
-    for kind in VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0 {
-        let get = |local, grf| get_id(VehicleType(kind), local, grf).0;
-        let reserve = |static_access| use_unreserved_id(VehicleType(kind), 1, 17, static_access).0;
+    for kind in VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
+    {
+        let get = |local, grf| get_id(VehicleType::from_underlying(kind), local, grf).base();
+        let reserve = |static_access| {
+            use_unreserved_id(VehicleType::from_underlying(kind), 1, 17, static_access).base()
+        };
         let size = mapping_snapshot(kind).len();
         let first = get(0, INVALID_GRFID);
         writeln!(observed, "default {kind} {size} {first}").unwrap();
@@ -45,8 +48,14 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         writeln!(observed, "reserve {reserved} {unreserved} {}", get(1, 17)).unwrap();
         // The parent does not access the mappings until it joins this thread.
         let visible = std::thread::spawn(move || {
-            let value = get_id(VehicleType(kind), 1, 17).0;
-            set_id(VehicleType(kind), 1, 17, 99, EngineID(500));
+            let value = get_id(VehicleType::from_underlying(kind), 1, 17).base();
+            set_id(
+                VehicleType::from_underlying(kind),
+                1,
+                17,
+                99,
+                EngineID::from_base(500),
+            );
             value
         })
         .join()
@@ -54,7 +63,13 @@ fn reservation_replacement_and_serialized_threads_match_original() {
         writeln!(observed, "thread {visible}").unwrap();
         record_entry(&mut observed, "replace", mapping_snapshot(kind)[0]);
         // The game thread has joined and no view into the registry remains.
-        set_id(VehicleType(kind), 300, 12, 44, EngineID(501));
+        set_id(
+            VehicleType::from_underlying(kind),
+            300,
+            12,
+            44,
+            EngineID::from_base(501),
+        );
         let map = mapping_snapshot(kind);
         let sorted = map
             .windows(2)

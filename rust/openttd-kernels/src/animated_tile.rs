@@ -99,20 +99,20 @@ pub extern "C" fn openttd_rust_animation_count() -> usize {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_at(i: usize) -> u32 {
-    with_animated_tiles(|list| list[i].0)
+    with_animated_tiles(|list| list[i].base())
 }
 /// `_animated_tiles.push_back(tile)`, for the native loaders and fixtures.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_append(tile: u32) {
-    with_animated_tiles(|list| list.push(TileIndex(tile)));
+    with_animated_tiles(|list| list.push(TileIndex::from_base(tile)));
 }
 
 /// `DeleteAnimatedTile`, for the native facade.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_delete(tile: u32, immediate: bool) {
-    delete_animated_tile(TileIndex(tile), immediate);
+    delete_animated_tile(TileIndex::from_base(tile), immediate);
 }
 /// `DeleteAnimatedTile`: stops animation on the given tile. `immediate` is whether to
 /// immediately delete the tile from the animated tile list instead of waiting for the next
@@ -151,14 +151,14 @@ pub(crate) fn delete_animated_tile(tile: TileIndex, immediate: bool) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_animation_add(tile: u32, mark_dirty: bool) {
-    add_animated_tile(TileIndex(tile), mark_dirty);
+    add_animated_tile(TileIndex::from_base(tile), mark_dirty);
 }
 /// `AddAnimatedTile`: add the given tile to the animated tile table (if it does not exist
 /// yet). `mark_dirty` is whether to also mark the tile dirty.
 pub(crate) fn add_animated_tile(tile: TileIndex, mark_dirty: bool) {
     let s = services().shared();
     if mark_dirty {
-        (s.mark_dirty)(tile.0);
+        (s.mark_dirty)(tile.base());
     }
 
     let map = World::new(s);

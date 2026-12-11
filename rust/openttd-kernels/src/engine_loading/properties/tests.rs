@@ -149,14 +149,14 @@ fn run(
 fn a_failed_read_leaves_what_its_case_stored_before_it() {
     let _lock = lock();
     let (s, _) = pool();
-    let g = gted(EngineID(0));
+    let g = gted(EngineID::from_base(0));
     let file: *const GRFFile = (&raw const FILE).cast();
     for (prop, include) in [(0x2D, false), (0x2C, true)] {
         for bytes in [&[][..], &[2][..]] {
             // SAFETY: The module's contract.
             unsafe {
-                (*g).ctt_include_mask = CargoTypes(17);
-                (*g).ctt_exclude_mask = CargoTypes(23);
+                (*g).ctt_include_mask = CargoTypes::from_base(17);
+                (*g).ctt_exclude_mask = CargoTypes::from_base(23);
                 (*g).defaultcargo_grf = std::ptr::null();
             }
             let (result, remaining) = run(s, rail_vehicle_change_info, prop, bytes);
@@ -167,11 +167,11 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
             unsafe {
                 assert_eq!(
                     (*g).ctt_include_mask,
-                    CargoTypes(if include && counted { 0 } else { 17 })
+                    CargoTypes::from_base(if include && counted { 0 } else { 17 })
                 );
                 assert_eq!(
                     (*g).ctt_exclude_mask,
-                    CargoTypes(if !include && counted { 0 } else { 23 })
+                    CargoTypes::from_base(if !include && counted { 0 } else { 23 })
                 );
                 assert_eq!(
                     (*g).defaultcargo_grf,
@@ -326,7 +326,7 @@ fn each_sprite_id_case_asks_its_own_types_image_index() {
 fn misc_flags_set_has_2cc_and_never_clear_it() {
     let _lock = lock();
     let (s, values) = pool();
-    let uses_2cc = EngineMiscFlags::from_element(EngineMiscFlag::Uses2CC).0;
+    let uses_2cc = EngineMiscFlags::from_element(EngineMiscFlag::Uses2CC).base();
     let (result, _) = run(s, rail_vehicle_change_info, 0x27, &[uses_2cc]);
     assert_eq!(result.ok(), Some(ChangeInfoResult::CIR_SUCCESS));
     assert!(values.has_2cc.get());

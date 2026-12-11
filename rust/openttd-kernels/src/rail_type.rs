@@ -92,6 +92,10 @@ crate::strong_typedef_type::impl_base!(RailTypeLabel, u32);
 impl RailTypes {
     /// All-types sentinel.
     pub const INVALID_RAILTYPES: Self = Self(u64::MAX);
+    /// Native `BaseBitSet` iteration, visiting set elements in ascending bit order.
+    pub fn iter(self) -> impl Iterator<Item = RailType> {
+        crate::bitmath_func::SetBitIterator::new(self.0).map(RailType)
+    }
 }
 
 crate::base_bitset_type::impl_bitset_ops!(RailTypes);

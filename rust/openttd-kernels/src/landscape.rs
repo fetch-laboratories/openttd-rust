@@ -192,7 +192,7 @@ pub(crate) fn get_partial_pixel_z(x: i32, y: i32, corners: Slope) -> u32 {
 #[allow(unsafe_code)] // Only the exported symbol attribute; the function is safe Rust.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_get_partial_pixel_z(x: i32, y: i32, corners: u8) -> u64 {
-    partial_pixel_z(x, y, Slope(corners)).map_or(u64::MAX, u64::from)
+    partial_pixel_z(x, y, Slope::from_underlying(corners)).map_or(u64::MAX, u64::from)
 }
 
 /// `IsMapSurroundedByWater`'s scan over the map edge, `check_tile` and all, given the size
@@ -388,7 +388,10 @@ mod slope_z_in_corner_tests {
                 let expected =
                     i32::from(tileh & CORNER_BIT[index] != 0) + i32::from(tileh == STEEP[index]);
                 assert_eq!(
-                    super::get_slope_z_in_corner(Slope(tileh), Corner(corner)),
+                    super::get_slope_z_in_corner(
+                        Slope::from_underlying(tileh),
+                        Corner::from_underlying(corner)
+                    ),
                     expected,
                     "slope {tileh:#04x} corner {corner}"
                 );
@@ -414,7 +417,7 @@ mod slope_z_in_corner_tests {
         // SLOPE_HALFTILE_N on SLOPE_N: the assertion fails once, and the value follows.
         assert_eq!(
             super::get_slope_z_in_corner(
-                Slope(Slope::SLOPE_HALFTILE_N.0 | Slope::SLOPE_N.0),
+                Slope::SLOPE_HALFTILE_N | Slope::SLOPE_N,
                 Corner::CORNER_N
             ),
             1

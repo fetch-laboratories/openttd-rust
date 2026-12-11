@@ -190,7 +190,7 @@ pub trait AnimationBase {
                     (shared.play_tile_sound)(
                         Self::grffile(spec),
                         gb(u32::from(callback), 8, 7) as u16,
-                        tile.0,
+                        tile.base(),
                     );
                 }
             }
@@ -212,7 +212,7 @@ pub trait AnimationBase {
 
         let changed = Self::Tframehelper::set(obj, tile, frame);
         if changed {
-            (shared.mark_dirty)(tile.0);
+            (shared.mark_dirty)(tile.base());
         }
     }
 
@@ -258,7 +258,7 @@ pub trait AnimationBase {
             (shared.play_tile_sound)(
                 Self::grffile(spec),
                 gb(u32::from(callback), 8, 7) as u16,
-                tile.0,
+                tile.base(),
             );
         }
     }
@@ -348,7 +348,13 @@ mod tests {
         // The leaked table outlives its installation; the lock serializes the registry, which
         // is restored below.
         let previous = crate::animated_tile::exchange(table);
-        Base::animate_tile(&Spec, std::ptr::null_mut(), TileIndex(5), false, 0);
+        Base::animate_tile(
+            &Spec,
+            std::ptr::null_mut(),
+            TileIndex::from_base(5),
+            false,
+            0,
+        );
         crate::animated_tile::exchange(previous);
     }
 
@@ -363,7 +369,7 @@ mod tests {
         Base::animate_tile(
             std::ptr::null(),
             std::ptr::null_mut(),
-            TileIndex(5),
+            TileIndex::from_base(5),
             false,
             0,
         );
