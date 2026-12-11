@@ -18,6 +18,7 @@ crate::enum_type::impl_underlying!(SignalVariant, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignalType(pub u8);
 crate::enum_type::impl_underlying!(SignalType, u8);
+crate::enum_type::impl_addable!(SignalType, u8);
 
 /// Native `SignalState` with its unchanged uint8 representation.
 #[repr(transparent)]

@@ -21,6 +21,7 @@ crate::enum_type::impl_underlying!(RoadTramType, bool);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadType(pub u8);
 crate::enum_type::impl_underlying!(RoadType, u8);
+crate::enum_type::impl_increment!(RoadType, u8);
 
 /// Native `RoadBits` with its unchanged uint8 representation.
 #[repr(transparent)]

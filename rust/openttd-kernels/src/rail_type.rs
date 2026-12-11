@@ -6,6 +6,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailType(pub u8);
 crate::enum_type::impl_underlying!(RailType, u8);
+crate::enum_type::impl_increment!(RailType, u8);
 
 impl RailType {
     /// Used for iterations

@@ -42,6 +42,7 @@ impl CanalFeature {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GrfLoadingStage(pub u8);
 crate::enum_type::impl_underlying!(GrfLoadingStage, u8);
+crate::enum_type::impl_increment!(GrfLoadingStage, u8);
 impl GrfLoadingStage {
     /// `GLS_FILESCAN`.
     pub const GLS_FILESCAN: Self = Self(0);

@@ -51,6 +51,7 @@ crate::enum_type::impl_underlying!(ExpensesType, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Price(pub u8);
 crate::enum_type::impl_underlying!(Price, u8);
+crate::enum_type::impl_increment!(Price, u8);
 
 impl Price {
     /// Native `PR_BEGIN`.
@@ -264,6 +265,7 @@ impl Price {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScoreID(pub u8);
 crate::enum_type::impl_underlying!(ScoreID, u8);
+crate::enum_type::impl_increment!(ScoreID, u8);
 impl ScoreID {
     /// Native `SCORE_BEGIN`.
     pub const SCORE_BEGIN: Self = Self(0);

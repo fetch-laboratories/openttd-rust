@@ -30,6 +30,7 @@ impl AccelerationModel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleType(pub u8);
 crate::enum_type::impl_underlying!(VehicleType, u8);
+crate::enum_type::impl_increment!(VehicleType, u8);
 
 /// Native `VehicleID` with its full original integer domain.
 #[repr(transparent)]

@@ -35,3 +35,42 @@ macro_rules! impl_underlying {
     };
 }
 pub(crate) use impl_underlying;
+
+/// `DECLARE_INCREMENT_DECREMENT_OPERATORS`' `++e`, and the loop
+/// `for (E e = begin; e < end; e++)` it serves.
+macro_rules! impl_increment {
+    ($name:ident, $underlying:ty) => {
+        impl $name {
+            /// `++e`: `e = static_cast<E>(to_underlying(e) + 1)`.
+            pub const fn increment(&mut self) {
+                self.0 = self.0.wrapping_add(1);
+            }
+            /// `for (E e = begin; e < end; e++)`.
+            pub fn range(
+                begin: Self,
+                end: Self,
+            ) -> std::iter::Map<std::ops::Range<$underlying>, fn($underlying) -> Self> {
+                (begin.0..end.0).map(Self as fn($underlying) -> Self)
+            }
+        }
+        const _: fn(&mut $name) = $name::increment;
+        const _: fn(
+            $name,
+            $name,
+        ) -> std::iter::Map<std::ops::Range<$underlying>, fn($underlying) -> $name> = $name::range;
+    };
+}
+pub(crate) use impl_increment;
+
+/// `DECLARE_ENUM_AS_ADDABLE`'s `e + int`: `static_cast<E>(to_underlying(e) + m2)`.
+macro_rules! impl_addable {
+    ($name:ident, $underlying:ty) => {
+        impl std::ops::Add<$underlying> for $name {
+            type Output = Self;
+            fn add(self, m2: $underlying) -> Self {
+                Self(self.0.wrapping_add(m2))
+            }
+        }
+    };
+}
+pub(crate) use impl_addable;

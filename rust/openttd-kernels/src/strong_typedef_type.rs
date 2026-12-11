@@ -36,3 +36,21 @@ macro_rules! impl_base {
     };
 }
 pub(crate) use impl_base;
+
+/// `StrongType::Compare`'s comparisons with the base integer (`tile < Map::Size()`), and
+/// `PoolID`'s with an integer (`c < MAX_COMPANIES`).
+macro_rules! impl_base_compare {
+    ($name:ident, $base:ty) => {
+        impl PartialEq<$base> for $name {
+            fn eq(&self, other: &$base) -> bool {
+                self.0 == *other
+            }
+        }
+        impl PartialOrd<$base> for $name {
+            fn partial_cmp(&self, other: &$base) -> Option<std::cmp::Ordering> {
+                Some(self.0.cmp(other))
+            }
+        }
+    };
+}
+pub(crate) use impl_base_compare;

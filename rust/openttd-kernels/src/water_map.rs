@@ -101,6 +101,7 @@ impl DepotPart {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LockPart(pub u8);
 crate::enum_type::impl_underlying!(LockPart, u8);
+crate::enum_type::impl_increment!(LockPart, u8);
 #[allow(non_upper_case_globals, reason = "LockPart enumerator spelling")]
 impl LockPart {
     /// Middle part of a lock.

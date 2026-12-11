@@ -18,6 +18,7 @@ crate::enum_type::impl_underlying!(Trackdir, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Track(pub u8);
 crate::enum_type::impl_underlying!(Track, u8);
+crate::enum_type::impl_increment!(Track, u8);
 
 /// Native `TrackBits` with its unchanged uint8 representation.
 #[repr(transparent)]

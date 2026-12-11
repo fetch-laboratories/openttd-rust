@@ -8,6 +8,7 @@ use crate::gfx_type::Colours;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LiveryScheme(pub u8);
 crate::enum_type::impl_underlying!(LiveryScheme, u8);
+crate::enum_type::impl_increment!(LiveryScheme, u8);
 
 impl LiveryScheme {
     /// Native `LS_BEGIN`.

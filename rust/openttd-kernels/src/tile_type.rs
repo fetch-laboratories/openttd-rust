@@ -44,6 +44,31 @@ impl std::ops::Sub<crate::map_type::TileIndexDiff> for TileIndex {
         Self(self.0.wrapping_sub(offset.cast_unsigned()))
     }
 }
+/// `tile + uint32_t`: `StrongType::Integer`'s addition of the base integer.
+impl std::ops::Add<u32> for TileIndex {
+    type Output = Self;
+    #[inline]
+    fn add(self, offset: u32) -> Self {
+        Self(self.0.wrapping_add(offset))
+    }
+}
+/// `tile - uint32_t`: `StrongType::Integer`'s subtraction of the base integer.
+impl std::ops::Sub<u32> for TileIndex {
+    type Output = Self;
+    #[inline]
+    fn sub(self, offset: u32) -> Self {
+        Self(self.0.wrapping_sub(offset))
+    }
+}
+/// `tile - tile`: `StrongType::Integer`'s subtraction of its own type.
+impl std::ops::Sub for TileIndex {
+    type Output = Self;
+    #[inline]
+    fn sub(self, other: Self) -> Self {
+        Self(self.0.wrapping_sub(other.0))
+    }
+}
+crate::strong_typedef_type::impl_base_compare!(TileIndex, u32);
 /// `tile += TileIndexDiff`.
 impl std::ops::AddAssign<crate::map_type::TileIndexDiff> for TileIndex {
     #[inline]

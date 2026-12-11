@@ -46,6 +46,7 @@ crate::strong_typedef_type::impl_base!(StringID, u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringIndexInTab(pub u32);
 crate::strong_typedef_type::impl_base!(StringIndexInTab, u32);
+crate::strong_typedef_type::impl_base_compare!(StringIndexInTab, u32);
 
 impl StringID {
     /// Invalid string ID.

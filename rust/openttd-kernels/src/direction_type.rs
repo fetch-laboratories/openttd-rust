@@ -21,12 +21,15 @@ crate::enum_type::impl_underlying!(Axis, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirection(pub u8);
 crate::enum_type::impl_underlying!(DiagDirection, u8);
+crate::enum_type::impl_increment!(DiagDirection, u8);
+crate::enum_type::impl_addable!(DiagDirection, u8);
 
 /// Native `Direction`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Direction(pub u8);
 crate::enum_type::impl_underlying!(Direction, u8);
+crate::enum_type::impl_increment!(Direction, u8);
 
 impl Direction {
     /// Used to iterate
@@ -96,6 +99,7 @@ impl DiagDirection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirDiff(pub u8);
 crate::enum_type::impl_underlying!(DiagDirDiff, u8);
+crate::enum_type::impl_increment!(DiagDirDiff, u8);
 
 impl DiagDirDiff {
     /// Used for iterations
