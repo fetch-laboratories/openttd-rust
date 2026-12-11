@@ -34,7 +34,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -133,16 +133,23 @@ def signed(body: str) -> list[tuple[str, str]]:
 
 
 DECIDED = re.compile(
-    r"^\W*Disposition\W*:\W*(?:accepted|findings to remediate)\b", re.I | re.M
+    r"^\W*Disposition\W*:\W*(accepted|findings to remediate)\b", re.I | re.M
 )
 
 
+def stated(body: str) -> str:
+    """The disposition a report records: on its closing line, or on a line of
+    its own that later follow-up text pushed up; UNKNOWN when it records none."""
+    known = review_report.disposition(body)[0]
+    if known != review_report.UNKNOWN:
+        return known
+    line = DECIDED.search(review_report.own_text(body))
+    return line[1].lower() if line else review_report.UNKNOWN
+
+
 def decided(body: str) -> bool:
-    """Whether a report records its disposition: on its closing line, or on a
-    line of its own that later follow-up text pushed up."""
-    own = review_report.own_text(body)
-    known = review_report.disposition(body)[0] != review_report.UNKNOWN
-    return known or DECIDED.search(own) is not None
+    """Whether a report records its disposition (`stated`)."""
+    return stated(body) != review_report.UNKNOWN
 
 
 def off_row(body: str) -> list[tuple[str, str]]:
@@ -419,12 +426,20 @@ def reviews(
     starts: list[LedgerEntry],
     void: frozenset[str] | set[str] = frozenset(),
     undecided: frozenset[str] | set[str] = frozenset(),
+    posted: Mapping[str, tuple[str, str]] | None = None,
 ) -> list[Review]:
     """The PR's reviews: each report, and each start printed here that has none.
     A report whose URL is in `void` was signed off the review row; one in
-    `undecided`, or with no agent, recorded no disposition and is no review."""
+    `undecided`, or with no agent, recorded no disposition and is no review.
+    `posted` gives a report's posting time and stated disposition by URL, so
+    that editing a report moves it neither in the order nor out of it."""
+    posted = posted or {}
     seen: dict[str, Review] = {}
-    for report in sorted(found, key=lambda item: item.reported_at):
+
+    def at(report: review_report.ReviewReport) -> str:
+        return posted.get(report.url, ("", ""))[0] or report.reported_at
+
+    for report in sorted(found, key=at):
         if report.agent == review_report.UNKNOWN or report.url in undecided:
             continue
         name = report.agent.rsplit("/", 1)[-1]
@@ -433,9 +448,9 @@ def reviews(
             Review(
                 name,
                 stage(pr, report.agent),
-                report.reported_at,
+                at(report),
                 report.url,
-                report.disposition,
+                posted.get(report.url, ("", ""))[1] or report.disposition,
                 report.url in void,
             ),
         )
@@ -581,7 +596,14 @@ def read_reviews(repository: str, pr: int) -> Facts:
         for url, body in bodies.items()
         if not decided(body) or len(review_report.attributions(body)) != 1
     }
-    earlier = reviews(pr, found, started(pr), void, undecided)
+    posted = {
+        item["html_url"]: (
+            item.get("created_at") or item.get("submitted_at") or "",
+            stated(item.get("body") or ""),
+        )
+        for item in [*comments, *submitted]
+    }
+    earlier = reviews(pr, found, started(pr), void, undecided, posted)
     return Facts(head, earlier, first_stage(pull_files(repository, pr)))
 
 
@@ -665,7 +687,13 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         head, earlier = facts.head, facts.earlier
         if args.again:
             # A start printed again is held by an open re-check as a new one is.
-            if found := recheck_open(kind, [r for r in earlier if not r.void]):
+            valid = [r for r in earlier if not r.void]
+            found = recheck_open(kind, valid)
+            if kind == "recheck" and not found:
+                # A closure check printed again still needs its re-check's
+                # findings; the pending start does not count against itself.
+                found = closure_refusal([r for r in valid if r.url])
+            if found:
                 print(
                     f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr
                 )
