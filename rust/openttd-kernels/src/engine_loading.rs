@@ -923,9 +923,7 @@ pub(crate) fn fill_rail_type_labels(s: &Services, e: EngineRef) {
     // SAFETY: The module's contract; each borrow ends with its statement.
     unsafe { (*g).railtypelabels.clear() };
     let railtypes = e.rail_veh_info().railtypes();
-    for rt in
-        crate::bitmath_func::SetBitIterator::new(railtypes.base()).map(RailType::from_underlying)
-    {
+    for rt in railtypes.iter() {
         let label = crate::rail::get_rail_type_info(s.shared(), rt).label();
         // SAFETY: As above.
         unsafe { (*g).railtypelabels.push(label) };
@@ -1364,7 +1362,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             let id = index(s.capabilities, e);
             let found = mappings(e.r#type())
                 .iter()
-                .find(|m| m.engine == id.base())
+                .find(|m| EngineID::from_base(m.engine) == id)
                 .copied();
             if found.is_none_or(|found| {
                 found.grfid != INVALID_GRFID || found.internal_id != u16::from(found.substitute_id)
@@ -1390,9 +1388,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
         match e.r#type() {
             VehicleType::VEH_TRAIN => {
                 let railtypes = e.rail_veh_info().railtypes();
-                for rt in crate::bitmath_func::SetBitIterator::new(railtypes.base())
-                    .map(RailType::from_underlying)
-                {
+                for rt in railtypes.iter() {
                     crate::engine::bindings::append_copyable_badge_list(
                         shared,
                         e,
@@ -1584,14 +1580,18 @@ pub(crate) fn alter_vehicle_list_order(engine: EngineID, target: u16) {
 #[allow(
     unsafe_code,
     clippy::cast_possible_truncation,
-    reason = "the serialized loader's static; `std::iota` over EngineID and the original's `uint16_t` index narrow the pool's size_t count"
+    reason = "the serialized loader's static; the original's `uint16_t` list position narrows the pool's size_t index"
 )]
 pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
     // Build a list of EngineIDs. EngineIDs are sequential from 0 up to the number of pool
     // items with no gaps.
-    let mut ordering: Vec<EngineID> = (0..(s.get_num_items)())
-        .map(|id| EngineID::from_base(EngineID::BEGIN.base() + id as u16))
-        .collect();
+    let count = (s.get_num_items)();
+    let mut ordering: Vec<EngineID> = Vec::with_capacity(count);
+    let mut id = EngineID::BEGIN;
+    for _ in 0..count {
+        ordering.push(id);
+        id.increment();
+    }
 
     // Pre-sort engines by scope-grfid and local index
     (s.order_sort)(ordering.as_mut_ptr().cast(), ordering.len());
