@@ -1103,6 +1103,42 @@ class HousekeepingTests(unittest.TestCase):
         self.assertFalse(build.exists())
         self.assertTrue(tree.exists())
 
+    def test_an_unfinished_deep_run_and_what_it_names_are_kept(self) -> None:
+        local = self.top / "deep-checkout/.local"
+        integrated = git(self.main, "rev-parse", "HEAD").strip()
+        soak = local / "simulation/20260101T000000Z-simulate-soak"
+        write(soak / "report.json", json.dumps({"candidate_commit": integrated}))
+        write(soak / "run.json")
+        sanitized = local / "simulation/20260101T000000Z-simulate-sanitized"
+        write(sanitized / "results/a.json")
+        run = local / "deep/20260101T000000Z-abc"
+        record = {"members": {m.name: {"run_dir": str(m)} for m in (soak, sanitized)}}
+        write(run / "run.json", json.dumps(record))
+        old = time.time() - 2 * housekeeping.RUNNING_SECONDS
+        for path in (*local.rglob("*"), local):
+            os.utime(path, (old, old))
+        items = {
+            item.path: item for item in housekeeping.plan_local(local, time.time())
+        }
+        self.assertEqual(items[run].reason, "unfinished deep run")
+        for member in (soak, sanitized):
+            self.assertFalse(items[member].remove, items[member].reason)
+            self.assertEqual(items[member].reason, "named by an unfinished deep run")
+        write(run / "report.json", json.dumps({"commit": integrated}))
+        items = {
+            item.path: item for item in housekeeping.plan_local(local, time.time())
+        }
+        self.assertEqual(items[run].reason, "current deep report")
+
+    def test_a_worktree_holding_an_unfinished_deep_run_keeps_its_build(self) -> None:
+        tree = self.top / "trees/merged"
+        write(tree / ".local/deep/20260101T000000Z-abc/run.json", "{}")
+        build = self.build(tree, housekeeping.IDLE_HOURS * 3600 + 60)
+        self.assertNotIn(tree, self.run_main())
+        self.assertNotIn(build, self.run_main("--apply"))
+        self.assertTrue((build / "CMakeCache.txt").exists())
+        self.assertIn("unfinished deep run", self.planned_builds()[build].reason)
+
     def test_dry_run_lists_exactly_what_apply_removes(self) -> None:
         listed = self.run_main()
         self.assertEqual(sorted(listed), sorted(self.removable))

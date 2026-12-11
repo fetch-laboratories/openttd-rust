@@ -463,7 +463,18 @@ def retained_refusal(main: Path, path: Path, references: str) -> str | None:
         return "output named by current deep report or speed anchors"
     if any((path / ".local").rglob("provenance.json")):
         return "pinned runtime (provenance.json)"
+    if unfinished_deep_runs(path / ".local"):
+        return "unfinished deep run; deep --continue continues it here"
     return None
+
+
+def unfinished_deep_runs(local: Path) -> list[Path]:
+    """Deep runs with a run record and no report: a later call continues them."""
+    return sorted(
+        record.parent
+        for record in local.glob("deep/*/run.json")
+        if not (record.parent / "report.json").exists()
+    )
 
 
 def cwd_refusal(path: Path) -> str | None:
@@ -675,13 +686,28 @@ def finished(main: Path, report: Path) -> tuple[bool, str]:
     return True, f"finished run of integrated {commit[:12]}"
 
 
-def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
+def retained_runs(local: Path) -> dict[Path, str]:
+    """Run folders kept whatever their age: the current deep report, an
+    unfinished deep run and what either names, and current profiles."""
     keep: dict[Path, str] = {}
     deep = max((r.parent for r in local.glob("deep/*/report.json")), default=None)
+    named = [
+        (run, "run.json", "unfinished deep run", "named by an unfinished deep run")
+        for run in unfinished_deep_runs(local)
+    ]
     if deep is not None:
-        keep[deep] = "current deep report"
-        for folder, name in REFERENCE.findall((deep / "report.json").read_text()):
-            keep.setdefault(local / folder / name, "referenced by the deep report")
+        named.append(
+            (
+                deep,
+                "report.json",
+                "current deep report",
+                "referenced by the deep report",
+            )
+        )
+    for run, record, reason, reference in named:
+        keep[run] = reason
+        for folder, name in REFERENCE.findall((run / record).read_text()):
+            keep.setdefault(local / folder / name, reference)
     profiles: dict[Path, Path] = {}
     simulation = local / "simulation"
     for out in sorted(simulation.glob("*/**/candidate/callgrind.out")):
@@ -689,6 +715,11 @@ def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
         profiles[Path(*relative.parts[1:])] = simulation / relative.parts[0]
     for run in profiles.values():
         keep.setdefault(run, "current candidate profile")
+    return keep
+
+
+def plan_local(local: Path, now: float, references: str = "") -> list[Item]:
+    keep = retained_runs(local)
     items = []
     for entry in sorted(local.iterdir()) if local.is_dir() else []:
         name = entry.name
