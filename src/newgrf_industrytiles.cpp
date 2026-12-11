@@ -132,18 +132,18 @@ void AnimateNewIndustryTile(TileIndex tile)
 
 bool TriggerIndustryTileAnimation_ConstructionStageChanged(TileIndex tile, bool first_call)
 {
-	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(IndustryAnimationTrigger::ConstructionStageChanged), first_call ? 0x100 : 0, &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(IndustryAnimationTrigger::ConstructionStageChanged), first_call ? 0x100 : 0, &GetIndustryRustServices());
 }
 
 bool TriggerIndustryTileAnimation(TileIndex tile, IndustryAnimationTrigger iat)
 {
 	assert(iat != IndustryAnimationTrigger::ConstructionStageChanged);
-	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(iat), 0, &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	return openttd_rust_industry_animate_tile(tile.base(), to_underlying(iat), 0, &GetIndustryRustServices());
 }
 
 bool TriggerIndustryAnimation(const Industry *ind, IndustryAnimationTrigger iat)
 {
-	return openttd_rust_industry_animate(ind->production_owner.get(), ind->index.base(), to_underlying(iat), Map::SizeX(), &GetIndustryRustServices(), &GetIndustryLifecycleRustServices());
+	return openttd_rust_industry_animate(ind->production_owner.get(), ind->index.base(), to_underlying(iat), Map::SizeX(), &GetIndustryRustServices());
 }
 
 
@@ -175,11 +175,6 @@ OpenTTDIndustryRandomisationSpec IndustryRandomisationSpec(uint32_t index) noexc
 	assert(IsValidTile(tile) && IsTileType(tile, MP_INDUSTRY));
 	IndustryGfx gfx = GetIndustryGfx(tile);
 	return {gfx, RustSpecHasSpriteGroups(GetIndustryTileSpec(gfx))};
-}
-OpenTTDIndustryAnimationSpec IndustryAnimationSpec(uint32_t tile) noexcept
-{
-	const IndustryTileSpec *spec = GetIndustryTileSpec(GetIndustryGfx(TileIndex(tile)));
-	return {spec, spec->animation.triggers.base()};
 }
 
 IndustryTileScopeResolver::IndustryTileScopeResolver(ResolverObject &ro, Industry *industry, TileIndex tile)

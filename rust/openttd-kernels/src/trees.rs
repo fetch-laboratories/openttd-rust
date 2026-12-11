@@ -875,7 +875,7 @@ fn cmd_plant_tree(
     let company = if editor() {
         std::ptr::null_mut()
     } else {
-        (commands.finance.company_finances)((commands.finance.current_company)())
+        (commands.finance.company_finances)((commands.shared.current_company)())
     };
     let mut limit = if company.is_null() {
         i32::MAX
@@ -2006,7 +2006,6 @@ pub(crate) mod tests {
     fn commands(s: &'static Services) -> &'static CommandServices {
         Box::leak(Box::new(CommandServices {
             finance: Box::leak(Box::new(crate::company::FinanceServices {
-                current_company,
                 company_finances,
                 ..crate::test_tables::FINANCE
             })),

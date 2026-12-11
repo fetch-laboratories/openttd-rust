@@ -254,7 +254,7 @@ static const OpenTTDTownDataServices &GetRustTownDataServices() noexcept
 		.founding = &GetRustTownFoundingServices(),
 		.load = TownDataLoad,
 		.feature = TownDataFeature,
-		.named_error = [](uint32_t summary, uint32_t detail, const OpenTTDTownDataFrame *frame) noexcept { ShowErrorMessage(GetEncodedString(summary), GetEncodedString(detail, frame->name), WL_ERROR); },
+		.name = [](const OpenTTDTownDataFrame *frame) noexcept -> OpenTTDByteSpan { return {reinterpret_cast<const uint8_t *>(frame->name.data()), frame->name.size()}; },
 		.found = [](const OpenTTDTownDataFrame *frame, uint32_t tile, TownSize size, bool city, TownLayout layout, bool random, uint32_t parts) noexcept {
 			return std::get<TownID>(Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, TileIndex(tile), size, city, layout, random, parts, frame->name)).base();
 		},

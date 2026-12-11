@@ -54,7 +54,7 @@ use crate::map_type::TileIndexDiffC;
 use crate::math::{clamp_to_u8, clamp_to_u16, clamp_to_u32, round_div_su};
 use crate::newgrf_callbacks::{HouseCallbackMask, HouseCallbackMasks};
 use crate::random_func::chance16;
-use crate::road::{RoadTypeFlag, RoadTypeFlags};
+use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
@@ -424,9 +424,10 @@ pub(crate) unsafe fn road_build_months(state: *const State) -> u8 {
     unsafe { (*state).growth.road }
 }
 static GENERATING_TOWN: GameState<bool> = GameState::new(false);
-pub extern "C" fn openttd_rust_town_generating_exchange_abi(generating: bool) -> u8 {
-    // SAFETY: Serialized native entry; the flag is process-wide.
-    u8::from(unsafe { std::ptr::replace(GENERATING_TOWN.get(), generating) })
+/// Store `_generating_town` and return its previous value.
+pub(crate) fn generating_exchange(generating: bool) -> bool {
+    // SAFETY: Serialized game-state entry; the flag is process-wide.
+    unsafe { std::ptr::replace(GENERATING_TOWN.get(), generating) }
 }
 /// `TownTicksToGameTicks`: convert original town tick counters, including tick
 /// zero, to game ticks.
@@ -567,7 +568,8 @@ pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterato
 pub(crate) fn get_world_population(leaves: &Leaves) -> u32 {
     let mut total = 0_u32;
     for town in iterate(|from| leaves.next_town(from)) {
-        let owner = (leaves.resolve_owner)(u32::from(town.0));
+        // SAFETY: The leaves' immutable shared table.
+        let owner = (unsafe { &*leaves.shared }.town_owner_by_id)(u32::from(town.0));
         // SAFETY: Iterator supplied a live shell; copy read ends before next callback.
         total = total.wrapping_add(unsafe { population(owner) });
     }
@@ -1063,7 +1065,6 @@ pub struct Leaves {
     pub map_log_x: extern "C" fn() -> u32,
     pub environment: crate::services::EnvironmentServices,
     pub climate: extern "C" fn() -> u8,
-    pub road_flags: extern "C" fn(u8) -> u8,
     pub house_availability: extern "C" fn(u16) -> HouseAvailability,
     pub house_placement: extern "C" fn(u16) -> HousePlacement,
     pub house_population: extern "C" fn(u16) -> u8,
@@ -1071,7 +1072,6 @@ pub struct Leaves {
     pub house_extra_flags: extern "C" fn(u16) -> u8,
     pub house_callbacks: extern "C" fn(u16) -> u16,
     pub road_info: extern "C" fn(u8) -> RoadChoice,
-    pub resolve_owner: extern "C" fn(u32) -> *mut State,
     pub dirty_authority: extern "C" fn(u32),
     pub dirty_town: extern "C" fn(u32),
     pub terraform_price: extern "C" fn() -> i64,
@@ -1193,22 +1193,12 @@ impl Engine<'_> {
             map
         })
     }
-    /// `Map::SizeY()`, read at each original observation point.
-    fn size_y(&self) -> u32 {
-        crate::map_func::World::new(self.services).size_y()
-    }
     /// The native assertion handler for the shared header preconditions.
     fn check(&self) -> impl Fn(bool) + Copy + '_ {
         |ok| crate::movement::native_assert(self.services, ok)
     }
     fn is_valid_tile(&self, tile: TileIndex) -> bool {
         (self.services.tile_valid)(tile.0)
-    }
-    fn get_tile_type(&self, tile: TileIndex) -> TileType {
-        crate::map_func::World::new(self.services).kind(tile)
-    }
-    fn is_tile_type(&self, tile: TileIndex, kind: TileType) -> bool {
-        self.get_tile_type(tile) == kind
     }
     fn get_tile_slope(&self, tile: TileIndex) -> Slope {
         Slope((self.services.tile_slope)(tile.0))
@@ -1218,13 +1208,6 @@ impl Engine<'_> {
     }
     fn get_tile_max_z(&self, tile: TileIndex) -> i32 {
         (self.services.tile_max_z)(tile.0)
-    }
-    fn has_tile_water_ground(&self, tile: TileIndex) -> bool {
-        crate::map_func::World::new(self.services).has_tile_water_ground(tile)
-    }
-    /// `GetRoadTypeInfo(rt)->flags`.
-    fn road_type_flags(&self, rt: RoadType) -> RoadTypeFlags {
-        RoadTypeFlags((self.leaves.road_flags)(rt.0))
     }
     /// Return the `RoadBits` of a tile, ignoring depot and bay road stops (`GetTownRoadBits`).
     fn get_town_road_bits(&self, tile: TileIndex) -> RoadBits {
@@ -1253,7 +1236,7 @@ impl Engine<'_> {
             .get_or_init(|| (self.services.town_by_id)(u32::from(t.0)))
     }
     fn bind(mut self, town: TownID) -> Self {
-        self.owner = (self.leaves.resolve_owner)(u32::from(town.0));
+        self.owner = (self.services.town_owner_by_id)(u32::from(town.0));
         self
     }
     /// `Town::xy`.
@@ -1273,16 +1256,6 @@ impl Engine<'_> {
     fn population(&self) -> u32 {
         // SAFETY: Stable live owner; each immediate field read ends before services.
         unsafe { population(self.owner) }
-    }
-    /// `assert(tile < Map::Size())`, under the native build's assertion policy.
-    fn assert_tile_in_map(&self, tile: TileIndex) {
-        let world = crate::map_func::World::new(self.services);
-        world.assert_with(|| tile.0 < self.services.map_size());
-    }
-    /// `NOT_REACHED()`: the native fatal error; it does not return.
-    fn not_reached(&self) -> ! {
-        (self.services.not_reached)();
-        unreachable!("NOT_REACHED returned")
     }
     fn layout(&self) -> TownLayout {
         TownLayout(read_field!(self.owner, simulation.layout))
@@ -1506,6 +1479,7 @@ impl Engine<'_> {
     }
     /// `UpdateTownGrowth`: update the growth state (whether the town is growing or not).
     fn update_town_growth(&self, t: TownID) {
+        let world = crate::map_func::World::new(self.services);
         self.update_town_growth_rate(t);
         self.flags_reset(TownFlag::IsGrowing);
         (self.leaves.dirty_town)(u32::from(t.0));
@@ -1518,10 +1492,8 @@ impl Engine<'_> {
                 let i = usize::from(tae);
                 match self.goal()[i] {
                     TOWN_GROWTH_WINTER => {
-                        if crate::tile_map::tile_height_in(
-                            &crate::map_func::World::new(self.services),
-                            self.xy(),
-                        ) >= u32::from(crate::snow_line::get_snow_line(self.services))
+                        if crate::tile_map::tile_height_in(&world, self.xy())
+                            >= u32::from(crate::snow_line::get_snow_line(self.services))
                             && self.received_old_act(i) == 0
                             && self.population() > 90
                         {
@@ -1529,8 +1501,7 @@ impl Engine<'_> {
                         }
                     }
                     TOWN_GROWTH_DESERT => {
-                        if crate::map_func::World::new(self.services)
-                            .asserted(|m| crate::tile_map::get_tropic_zone(m, self.xy()))
+                        if world.asserted(|m| crate::tile_map::get_tropic_zone(m, self.xy()))
                             == TropicZone::TROPICZONE_DESERT
                             && self.received_old_act(i) == 0
                             && self.population() > 60
@@ -1661,11 +1632,11 @@ impl Engine<'_> {
     /// `IsRoadAllowedHere`: check if a road is allowed on a given tile, extending
     /// the town in `dir`.
     fn is_road_allowed_here(&self, t: TownID, tile: TileIndex, dir: DiagDirection) -> bool {
-        if self.map().distance_from_edge(tile, self.size_y()) == 0 {
+        let world = crate::map_func::World::new(self.services);
+        if self.map().distance_from_edge(tile, world.size_y()) == 0 {
             return false;
         }
         /* Prevent towns from building roads under bridges along the bridge. Looks silly. */
-        let world = crate::map_func::World::new(self.services);
         if world.is_bridge_above(tile)
             && world.get_bridge_axis(tile) == diag_dir_to_axis(dir, self.check())
         {
@@ -1739,7 +1710,8 @@ impl Engine<'_> {
     }
     /// `TerraformTownTile`.
     fn terraform_town_tile(&self, tile: TileIndex, edges: Slope, dir: bool) -> bool {
-        self.assert_tile_in_map(tile);
+        crate::map_func::World::new(self.services)
+            .assert_with(|| tile.0 < self.services.map_size());
 
         let r = self.cmd_terraform_land(DC_AUTO_NO_WATER, tile, edges, dir);
         if !r.success || r.cost >= ((self.leaves.terraform_price)() + 2) * 8 {
@@ -1750,10 +1722,11 @@ impl Engine<'_> {
     }
     /// `LevelTownLand`.
     fn level_town_land(&self, tile: TileIndex) {
-        self.assert_tile_in_map(tile);
+        let world = crate::map_func::World::new(self.services);
+        world.assert_with(|| tile.0 < self.services.map_size());
 
         /* Don't terraform if land is plain or if there's a house there. */
-        if self.is_tile_type(tile, TileType::MP_HOUSE) {
+        if world.is_tile_type(tile, TileType::MP_HOUSE) {
             return;
         }
         let tileh = self.get_tile_slope(tile);
@@ -1788,7 +1761,7 @@ impl Engine<'_> {
                     rcmd |= RoadBits::ROAD_X;
                 }
             }
-            _ => self.not_reached(),
+            _ => crate::services_assert::not_reached(),
         }
         /* Optimise only X-junctions */
         if rcmd != RoadBits::ROAD_ALL {
@@ -1827,8 +1800,9 @@ impl Engine<'_> {
         tile: TileIndex,
         modes: TownExpandModes,
     ) -> bool {
+        let world = crate::map_func::World::new(self.services);
         /* We can't look further than that. */
-        if self.map().distance_from_edge(tile, self.size_y()) == 0 {
+        if self.map().distance_from_edge(tile, world.size_y()) == 0 {
             return false;
         }
         let mut counter = 0; // counts the house neighbour tiles
@@ -1839,11 +1813,10 @@ impl Engine<'_> {
              * are enough houses in the area. This to make it likely that
              * houses get build up to the edge of the map. */
             if matches!(
-                self.get_tile_type(self.map().tile_add_by_diag_dir(
-                    tile,
-                    DiagDirection(dir),
-                    self.check()
-                )),
+                world.kind(
+                    self.map()
+                        .tile_add_by_diag_dir(tile, DiagDirection(dir), self.check())
+                ),
                 TileType::MP_HOUSE | TileType::MP_VOID
             ) {
                 counter += 1;
@@ -1869,6 +1842,7 @@ impl Engine<'_> {
         tile: TileIndex,
         road_dir: DiagDirection,
     ) -> bool {
+        let world = crate::map_func::World::new(self.services);
         let delta = self.map().tile_offs_by_diag_dir(road_dir, self.check()); // +1 tile in the direction of the road
         let next_tile = TileIndex(tile.0.wrapping_add_signed(delta)); // The tile beyond which must be connectable to the target tile
         let rt = self.get_town_road_type();
@@ -1876,10 +1850,9 @@ impl Engine<'_> {
         if !self.is_valid_tile(next_tile) {
             return false;
         }
-        match self.get_tile_type(next_tile) {
+        match world.kind(next_tile) {
             /* If the next tile is a bridge or tunnel, allow if it's continuing in the same direction. */
             TileType::MP_TUNNELBRIDGE => {
-                let world = crate::map_func::World::new(self.services);
                 return world.get_tunnel_bridge_transport_type(next_tile)
                     == TransportType::TRANSPORT_ROAD
                     && world.get_tunnel_bridge_direction(next_tile) == road_dir;
@@ -1887,7 +1860,6 @@ impl Engine<'_> {
             /* If the next tile is a station, allow if it's a road station facing the proper direction. Otherwise return false. */
             TileType::MP_STATION => {
                 /* If the next tile is a road station, allow if it can be entered by the new tunnel/bridge, otherwise disallow. */
-                let world = crate::map_func::World::new(self.services);
                 if world.is_drive_through_stop_tile(next_tile) {
                     return world.get_drive_through_stop_axis(next_tile)
                         == diag_dir_to_axis(road_dir, self.check());
@@ -1900,7 +1872,6 @@ impl Engine<'_> {
             }
             /* If the next tile is a road depot, allow if it's facing the right way. */
             TileType::MP_ROAD => {
-                let world = crate::map_func::World::new(self.services);
                 return world.is_road_depot(next_tile)
                     && world.get_road_depot_direction(next_tile)
                         == reverse_diag_dir(road_dir, self.check());
@@ -1922,12 +1893,14 @@ impl Engine<'_> {
     /// check if we are able to build it.
     fn grow_town_with_bridge(&self, t: TownID, tile: TileIndex, bridge_dir: DiagDirection) -> bool {
         const TOWN_BRIDGE_LENGTH_CAP: u32 = 11;
+        let world = crate::map_func::World::new(self.services);
         let slope = self.get_tile_slope(tile);
         /* Make sure the direction is compatible with the slope.
          * Well we check if the slope has an up bit set in the
          * reverse direction. */
         if slope != Slope::SLOPE_FLAT
-            && slope & inclined_slope(bridge_dir, || self.not_reached()) != Slope::SLOPE_FLAT
+            && slope & inclined_slope(bridge_dir, || crate::services_assert::not_reached())
+                != Slope::SLOPE_FLAT
         {
             return false;
         }
@@ -1952,7 +1925,6 @@ impl Engine<'_> {
         let base_bridge_length = 5;
         let max_bridge_length =
             (self.population() / 1000 + base_bridge_length).min(TOWN_BRIDGE_LENGTH_CAP);
-        let world = crate::map_func::World::new(self.services);
         let one_way_road = |tile: TileIndex| {
             world.is_normal_road_tile(tile)
                 && world.get_disallowed_road_directions(tile) != DisallowedRoadDirections::DRD_NONE
@@ -2011,25 +1983,24 @@ impl Engine<'_> {
                 0,
                 0,
                 map.size_x(),
-                self.size_y(),
+                world.size_y(),
             );
             while !search.is_end() {
                 let at = map.tile_xy(search.x, search.y);
                 /* Only consider bridge head tiles. */
                 /* Only consider road bridges. */
                 /* If the bridge is facing the same direction as the proposed bridge, we've found a redundant bridge. */
-                let world = crate::map_func::World::new(self.services);
                 if world.is_bridge_tile(at)
                     && world.get_tunnel_bridge_transport_type(at) == TransportType::TRANSPORT_ROAD
                     && self.get_tile_slope(at)
                         & inclined_slope(reverse_diag_dir(bridge_dir, self.check()), || {
-                            self.not_reached()
+                            crate::services_assert::not_reached()
                         })
                         != Slope::SLOPE_FLAT
                 {
                     return false;
                 }
-                search = search.advance(map.size_x(), self.size_y());
+                search = search.advance(map.size_x(), world.size_y());
             }
         }
         for _times in 0..=22_u8 {
@@ -2048,7 +2019,9 @@ impl Engine<'_> {
     /// check if we are able to build it.
     fn grow_town_with_tunnel(&self, t: TownID, tile: TileIndex, tunnel_dir: DiagDirection) -> bool {
         /* Only consider building a tunnel if the starting tile is sloped properly. */
-        if self.get_tile_slope(tile) != inclined_slope(tunnel_dir, || self.not_reached()) {
+        if self.get_tile_slope(tile)
+            != inclined_slope(tunnel_dir, || crate::services_assert::not_reached())
+        {
             return false;
         }
         /* Assure that the tunnel is connectable to the start side */
@@ -2072,7 +2045,7 @@ impl Engine<'_> {
                     return false;
                 }
                 let slope = self.get_tile_slope(slope_tile);
-                if slope != inclined_slope(tunnel_dir, || self.not_reached())
+                if slope != inclined_slope(tunnel_dir, || crate::services_assert::not_reached())
                     && !is_steep_slope(slope)
                     && !is_slope_with_one_corner_raised(slope)
                 {
@@ -2133,21 +2106,27 @@ impl Engine<'_> {
             (1, 0),
             (1, 1),
         ];
+        let world = crate::map_func::World::new(self.services);
         let mut allow = false;
         for (x, y) in TILES {
             let cur_tile = t + self.map().diff(x, y);
             if !self.is_valid_tile(cur_tile) {
                 continue;
             }
-            if !(self.is_tile_type(cur_tile, TileType::MP_ROAD)
-                || crate::map_func::World::new(self.services).any_road_stop_tile(cur_tile.0))
+            if !(world.is_tile_type(cur_tile, TileType::MP_ROAD)
+                || world.is_any_road_stop_tile(cur_tile))
             {
                 continue;
             }
             allow = true;
-            let road_rt = crate::map_func::World::new(self.services).get_road_type_road(cur_tile);
+            let road_rt = world.get_road_type_road(cur_tile);
             if road_rt != RoadType::INVALID_ROADTYPE
-                && !self.road_type_flags(road_rt).test(RoadTypeFlag::NoHouses)
+                && !crate::road::get_road_type_info(
+                    crate::type_availability::services(self.services),
+                    road_rt,
+                )
+                .flags()
+                .test(RoadTypeFlag::NoHouses)
             {
                 return true;
             }
@@ -2159,30 +2138,33 @@ impl Engine<'_> {
     }
     /// `TownCanGrowRoad`: whether the tile's road type doesn't prevent extending the road.
     fn town_can_grow_road(&self, tile: TileIndex) -> bool {
-        if !self.is_tile_type(tile, TileType::MP_ROAD) {
+        let world = crate::map_func::World::new(self.services);
+        if !world.is_tile_type(tile, TileType::MP_ROAD) {
             return true;
         }
         /* Allow extending on roadtypes which can be built by town, or if the road type matches the type the town will build. */
-        let rt = crate::map_func::World::new(self.services).get_road_type_road(tile);
-        self.road_type_flags(rt).test(RoadTypeFlag::TownBuild) || self.get_town_road_type() == rt
+        let rt = world.get_road_type_road(tile);
+        crate::road::get_road_type_info(crate::type_availability::services(self.services), rt)
+            .flags()
+            .test(RoadTypeFlag::TownBuild)
+            || self.get_town_road_type() == rt
     }
     /// `CanFollowRoad`: whether a road can be followed or is a dead end that can
     /// not be extended to the next tile. This only checks trivial but often cases.
     fn can_follow_road(&self, tile: TileIndex, dir: DiagDirection, modes: TownExpandModes) -> bool {
+        let world = crate::map_func::World::new(self.services);
         let target_tile = tile + self.map().tile_offs_by_diag_dir(dir, self.check());
-        if !self.is_valid_tile(target_tile) || self.has_tile_water_ground(target_tile) {
+        if !self.is_valid_tile(target_tile) || world.has_tile_water_ground(target_tile) {
             return false;
         }
         let target_rb = self.get_town_road_bits(target_tile);
         if town_allowed_to_build_roads(modes) {
             /* Check whether a road connection exists or can be build. */
-            match self.get_tile_type(target_tile) {
+            match world.kind(target_tile) {
                 TileType::MP_ROAD => target_rb != RoadBits::ROAD_NONE,
-                TileType::MP_STATION => crate::map_func::World::new(self.services)
-                    .is_drive_through_stop_tile(target_tile),
+                TileType::MP_STATION => world.is_drive_through_stop_tile(target_tile),
                 TileType::MP_TUNNELBRIDGE => {
-                    crate::map_func::World::new(self.services)
-                        .get_tunnel_bridge_transport_type(target_tile)
+                    world.get_tunnel_bridge_transport_type(target_tile)
                         == TransportType::TRANSPORT_ROAD
                 }
                 TileType::MP_HOUSE | TileType::MP_INDUSTRY | TileType::MP_OBJECT => false,
@@ -2219,10 +2201,11 @@ impl Engine<'_> {
         mut target_dir: DiagDirection,
         modes: TownExpandModes,
     ) -> TownGrowthResult {
+        let world = crate::map_func::World::new(self.services);
         let mut rcmd; // RoadBits for the road construction command
         let tile = *tile_ptr; // The main tile on which we base our growth
 
-        self.assert_tile_in_map(tile);
+        world.assert_with(|| tile.0 < self.services.map_size());
 
         let layout = self.layout();
         if cur_rb == RoadBits::ROAD_NONE {
@@ -2231,7 +2214,8 @@ impl Engine<'_> {
             if !town_allowed_to_build_roads(modes) {
                 return TownGrowthResult::SearchStopped;
             }
-            if !self.allow_town_level_crossings() && self.is_tile_type(tile, TileType::MP_RAILWAY) {
+            if !self.allow_town_level_crossings() && world.is_tile_type(tile, TileType::MP_RAILWAY)
+            {
                 return TownGrowthResult::SearchStopped;
             }
             /* Remove hills etc */
@@ -2278,10 +2262,10 @@ impl Engine<'_> {
                             DiagDirDiff::DIAGDIRDIFF_90LEFT,
                             self.check(),
                         );
-                        if !self.is_tile_type(
+                        if !world.is_tile_type(
                             self.map().tile_add_by_diag_dir(tile, right, self.check()),
                             TileType::MP_HOUSE,
-                        ) && !self.is_tile_type(
+                        ) && !world.is_tile_type(
                             self.map().tile_add_by_diag_dir(tile, left, self.check()),
                             TileType::MP_HOUSE,
                         ) {
@@ -2293,7 +2277,7 @@ impl Engine<'_> {
                     rcmd = diag_dir_to_road_bits(target_dir, self.check())
                         | diag_dir_to_road_bits(source_dir, self.check());
                 }
-                _ => self.not_reached(),
+                _ => crate::services_assert::not_reached(),
             }
         } else if target_dir.0 < DiagDirection::DIAGDIR_END.0
             && cur_rb
@@ -2319,15 +2303,14 @@ impl Engine<'_> {
                         self.check(),
                     );
                 }
-                _ => self.not_reached(),
+                _ => crate::services_assert::not_reached(),
             }
         } else {
             let mut allow_house = true; // Value which decides if we want to construct a house
 
             /* Reached a tunnel/bridge? Then continue at the other side of it, unless
              * it is the starting tile. Half the time, we stay on this side then.*/
-            if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
-                let world = crate::map_func::World::new(self.services);
+            if world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 if world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_ROAD
                     && (target_dir != DiagDirection::DIAGDIR_END || chance16(self.services, 1, 2))
                 {
@@ -2363,7 +2346,7 @@ impl Engine<'_> {
                 house_tile
             };
             /* Don't walk into water. */
-            if self.has_tile_water_ground(house_tile) || !self.is_valid_tile(house_tile) {
+            if world.has_tile_water_ground(house_tile) || !self.is_valid_tile(house_tile) {
                 return TownGrowthResult::Continue;
             }
             let mut result = TownGrowthResult::Continue;
@@ -2409,13 +2392,13 @@ impl Engine<'_> {
                         allow_house = !self.is_road_allowed_here(t1, house_tile, target_dir)
                             || chance16(self.services, 6, 10);
                     }
-                    _ => self.not_reached(),
+                    _ => crate::services_assert::not_reached(),
                 }
             }
             allow_house &= self.road_types_allow_house_here(house_tile);
             if allow_house {
                 /* Build a house, but not if there already is a house there. */
-                if !self.is_tile_type(house_tile, TileType::MP_HOUSE) {
+                if !world.is_tile_type(house_tile, TileType::MP_HOUSE) {
                     /* Level the land if possible */
                     if chance16(self.services, 1, 6) {
                         self.level_town_land(house_tile);
@@ -2433,7 +2416,7 @@ impl Engine<'_> {
             }
         }
         /* Return if a water tile */
-        if self.has_tile_water_ground(tile) {
+        if world.has_tile_water_ground(tile) {
             return TownGrowthResult::SearchStopped;
         }
         /* Make the roads look nicer */
@@ -2480,12 +2463,13 @@ impl Engine<'_> {
     }
     /// `GrowTownAtRoad`: try to grow a town at a given road tile.
     fn grow_town_at_road(&self, t: TownID, mut tile: TileIndex, modes: TownExpandModes) -> bool {
+        let world = crate::map_func::World::new(self.services);
         /* Special case.
          * @see GrowTownInTile Check the else if
          */
         let mut target_dir = DiagDirection::DIAGDIR_END; // The direction in which we want to extend the town
 
-        self.assert_tile_in_map(tile);
+        world.assert_with(|| tile.0 < self.services.map_size());
 
         /* Number of times to search.
          * Better roads, 2X2 and 3X3 grid grow quite fast so we give
@@ -2517,12 +2501,10 @@ impl Engine<'_> {
             if cur_rb == RoadBits::ROAD_NONE {
                 return false;
             }
-            if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
+            if world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                 /* Only build in the direction away from the tunnel or bridge. */
-                target_dir = reverse_diag_dir(
-                    crate::map_func::World::new(self.services).get_tunnel_bridge_direction(tile),
-                    self.check(),
-                );
+                target_dir =
+                    reverse_diag_dir(world.get_tunnel_bridge_direction(tile), self.check());
             } else {
                 /* Select a random bit from the blockmask, walk a step
                  * and continue the search from there. */
@@ -2546,8 +2528,7 @@ impl Engine<'_> {
             tile = self
                 .map()
                 .tile_add_by_diag_dir(tile, target_dir, self.check());
-            let world = crate::map_func::World::new(self.services);
-            if self.is_tile_type(tile, TileType::MP_ROAD)
+            if world.is_tile_type(tile, TileType::MP_ROAD)
                 && !world.is_road_depot(tile)
                 && world.has_tile_road_type(tile, RoadTramType::RTT_ROAD)
             {
@@ -2602,6 +2583,7 @@ impl Engine<'_> {
             TileIndexDiffC { x: 2, y: -2 },
             TileIndexDiffC { x: 0, y: 0 },
         ];
+        let world = crate::map_func::World::new(self.services);
         /* Current "company" is a town */
         // Ordinary shared commands are noexcept; restore the original company on each return.
         // The exchange service carries the saved `CompanyID` in its base integer.
@@ -2625,8 +2607,8 @@ impl Engine<'_> {
             tile = self.xy();
             for ptr in TOWN_COORD_MOD {
                 /* Only work with plain land that not already has a house */
-                if !self.is_tile_type(tile, TileType::MP_HOUSE)
-                    && crate::map_func::World::new(self.services).tile_flat(tile)
+                if !world.is_tile_type(tile, TileType::MP_HOUSE)
+                    && world.tile_flat(tile)
                     && self.cmd_landscape_clear(DC_AUTO_NO_WATER, tile).success
                 {
                     let rt = self.get_town_road_type();
@@ -3178,7 +3160,7 @@ impl Engine<'_> {
             // Each town starts with an empty map and shell cache.
             self.map.take();
             self.house_shell.take();
-            self.owner = (self.leaves.resolve_owner)(u32::from(id.0));
+            self.owner = (self.services.town_owner_by_id)(u32::from(id.0));
             self.town_tick_handler(id);
         }
     }
@@ -3360,13 +3342,19 @@ impl Engine<'_> {
         // SAFETY: All station visitors returned; no callback spans clamping.
         unsafe {
             for rating in &mut (*self.owner).simulation.ratings {
-                *rating = i32::from(*rating).clamp(RATING_MINIMUM, RATING_MAXIMUM) as i16;
+                *rating = crate::math::clamp(
+                    i32::from(*rating),
+                    RATING_MINIMUM,
+                    RATING_MAXIMUM,
+                    crate::services_assert::native_check,
+                ) as i16;
             }
         }
         (self.leaves.dirty_authority)(u32::from(t.0));
     }
 }
-pub(crate) unsafe fn openttd_rust_town_monthly_all(
+/// `_economy_towns_monthly`: each town's monthly statistics, growth and rating.
+pub(crate) unsafe fn economy_towns_monthly(
     leaves: *const Leaves,
     services: *const Services,
     month: u8,
@@ -3537,14 +3525,10 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
     company: u8,
     add: i32,
     maximum: i32,
-    no_modify: bool,
+    flags: u16,
     bulldozer: bool,
 ) {
-    let flags = if no_modify {
-        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating)
-    } else {
-        DoCommandFlags(0)
-    };
+    let flags = DoCommandFlags(flags);
     unsafe {
         change_town_rating(
             &*leaves,
@@ -3669,7 +3653,6 @@ crate::abi::layouts! {
         environment,
         climate,
 
-        road_flags,
         house_availability,
         house_placement,
         house_population,
@@ -3677,7 +3660,6 @@ crate::abi::layouts! {
         house_extra_flags,
         house_callbacks,
         road_info,
-        resolve_owner,
         dirty_authority,
         dirty_town,
         terraform_price,
@@ -3732,13 +3714,13 @@ pub(crate) mod tests {
         };
         owner.simulation.ratings[0] = 77;
         let address = (&raw mut owner) as usize;
-        assert_eq!(openttd_rust_town_generating_exchange_abi(true), 0);
+        assert!(!generating_exchange(true));
         clear_house_candidates();
         add_house_candidate(110, 1);
         set_town_rating_test_mode(&fixture_shared(), true);
         let (id_pointer, class_pointer, rating) = std::thread::spawn(move || {
             let owner = address as *mut State;
-            assert!((openttd_rust_town_generating_exchange_abi(false) != 0));
+            assert!(generating_exchange(false));
             assert_eq!(take_house_candidate(0), (110, 1));
             add_house_candidate(4095, 1);
             // SAFETY: Owner lives on the suspended parent stack; spawn/join prevents
@@ -3768,7 +3750,7 @@ pub(crate) mod tests {
         assert_eq!(classes as usize, class_pointer);
         assert_eq!(rating, -99);
         assert_eq!(take_house_candidate(0), (4095, 1));
-        assert_eq!(openttd_rust_town_generating_exchange_abi(false), 0);
+        assert!(!generating_exchange(false));
         // SAFETY: Child has joined; original pointers remain valid without resize.
         unsafe {
             assert_eq!(*ids.data.cast::<u32>().add(110), 1);
@@ -3898,9 +3880,6 @@ mod policy_tests {
     extern "C" fn unexpected_climate() -> u8 {
         unreachable!("unexpected Leaves::climate")
     }
-    extern "C" fn unexpected_road_flags(_: u8) -> u8 {
-        unreachable!("unexpected Leaves::road_flags")
-    }
     extern "C" fn unexpected_house_availability(_: u16) -> HouseAvailability {
         unreachable!("unexpected Leaves::house_availability")
     }
@@ -3921,9 +3900,6 @@ mod policy_tests {
     }
     extern "C" fn unexpected_road_info(_: u8) -> RoadChoice {
         unreachable!("unexpected Leaves::road_info")
-    }
-    extern "C" fn unexpected_resolve_owner(_: u32) -> *mut State {
-        unreachable!("unexpected Leaves::resolve_owner")
     }
     extern "C" fn unexpected_dirty_town(_: u32) {
         unreachable!("unexpected Leaves::dirty_town")
@@ -3967,7 +3943,6 @@ mod policy_tests {
                 freeform_edges: unexpected_generating_world,
             },
             climate: unexpected_climate,
-            road_flags: unexpected_road_flags,
             house_availability: unexpected_house_availability,
             house_placement: unexpected_house_placement,
             house_population: unexpected_house_population,
@@ -3975,7 +3950,6 @@ mod policy_tests {
             house_extra_flags: unexpected_house_extra_flags,
             house_callbacks: unexpected_house_callbacks,
             road_info: unexpected_road_info,
-            resolve_owner: unexpected_resolve_owner,
             dirty_authority: dirty,
             dirty_town: unexpected_dirty_town,
             terraform_price: unexpected_terraform_price,
@@ -4130,7 +4104,11 @@ mod policy_tests {
                     company,
                     add,
                     maximum,
-                    no_modify,
+                    if no_modify {
+                        DoCommandFlags::from_element(DoCommandFlag::NoModifyTownRating).0
+                    } else {
+                        0
+                    },
                     bulldozer,
                 );
             }
@@ -4380,7 +4358,7 @@ mod policy_tests {
                     company,
                     -40000,
                     -1000,
-                    false,
+                    0,
                     cheat,
                 );
             }
@@ -4569,7 +4547,7 @@ mod tunnel_tests {
     thread_local! {
         static OWNER: RefCell<State> = RefCell::new(State::default());
     }
-    extern "C" fn resolve_owner(id: u32) -> *mut State {
+    extern "C" fn town_owner_by_id(id: u32) -> *mut State {
         assert_eq!(id, TOWN);
         OWNER.with(RefCell::as_ptr)
     }
@@ -4723,9 +4701,9 @@ mod tunnel_tests {
         let mut leaves = TOWN_LEAVES;
         leaves.map_log_x = map_log_x;
         leaves.road_info = road_info;
-        leaves.resolve_owner = resolve_owner;
         leaves.build_tunnel = build_tunnel;
         let mut services = SHARED;
+        services.town_owner_by_id = town_owner_by_id;
         services.map = crate::map_func::fixture::statics();
         services.settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
             allow_town_level_crossings: Box::leak(Box::new(with(|w| w.allow_crossings))),
@@ -4965,9 +4943,6 @@ mod protocol_tests {
     extern "C" fn zero_byte() -> u8 {
         0
     }
-    extern "C" fn zero_flags(_: u8) -> u8 {
-        0
-    }
     extern "C" fn house_availability(_: u16) -> HouseAvailability {
         HouseAvailability {
             zones: 0xFFFF,
@@ -5002,7 +4977,7 @@ mod protocol_tests {
             town_build: false,
         }
     }
-    extern "C" fn resolve_owner(_: u32) -> *mut State {
+    extern "C" fn town_owner_by_id(_: u32) -> *mut State {
         with(|w| w.owner_reads += 1);
         owner()
     }
@@ -5307,9 +5282,6 @@ mod protocol_tests {
     extern "C" fn no_next_town(_: u32) -> u32 {
         u32::MAX
     }
-    extern "C" fn town_owner_by_id(_: u32) -> *mut State {
-        owner()
-    }
     extern "C" fn town_owner(_: *const TownHandle) -> *mut State {
         with(|w| w.owner_reads += 1);
         owner()
@@ -5459,6 +5431,7 @@ mod protocol_tests {
         services.tile_z = sea_level;
         services.mark_dirty = untouched;
         services.water_services = water_services;
+        services.type_availability = road_types;
         services.station_catchment = station_catchment;
         services.map = crate::map_func::fixture::statics();
         services.map_max_x = map_max;
@@ -5466,6 +5439,7 @@ mod protocol_tests {
         services.town_count = no_towns;
         services.town_next_id = next_town;
         services.tile_valid = yes_tile;
+        services.town_owner_by_id = town_owner_by_id;
         let services = Box::into_raw(Box::new(services));
         SHARED_TABLE.set(services);
         // No stations exist, so placed houses find no nearby station.
@@ -5475,6 +5449,25 @@ mod protocol_tests {
         CATCHMENT_TABLE.set(leak(catchment));
 
         services
+    }
+
+    /// `GetRoadTypeInfo(rt)`: one stand-in road type, whose flags are empty.
+    extern "C" fn road_type_info(
+        _: crate::road_type::RoadType,
+    ) -> *const crate::road::RoadTypeInfo {
+        std::ptr::NonNull::dangling().as_ptr()
+    }
+    extern "C" fn no_road_type_flags(
+        _: *const crate::road::RoadTypeInfo,
+    ) -> crate::road::RoadTypeFlags {
+        crate::road::RoadTypeFlags(0)
+    }
+    extern "C" fn road_types() -> *const crate::type_availability::Services {
+        leak(crate::type_availability::Services {
+            road_info: road_type_info,
+            road_flags: no_road_type_flags,
+            ..crate::test_tables::TYPE_AVAILABILITY
+        })
     }
 
     /// The fixture's leaves, with the house services the rebuild and `CmdPlaceHouse` reach.
@@ -5537,7 +5530,6 @@ mod protocol_tests {
         leaves.environment.editor = no;
         leaves.environment.freeform_edges = no;
         leaves.climate = zero_byte;
-        leaves.road_flags = zero_flags;
         leaves.house_availability = house_availability;
         leaves.house_placement = house_placement;
         leaves.house_population = house_population;
@@ -5545,7 +5537,6 @@ mod protocol_tests {
         leaves.house_extra_flags = house_extra_flags;
         leaves.house_callbacks = house_callbacks;
         leaves.road_info = road_info;
-        leaves.resolve_owner = resolve_owner;
         leaves.dirty_authority = dirty;
         leaves.dirty_town = dirty;
         leaves.terraform_price = terraform_price;
@@ -5598,7 +5589,7 @@ mod protocol_tests {
         // SAFETY: Both tables are leaked, so they outlive their installation.
         unsafe {
             (
-                resolver::openttd_rust_house_resolver_exchange(leak(callbacks)),
+                resolver::exchange(leak(callbacks)),
                 crate::animated_tile::openttd_rust_animation_exchange(leak(animation)),
             )
         }
@@ -5615,7 +5606,7 @@ mod protocol_tests {
         fn drop(&mut self) {
             // SAFETY: The tables `install_callbacks` replaced, installed again.
             unsafe {
-                resolver::openttd_rust_house_resolver_exchange(self.0);
+                resolver::exchange(self.0);
                 crate::animated_tile::openttd_rust_animation_exchange(self.1);
             }
         }
@@ -5631,8 +5622,8 @@ mod protocol_tests {
         let installed = || {
             // SAFETY: Serialized by the lock; each table is put back as it was read.
             unsafe {
-                let r = resolver::openttd_rust_house_resolver_exchange(ptr::null());
-                resolver::openttd_rust_house_resolver_exchange(r);
+                let r = resolver::exchange(ptr::null());
+                resolver::exchange(r);
                 let a = crate::animated_tile::openttd_rust_animation_exchange(ptr::null());
                 crate::animated_tile::openttd_rust_animation_exchange(a);
                 (r, a)
@@ -5647,7 +5638,7 @@ mod protocol_tests {
         // SAFETY: Both seeds are leaked, so they outlive their installation.
         let _outer = unsafe {
             RestoreCallbacks(
-                resolver::openttd_rust_house_resolver_exchange(seeds.0),
+                resolver::exchange(seeds.0),
                 crate::animated_tile::openttd_rust_animation_exchange(seeds.1),
             )
         };
@@ -5834,9 +5825,12 @@ mod protocol_tests {
                 false,
             );
         }
+        // One owner read for the placed house's town, and four by `ClosestTownFromTile`'s
+        // nearest-town search over the one town's position: `Town::Get(id)` through the one
+        // binding of `OpenTTDTownOwnerByID`, which the fixture counts.
         assert_eq!(
             with(|w| (w.owner_reads, w.map_reads)),
-            (1, 1),
+            (5, 1),
             "placement: reads"
         );
         assert_eq!(

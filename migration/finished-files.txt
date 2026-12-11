@@ -310,6 +310,7 @@ rust/openttd-kernels/src/station_cargo.rs
 rust/openttd-kernels/src/station_cmd.rs
 rust/openttd-kernels/src/station_cmd/waypoint.rs
 rust/openttd-kernels/src/station_definitions.rs
+rust/openttd-kernels/src/station_func.rs
 rust/openttd-kernels/src/station_lifecycle.rs
 rust/openttd-kernels/src/station_map.rs
 rust/openttd-kernels/src/station.rs
@@ -332,6 +333,7 @@ rust/openttd-kernels/src/table/strings.rs
 rust/openttd-kernels/src/tcp_content_type.rs
 rust/openttd-kernels/src/tcp_game.rs
 rust/openttd-kernels/src/test_tables.rs
+rust/openttd-kernels/src/texteff.rs
 rust/openttd-kernels/src/tgp.rs
 rust/openttd-kernels/src/tile_cmd.rs
 rust/openttd-kernels/src/tile_loop.rs

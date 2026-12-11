@@ -55,7 +55,6 @@ struct OpenTTDTownLeaves {
 	uint32_t (*map_log_x)() noexcept OPENTTD_SERVICE_DEFAULT(map_log_x);
 	OpenTTDEnvironmentServices environment;
 	uint8_t (*climate)() noexcept OPENTTD_SERVICE_DEFAULT(climate);
-	uint8_t (*road_flags)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_flags);
 	OpenTTDTownHouseAvailability (*house_availability)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_availability);
 	OpenTTDTownHousePlacement (*house_placement)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_placement);
 	uint8_t (*house_population)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_population);
@@ -63,7 +62,6 @@ struct OpenTTDTownLeaves {
 	uint8_t (*house_extra_flags)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_extra_flags);
 	uint16_t (*house_callbacks)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(house_callbacks);
 	OpenTTDTownRoadChoice (*road_info)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(road_info);
-	OpenTTDTownState *(*resolve_owner)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(resolve_owner);
 	void (*dirty_authority)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(dirty_authority);
 	void (*dirty_town)(uint32_t town) noexcept OPENTTD_SERVICE_DEFAULT(dirty_town);
 	int64_t (*terraform_price)() noexcept OPENTTD_SERVICE_DEFAULT(terraform_price);
@@ -112,7 +110,7 @@ OpenTTDTownSlots openttd_rust_town_id_counts(OpenTTDTownState *);
 OpenTTDTownSlots openttd_rust_town_global_id_counts();
 OpenTTDTownSlots openttd_rust_town_class_counts(OpenTTDTownState *);
 void openttd_rust_town_rating_test(const OpenTTDSharedServices *, bool);
-void openttd_rust_town_change_rating(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDTownState *, uint32_t, uintptr_t, uint8_t, int32_t, int32_t, bool, bool);
+void openttd_rust_town_change_rating(const OpenTTDTownLeaves *, const OpenTTDSharedServices *, OpenTTDTownState *, uint32_t, uintptr_t, uint8_t, int32_t, int32_t, uint16_t, bool);
 OpenTTDTownState *openttd_rust_town_new();
 void openttd_rust_town_destroy(OpenTTDTownState *);
 OpenTTDTownGrowthFields *openttd_rust_town_growth(OpenTTDTownState *);

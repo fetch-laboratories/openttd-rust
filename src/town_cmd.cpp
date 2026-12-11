@@ -43,6 +43,7 @@
 #include "town.h"
 #include "rust/command_services.h"
 #include "rust/shared_services_table.h"
+#include "rust/house_table.h"
 #include "rust/road_command_services.h"
 #include "rust/services_road.h"
 #include "rust/company_services.h"
@@ -299,7 +300,6 @@ static void GetTileDesc_Town(TileIndex tile, TileDesc &td)
 static_assert(Ticks::TOWN_GROWTH_TICKS == 70 && MAX_BRIDGES == 13);
 static_assert(OWNER_TOWN.base() == 15 && OWNER_NONE.base() == 16);
 static_assert(CalendarTime::MAX_DATE.base() == 1826212865);
-static uint8_t RustTownRoadFlags(uint8_t id) noexcept { return GetRoadTypeInfo(static_cast<RoadType>(id))->flags.base(); }
 static OpenTTDTownHouseAvailability RustTownHouseAvailability(uint16_t id) noexcept
 {
 	const auto *hs = HouseSpec::Get(id);
@@ -450,7 +450,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.animation_spec = RustHouseAnimationSpec,
 		.new_spec = RustHouseNewSpec,
 		.production = RustHouseProduction,
-		.sprite_groups = RustHouseHasSpriteGroups,
 		.removal = [](uint16_t house) noexcept -> OpenTTDHouseRemoval { const HouseSpec *hs = HouseSpec::Get(house); return {hs->removal_cost, hs->remove_rating_decrease}; },
 		.acceptance = RustHouseAcceptance,
 		.watched = RustHouseWatchedByID,
@@ -482,7 +481,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.map_log_x = OpenTTDMapLogX,
 		.environment = GetRustEnvironmentServices(),
 		.climate = OpenTTDLandscapeValue,
-		.road_flags = RustTownRoadFlags,
 		.house_availability = RustTownHouseAvailability,
 		.house_placement = RustTownHousePlacement,
 		.house_population = [](uint16_t house) noexcept -> uint8_t { return RustTownHousePopulation(HouseSpec::Get(house)); },
@@ -490,7 +488,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.house_extra_flags = [](uint16_t house) noexcept -> uint8_t { return RustTownHouseExtraFlags(HouseSpec::Get(house)); },
 		.house_callbacks = [](uint16_t house) noexcept -> uint16_t { return RustSpecCallbackMask(HouseSpec::Get(house)); },
 		.road_info = RustTownRoadInfo,
-		.resolve_owner = OpenTTDTownOwnerByID,
 		.dirty_authority = RustTownDirtyAuthority,
 		.dirty_town = RustTown_dirty_town,
 
@@ -597,7 +594,7 @@ std::tuple<CommandCost, Money, TownID> CmdFoundTown(DoCommandFlags flags, TileIn
 	OpenTTDTownFoundingFrame frame;
 	CommandCost cost;
 	RustRoadCommandContext road;
-	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, &frame.names, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.Test(DoCommandFlag::Execute));
+	openttd_rust_town_found(&GetRustTownFoundingServices(), &road.view, &frame, &frame.names, RustCommandCost(&cost), tile.base(), size, city, layout, random_location, townnameparts, {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
 	return {std::move(cost), frame.extra_money, frame.town_id};
 }
 uint GetDefaultTownsForMapSize()
@@ -658,7 +655,7 @@ CommandCost CmdPlaceHouse(DoCommandFlags flags, TileIndex tile, HouseID house, b
 CommandCost CmdRenameTown(DoCommandFlags flags, TownID town_id, const std::string &text)
 {
 	CommandCost result;
-	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.Test(DoCommandFlag::Execute));
+	openttd_rust_town_rename(&GetRustTownFoundingServices(), RustCommandCost(&result), town_id.base(), {reinterpret_cast<const uint8_t *>(text.data()), text.size()}, flags.base());
 	return result;
 }
 
@@ -882,7 +879,7 @@ void ChangeTownRating(Town *t, int add, int max, DoCommandFlags flags)
 {
 	openttd_rust_town_change_rating(&GetRustTownServices(), &GetRustSharedServices(), t == nullptr ? nullptr : t->growth_owner.get(),
 		t == nullptr ? TownID::Invalid().base() : t->index.base(), reinterpret_cast<uintptr_t>(t), _current_company.base(), add, max,
-		flags.Test(DoCommandFlag::NoModifyTownRating), _cheats.magic_bulldozer.value);
+		flags.base(), _cheats.magic_bulldozer.value);
 }
 
 /**

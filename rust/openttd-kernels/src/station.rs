@@ -520,7 +520,7 @@ fn tile_catchment_radius(tile: TileIndex, st: *mut BaseStation, c: &Ctx<'_>) -> 
             StationType::Bus => CA_BUS,
             StationType::Dock => CA_DOCK,
             StationType::Buoy | StationType::RailWaypoint | StationType::RoadWaypoint => CA_NONE,
-            _ => unreachable!("NOT_REACHED"),
+            _ => crate::services_assert::not_reached(),
         }
     } else {
         match kind {

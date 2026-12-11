@@ -68,10 +68,6 @@ impl Services {
     fn spec(kind: IndustryType) -> *const IndustrySpec {
         industrytype::get_industry_spec(kind).cast_const()
     }
-    /// `_settings_game.game_creation.landscape`.
-    fn landscape(&self) -> LandscapeType {
-        LandscapeType(unsafe { self.shared.settings().climate.read() })
-    }
 }
 
 /// `StationNameInformation`: information to handle station action 0 property 24
@@ -128,8 +124,7 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
     }
     let shell = get_industry_by_tile(m, tile, s.catchment.industry_by_id, s.check());
     let owner = (s.catchment.industry_owner)(shell);
-    let kind =
-        IndustryType(unsafe { (*crate::industry::openttd_rust_industry_metadata(owner)).kind });
+    let kind = crate::industry::industry_type(owner);
     /* No extractive industry */
     if !IndustryLifeTypes(unsafe { (*Services::spec(kind)).life_type })
         .test(IndustryLifeType::Extractive)
@@ -307,7 +302,7 @@ pub(crate) fn generate_station_name(
                 })
             }) >= 2)
     {
-        return if s.landscape() == LandscapeType::Tropic {
+        return if s.shared.settings().landscape() == LandscapeType::Tropic {
             STR_SV_STNAME_FOREST
         } else {
             STR_SV_STNAME_WOODS
@@ -459,7 +454,7 @@ pub(crate) unsafe fn tile_loop_station(
                     crate::station_map::is_road_waypoint_on_snow_or_desert(m, tile)
                 })
             };
-            let change = match s.landscape() {
+            let change = match s.shared.settings().landscape() {
                 LandscapeType::Arctic => {
                     on_snow_or_desert()
                         != (crate::tile_map::get_tile_z(m, tile, size_x, size_y).unwrap()
@@ -635,14 +630,13 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         0,
     );
     /* Now delete all orders that go to the station */
-    unsafe {
-        crate::orders::openttd_rust_remove_destination(
-            crate::order_type::OrderType::OT_GOTO_STATION.0,
-            id.0,
-            0,
-            &*(vehicles.orders)(),
-        );
-    }
+    // SAFETY: The process-lifetime order table.
+    crate::orders::remove_order_from_all_vehicles(
+        crate::order_type::OrderType::OT_GOTO_STATION,
+        crate::order_type::DestinationID(id.0),
+        false,
+        unsafe { &*(vehicles.orders)() },
+    );
     /* Remove all news items */
     crate::news_func::delete_station_news(id);
     for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {

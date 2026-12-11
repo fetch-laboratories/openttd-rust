@@ -50,7 +50,6 @@ struct OpenTTDCargoStorageServices {
 	const OpenTTDSharedServices *shared;
 };
 extern "C" {
-void openttd_rust_cargo_invalidate(const OpenTTDCargoStorageServices *, uint16_t, uint8_t);
 /* Null initializes original packet defaults; non-null is Split's copy constructor and asserts count != 0. */
 OpenTTDCargoPacket *openttd_rust_cargo_packet_new(const OpenTTDCargoPacket *);
 void openttd_rust_cargo_packet_destroy(OpenTTDCargoPacket *);

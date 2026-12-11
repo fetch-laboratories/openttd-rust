@@ -46,6 +46,8 @@ inline uint16_t RustVehicleGroupID(OpenTTDVehicle *v) noexcept { return VehicleO
 inline void RustVehicleSetGroupID(OpenTTDVehicle *v, uint16_t id) noexcept { VehicleOf(v)->group_id = GroupID(id); }
 inline void RustVehicleSetUnitNumber(OpenTTDVehicle *v, uint16_t unit) noexcept { VehicleOf(v)->unitnumber = unit; }
 inline uint16_t RustVehicleLoadUnloadTicks(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->load_unload_ticks; }
+/** `&v->fill_percent_te_id`, for immediate access only. */
+inline TextEffectID *RustVehicleFillPercentTeId(OpenTTDVehicle *v) noexcept { return &VehicleOf(v)->fill_percent_te_id; }
 inline void RustVehicleSetLastLoadingStation(OpenTTDVehicle *v, uint16_t station) noexcept { VehicleOf(v)->last_loading_station = StationID(station); }
 inline uint64_t RustVehicleLastLoadingTick(OpenTTDVehicle *v) noexcept { return VehicleOf(v)->last_loading_tick; }
 inline void RustVehicleSetLastLoadingTick(OpenTTDVehicle *v, uint64_t tick) noexcept { VehicleOf(v)->last_loading_tick = tick; }

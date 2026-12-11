@@ -59,9 +59,9 @@ pub(crate) fn to_percent16(i: u32) -> u32 {
     (i * 101) >> 16
 }
 
-/// `Clamp` (`int` overload): clamp a value between an interval. Returns `min` when the
-/// value is at or below it, `max` when at or above it, otherwise the value.
-pub(crate) fn clamp(a: i32, min: i32, max: i32, check: impl Fn(bool)) -> i32 {
+/// `Clamp`: clamp a value between an interval. Returns `min` when the value is at or below
+/// it, `max` when at or above it, otherwise the value. The `int` overload is `T = i32`.
+pub(crate) fn clamp<T: Ord + Copy>(a: T, min: T, max: T, check: impl Fn(bool)) -> T {
     if min > max {
         check(false);
     }

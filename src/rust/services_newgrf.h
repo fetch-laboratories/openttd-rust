@@ -92,7 +92,6 @@ inline bool RustSpecHasGRFFile(const Spec *spec) noexcept { return spec->grf_pro
 inline const GRFFile *RustHouseGrf(uint16_t house) noexcept { return RustSpecGRFFile(RustHouseSpec(house)); }
 template <typename Spec>
 inline bool RustSpecHasSpriteGroups(const Spec *spec) noexcept { return spec->grf_prop.HasSpriteGroups(); }
-inline bool RustHouseHasSpriteGroups(uint16_t house) noexcept { return RustSpecHasSpriteGroups(RustHouseSpec(house)); }
 
 inline uint32_t RustGRFParameter(const GRFFile *file, uint32_t parameter) noexcept { return file->GetParam(parameter); }
 inline int32_t RustGRFTrainPitch(const GRFFile *file) noexcept { return file->traininfo_vehicle_pitch; }
@@ -133,12 +132,6 @@ inline bool RustHouseConvert8bitBoolean(uint16_t house, uint16_t callback, uint1
 inline void RustCloseNewGRFInspect(GrfSpecFeature feature, uint32_t index) noexcept { DeleteNewGRFInspectWindow(feature, index); }
 /* Typed adapters retain the existing per-component table signatures. */
 inline void RustUnknownCallbackResult(uint32_t grfid, uint16_t callback, uint16_t result) noexcept { ErrorUnknownCallbackResult(grfid, callback, result); }
-template <typename Spec, typename Handle>
-inline void RustSpecCallbackError(const Handle *handle, uint16_t callback, uint16_t result) noexcept
-{
-	const Spec *spec = reinterpret_cast<const Spec *>(handle);
-	RustUnknownCallbackResult(spec->grf_prop.grfid, callback, result);
-}
 
 /** Caller owns output for destination.len + source.len IDs; no engine field is accessed. */
 inline size_t RustCopyableBadges(OpenTTDBadgeSpan destination, OpenTTDBadgeSpan source, GrfSpecFeature feature, BadgeID *output) noexcept

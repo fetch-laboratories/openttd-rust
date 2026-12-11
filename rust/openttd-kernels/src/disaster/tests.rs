@@ -365,7 +365,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         ..crate::test_tables::COMMAND_COSTS
     });
     let finance = leak(crate::company::FinanceServices {
-        current_company,
         set_current_company,
         company_finances: finances,
         ..crate::test_tables::FINANCE

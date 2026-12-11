@@ -575,10 +575,6 @@ impl Services {
     pub(crate) fn industry_platform(&self) -> u8 {
         self.setting(|s| s.industry_platform)
     }
-    /// `_settings_game.game_creation.landscape`.
-    pub(crate) fn landscape_type(&self) -> LandscapeType {
-        LandscapeType(unsafe { self.shared().settings().climate.read() })
-    }
     /// `ScaleByMapSize`: `Map::ScaleBySize(n)`.
     pub(crate) fn scale_by_map_size(&self, n: u32) -> u32 {
         let world = crate::map_func::World::new(self.shared());
@@ -600,7 +596,7 @@ pub(crate) fn industry_type(owner: *const Industry) -> IndustryType {
     IndustryType(unsafe { (*owner).metadata.kind })
 }
 /// `GetIndustrySpec(i->type)` through the owner's type.
-fn spec_of(owner: *mut Industry) -> *const IndustrySpec {
+pub(crate) fn spec_of(owner: *mut Industry) -> *const IndustrySpec {
     get_industry_spec(industry_type(owner))
 }
 /// `Industry::ctlflags`.
@@ -1092,7 +1088,7 @@ fn check_industry_close_down_protection(
 ) -> bool {
     // oil wells (or the industries with that flag set) are always allowed to closedown
     if o.behaviour.test(IndustryBehaviour::DontIncrProd)
-        && s.landscape_type() == LandscapeType::Temperate
+        && s.shared().settings().landscape() == LandscapeType::Temperate
     {
         return false;
     }
@@ -1197,13 +1193,16 @@ fn change_industry_production(
                 // Set production to third byte of register 0x100
                 0xF => {
                     unsafe {
-                        (*state).prod_level = gb(reg[0] as u32, 16, 8)
-                            .clamp(u32::from(PRODLEVEL_MINIMUM), u32::from(PRODLEVEL_MAXIMUM))
-                            as u8;
+                        (*state).prod_level = crate::math::clamp(
+                            gb(reg[0] as u32, 16, 8) as i32,
+                            i32::from(PRODLEVEL_MINIMUM),
+                            i32::from(PRODLEVEL_MAXIMUM),
+                            crate::services_assert::native_check,
+                        ) as u8;
                     }
                     recalculate_multipliers = true;
                 }
-                _ => unreachable!(),
+                _ => crate::services_assert::not_reached(),
             }
         }
     } else if monthly == original_economy
@@ -1222,7 +1221,7 @@ fn change_industry_production(
     {
         // decrease or increase
         let only_decrease = obs.behaviour.test(IndustryBehaviour::DontIncrProd)
-            && svc.landscape_type() == LandscapeType::Temperate;
+            && svc.shared().settings().landscape() == LandscapeType::Temperate;
         if original_economy {
             if only_decrease || crate::random_func::chance16(svc.shared(), 1, 3) {
                 let pct = u32::from(unsafe {
@@ -1278,14 +1277,16 @@ fn change_industry_production(
                     );
                 }
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
-                new_prod = new_prod.clamp(1, i32::from(u8::MAX));
+                new_prod =
+                    crate::math::clamp(new_prod, 1, 255, crate::services_assert::native_check);
                 if crate::cargo_type::CargoType(unsafe { (*p).cargo })
                     == crate::cargo_registry::get_cargo_type_by_label(
                         crate::cargo_type::CargoLabel::CT_PASSENGERS,
                     )
                     && !obs.behaviour.test(IndustryBehaviour::NoPaxProdClamp)
                 {
-                    new_prod = new_prod.clamp(0, 16);
+                    new_prod =
+                        crate::math::clamp(new_prod, 0, 16, crate::services_assert::native_check);
                 }
                 // If override flags are set, prevent actually changing production if any was
                 // decided on
@@ -1384,10 +1385,12 @@ fn change_industry_production(
             closeit = true;
         } else {
             unsafe {
-                (*state).prod_level = ((i32::from((*state).prod_level) + i32::from(increment))
-                    as u32)
-                    .clamp(u32::from(PRODLEVEL_MINIMUM), u32::from(PRODLEVEL_MAXIMUM))
-                    as u8;
+                (*state).prod_level = crate::math::clamp_u(
+                    (i32::from((*state).prod_level) + i32::from(increment)) as u32,
+                    u32::from(PRODLEVEL_MINIMUM),
+                    u32::from(PRODLEVEL_MAXIMUM),
+                    crate::services_assert::native_check,
+                ) as u8;
             }
             recalculate_multipliers = true;
         }
@@ -1462,7 +1465,7 @@ fn change_industry_production_news(
     }
 }
 /// The news category of `WhoCanServiceIndustry`'s result.
-fn servicing_news_type(servicing: Servicing) -> NewsType {
+pub(super) fn servicing_news_type(servicing: Servicing) -> NewsType {
     match servicing {
         Servicing::Nobody => NewsType::IndustryNobody,
         Servicing::Other => NewsType::IndustryOther,
@@ -1531,7 +1534,7 @@ fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u
         return (0, 0);
     }
     let ind_spc = get_industry_spec(it);
-    let climate = s.landscape_type().0;
+    let climate = s.shared().settings().landscape().0;
     let (behaviour, enabled, layouts, chance) = unsafe {
         (
             IndustryBehaviours((*ind_spc).behaviour),
@@ -2126,7 +2129,7 @@ fn tick_map(s: &Services) -> Map {
     Map {
         size_x: world.dimensions.size_x(),
         size_y: world.size_y(),
-        landscape: s.landscape_type().0,
+        landscape: s.shared().settings().landscape().0,
     }
 }
 /// `PlantRandomFarmField`, reading the landscape from the game settings.
@@ -2136,7 +2139,7 @@ fn plant_random_farm_field_with_settings(
     map: Map,
     s: &Services,
 ) {
-    plant_random_farm_field(owner, id, map, s, &|| s.landscape_type());
+    plant_random_farm_field(owner, id, map, s, &|| s.shared().settings().landscape());
 }
 /// # Safety
 /// Live industry, synchronous map/RNG services. No owner references cross calls.
@@ -2250,9 +2253,9 @@ pub(crate) unsafe fn trigger_industry_production(
                 let multiplier = unsafe { (*indspec).input_cargo_multiplier[ita][itp] };
                 let product = i32::from(waiting).wrapping_mul(i32::from(multiplier));
                 unsafe {
-                    (*p).waiting = i32::from(old)
-                        .wrapping_add(product / 256)
-                        .clamp(0, i32::from(u16::MAX)) as u16;
+                    (*p).waiting = crate::math::clamp_to_u16(i64::from(
+                        i32::from(old).wrapping_add(product / 256),
+                    ));
                 };
             }
             unsafe { (*a).waiting = 0 };
@@ -2274,7 +2277,6 @@ pub(crate) unsafe fn trigger_industry_production(
             IndustryAnimationTrigger::CargoReceived,
             services.shared().map().size_x(),
             services,
-            resolver.lifecycle(),
         );
     }
 }
@@ -2744,7 +2746,6 @@ crate::abi::layouts! {
         production,
         generation,
         construction,
-        lifecycle,
         tiles,
         commands,
         command_checks,
@@ -2823,7 +2824,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryConstructionServices" ["industry"] => crate::industry::ConstructionServices {
         set_town,
-        callback_error,
         clear_tile,
         make_industry,
         set_construction_counter,
@@ -2832,7 +2832,6 @@ crate::abi::layouts! {
     };
     "OpenTTDIndustryGenerationServices" ["industry"] => crate::industry::GenerationServices {
         environment,
-        scale_by_size_1d,
         scale_by_land_proportion,
         set_progress,
         increase_progress,
@@ -2861,10 +2860,6 @@ crate::abi::layouts! {
         gfx,
         enabled,
     };
-    "OpenTTDIndustryAnimationSpec" ["industry"] => crate::industry::AnimationSpec {
-        spec,
-        triggers,
-    };
     "OpenTTDIndustryLifecycleServices" ["industry"] => crate::industry::LifecycleServices {
         neutral_station,
         cleanup_tile,
@@ -2875,13 +2870,12 @@ crate::abi::layouts! {
         disassociate_field,
         delete_storage,
         subsidies,
-        invalidate_cargo,
+        cargo,
         randomisation_spec,
         random_triggers,
         set_random_triggers,
         random_bits,
         set_random_bits,
-        animation_spec,
 
     };
     "OpenTTDIndustryFields" ["industry"] => Fields {
@@ -3345,7 +3339,6 @@ mod production_policy_tests {
             existing_town: unreachable1,
             make_town: unreachable3,
             town,
-            callback_error: unreachable3,
             common: crate::test_tables::unreachable0,
         }));
         s.transaction = Box::leak(Box::new(TransactionServices {
@@ -3618,7 +3611,6 @@ mod production_policy_tests {
                 editor: yes,
                 freeform_edges: unreachable0,
             },
-            scale_by_size_1d: unreachable1,
             scale_by_land_proportion: unreachable1,
             set_progress: crate::test_tables::unreachable3,
             increase_progress: unreachable2,

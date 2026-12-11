@@ -774,7 +774,7 @@ mod controller {
         assert_eq!(v.0.as_ptr(), RECORD.get().cast());
         thread_local! {
             static EMPTY: *mut crate::cargo_storage::CargoList =
-                crate::cargo_storage::openttd_rust_cargo_list_new(1);
+                Box::into_raw(Box::new(crate::cargo_storage::CargoList::new(true)));
         }
         crate::station_service::CargoCapacity {
             owner: crate::cargo_storage::VehicleCargoList::of(EMPTY.with(|list| *list)),
@@ -897,12 +897,12 @@ mod controller {
         let previous_animation =
             unsafe { crate::animated_tile::openttd_rust_animation_exchange(animation) };
 
-        let stop = crate::road_stop::openttd_rust_road_stop_new();
+        let stop = crate::road_stop::create();
         // SAFETY: The fresh owner.
         unsafe { (*stop).status = 0xFF };
         let bay_owners = Bay {
             stop,
-            station: crate::station_service::openttd_rust_station_service_new(),
+            station: crate::station_service::create(),
             orders: crate::orders::openttd_rust_vehicle_orders_new(),
             consist: crate::orders::openttd_rust_consist_new(),
         };
@@ -1090,7 +1090,7 @@ mod controller {
                 OrderType::OT_LOADING.0
             );
             assert_eq!(
-                crate::station_service::openttd_rust_station_queue_size(bay_owners.station),
+                crate::station_service::loading_vehicles_size(bay_owners.station),
                 1,
                 "PrepareUnload queued the vehicle at the station"
             );
@@ -1105,9 +1105,9 @@ mod controller {
 
         // SAFETY: The owners created above, each released once; the tables restored.
         unsafe {
-            crate::station_service::openttd_rust_station_queue_clear(bay_owners.station);
-            crate::station_service::openttd_rust_station_service_destroy(bay_owners.station);
-            crate::road_stop::openttd_rust_road_stop_destroy(stop);
+            crate::station_service::loading_vehicles_clear(bay_owners.station);
+            crate::station_service::destroy(bay_owners.station);
+            crate::road_stop::destroy(stop);
             crate::orders::openttd_rust_vehicle_orders_delete(bay_owners.orders);
             crate::orders::openttd_rust_consist_delete(bay_owners.consist);
             crate::animated_tile::openttd_rust_animation_exchange(previous_animation);

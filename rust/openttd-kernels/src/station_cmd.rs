@@ -38,7 +38,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
 use crate::newgrf_station::{StationClass, StationClassID};
-use crate::order_type::OrderType;
+use crate::order_type::{OrderListID, OrderType};
 use crate::rail_type::RailType;
 use crate::road::{road_type_is_road, road_type_is_tram};
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
@@ -242,7 +242,6 @@ pub struct CommandServicesTable {
     pub rail_spec_info: extern "C" fn(*const RailSpec) -> RailSpecInfo,
     pub rail_layout: extern "C" fn(*const RailSpec, u16) -> crate::services::ByteSpan,
     pub rail_boolean: extern "C" fn(*const RailSpec, u16, u16) -> bool,
-    pub rail_callback_error: extern "C" fn(*const RailSpec, u16, u16),
     pub set_train_area: extern "C" fn(*mut BaseStation, TileArea),
     pub last_train:
         unsafe extern "C" fn(*mut crate::services::Train) -> *mut crate::services::Train,
@@ -1130,7 +1129,7 @@ impl Ctx<'_> {
             if CompanyID((self.world().station_owner)(st))
                 != CompanyID((self.shared.current_company)())
             {
-                out.error(StringID::INVALID_STRING_ID);
+                crate::command_func::cmd_error(out);
                 return st;
             }
             self.before_add_rect(out, st, area, StationRectMode::ADD_TEST);
@@ -1201,7 +1200,7 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_RENAME);
         let st = self.full_station(args.station_id);
         if st.is_null() {
-            return out.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(out);
         }
         unsafe {
             self.command.ownership(
@@ -1218,7 +1217,7 @@ impl Ctx<'_> {
             if (self.shared.utf8_length)(args.text, args.length)
                 >= crate::station_type::MAX_LENGTH_STATION_NAME_CHARS
             {
-                return out.error(StringID::INVALID_STRING_ID);
+                return crate::command_func::cmd_error(out);
             }
             // `IsUniqueStationName`.
             for index in 0..(self.world().pool_size)() {
@@ -1251,7 +1250,7 @@ impl Ctx<'_> {
         let tile = args.tile;
         let st = self.full_station(args.station_id);
         if st.is_null() {
-            out.error(StringID::INVALID_STRING_ID);
+            crate::command_func::cmd_error(out);
             return StationID::INVALID;
         }
         let owner = CompanyID((self.world().station_owner)(st));
@@ -1296,13 +1295,13 @@ impl Ctx<'_> {
     ) {
         let st = self.full_station(args.station_id);
         if st.is_null() {
-            return out.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(out);
         }
         let owner = CompanyID((self.world().station_owner)(st));
         if !StationFacilities((self.world().facilities)(st)).test(StationFacility::Airport)
             || owner == CompanyID::NONE
         {
-            return out.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(out);
         }
         unsafe {
             self.command.ownership(out.0, owner, TileIndex(0));
@@ -2011,21 +2010,21 @@ impl Ctx<'_> {
             return;
         }
         if !crate::rail::val_param_rail_type(self.shared, rt) || !is_valid_axis(axis) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check if the given station class is valid */
         if u32::from(spec_class.0) >= StationClass::get_class_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let cls = StationClass::get(spec_class);
         if crate::newgrf_station::is_waypoint_class(cls.global_id()) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         if u32::from(spec_index) >= cls.get_spec_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         if plat_len == 0 || numtracks == 0 {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let (w_org, h_org) = if axis == Axis::AXIS_X {
             (plat_len, numtracks)
@@ -2034,7 +2033,7 @@ impl Ctx<'_> {
         };
         /* Check if the first tile and the last tile are valid */
         if !self.first_and_last_tile_valid(tile_org, u16::from(w_org), u16::from(h_org)) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let reuse = station_to_join != StationID::NEW;
         if !reuse {
@@ -2044,11 +2043,11 @@ impl Ctx<'_> {
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let station_spread = (self.s.spread)();
         if h_org > station_spread || w_org > station_spread {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* these values are those that will be stored in train_tile and station_platforms */
         let mut new_location = TileArea {
@@ -2210,7 +2209,7 @@ impl Ctx<'_> {
                         cb_res,
                     )
                 {
-                    return cost.error(StringID::INVALID_STRING_ID);
+                    return crate::command_func::cmd_error(cost);
                 }
             }
         }
@@ -2331,9 +2330,9 @@ impl Ctx<'_> {
                         if u8::try_from(callback).is_ok() {
                             (self.s.set_gfx)(tile.0, (callback as u8 & !1).wrapping_add(axis.0));
                         } else {
-                            (self.s.rail_callback_error)(
-                                statspec,
-                                CallbackID::CBID_STATION_BUILD_TILE_LAYOUT.0,
+                            (self.shared.error_unknown_callback_result)(
+                                (self.shared.specs().station().grfid)(statspec),
+                                CallbackID::CBID_STATION_BUILD_TILE_LAYOUT,
                                 callback,
                             );
                         }
@@ -2611,9 +2610,7 @@ impl Ctx<'_> {
                 continue;
             }
             let v = self.remove_rail_station_tile(st, tile, keep_rail);
-            if !affected_stations.contains(&st) {
-                affected_stations.push(st);
-            }
+            crate::container_func::include(&mut affected_stations, &st);
             if !v.is_null() {
                 self.restore_train_reservation(v);
             }
@@ -2677,7 +2674,7 @@ impl Ctx<'_> {
         }
         let map_size = self.shared.map_size();
         if start.0 >= map_size || end.0 >= map_size {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let affected_stations = self.remove_from_rail_base_station(RailStationRemoval {
             total_cost: cost,
@@ -2730,6 +2727,9 @@ impl Ctx<'_> {
         }
         /* determine width and height of platforms */
         let ta = self.s.rail_area(st);
+
+        crate::map_func::World::new(self.shared).assert_with(|| ta.w != 0 && ta.h != 0);
+
         cost.set(0);
         /* clear all areas of the station */
         for tile in ta.tiles(self.map()) {
@@ -3074,17 +3074,17 @@ impl Ctx<'_> {
          * Station points to StationID::Invalid() if we can build on any station.
          * Or it points to a station if we're only allowed to build on exactly that station. */
         if world.is_tile_type(cur_tile, TileType::MP_STATION) {
-            if !world.any_road_stop_tile(cur_tile.0) {
+            if !world.is_any_road_stop_tile(cur_tile) {
                 return self.auto_clear(cost, cur_tile); // Get error message.
             }
             if station_type != world.get_station_type(cur_tile)
-                || is_drive_through != world.drive_through_stop_tile(cur_tile.0)
+                || is_drive_through != world.is_drive_through_stop_tile(cur_tile)
             {
                 return self.auto_clear(cost, cur_tile); // Get error message.
             }
             /* Drive-through station in the wrong direction. */
             if is_drive_through
-                && world.drive_through_stop_tile(cur_tile.0)
+                && world.is_drive_through_stop_tile(cur_tile)
                 && world.get_drive_through_stop_axis(cur_tile) != axis
             {
                 return cost.error(STR_ERROR_DRIVE_THROUGH_DIRECTION);
@@ -3189,7 +3189,7 @@ impl Ctx<'_> {
             cost.set(total);
             let world = crate::map_func::World::new(self.shared);
             let is_preexisting_roadstop = world.is_tile_type(cur_tile, TileType::MP_STATION)
-                && world.any_road_stop_tile(cur_tile.0);
+                && world.is_any_road_stop_tile(cur_tile);
             /* Only add costs if a stop doesn't already exist in the location */
             if !is_preexisting_roadstop {
                 cost.add_money(ret_cost);
@@ -3327,7 +3327,7 @@ impl Ctx<'_> {
             || !is_valid_diag_direction(ddir)
             || stop_type.0 >= RoadStopType::End.0
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let reuse = station_to_join != StationID::NEW;
         if !reuse {
@@ -3336,20 +3336,20 @@ impl Ctx<'_> {
         let distant_join = station_to_join != StationID::INVALID;
         /* Check if the given station class is valid */
         if u32::from(spec_class.0) >= RoadStopClass::get_class_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let cls = RoadStopClass::get(spec_class);
         if crate::newgrf_station::is_waypoint_class(cls.global_id()) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         if u32::from(spec_index) >= cls.get_spec_count() {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let roadstopspec = cls.get_spec(u32::from(spec_index));
         if !roadstopspec.is_null()
             && !self.road_stop_spec_allows(roadstopspec, stop_type, is_drive_through)
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check if the requested road stop is too big */
         let station_spread = (self.s.spread)();
@@ -3358,11 +3358,11 @@ impl Ctx<'_> {
         }
         /* Check for incorrect width / length. */
         if width == 0 || length == 0 {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check if the first tile and the last tile are valid */
         if !self.first_and_last_tile_valid(tile, u16::from(width), u16::from(length)) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let roadstop_area = TileArea {
             tile,
@@ -3372,11 +3372,11 @@ impl Ctx<'_> {
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Trams only have drive through stops */
         if !is_drive_through && road_type_is_tram(rt) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let axis = diag_dir_to_axis(ddir, |ok| {
             crate::movement::native_assert(self.shared, ok);
@@ -3476,7 +3476,7 @@ impl Ctx<'_> {
                 crate::newgrf_spritegroup::RegisterSpan::EMPTY,
             );
             if cb_res != CALLBACK_FAILED && !(self.s.road_boolean)(roadstopspec, cb_res) {
-                return cost.error(StringID::INVALID_STRING_ID);
+                return crate::command_func::cmd_error(cost);
             }
         }
         if !flags.test(DoCommandFlag::Execute) {
@@ -3642,7 +3642,7 @@ impl Ctx<'_> {
             },
         );
         /* don't do the check for drive-through road stops when company bankrupts */
-        if world.drive_through_stop_tile(tile.0) && flags.test(DoCommandFlag::Bankrupt) {
+        if world.is_drive_through_stop_tile(tile) && flags.test(DoCommandFlag::Bankrupt) {
             /* remove the 'going through road stop' status from all vehicles on that tile */
             if flags.test(DoCommandFlag::Execute) {
                 crate::vehicle_func::vehicles_on_tile(self.map(), tile, |v| {
@@ -3713,7 +3713,7 @@ impl Ctx<'_> {
             (self.command.infrastructure_dirty)(owner.0);
             let specindex = (self.s.custom_road_index)(tile.0);
             (self.s.close_stop_inspect)(tile.0);
-            if world.drive_through_stop_tile(tile.0) {
+            if world.is_drive_through_stop_tile(tile) {
                 /* Clears the tile for us */
                 clear_drive_through(self.shared, tile, cur_stop_state);
                 crate::animated_tile::delete_animated_tile(tile, false);
@@ -3885,7 +3885,7 @@ impl Ctx<'_> {
         for cur_tile in roadstop_area.tiles(self.map()) {
             /* Make sure the specified tile is a road stop of the correct type */
             if !world.is_tile_type(cur_tile, TileType::MP_STATION)
-                || !world.any_road_stop_tile(cur_tile.0)
+                || !world.is_any_road_stop_tile(cur_tile)
                 || world.asserted(|m| crate::station_map::is_road_waypoint(m, cur_tile))
                     != road_waypoint
             {
@@ -3895,7 +3895,7 @@ impl Ctx<'_> {
             let mut road_bits = RoadBits::ROAD_NONE;
             let mut road_type = [RoadType::INVALID_ROADTYPE; 2];
             let mut road_owner = [CompanyID::NONE; 2];
-            if world.drive_through_stop_tile(cur_tile.0) {
+            if world.is_drive_through_stop_tile(cur_tile) {
                 for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                     let i = usize::from(rtt.0);
                     road_type[i] = world.get_road_type(cur_tile, rtt);
@@ -3979,19 +3979,19 @@ impl Ctx<'_> {
             remove_road,
         } = args;
         if stop_type.0 >= RoadStopType::End.0 {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check for incorrect width / height. */
         if width == 0 || height == 0 {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Check if the first tile and the last tile are valid */
         if !self.first_and_last_tile_valid(tile, u16::from(width), u16::from(height)) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         /* Bankrupting company is not supposed to remove roads, there may be road vehicles. */
         if remove_road && flags.test(DoCommandFlag::Bankrupt) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let roadstop_area = TileArea {
             tile,
@@ -4023,7 +4023,7 @@ impl Ctx<'_> {
         }
         let map_size = self.shared.map_size();
         if start.0 >= map_size || end.0 >= map_size {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let roadstop_area = TileArea::from_corners(self.map(), map_size, start, end, |ok| {
             crate::movement::native_assert(self.shared, ok);
@@ -4104,10 +4104,43 @@ pub unsafe extern "C" fn openttd_rust_station_build_road(
     );
 }
 
+/// `CmdRemoveRoadStop`, for the native facade.
 /// # Safety
 /// Tables and three native cost slots are live for the serialized synchronous call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_remove_road_area(
+pub unsafe extern "C" fn openttd_rust_station_remove_road_stop(
+    s: *const CommandServicesTable,
+    cost: *mut CommandCost,
+    ret: *mut CommandCost,
+    error: *mut CommandCost,
+    flags: u16,
+    tile: u32,
+    width: u8,
+    height: u8,
+    stop_type: u8,
+    remove_road: bool,
+) {
+    let c = unsafe { Ctx::new(s) };
+    c.cmd_remove_road_stop(
+        c.c(cost),
+        c.c(ret),
+        c.c(error),
+        DoCommandFlags(flags),
+        CmdRemoveRoadStop {
+            tile: TileIndex(tile),
+            width,
+            height,
+            stop_type: RoadStopType(stop_type),
+            remove_road,
+        },
+    );
+}
+
+/// `CmdRemoveFromRoadWaypoint`, for the native facade.
+/// # Safety
+/// Tables and three native cost slots are live for the serialized synchronous call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_station_remove_from_road_waypoint(
     s: *const CommandServicesTable,
     cost: *mut CommandCost,
     ret: *mut CommandCost,
@@ -4115,40 +4148,18 @@ pub unsafe extern "C" fn openttd_rust_station_remove_road_area(
     flags: u16,
     start: u32,
     end: u32,
-    width: u8,
-    height: u8,
-    stop_type: u8,
-    remove_road: bool,
-    waypoint: bool,
 ) {
     let c = unsafe { Ctx::new(s) };
-    let (cost, ret, error, flags) = (c.c(cost), c.c(ret), c.c(error), DoCommandFlags(flags));
-    if waypoint {
-        c.cmd_remove_from_road_waypoint(
-            cost,
-            ret,
-            error,
-            flags,
-            CmdRemoveFromRoadWaypoint {
-                start: TileIndex(start),
-                end: TileIndex(end),
-            },
-        );
-    } else {
-        c.cmd_remove_road_stop(
-            cost,
-            ret,
-            error,
-            flags,
-            CmdRemoveRoadStop {
-                tile: TileIndex(start),
-                width,
-                height,
-                stop_type: RoadStopType(stop_type),
-                remove_road,
-            },
-        );
-    }
+    c.cmd_remove_from_road_waypoint(
+        c.c(cost),
+        c.c(ret),
+        c.c(error),
+        DoCommandFlags(flags),
+        CmdRemoveFromRoadWaypoint {
+            start: TileIndex(start),
+            end: TileIndex(end),
+        },
+    );
 }
 
 /// `CmdBuildAirport`'s arguments.
@@ -4188,6 +4199,9 @@ impl Ctx<'_> {
         tile: TileIndex,
         it: impl Iterator<Item = TileIndex>,
     ) -> (*const crate::town_type::TownHandle, u32) {
+        let world = crate::map_func::World::new(self.shared);
+        world.assert_with(|| (self.shared.town_count)() > 0);
+
         let map = self.map();
         let mut nearest = std::ptr::null();
         let size = (self.s.airport_size)(spec);
@@ -4203,6 +4217,20 @@ impl Ctx<'_> {
         let mut mindist = u32::MAX - 1; // prevent overflow
         let authority = unsafe { &*self.s.authority };
         for cur_tile in it {
+            world.assert_with(|| {
+                crate::math::is_inside_bs(
+                    map.tile_x(cur_tile) as usize,
+                    perimeter_min_x as usize,
+                    usize::from(width),
+                )
+            });
+            world.assert_with(|| {
+                crate::math::is_inside_bs(
+                    map.tile_y(cur_tile) as usize,
+                    perimeter_min_y as usize,
+                    usize::from(height),
+                )
+            });
             let (x, y) = (map.tile_x(cur_tile), map.tile_y(cur_tile));
             if x != perimeter_min_x
                 && x != perimeter_max_x
@@ -4290,7 +4318,7 @@ impl Ctx<'_> {
             }
             from = id + 1;
             let owner = (self.shared.town_owner_by_id)(id);
-            let fields = unsafe { crate::town::openttd_rust_town_simulation(owner) };
+            let fields = crate::town::simulation(owner);
             unsafe {
                 (&raw mut (*fields).noise_reached).write(0);
             }
@@ -4319,7 +4347,7 @@ impl Ctx<'_> {
     /// `t->noise_reached`, for immediate access only.
     fn noise_reached(&self, t: *const crate::town_type::TownHandle) -> *mut u16 {
         let owner = (self.shared.town_owner)(t);
-        let fields = unsafe { crate::town::openttd_rust_town_simulation(owner) };
+        let fields = crate::town::simulation(owner);
         unsafe { &raw mut (*fields).noise_reached }
     }
     /// `CmdBuildAirport`'s check whether the local authority would allow a new
@@ -4435,10 +4463,10 @@ impl Ctx<'_> {
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         if u16::from(airport_type) >= NUM_AIRPORTS {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         self.check_if_authority_allows_new_station(cost, tile, flags);
         if !cost.ok() {
@@ -4453,7 +4481,7 @@ impl Ctx<'_> {
                 spec, layout, tile, runtime,
             )
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let rotation = Direction((self.s.airport_layout)(spec, layout).rotation);
         let size = (self.s.airport_size)(spec);
@@ -5019,7 +5047,7 @@ impl Ctx<'_> {
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let direction = get_inclined_slope_direction(world.tile_slope(tile));
         if direction == DiagDirection::INVALID_DIAGDIR {
@@ -5218,11 +5246,11 @@ impl Ctx<'_> {
             return;
         }
         if !crate::map_func::World::new(self.shared).is_dock_tile(tile) {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let tile1 = self.find_dock_land_part(tile);
         if tile1 == TileIndex::INVALID {
-            return cost.error(StringID::INVALID_STRING_ID);
+            return crate::command_func::cmd_error(cost);
         }
         let tile2 = tile1
             + self.map().tile_offs_by_diag_dir(
@@ -5399,12 +5427,20 @@ impl Ctx<'_> {
         include_company: bool,
         company: CompanyID,
     ) -> bool {
-        for id in 0..(self.links().order_pool_size)() {
-            let orderlist = (self.links().order_list)(id as u16);
-            if orderlist.is_null() {
+        // SAFETY: The links' vehicle resolver is installed for every entry that holds the
+        // links.
+        let orders = unsafe { &*self.links().vehicle_resolver }.vehicle.orders();
+        // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
+        for id in (OrderListID::BEGIN.0..OrderListID::END.0)
+            .take((self.links().order_pool_size)())
+            .map(OrderListID)
+        {
+            let shell = (self.links().order_list)(id.0);
+            if shell.is_null() {
                 continue;
             }
-            let v = (self.links().order_vehicle)(orderlist);
+            let orderlist = crate::orders::OrderListRef::of(shell.cast(), orders);
+            let v = orderlist.get_first_shared_vehicle(orders);
             crate::movement::native_assert(self.shared, v.is_some());
             // Past a returning assertion the original dereferences null; stop natively.
             let Some(v) = v else {
@@ -5413,11 +5449,11 @@ impl Ctx<'_> {
             if (v.owner() == company) != include_company {
                 continue;
             }
-            for index in 0..(self.links().order_count)(orderlist) {
-                let order = (self.links().order_destination)(orderlist, index);
-                if order.destination == station.0
-                    && (order.kind == OrderType::OT_GOTO_STATION
-                        || order.kind == OrderType::OT_GOTO_WAYPOINT)
+            for index in 0..orderlist.len() {
+                let order = orderlist.order(index).view();
+                if order.destination() == station
+                    && (order.is_type(OrderType::OT_GOTO_STATION)
+                        || order.is_type(OrderType::OT_GOTO_WAYPOINT))
                 {
                     return true;
                 }
@@ -5665,7 +5701,7 @@ impl Ctx<'_> {
             }
             StationType::Airport => self.remove_airport(cost, ret, tile, flags),
             StationType::Truck | StationType::Bus => {
-                if crate::map_func::World::new(self.shared).drive_through_stop_tile(tile.0) {
+                if crate::map_func::World::new(self.shared).is_drive_through_stop_tile(tile) {
                     self.can_remove_road_with_stop(cost, tile, flags);
                     if !cost.ok() {
                         return;
@@ -5681,7 +5717,7 @@ impl Ctx<'_> {
             }
             StationType::Buoy => self.remove_buoy(cost, tile, flags),
             StationType::Dock => self.remove_dock(cost, tile, flags),
-            _ => cost.error(StringID::INVALID_STRING_ID),
+            _ => crate::command_func::cmd_error(cost),
         }
     }
     /// `TerraformTile_Station`.
@@ -5711,7 +5747,7 @@ impl Ctx<'_> {
                 ),
                 StationType::Airport => true,
                 StationType::Truck | StationType::Bus | StationType::RoadWaypoint => {
-                    if world.drive_through_stop_tile(tile.0) {
+                    if world.is_drive_through_stop_tile(tile) {
                         (self.s.autoslope_axis)(
                             tile.0,
                             z_new,
@@ -5802,7 +5838,7 @@ impl Ctx<'_> {
         } = context;
         crate::witness::hit(crate::witness::STATION_CMD_CHANGE_OWNER);
         let world = crate::map_func::World::new(self.shared);
-        if world.any_road_stop_tile(tile.0) {
+        if world.is_any_road_stop_tile(tile) {
             for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                 /* Update all roadtypes, no matter if they are present */
                 if world.get_road_owner(tile, rtt) == old_owner {
@@ -5909,7 +5945,7 @@ impl Ctx<'_> {
             /* for buoys, owner of tile is owner of water, st->owner == OWNER_NONE */
             (self.shared.set_tile_owner)(tile.0, new_owner.0);
             (self.s.station_list_classes_invalidate)();
-        } else if world.drive_through_stop_tile(tile.0) {
+        } else if world.is_drive_through_stop_tile(tile) {
             /* Remove the drive-through road stop */
             self.remove_drive_through_stop_for_bankrupt(cost, ret, error, tile);
             world.assert_with(|| world.is_tile_type(tile, TileType::MP_ROAD));
@@ -6008,12 +6044,13 @@ pub unsafe extern "C" fn openttd_rust_station_terraform(
 }
 /// # Safety
 /// Tables, native result slots and serialized map/pools remain live.
-pub(crate) unsafe fn openttd_rust_station_change_owner(
+/// `ChangeTileOwner_Station`.
+pub(crate) unsafe fn change_tile_owner_station(
     s: *const CommandServicesTable,
     ownership: &crate::tile_owner::Context,
-    tile: u32,
-    old: u8,
-    new: u8,
+    tile: TileIndex,
+    old_owner: crate::company_type::Owner,
+    new_owner: crate::company_type::Owner,
 ) {
     let c = unsafe { Ctx::new(s) };
     c.change_tile_owner_station(StationOwnerChange {
@@ -6021,9 +6058,9 @@ pub(crate) unsafe fn openttd_rust_station_change_owner(
         cost: c.c(ownership.cost),
         ret: c.c(ownership.ret),
         error: c.c(ownership.error),
-        tile: TileIndex(tile),
-        old_owner: CompanyID(old),
-        new_owner: CompanyID(new),
+        tile,
+        old_owner,
+        new_owner,
     });
 }
 
@@ -6100,7 +6137,6 @@ crate::abi::layouts! {
         rail_spec_info,
         rail_layout,
         rail_boolean,
-        rail_callback_error,
         set_train_area,
         last_train,
         train,
@@ -6349,6 +6385,78 @@ mod docking_tests {
                     });
         });
         assert_eq!(FAILED_ASSERTIONS.get(), 1);
+        fixture::set(
+            TileTypeAllocation {
+                base: std::ptr::null(),
+                extended: std::ptr::null(),
+                count: 0,
+                assertions: true,
+            },
+            6,
+        );
+    }
+
+    thread_local! {
+        static TOWN_COUNT_READS: Cell<u32> = const { Cell::new(0) };
+    }
+    /// `Town::GetNumItems()` of a game with no town, counting each read.
+    extern "C" fn no_towns() -> usize {
+        TOWN_COUNT_READS.set(TOWN_COUNT_READS.get() + 1);
+        0
+    }
+    extern "C" fn airport_size(_: *const crate::station_cmd::AirportSpec) -> super::AirportSize {
+        super::AirportSize { w: 1, h: 1 }
+    }
+
+    /// `AirportGetNearestTown` asserts `Town::GetNumItems() > 0` first. Under the native
+    /// assertion policy the count is read once and the failed check reaches the native
+    /// assertion; with the policy off the count is not read at all.
+    #[test]
+    fn nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only() {
+        let mut movement = crate::test_tables::MOVEMENT;
+        movement.native_assert = record_assertion;
+        let mut shared = crate::test_tables::SHARED;
+        shared.map = fixture::statics();
+        shared.movement = Box::leak(Box::new(movement));
+        shared.town_count = no_towns;
+        let mut table = crate::test_tables::STATION_COMMANDS;
+        table.airport_size = airport_size;
+        table.authority = &crate::test_tables::TOWN_AUTHORITY;
+        table.shared = Box::leak(Box::new(shared));
+        table.cost = &crate::test_tables::COMMAND_COSTS;
+        table.command = &crate::test_tables::COMMANDS;
+        for assertions in [true, false] {
+            fixture::set(
+                TileTypeAllocation {
+                    base: std::ptr::null(),
+                    extended: std::ptr::null(),
+                    count: 0,
+                    assertions,
+                },
+                6,
+            );
+            TOWN_COUNT_READS.set(0);
+            FAILED_ASSERTIONS.set(0);
+            // SAFETY: Every table outlives the context; no map reset occurs.
+            let ctx = unsafe { super::Ctx::new(&raw const table) };
+            let (nearest, _) = ctx.airport_get_nearest_town(
+                std::ptr::null(),
+                crate::direction_type::Direction::DIR_N,
+                TileIndex(0),
+                std::iter::empty(),
+            );
+            assert!(nearest.is_null());
+            assert_eq!(
+                TOWN_COUNT_READS.get(),
+                u32::from(assertions),
+                "policy {assertions}"
+            );
+            assert_eq!(
+                FAILED_ASSERTIONS.get(),
+                u32::from(assertions),
+                "policy {assertions}"
+            );
+        }
         fixture::set(
             TileTypeAllocation {
                 base: std::ptr::null(),

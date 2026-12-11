@@ -48,7 +48,6 @@ struct OpenTTDIndustryResolverServices {
 	TownScopeResolver *(*existing_town)(ResolverObject *) noexcept OPENTTD_SERVICE_DEFAULT(existing_town);
 	TownScopeResolver *(*make_town)(ResolverObject *, Town *, bool) noexcept OPENTTD_SERVICE_DEFAULT(make_town);
 	const OpenTTDTownHandle *(*town)(Industry *) noexcept OPENTTD_SERVICE_DEFAULT(town);
-	void (*callback_error)(const IndustrySpec *, uint16_t, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(callback_error);
 	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 };
 const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept;

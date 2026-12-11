@@ -182,7 +182,7 @@ static void FixtureReset(bool networking, bool server)
 {
 	fixture_networking = networking; fixture_server = server; fixture_current = 18; fixture_trace.clear();
 	fixture_finance = GetRustCompanyFinanceServices();
-	fixture_finance.current_company = FixtureCurrent; fixture_finance.set_current_company = FixtureSetCurrent;
+	fixture_finance.set_current_company = FixtureSetCurrent;
 	fixture_finance.networking = FixtureNetworking; fixture_finance.company_finances = FixtureFinances;
 	fixture_finance.invalidate_company_windows = FixtureNoop;
 	fixture_services = GetRustCompanyServices();

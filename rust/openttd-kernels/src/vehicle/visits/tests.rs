@@ -437,9 +437,9 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
         return;
     }
     let s = visits(|_, station, _| station.get = no_station);
-    CARGO_LIST.set(crate::cargo_storage::VehicleCargoList::of(
-        crate::cargo_storage::openttd_rust_cargo_list_new(1),
-    ));
+    CARGO_LIST.set(crate::cargo_storage::VehicleCargoList::of(Box::into_raw(
+        Box::new(crate::cargo_storage::CargoList::new(true)),
+    )));
     // A part without capacity: the colour loop reads no station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
@@ -482,14 +482,14 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
             state: STATE.get(),
         }
     }
-    STATE.set(crate::station_service::openttd_rust_station_service_new());
+    STATE.set(crate::station_service::create());
     let s = visits(|_, world, loading| {
         world.get = no_station;
         world.station = station;
         loading.get_payment = no_payment;
         loading.delete_payment = delete_payment;
     });
-    let list = crate::cargo_storage::openttd_rust_cargo_list_new(1);
+    let list = Box::into_raw(Box::new(crate::cargo_storage::CargoList::new(true)));
     // SAFETY: The fresh list; the test owns it.
     unsafe { (*list).fields.count = 200 };
     CARGO_LIST.set(crate::cargo_storage::VehicleCargoList::of(list));

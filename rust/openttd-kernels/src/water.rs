@@ -838,6 +838,54 @@ crate::abi::layouts! {
     };
 }
 
+/// `CanalMaintenanceCost`: calculates the maintenance cost of a number of canal tiles.
+///
+/// Each factor reaches `Money`'s `operator*=(const int)`, so `num` and `1 + IntSqrt(num)`
+/// pass through `int` before the saturating multiplication.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "OverflowSafeInt::operator*(uint)'s conversion of its factor to operator*=(const int)"
+)]
+pub(crate) fn canal_maintenance_cost(num: u32) -> i64 {
+    // 6 bits scaling.
+    crate::company::price(crate::economy_type::Price::PR_INFRASTRUCTURE_WATER)
+        .saturating_mul(i64::from(num as i32))
+        .saturating_mul(i64::from((1 + crate::math::int_sqrt(num)) as i32))
+        >> 6
+}
+
+#[cfg(test)]
+mod maintenance_tests {
+    use super::canal_maintenance_cost;
+    use crate::company::price;
+    use crate::company::testing::set_price;
+    use crate::economy_type::Price;
+
+    /// `CanalMaintenanceCost` is `_price[PR_INFRASTRUCTURE_WATER]` times `num` and
+    /// `1 + IntSqrt(num)`, shifted right by 6, in `Money`, worked out by hand: each factor
+    /// passes through `OverflowSafeInt::operator*=(const int)`, so a `num` past `INT32_MAX`
+    /// multiplies as its negative `int`, and a product past `Money`'s range saturates before
+    /// the shift.
+    #[test]
+    fn canal_maintenance_cost_follows_the_original_formula() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let saved = price(Price::PR_INFRASTRUCTURE_WATER);
+        let cost = |price: i64, num: u32| {
+            set_price(Price::PR_INFRASTRUCTURE_WATER, price);
+            canal_maintenance_cost(num)
+        };
+        // 1000 * 5 * (1 + 2) = 15,000; >> 6 = 234.
+        assert_eq!(cost(1000, 5), 234);
+        // `int(4,000,000,000)` is -294,967,296 and `IntSqrt` rounds to 63,246:
+        // 3 * -294,967,296 * 63,247 = -55,967,389,710,336; >> 6 = -874,490,464,224.
+        assert_eq!(cost(3, 4_000_000_000), -874_490_464_224);
+        // Saturation at either end of `Money`, then the arithmetic shift.
+        assert_eq!(cost(i64::MAX / 2, 3), i64::MAX >> 6);
+        assert_eq!(cost(i64::MIN / 2, 3), i64::MIN >> 6);
+        set_price(Price::PR_INFRASTRUCTURE_WATER, saved);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn fixture() -> WaterServices {
     extern "C" fn unused0<R>() -> R {

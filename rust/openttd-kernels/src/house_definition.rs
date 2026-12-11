@@ -370,7 +370,15 @@ pub(crate) fn town_house_change_info(
                 );
             }
             // Animation speed.
-            0x1b => (s.set_animation_speed)(spec, reader.read_byte()?.clamp(2, 16)),
+            0x1b => (s.set_animation_speed)(
+                spec,
+                crate::math::clamp(
+                    i32::from(reader.read_byte()?),
+                    2,
+                    16,
+                    crate::services_assert::native_check,
+                ) as u8,
+            ),
             // Class of the building type.
             0x1c => {
                 let class = crate::town::resolver::allocate_house_class_id(
@@ -601,9 +609,7 @@ fn early_house(s: &Services, mask: HouseZones) {
 pub fn reset(s: &Services) {
     (s.clear_specs)();
     (s.reserve_specs)(usize::from(NEW_HOUSE_OFFSET));
-    unsafe {
-        crate::town::resolver::openttd_rust_house_resolver_exchange(s.resolver);
-    }
+    crate::town::resolver::exchange(s.resolver);
     crate::town::resolver::reset_house_classes();
     // Copy default houses.
     for id in 0..NEW_HOUSE_OFFSET {

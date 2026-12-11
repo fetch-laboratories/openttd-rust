@@ -780,7 +780,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let mass = unsafe { &*self.leaves.mass };
         let base = mass.common.base;
         let finance = base.commands.finance;
-        let old = Self::call(|| (finance.current_company)());
+        let old = Self::call(|| (base.commands.shared.current_company)());
         Self::call(|| (finance.set_current_company)(v.base().owner().0));
         // SAFETY: Both native results live on this stack for the synchronous command.
         let failed = unsafe {

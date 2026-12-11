@@ -728,7 +728,6 @@ fn install_with(not_reached: extern "C" fn()) -> &'static Services {
 /// desync log, a success cost, and a pause change that is observed.
 fn install_session(shared: &'static crate::services::Services, schedule: &'static Services) {
     let finance: &'static _ = Box::leak(Box::new(crate::company::FinanceServices {
-        current_company,
         set_current_company,
         networking,
         company_finances: no_finances,

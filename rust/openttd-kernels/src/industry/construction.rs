@@ -77,7 +77,6 @@ pub struct ConstructionRequest {
 #[repr(C)]
 pub struct ConstructionServices {
     pub set_town: unsafe extern "C" fn(*mut c_void, *const TownHandle),
-    pub callback_error: unsafe extern "C" fn(*const SpecHandle, u16, u16),
     pub clear_tile: unsafe extern "C" fn(u32, u16),
     pub make_industry: unsafe extern "C" fn(u32, u16, u16, u32, u8),
     pub set_construction_counter: unsafe extern "C" fn(u32, u8),
@@ -152,7 +151,6 @@ fn cargo_callbacks(
     indspec: *const SpecHandle,
     lists: &CargoLists,
     output: bool,
-    c: &ConstructionServices,
     r: &super::resolver::ResolverServices,
 ) {
     let shared = r.shared();
@@ -192,7 +190,9 @@ fn cargo_callbacks(
         let grffile =
             unsafe { crate::newgrf::GRFFileRef::of(shared, (*indspec).grf_prop.grffile.cast()) };
         if grffile.grf_version() >= 8 && res >= 0x100 {
-            unsafe { (c.callback_error)(indspec, callback.0, res) };
+            unsafe {
+                (shared.error_unknown_callback_result)((*indspec).grf_prop.grfid, callback, res);
+            };
             break;
         }
         let cargo = crate::cargo_registry::get_cargo_translation(
@@ -230,7 +230,9 @@ fn cargo_callbacks(
         };
         if !is_listed {
             // Cargo not in spec, error in NewGRF.
-            unsafe { (c.callback_error)(indspec, callback.0, res) };
+            unsafe {
+                (shared.error_unknown_callback_result)((*indspec).grf_prop.grfid, callback, res);
+            };
             break;
         }
         let duplicate = unsafe {
@@ -242,7 +244,9 @@ fn cargo_callbacks(
         };
         if duplicate {
             // Duplicate cargo.
-            unsafe { (c.callback_error)(indspec, callback.0, res) };
+            unsafe {
+                (shared.error_unknown_callback_result)((*indspec).grf_prop.grfid, callback, res);
+            };
             break;
         }
         unsafe {
@@ -285,7 +289,6 @@ pub(crate) unsafe fn do_create_new_industry(
     let req = *request;
     let prod = unsafe { &*context.production };
     let generation: &GenerationServices = unsafe { &*context.generation };
-    let life = unsafe { &*context.lifecycle };
     let cons = unsafe { &*context.construction };
     let (tile, kind, id) = (
         TileIndex(req.tile),
@@ -406,9 +409,9 @@ pub(crate) unsafe fn do_create_new_industry(
                 super::recompute_production_multipliers(owner, prod);
             } else {
                 unsafe {
-                    (cons.callback_error)(
-                        indspec,
-                        CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD.0,
+                    (prod.resolver().shared().error_unknown_callback_result)(
+                        (*indspec).grf_prop.grfid,
+                        CallbackID::CBID_INDUSTRY_PROD_CHANGE_BUILD,
                         res,
                     );
                 };
@@ -465,33 +468,21 @@ pub(crate) unsafe fn do_create_new_industry(
         if res != CALLBACK_FAILED {
             if gb(u32::from(res), 4, 11) != 0 {
                 unsafe {
-                    (cons.callback_error)(indspec, CallbackID::CBID_INDUSTRY_DECIDE_COLOUR.0, res);
+                    (prod.resolver().shared().error_unknown_callback_result)(
+                        (*indspec).grf_prop.grfid,
+                        CallbackID::CBID_INDUSTRY_DECIDE_COLOUR,
+                        res,
+                    );
                 }
             }
             unsafe { (*owner).metadata.random_colour = gb(u32::from(res), 0, 4) as u8 };
         }
     }
     if callbacks.test(IndustryCallbackMask::InputCargoTypes) {
-        cargo_callbacks(
-            industry,
-            owner,
-            indspec,
-            &lists,
-            false,
-            cons,
-            prod.resolver(),
-        );
+        cargo_callbacks(industry, owner, indspec, &lists, false, prod.resolver());
     }
     if callbacks.test(IndustryCallbackMask::OutputCargoTypes) {
-        cargo_callbacks(
-            industry,
-            owner,
-            indspec,
-            &lists,
-            true,
-            cons,
-            prod.resolver(),
-        );
+        cargo_callbacks(industry, owner, indspec, &lists, true, prod.resolver());
     }
     // Plant the tiles.
     let count = unsafe { (*req.layout).len() };
@@ -557,7 +548,6 @@ pub(crate) unsafe fn do_create_new_industry(
                 IndustryAnimationTrigger::ConstructionStageChanged,
                 0x100,
                 prod,
-                life,
             );
         }
     });
@@ -572,7 +562,9 @@ pub(crate) unsafe fn do_create_new_industry(
         for _ in 0..50 {
             // Only the shared service table is borrowed across map/RNG calls.
             // Initialization observes landscape at the original plant branches.
-            super::plant_random_farm_field(owner, id, map, prod, &|| prod.landscape_type());
+            super::plant_random_farm_field(owner, id, map, prod, &|| {
+                prod.shared().settings().landscape()
+            });
         }
     }
     unsafe {
