@@ -498,7 +498,7 @@ mod tests {
                         m,
                         TileIndex::from_base(1)
                     )),
-                    Some(WaterClass(1))
+                    Some(WaterClass::from_underlying(1))
                 );
                 assert_eq!(
                     ASSERTS.get(),
@@ -518,7 +518,7 @@ mod tests {
                         m,
                         TileIndex::from_base(1)
                     )),
-                    Some(WaterClass(2))
+                    Some(WaterClass::from_underlying(2))
                 );
                 MUTATE.set(std::ptr::null_mut());
                 assert_eq!(ASSERTS.get(), 3);

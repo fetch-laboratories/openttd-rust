@@ -832,7 +832,7 @@ mod crossing_tests {
         let road = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
         let invalid = crate::road_type::RoadType::INVALID_ROADTYPE.to_underlying();
         // `GetRoadTileType`'s bits 6 and 7 of `m5`.
-        let crossing = super::RoadTileType::Crossing.0 << 6;
+        let crossing = super::RoadTileType::Crossing.to_underlying() << 6;
         let tile = |m1: u8, m4: u8, m5: u8| BaseTileLayout {
             kind: road,
             height: 0,

@@ -1135,7 +1135,7 @@ mod tests {
         let patch = super::WaterRegionPatchDesc {
             x: 3,
             y: 10,
-            label: WaterRegionPatchLabel(5),
+            label: WaterRegionPatchLabel::from_base(5),
         };
         // label | (Map::SizeX() / 16 * y + x) << 8, and 64 / 16 = 4.
         assert_eq!(
@@ -1156,7 +1156,7 @@ mod tests {
         install(|_| true);
         let world = World::new(s);
         let patch = get_water_region_patch_info(&mut regions, &world, s, TileIndex::from_base(0));
-        assert!(patch.label == WaterRegionPatchLabel(1));
+        assert!(patch.label == WaterRegionPatchLabel::from_base(1));
         let data = &regions.water_region_data[0];
         assert_eq!(data.number_of_patches, 1);
         assert_eq!(data.edge_traversability_bits, [0, u16::MAX, u16::MAX, 0]);
@@ -1167,7 +1167,7 @@ mod tests {
         regions.is_water_region_valid[0] = false;
         let world = World::new(s);
         let patch = get_water_region_patch_info(&mut regions, &world, s, TileIndex::from_base(2));
-        assert!(patch.label == WaterRegionPatchLabel(2));
+        assert!(patch.label == WaterRegionPatchLabel::from_base(2));
         let data = &regions.water_region_data[0];
         assert_eq!(data.number_of_patches, 2);
         assert_eq!(data.edge_traversability_bits, [0; 4]);

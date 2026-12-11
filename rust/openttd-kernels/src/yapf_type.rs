@@ -148,8 +148,8 @@ mod tests {
         // Bit positions follow the declaration order of `EndSegmentReason` in
         // the original `yapf_type.hpp`: DeadEnd 0 ... SafeTile 8, PathTooLong 9,
         // FirstTwoWayRed 10.
-        assert_eq!(ESRF_POSSIBLE_TARGET.0, 0b1_1110_0000);
-        assert_eq!(ESRF_CACHED_MASK.0, 0b1_1111_1111);
-        assert_eq!(ESRF_ABORT_PF_MASK.0, 0b110_0000_0101);
+        assert_eq!(ESRF_POSSIBLE_TARGET.base(), 0b1_1110_0000);
+        assert_eq!(ESRF_CACHED_MASK.base(), 0b1_1111_1111);
+        assert_eq!(ESRF_ABORT_PF_MASK.base(), 0b110_0000_0101);
     }
 }

@@ -888,7 +888,7 @@ mod tests {
                 Info {
                     powered: 0b100,
                     cost: 8,
-                    flags: 1 << RailTypeFlag::NoLevelCrossing.0,
+                    flags: 1 << RailTypeFlag::NoLevelCrossing.to_underlying(),
                     ..Info::default()
                 },
             ),
