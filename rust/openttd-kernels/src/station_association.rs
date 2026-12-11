@@ -96,7 +96,11 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
     let s = unsafe { &*native };
     // `cached_anim_triggers = {}` and `cached_cargo_triggers = 0`.
     unsafe {
-        (s.set_cached)(st, StationAnimationTriggers::EMPTY.0, CargoTypes(0).0);
+        (s.set_cached)(
+            st,
+            StationAnimationTriggers::EMPTY.base(),
+            CargoTypes::from_base(0).base(),
+        );
     }
     /* Combine animation trigger bitmask for all station specs
      * of this station. */
@@ -109,10 +113,10 @@ pub(crate) fn cache(native: *const Services, st: *mut BaseStation) {
         // `cached_cargo_triggers |= spec->cargo_triggers`: the right operand
         // is read before the cached field.
         let resolver = unsafe { &*s.resolver };
-        let cargo = CargoTypes((resolver.cargo_triggers)(spec));
-        let cached = CargoTypes((resolver.cached_cargo_triggers)(st));
+        let cargo = CargoTypes::from_base((resolver.cargo_triggers)(spec));
+        let cached = CargoTypes::from_base((resolver.cached_cargo_triggers)(st));
         unsafe {
-            (s.set_cached_cargo)(st, cached.0 | cargo.0);
+            (s.set_cached_cargo)(st, cached.base() | cargo.base());
         }
     }
 }
@@ -163,7 +167,7 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
     // Check all tiles over the station to check if the specindex is still in use
     for tile in area.tiles(map) {
         if belongs.tile_belongs_to_rail_station(tile)
-            && (command.custom_rail_index)(tile.0) == u32::from(index)
+            && (command.custom_rail_index)(tile.base()) == u32::from(index)
         {
             return;
         }
@@ -189,7 +193,11 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
         } else {
             unsafe {
                 (s.clear)(st);
-                (s.set_cached)(st, StationAnimationTriggers::EMPTY.0, CargoTypes(0).0);
+                (s.set_cached)(
+                    st,
+                    StationAnimationTriggers::EMPTY.base(),
+                    CargoTypes::from_base(0).base(),
+                );
             }
             return;
         }

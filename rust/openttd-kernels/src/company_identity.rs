@@ -140,7 +140,7 @@ impl Services {
 
     /// `_current_company`.
     fn current_company(&self) -> CompanyID {
-        CompanyID((self.shared.current_company)())
+        CompanyID::from_base((self.shared.current_company)())
     }
 }
 
@@ -153,7 +153,7 @@ pub(crate) fn companies(s: &Services, mut f: impl FnMut(*mut OpenTTDCompany) -> 
         if c.is_null() {
             return true;
         }
-        from = u32::from((s.index)(c).0) + 1;
+        from = u32::from((s.index)(c).base()) + 1;
         if !f(c) {
             return false;
         }
@@ -162,7 +162,7 @@ pub(crate) fn companies(s: &Services, mut f: impl FnMut(*mut OpenTTDCompany) -> 
 
 /// `&c->livery[scheme]`, given the array `Services::livery` returns.
 pub(crate) fn livery_at(livery: *mut Livery, scheme: LiveryScheme) -> *mut Livery {
-    livery.wrapping_add(usize::from(scheme.0))
+    livery.wrapping_add(usize::from(scheme.to_underlying()))
 }
 
 /// A span over `bytes`, live while they are, for a native string member's assignment or
@@ -197,16 +197,16 @@ pub(crate) fn set_company_colour(company: CompanyID, colour: Colours) {
     unsafe {
         (&raw mut COMPANY_COLOURS)
             .cast::<Colours>()
-            .add(usize::from(company.0))
+            .add(usize::from(company.base()))
             .write(colour);
     }
 }
 
 /// Sorting weights for the company colours.
-const COLOUR_SORT: [u8; Colours::COLOUR_END.0 as usize] =
+const COLOUR_SORT: [u8; Colours::COLOUR_END.to_underlying() as usize] =
     [2, 2, 3, 2, 3, 2, 3, 2, 3, 2, 2, 2, 3, 1, 1, 1];
 /// Similar colours, so we can try to prevent same coloured companies.
-const SIMILAR_COLOUR: [[Colours; 2]; Colours::COLOUR_END.0 as usize] = [
+const SIMILAR_COLOUR: [[Colours; 2]; Colours::COLOUR_END.to_underlying() as usize] = [
     [Colours::COLOUR_BLUE, Colours::COLOUR_LIGHT_BLUE], // COLOUR_DARK_BLUE
     [Colours::COLOUR_GREEN, Colours::COLOUR_DARK_GREEN], // COLOUR_PALE_GREEN
     [Colours::INVALID_COLOUR, Colours::INVALID_COLOUR], // COLOUR_PINK
@@ -231,9 +231,9 @@ const SIMILAR_COLOUR: [[Colours; 2]; Colours::COLOUR_END.0 as usize] = [
     reason = "`static_cast<Colours>(i)` of an index below `COLOUR_END`."
 )]
 pub(crate) fn generate_company_colour(s: &Services) -> Colours {
-    const END: usize = Colours::COLOUR_END.0 as usize;
+    const END: usize = Colours::COLOUR_END.to_underlying() as usize;
     // Initialize array
-    let mut colours = std::array::from_fn::<_, END, _>(|i| Colours(i as u8));
+    let mut colours = std::array::from_fn::<_, END, _>(|i| Colours::from_underlying(i as u8));
 
     // And randomize it
     for _ in 0..100 {
@@ -247,7 +247,9 @@ pub(crate) fn generate_company_colour(s: &Services) -> Colours {
     // Bubble sort it according to the values in table 1
     for _ in 0..END {
         for j in 1..END {
-            if COLOUR_SORT[usize::from(colours[j - 1].0)] < COLOUR_SORT[usize::from(colours[j].0)] {
+            if COLOUR_SORT[usize::from(colours[j - 1].to_underlying())]
+                < COLOUR_SORT[usize::from(colours[j].to_underlying())]
+            {
                 colours.swap(j - 1, j);
             }
         }
@@ -264,7 +266,7 @@ pub(crate) fn generate_company_colour(s: &Services) -> Colours {
             }
         }
 
-        for similar in SIMILAR_COLOUR[usize::from(pcolour.0)] {
+        for similar in SIMILAR_COLOUR[usize::from(pcolour.to_underlying())] {
             if similar == Colours::INVALID_COLOUR {
                 break;
             }
@@ -295,7 +297,7 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
     if (s.name_1)(c) != STR_SV_UNNAMED {
         return;
     }
-    if (s.last_build_coordinate)(c) == TileIndex(0) {
+    if (s.last_build_coordinate)(c) == TileIndex::from_base(0) {
         return;
     }
 
@@ -314,12 +316,14 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
     let mut candidate = (unsafe { crate::town::names::town_name(town) }.size == 0
         && crate::math::is_inside_mm(
             townnametype as usize,
-            SPECSTR_TOWNNAME_START.0 as usize,
-            SPECSTR_TOWNNAME_END.0 as usize,
+            SPECSTR_TOWNNAME_START.base() as usize,
+            SPECSTR_TOWNNAME_END.base() as usize,
         ))
     .then(|| {
         (
-            StringID(townnametype - SPECSTR_TOWNNAME_START.0 + SPECSTR_COMPANY_NAME_START.0),
+            StringID::from_base(
+                townnametype - SPECSTR_TOWNNAME_START.base() + SPECSTR_COMPANY_NAME_START.base(),
+            ),
             read_field!(simulation, townnameparts),
         )
     });
@@ -389,15 +393,20 @@ pub(crate) fn generate_president_name(s: &Services, c: *mut OpenTTDCompany) {
 
         // Reserve space for extra unicode character. We need to do this to be able
         // to detect too long president name.
-        let name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from((s.index)(c).0))]);
+        let name = get_string(
+            STR_PRESIDENT_NAME,
+            [Integer(u64::from((s.index)(c).base()))],
+        );
         if utf8_string_length(s, &name) >= MAX_LENGTH_PRESIDENT_NAME_CHARS {
             continue;
         }
 
         let unique = companies(s, |cc| {
             if c != cc {
-                let other_name =
-                    get_string(STR_PRESIDENT_NAME, [Integer(u64::from((s.index)(cc).0))]);
+                let other_name = get_string(
+                    STR_PRESIDENT_NAME,
+                    [Integer(u64::from((s.index)(cc).base()))],
+                );
                 if name == other_name {
                     return false;
                 }
@@ -416,8 +425,8 @@ pub(crate) fn generate_president_name(s: &Services, c: *mut OpenTTDCompany) {
 #[allow(unsafe_code)] // The group table's iteration and the field-sized livery stores.
 pub(crate) fn reset_company_livery(s: &Services, c: *mut OpenTTDCompany) {
     let livery = (s.livery)(c);
-    for scheme in LiveryScheme::LS_BEGIN.0..LiveryScheme::LS_END.0 {
-        let l = livery_at(livery, LiveryScheme(scheme));
+    for scheme in LiveryScheme::range(LiveryScheme::LS_BEGIN, LiveryScheme::LS_END) {
+        let l = livery_at(livery, scheme);
         // `in_use.Reset()`, through one field-sized load and store.
         let mut in_use = read_field!(l, in_use);
         in_use.reset_all();
@@ -445,8 +454,8 @@ pub(crate) fn reset_company_livery(s: &Services, c: *mut OpenTTDCompany) {
 pub(crate) fn update_company_liveries(s: &Services, c: *mut OpenTTDCompany) {
     let livery = (s.livery)(c);
     let default = livery_at(livery, LiveryScheme::LS_DEFAULT);
-    for i in 1..LiveryScheme::LS_END.0 {
-        let l = livery_at(livery, LiveryScheme(i));
+    for i in 1..LiveryScheme::LS_END.to_underlying() {
+        let l = livery_at(livery, LiveryScheme::from_underlying(i));
         if !read_field!(l, in_use).test(LiveryFlag::Primary) {
             write_field!(l, colour1, read_field!(default, colour1));
         }
@@ -602,7 +611,7 @@ pub(crate) fn cmd_set_company_colour(
                     write_field!(default, in_use, in_use);
                     break;
                 }
-                scheme = LiveryScheme(scheme.0 + 1);
+                scheme.increment();
             }
         }
 
@@ -618,13 +627,13 @@ pub(crate) fn cmd_set_company_colour(
             WindowClass::WC_COMPANY_VALUE,
             WindowClass::WC_LINKGRAPH_LEGEND,
         ] {
-            crate::window_func::invalidate_window_data(cls, WindowNumber(0), 0, false);
+            crate::window_func::invalidate_window_data(cls, WindowNumber::from_base(0), 0, false);
         }
         // The smallmap owner view also stores the company colours.
         (s.build_owner_legend)();
         crate::window_func::invalidate_window_data(
             WindowClass::WC_SMALLMAP,
-            WindowNumber(0),
+            WindowNumber::from_base(0),
             1,
             false,
         );
@@ -633,7 +642,7 @@ pub(crate) fn cmd_set_company_colour(
         let resolver = s.capabilities().vehicles.newgrf();
         let mut from = 0;
         while let Some(v) = (s.shared.vehicle_next)(from) {
-            from = v.index(resolver).0 + 1;
+            from = v.index(resolver).base() + 1;
             if v.owner() == s.current_company() {
                 crate::newgrf_vehicle::invalidate_newgrf_cache(v);
             }
@@ -689,7 +698,7 @@ pub(crate) fn cmd_rename_company(
         (s.shared.screen_dirty)();
         (s.admin_update)(c);
 
-        let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from((s.index)(c).0))]);
+        let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from((s.index)(c).base()))]);
         crate::ai::broadcast_new_text_event(
             &ScriptTextEvent::company_renamed((s.index)(c), &new_name),
             CompanyID::INVALID,
@@ -754,7 +763,7 @@ pub(crate) fn cmd_rename_president(
                     crate::command::command_do(
                         s.commands,
                         result,
-                        crate::tile_type::TileIndex(0),
+                        crate::tile_type::TileIndex::from_base(0),
                         crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
                         |flags| {
                             cmd_rename_company(
@@ -773,7 +782,10 @@ pub(crate) fn cmd_rename_president(
         (s.shared.screen_dirty)();
         (s.admin_update)(c);
 
-        let new_name = get_string(STR_PRESIDENT_NAME, [Integer(u64::from((s.index)(c).0))]);
+        let new_name = get_string(
+            STR_PRESIDENT_NAME,
+            [Integer(u64::from((s.index)(c).base()))],
+        );
         crate::ai::broadcast_new_text_event(
             &ScriptTextEvent::president_renamed((s.index)(c), &new_name),
             CompanyID::INVALID,
@@ -811,7 +823,7 @@ pub(crate) fn get_engine_livery_scheme(
     };
 
     let mut cargo_type = v.map_or(CargoType::INVALID_CARGO, |v| v.cargo_type(resolver));
-    let mut e = (s.capabilities().engine)(engine_type.0);
+    let mut e = (s.capabilities().engine)(engine_type.base());
     match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => {
             if let Some(v) = v
@@ -824,7 +836,7 @@ pub(crate) fn get_engine_livery_scheme(
                 // Wagonoverrides use the colour scheme of the front engine.
                 // Articulated parts use the colour scheme of the first part. (Not supported for articulated wagons)
                 engine_type = parent_engine_type;
-                e = (s.capabilities().engine)(engine_type.0);
+                e = (s.capabilities().engine)(engine_type.base());
                 // Note: Luckily cargo_type is not needed for engines
             }
 
@@ -842,7 +854,7 @@ pub(crate) fn get_engine_livery_scheme(
                 } else if parent_engine_type == EngineID::INVALID {
                     LiveryScheme::LS_PASSENGER_WAGON_STEAM
                 } else {
-                    let p = EngineRef::of((s.capabilities().engine)(parent_engine_type.0));
+                    let p = EngineRef::of((s.capabilities().engine)(parent_engine_type.base()));
                     let is_mu = p.info().misc_flags().test(EngineMiscFlag::RailIsMU);
                     match p.rail_veh_info().engclass() {
                         EngineClass::EC_STEAM => LiveryScheme::LS_PASSENGER_WAGON_STEAM,
@@ -900,7 +912,7 @@ pub(crate) fn get_engine_livery_scheme(
                 && parent_engine_type != EngineID::INVALID
             {
                 engine_type = parent_engine_type;
-                e = (s.capabilities().engine)(engine_type.0);
+                e = (s.capabilities().engine)(engine_type.base());
                 cargo_type = v.first().cargo_type(resolver);
             }
             if !is_valid_cargo_type(cargo_type) {
@@ -951,12 +963,15 @@ pub(crate) fn get_engine_livery_scheme(
         }
 
         VehicleType::VEH_AIRCRAFT => {
-            match AircraftSubTypeBits(EngineRef::of(e).aircraft_veh_info().subtype()) {
+            match AircraftSubTypeBits::from_underlying(
+                EngineRef::of(e).aircraft_veh_info().subtype(),
+            ) {
                 AircraftSubTypeBits::AIR_HELI => LiveryScheme::LS_HELICOPTER,
                 AircraftSubTypeBits::AIR_CTOL => LiveryScheme::LS_SMALL_PLANE,
                 subtype
-                    if subtype.0
-                        == AircraftSubTypeBits::AIR_CTOL.0 | AircraftSubTypeBits::AIR_FAST.0 =>
+                    if subtype.to_underlying()
+                        == AircraftSubTypeBits::AIR_CTOL.to_underlying()
+                            | AircraftSubTypeBits::AIR_FAST.to_underlying() =>
                 {
                     LiveryScheme::LS_LARGE_PLANE
                 }
@@ -995,7 +1010,7 @@ pub extern "C" fn openttd_rust_company_manager_face(
     cmd_set_company_manager_face(
         s,
         Cost(out, s.commands.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetCompanyManagerFace { style, bits },
     );
 }
@@ -1014,11 +1029,11 @@ pub extern "C" fn openttd_rust_company_colour(
     cmd_set_company_colour(
         s,
         Cost(out, s.commands.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetCompanyColour {
-            scheme: LiveryScheme(scheme),
+            scheme: LiveryScheme::from_underlying(scheme),
             primary,
-            colour: Colours(colour),
+            colour: Colours::from_underlying(colour),
         },
     );
 }
@@ -1039,7 +1054,7 @@ pub unsafe extern "C" fn openttd_rust_company_rename(
     cmd_rename_company(
         s,
         Cost(out, s.commands.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRenameCompany {
             // SAFETY: The function's contract: the facade's text is live for the call.
             text: unsafe { text.bytes() },
@@ -1063,7 +1078,7 @@ pub unsafe extern "C" fn openttd_rust_president_rename(
     cmd_rename_president(
         s,
         Cost(out, s.commands.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRenamePresident {
             // SAFETY: The function's contract: the facade's text is live for the call.
             text: unsafe { text.bytes() },
@@ -1082,11 +1097,11 @@ pub extern "C" fn openttd_rust_engine_livery_scheme(
 ) -> u8 {
     get_engine_livery_scheme(
         s,
-        EngineID(engine_type),
-        EngineID(parent_engine_type),
+        EngineID::from_base(engine_type),
+        EngineID::from_base(parent_engine_type),
         std::ptr::NonNull::new(v).map(VehicleRef),
     )
-    .0
+    .to_underlying()
 }
 
 #[allow(unsafe_code)] // The tests' fixture records and recording services.

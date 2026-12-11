@@ -177,7 +177,7 @@ pub(crate) unsafe fn station_change_info(
                         reader.read_dword()?.swap_bytes(),
                         StationClassID::STAT_CLASS_MAX,
                     );
-                    (s.station_class)(spec, class.0);
+                    (s.station_class)(spec, class.to_underlying());
                 }
                 // Define sprite layout
                 0x09 => {
@@ -363,12 +363,15 @@ pub(crate) unsafe fn station_change_info(
                     let cargo = if grffile.grf_version() >= 7 {
                         crate::engine_loading::translate_refit_mask(value, grffile)
                     } else {
-                        CargoTypes(u64::from(value))
+                        CargoTypes::from_base(u64::from(value))
                     };
-                    (s.station_cargo_triggers)(spec, cargo.0);
+                    (s.station_cargo_triggers)(spec, cargo.base());
                 }
                 // General flags
-                0x13 => (s.station_flags)(spec, StationSpecFlags(reader.read_byte()?).0),
+                0x13 => (s.station_flags)(
+                    spec,
+                    StationSpecFlags::from_base(reader.read_byte()?).base(),
+                ),
                 // Animation info
                 0x16 => {
                     (s.shared().specs().station().animation().set_frames)(
@@ -539,21 +542,27 @@ pub(crate) unsafe fn road_stop_change_info(
                         label,
                         RoadStopClassID::ROADSTOP_CLASS_MAX,
                     );
-                    (s.road_class)(spec, class.0);
+                    (s.road_class)(spec, class.to_underlying());
                 }
                 // Road stop type
-                0x09 => (s.road_stop_type)(spec, RoadStopAvailabilityType(reader.read_byte()?).0),
+                0x09 => (s.road_stop_type)(
+                    spec,
+                    RoadStopAvailabilityType::from_underlying(reader.read_byte()?).to_underlying(),
+                ),
                 // Road Stop Name
                 0x0a => (s.road_name)(spec, reader.read_word()?),
                 // Road Stop Class name
                 0x0b => (s.road_class_name)(spec, reader.read_word()?),
                 // The draw modes
-                0x0c => (s.road_draw_mode)(spec, RoadStopDrawModes(reader.read_byte()?).0),
+                0x0c => (s.road_draw_mode)(
+                    spec,
+                    RoadStopDrawModes::from_base(reader.read_byte()?).base(),
+                ),
                 // Cargo types for random triggers
                 0x0d => {
                     let cargo =
                         crate::engine_loading::translate_refit_mask(reader.read_dword()?, grffile);
-                    (s.road_cargo_triggers)(spec, cargo.0);
+                    (s.road_cargo_triggers)(spec, cargo.base());
                 }
                 // Animation info
                 0x0e => {
@@ -638,7 +647,7 @@ pub(crate) unsafe fn station_map_specific(
         grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", id);
     } else {
         unsafe {
-            (s.station_set_group)(spec, cargo.0, group);
+            (s.station_set_group)(spec, cargo.base(), group);
         }
     }
 }
@@ -663,7 +672,7 @@ pub(crate) unsafe fn station_map_default(
         unsafe {
             (s.station_set_group)(
                 spec,
-                crate::newgrf_commons::CargoGRFFileProps::SG_DEFAULT.0,
+                crate::newgrf_commons::CargoGRFFileProps::SG_DEFAULT.base(),
                 group,
             );
             (s.shared().specs().station().set_grf_file)(spec, grffile.as_ptr().cast_mut().cast());
@@ -696,7 +705,7 @@ pub(crate) unsafe fn roadstop_map_specific(
         grf_msg!(1, "MapSpriteGroup: {} undefined, skipping", id);
     } else {
         unsafe {
-            (s.road_set_group)(spec, cargo.0, group);
+            (s.road_set_group)(spec, cargo.base(), group);
         }
     }
 }
@@ -721,7 +730,7 @@ pub(crate) unsafe fn roadstop_map_default(
         unsafe {
             (s.road_set_group)(
                 spec,
-                crate::newgrf_commons::CargoGRFFileProps::SG_DEFAULT.0,
+                crate::newgrf_commons::CargoGRFFileProps::SG_DEFAULT.base(),
                 group,
             );
             (s.shared().specs().road_stop().set_grf_file)(spec, grffile.as_ptr().cast_mut().cast());

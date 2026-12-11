@@ -269,7 +269,7 @@ fn deliver_goods_to_industry(
 
             let exclusive_supplier = crate::industry::exclusive_supplier(owner);
             if exclusive_supplier != Owner::INVALID
-                && exclusive_supplier != CompanyID((stations.station_owner)(st.base))
+                && exclusive_supplier != CompanyID::from_base((stations.station_owner)(st.base))
             {
                 return true;
             }
@@ -347,8 +347,8 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime tables.
     let (stations, finance, registry) = unsafe { (&*s.stations, &*s.finance, &*s.registry) };
-    let st = (stations.station)(dest.0);
-    let finances = (finance.company_finances)(company.0);
+    let st = (stations.station)(dest.base());
+    let finances = (finance.company_finances)(company.base());
 
     /* Give the goods to the industry. */
     let accepted_ind = deliver_goods_to_industry(
@@ -483,7 +483,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     let front = VehicleRef(unsafe { std::ptr::NonNull::new_unchecked((*p).fields.front) });
 
     let cur_company = (shared.current_company)();
-    (finance.set_current_company)(front.owner().0);
+    (finance.set_current_company)(front.owner().base());
 
     crate::company::subtract_money_from_company(
         shared,
@@ -511,7 +511,7 @@ unsafe fn settle(p: *mut CargoPayment, s: &Services) {
     {
         (vehicles.play_sound)(
             front,
-            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.0),
+            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.to_underlying()),
         );
     }
 
@@ -742,10 +742,10 @@ pub unsafe extern "C" fn openttd_rust_cargo_payment_final(
     unsafe {
         pay_final_delivery(
             &FinalDelivery::of(s, payment),
-            CargoType(cargo),
+            CargoType::from_base(cargo),
             (s.packet)(cp),
             count,
-            TileIndex(tile),
+            TileIndex::from_base(tile),
         );
     }
 }
@@ -768,7 +768,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_income(
         num_pieces,
         dist,
         transit_periods,
-        CargoType(cargo_type),
+        CargoType::from_base(cargo_type),
     )
 }
 
@@ -851,7 +851,8 @@ mod income_tests {
         }
     }
     extern "C" fn callback_mask(_: *const CargoSpec) -> u8 {
-        crate::newgrf_callbacks::CargoCallbackMasks::from_element(CargoCallbackMask::ProfitCalc).0
+        crate::newgrf_callbacks::CargoCallbackMasks::from_element(CargoCallbackMask::ProfitCalc)
+            .base()
     }
     extern "C" fn current_payment(_: *const CargoSpec) -> i64 {
         SPEC.get().0
@@ -1051,10 +1052,10 @@ mod income_tests {
                 payment,
                 s,
                 shared,
-                CargoType(0),
+                CargoType::from_base(0),
                 &raw const packet,
                 65535,
-                crate::tile_type::TileIndex(250),
+                crate::tile_type::TileIndex::from_base(250),
             );
             let fields = (*payment).fields;
             openttd_rust_cargo_payment_destroy(payment, ptr::null(), 1);
@@ -1196,7 +1197,7 @@ mod settlement_tests {
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
         assert_eq!(
             sound,
-            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.0)
+            u16::from(crate::sound_type::SoundFx::SND_14_CASHTILL.to_underlying())
         );
         log(7, 0, 0);
     }
@@ -1299,7 +1300,7 @@ mod settlement_tests {
         );
         // SAFETY: The record allocated above, released at the end of the case.
         unsafe {
-            (*front).owner = crate::company_type::CompanyID(3);
+            (*front).owner = crate::company_type::CompanyID::from_base(3);
             ((*front).x_pos, (*front).y_pos, (*front).z_pos) = (11, 22, 33);
         }
         let payment = openttd_rust_cargo_payment_new(front);
@@ -1325,7 +1326,8 @@ mod settlement_tests {
             let finances = FINANCES.get();
             (
                 (*finances).money,
-                (*finances).yearly_expenses[0][usize::from(ExpensesType::EXPENSES_TRAIN_REVENUE.0)],
+                (*finances).yearly_expenses[0]
+                    [usize::from(ExpensesType::EXPENSES_TRAIN_REVENUE.to_underlying())],
             )
         };
         if cleaning {

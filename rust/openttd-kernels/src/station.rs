@@ -489,16 +489,16 @@ impl<'a> Ctx<'a> {
     }
     /// `Town::GetByTile` (`ClosestTownFromTile`'s town index form).
     fn town_by_tile(&self, tile: TileIndex) -> *mut crate::town::State {
-        (self.s.town_owner_by_id)(u32::from(self.town_index(tile).0))
+        (self.s.town_owner_by_id)(u32::from(self.town_index(tile).base()))
     }
     /// `GetTownIndex`.
     fn town_index(&self, tile: TileIndex) -> TownID {
-        TownID((self.s.town_index)(tile.0))
+        TownID::from_base((self.s.town_index)(tile.base()))
     }
     /// `GetIndustryIndex`.
     fn industry_index(&self, tile: TileIndex) -> IndustryID {
         // SAFETY: Live immutable table.
-        IndustryID(unsafe { ((*self.c.industry_tile).industry_index)(tile.0) })
+        IndustryID::from_base(unsafe { ((*self.c.industry_tile).industry_index)(tile.base()) })
     }
     fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
         crate::industry::stations_near((self.c.industry_owner)(industry))
@@ -553,20 +553,20 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
         if f.truck {
             ret = ret.max(CA_TRUCK);
         }
-        if TileIndex(f.train) != TileIndex::INVALID {
+        if TileIndex::from_base(f.train) != TileIndex::INVALID {
             ret = ret.max(CA_TRAIN);
         }
-        if TileIndex(f.ship) != TileIndex::INVALID {
+        if TileIndex::from_base(f.ship) != TileIndex::INVALID {
             ret = ret.max(CA_DOCK);
         }
-        if TileIndex(f.airport) != TileIndex::INVALID {
+        if TileIndex::from_base(f.airport) != TileIndex::INVALID {
             ret = ret.max(airport_catchment(st, c));
         }
     } else if f.bus
         || f.truck
-        || TileIndex(f.train) != TileIndex::INVALID
-        || TileIndex(f.ship) != TileIndex::INVALID
-        || TileIndex(f.airport) != TileIndex::INVALID
+        || TileIndex::from_base(f.train) != TileIndex::INVALID
+        || TileIndex::from_base(f.ship) != TileIndex::INVALID
+        || TileIndex::from_base(f.airport) != TileIndex::INVALID
     {
         ret = CA_UNMODIFIED;
     }
@@ -681,7 +681,7 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, state: *mut Ser
     }
     let id = (c.c.id)(st);
     for town in towns {
-        let owner = (c.s.town_owner_by_id)(u32::from(town.0));
+        let owner = (c.s.town_owner_by_id)(u32::from(town.base()));
         // SAFETY: Live town owner; immediate mutation.
         unsafe { (*crate::town::stations_near(owner)).erase(id) };
     }
@@ -832,19 +832,19 @@ pub(crate) fn recompute_catchment_for_all(c: &Ctx<'_>) {
     for town in crate::town::iterate(|from| (c.s.town_next_id)(from)) {
         // SAFETY: Live town owner; immediate mutation.
         unsafe {
-            (*crate::town::stations_near((c.s.town_owner_by_id)(u32::from(town.0)))).clear();
+            (*crate::town::stations_near((c.s.town_owner_by_id)(u32::from(town.base())))).clear();
         };
     }
-    let mut industry = (c.c.next_industry)(u32::from(IndustryID::BEGIN.0));
+    let mut industry = (c.c.next_industry)(u32::from(IndustryID::BEGIN.base()));
     while !industry.is_null() {
         // SAFETY: Live industry owner; immediate mutation.
         unsafe { (*c.industry_stations(industry)).clear() };
-        industry = (c.c.next_industry)(u32::from((c.c.industry_id)(industry).0) + 1);
+        industry = (c.c.next_industry)(u32::from((c.c.industry_id)(industry).base()) + 1);
     }
-    let mut st = (c.c.next_station)(u32::from(StationID::BEGIN.0));
+    let mut st = (c.c.next_station)(u32::from(StationID::BEGIN.base()));
     while !st.is_null() {
         recompute_catchment(st, true, c);
-        st = (c.c.next_station)(u32::from((c.c.id)(st).0) + 1);
+        st = (c.c.next_station)(u32::from((c.c.id)(st).base()) + 1);
     }
 }
 
@@ -964,7 +964,7 @@ pub(crate) fn production_around_tiles(
     rad: i32,
     c: &Ctx<'_>,
 ) -> CargoArray {
-    let mut produced = [0_u32; CargoType::NUM_CARGO.0 as usize];
+    let mut produced = [0_u32; CargoType::NUM_CARGO.base() as usize];
     let mut industries = Vec::new();
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let mut ta = TileArea {
@@ -992,7 +992,7 @@ pub(crate) fn production_around_tiles(
         }
         crate::industry::for_each_cargo_produced((c.c.industry_owner)(i), |cargo| {
             if crate::cargo_type::is_valid_cargo_type(cargo) {
-                let slot = &mut produced[usize::from(cargo.0)];
+                let slot = &mut produced[usize::from(cargo.base())];
                 *slot = slot.wrapping_add(1);
             }
         });
@@ -1009,10 +1009,10 @@ pub(crate) fn acceptance_around_tiles(
     always_accepted: *mut CargoTypes,
     c: &Ctx<'_>,
 ) -> CargoArray {
-    let mut acceptance = [0_u32; CargoType::NUM_CARGO.0 as usize];
+    let mut acceptance = [0_u32; CargoType::NUM_CARGO.base() as usize];
     // SAFETY: Null or the caller's writable mask.
     if let Some(always) = unsafe { always_accepted.as_mut() } {
-        *always = CargoTypes(0);
+        *always = CargoTypes::from_base(0);
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let mut ta = TileArea {
@@ -1041,11 +1041,11 @@ pub(crate) unsafe fn get_acceptance_around_station(
     state: *mut Service,
     always_accepted: *mut CargoTypes,
     c: &Ctx<'_>,
-) -> [u32; CargoType::NUM_CARGO.0 as usize] {
-    let mut acceptance = [0_u32; CargoType::NUM_CARGO.0 as usize];
+) -> [u32; CargoType::NUM_CARGO.base() as usize] {
+    let mut acceptance = [0_u32; CargoType::NUM_CARGO.base() as usize];
     // SAFETY: Null or the caller's writable mask.
     if let Some(always) = unsafe { always_accepted.as_mut() } {
-        *always = CargoTypes(0);
+        *always = CargoTypes::from_base(0);
     }
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let check = |ok| c.check(ok);
@@ -1164,7 +1164,11 @@ pub unsafe extern "C" fn openttd_rust_station_rect_before_add_tile_abi(
 ) -> u8 {
     let c = unsafe { Ctx::new(c) };
     let mut copy = unsafe { *r };
-    let ok = copy.before_add_tile(TileIndex(tile), StationRectMode(mode), &c);
+    let ok = copy.before_add_tile(
+        TileIndex::from_base(tile),
+        StationRectMode::from_underlying(mode),
+        &c,
+    );
     unsafe { *r = copy };
     u8::from(ok)
 }
@@ -1182,7 +1186,13 @@ pub unsafe extern "C" fn openttd_rust_station_rect_before_add_rect_abi(
 ) -> u8 {
     let c = unsafe { Ctx::new(c) };
     let mut copy = unsafe { *r };
-    let ok = copy.before_add_rect(TileIndex(tile), w, h, StationRectMode(mode), &c);
+    let ok = copy.before_add_rect(
+        TileIndex::from_base(tile),
+        w,
+        h,
+        StationRectMode::from_underlying(mode),
+        &c,
+    );
     unsafe { *r = copy };
     u8::from(ok)
 }
@@ -1214,10 +1224,12 @@ pub unsafe extern "C" fn openttd_rust_station_production_around(
     w: i32,
     h: i32,
     rad: i32,
-    out: *mut [u32; CargoType::NUM_CARGO.0 as usize],
+    out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
     c: *const CatchmentServices,
 ) {
-    let produced = production_around_tiles(TileIndex(tile), w, h, rad, &unsafe { Ctx::new(c) });
+    let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &unsafe {
+        Ctx::new(c)
+    });
     unsafe { *out = produced };
 }
 /// Native `GetAcceptanceAroundTiles`, writing the caller's `CargoArray`.
@@ -1229,13 +1241,18 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
     w: i32,
     h: i32,
     rad: i32,
-    out: *mut [u32; CargoType::NUM_CARGO.0 as usize],
+    out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
     always: *mut u64,
     c: *const CatchmentServices,
 ) {
-    let acceptance = acceptance_around_tiles(TileIndex(tile), w, h, rad, always.cast(), &unsafe {
-        Ctx::new(c)
-    });
+    let acceptance = acceptance_around_tiles(
+        TileIndex::from_base(tile),
+        w,
+        h,
+        rad,
+        always.cast(),
+        &unsafe { Ctx::new(c) },
+    );
     unsafe { *out = acceptance };
 }
 
@@ -1280,7 +1297,7 @@ pub(crate) fn get_platform_length_by_tile(
 ) -> u32 {
     // The native leaves resolve `BaseStation::GetByTile` and the virtual
     // station/waypoint dispatch, preserving native pool identity.
-    let station = (crate::pbs::Pbs::acquire(w.shared).0.station)(tile.0);
+    let station = (crate::pbs::Pbs::acquire(w.shared).0.station)(tile.base());
     // SAFETY: These immutable process-lifetime tables contain only operations.
     let catchment = unsafe { &*(w.shared.station_catchment)() };
     // SAFETY: As above.
@@ -1371,17 +1388,20 @@ mod tests {
         let mut list = StationList::default();
         let p = |n: usize| std::ptr::without_provenance_mut::<BaseStation>(n);
         for id in [7, 3, 9, 3] {
-            list.insert(p(usize::from(id)), StationID(id));
+            list.insert(p(usize::from(id)), StationID::from_base(id));
         }
         assert_eq!(
-            list.entries().iter().map(|e| e.id.0).collect::<Vec<_>>(),
+            list.entries()
+                .iter()
+                .map(|e| e.id.base())
+                .collect::<Vec<_>>(),
             [3, 7, 9]
         );
         let mut seen = Vec::new();
         let raw = &raw mut list;
         unsafe {
             for_each_station(raw, |e| {
-                seen.push(e.id.0);
+                seen.push(e.id.base());
                 (*raw).erase(e.id);
             });
         }
@@ -1394,22 +1414,22 @@ mod tests {
         let mut list = StationList::default();
         let p = |n: usize| std::ptr::without_provenance_mut::<BaseStation>(n);
         for id in [3, 7, 9] {
-            list.insert(p(usize::from(id)), StationID(id));
+            list.insert(p(usize::from(id)), StationID::from_base(id));
         }
         let mut seen = Vec::new();
         let raw = &raw mut list;
         // SAFETY: The list stays live; each copied row's borrow ends before mutation.
         unsafe {
             for_each_station(raw, |entry| {
-                seen.push(entry.id.0);
-                if entry.id == StationID(3) {
+                seen.push(entry.id.base());
+                if entry.id == StationID::from_base(3) {
                     (*raw).erase(entry.id);
                     (*raw).insert(p(33), entry.id);
-                    (*raw).insert(p(1), StationID(1));
-                    (*raw).insert(p(5), StationID(5));
-                    (*raw).erase(StationID(9));
-                } else if entry.id == StationID(7) {
-                    (*raw).insert(p(11), StationID(11));
+                    (*raw).insert(p(1), StationID::from_base(1));
+                    (*raw).insert(p(5), StationID::from_base(5));
+                    (*raw).erase(StationID::from_base(9));
+                } else if entry.id == StationID::from_base(7) {
+                    (*raw).insert(p(11), StationID::from_base(11));
                 }
             });
         }
@@ -1418,7 +1438,7 @@ mod tests {
         assert_eq!(
             list.entries()
                 .iter()
-                .map(|entry| entry.id.0)
+                .map(|entry| entry.id.base())
                 .collect::<Vec<_>>(),
             [1, 3, 5, 7, 11]
         );
@@ -1432,13 +1452,13 @@ mod tests {
             list.insert(IndustryListEntry {
                 distance,
                 industry: p(usize::from(id)),
-                id: IndustryID(id),
+                id: IndustryID::from_base(id),
             });
         }
         let order: Vec<_> = list
             .entries()
             .iter()
-            .map(|e| (e.distance, e.id.0))
+            .map(|e| (e.distance, e.id.base()))
             .collect();
         assert_eq!(order, [(1, 9), (4, 1), (4, 2)]);
         assert_eq!(list.position(p(2)), Some(2));

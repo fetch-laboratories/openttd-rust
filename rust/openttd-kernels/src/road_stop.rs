@@ -128,11 +128,11 @@ fn accessible(s: &Services, mut stop: *mut Stop, v: VehicleRef) -> *mut Stop {
     let movement = crate::movement::table(s);
     let world = crate::map_func::World::new(s);
     while !stop.is_null() {
-        let tile = TileIndex((stops.tile)(stop));
+        let tile = TileIndex::from_base((stops.tile)(stop));
         // The vehicle cannot go to this roadstop (different roadtype)
         if !world.has_tile_any_road_type(
             tile,
-            crate::road_type::RoadTypes((movement.road_compatible)(v)),
+            crate::road_type::RoadTypes::from_base((movement.road_compatible)(v)),
         ) {
             stop = (stops.next)(stop);
             continue;
@@ -154,7 +154,7 @@ pub(crate) fn create() -> *mut State {
     Box::into_raw(Box::new(State {
         status: StatusFlags::from_element(StatusFlag::Bay0Free)
             .set(StatusFlag::Bay1Free)
-            .0,
+            .base(),
         entries: std::ptr::null_mut(),
     }))
 }
@@ -166,7 +166,9 @@ pub(crate) unsafe fn destroy(state: *mut State) {
     unsafe {
         let state = Box::from_raw(state);
         // When we are the head we need to free the entries
-        if StatusFlags(state.status).test(StatusFlag::BaseEntry) && !state.entries.is_null() {
+        if StatusFlags::from_base(state.status).test(StatusFlag::BaseEntry)
+            && !state.entries.is_null()
+        {
             drop(Box::from_raw(state.entries));
         }
     }
@@ -185,11 +187,11 @@ pub unsafe extern "C" fn openttd_rust_road_stop_destroy(state: *mut State) {
 /// `RoadStop::status`.
 pub(crate) fn status(state: *mut State) -> StatusFlags {
     // SAFETY: Live owner; the load ends before any service.
-    unsafe { StatusFlags((*state).status) }
+    unsafe { StatusFlags::from_base((*state).status) }
 }
 fn set_status(state: *mut State, status: StatusFlags) {
     // SAFETY: Live owner, serialized game thread.
-    unsafe { (*state).status = status.0 }
+    unsafe { (*state).status = status.base() }
 }
 fn entries(state: *mut State) -> *mut Entries {
     // SAFETY: Live owner; the load ends before any service.
@@ -254,9 +256,9 @@ pub(crate) fn get_by_tile(
     kind: RoadStopType,
 ) -> (*mut Stop, *mut State) {
     let t = table(s);
-    let mut rs = (t.primary)(tile.0, kind);
+    let mut rs = (t.primary)(tile.base(), kind);
     loop {
-        if (t.tile)(rs) == tile.0 {
+        if (t.tile)(rs) == tile.base() {
             return (rs, (t.state)(rs));
         }
         let next = (t.next)(rs);
@@ -527,7 +529,7 @@ fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, thi
                 vehicles.push(v);
             }
         });
-        tile = TileIndex(tile.0.wrapping_add(offset));
+        tile = tile + offset;
     }
     // SAFETY: As above; each write ends before the next vehicle read.
     unsafe { (*this).occupied = 0 };
@@ -555,7 +557,7 @@ pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State)
         .cast_unsigned();
 
     // Information about the tile north of us
-    let north_tile = TileIndex(xy.0.wrapping_sub(offset));
+    let north_tile = xy - offset;
     let north = is_drive_through_road_stop_continuation(s, xy, north_tile);
     let rs_north = if north {
         get_by_tile(s, north_tile, rst).1
@@ -563,7 +565,7 @@ pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State)
         std::ptr::null_mut()
     };
     // Information about the tile south of us
-    let mut south_tile = TileIndex(xy.0.wrapping_add(offset));
+    let mut south_tile = xy + offset;
     let south = is_drive_through_road_stop_continuation(s, xy, south_tile);
     let mut rs_south = if south {
         get_by_tile(s, south_tile, rst).1
@@ -603,7 +605,7 @@ pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State)
                 }
                 set_entries(rs_south, entries(rs_north));
                 added = added.wrapping_add(1);
-                south_tile = TileIndex(south_tile.0.wrapping_add(offset));
+                south_tile = south_tile + offset;
             }
         } else {
             crate::witness::hit(crate::witness::ROAD_STOP_MAKE_JOIN);
@@ -637,7 +639,7 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
         .cast_unsigned();
 
     // Information about the tile north of us
-    let mut north_tile = TileIndex(xy.0.wrapping_sub(offset));
+    let mut north_tile = xy - offset;
     let north = is_drive_through_road_stop_continuation(s, xy, north_tile);
     let mut rs_north = if north {
         get_by_tile(s, north_tile, rst).1
@@ -646,7 +648,7 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
     };
     let mut rs_north_xy = north_tile;
     // Information about the tile south of us
-    let mut south_tile = TileIndex(xy.0.wrapping_add(offset));
+    let mut south_tile = xy + offset;
     let south = is_drive_through_road_stop_continuation(s, xy, south_tile);
     let mut rs_south = if south {
         get_by_tile(s, south_tile, rst).1
@@ -672,18 +674,18 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
             let base_tile = south_tile;
 
             // Make all (even more) southern stops part of the new entry queue
-            south_tile = TileIndex(south_tile.0.wrapping_add(offset));
+            south_tile = south_tile + offset;
             while is_drive_through_road_stop_continuation(s, base_tile, south_tile) {
                 rs_south = get_by_tile(s, south_tile, rst).1;
                 set_entries(rs_south, entries(rs_south_base));
-                south_tile = TileIndex(south_tile.0.wrapping_add(offset));
+                south_tile = south_tile + offset;
             }
 
             // Find the other end; the northern most tile
             while is_drive_through_road_stop_continuation(s, base_tile, north_tile) {
                 rs_north = get_by_tile(s, north_tile, rst).1;
                 rs_north_xy = north_tile;
-                north_tile = TileIndex(north_tile.0.wrapping_sub(offset));
+                north_tile = north_tile - offset;
             }
 
             // We have to rebuild the entries because we cannot easily determine
@@ -734,15 +736,9 @@ fn check_integrity(s: &Services, xy: TileIndex, state: *mut State, dir: DiagDire
         !is_drive_through_road_stop_continuation(
             s,
             xy,
-            TileIndex(
-                xy.0.wrapping_sub(
-                    map(s)
-                        .offs_by_axis(world.get_drive_through_stop_axis(xy), |ok| {
-                            crate::services_assert::check(ok);
-                        })
-                        .cast_unsigned(),
-                ),
-            ),
+            xy - map(s).offs_by_axis(world.get_drive_through_stop_axis(xy), |ok| {
+                crate::services_assert::check(ok);
+            }),
         )
     });
     let east = dir < DiagDirection::DIAGDIR_SW;
@@ -797,7 +793,12 @@ pub unsafe extern "C" fn openttd_rust_road_stop_check_integrity(
     dir: u8,
 ) {
     // SAFETY: Caller's contract.
-    check_integrity(unsafe { &*s }, TileIndex(xy), state, DiagDirection(dir));
+    check_integrity(
+        unsafe { &*s },
+        TileIndex::from_base(xy),
+        state,
+        DiagDirection::from_underlying(dir),
+    );
 }
 /// # Safety
 /// Live serialized shared table after the ROAD chunk pointers are fixed.
@@ -811,18 +812,18 @@ pub unsafe extern "C" fn openttd_rust_road_stop_after_load(s: *const Services) {
 fn after_load_road_stops(s: &Services) {
     let t = table(s);
     // Construct the drive-through entries before rebuilding their data.
-    let mut index = u32::from(RoadStopID::BEGIN.0);
+    let mut index = u32::from(RoadStopID::BEGIN.base());
     loop {
         let rs = (t.pool_next)(index);
         if rs.state.is_null() {
             break;
         }
-        if crate::map_func::World::new(s).is_drive_through_stop_tile(TileIndex(rs.xy)) {
-            make_drive_through(s, TileIndex(rs.xy), rs.state);
+        if crate::map_func::World::new(s).is_drive_through_stop_tile(TileIndex::from_base(rs.xy)) {
+            make_drive_through(s, TileIndex::from_base(rs.xy), rs.state);
         }
         index = rs.index + 1;
     }
-    index = u32::from(RoadStopID::BEGIN.0);
+    index = u32::from(RoadStopID::BEGIN.base());
     loop {
         let rs = (t.pool_next)(index);
         if rs.state.is_null() {
@@ -830,8 +831,8 @@ fn after_load_road_stops(s: &Services) {
         }
         if status(rs.state).test(StatusFlag::BaseEntry) {
             crate::witness::hit(crate::witness::ROAD_STOP_AFTER_LOAD);
-            rebuild(s, TileIndex(rs.xy), rs.state, true);
-            rebuild(s, TileIndex(rs.xy), rs.state, false);
+            rebuild(s, TileIndex::from_base(rs.xy), rs.state, true);
+            rebuild(s, TileIndex::from_base(rs.xy), rs.state, false);
         }
         index = rs.index + 1;
     }

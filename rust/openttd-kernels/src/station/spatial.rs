@@ -15,7 +15,7 @@ fn table(s: &Services) -> &CatchmentServices {
 /// `Kdtree_StationXYFunc`: the sign tile's X or Y coordinate.
 fn coordinate(c: &CatchmentServices, map: crate::map_func::Map, id: StationID, dim: usize) -> u16 {
     // SAFETY: The catchment table's shared services live for the process.
-    let tile = base_station_base::xy((unsafe { &*c.shared }.base_station)(id.0));
+    let tile = base_station_base::xy((unsafe { &*c.shared }.base_station)(id.base()));
     if dim == 0 {
         map.tile_x(tile) as u16
     } else {
@@ -27,13 +27,13 @@ fn coordinate(c: &CatchmentServices, map: crate::map_func::Map, id: StationID, d
 pub(crate) fn rebuild_station_kdtree(s: &Services) {
     let c = table(s);
     let map = s.map();
-    let mut st = (c.next_station)(u32::from(StationID::BEGIN.0));
+    let mut st = (c.next_station)(u32::from(StationID::BEGIN.base()));
     let ids = std::iter::from_fn(|| {
         if st.is_null() {
             return None;
         }
         let id = (c.id)(st);
-        st = (c.next_station)(u32::from(id.0) + 1);
+        st = (c.next_station)(u32::from(id.base()) + 1);
         Some(id)
     });
     unsafe {
@@ -102,14 +102,14 @@ pub(crate) fn station_move_sign(s: &Services, st: *mut BaseStation, new_xy: Tile
     let station = unsafe { &*commands.station };
     // The virtual `MoveSign` of a waypoint.
     if !(station.is_station)(st) {
-        (commands.waypoint_move_sign)(st, new_xy.0);
+        (commands.waypoint_move_sign)(st, new_xy.base());
         return;
     }
     if base_station_base::xy(st) == new_xy {
         return;
     }
     remove(s, (c.id)(st));
-    (commands.base_move_sign)(st, new_xy.0);
+    (commands.base_move_sign)(st, new_xy.base());
     insert(s, st);
 }
 /// `ModifyStationRatingAround`: forcibly modify station ratings near a given
@@ -127,7 +127,7 @@ pub(crate) fn modify_station_rating_around(
     let station = unsafe { &*commands.station };
     let map = s.map();
     for_all_stations_radius(s, tile, radius, |st| {
-        if CompanyID((station.station_owner)(st)) == owner
+        if CompanyID::from_base((station.station_owner)(st)) == owner
             && map.distance_manhattan(tile, base_station_base::xy(st)) <= radius
         {
             unsafe {

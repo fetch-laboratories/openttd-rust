@@ -29,7 +29,7 @@ pub(crate) unsafe fn get_road_tram_total(
         total = total.wrapping_add(unsafe {
             std::ptr::addr_of!((*this).road)
                 .cast::<u32>()
-                .add(usize::from(rt.0))
+                .add(usize::from(rt.to_underlying()))
                 .read()
         });
     }

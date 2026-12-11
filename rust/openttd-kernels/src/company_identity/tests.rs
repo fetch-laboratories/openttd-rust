@@ -15,7 +15,7 @@ struct Record {
     colour: Colours,
     is_ai: bool,
     last_build_coordinate: TileIndex,
-    livery: [Livery; LiveryScheme::LS_END.0 as usize],
+    livery: [Livery; LiveryScheme::LS_END.to_underlying() as usize],
     name: Vec<u8>,
     name_1: StringID,
     name_2: u32,
@@ -28,13 +28,13 @@ impl Record {
         Self {
             colour,
             is_ai: false,
-            last_build_coordinate: TileIndex(0),
-            livery: [Livery::default(); LiveryScheme::LS_END.0 as usize],
+            last_build_coordinate: TileIndex::from_base(0),
+            livery: [Livery::default(); LiveryScheme::LS_END.to_underlying() as usize],
             name: Vec::new(),
             name_1: STR_SV_UNNAMED,
             name_2: 0,
             president_name: Vec::new(),
-            president_name_1: StringID(0),
+            president_name_1: StringID::from_base(0),
             president_name_2: 0,
         }
     }
@@ -75,7 +75,7 @@ fn leak<T>(value: T) -> &'static T {
 }
 
 extern "C" fn company(company: CompanyID) -> *mut OpenTTDCompany {
-    handle(usize::from(company.0))
+    handle(usize::from(company.base()))
 }
 extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
     let count = COMPANIES.with(|r| r.borrow().len());
@@ -86,7 +86,7 @@ extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
     }
 }
 extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-    CompanyID(u8::try_from(id(c)).unwrap())
+    CompanyID::from_base(u8::try_from(id(c)).unwrap())
 }
 extern "C" fn admin_update(c: *mut OpenTTDCompany) {
     trace(format!("admin {}", id(c)));
@@ -98,7 +98,7 @@ extern "C" fn colour(c: *mut OpenTTDCompany) -> Colours {
     with(c, |r| r.colour)
 }
 extern "C" fn set_colour(c: *mut OpenTTDCompany, value: Colours) {
-    trace(format!("colour {} {}", id(c), value.0));
+    trace(format!("colour {} {}", id(c), value.to_underlying()));
     with(c, |r| r.colour = value);
 }
 extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
@@ -123,7 +123,7 @@ extern "C" fn name_1(c: *mut OpenTTDCompany) -> StringID {
     with(c, |r| r.name_1)
 }
 extern "C" fn set_name_1(c: *mut OpenTTDCompany, value: StringID) {
-    trace(format!("name_1 {} {}", id(c), value.0));
+    trace(format!("name_1 {} {}", id(c), value.base()));
     with(c, |r| r.name_1 = value);
 }
 extern "C" fn name_2(c: *mut OpenTTDCompany) -> u32 {
@@ -223,10 +223,14 @@ fn window(effect: &Window) {
     trace(match *effect {
         Window::InvalidateWindowData(cls, number, data, gui_scope) => format!(
             "InvalidateWindowData {} {} {data} {gui_scope}",
-            cls.0, number.0
+            cls.to_underlying(),
+            number.base()
         ),
         Window::InvalidateWindowClassesData(cls, data, gui_scope) => {
-            format!("InvalidateWindowClassesData {} {data} {gui_scope}", cls.0)
+            format!(
+                "InvalidateWindowClassesData {} {data} {gui_scope}",
+                cls.to_underlying()
+            )
         }
         ref effect => panic!("unexpected window call {effect:?}"),
     });
@@ -236,18 +240,23 @@ fn news(effect: &News) {
         News::GetString(string, params) => format!("GetString {string} {params:?}"),
         News::AiBroadcastNewTextEvent(event, name, skip) => format!(
             "AI {} {} {} {skip}",
-            event.r#type.0,
+            event.r#type.to_underlying(),
             event.company,
             text(name)
         ),
         News::GameNewTextEvent(event, name) => {
-            format!("Game {} {} {}", event.r#type.0, event.company, text(name))
+            format!(
+                "Game {} {} {}",
+                event.r#type.to_underlying(),
+                event.company,
+                text(name)
+            )
         }
         News::CompanyNewsInformation(title, company, other) => {
             // A handle's company; a null `other` is the invalid company.
             let id = |c: *const OpenTTDCompany| {
                 if c.is_null() {
-                    usize::from(CompanyID::INVALID.0)
+                    usize::from(CompanyID::INVALID.base())
                 } else {
                     c.addr() - 1
                 }
@@ -381,7 +390,7 @@ fn run(s: &Services, command: impl Fn(Cost<'_>, DoCommandFlags)) -> FixtureCost 
             crate::command::command_do(
                 s.commands,
                 out,
-                crate::tile_type::TileIndex(0),
+                crate::tile_type::TileIndex::from_base(0),
                 crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
                 |flags| command(out, flags),
             );
@@ -404,8 +413,8 @@ fn rename_president_renames_an_unnamed_company() {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"Alice" });
     });
     assert!(result.ok);
-    let company = STR_COMPANY_NAME.0;
-    let president = STR_PRESIDENT_NAME.0;
+    let company = STR_COMPANY_NAME.base();
+    let president = STR_PRESIDENT_NAME.base();
     assert_eq!(
         take_trace(),
         [
@@ -418,7 +427,7 @@ fn rename_president_renames_an_unnamed_company() {
             format!("Game 33 0 S{company}:0"),
             format!(
                 "InvalidateWindowClassesData {} 1 false",
-                WindowClass::WC_COMPANY.0
+                WindowClass::WC_COMPANY.to_underlying()
             ),
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
@@ -442,14 +451,14 @@ fn rename_president_resets_and_refuses_a_taken_name() {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"" });
     });
     assert!(result.ok);
-    let president = STR_PRESIDENT_NAME.0;
+    let president = STR_PRESIDENT_NAME.base();
     assert_eq!(
         take_trace(),
         [
             "president_name 0 ".to_owned(),
             format!(
                 "InvalidateWindowClassesData {} 1 false",
-                WindowClass::WC_COMPANY.0
+                WindowClass::WC_COMPANY.to_underlying()
             ),
             "MarkWholeScreenDirty".to_owned(),
             "admin 0".to_owned(),
@@ -462,7 +471,7 @@ fn rename_president_resets_and_refuses_a_taken_name() {
         cmd_rename_president(s, out, flags, CmdRenamePresident { text: b"Bob" });
     });
     assert!(!result.ok);
-    assert_eq!(result.message, STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+    assert_eq!(result.message, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
     assert_eq!(take_trace(), Vec::<std::string::String>::new());
     finish();
 }
@@ -529,7 +538,8 @@ extern "C" fn object_services() -> *const crate::objects::ObjectServices {
     leak(objects)
 }
 /// Every `NewGRFCache` variable valid: `(1 << NCVV_END) - 1`.
-const ALL_VALID: u8 = (1 << crate::vehicle_base::NewGRFCacheValidValues::NCVV_END.0) - 1;
+const ALL_VALID: u8 =
+    (1 << crate::vehicle_base::NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1;
 /// Fixture vehicles with the given owners, each with a fully valid `NewGRF` cache.
 fn vehicles(owners: &[CompanyID]) {
     let records: Vec<VehicleRef> = owners
@@ -571,7 +581,11 @@ fn set_company_colour_invalidates_in_order() {
         ],
         1,
     );
-    vehicles(&[CompanyID(0), CompanyID(1), CompanyID(1)]);
+    vehicles(&[
+        CompanyID::from_base(0),
+        CompanyID::from_base(1),
+        CompanyID::from_base(1),
+    ]);
     let saved = crate::company_identity::openttd_rust_company_colours().wrapping_add(1);
     // SAFETY: The process-wide colour cache, serialized by the lock and restored below.
     let earlier = unsafe { saved.read() };
@@ -591,14 +605,18 @@ fn set_company_colour_invalidates_in_order() {
     TRACE_ITERATION.set(false);
     assert!(result.ok);
     // SAFETY: As above.
-    assert_eq!(unsafe { saved.read() }, Colours::COLOUR_GREEN.0);
+    assert_eq!(
+        unsafe { saved.read() },
+        Colours::COLOUR_GREEN.to_underlying()
+    );
     // SAFETY: As above.
     unsafe { saved.write(earlier) };
-    let graph = |cls: WindowClass| format!("InvalidateWindowData {} 0 0 false", cls.0);
+    let graph =
+        |cls: WindowClass| format!("InvalidateWindowData {} 0 0 false", cls.to_underlying());
     assert_eq!(
         take_trace(),
         [
-            format!("colour 1 {}", Colours::COLOUR_GREEN.0),
+            format!("colour 1 {}", Colours::COLOUR_GREEN.to_underlying()),
             "admin 1".to_owned(),
             "ResetVehicleColourMap".to_owned(),
             "MarkWholeScreenDirty".to_owned(),
@@ -611,7 +629,7 @@ fn set_company_colour_invalidates_in_order() {
             "BuildOwnerLegend".to_owned(),
             format!(
                 "InvalidateWindowData {} 0 1 false",
-                WindowClass::WC_SMALLMAP.0
+                WindowClass::WC_SMALLMAP.to_underlying()
             ),
             // The iteration visits the vehicles in index order, each cache still valid until
             // its own vehicle of the current company is visited.
@@ -680,7 +698,7 @@ fn house_map() -> Vec<crate::map_func::BaseTileLayout> {
             m5: 0,
         })
         .collect();
-    base[5].kind = crate::tile_type::TileType::MP_HOUSE.0 << 4;
+    base[5].kind = crate::tile_type::TileType::MP_HOUSE.to_underlying() << 4;
     crate::map_func::fixture::set(
         crate::map_func::TileTypeAllocation {
             base: base.as_ptr(),
@@ -691,7 +709,7 @@ fn house_map() -> Vec<crate::map_func::BaseTileLayout> {
         6,
     );
     let mut town = Box::new(crate::town::State::default());
-    town.simulation.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.0 + 7).unwrap();
+    town.simulation.townnametype = u16::try_from(SPECSTR_TOWNNAME_START.base() + 7).unwrap();
     town.simulation.townnameparts = 0x55;
     TOWN.set(Box::into_raw(town));
     base
@@ -708,10 +726,10 @@ fn generate_company_name_launches_an_ai_company() {
     for ai in [true, false] {
         let mut record = Record::new(Colours::COLOUR_BLUE);
         record.is_ai = ai;
-        record.last_build_coordinate = TileIndex(5);
+        record.last_build_coordinate = TileIndex::from_base(5);
         let s = services(vec![record], 0);
         generate_company_name(s, handle(0));
-        let str = SPECSTR_COMPANY_NAME_START.0 + 7;
+        let str = SPECSTR_COMPANY_NAME_START.base() + 7;
         let mut expected = vec![
             format!("GetString {str} [85]"),
             format!("name_1 0 {str}"),
@@ -724,8 +742,8 @@ fn generate_company_name_launches_an_ai_company() {
             expected.extend([
                 format!(
                     "CompanyNewsInformation {} 0 {}",
-                    STR_NEWS_COMPANY_LAUNCH_TITLE.0,
-                    CompanyID::INVALID.0
+                    STR_NEWS_COMPANY_LAUNCH_TITLE.base(),
+                    CompanyID::INVALID.base()
                 ),
                 "AddNewsItem".to_owned(),
             ]);
@@ -740,13 +758,13 @@ fn generate_company_name_launches_an_ai_company() {
         let expected: Vec<News> = if ai {
             vec![News::News {
                 headline: encoded(
-                    STR_NEWS_COMPANY_LAUNCH_DESCRIPTION.0,
+                    STR_NEWS_COMPANY_LAUNCH_DESCRIPTION.base(),
                     &[Param::S(&name), Param::N(3)],
                 ),
                 r#type: NewsType::CompanyInfo,
                 style: NewsStyle::Company,
                 flags: NewsFlags::default(),
-                ref1: NewsReference::Tile(TileIndex(5)),
+                ref1: NewsReference::Tile(TileIndex::from_base(5)),
                 ref2: NewsReference::None,
                 data: Some(name.clone()),
                 advice_type: crate::news_type::AdviceType::Invalid,
@@ -796,8 +814,8 @@ extern "C" fn livery_cargo_spec(cargo: u8) -> *const crate::cargotype::CargoSpec
 extern "C" fn livery_cargo_classes(cs: *const crate::cargotype::CargoSpec) -> u16 {
     use crate::cargotype::{CargoClass, CargoClasses};
     match cs.addr() - 1 {
-        3 => CargoClasses::from_element(CargoClass::Passengers).0,
-        _ => CargoClasses::from_element(CargoClass::PieceGoods).0,
+        3 => CargoClasses::from_element(CargoClass::Passengers).base(),
+        _ => CargoClasses::from_element(CargoClass::PieceGoods).base(),
     }
 }
 
@@ -828,7 +846,7 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
         (VehicleType::VEH_ROAD, 0),
         (
             VehicleType::VEH_ROAD,
-            EngineMiscFlags::from_element(EngineMiscFlag::RoadIsTram).0,
+            EngineMiscFlags::from_element(EngineMiscFlag::RoadIsTram).base(),
         ),
     ] {
         for cargo in [3, 4] {
@@ -840,7 +858,7 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
             }
             schemes.push(get_engine_livery_scheme(
                 &s,
-                EngineID(0),
+                EngineID::from_base(0),
                 EngineID::INVALID,
                 None,
             ));

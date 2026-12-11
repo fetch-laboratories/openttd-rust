@@ -50,15 +50,15 @@ pub(crate) struct CargoSpecRef<'a> {
 pub(crate) fn cargo_spec_get(s: &Services, cargo_type: CargoType) -> CargoSpecRef<'_> {
     CargoSpecRef {
         s,
-        cs: (s.spec)(cargo_type.0),
+        cs: (s.spec)(cargo_type.base()),
     }
 }
 
 /// `CargoSpec::Iterate`: each valid spec in cargo order. Each slot is looked up and tested
 /// with `IsValid` as the iteration advances, as `Iterator::ValidateIndex` does.
 pub(crate) fn iterate(s: &Services) -> impl Iterator<Item = CargoSpecRef<'_>> {
-    (0..CargoType::NUM_CARGO.0)
-        .map(move |index| cargo_spec_get(s, CargoType(index)))
+    (0..CargoType::NUM_CARGO.base())
+        .map(move |index| cargo_spec_get(s, CargoType::from_base(index)))
         .filter(|cs| cs.is_valid())
 }
 
@@ -94,7 +94,7 @@ impl<'a> CargoSpecRef<'a> {
 
     /// `CargoSpec::label`: unique label of the cargo type.
     pub(crate) fn label(self) -> CargoLabel {
-        CargoLabel((self.s.label)(self.cs))
+        CargoLabel::from_base((self.s.label)(self.cs))
     }
 
     /// `CargoSpec::bitnum`: cargo bit number, is `INVALID_CARGO_BITNUM` for a non-used spec.
@@ -119,7 +119,7 @@ impl<'a> CargoSpecRef<'a> {
 
     /// `CargoSpec::callback_mask`: bitmask of cargo callbacks that have to be called.
     pub(crate) fn callback_mask(self) -> CargoCallbackMasks {
-        CargoCallbackMasks((self.s.callback_mask)(self.cs))
+        CargoCallbackMasks::from_base((self.s.callback_mask)(self.cs))
     }
 
     /// `CargoSpec::current_payment`.
@@ -168,7 +168,7 @@ impl<'a> CargoSpecRef<'a> {
     /// `CargoSpec::Index`: determines index of this cargospec (in the `CargoSpec::array`
     /// array).
     pub(crate) fn index(self) -> CargoType {
-        CargoType((self.s.index)(self.cs))
+        CargoType::from_base((self.s.index)(self.cs))
     }
 
     /// `CargoSpec::IsValid`: tests for validity of this cargospec.
@@ -180,7 +180,7 @@ impl<'a> CargoSpecRef<'a> {
     /// `*insert = std::visit(visitor{}, _default_climate_cargo[l][slot])`: copy the default
     /// cargo of climate slot `slot` into this spec, by index or by label.
     pub(crate) fn copy_default_cargo(self, l: crate::landscape_type::LandscapeType, slot: u8) {
-        (self.s.copy_default_cargo)(self.spec_mut(), l.0, slot);
+        (self.s.copy_default_cargo)(self.spec_mut(), l.to_underlying(), slot);
     }
 
     /// Store `CargoSpec::grffile`: `NewGRF` where `group` belongs to.
@@ -200,27 +200,27 @@ impl<'a> CargoSpecRef<'a> {
 
     /// Store `CargoSpec::name`: name of this type of cargo.
     pub(crate) fn set_name(self, name: StringID) {
-        (self.s.set_name)(self.spec_mut(), name.0);
+        (self.s.set_name)(self.spec_mut(), name.base());
     }
 
     /// Store `CargoSpec::name_single`: name of a single entity of this type of cargo.
     pub(crate) fn set_name_single(self, name_single: StringID) {
-        (self.s.set_name_single)(self.spec_mut(), name_single.0);
+        (self.s.set_name_single)(self.spec_mut(), name_single.base());
     }
 
     /// Store `CargoSpec::units_volume`: name of a single unit of cargo of this type.
     pub(crate) fn set_units_volume(self, units_volume: StringID) {
-        (self.s.set_units_volume)(self.spec_mut(), units_volume.0);
+        (self.s.set_units_volume)(self.spec_mut(), units_volume.base());
     }
 
     /// Store `CargoSpec::quantifier`: text for multiple units of cargo of this type.
     pub(crate) fn set_quantifier(self, quantifier: StringID) {
-        (self.s.set_quantifier)(self.spec_mut(), quantifier.0);
+        (self.s.set_quantifier)(self.spec_mut(), quantifier.base());
     }
 
     /// Store `CargoSpec::abbrev`: two letter abbreviation for this cargo type.
     pub(crate) fn set_abbrev(self, abbrev: StringID) {
-        (self.s.set_abbrev)(self.spec_mut(), abbrev.0);
+        (self.s.set_abbrev)(self.spec_mut(), abbrev.base());
     }
 }
 
@@ -384,12 +384,12 @@ impl SetCargoBitIterator {
     /// Copy the cargo mask for iteration without retaining its owner.
     #[must_use]
     pub const fn new(bitset: crate::cargo_type::CargoTypes) -> Self {
-        Self(crate::bitmath_func::SetBitIterator::new(bitset.0))
+        Self(crate::bitmath_func::SetBitIterator::new(bitset.base()))
     }
 }
 impl Iterator for SetCargoBitIterator {
     type Item = crate::cargo_type::CargoType;
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next().map(crate::cargo_type::CargoType)
+        self.0.next().map(crate::cargo_type::CargoType::from_base)
     }
 }

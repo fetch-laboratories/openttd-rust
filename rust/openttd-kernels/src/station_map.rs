@@ -42,7 +42,7 @@ pub(crate) fn get_station_type(m: &TileTypeAccess, tile: TileIndex) -> Option<St
     reason = "GetStationType's (StationType)GB(t.m6(), 3, 4) keeps the original four-bit value"
 )]
 fn get_station_type_from_fields(fields: &TileFields<'_>) -> StationType {
-    StationType(gb(u32::from(fields.m6()), 3, 4) as u8)
+    StationType::from_underlying(gb(u32::from(fields.m6()), 3, 4) as u8)
 }
 
 /// `IsDock`: is tile `t` a dock tile?
@@ -150,7 +150,7 @@ impl AirportTile<'_> {
     #[inline]
     pub(crate) fn station_index(self) -> StationID {
         match self.fields {
-            Some(fields) => StationID(fields.m2()),
+            Some(fields) => StationID::from_base(fields.m2()),
             None => self.world.get_station_index(self.tile),
         }
     }
@@ -174,7 +174,7 @@ pub(crate) fn station_get_by_tile(
     tile: TileIndex,
     s: &crate::newgrf_airport::Services,
 ) -> *mut crate::station::Station {
-    (s.by_tile)(tile.0)
+    (s.by_tile)(tile.base())
 }
 /// Original `IsHangar` (`station_cmd.cpp`): check whether the given tile is a
 /// hangar, retaining its assertion and airport gate before lookup.
@@ -200,7 +200,7 @@ pub(crate) fn is_hangar_in(
     let spec = crate::station_base::station_airport_get_spec(st, s);
     for i in 0..(s.depot_count)(spec) {
         let offset = (s.depot_offset)(spec, i);
-        if (s.rotated_offset)(st, offset, spec) == tile.0 {
+        if (s.rotated_offset)(st, offset, spec) == tile.base() {
             return true;
         }
     }
@@ -267,8 +267,8 @@ pub(crate) fn get_road_waypoint_roadside(
     tile: TileIndex,
 ) -> Option<crate::road_map::Roadside> {
     require_road_waypoint(m, tile)?;
-    Some(crate::road_map::Roadside(
-        gb(u32::from(m.m3(tile)?), 2, 2) as u8
+    Some(crate::road_map::Roadside::from_underlying(
+        gb(u32::from(m.m3(tile)?), 2, 2) as u8,
     ))
 }
 /// `SetRoadWaypointRoadside`: set the decorations of a road waypoint.
@@ -283,7 +283,7 @@ pub(crate) fn set_road_waypoint_roadside(
 ) -> Option<()> {
     require_road_waypoint(m, tile)?;
     let mut bits = u32::from(m.m3(tile)?);
-    sb(&mut bits, 2, 2, u32::from(rs.0));
+    sb(&mut bits, 2, 2, u32::from(rs.to_underlying()));
     m.set_m3(tile, bits as u8)
 }
 
@@ -338,7 +338,7 @@ impl crate::map_func::World<'_> {
     /// tile takes `IsTileType` and the asserting `IsAirport`.
     #[inline]
     pub(crate) fn airport_tile(&self, t: TileIndex) -> Option<AirportTile<'_>> {
-        if t.0 < self.types.count() {
+        if t < self.types.count() {
             let fields = self.types.fields(t)?;
             return (crate::tile_map::get_tile_type_from_fields(&fields) == TileType::MP_STATION
                 && get_station_type_from_fields(&fields) == StationType::Airport)
@@ -378,7 +378,7 @@ impl crate::map_func::World<'_> {
     pub(crate) fn get_dock_direction(&self, t: TileIndex) -> DiagDirection {
         let gfx = self.get_station_gfx(t);
         self.assert_with(|| self.is_dock(t) && gfx.0 < GFX_DOCK_BASE_WATER_PART);
-        DiagDirection(gfx.0)
+        DiagDirection::from_underlying(gfx.0)
     }
     /// `IsDockWaterPart`: check whether a dock tile is the tile on water.
     pub(crate) fn is_dock_water_part(&self, t: TileIndex) -> bool {
@@ -405,7 +405,7 @@ impl crate::map_func::World<'_> {
     /// `GetDriveThroughStopAxis`: gets the axis of the drive through stop.
     pub(crate) fn get_drive_through_stop_axis(&self, t: TileIndex) -> Axis {
         self.assert_with(|| self.is_drive_through_stop_tile(t));
-        Axis(
+        Axis::from_underlying(
             self.get_station_gfx(t)
                 .0
                 .wrapping_sub(GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET),
@@ -467,7 +467,7 @@ impl crate::map_func::World<'_> {
     #[inline(always)]
     pub(crate) fn get_bay_road_stop_dir(&self, t: TileIndex) -> DiagDirection {
         self.assert_with(|| self.is_bay_road_stop_tile(t));
-        DiagDirection(self.get_station_gfx(t).0)
+        DiagDirection::from_underlying(self.get_station_gfx(t).0)
     }
     /// `GetStationGfx`: get the station graphics of this tile.
     #[allow(clippy::inline_always)]
@@ -481,7 +481,7 @@ impl crate::map_func::World<'_> {
     #[inline(always)]
     pub(crate) fn get_station_index(&self, t: TileIndex) -> StationID {
         self.assert_with(|| self.kind(t) == TileType::MP_STATION);
-        StationID(Self::word(self.types.m2(t)))
+        StationID::from_base(Self::word(self.types.m2(t)))
     }
     /// `IsStationTileBlocked`: is tile `t` a blocked tile?
     #[allow(clippy::inline_always)]
@@ -584,7 +584,7 @@ mod tests {
         ];
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
-                kind: TileType::MP_STATION.0 << 4,
+                kind: TileType::MP_STATION.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -595,7 +595,7 @@ mod tests {
             .collect();
         let extended: Box<[ExtendedTileLayout]> = (0..4)
             .map(|i| ExtendedTileLayout {
-                m6: (types[i].0 << 3) | if i == 2 { 0x83 } else { 0 },
+                m6: (types[i].to_underlying() << 3) | if i == 2 { 0x83 } else { 0 },
                 m7: 0,
                 m8: 0,
             })
@@ -631,7 +631,7 @@ mod tests {
             (1, TrackBits::TRACK_BIT_Y),
             (2, TrackBits::TRACK_BIT_X),
         ] {
-            let t = TileIndex(tile);
+            let t = TileIndex::from_base(tile);
             let m6 = world.types.m6(t).unwrap();
             assert_eq!(
                 world.get_station_reservation_track_bits(t),
@@ -652,9 +652,9 @@ mod tests {
         // bit, as the release build's `AssignBit` does. The reader then fails
         // `HasStationReservation`'s precondition, reads the stored bit and fails
         // `GetRailStationAxis`'s.
-        world.set_rail_station_reservation(TileIndex(3), true);
+        world.set_rail_station_reservation(TileIndex::from_base(3), true);
         assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 1);
-        let _ = world.get_station_reservation_track_bits(TileIndex(3));
+        let _ = world.get_station_reservation_track_bits(TileIndex::from_base(3));
         assert_eq!(take_checks().iter().filter(|&&ok| !ok).count(), 2);
     }
 }
