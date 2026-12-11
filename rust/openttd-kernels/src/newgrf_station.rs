@@ -210,9 +210,10 @@ fn find_rail_station_end(
     let mut orig_type = 0;
     let mut orig_axis = Axis::AXIS_X;
     let sid = world.get_station_index(tile);
+    let commands = commands(world.shared);
 
     if check_type {
-        orig_type = get_custom_station_spec_index(commands(world.shared), tile);
+        orig_type = get_custom_station_spec_index(commands, tile);
     }
     if check_axis {
         orig_axis = world.get_rail_station_axis(tile);
@@ -231,9 +232,7 @@ fn find_rail_station_end(
         if !world.has_station_rail(new_tile) {
             break;
         }
-        if check_type
-            && get_custom_station_spec_index(commands(world.shared), new_tile) != orig_type
-        {
+        if check_type && get_custom_station_spec_index(commands, new_tile) != orig_type {
             break;
         }
         if check_axis && world.get_rail_station_axis(new_tile) != orig_axis {
@@ -1050,13 +1049,14 @@ pub(crate) unsafe fn get_variable(
                 return 0xFFFE;
             }
 
+            let commands = commands(shared);
             let grfid = (s.speclist_grfid)(
                 st,
-                usize::from(get_custom_station_spec_index(commands(shared), this_tile)),
+                usize::from(get_custom_station_spec_index(commands, this_tile)),
             );
 
             let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
-            let index = usize::from(get_custom_station_spec_index(commands(shared), nearby_tile));
+            let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
             if (s.speclist_grfid)(base, index) == grfid {
                 return u32::from((s.speclist_localidx)(base, index));
             }

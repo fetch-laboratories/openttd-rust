@@ -810,7 +810,12 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
         }
         if kind == TileType::MP_INDUSTRY {
-            let i = (c.c.industry_by_id)(world.get_industry_index(tile));
+            let i = crate::industry_map::get_industry_by_tile(
+                &world.types,
+                tile,
+                c.c.industry_by_id,
+                crate::movement::table(c.s).native_assert,
+            );
             // An industry with a neutral station cannot be served by this station.
             if (c.s.station_serve_neutral)() || (c.c.industry_neutral)(i).is_null() {
                 // SAFETY: Live industry owner; immediate mutation.
@@ -1021,8 +1026,13 @@ pub(crate) fn acceptance_around_tiles(
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)((c.c.industry_by_id)(world.get_industry_index(tile)))
-                .is_null()
+            && !(c.c.industry_neutral)(crate::industry_map::get_industry_by_tile(
+                &world.types,
+                tile,
+                c.c.industry_by_id,
+                crate::movement::table(c.s).native_assert,
+            ))
+            .is_null()
         {
             continue;
         }

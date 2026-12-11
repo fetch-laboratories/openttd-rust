@@ -197,6 +197,11 @@ enum Typed {
     Station(*mut StationCargoList),
 }
 impl CargoList {
+    /// `CargoList::count`: the cached item count, which is a vehicle list's `TotalCount`
+    /// and a station list's `AvailableCount`.
+    fn count(&self) -> u32 {
+        self.fields.count
+    }
     pub(crate) fn new(vehicle: bool) -> Self {
         Self {
             fields: Fields::default(),
@@ -1789,7 +1794,7 @@ impl VehicleCargoList {
     }
     /// `VehicleCargoList::TotalCount`: returns sum of cargo, including reserved cargo.
     pub(crate) fn total_count(&self) -> u32 {
-        self.0.fields.count
+        self.0.count()
     }
     /// `VehicleCargoList::ReservedCount`: returns sum of reserved cargo.
     pub(crate) fn reserved_count(&self) -> u32 {
@@ -2171,7 +2176,7 @@ impl StationCargoList {
     /// `StationCargoList::AvailableCount`: returns sum of cargo still available for loading
     /// at the station (i.e. not counting cargo which is already reserved for loading).
     pub(crate) fn available_count(&self) -> u32 {
-        self.0.fields.count
+        self.0.count()
     }
     /// `StationCargoList::MapSize`: the number of the `MultiMap`'s keys.
     pub(crate) fn map_size(&self) -> usize {
@@ -2521,7 +2526,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_import(l: *mut CargoList, input
 #[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_count(l: *const CargoList) -> u32 {
     // SAFETY: The caller's live list.
-    unsafe { (*l).fields.count }
+    unsafe { (*l).count() }
 }
 /// `StationCargoList::ReservedCount`.
 ///

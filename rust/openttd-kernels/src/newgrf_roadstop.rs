@@ -622,13 +622,14 @@ pub(crate) unsafe fn get_variable(
                 return 0xFFFE;
             }
 
+            let commands = commands(shared);
             let grfid = (s.roadstop_speclist_grfid)(
                 st,
-                get_custom_road_stop_spec_index(commands(shared), this_tile) as usize,
+                get_custom_road_stop_spec_index(commands, this_tile) as usize,
             );
 
             let base = base_station_base::get_by_tile(shared, nearby_tile);
-            let index = get_custom_road_stop_spec_index(commands(shared), nearby_tile) as usize;
+            let index = get_custom_road_stop_spec_index(commands, nearby_tile) as usize;
             if (s.roadstop_speclist_grfid)(base, index) == grfid {
                 return u32::from((s.roadstop_speclist_localidx)(base, index));
             }
@@ -1482,9 +1483,10 @@ pub(crate) fn deallocate_spec_from_road_stop(st: *mut BaseStation, specindex: u8
     let shared = s.shared();
 
     /* Check custom road stop tiles if the specindex is still in use */
+    let commands = commands(shared);
     for i in 0..(s.custom_roadstop_tile_data_size)(st) {
         let tile = TileIndex::from_base((s.custom_roadstop_tile_data_tile)(st, i));
-        if get_custom_road_stop_spec_index(commands(shared), tile) == u32::from(specindex) {
+        if get_custom_road_stop_spec_index(commands, tile) == u32::from(specindex) {
             return;
         }
     }
