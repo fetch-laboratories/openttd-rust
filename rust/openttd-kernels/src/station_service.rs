@@ -1781,7 +1781,7 @@ fn reserve_consist(
                 let cargo = l.cargo_list(part);
                 let remaining = cargo.remaining_count();
                 if cap > remaining && may_load_under_exclusive_rights(st, part, w) {
-                    c.reserve(st, part, cargo, cap - remaining, next_station);
+                    c.reserve(st, part, cargo, cap - remaining, next_station, vehicles);
                 }
                 true
             });
@@ -1808,6 +1808,7 @@ fn get_load_amount(
 ) -> u32 {
     // SAFETY: the static base services outlive this synchronous call.
     let vehicle = unsafe { &*l.vehicle };
+    let vehicle_grf = vehicle.newgrf();
     let e = (vehicle.engine)(v);
     let mut load_amount = u32::from(e.info().load_amount());
     /* The default loadamount for mail is 1/4 of the load amount for passengers */
@@ -1823,7 +1824,7 @@ fn get_load_amount(
         {
             /* Use callback 36 */
             cb_load_amount = crate::newgrf_vehicle::get_vehicle_property(
-                vehicle.newgrf(),
+                vehicle_grf,
                 v,
                 crate::newgrf_properties::PropertyID::PROP_VEHICLE_LOAD_AMOUNT,
                 i32::from(crate::newgrf_callbacks::CALLBACK_FAILED),
@@ -1836,7 +1837,7 @@ fn get_load_amount(
         {
             /* Use callback 12 */
             cb_load_amount = crate::newgrf_vehicle::get_vehicle_callback(
-                vehicle.newgrf(),
+                vehicle_grf,
                 crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_LOAD_AMOUNT,
                 0,
                 0,
@@ -1873,7 +1874,7 @@ fn get_load_amount(
     {
         let multiplier = crate::cargotype::cargo_spec_get(
             crate::cargo_registry::services(),
-            v.cargo_type(vehicle.newgrf()),
+            v.cargo_type(vehicle_grf),
         )
         .multiplier();
         load_amount = ceil_div(load_amount.wrapping_mul(u32::from(multiplier)), 0x100);
@@ -1951,9 +1952,9 @@ impl LoadingContext<'_> {
         cargo: VehicleCargo,
         max_move: u32,
         next_station: &[StationID],
+        vehicles: &crate::newgrf_vehicle::Services,
     ) {
-        // SAFETY: The immutable shared vehicle table outlives this entry.
-        let list = self.station_cargo(st, v.cargo_type(unsafe { &*self.l.vehicle }.newgrf()));
+        let list = self.station_cargo(st, v.cargo_type(vehicles));
         // SAFETY: The station's and the vehicle's live lists and the immutable storage table.
         unsafe {
             StationCargoList::reserve(
@@ -2093,6 +2094,7 @@ fn handle_station_refit(
                 part_cargo,
                 u32::from(part.cargo_cap()).wrapping_sub(remaining),
                 next_station,
+                vehicles,
             );
         }
         let remaining = part_cargo.remaining_count();
@@ -2222,6 +2224,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
 
     // SAFETY: The immutable shared vehicle table outlives this entry.
     let vehicle = unsafe { &*l.vehicle };
+    let vehicle_grf = vehicle.newgrf();
     let st = (w.station)(front.last_station_visited().base());
     let next_station = get_next_stopping_station(front, l);
     let next_station = next_station.as_slice();
@@ -2425,7 +2428,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 CargoType::from_base(control.refit_cargo),
                 c,
             );
-            cargo = v.cargo_type(vehicle.newgrf());
+            cargo = v.cargo_type(vehicle_grf);
             ge = unsafe { cp(state, cargo) };
         }
         /* As we're loading here the following link can carry the full capacity of the vehicle. */
@@ -2630,7 +2633,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                  * continue loading, no matter how much mail is in */
                 if (front.vehicle_type() == VehicleType::VEH_AIRCRAFT
                     && is_cargo_in_class(
-                        front.cargo_type(vehicle.newgrf()),
+                        front.cargo_type(vehicle_grf),
                         CargoClasses::from_element(CargoClass::Passengers),
                     )
                     && u32::from(front.cargo_cap()) > l.cargo_list(front).stored_count())
