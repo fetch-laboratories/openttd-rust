@@ -11,6 +11,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from validation_execution import file_lock
+
 from . import configuration, continuation
 from .game import copy_runtime
 from .instructions import Profiling, digest
@@ -376,7 +378,8 @@ def run_simulation(
     staging = out / f".staging-{os.getpid()}" if run else out
     staging.mkdir(exist_ok=True)
     try:
-        builds, binaries = runtime_copies(args, migration, parser, staging)
+        links: dict[str, str] = {}
+        builds, binaries = runtime_copies(args, migration, parser, staging, links)
         if run:
             selected = run.begin(
                 {
@@ -389,6 +392,7 @@ def run_simulation(
                     role: continuation.tree_digests(build)
                     for role, build in builds.items()
                 },
+                links,
             )
             moved = {
                 build: out / build.name for build in dict.fromkeys(builds.values())
@@ -479,19 +483,21 @@ def run_simulation(
     return report
 
 
-def run_options(args: argparse.Namespace, migration: ModuleType) -> dict[str, Any]:
+def run_options(
+    args: argparse.Namespace, migration: ModuleType
+) -> continuation.RunOptions:
     """What a continuing call must repeat: the options that shape a result."""
-    return {
-        "soak": args.soak,
-        "self": args.self,
-        "candidate": str(args.candidate) if args.candidate else None,
-        "frozen_runtimes": str(args.frozen_runtimes) if args.frozen_runtimes else None,
-        "jobs": args.jobs,
-        "limit": args.limit,
-        "timeout": args.timeout,
-        "names": list(args.names),
-        "sanitize": bool(migration.SANITIZE),
-    }
+    return continuation.RunOptions(
+        soak=args.soak,
+        self=args.self,
+        candidate=str(args.candidate) if args.candidate else None,
+        frozen_runtimes=str(args.frozen_runtimes) if args.frozen_runtimes else None,
+        jobs=args.jobs,
+        limit=args.limit,
+        timeout=args.timeout,
+        names=list(args.names),
+        sanitize=bool(migration.SANITIZE),
+    )
 
 
 def print_result(result: Mapping[str, Any], args: argparse.Namespace) -> None:
@@ -520,8 +526,12 @@ def runtime_copies(
     migration: ModuleType,
     parser: argparse.ArgumentParser,
     out: Path,
+    links: dict[str, str],
 ) -> tuple[dict[str, Path], dict[str, Path]]:
-    """Freeze both games and their data in `out` for this call's scenarios."""
+    """Freeze both games and their data in `out` for this call's scenarios.
+    A continued run also captures, under each live tree's lock, the inputs its
+    scenarios link from that tree later (#1213)."""
+    capture = continuation.captured if args.run_dir else lambda build: {}
     builds = {role: out / f"{role}-runtime" for role in ("reference", "candidate")}
     if args.frozen_runtimes:
         if args.self or args.candidate:
@@ -545,6 +555,7 @@ def runtime_copies(
         with migration.reference_lock(shared=True):
             shared = migration.REFERENCE_BUILD.resolve()
             reference = copy_runtime(shared, shared / "openttd", builds["reference"])
+            links.update(capture(shared))
         binaries = {"reference": reference}
         if args.self:
             builds["candidate"], binaries["candidate"] = builds["reference"], reference
@@ -556,8 +567,14 @@ def runtime_copies(
                 parser.error(
                     f"candidate binary {candidate} is missing; run python3 tools/migration.py build"
                 )
-            binaries["candidate"] = copy_runtime(
-                candidate.parent, candidate, builds["candidate"], candidate=True
-            )
+            with file_lock(
+                candidate.parent / ".migration.lock",
+                shared=True,
+                label="candidate capture",
+            ):
+                binaries["candidate"] = copy_runtime(
+                    candidate.parent, candidate, builds["candidate"], candidate=True
+                )
+                links.update(capture(candidate.parent))
             check_counted_build(args, binaries["candidate"], parser)
     return builds, binaries

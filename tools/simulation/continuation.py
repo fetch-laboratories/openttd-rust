@@ -34,13 +34,27 @@ UNFINISHED = "Unfinished:"
 STOPPED = 3
 
 
+class RunOptions(TypedDict):
+    """The child's options that shape a result; a continuing call repeats them."""
+
+    soak: bool
+    self: bool
+    candidate: str | None
+    frozen_runtimes: str | None
+    jobs: int
+    limit: int
+    timeout: int
+    names: list[str]
+    sanitize: bool
+
+
 class RunRecord(TypedDict):
     """`DIR/run.json`: what a continuing call must repeat, and the links."""
 
     version: int
     commit: str
     status: str
-    options: dict[str, Any]
+    options: RunOptions
     scenarios: list[str]
     # Each runtime copy's files by relative path, by role.
     build: dict[str, dict[str, str]]
@@ -81,11 +95,13 @@ def own_group() -> None:
     """Lead a process group of this child and its games, so a stop ends them
     and nothing else. A supervisor that kills its own group no longer reaches
     them, so the child ends its group when its parent goes."""
+    # The supervisor, sampled before leaving its group: one that dies during
+    # the move is still seen to have gone.
+    parent = os.getppid()
     try:
         os.setpgid(0, 0)
     except OSError:
         return
-    parent = os.getppid()
 
     def watch() -> None:
         while os.getppid() == parent:
@@ -169,7 +185,6 @@ class RunDirectory:
         self.begun = False
         self.names: list[str] = []
         self.guard = threading.Lock()
-        self.digests: dict[tuple[str, int, int, int], str] = {}
         self.finished = threading.Event()
 
     @contextlib.contextmanager
@@ -208,21 +223,25 @@ class RunDirectory:
         identity: Mapping[str, Any],
         names: Sequence[str],
         build: Mapping[str, Mapping[str, str]],
+        links: Mapping[str, str],
     ) -> list[str]:
         """Compare with the record, before any file of the run is touched, then
-        clear what a cut left. Returns the scenarios to run, cut ones first."""
+        clear what a cut left. Returns the scenarios to run, cut ones first.
+        `links` are the live trees' link inputs, captured under each tree's
+        lock with its runtime copy."""
         self.names = list(names)
         path = self.folder / RECORD
         if path.is_file():
             record = json.loads(path.read_text())
             compare(record, {**identity, "scenarios": self.names}, build)
+            compare_links(record["links"], links)
         else:
             record = {
                 "version": VERSION,
                 **identity,
                 "scenarios": self.names,
                 "build": {role: dict(files) for role, files in build.items()},
-                "links": {},
+                "links": dict(links),
                 "calls": 0,
             }
         self.record = record = cast(RunRecord, record)
@@ -279,27 +298,50 @@ class RunDirectory:
 
     def native(self, build: Path) -> None:
         """Inside the lock that protects a link or copy from a live build tree:
-        each input the link reads is hashed and compared with the run's. The
-        game executable's first expected digest is its frozen runtime copy's,
-        so a rebuild between the copy and the first link refuses too."""
+        each input the link reads is compared with the run's, which the first
+        call captured with its runtime copies."""
         assert self.record is not None
         with self.guard:
-            for path in link_inputs(build):
-                state = path.stat()
-                key = (str(path), state.st_ino, state.st_size, state.st_mtime_ns)
-                if key not in self.digests:
-                    self.digests[key] = file_digest(path)
-                digest = self.digests[key]
-                role = "candidate" if path.name == "openttd-rust" else "reference"
-                frozen = self.record["build"].get(role, {}).get(path.name)
-                recorded = self.record["links"].setdefault(str(path), frozen or digest)
-                if recorded != digest:
-                    self.finished.set()
-                    stop(
-                        f"{REFUSED} link input {path}: recorded {recorded}, "
-                        f"now {digest}"
-                    )
-            write_json(self.folder / RECORD, self.record)
+            tree = f"{build.resolve()}/"
+            recorded = {
+                path: digest
+                for path, digest in self.record["links"].items()
+                if path.startswith(tree)
+            }
+            changed = changed_links(recorded, captured(build))
+            if changed:
+                self.finished.set()
+                stop(f"{REFUSED} {changed}")
+
+
+def captured(build: Path) -> dict[str, str]:
+    """The digests of a live tree's link inputs. A digest is reused while its
+    file's inode, size and modification time stay the same."""
+    found = {}
+    for path in link_inputs(build):
+        state = path.stat()
+        key = (str(path), state.st_ino, state.st_size, state.st_mtime_ns)
+        if key not in DIGESTS:
+            DIGESTS[key] = file_digest(path)
+        found[str(path)] = DIGESTS[key]
+    return found
+
+
+DIGESTS: dict[tuple[str, int, int, int], str] = {}
+
+
+def changed_links(recorded: Mapping[str, str], now: Mapping[str, str]) -> str | None:
+    for path in sorted(recorded.keys() | now.keys()):
+        if recorded.get(path) != now.get(path):
+            return (
+                f"link input {path}: recorded {recorded.get(path)}, now {now.get(path)}"
+            )
+    return None
+
+
+def compare_links(recorded: Mapping[str, str], now: Mapping[str, str]) -> None:
+    if changed := changed_links(recorded, now):
+        raise Refused(changed)
 
 
 def link_inputs(build: Path) -> list[Path]:

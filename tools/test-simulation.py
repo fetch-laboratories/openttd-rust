@@ -1029,13 +1029,20 @@ class ContinuedRunTests(unittest.TestCase):
             return archive
 
         def changed() -> None:
-            continuation.native_inputs(self.root / "build-rust")
+            # Between the capture with the runtime copies and the first link.
             archive.write_bytes(b"support rebuilt")
             continuation.native_inputs(self.root / "build-rust")
 
         with patch.object(migration, "rust_archive", side_effect=rust_archive):
             lines = self.link_refusal(changed)
-        self.assertIn(str(archive), lines[0])
+            self.assertIn(str(archive), lines[0])
+            # A later call captures it again and refuses before any change.
+            self.during = None
+            kept = self.files()
+            code, output = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn(f"Continue refused: link input {archive}", output)
+        self.assertEqual(self.files(), kept)
 
     def test_windows_imports_the_child_without_fcntl(self) -> None:
         """Review finding 1: `simulate.py platform` imports these modules."""
