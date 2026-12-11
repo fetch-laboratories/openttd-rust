@@ -11,7 +11,7 @@
 /// grouping cargo at a station, over the `unsigned int` GCC and Clang give the enum.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CargoSelector(pub u32);
+pub struct CargoSelector(u32);
 crate::enum_type::impl_underlying!(CargoSelector, u32);
 impl CargoSelector {
     /// Group by origin station.

@@ -21,8 +21,8 @@
 /// is stopping at this road stop.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadVehicleStates(pub u8);
-crate::enum_type::impl_underlying!(RoadVehicleStates, u8);
+pub struct RoadVehicleStates(u8);
+crate::enum_type::impl_underlying!(RoadVehicleStates, u8; to_underlying);
 impl RoadVehicleStates {
     /* Numeric values */
     /// The vehicle is in a depot
@@ -63,19 +63,6 @@ impl RoadVehicleStates {
     /// Only bits 0 and 3 are used to encode the trackdir for road stops
     pub const RVSB_ROAD_STOP_TRACKDIR_MASK: Self = Self(0x09);
 }
-
-/// `RVS_USING_SECOND_BAY` bit number.
-pub const RVS_USING_SECOND_BAY: u8 = RoadVehicleStates::RVS_USING_SECOND_BAY.0;
-/// `RVS_IN_ROAD_STOP` bit number.
-pub const RVS_IN_ROAD_STOP: u8 = RoadVehicleStates::RVS_IN_ROAD_STOP.0;
-/// `RVS_IN_DT_ROAD_STOP` bit number.
-pub const RVS_IN_DT_ROAD_STOP: u8 = RoadVehicleStates::RVS_IN_DT_ROAD_STOP.0;
-/// `RVSB_IN_ROAD_STOP` state mask.
-pub const RVSB_IN_ROAD_STOP: u8 = RoadVehicleStates::RVSB_IN_ROAD_STOP.0;
-/// `RVSB_IN_DEPOT`.
-pub const RVSB_IN_DEPOT: u8 = RoadVehicleStates::RVSB_IN_DEPOT.0;
-/// `RVSB_WORMHOLE`.
-pub const RVSB_WORMHOLE: u8 = RoadVehicleStates::RVSB_WORMHOLE.0;
 
 /* State information about the Road Vehicle controller */
 /// We should enter the next tile

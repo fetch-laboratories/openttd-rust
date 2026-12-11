@@ -10,8 +10,7 @@
 /// Enum used in `PfCalcCost()` to see why was the segment closed.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct EndSegmentReason(pub u8);
-crate::enum_type::impl_underlying!(EndSegmentReason, u8);
+pub(crate) struct EndSegmentReason(u8);
 
 impl EndSegmentReason {
     /* The following reasons can be saved into cached segment */
@@ -57,8 +56,8 @@ impl EndSegmentReason {
 /// `EndSegmentReasons`: `EnumBitSet<EndSegmentReason, uint16_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct EndSegmentReasons(pub u16);
-crate::strong_typedef_type::impl_base!(EndSegmentReasons, u16);
+pub(crate) struct EndSegmentReasons(u16);
+crate::strong_typedef_type::impl_base!(EndSegmentReasons, u16; base);
 
 impl EndSegmentReasons {
     /// The set of the given reasons.

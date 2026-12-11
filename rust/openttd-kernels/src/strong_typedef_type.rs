@@ -15,24 +15,33 @@
 /// `base()` and its constructor, for a `#[repr(transparent)]` wrapper over the integer `$base`.
 ///
 /// `base()` is the original's "only allow conversion to `BaseType` via method"; `from_base` stands
-/// where the original constructs the type from its base integer. The anonymous constants name
-/// both functions, so each has a use from the start.
+/// where the original constructs the type from its base integer. A wrapper names after `;` the
+/// functions it has callers for, each with the configuration that calls it where that is not
+/// every build (`impl_base!(X, u8; base, #[cfg(test)] from_base)`); with no list it has both.
 macro_rules! impl_base {
     ($name:ident, $base:ty) => {
+        $crate::strong_typedef_type::impl_base!($name, $base; base, from_base);
+    };
+    ($name:ident, $base:ty; $($(#[$meta:meta])* $function:ident),+) => {
         impl $name {
-            /// `base()`: the base integer.
-            #[must_use]
-            pub const fn base(self) -> $base {
-                self.0
-            }
-            /// The value whose base integer is `raw`.
-            #[must_use]
-            pub const fn from_base(raw: $base) -> Self {
-                Self(raw)
-            }
+            $($crate::strong_typedef_type::impl_base!(@$function $(#[$meta])* $base);)+
         }
-        const _: fn($name) -> $base = $name::base;
-        const _: fn($base) -> $name = $name::from_base;
+    };
+    (@base $(#[$meta:meta])* $base:ty) => {
+        /// `base()`: the base integer.
+        $(#[$meta])*
+        #[must_use]
+        pub const fn base(self) -> $base {
+            self.0
+        }
+    };
+    (@from_base $(#[$meta:meta])* $base:ty) => {
+        /// The value whose base integer is `raw`.
+        $(#[$meta])*
+        #[must_use]
+        pub const fn from_base(raw: $base) -> Self {
+            Self(raw)
+        }
     };
 }
 pub(crate) use impl_base;

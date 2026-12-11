@@ -421,7 +421,7 @@ fn save_object(control: &mut Control, list: &List) -> Action {
         2 => at(
             control,
             3,
-            action(PUSH_INT, SQInteger::from(list.sorter_type.0)),
+            action(PUSH_INT, SQInteger::from(list.sorter_type.to_underlying())),
         ),
         3 => at(control, 4, action(APPEND, -2)),
         4 => at(
@@ -560,7 +560,7 @@ fn load_object(control: &mut Control, list: &mut List, input: Input) -> Action {
     reason = "LoadObject's static_cast<SorterType>(type) of an SQInteger"
 )]
 fn sorter_type(r#type: SQInteger) -> super::SorterType {
-    super::SorterType(r#type as i32)
+    super::SorterType::from_underlying(r#type as i32)
 }
 
 /// `ScriptList::_get`; Rust drops the leading underscore of the metamethod's name.

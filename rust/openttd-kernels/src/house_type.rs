@@ -9,8 +9,7 @@ pub type HouseClassID = u16;
 /// Randomisation triggers for houses from `house_type.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HouseRandomTrigger(pub u8);
-crate::enum_type::impl_underlying!(HouseRandomTrigger, u8);
+pub struct HouseRandomTrigger(u8);
 
 #[allow(
     non_upper_case_globals,
@@ -27,7 +26,7 @@ impl HouseRandomTrigger {
 /// House randomisation trigger set, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HouseRandomTriggers(pub u8);
+pub struct HouseRandomTriggers(u8);
 crate::strong_typedef_type::impl_base!(HouseRandomTriggers, u8);
 
 impl HouseRandomTriggers {

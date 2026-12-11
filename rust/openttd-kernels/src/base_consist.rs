@@ -10,8 +10,8 @@
 /// Native `VehicleFlag`: Bit numbers in `Vehicle::vehicle_flags`. The values Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleFlag(pub u8);
-crate::enum_type::impl_underlying!(VehicleFlag, u8);
+pub struct VehicleFlag(u8);
+crate::enum_type::impl_underlying!(VehicleFlag, u8; #[cfg(test)] to_underlying);
 impl VehicleFlag {
     /// Vehicle has finished loading.
     pub const LOADING_FINISHED: Self = Self(0);
@@ -36,7 +36,7 @@ impl VehicleFlag {
 /// Native `VehicleFlags`: the set of `VehicleFlag`s over `uint16_t`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct VehicleFlags(pub u16);
+pub struct VehicleFlags(u16);
 crate::strong_typedef_type::impl_base!(VehicleFlags, u16);
 impl VehicleFlags {
     /// `EnumBitSet::Test`: whether `element` is in the set.

@@ -14,13 +14,13 @@
 /// Every underlying byte remains representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Slope(pub u8);
+pub struct Slope(u8);
 crate::enum_type::impl_underlying!(Slope, u8);
 
 /// Native `Foundation` representation; every byte pattern is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Foundation(pub u8);
+pub struct Foundation(u8);
 crate::enum_type::impl_underlying!(Foundation, u8);
 
 /// `VALID_LEVEL_CROSSING_SLOPES`: constant bitset with safe slopes for building a level
@@ -37,7 +37,7 @@ pub const VALID_LEVEL_CROSSING_SLOPES: u32 = (1 << Slope::SLOPE_SEN.0)
 /// Native `Corner`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Corner(pub u8);
+pub struct Corner(u8);
 crate::enum_type::impl_underlying!(Corner, u8);
 
 impl Corner {
@@ -146,4 +146,4 @@ impl Foundation {
     pub const FOUNDATION_INVALID: Self = Self(255);
 }
 
-crate::base_bitset_type::impl_bitset_ops!(Slope);
+crate::base_bitset_type::impl_bitset_ops!(Slope; intersection, complement);

@@ -18,8 +18,8 @@ use crate::window_type::WindowNumber;
 /// Vehicle list type flags, retaining every underlying `uint8_t` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleListType(pub u8);
-crate::enum_type::impl_underlying!(VehicleListType, u8);
+pub struct VehicleListType(u8);
+crate::enum_type::impl_underlying!(VehicleListType, u8; #[cfg(test)] to_underlying, from_underlying);
 
 impl VehicleListType {
     /// Index is the company.

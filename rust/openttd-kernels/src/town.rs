@@ -96,8 +96,7 @@ pub const MAX_TOWN_GROWTH_TICKS: u16 = 930;
 /// Town flags (`town.h`), as bit positions, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownFlag(pub u8);
-crate::enum_type::impl_underlying!(TownFlag, u8);
+pub struct TownFlag(u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownFlag enumerators"
@@ -115,7 +114,7 @@ impl TownFlag {
 /// Set of `TownFlag`s (`town.h`), retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownFlags(pub u8);
+pub struct TownFlags(u8);
 crate::strong_typedef_type::impl_base!(TownFlags, u8);
 impl TownFlags {
     /// Empty native bit set.
@@ -151,8 +150,8 @@ crate::base_bitset_type::impl_bitset_ops!(TownFlags);
 /// values join with their first named Rust user.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownCouncilAttitudes(pub u8);
-crate::enum_type::impl_underlying!(TownCouncilAttitudes, u8);
+pub struct TownCouncilAttitudes(u8);
+crate::enum_type::impl_underlying!(TownCouncilAttitudes, u8; from_underlying);
 impl TownCouncilAttitudes {
     /// Permissive (local authority disabled).
     pub const TOWN_COUNCIL_PERMISSIVE: Self = Self(3);
@@ -162,8 +161,7 @@ impl TownCouncilAttitudes {
 /// Native callers pass the element; Rust indexes the needed-rating table by it.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownRatingCheckType(pub u8);
-crate::enum_type::impl_underlying!(TownRatingCheckType, u8);
+pub struct TownRatingCheckType(u8);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownRatingCheckType enumerators"
@@ -180,9 +178,9 @@ impl TownRatingCheckType {
 /// Town actions of a company (`town.h`), retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownAction(pub u8);
+pub struct TownAction(u8);
 crate::enum_type::impl_underlying!(TownAction, u8);
-crate::enum_type::impl_increment!(TownAction, u8);
+crate::enum_type::impl_increment!(TownAction, u8; range);
 #[allow(
     non_upper_case_globals,
     reason = "original town.h TownAction enumerators"
@@ -211,8 +209,8 @@ impl TownAction {
 /// Native `TownActions`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownActions(pub u8);
-crate::strong_typedef_type::impl_base!(TownActions, u8);
+pub struct TownActions(u8);
+crate::strong_typedef_type::impl_base!(TownActions, u8; base);
 impl TownActions {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);
@@ -507,8 +505,8 @@ pub unsafe extern "C" fn openttd_rust_town_update_radius(state: *mut State) {
 /// Special values for town list window for the data parameter of `InvalidateWindowData`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownDirectoryInvalidateWindowData(pub i32);
-crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32);
+pub struct TownDirectoryInvalidateWindowData(i32);
+crate::enum_type::impl_underlying!(TownDirectoryInvalidateWindowData, i32; to_underlying);
 impl TownDirectoryInvalidateWindowData {
     /// The population of a town changed.
     pub const TDIWD_POPULATION_CHANGE: Self = Self(1);

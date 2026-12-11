@@ -12,8 +12,8 @@ use crate::window_type::WidgetID;
 /// Widgets of the `VehicleViewWindow` class.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleViewWidgets(pub WidgetID);
-crate::enum_type::impl_underlying!(VehicleViewWidgets, WidgetID);
+pub struct VehicleViewWidgets(WidgetID);
+crate::enum_type::impl_underlying!(VehicleViewWidgets, WidgetID; to_underlying);
 
 impl VehicleViewWidgets {
     /// Start or stop this vehicle, and show information about the current state.

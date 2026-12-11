@@ -10,8 +10,8 @@
 /// `LoanCommand`: how a loan command reads its amount.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LoanCommand(pub u8);
-crate::enum_type::impl_underlying!(LoanCommand, u8);
+pub struct LoanCommand(u8);
+crate::enum_type::impl_underlying!(LoanCommand, u8; from_underlying);
 impl LoanCommand {
     /// One `LOAN_INTERVAL`.
     pub const INTERVAL: Self = Self(0);

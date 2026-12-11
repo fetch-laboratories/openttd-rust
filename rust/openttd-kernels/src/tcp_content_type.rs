@@ -7,8 +7,7 @@
 /// `ContentInfo::State`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ContentInfoState(pub u8);
-crate::enum_type::impl_underlying!(ContentInfoState, u8);
+pub struct ContentInfoState(u8);
 
 #[allow(
     non_upper_case_globals,
@@ -107,7 +106,7 @@ pub unsafe extern "C" fn openttd_rust_content_is_valid(info: *const ContentInfo)
 /// Native `ContentType`: these values are database keys. Every underlying byte is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ContentType(pub u8);
+pub struct ContentType(u8);
 crate::enum_type::impl_underlying!(ContentType, u8);
 
 impl ContentType {
@@ -142,7 +141,7 @@ impl ContentType {
 /// Native `PacketContentType`: packet order must not change. Every underlying byte is retained.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PacketContentType(pub u8);
+pub struct PacketContentType(u8);
 crate::enum_type::impl_underlying!(PacketContentType, u8);
 
 impl PacketContentType {
@@ -167,7 +166,7 @@ impl PacketContentType {
 /// Native `ContentID`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ContentID(pub u32);
+pub struct ContentID(u32);
 crate::strong_typedef_type::impl_base!(ContentID, u32);
 
 impl ContentID {

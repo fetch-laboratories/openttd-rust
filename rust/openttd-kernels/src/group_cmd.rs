@@ -4,8 +4,8 @@
 /// Native `AlterGroupMode`: the action for `CmdAlterGroup`, retaining every underlying `u8`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AlterGroupMode(pub u8);
-crate::enum_type::impl_underlying!(AlterGroupMode, u8);
+pub struct AlterGroupMode(u8);
+crate::enum_type::impl_underlying!(AlterGroupMode, u8; from_underlying);
 
 impl AlterGroupMode {
     /// Change group name.

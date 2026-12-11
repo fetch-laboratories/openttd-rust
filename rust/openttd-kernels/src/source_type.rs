@@ -87,7 +87,7 @@ impl Source {
 /// Native `SourceType`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SourceType(pub u8);
+pub struct SourceType(u8);
 crate::enum_type::impl_underlying!(SourceType, u8);
 
 #[allow(
@@ -107,5 +107,5 @@ impl SourceType {
 /// every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SourceID(pub u16);
+pub struct SourceID(u16);
 crate::strong_typedef_type::impl_base!(SourceID, u16);

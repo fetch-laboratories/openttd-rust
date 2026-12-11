@@ -21,7 +21,7 @@ pub const TILE_UNIT_MASK: u32 = TILE_SIZE - 1;
 /// Native `TileIndex` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TileIndex(pub u32);
+pub struct TileIndex(u32);
 crate::strong_typedef_type::impl_base!(TileIndex, u32);
 impl TileIndex {
     /// Native invalid sentinel.
@@ -80,7 +80,7 @@ impl std::ops::AddAssign<crate::map_type::TileIndexDiff> for TileIndex {
 /// Native `TileType`, including unnamed uint8 values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TileType(pub u8);
+pub struct TileType(u8);
 crate::enum_type::impl_underlying!(TileType, u8);
 impl TileType {
     /// Native `MP_CLEAR`.
@@ -116,7 +116,7 @@ pub const DEF_SNOWLINE_HEIGHT: u8 = 10;
 /// Native `TropicZone`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TropicZone(pub u8);
+pub struct TropicZone(u8);
 crate::enum_type::impl_underlying!(TropicZone, u8);
 
 impl TropicZone {

@@ -17,8 +17,7 @@ use crate::vehicle_type::VehicleID;
 /// Type of news (`NewsType`).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NewsType(pub u8);
-crate::enum_type::impl_underlying!(NewsType, u8);
+pub struct NewsType(u8);
 #[allow(non_upper_case_globals, reason = "NewsType enumerator spelling")]
 impl NewsType {
     /// First vehicle arrived for company
@@ -58,8 +57,8 @@ impl NewsType {
 /// Sub type of the `NewsType::Advice` to be able to remove specific news items (`AdviceType`).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AdviceType(pub u8);
-crate::enum_type::impl_underlying!(AdviceType, u8);
+pub struct AdviceType(u8);
+crate::enum_type::impl_underlying!(AdviceType, u8; to_underlying);
 #[allow(non_upper_case_globals, reason = "AdviceType enumerator spelling")]
 impl AdviceType {
     /// Next (order) destination is too far for the aircraft type.
@@ -83,8 +82,7 @@ impl AdviceType {
 /// News Window Styles (`NewsStyle`).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NewsStyle(pub u8);
-crate::enum_type::impl_underlying!(NewsStyle, u8);
+pub struct NewsStyle(u8);
 #[allow(non_upper_case_globals, reason = "NewsStyle enumerator spelling")]
 impl NewsStyle {
     /// Thin news item. (Newspaper with headline and viewport)
@@ -104,8 +102,7 @@ impl NewsStyle {
 /// `NewsFlag::InColour` is set automatically if needed.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NewsFlag(pub u8);
-crate::enum_type::impl_underlying!(NewsFlag, u8);
+pub struct NewsFlag(u8);
 #[allow(non_upper_case_globals, reason = "NewsFlag enumerator spelling")]
 impl NewsFlag {
     /// News item is shown in colour (otherwise it is shown in black & white).
@@ -121,8 +118,7 @@ impl NewsFlag {
 /// `NewsFlags`, an `EnumBitSet<NewsFlag, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct NewsFlags(pub u8);
-crate::strong_typedef_type::impl_base!(NewsFlags, u8);
+pub struct NewsFlags(u8);
 impl NewsFlags {
     /// The set `{flags...}`.
     #[must_use]

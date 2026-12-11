@@ -33,8 +33,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 /// - bits 25-28 %Company number.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoMonitorID(pub u32);
-crate::strong_typedef_type::impl_base!(CargoMonitorID, u32);
+pub struct CargoMonitorID(u32);
 
 /// Map type for storing and updating active cargo monitor numbers and their amounts.
 type CargoMonitorMap = BTreeMap<CargoMonitorID, i32>;

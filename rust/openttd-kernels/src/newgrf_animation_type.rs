@@ -4,7 +4,7 @@
 /// Native `AnimationStatus`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AnimationStatus(pub u8);
+pub struct AnimationStatus(u8);
 crate::enum_type::impl_underlying!(AnimationStatus, u8);
 
 #[allow(

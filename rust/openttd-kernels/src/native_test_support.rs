@@ -838,7 +838,7 @@ impl ProbeShip {
     fn new(probe: &ShipYapfProbe) -> Self {
         let orders = Box::into_raw(Box::new(crate::orders::VehicleOrders {
             current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                r#type: probe.order_type.0,
+                r#type: probe.order_type.to_underlying(),
                 dest: probe.order_destination,
                 ..crate::orders::Order::default()
             }),

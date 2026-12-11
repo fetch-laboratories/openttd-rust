@@ -17,8 +17,8 @@ use crate::table::strings::STR_NULL;
 /// Status of a client, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ClientStatus(pub u8);
-crate::enum_type::impl_underlying!(ClientStatus, u8);
+pub struct ClientStatus(u8);
+crate::enum_type::impl_underlying!(ClientStatus, u8; #[cfg(test)] to_underlying);
 
 impl ClientStatus {
     /// The client is not connected nor active.

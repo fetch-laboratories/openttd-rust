@@ -409,11 +409,7 @@ impl TTDPAircraftMovementStates {
     reason = "field-sized loads of the live aircraft's state and its leaf"
 )]
 fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovementStates {
-    use crate::airport::{
-        AirportMovingDataFlag, ENDLANDING, ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING,
-        HELIPAD1, HELIPAD2, HELIPAD3, HELITAKEOFF, LANDING, STARTTAKEOFF, TAKEOFF, TERM1, TERM2,
-        TERM3, TERM4, TERM5, TERM6, TERM7, TERM8,
-    };
+    use crate::airport::{AirportMovementStates as M, AirportMovingDataFlag};
     type S = TTDPAircraftMovementStates;
     let leaves = s.aircraft();
     let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
@@ -431,8 +427,8 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
     // SAFETY: The station's live state machine; the leaf asserts the position.
     let amdflag = unsafe { (leaves.moving)(afc, pos) }.flags;
 
-    match state {
-        HANGAR => {
+    match M::from_underlying(state) {
+        M::HANGAR => {
             /* The international airport is a special case as helicopters can land in
              * front of the hangar. Helicopters also change their air.state to
              * AirportMovingDataFlag::HeliLower some time before actually descending. */
@@ -459,21 +455,21 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
             S::AMS_TTDP_TO_HANGAR
         }
 
-        TERM1 => {
+        M::TERM1 => {
             if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
                 return S::AMS_TTDP_TO_PAD1;
             }
             S::AMS_TTDP_TO_JUNCTION
         }
 
-        TERM2 => {
+        M::TERM2 => {
             if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
                 return S::AMS_TTDP_TO_PAD2;
             }
             S::AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
         }
 
-        TERM3 | TERM4 | TERM5 | TERM6 | TERM7 | TERM8 => {
+        M::TERM3 | M::TERM4 | M::TERM5 | M::TERM6 | M::TERM7 | M::TERM8 => {
             /* TTDPatch only has 3 terminals, so treat these states the same */
             if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
                 return S::AMS_TTDP_TO_PAD3;
@@ -481,7 +477,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
             S::AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
         }
 
-        HELIPAD1 | HELIPAD2 | HELIPAD3 => {
+        M::HELIPAD1 | M::HELIPAD2 | M::HELIPAD3 => {
             /* Will only occur for helicopters.*/
             if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
                 return S::AMS_TTDP_HELI_LAND_AIRPORT; // Descending.
@@ -493,16 +489,16 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         }
 
         // Moving to takeoff position.
-        TAKEOFF => S::AMS_TTDP_TO_OUTWAY,
+        M::TAKEOFF => S::AMS_TTDP_TO_OUTWAY,
 
         // Accelerating down runway.
-        STARTTAKEOFF => S::AMS_TTDP_TAKEOFF,
+        M::STARTTAKEOFF => S::AMS_TTDP_TAKEOFF,
 
         // Ascent
-        ENDTAKEOFF => S::AMS_TTDP_CLIMBING,
+        M::ENDTAKEOFF => S::AMS_TTDP_CLIMBING,
 
         // Helicopter is moving to take off position.
-        HELITAKEOFF => {
+        M::HELITAKEOFF => {
             if leaves.airport_delta_z(afc) == 0 {
                 if amdflag.test(AirportMovingDataFlag::HELI_RAISE) {
                     S::AMS_TTDP_HELI_TAKEOFF_AIRPORT
@@ -514,7 +510,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
             }
         }
 
-        FLYING => {
+        M::FLYING => {
             if amdflag.test(AirportMovingDataFlag::HOLD) {
                 S::AMS_TTDP_FLIGHT_APPROACH
             } else {
@@ -523,10 +519,10 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         }
 
         // Descent
-        LANDING => S::AMS_TTDP_FLIGHT_DESCENT,
+        M::LANDING => S::AMS_TTDP_FLIGHT_DESCENT,
 
         // On the runway braking
-        ENDLANDING => {
+        M::ENDLANDING => {
             if amdflag.test(AirportMovingDataFlag::BRAKE) {
                 return S::AMS_TTDP_BRAKING;
             }
@@ -535,7 +531,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         }
 
         // Helicoptor is descending.
-        HELILANDING | HELIENDLANDING => {
+        M::HELILANDING | M::HELIENDLANDING => {
             if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
                 if leaves.airport_delta_z(afc) == 0 {
                     S::AMS_TTDP_HELI_LAND_AIRPORT
@@ -591,16 +587,12 @@ impl TTDPAircraftMovementActions {
     reason = "a field-sized load of the live aircraft's state"
 )]
 fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
-    use crate::airport::{
-        ENDLANDING, ENDTAKEOFF, FLYING, HANGAR, HELIENDLANDING, HELILANDING, HELIPAD1, HELIPAD2,
-        HELIPAD3, HELITAKEOFF, LANDING, STARTTAKEOFF, TAKEOFF, TERM1, TERM2, TERM3, TERM4, TERM5,
-        TERM6, TERM7, TERM8,
-    };
+    use crate::airport::AirportMovementStates as M;
     type A = TTDPAircraftMovementActions;
     // SAFETY: A live aircraft's state; one field-sized load.
     let state = unsafe { (*v.aircraft_state()).state };
-    match state {
-        HANGAR => {
+    match M::from_underlying(state) {
+        M::HANGAR => {
             if v.cur_speed() > 0 {
                 A::AMA_TTDP_LANDING_TO_HANGAR
             } else {
@@ -608,7 +600,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
             }
         }
 
-        TERM1 | HELIPAD1 => {
+        M::TERM1 | M::HELIPAD1 => {
             if v.current_order().is_type(OrderType::OT_LOADING) {
                 A::AMA_TTDP_ON_PAD1
             } else {
@@ -616,7 +608,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
             }
         }
 
-        TERM2 | HELIPAD2 => {
+        M::TERM2 | M::HELIPAD2 => {
             if v.current_order().is_type(OrderType::OT_LOADING) {
                 A::AMA_TTDP_ON_PAD2
             } else {
@@ -624,7 +616,7 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
             }
         }
 
-        TERM3 | TERM4 | TERM5 | TERM6 | TERM7 | TERM8 | HELIPAD3 => {
+        M::TERM3 | M::TERM4 | M::TERM5 | M::TERM6 | M::TERM7 | M::TERM8 | M::HELIPAD3 => {
             if v.current_order().is_type(OrderType::OT_LOADING) {
                 A::AMA_TTDP_ON_PAD3
             } else {
@@ -632,20 +624,20 @@ fn map_aircraft_movement_action(v: VehicleRef) -> TTDPAircraftMovementActions {
             }
         }
 
-        TAKEOFF          // Moving to takeoff position
-        | STARTTAKEOFF   // Accelerating down runway
-        | ENDTAKEOFF     // Ascent
-        | HELITAKEOFF => {
+        M::TAKEOFF          // Moving to takeoff position
+        | M::STARTTAKEOFF   // Accelerating down runway
+        | M::ENDTAKEOFF     // Ascent
+        | M::HELITAKEOFF => {
             /* @todo Need to find which terminal (or hangar) we've come from. How? */
             A::AMA_TTDP_PAD1_TO_TAKEOFF
         }
 
-        FLYING => A::AMA_TTDP_IN_FLIGHT,
+        M::FLYING => A::AMA_TTDP_IN_FLIGHT,
 
-        LANDING          // Descent
-        | ENDLANDING     // On the runway braking
-        | HELILANDING
-        | HELIENDLANDING => {
+        M::LANDING          // Descent
+        | M::ENDLANDING     // On the runway braking
+        | M::HELILANDING
+        | M::HELIENDLANDING => {
             /* @todo Need to check terminal we're landing to. Is it known yet? */
             if v.current_order().is_type(OrderType::OT_GOTO_DEPOT) {
                 A::AMA_TTDP_LANDING_TO_HANGAR
@@ -2050,8 +2042,7 @@ impl RandomTriggersBase for VehicleRandomTriggers {
 /// `VehicleResolverObject::WagonOverride`: application of 'wagon overrides'.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WagonOverride(pub u8);
-crate::enum_type::impl_underlying!(WagonOverride, u8);
+pub(crate) struct WagonOverride(u8);
 
 impl WagonOverride {
     /// Resolve no wagon overrides.
@@ -2738,8 +2729,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
 /// `BuildProbabilityType`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BuildProbabilityType(pub u8);
-crate::enum_type::impl_underlying!(BuildProbabilityType, u8);
+pub(crate) struct BuildProbabilityType(u8);
 
 #[allow(non_upper_case_globals)]
 impl BuildProbabilityType {

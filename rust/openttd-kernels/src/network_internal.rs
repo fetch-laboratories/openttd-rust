@@ -32,8 +32,8 @@ use crate::table::strings::{
 /// Status of the clients during joining, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NetworkJoinStatus(pub u8);
-crate::enum_type::impl_underlying!(NetworkJoinStatus, u8);
+pub struct NetworkJoinStatus(u8);
+crate::enum_type::impl_underlying!(NetworkJoinStatus, u8; to_underlying);
 
 impl NetworkJoinStatus {
     /// Native `NETWORK_JOIN_STATUS_CONNECTING`.

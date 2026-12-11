@@ -1600,7 +1600,7 @@ pub(crate) const NUM_ROADSTOPS_PER_GRF: u32 = u16::MAX as u32 - 1;
 /// `RoadStopClassID`, retaining every original uint16 value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopClassID(pub u16);
+pub struct RoadStopClassID(u16);
 crate::enum_type::impl_underlying!(RoadStopClassID, u16);
 impl RoadStopClassID {
     /// The lowest valid value
@@ -1663,7 +1663,7 @@ impl ClassSpec for RoadSpec {
 /// roadstop to be only for busses or for trucks.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopAvailabilityType(pub u8);
+pub struct RoadStopAvailabilityType(u8);
 crate::enum_type::impl_underlying!(RoadStopAvailabilityType, u8);
 impl RoadStopAvailabilityType {
     /// This `RoadStop` is for passenger (bus) stops.
@@ -1680,8 +1680,7 @@ impl RoadStopAvailabilityType {
 /// road.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopDrawMode(pub u8);
-crate::enum_type::impl_underlying!(RoadStopDrawMode, u8);
+pub struct RoadStopDrawMode(u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerators of the original enum class RoadStopDrawMode"
@@ -1697,7 +1696,7 @@ impl RoadStopDrawMode {
 /// `RoadStopDrawModes`, `EnumBitSet<RoadStopDrawMode, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopDrawModes(pub u8);
+pub struct RoadStopDrawModes(u8);
 crate::strong_typedef_type::impl_base!(RoadStopDrawModes, u8);
 impl RoadStopDrawModes {
     /// `BaseBitSet::Test`: whether the element is set.
@@ -1716,8 +1715,7 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopDrawModes {
 /// `RoadStopSpecFlag`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopSpecFlag(pub u8);
-crate::enum_type::impl_underlying!(RoadStopSpecFlag, u8);
+pub struct RoadStopSpecFlag(u8);
 #[allow(
     non_upper_case_globals,
     reason = "the enumerators of the original enum class RoadStopSpecFlag"
@@ -1741,8 +1739,7 @@ impl RoadStopSpecFlag {
 /// `RoadStopSpecFlags`, `EnumBitSet<RoadStopSpecFlag, uint8_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopSpecFlags(pub u8);
-crate::strong_typedef_type::impl_base!(RoadStopSpecFlags, u8);
+pub struct RoadStopSpecFlags(u8);
 impl RoadStopSpecFlags {
     /// `BaseBitSet::Test`: whether the element is set.
     #[must_use]
@@ -1760,8 +1757,7 @@ impl crate::base_bitset_type::BaseBitSet for RoadStopSpecFlags {
 /// `RoadStopView`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadStopView(pub u8);
-crate::enum_type::impl_underlying!(RoadStopView, u8);
+pub struct RoadStopView(u8);
 impl RoadStopView {
     /// Bay road stop, facing Northeast
     pub const RSV_BAY_NE: Self = Self(0);
