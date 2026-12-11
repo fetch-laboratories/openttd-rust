@@ -535,7 +535,9 @@ pub(crate) unsafe fn do_create_new_industry(
             // interesting one.
             let cur_gfx = IndustryGfx::from_base(unsafe { (cons.translated_gfx)(it.gfx) });
             let its = get_industry_tile_spec(cur_gfx);
-            if unsafe { (*its).animation.status != AnimationStatus::NoAnimation.to_underlying() } {
+            if AnimationStatus::from_underlying(unsafe { (*its).animation.status })
+                != AnimationStatus::NoAnimation
+            {
                 crate::animated_tile::add_animated_tile(cur_tile, true);
             }
         }
@@ -574,7 +576,9 @@ pub(crate) unsafe fn do_create_new_industry(
         }
     }
     unsafe {
-        (prod.directory_dirty)(super::IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.0);
+        (prod.directory_dirty)(
+            super::IndustryDirectoryInvalidateWindowData::IDIWD_FORCE_REBUILD.to_underlying(),
+        );
         set_window_dirty(WindowClass::WC_BUILD_INDUSTRY, WindowNumber::from_base(0));
     }
     if !crate::genworld::generating() {

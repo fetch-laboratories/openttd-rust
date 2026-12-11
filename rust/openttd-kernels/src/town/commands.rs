@@ -4,7 +4,7 @@
 use super::founding::FoundingServices;
 use super::{Engine, State, TownAction, TownActions, TownID, TownRef, engine};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::{CompanyID, Owner};
+use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::Map;
 use crate::movement::native_assert;
@@ -273,7 +273,7 @@ impl<'a> Commands<'a> {
             let c = unsafe { &*self.f.command };
             let avail = crate::company::get_available_money(c.shared, c.finance, cid);
             // Check the action bits for validity and if they are valid add them.
-            for cur in (0..TownAction::End.0).map(TownAction) {
+            for cur in (0..TownAction::End.to_underlying()).map(TownAction::from_underlying) {
                 // Is the company prohibited from bribing?
                 if cur == TownAction::Bribe {
                     // Company can't bribe if setting is disabled.
@@ -312,7 +312,7 @@ impl<'a> Commands<'a> {
                 }
                 // Is the company not able to build a statue?
                 if cur == TownAction::BuildStatue
-                    && unsafe { (*t.state).simulation.statues } & (1 << cid.base()) != 0
+                    && CompanyMask::from_base(unsafe { (*t.state).simulation.statues }).test(cid)
                 {
                     continue;
                 }
@@ -433,11 +433,11 @@ impl<'a> Commands<'a> {
     }
     /// Perform the "bribe" town action (`TownActionBribe`) when executing.
     fn town_action_bribe(&self, t: TownRef) {
-        let company = (self.shared.current_company)();
+        let company = CompanyID::from_base((self.shared.current_company)());
         if crate::random_func::chance16_i(1, 14, self.shared.random()) {
             // Set as unwanted for 6 months.
             unsafe {
-                (*t.state).simulation.unwanted[usize::from(company)] = 6;
+                (*t.state).simulation.unwanted[usize::from(company.base())] = 6;
             }
             // Set all close by station ratings to 0.
             let mut from = 0;
@@ -448,7 +448,7 @@ impl<'a> Commands<'a> {
                 }
                 from = st.next;
                 if (self.s.station_town)(st.shell) == t.shell
-                    && (self.s.station_owner)(st.shell) == company
+                    && CompanyID::from_base((self.s.station_owner)(st.shell)) == company
                 {
                     let owner = (self.s.station_activity_owner)(st.shell.cast());
                     // SAFETY: Station stays live; its canonical Rust owner owns all 64 cargo slots.
@@ -473,11 +473,11 @@ impl<'a> Commands<'a> {
             }
             // Decrease by a lot! ChangeTownRating is only for stuff in demolishing.
             // Bribe failure should be independent of any cheat settings.
-            if i32::from(unsafe { (*t.state).simulation.ratings[usize::from(company)] })
+            if i32::from(unsafe { (*t.state).simulation.ratings[usize::from(company.base())] })
                 > RATING_BRIBE_DOWN_TO
             {
                 unsafe {
-                    (*t.state).simulation.ratings[usize::from(company)] =
+                    (*t.state).simulation.ratings[usize::from(company.base())] =
                         RATING_BRIBE_DOWN_TO as i16;
                 }
                 (unsafe { &*self.f.growth }.dirty_authority)(u32::from(t.id.base()));
@@ -495,7 +495,7 @@ impl<'a> Commands<'a> {
                         shell: t.shell,
                     },
                     super::RatingChange {
-                        company: CompanyID::from_base(company),
+                        company,
                         add: RATING_BRIBE_UP_STEP,
                         maximum: RATING_BRIBE_MAXIMUM,
                         flags: DoCommandFlags::from_element(DoCommandFlag::Execute),
@@ -507,8 +507,9 @@ impl<'a> Commands<'a> {
                     },
                 );
             }
-            if unsafe { (*t.state).simulation.exclusivity } != company
-                && unsafe { (*t.state).simulation.exclusivity } != CompanyID::INVALID.base()
+            if CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity }) != company
+                && CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity })
+                    != CompanyID::INVALID
             {
                 unsafe {
                     (*t.state).simulation.exclusivity = CompanyID::INVALID.base();
@@ -524,11 +525,7 @@ impl<'a> Commands<'a> {
     /// ends. If either adjacent tile belongs to the town then it will be assumed that the
     /// town built the bridge.
     fn test_town_owns_bridge(&self, tile: TileIndex, t: TownRef) -> bool {
-        if !crate::tile_map::is_tile_owner(
-            self.shared,
-            TileIndex::from_base(tile.base()),
-            crate::company_type::Owner::TOWN,
-        ) {
+        if !crate::tile_map::is_tile_owner(self.shared, tile, crate::company_type::Owner::TOWN) {
             return false;
         }
         let adjacent = tile
@@ -541,11 +538,7 @@ impl<'a> Commands<'a> {
             );
         let owns = |at: TileIndex| {
             self.tile_type(at) == TileType::MP_ROAD
-                && crate::tile_map::is_tile_owner(
-                    self.shared,
-                    TileIndex::from_base(at.base()),
-                    crate::company_type::Owner::TOWN,
-                )
+                && crate::tile_map::is_tile_owner(self.shared, at, crate::company_type::Owner::TOWN)
                 && TownID::from_base((self.shared.town_index)(at.base())) == t.id
         };
         if owns(adjacent) {
@@ -683,12 +676,13 @@ impl<'a> Commands<'a> {
 /// Get cost factors for a `TownAction` (`GetTownActionCost`).
 fn get_town_action_cost(action: TownAction) -> u8 {
     // Factor in the cost of each town action.
-    const TOWN_ACTION_COSTS: [u8; TownAction::End.0 as usize] = [2, 4, 9, 35, 48, 53, 117, 175];
-    TOWN_ACTION_COSTS[usize::from(action.0)]
+    const TOWN_ACTION_COSTS: [u8; TownAction::End.to_underlying() as usize] =
+        [2, 4, 9, 35, 48, 53, 117, 175];
+    TOWN_ACTION_COSTS[usize::from(action.to_underlying())]
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_town_action_cost(action: u8) -> u8 {
-    get_town_action_cost(TownAction(action))
+    get_town_action_cost(TownAction::from_underlying(action))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_action_mask(
@@ -698,7 +692,7 @@ pub unsafe extern "C" fn openttd_rust_town_action_mask(
 ) -> u8 {
     unsafe { Commands::new(s) }
         .get_mask_of_town_actions(CompanyID::from_base(cid), t)
-        .0
+        .base()
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_town_cargo_goal(
@@ -991,7 +985,7 @@ pub(crate) unsafe fn cmd_expand_town(
     let id = town_id.base();
     let c = unsafe { Commands::new(s) };
     if (!(unsafe { &*c.f.growth }.environment.editor)() && c.current_company() != CompanyID::DEITY)
-        || modes.base() == 0
+        || modes.none()
     {
         c.error(out);
         return;
@@ -1059,7 +1053,7 @@ pub unsafe extern "C" fn openttd_rust_town_action(
 ) {
     let cmd = CmdDoTownAction {
         town_id: TownID::from_base(id),
-        action: TownAction(action),
+        action: TownAction::from_underlying(action),
     };
     unsafe { cmd_do_town_action(s, out, DoCommandFlags::from_base(flags), cmd) };
 }
@@ -1084,7 +1078,7 @@ pub(crate) unsafe fn cmd_do_town_action(
     let c = unsafe { Commands::new(s) };
     let t = c.resolve(town_id);
     if t.shell.is_null()
-        || action.0 >= TownAction::End.0
+        || action.to_underlying() >= TownAction::End.to_underlying()
         || !c
             .get_mask_of_town_actions(c.current_company(), t)
             .test(action)
@@ -1129,8 +1123,8 @@ impl Commands<'_> {
                         self.shared,
                         unsafe { super::position(t.state) },
                         self.current_company(),
-                        [0x40, 0x70, 0xA0][usize::from(action.0)],
-                        [10, 15, 20][usize::from(action.0)],
+                        [0x40, 0x70, 0xA0][usize::from(action.to_underlying())],
+                        [10, 15, 20][usize::from(action.to_underlying())],
                     );
                 }
             }
@@ -1174,7 +1168,8 @@ impl Commands<'_> {
             TownAction::BuyRights => {
                 // Check if it's allowed to buy the rights.
                 if !(self.s.exclusive_rights)()
-                    || unsafe { (*t.state).simulation.exclusivity } != CompanyID::INVALID.base()
+                    || CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity })
+                        != CompanyID::INVALID
                 {
                     self.error(out);
                     return false;

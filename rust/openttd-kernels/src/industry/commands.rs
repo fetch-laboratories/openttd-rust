@@ -61,7 +61,7 @@ pub(crate) fn cmd_industry_set_flags(
     if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
-            (*owner).fields.ctlflags = args.ctlflags.0;
+            (*owner).fields.ctlflags = args.ctlflags.base();
         }
     }
     true
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn openttd_rust_industry_set_flags_command_abi(
         DoCommandFlags::from_base(flags),
         CmdIndustrySetFlags {
             ind_id: IndustryID::from_base(id),
-            ctlflags: IndustryControlFlags(value),
+            ctlflags: IndustryControlFlags::from_base(value),
         },
         unsafe { &*services },
     ))
@@ -119,7 +119,7 @@ pub(crate) fn cmd_industry_set_production(
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
             (*owner).fields.ctlflags |=
-                IndustryControlFlags::from_element(IndustryControlFlag::ExternalProdLevel).0;
+                IndustryControlFlags::from_element(IndustryControlFlag::ExternalProdLevel).base();
             (*owner).fields.prod_level = args.prod_level;
         }
         super::recompute_production_multipliers(owner, production);

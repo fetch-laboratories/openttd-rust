@@ -354,8 +354,8 @@ pub(crate) fn animate_tile_industry(
     t: &TileServices,
 ) {
     let gfx = t.get_industry_gfx(tile);
-    if unsafe { (*get_industry_tile_spec(gfx)).animation.status }
-        != AnimationStatus::NoAnimation.to_underlying()
+    if AnimationStatus::from_underlying(unsafe { (*get_industry_tile_spec(gfx)).animation.status })
+        != AnimationStatus::NoAnimation
     {
         animate_new_industry_tile(tile, t);
         return;
@@ -456,8 +456,7 @@ fn make_industry_tile_bigger(
             // Do not require an industry tile to be after the first two GFX_OILRIG_1 tiles
             // (like the default oil rig). Do a proper check to ensure the tiles belong to
             // the same industry and based on that build the oil rig's station.
-            let other =
-                TileIndex::from_base(tile.base().wrapping_add(map.diff(0, 1).cast_unsigned()));
+            let other = tile + map.diff(0, 1);
             if crate::map_func::World::new(s.shared()).is_tile_type(other, TileType::MP_INDUSTRY)
                 && t.get_industry_gfx(other) == IndustryGfx::GFX_OILRIG_1
                 && unsafe { (t.industry_index)(tile.base()) == (t.industry_index)(other.base()) }

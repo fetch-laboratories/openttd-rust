@@ -1722,8 +1722,7 @@ impl Engine<'_> {
     }
     /// `TerraformTownTile`.
     fn terraform_town_tile(&self, tile: TileIndex, edges: Slope, dir: bool) -> bool {
-        crate::map_func::World::new(self.services)
-            .assert_with(|| tile.base() < self.services.map_size());
+        crate::map_func::World::new(self.services).assert_with(|| tile < self.services.map_size());
 
         let r = self.cmd_terraform_land(DC_AUTO_NO_WATER, tile, edges, dir);
         if !r.success || r.cost >= ((self.leaves.terraform_price)() + 2) * 8 {
@@ -1735,7 +1734,7 @@ impl Engine<'_> {
     /// `LevelTownLand`.
     fn level_town_land(&self, tile: TileIndex) {
         let world = crate::map_func::World::new(self.services);
-        world.assert_with(|| tile.base() < self.services.map_size());
+        world.assert_with(|| tile < self.services.map_size());
 
         /* Don't terraform if land is plain or if there's a house there. */
         if world.is_tile_type(tile, TileType::MP_HOUSE) {
@@ -1820,18 +1819,12 @@ impl Engine<'_> {
         let mut counter = 0; // counts the house neighbour tiles
 
         /* Check the tiles E,N,W and S of the current tile for houses */
-        for dir in
-            DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
-        {
+        for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             /* Count both void and house tiles for checking whether there
              * are enough houses in the area. This to make it likely that
              * houses get build up to the edge of the map. */
             if matches!(
-                world.kind(self.map().tile_add_by_diag_dir(
-                    tile,
-                    DiagDirection::from_underlying(dir),
-                    self.check()
-                )),
+                world.kind(self.map().tile_add_by_diag_dir(tile, dir, self.check())),
                 TileType::MP_HOUSE | TileType::MP_VOID
             ) {
                 counter += 1;
@@ -1859,7 +1852,7 @@ impl Engine<'_> {
     ) -> bool {
         let world = crate::map_func::World::new(self.services);
         let delta = self.map().tile_offs_by_diag_dir(road_dir, self.check()); // +1 tile in the direction of the road
-        let next_tile = TileIndex::from_base(tile.base().wrapping_add_signed(delta)); // The tile beyond which must be connectable to the target tile
+        let next_tile = tile + delta; // The tile beyond which must be connectable to the target tile
         let rt = self.get_town_road_type();
         /* Before we try anything, make sure the tile is on the map and not the void. */
         if !self.is_valid_tile(next_tile) {
@@ -2232,7 +2225,7 @@ impl Engine<'_> {
         let mut rcmd; // RoadBits for the road construction command
         let tile = *tile_ptr; // The main tile on which we base our growth
 
-        world.assert_with(|| tile.base() < self.services.map_size());
+        world.assert_with(|| tile < self.services.map_size());
 
         let layout = self.layout();
         if cur_rb == RoadBits::ROAD_NONE {
@@ -2306,7 +2299,7 @@ impl Engine<'_> {
                 }
                 _ => crate::services_assert::not_reached(),
             }
-        } else if target_dir.to_underlying() < DiagDirection::DIAGDIR_END.to_underlying()
+        } else if target_dir < DiagDirection::DIAGDIR_END
             && cur_rb
                 & diag_dir_to_road_bits(reverse_diag_dir(target_dir, self.check()), self.check())
                 == RoadBits::ROAD_NONE
@@ -2496,7 +2489,7 @@ impl Engine<'_> {
          */
         let mut target_dir = DiagDirection::DIAGDIR_END; // The direction in which we want to extend the town
 
-        world.assert_with(|| tile.base() < self.services.map_size());
+        world.assert_with(|| tile < self.services.map_size());
 
         /* Number of times to search.
          * Better roads, 2X2 and 3X3 grid grow quite fast so we give
@@ -2727,12 +2720,8 @@ impl Engine<'_> {
         if !self.check_build_house_same_z(tile, z, noslope) {
             return false;
         }
-        for d in
-            DiagDirection::DIAGDIR_SE.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
-        {
-            tile += self
-                .map()
-                .tile_offs_by_diag_dir(DiagDirection::from_underlying(d), self.check());
+        for d in DiagDirection::range(DiagDirection::DIAGDIR_SE, DiagDirection::DIAGDIR_END) {
+            tile += self.map().tile_offs_by_diag_dir(d, self.check());
             if !self.check_build_house_same_z(tile, z, noslope) {
                 return false;
             }
@@ -2781,22 +2770,21 @@ impl Engine<'_> {
     ) -> bool {
         let mut tile2 = *tile;
         // 'd' goes through DIAGDIR_SE, DIAGDIR_SW, DIAGDIR_NW, DIAGDIR_END
-        for d in
-            DiagDirection::DIAGDIR_SE.to_underlying()..=DiagDirection::DIAGDIR_END.to_underlying()
-        {
+        let mut d = DiagDirection::DIAGDIR_SE;
+        loop {
             if self.town_layout_allows_2x2_house_here(tile2, modes)
                 && self.check_free_2x2_area(tile2, maxz, noslope)
             {
                 *tile = tile2;
                 return true;
             }
-            if d == DiagDirection::DIAGDIR_END.to_underlying() {
+            if d == DiagDirection::DIAGDIR_END {
                 break;
             }
-            tile2 += self.map().tile_offs_by_diag_dir(
-                reverse_diag_dir(DiagDirection::from_underlying(d), self.check()),
-                self.check(),
-            ); // go clockwise
+            tile2 += self
+                .map()
+                .tile_offs_by_diag_dir(reverse_diag_dir(d, self.check()), self.check()); // go clockwise
+            d.increment();
         }
         false
     }

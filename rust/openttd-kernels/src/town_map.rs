@@ -14,13 +14,7 @@ use crate::town::house::HouseServices;
 /// One observation reads `IsHouseCompleted(t)` and, for a completed house, `t.m5()`.
 pub fn increment_house_age(s: &crate::services::Services, h: &HouseServices, t: TileIndex) {
     let world = crate::map_func::World::new(s);
-    world.assert_with(|| {
-        crate::tile_map::is_tile_type(
-            s,
-            TileIndex::from_base(t.base()),
-            crate::tile_type::TileType::MP_HOUSE,
-        )
-    });
+    world.assert_with(|| crate::tile_map::is_tile_type(s, t, crate::tile_type::TileType::MP_HOUSE));
     let house = (h.age)(t.base());
     if house.completed && house.age < 0xFF {
         (h.set_age)(t.base(), house.age + 1);

@@ -1354,10 +1354,8 @@ fn change_industry_production(
     if !callback_enabled
         && obs.life.test(IndustryLifeType::Processing)
         && unsafe {
-            crate::timer_game_common::economy_year()
-                .base()
-                .wrapping_sub((*state).last_prod_year)
-                >= PROCESSING_INDUSTRY_ABANDONMENT_YEARS.base()
+            crate::timer_game_common::economy_year().minus((*state).last_prod_year)
+                >= PROCESSING_INDUSTRY_ABANDONMENT_YEARS
         }
         && crate::random_func::chance16(svc.shared(), 1, if original_economy { 2 } else { 180 })
     {
@@ -1471,7 +1469,7 @@ fn change_industry_production_news(
         add_tile_news_item(
             &headline,
             nt,
-            TileIndex::from_base(tile.base().wrapping_add_signed(diff)),
+            tile + diff,
             crate::station_type::StationID::INVALID,
         );
     } else {
@@ -2016,7 +2014,7 @@ fn setup_farm_field_fence(
             }
             (s.shared().set_fence)(tile.base(), side, u32::from(or));
         }
-        tile = TileIndex::from_base(tile.base().wrapping_add(diff));
+        tile = tile + diff;
         size -= 1;
         if size == 0 {
             break;

@@ -342,11 +342,7 @@ impl<'a> House<'a> {
     }
     /// `IsTileType(tile, MP_HOUSE)`.
     fn is_house_tile(&self, tile: TileIndex) -> bool {
-        is_tile_type(
-            self.s,
-            TileIndex::from_base(tile.base()),
-            crate::tile_type::TileType::MP_HOUSE,
-        )
+        is_tile_type(self.s, tile, crate::tile_type::TileType::MP_HOUSE)
     }
     /// `tile + TileDiffXY(x, y)`.
     fn tile_diff_xy(&self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
@@ -488,13 +484,13 @@ impl<'a> House<'a> {
             let fields = &raw mut (*town.state).simulation;
             (*fields).num_houses = (*fields).num_houses.wrapping_sub(1);
             // Clear flags for houses that only may exist once/town.
-            let mut town_flags = TownFlags((*town.state).growth.flags);
+            let mut town_flags = TownFlags::from_base((*town.state).growth.flags);
             if flags.test(BuildingFlag::IsChurch) {
                 town_flags.reset(TownFlag::HasChurch);
-                (*town.state).growth.flags = town_flags.0;
+                (*town.state).growth.flags = town_flags.base();
             } else if flags.test(BuildingFlag::IsStadium) {
                 town_flags.reset(TownFlag::HasStadium);
-                (*town.state).growth.flags = town_flags.0;
+                (*town.state).growth.flags = town_flags.base();
             }
         }
         // Do the actual clearing of tiles.
@@ -909,7 +905,8 @@ impl<'a> House<'a> {
         let cur_company = (self.l.exchange_company)(u32::from(CompanyID::TOWN.base()));
         // SAFETY: Immediate owner reads/writes in source short-circuit order;
         // each access ends before the next service.
-        let growing = TownFlags(unsafe { (*t.state).growth.flags }).test(TownFlag::IsGrowing);
+        let growing =
+            TownFlags::from_base(unsafe { (*t.state).growth.flags }).test(TownFlag::IsGrowing);
         if flags.any(BuildingFlags::BUILDING_HAS_1_TILE)
             && growing
             && self.can_delete_house(t, tile, house_id)
@@ -1070,7 +1067,7 @@ impl<'a> House<'a> {
             let current =
                 i32::from(unsafe { (*t.state).simulation.ratings[usize::from(company.base())] });
             if rating > current
-                && TownCouncilAttitudes(crate::town::council_tolerance(self.s))
+                && TownCouncilAttitudes::from_underlying(crate::town::council_tolerance(self.s))
                     != TownCouncilAttitudes::TOWN_COUNCIL_PERMISSIVE
             {
                 witness::hit(W_CLEAR_REFUSED);

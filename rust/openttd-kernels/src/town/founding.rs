@@ -647,9 +647,7 @@ pub(crate) unsafe fn cmd_found_town(
     observed!(crate::command_func::cmd_error(crate::services::Cost(
         result, f.cost
     )));
-    if size.to_underlying() >= TownSize::TSZ_END.to_underlying()
-        || layout.to_underlying() >= TownLayout::NUM_TLS.to_underlying()
-    {
+    if size >= TownSize::TSZ_END || layout >= TownLayout::NUM_TLS {
         w::hit(w::TOWN_INVALID);
         return;
     }
@@ -1038,7 +1036,7 @@ pub(crate) unsafe fn cmd_rename_town(
         observed!(invalidate_window_data(
             WindowClass::WC_TOWN_DIRECTORY,
             WindowNumber::from_base(0),
-            TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.0,
+            TownDirectoryInvalidateWindowData::TDIWD_FORCE_RESORT.to_underlying(),
             false
         ));
         observed!((f.s.clear_station_names)());
