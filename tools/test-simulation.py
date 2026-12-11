@@ -1045,6 +1045,325 @@ class ContinuedRunTests(unittest.TestCase):
         self.assertEqual(len(list(root.iterdir())), 11)
 
 
+class ReferenceCountTests(unittest.TestCase):
+    """A reference count is served once two measurements agree (#1213)."""
+
+    IDENTITY = {"compatible": "reference-identity", "executable": "e"}
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.common = self.root / "common"
+        for patcher in (
+            patch.object(migration, "COMMON_LOCAL", self.common),
+            patch.object(ir, "identity", return_value=self.IDENTITY),
+            patch.object(ir, "select_valgrind", return_value=Path("valgrind")),
+            patch.object(ir, "profiled", return_value=["profiled"]),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        key = ir.digest(self.IDENTITY)
+        self.cache = self.common / "instruction-cache" / f"{key}.json"
+        self.entry = self.common / "instruction-counts" / f"{key}.json"
+
+    def prepare(self) -> tuple[bool, dict[str, simulate.Run]]:
+        runs = {}
+        for role in ("reference", "candidate"):
+            folder = self.root / role
+            folder.mkdir(exist_ok=True)
+            command, info = ir.prepare(
+                cast(simulate.Scenario, {"name": "speed"}),
+                [role],
+                Path(role),
+                folder,
+                folder,
+                {},
+                role == "reference",
+            )
+            runs[role] = cast(simulate.Run, {"dir": folder, "instructions": info})
+            if role == "reference":
+                profiled = command == ["profiled"]
+        return profiled, runs
+
+    def finish(self, runs: dict[str, simulate.Run], measured: int) -> dict[str, Any]:
+        def count(path: Path) -> int:
+            return measured if path.parent.name == "reference" else 2000
+
+        clean = dict(scenario="speed", differences=[], known_failures=[], problems=[])
+        with patch.object(ir, "count", side_effect=count):
+            return ir.finish(
+                cast(dict[simulate.Role, simulate.Run], runs),
+                cast(simulate.Result, clean),
+            )
+
+    def profile(self, measured: int) -> tuple[bool, dict[str, Any]]:
+        profiled, runs = self.prepare()
+        record = self.finish(runs, measured)
+        self.assert_base_readable()
+        return profiled, record["reference"]
+
+    def assert_base_readable(self) -> None:
+        """The shared integer an older checkout reads stays absent or one count."""
+        if self.cache.exists():
+            value = json.loads(self.cache.read_text())
+            self.assertIs(type(value), int)
+            self.assertGreater(value, 0)
+
+    def test_an_entry_is_served_once_two_counts_agree(self) -> None:
+        profiled, reference = self.profile(1000)
+        self.assertTrue(profiled)
+        self.assertEqual(
+            (reference["Ir"], reference["reference_measurements"]), (1000, 1)
+        )
+        self.assertEqual(json.loads(self.cache.read_text()), 1000)
+        line = simulation_cli.speed_summary(
+            {
+                "plain_speed": {"median_candidate_reference_ratio": None},
+                "instruction_speed": {"reference": reference},
+            },
+            False,
+        )
+        self.assertIn("reference Ir unconfirmed", line)
+        profiled, reference = self.profile(1001)
+        self.assertTrue(profiled)
+        self.assertEqual(reference["agreed"], [1000, 1001])
+        self.assertEqual(reference["Ir"], 1000)
+        profiled, reference = self.profile(5)
+        self.assertFalse(profiled)
+        self.assertEqual(
+            (reference["Ir"], reference["reference_measurements"]), (1000, 2)
+        )
+        self.assertEqual(json.loads(self.entry.read_text()), [1000, 1001])
+
+    def test_a_base_integer_is_the_first_count(self) -> None:
+        self.cache.parent.mkdir(parents=True)
+        self.cache.write_text("500")
+        profiled, reference = self.profile(501)
+        self.assertTrue(profiled)
+        self.assertEqual(json.loads(self.entry.read_text()), [500, 501])
+        self.assertEqual(reference["Ir"], 500)
+
+    def test_counts_that_disagree_raise_until_a_third_agrees(self) -> None:
+        self.profile(1000)
+        profiled, runs = self.prepare()
+        self.assertTrue(profiled)
+        with self.assertRaisesRegex(ValueError, r"\[1000, 1100\]"):
+            self.finish(runs, 1100)
+        self.assertEqual(json.loads(self.entry.read_text()), [1000, 1100])
+        self.assertEqual(json.loads(self.cache.read_text()), 1000)
+        _, reference = self.profile(1099)
+        self.assertEqual(reference["agreed"], [1100, 1099])
+        self.assertEqual(json.loads(self.cache.read_text()), 1100)
+        profiled, reference = self.profile(1)
+        self.assertFalse(profiled)
+        self.assertEqual(reference["Ir"], 1100)
+
+    def test_a_profile_records_what_changed_its_identity(self) -> None:
+        from simulation import reference_counts as counts
+
+        library = {"/lib/libc.so.6": "c1"}
+
+        def identity(*args: object) -> dict[str, Any]:
+            details = cast(dict[str, Any], args[7])
+            details.update(
+                executable=(str(args[1]), "exe"),
+                inputs={},
+                library_digests=dict(library),
+                configuration="-O2",
+                machine="x86_64",
+                tool=("valgrind",),
+                scenario={},
+            )
+            return {"compatible": library["/lib/libc.so.6"], "executable": "e"}
+
+        with patch.object(ir, "identity", side_effect=identity):
+            _, runs = self.prepare()
+            first = self.finish(runs, 1000)
+            library["/lib/libc.so.6"] = "c2"
+            _, runs = self.prepare()
+            with patch.object(
+                counts, "package", side_effect=lambda path: f"{path} (libc6 2)"
+            ):
+                second = self.finish(runs, 1000)
+        self.assertEqual(
+            first["identity_change"],
+            {"reference": counts.NOT_RECORDED, "candidate": counts.NOT_RECORDED},
+        )
+        self.assertEqual(
+            second["identity_change"]["reference"],
+            ["library /lib/libc.so.6 (libc6 2)"],
+        )
+
+    def test_two_profiles_that_overlap_each_add_their_count(self) -> None:
+        _, first = self.prepare()
+        _, second = self.prepare()
+        self.finish(first, 1000)
+        self.finish(second, 1001)
+        self.assertEqual(json.loads(self.entry.read_text()), [1000, 1001])
+
+
+class IdentityHistoryTests(unittest.TestCase):
+    """A changed identity names what changed it, for either role (#1213)."""
+
+    def test_the_identity_and_key_of_a_fixed_input_are_base_s(self) -> None:
+        # Taken from base's instructions.identity on this input: no anchor moves.
+        root = Path(tempfile.gettempdir()) / "openttd-1213-identity"
+        shutil.rmtree(root, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, root, True)
+        build, run, tools = (root / n for n in ("build", "run", "tools"))
+        for folder in (build, run, tools, build / "lang"):
+            folder.mkdir(parents=True)
+        binary = build / "openttd"
+        binary.write_bytes(b"game")
+        (build / "lang/english.lng").write_bytes(b"text")
+        (run / "openttd.cfg").write_bytes(b"cfg")
+        valgrind = tools / "valgrind"
+        valgrind.write_bytes(b"dispatcher")
+        for name in ("callgrind-test", "vgpreload_core-test.so"):
+            (tools / name).write_bytes(b"tool")
+        library = root / "libz.so"
+        library.write_bytes(b"library")
+        (build / "instruction-build.json").write_text(
+            json.dumps(
+                dict(
+                    settings="CMAKE_CXX_FLAGS:STRING=-O2\n",
+                    executable=ir.digest(b"game"),
+                )
+            )
+        )
+
+        def output(command: list[str], **kwargs: object) -> str:
+            return f"{library} (0x1)" if command[0] == "ldd" else "tool-v1"
+
+        details = cast(ir.IdentityDetails, {})
+        with (
+            patch.object(ir.subprocess, "check_output", side_effect=output),
+            patch.object(ir.platform, "machine", return_value="x86_64"),
+        ):
+            measured = ir.identity(
+                cast(simulate.Scenario, dict(kind="generate", ticks=1, seed=3)),
+                binary,
+                build,
+                run,
+                {"VALGRIND_LIB": str(tools)},
+                valgrind,
+                True,
+                details,
+            )
+        self.assertEqual(
+            measured,
+            {
+                "compatible": "7be6f3a79b0932d736c959d79a8720369fb04f72abffb0770030cf231619dd26",
+                "executable": "6ca5cab77e702c787b4c14b3d3bf26bad43da606be6eed04ab0b9720120ae081",
+            },
+        )
+        self.assertEqual(
+            ir.digest(measured),
+            "f194ac3f3d865ca500d1a654c61d58b9e80901d8d8bdcb8bd7240ee3b0a0b744",
+        )
+        self.assertEqual(
+            details["library_digests"], {str(library): ir.digest(b"library")}
+        )
+        self.assertEqual(details["executable"], (str(binary), measured["executable"]))
+
+    def details(self, **changes: object) -> dict[str, Any]:
+        """One role's identity details, as `instructions.identity` fills them."""
+        base: dict[str, Any] = dict(
+            executable=("/run/reference-runtime/openttd", "exe"),
+            inputs={"lang/english.lng": "text", "libraries": ["z1"]},
+            library_digests={"/lib/libz.so.1": "z1"},
+            configuration="-O2",
+            machine="x86_64",
+            tool=("valgrind",),
+            scenario={"seed": 1},
+        )
+        return base | changes
+
+    def components(self, **changes: object) -> dict[str, Any]:
+        from simulation import reference_counts as counts
+
+        return counts.components(self.details(**changes))
+
+    def test_a_changed_library_names_its_package_through_its_real_path(self) -> None:
+        from simulation import reference_counts as counts
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "libz.so.1.3"
+            target.write_bytes(b"z")
+            link = Path(directory) / "libz.so.1"
+            link.symlink_to(target)
+
+            def query(command: list[str], **kwargs: object) -> SimpleNamespace:
+                if command[1] == "-S" and command[2] == str(target):
+                    return SimpleNamespace(
+                        returncode=0, stdout=f"zlib1g:amd64: {target}\n"
+                    )
+                if command[1] == "-W" and command[-1] == "zlib1g:amd64":
+                    return SimpleNamespace(returncode=0, stdout="1:1.3")
+                return SimpleNamespace(returncode=1, stdout="")
+
+            history = Path(directory) / "components/speed.json"
+            first = {"reference": self.components(), "candidate": self.components()}
+            with patch.object(counts.subprocess, "run", side_effect=query):
+                self.assertEqual(
+                    counts.record(
+                        history, {"reference": "r1", "candidate": "c1"}, first
+                    ),
+                    {
+                        "reference": counts.NOT_RECORDED,
+                        "candidate": counts.NOT_RECORDED,
+                    },
+                )
+                libraries = {str(link): "z2"}
+                changed = {
+                    "reference": self.components(library_digests=libraries),
+                    "candidate": self.components(),
+                }
+                found = counts.record(
+                    history, {"reference": "r2", "candidate": "c2"}, changed
+                )
+            self.assertEqual(
+                found["reference"],
+                ["library /lib/libz.so.1", f"library {link} (zlib1g:amd64 1:1.3)"],
+            )
+            self.assertEqual(found["candidate"], [])
+            with patch.object(counts.subprocess, "run", side_effect=OSError):
+                self.assertEqual(counts.package(str(link)), str(link))
+
+    def test_speed_prepare_names_the_change_since_the_anchor(self) -> None:
+        from simulation import reference_counts as counts
+
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / "speed.json"
+            self.assertEqual(
+                counts.anchor_lines(history, "anchor", {}),
+                ["  No profile's components are recorded; mismatch cause is unknown."],
+            )
+            anchored = {"reference": self.components(), "candidate": self.components()}
+            # speed prepare passes each role's identity details.
+            counts.record(history, {"reference": "r", "candidate": "anchor"}, anchored)
+            settings = {
+                "reference": self.details(),
+                "candidate": self.details(configuration="-O3"),
+            }
+            lines = counts.anchor_lines(history, "anchor", settings)
+            self.assertEqual(
+                lines,
+                ["  Changed since the anchor's profile:", "    candidate: settings"],
+            )
+            executable = {
+                "reference": self.details(executable=("/other/openttd", "exe2")),
+                "candidate": self.details(),
+            }
+            lines = counts.anchor_lines(history, "anchor", executable)
+            self.assertEqual(lines[1:], ["    reference: executable /other/openttd"])
+            lines = counts.anchor_lines(history, "older-anchor", settings)
+            self.assertIn("anchor's components are not recorded", lines[0])
+            self.assertIn("last profile", lines[0])
+            self.assertEqual(lines[1:], ["    candidate: settings"])
+
+
 class SimulationSpeedTests(unittest.TestCase):
     def test_candidate_entries_follow_the_binary(self) -> None:
         # A frozen candidate built before an entry's rename profiles its earlier name.
@@ -1194,6 +1513,10 @@ class SimulationSpeedTests(unittest.TestCase):
                 cache = out / "instruction-cache" / f"{ir.digest(identity)}.json"
                 cache.parent.mkdir()
                 cache.write_text("42")
+                # Two agreeing counts serve the reference (#1213).
+                counts = out / "instruction-counts" / cache.name
+                counts.parent.mkdir()
+                counts.write_text("[42, 42]")
                 with (
                     patch.object(migration, "COMMON_LOCAL", out),
                     patch.object(ir, "identity", return_value=identity),
@@ -1518,13 +1841,19 @@ class InstructionSpeedTests(unittest.TestCase):
                 role: {
                     "dir": run,
                     "instructions": dict(
-                        identity={"compatible": role}, cached=value, cache=cache / "k"
+                        identity={"compatible": role},
+                        cached=None if role == "reference" else 50,
+                        cache=cache / "k",
+                        counts=Path(directory) / "counts/k",
                     ),
                 }
-                for role, value in (("reference", 40), ("candidate", 50))
+                for role in ("reference", "candidate")
             }
             clean = dict(differences=[], known_failures=[], problems=[])
-            with patch.object(Path, "replace", autospec=True, side_effect=same_disk):
+            with (
+                patch.object(Path, "replace", autospec=True, side_effect=same_disk),
+                patch.object(ir, "count", return_value=40),
+            ):
                 self.assertEqual(
                     ir.finish(
                         cast(dict[simulate.Role, simulate.Run], runs),
@@ -1791,6 +2120,7 @@ class SpeedPassTests(unittest.TestCase):
                 return [], identities
 
             with (
+                patch.object(migration, "COMMON_LOCAL", out / "common"),
                 patch.object(migration, "git", side_effect=["head", ""]),
                 patch.object(
                     migration, "reference_lock", return_value=contextlib.nullcontext()

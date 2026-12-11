@@ -307,6 +307,9 @@ def speed_summary(result: Mapping[str, Any], pass_count: bool) -> str:
     counted = result.get("instruction_speed", {}).get("candidate", {})
     if pass_count and "Ir" in counted:
         speed += f", candidate {counted['Ir']} Ir"
+    reference = result.get("instruction_speed", {}).get("reference", {})
+    if reference.get("reference_measurements") == 1:
+        speed += ", reference Ir unconfirmed"
     budget = result["plain_speed"].get("budget")
     if budget is not None:
         speed += f", record {budget['record']:.3f}x ({budget['change_percent']:+.1f}%)"

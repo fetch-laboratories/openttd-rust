@@ -12,6 +12,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
+from . import reference_counts
+
 if TYPE_CHECKING:
     from .core import Result, Role, Run, Scenario
     from .models import Plan
@@ -125,6 +127,8 @@ class SpeedBudget(TypedDict):
 
 
 class IdentityDetails(TypedDict):
+    executable: tuple[str, str]
+    library_digests: dict[str, str]
     configuration: str
     machine: str
     tool: tuple[str, str, str, list[str]]
@@ -322,9 +326,10 @@ def identity(
     if "save" in resolved:
         resolved["save"] = digest(Path(resolved["save"]).read_bytes())
     linked = subprocess.check_output(["ldd", str(binary)], env=env, text=True)
-    inputs["libraries"] = [
-        digest(Path(p).read_bytes()) for p in re.findall(r"(/\S+) \(", linked)
-    ]
+    linked_digests = {
+        p: digest(Path(p).read_bytes()) for p in re.findall(r"(/\S+) \(", linked)
+    }
+    inputs["libraries"] = list(linked_digests.values())
     metadata = json.loads((build / "instruction-build.json").read_text())
     executable = digest(binary.read_bytes())
     if metadata["executable"] != executable:
@@ -352,6 +357,8 @@ def identity(
         # Diagnostics stay outside the opaque identity/cache contract, including
         # reference identities embedded in historical candidate anchor hashes.
         details.update(
+            executable=(str(binary), executable),
+            library_digests=linked_digests,
             configuration=settings,
             machine=platform.machine(),
             tool=tool,
@@ -385,19 +392,21 @@ def prepare(
     import migration
 
     valgrind = select_valgrind(env)
+    # Collected always: a profile records them to name what changed an identity.
+    details = details if details is not None else cast(IdentityDetails, {})
     measurement = identity(
         scenario, binary, build, folder, env, valgrind, reference, details
     )
     key = digest(measurement)
     cache = migration.COMMON_LOCAL / "instruction-cache" / f"{key}.json"
-    cached = json.loads(cache.read_text()) if reference and cache.exists() else None
-    if cached is not None and (type(cached) is not int or cached <= 0):
-        raise ValueError("invalid cached reference Ir")
+    entry = migration.COMMON_LOCAL / reference_counts.COUNTS / f"{key}.json"
+    cached = reference_counts.served(entry, cache) if reference else None
     if cached is None:
         command = profiled(
             scenario, command, valgrind, folder, None if reference else binary
         )
-    return command, dict(identity=measurement, cached=cached, cache=cache)
+    info = dict(identity=measurement, cached=cached, cache=cache, counts=entry)
+    return command, dict(info, details=details)
 
 
 def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
@@ -416,16 +425,40 @@ def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
     candidate["compatible"] = digest(
         [candidate["compatible"], measurements["reference"]["identity"]]
     )
+    changed = changed_identity(runs, result, measurements)
     info = cast(dict[str, Any], runs["reference"]["instructions"])
-    info["cache"].parent.mkdir(parents=True, exist_ok=True)
-    # Run folders and the cache may sit on different disks; rename within one.
-    with tempfile.NamedTemporaryFile(
-        "w", dir=info["cache"].parent, suffix=".tmp", delete=False
-    ) as temporary:
-        temporary.write(json.dumps(measurements["reference"]["Ir"]))
-    Path(temporary.name).replace(info["cache"])
-    ratio = measurements["candidate"]["Ir"] / measurements["reference"]["Ir"]
-    return dict(measurements, Ir_ratio=ratio)
+    reference = measurements["reference"]
+    reference.update(
+        reference_counts.confirm(
+            info["counts"], info["cache"], info["cached"], reference["Ir"]
+        )
+    )
+    ratio = measurements["candidate"]["Ir"] / reference["Ir"]
+    return dict(measurements, Ir_ratio=ratio, **changed)
+
+
+def changed_identity(
+    runs: Mapping["Role", "Run"],
+    result: "Result",
+    measurements: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Record this profile's components and name what changed a role's digest."""
+    import migration
+
+    infos = {
+        role: cast(dict[str, Any], run["instructions"]) for role, run in runs.items()
+    }
+    if not all(info.get("details") for info in infos.values()):
+        return {}
+    changed = reference_counts.record(
+        reference_counts.history_path(migration.COMMON_LOCAL, result["scenario"]),
+        {role: m["identity"]["compatible"] for role, m in measurements.items()},
+        {
+            role: reference_counts.components(info["details"])
+            for role, info in infos.items()
+        },
+    )
+    return dict(identity_change=changed) if changed else {}
 
 
 def projection(anchor: Anchor, value: int) -> float:

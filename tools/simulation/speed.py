@@ -25,7 +25,7 @@ from typing import Any, NoReturn, cast
 from deep import LOCK_NAME
 from validation_execution import file_lock
 
-from . import core, instructions
+from . import core, instructions, reference_counts
 
 GROUPS, PAIRS = 4, 3
 ROLES = ("reference", "candidate")
@@ -131,7 +131,14 @@ def prepare(out: Path, profile: Path | None, migration: ModuleType) -> int:
                 "Callgrind tool/core and scenario inputs before profiling. "
                 "A real input change requires a quiet speed pass."
             )
-            print("  Anchor component details unavailable; mismatch cause is unknown.")
+            history = reference_counts.history_path(migration.COMMON_LOCAL, name)
+            print(
+                "\n".join(
+                    reference_counts.anchor_lines(
+                        history, expected, details.get(name, {})
+                    )
+                )
+            )
             for role, fields in details.get(name, {}).items():
                 tool, version, dispatcher, hashes = fields["tool"]
                 print(
