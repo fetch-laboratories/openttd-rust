@@ -673,10 +673,10 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             again(pr, kind, earlier, None if args.again is True else args.again)
             return
         name = name_for(pr, kind, earlier)
-        valid = [review for review in earlier if review.url and not review.void]
+        reported = [(r.stage, r.url) for r in earlier if r.url and not r.void]
         # A closure check reads the re-check's findings; a re-check the first stage's.
-        findings = [r.url for r in valid if r.stage == "recheck"][-1:] or [
-            r.url for r in valid if r.stage in FIRST_STAGE
+        findings = [url for stage, url in reported if stage == "recheck"][-1:] or [
+            url for stage, url in reported if stage in FIRST_STAGE
         ]
         asked = Start(kind, name, args.commits or [], findings)
         if found := refusal(pr, kind, earlier, facts.required):
