@@ -305,7 +305,11 @@ impl TileTypeAccess {
     /// `World::kind`'s has none: its failed read panics.
     #[cold]
     #[inline(never)]
-    fn asserted_retry<T>(&self, retries: bool, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
+    pub(crate) fn asserted_retry<T>(
+        &self,
+        retries: bool,
+        read: &dyn Fn(&TileTypeAccess) -> Option<T>,
+    ) -> T {
         retries
             .then(|| self.with_native_assert(read))
             .flatten()
@@ -363,7 +367,18 @@ impl crate::map_func::World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
-        self.types.asserted(!self.shared.movement.is_null(), read)
+        match read(&self.types) {
+            Some(value) => value,
+            None => self.asserted_retry(&read),
+        }
+    }
+    /// [`Self::asserted`]'s retry, out of line: it reads whether the shared table has a
+    /// movement table only after a failed read.
+    #[cold]
+    #[inline(never)]
+    fn asserted_retry<T>(&self, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
+        self.types
+            .asserted_retry(!self.shared.movement.is_null(), read)
     }
     /// `GetTilePixelSlope`.
     #[allow(clippy::inline_always)]
