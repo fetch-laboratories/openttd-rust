@@ -242,8 +242,7 @@ pub(crate) fn tile_belongs_to_industry(
     tile: TileIndex,
     index: IndustryID,
 ) -> bool {
-    world.is_tile_type(tile, TileType::MP_INDUSTRY)
-        && world.get_industry_index(tile) == index
+    world.is_tile_type(tile, TileType::MP_INDUSTRY) && world.get_industry_index(tile) == index
 }
 /// `Industry::IsCargoAccepted()`: any slot holds a valid cargo.
 pub(crate) fn is_cargo_accepted(owner: *mut Industry) -> bool {

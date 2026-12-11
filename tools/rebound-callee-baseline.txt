@@ -52,5 +52,3 @@ rebound | RustSubsidyServices | src/industry_cmd.cpp | subsidies
 rebound | RustSubsidyServices | src/rust/company_adapter.cpp | subsidies
 rebound | RustTownAuthorityIndex | src/newgrf_industries.cpp | town_id
 rebound | RustTownAuthorityIndex | src/town_cmd.cpp | town_index
-rebound | RustVehicleCargoType | src/economy.cpp | cargo_type
-rebound | RustVehicleCargoType | src/station_cmd.cpp | cargo_type

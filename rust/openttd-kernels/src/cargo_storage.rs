@@ -2168,6 +2168,15 @@ impl StationCargoList {
     pub(crate) fn reserved_count(&self) -> u32 {
         self.0.fields.reserved_count
     }
+    /// `StationCargoList::AvailableCount`: returns sum of cargo still available for loading
+    /// at the station (i.e. not counting cargo which is already reserved for loading).
+    pub(crate) fn available_count(&self) -> u32 {
+        self.0.fields.count
+    }
+    /// `StationCargoList::MapSize`: the number of the `MultiMap`'s keys.
+    pub(crate) fn map_size(&self) -> usize {
+        self.0.keys.len()
+    }
     /// `StationCargoList::TotalCount`: returns total count of cargo at the station, including
     /// cargo which is already reserved for loading.
     pub(crate) fn total_count(&self) -> u32 {
@@ -2597,7 +2606,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_stored(l: *const CargoList) -> 
 #[allow(unsafe_code, reason = "the exported symbol and the caller's list")]
 pub unsafe extern "C" fn openttd_rust_cargo_list_key_count(l: *const CargoList) -> usize {
     // SAFETY: The caller's live station list.
-    unsafe { (*l).keys.len() }
+    unsafe { (*StationCargoList::of(l.cast_mut())).map_size() }
 }
 /// `CargoList::Packets`: each packet to `output` in list order with its key, after each key
 /// whose packet list is empty with a null packet.

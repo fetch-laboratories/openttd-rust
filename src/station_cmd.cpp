@@ -243,12 +243,6 @@ static const OpenTTDStationServices _rust_station_services = {
 			town->exclusive_counter, town->exclusivity.base()
 		};
 	},
-	.rating_counts = [](OpenTTDBaseStation *handle, uint8_t cargo) noexcept -> OpenTTDRatingCounts {
-		GoodsEntry &ge = Station::From(static_cast<BaseStation *>(handle))->goods[cargo];
-		return {
-			ge.AvailableCount(), ge.HasData() ? static_cast<uint32_t>(ge.GetData().cargo.MapSize()) : 0
-		};
-	},
 	.get = [](uint16_t id) noexcept -> OpenTTDBaseStation * {
 		return BaseStation::GetIfValid(StationID(id));
 	},
@@ -264,12 +258,6 @@ static const OpenTTDStationServices _rust_station_services = {
 	},
 	.rating_cheat = []() noexcept -> bool {
 		return _cheats.station_rating.value;
-	},
-	.available = [](OpenTTDBaseStation *handle, uint8_t cargo) noexcept -> uint32_t {
-		return Station::From(static_cast<BaseStation *>(handle))->goods[cargo].AvailableCount();
-	},
-	.passenger_cargo = [](uint8_t cargo) noexcept -> bool {
-		return IsCargoInClass(cargo, CargoClass::Passengers);
 	},
 	.packet_available = []() noexcept -> bool {
 		return CargoPacket::CanAllocateItem();
@@ -306,7 +294,6 @@ static const OpenTTDStationLinks _rust_station_links = {
 	.order_pool_size = []() noexcept -> size_t {
 		return OrderList::GetPoolSize();
 	},
-	.cargo_type = RustVehicleCargoType,
 	.goods_entry = RustStationGoodsEntry,
 	.get_or_create_data_cargo = RustStationCargoOwner,
 	.station_resolver = &GetStationResolverServices(),

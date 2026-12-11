@@ -1021,7 +1021,8 @@ pub(crate) fn acceptance_around_tiles(
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)((c.c.industry_by_id)(world.get_industry_index(tile))).is_null()
+            && !(c.c.industry_neutral)((c.c.industry_by_id)(world.get_industry_index(tile)))
+                .is_null()
         {
             continue;
         }
