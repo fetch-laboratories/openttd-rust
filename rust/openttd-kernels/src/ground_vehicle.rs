@@ -779,7 +779,7 @@ impl GroundVehicleType for RoadVehicle {
         /* Check if this vehicle is in the same direction as the road under.
          * We already know it has either GVF_GOINGUP_BIT or GVF_GOINGDOWN_BIT set. */
 
-        if rv_state <= crate::roadveh::RVSB_TRACKDIR_MASK
+        if rv_state <= crate::roadveh::RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
             && crate::track_func::is_reversing_road_trackdir(
                 Trackdir::from_underlying(rv_state),
                 |ok| {

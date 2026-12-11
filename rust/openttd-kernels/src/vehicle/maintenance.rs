@@ -168,9 +168,7 @@ fn needs_autorenewing<const C: bool>(
     if use_renew_setting && !svc!(C, companies.engine_renew, c) {
         return false;
     }
-    if svc!(C, VehicleRef::age, v, r)
-        .base()
-        .wrapping_sub(svc!(C, VehicleRef::max_age, v, r).base())
+    if svc!(C, VehicleRef::age, v, r) - svc!(C, VehicleRef::max_age, v, r)
         < i32::from(svc!(C, companies.engine_renew_months, c)) * 30
     {
         return false;
@@ -326,11 +324,8 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             if new_engine == EngineID::INVALID {
                 break 'check;
             }
-            let engine = svc!(C, capabilities.engine, new_engine.base());
-            if !crate::vehicle::EngineRef::of(engine)
-                .company_avail()
-                .test(v.owner())
-            {
+            let engine = svc!(C, crate::engine_capabilities::get, capabilities, new_engine);
+            if !engine.company_avail().test(v.owner()) {
                 break 'check;
             }
             // Is the vehicle old if we are not always replacing?
@@ -380,8 +375,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             // We want 2*(the price of the new vehicle) without looking at the value of the
             // vehicle we are going to sell.
             pending_replace = true;
-            let engine =
-                crate::vehicle::EngineRef::of(svc!(C, capabilities.engine, new_engine.base()));
+            let engine = svc!(C, crate::engine_capabilities::get, capabilities, new_engine);
             let cost = crate::engine_capabilities::get_cost(capabilities, engine);
             // `2 * Engine::Get(new_engine)->GetCost()`: the cost's `operator*=` by 2.
             let mut doubled = cost;

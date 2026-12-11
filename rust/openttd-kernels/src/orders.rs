@@ -1103,7 +1103,7 @@ impl OrderView<'_> {
         station: StationID,
     ) -> bool {
         let is_dest_station =
-            self.is_type(OrderType::OT_GOTO_STATION) && read_field!(self.0, dest) == station.base();
+            self.is_type(OrderType::OT_GOTO_STATION) && self.destination() == station;
 
         (!self.is_type(OrderType::OT_GOTO_DEPOT)
             || self.depot_type().test(OrderDepotTypeFlag::PartOfOrders))
@@ -3575,9 +3575,9 @@ pub(crate) fn update_order_dest(
 
                         if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                             let a = crate::aircraft::Vehicle::of(v, v.index(s.newgrf()));
-                            if a.state() == crate::airport::FLYING
-                                && DestinationID::from_base(a.targetairport().base())
-                                    != closest_depot.destination
+                            if a.state()
+                                == crate::airport::AirportMovementStates::FLYING.to_underlying()
+                                && closest_depot.destination != a.targetairport()
                             {
                                 /* The aircraft is now heading for a different hangar than the next in the orders */
                                 crate::aircraft::aircraft_next_airport_pos_and_order(
@@ -3601,7 +3601,7 @@ pub(crate) fn update_order_dest(
                 if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                     let a = crate::aircraft::Vehicle::of(v, v.index(s.newgrf()));
                     let destination = v.current_order().destination();
-                    if DestinationID::from_base(a.targetairport().base()) != destination {
+                    if destination != a.targetairport() {
                         /* The aircraft is now heading for a different hangar than the next in the orders */
                         let tile = get_order_station_location(v, destination.to_station_id(), s);
                         crate::vehicle_base::set_dest_tile(v, tile);

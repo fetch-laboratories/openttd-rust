@@ -70,24 +70,8 @@ pub const RVS_USING_SECOND_BAY: u8 = RoadVehicleStates::RVS_USING_SECOND_BAY.0;
 pub const RVS_IN_ROAD_STOP: u8 = RoadVehicleStates::RVS_IN_ROAD_STOP.0;
 /// `RVS_IN_DT_ROAD_STOP` bit number.
 pub const RVS_IN_DT_ROAD_STOP: u8 = RoadVehicleStates::RVS_IN_DT_ROAD_STOP.0;
-/// `RVS_ENTERED_STOP` bit number.
-pub const RVS_ENTERED_STOP: u8 = RoadVehicleStates::RVS_ENTERED_STOP.0;
-/// `RVS_DRIVE_SIDE` bit number.
-pub const RVS_DRIVE_SIDE: u8 = RoadVehicleStates::RVS_DRIVE_SIDE.0;
 /// `RVSB_IN_ROAD_STOP` state mask.
 pub const RVSB_IN_ROAD_STOP: u8 = RoadVehicleStates::RVSB_IN_ROAD_STOP.0;
-/// `RVSB_IN_ROAD_STOP_END`.
-pub const RVSB_IN_ROAD_STOP_END: u8 = RoadVehicleStates::RVSB_IN_ROAD_STOP_END.0;
-/// `RVSB_IN_DT_ROAD_STOP` state mask.
-pub const RVSB_IN_DT_ROAD_STOP: u8 = RoadVehicleStates::RVSB_IN_DT_ROAD_STOP.0;
-/// `RVSB_IN_DT_ROAD_STOP_END`.
-pub const RVSB_IN_DT_ROAD_STOP_END: u8 = RoadVehicleStates::RVSB_IN_DT_ROAD_STOP_END.0;
-/// `RVSB_DRIVE_SIDE`.
-pub const RVSB_DRIVE_SIDE: u8 = RoadVehicleStates::RVSB_DRIVE_SIDE.0;
-/// `RVSB_TRACKDIR_MASK`.
-pub const RVSB_TRACKDIR_MASK: u8 = RoadVehicleStates::RVSB_TRACKDIR_MASK.0;
-/// `RVSB_ROAD_STOP_TRACKDIR_MASK`.
-pub const RVSB_ROAD_STOP_TRACKDIR_MASK: u8 = RoadVehicleStates::RVSB_ROAD_STOP_TRACKDIR_MASK.0;
 /// `RVSB_IN_DEPOT`.
 pub const RVSB_IN_DEPOT: u8 = RoadVehicleStates::RVSB_IN_DEPOT.0;
 /// `RVSB_WORMHOLE`.

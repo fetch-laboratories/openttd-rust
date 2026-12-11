@@ -14,8 +14,8 @@
 #![allow(unsafe_code)]
 
 use crate::airport::{
-    AT_DUMMY, AirportBlock, AirportBlocks, AirportFTAClassFlag, AirportFTAClassFlags,
-    AirportMovementStates, AirportMovingData, AirportMovingDataFlag, AirportTypes, MAX_TERMINALS,
+    AirportBlock, AirportBlocks, AirportFTAClassFlag, AirportFTAClassFlags, AirportMovementStates,
+    AirportMovingData, AirportMovingDataFlag, AirportTypes, MAX_TERMINALS,
 };
 use crate::base_station_base;
 use crate::bitmath_func::{clr_bit8, gb, has_bit, set_bit8};
@@ -39,6 +39,7 @@ use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
 use crate::station::Station;
+use crate::station_type::StationHadVehicleOfType;
 use crate::station_type::{AirportAnimationTrigger, StationID};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -85,10 +86,6 @@ impl AircraftSubType {
     /// shadow of the aircraft
     pub const AIR_SHADOW: Self = Self(4);
 }
-/// `AIR_HELICOPTER`.
-pub const AIR_HELICOPTER: u8 = AircraftSubType::AIR_HELICOPTER.0;
-/// `AIR_AIRCRAFT`.
-pub const AIR_AIRCRAFT: u8 = AircraftSubType::AIR_AIRCRAFT.0;
 /// `AIR_SHADOW`.
 pub(crate) const AIR_SHADOW: u8 = AircraftSubType::AIR_SHADOW.0;
 
@@ -1100,7 +1097,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         b.set_coordinates(x, y, z);
 
         self.update_position_and_full_viewport(v);
-        if b.subtype() == AIR_HELICOPTER {
+        if b.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
             Self::call(|| unsafe { (self.leaves.rotor_image)(v) });
         }
 
@@ -1314,7 +1311,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         max_level: Option<&mut i32>,
     ) {
         let mut base_altitude = self.get_tile_height_below_aircraft(v);
-        if v.vehicle_type() == VehicleType::VEH_AIRCRAFT && v.subtype() == AIR_HELICOPTER {
+        if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+            && v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying()
+        {
             base_altitude += HELICOPTER_HOLD_MAX_FLYING_ALTITUDE - PLANE_HOLD_MAX_FLYING_ALTITUDE;
         }
 
@@ -1345,7 +1344,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let tile_height = self.get_tile_height_below_aircraft(v);
 
         tile_height
-            + if v.subtype() == AIR_HELICOPTER {
+            + if v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
                 HELICOPTER_HOLD_MAX_FLYING_ALTITUDE
             } else {
                 PLANE_HOLD_MAX_FLYING_ALTITUDE
@@ -1523,7 +1522,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
         /* DUMMY if there is no station or no airport */
         let afc = if tile == TileIndex::INVALID {
-            crate::airport::get_airport(AT_DUMMY, crate::newgrf_airport::runtime())
+            crate::airport::get_airport(
+                crate::airport::AirportTypes::AT_DUMMY.to_underlying(),
+                crate::newgrf_airport::runtime(),
+            )
         } else {
             Self::airport_get_fta(st)
         };
@@ -1798,7 +1800,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     if newdir != b.direction() {
                         if amd.flags.test(AirportMovingDataFlag::SLOW_TURN)
                             && v.number_consecutive_turns() < 8
-                            && b.subtype() == AIR_AIRCRAFT
+                            && b.subtype() == AircraftSubType::AIR_AIRCRAFT.to_underlying()
                         {
                             if v.turn_counter() == 0 || newdir == v.last_direction() {
                                 if newdir == v.last_direction() {
@@ -2243,19 +2245,20 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let station = Self::station_get(st).cast_mut();
         v.base().set_last_station_visited(st);
 
-        use crate::station_type::StationHadVehicleOfType as Hvot;
         let had_vehicle_of_type =
             Self::call(|| (self.ss.station_had_vehicle_of_type_field)(station));
         /* Check if station was ever visited before */
         // SAFETY: The field of the live station `Station::Get` resolved, read and written
         // with no call between that could delete it.
-        if Hvot::from_underlying(unsafe { *had_vehicle_of_type }) & Hvot::HVOT_AIRCRAFT
-            == Hvot::HVOT_NONE
+        if StationHadVehicleOfType::from_underlying(unsafe { *had_vehicle_of_type })
+            & StationHadVehicleOfType::HVOT_AIRCRAFT
+            == StationHadVehicleOfType::HVOT_NONE
         {
             unsafe {
-                *had_vehicle_of_type = (Hvot::from_underlying(*had_vehicle_of_type)
-                    | Hvot::HVOT_AIRCRAFT)
-                    .to_underlying();
+                *had_vehicle_of_type =
+                    (StationHadVehicleOfType::from_underlying(*had_vehicle_of_type)
+                        | StationHadVehicleOfType::HVOT_AIRCRAFT)
+                        .to_underlying();
             };
             /* show newsitem of celebrating citizens */
             let owner = v.base().owner();
@@ -2320,7 +2323,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         let st = self.get_target_airport_if_valid(v);
         let apc = if st.is_null() {
-            crate::airport::get_airport(AT_DUMMY, crate::newgrf_airport::runtime())
+            crate::airport::get_airport(
+                crate::airport::AirportTypes::AT_DUMMY.to_underlying(),
+                crate::newgrf_airport::runtime(),
+            )
         } else {
             Self::airport_get_fta(st)
         };
@@ -2430,7 +2436,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if Self::order_destination(v) == v.targetairport() {
             /* FindFreeTerminal:
              * 1. Find a free terminal, 2. Occupy it, 3. Set the vehicle's state to that terminal */
-            if v.base().subtype() == AIR_HELICOPTER {
+            if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
                 if !self.airport_find_free_helipad(v, apc) {
                     return; // helicopter
                 }
@@ -2440,11 +2446,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         } else {
             // Else prepare for launch.
             /* airplane goto state takeoff, helicopter to helitakeoff */
-            v.set_state(if v.base().subtype() == AIR_HELICOPTER {
-                AirportMovementStates::HELITAKEOFF.to_underlying()
-            } else {
-                AirportMovementStates::TAKEOFF.to_underlying()
-            });
+            v.set_state(
+                if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
+                    AirportMovementStates::HELITAKEOFF.to_underlying()
+                } else {
+                    AirportMovementStates::TAKEOFF.to_underlying()
+                },
+            );
         }
         let tile = v.base().tile();
         let st = Self::station_get(self.map.get_station_index(tile));
@@ -2463,7 +2471,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             /* on an airport with helipads, a helicopter will always land there
              * and get serviced at the same time - setting */
             if Self::call(|| (self.ss.service_at_helipad)())
-                && v.base().subtype() == AIR_HELICOPTER
+                && v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying()
                 && self.num_helipads(apc) > 0
             {
                 let b = v.base();
@@ -2526,11 +2534,13 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             v.set_state(AirportMovementStates::HANGAR.to_underlying());
         } else {
             /* airplane goto state takeoff, helicopter to helitakeoff */
-            v.set_state(if v.base().subtype() == AIR_HELICOPTER {
-                AirportMovementStates::HELITAKEOFF.to_underlying()
-            } else {
-                AirportMovementStates::TAKEOFF.to_underlying()
-            });
+            v.set_state(
+                if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
+                    AirportMovementStates::HELITAKEOFF.to_underlying()
+                } else {
+                    AirportMovementStates::TAKEOFF.to_underlying()
+                },
+            );
         }
         self.airport_move(v, apc);
     }
@@ -2592,11 +2602,12 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             /* {32,FLYING,AirportBlock::Nothing,37}, {32,LANDING,N,33}, {32,HELILANDING,N,41},
              * if it is an airplane, look for LANDING, for helicopter HELILANDING
              * it is possible to choose from multiple landing runways, so loop until a free one is found */
-            let landingtype = if v.base().subtype() == AIR_HELICOPTER {
-                AirportMovementStates::HELILANDING.to_underlying()
-            } else {
-                AirportMovementStates::LANDING.to_underlying()
-            };
+            let landingtype =
+                if v.base().subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
+                    AirportMovementStates::HELILANDING.to_underlying()
+                } else {
+                    AirportMovementStates::LANDING.to_underlying()
+                };
             let mut current = self.next(self.layout(apc, v.pos()));
             while !current.is_null() {
                 if self.heading(current) == landingtype {
@@ -2725,7 +2736,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             AirportMovementStates::ENDLANDING => self.aircraft_event_handler_end_landing(v, apc),
             AirportMovementStates::HELILANDING => self.aircraft_event_handler_heli_landing(v),
             AirportMovementStates::HELIENDLANDING => {
-                self.aircraft_event_handler_heli_end_landing(v, apc)
+                self.aircraft_event_handler_heli_end_landing(v, apc);
             }
             /* TO_ALL, the table's first entry. */
             _ => self.aircraft_event_handler_general(),
@@ -3161,7 +3172,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             b.set_running_ticks(b.running_ticks().wrapping_add(1));
         }
 
-        if b.subtype() == AIR_HELICOPTER {
+        if b.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying() {
             self.helicopter_tick_handler(v);
         }
 
@@ -3293,7 +3304,7 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
     /* To be fully correct the commented out functionality is the proper one,
      * but since value can only be 0 or 2, it is sufficient to only check <= 2
      * return (this->subtype == AIR_HELICOPTER) || (this->subtype == AIR_AIRCRAFT); */
-    subtype <= AIR_AIRCRAFT
+    subtype <= AircraftSubType::AIR_AIRCRAFT.to_underlying()
 }
 
 /// `GetTargetAirportIfValid` of the live aircraft `v`, for callers outside the controller:

@@ -748,21 +748,13 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
                 if callback < 0x400 && callback & 0xff != 0xff {
                     error = s.grf_text(
                         handle,
-                        GRFStringID::from_base(
-                            GRFStringID::GRFSTR_MISC_GRF_TEXT
-                                .base()
-                                .wrapping_add(u32::from(callback)),
-                        ),
+                        GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(callback),
                     );
                 }
             } else if callback < 0x400 {
                 error = s.grf_text(
                     handle,
-                    GRFStringID::from_base(
-                        GRFStringID::GRFSTR_MISC_GRF_TEXT
-                            .base()
-                            .wrapping_add(u32::from(callback)),
-                    ),
+                    GRFStringID::GRFSTR_MISC_GRF_TEXT + u32::from(callback),
                 );
             } else {
                 match callback {

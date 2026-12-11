@@ -342,7 +342,8 @@ fn tick_times_a_normal_aircraft_only() {
     let v = aircraft();
     // SAFETY: The test's fresh record; the consist lives for the test.
     unsafe { (*v.base().0.as_ptr()).consist = crate::orders::openttd_rust_consist_new() };
-    v.base().set_subtype(super::AIR_AIRCRAFT);
+    v.base()
+        .set_subtype(super::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.base()
         .set_vehstatus(VehStates::from_element(VehState::Stopped));
     AIRCRAFT.set(Some(v.base()));
@@ -361,7 +362,9 @@ fn tick_times_a_normal_aircraft_only() {
     );
     assert_eq!(v.base().tick_counter(), 1);
     let shadow = aircraft();
-    shadow.base().set_subtype(super::AIR_SHADOW);
+    shadow
+        .base()
+        .set_subtype(crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying());
     assert!(w.tick(shadow));
     assert_eq!(take(), []);
     assert_eq!(shadow.base().tick_counter(), 0);

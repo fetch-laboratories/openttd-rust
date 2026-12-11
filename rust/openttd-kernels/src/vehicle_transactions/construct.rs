@@ -4,7 +4,7 @@
 //! the checks, RNG draws, articulated assembly, capacities, caches and chain.
 #![allow(clippy::many_single_char_names)]
 use super::{articulated, build, vehicle_ref};
-use crate::aircraft::{AIR_AIRCRAFT, AIR_HELICOPTER};
+use crate::aircraft::AircraftSubType;
 use crate::airport::AirportMovementStates;
 use crate::cargo_type::is_valid_cargo_type;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
@@ -79,7 +79,12 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     // The native allocation clears gcache.first_engine: needs to be set before first callback.
     let shell = (k.new_road)(tile.base());
     let v = unsafe { vehicle_ref(shell, r.common.vehicles) };
-    unsafe { crate::road::set_state(v.road(), crate::roadveh::RVSB_IN_DEPOT) };
+    unsafe {
+        crate::road::set_state(
+            v.road(),
+            crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
+        )
+    };
     let engine = e;
     (r.common.vehicles.write_spritenum)(v, engine.road_veh_info().image_index());
     v.set_cargo_type(r.common.vehicles, engine.get_default_cargo_type());
@@ -166,13 +171,12 @@ pub(crate) unsafe fn cmd_build_aircraft(
     cmd: CmdBuildAircraft,
 ) -> *mut () {
     let CmdBuildAircraft { tile, e } = cmd;
-    let tile = tile.base();
     let k = s.construct;
     let a = k.articulated;
     let r = s.refit;
     let c = r.common;
     let b = c.base;
-    let st = (k.station)(tile);
+    let st = (k.station)(tile.base());
     /* Prevent building aircraft types at places which can't handle them */
     if !crate::vehicle_func::can_engine_use_station(
         crate::engine_capabilities::index(r.capabilities, crate::vehicle::EngineRef::of(e)),
@@ -187,7 +191,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::newgrf_airport::runtime(),
     );
     /* Make sure all aircraft end up in the first tile of the hangar. */
-    let tile = (k.hangar_tile)(st, tile, spec);
+    let tile = TileIndex::from_base((k.hangar_tile)(st, tile.base(), spec));
     (b.cost.zero)(out);
     if !flags.test(DoCommandFlag::Execute) {
         return ptr::null_mut();
@@ -198,7 +202,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     let u_shell = (k.new_aircraft)(); // shadow
     let v = unsafe { vehicle_ref(v_shell, c.vehicles) };
     let u = unsafe { vehicle_ref(u_shell, c.vehicles) };
-    (k.aircraft_place)(v_shell, u_shell, tile);
+    (k.aircraft_place)(v_shell, u_shell, tile.base());
     let engine = crate::vehicle::EngineRef::of(e);
     let avi = engine.aircraft_veh_info();
     (c.vehicles.write_spritenum)(v, avi.image_index());
@@ -218,9 +222,9 @@ pub(crate) unsafe fn cmd_build_aircraft(
     v.set_last_loading_station(c.vehicles.visits(), StationID::INVALID);
     v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
     let subtype = if avi.subtype() & AircraftSubTypeBits::AIR_CTOL.to_underlying() != 0 {
-        AIR_AIRCRAFT
+        AircraftSubType::AIR_AIRCRAFT.to_underlying()
     } else {
-        AIR_HELICOPTER
+        AircraftSubType::AIR_HELICOPTER.to_underlying()
     };
     (k.aircraft_properties)(
         v_shell,
@@ -241,16 +245,11 @@ pub(crate) unsafe fn cmd_build_aircraft(
         crate::engine_capabilities::get_life_length_in_days(r.capabilities, engine).base(),
     );
     let hv = crate::aircraft::Vehicle::of(v, v.index(c.vehicles.newgrf()));
-    let pos = crate::airport::get_vehicle_pos_on_build(
-        TileIndex::from_base(tile),
-        crate::newgrf_airport::runtime(),
-    );
+    let pos = crate::airport::get_vehicle_pos_on_build(tile, crate::newgrf_airport::runtime());
     hv.set_pos(pos);
     hv.set_state(AirportMovementStates::HANGAR.to_underlying());
     hv.set_previous_pos(hv.pos());
-    hv.set_targetairport(
-        crate::map_func::World::new(b.shared).get_station_index(TileIndex::from_base(tile)),
-    );
+    hv.set_targetairport(crate::map_func::World::new(b.shared).get_station_index(tile));
     // SAFETY: The new aircraft and shadow records are live.
     unsafe { crate::vehicle_base::set_next(v.0.as_ptr(), u.0.as_ptr()) };
     (k.service_dates)(
@@ -283,7 +282,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     a.position(v);
     a.position(u);
     /* Aircraft with 3 vehicles (chopper)? */
-    if subtype == AIR_HELICOPTER {
+    if subtype == AircraftSubType::AIR_HELICOPTER.to_underlying() {
         crate::witness::hit(crate::witness::VT_ROTOR);
         let w_shell = (k.new_aircraft)();
         (k.rotor)(w_shell, v_shell, u_shell);

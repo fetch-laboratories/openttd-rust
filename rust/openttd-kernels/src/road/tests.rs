@@ -1039,7 +1039,7 @@ mod controller {
             r.y_pos = 7;
             r.direction = crate::direction_type::Direction::DIR_NE;
         }
-        f.state.fields.state = RVSB_IN_ROAD_STOP;
+        f.state.fields.state = crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying();
         f.state.fields.frame = 20;
         BUS.set(true);
         ROADTYPE.set(RoadType::ROADTYPE_ROAD);
@@ -1098,7 +1098,8 @@ mod controller {
             );
             assert_eq!(
                 f.state.fields.state,
-                RVSB_IN_ROAD_STOP | (1 << RVS_ENTERED_STOP)
+                crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
+                    | (1 << crate::roadveh::RoadVehicleStates::RVS_ENTERED_STOP.to_underlying())
             );
             assert_eq!((*f.record).last_station_visited, STATION);
             assert_eq!(

@@ -55,10 +55,7 @@ use crate::road_type::{RoadBits, RoadTramType, RoadType, RoadTypeLabel, RoadType
 use crate::roadveh::{
     RDE_NEXT_TILE, RDE_TURNED, RV_OVERTAKE_TIMEOUT, RVC_DEFAULT_START_FRAME, RVC_DEPOT_START_FRAME,
     RVC_DRIVE_THROUGH_STOP_FRAME, RVC_START_FRAME_AFTER_LONG_TRAM, RVC_TURN_AROUND_START_FRAME,
-    RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RVS_DRIVE_SIDE, RVS_ENTERED_STOP, RVS_IN_DT_ROAD_STOP,
-    RVSB_DRIVE_SIDE, RVSB_IN_DEPOT, RVSB_IN_DT_ROAD_STOP, RVSB_IN_DT_ROAD_STOP_END,
-    RVSB_IN_ROAD_STOP, RVSB_IN_ROAD_STOP_END, RVSB_ROAD_STOP_TRACKDIR_MASK, RVSB_TRACKDIR_MASK,
-    RVSB_WORMHOLE,
+    RVC_TURN_AROUND_START_FRAME_SHORT_TRAM, RoadVehicleStates,
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
@@ -591,7 +588,7 @@ pub(crate) unsafe fn state(s: *const State) -> u8 {
 /// # Safety
 /// The serialized native shell owns this live state for the scalar access.
 pub(crate) unsafe fn is_in_depot(s: *const State) -> bool {
-    unsafe { state(s) == crate::roadveh::RVSB_IN_DEPOT }
+    unsafe { state(s) == crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying() }
 }
 /// Store `RoadVehicle::state`.
 /// # Safety
@@ -970,7 +967,8 @@ impl<'a> Game<'a> {
     }
     /// `_settings_game.vehicle.road_side << RVS_DRIVE_SIDE`.
     fn drive_side(&self) -> usize {
-        usize::from(self.ss.settings().road_side()) << RVS_DRIVE_SIDE
+        usize::from(self.ss.settings().road_side())
+            << RoadVehicleStates::RVS_DRIVE_SIDE.to_underlying()
     }
     /// `v->UpdatePosition()`.
     fn update_position(&self, v: VehicleRef) {
@@ -1165,7 +1163,7 @@ impl<'a> Game<'a> {
                 .with(VehStates::from_element(VehState::Crashed)),
         ) || v.v.breakdown_ctr() != 0
             || v.overtaking() != 0
-            || v.state() == RVSB_WORMHOLE
+            || v.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
             || v.is_in_depot()
             || v.v.current_order().is_type(OrderType::OT_LOADING)
         {
@@ -1214,8 +1212,8 @@ impl<'a> Game<'a> {
         /* Only leave the road stop when we're really gone. */
         if is_inside_mm(
             usize::from(v.state()),
-            usize::from(RVSB_IN_ROAD_STOP),
-            usize::from(RVSB_IN_ROAD_STOP_END),
+            usize::from(crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()),
+            usize::from(RoadVehicleStates::RVSB_IN_ROAD_STOP_END.to_underlying()),
         ) {
             // SAFETY: A live last-part owner; no owner access spans the stop update.
             unsafe { crate::road_stop::leave_vehicle(self.ss, v.v, v.s.as_ptr()) };
@@ -1284,8 +1282,8 @@ impl<'a> Game<'a> {
             /* If we're in a drive through road stop we ought to leave it */
             if is_inside_mm(
                 usize::from(v.state()),
-                usize::from(RVSB_IN_DT_ROAD_STOP),
-                usize::from(RVSB_IN_DT_ROAD_STOP_END),
+                usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP.to_underlying()),
+                usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP_END.to_underlying()),
             ) {
                 // SAFETY: A live front owner; no owner access spans the stop update.
                 unsafe { crate::road_stop::leave_vehicle(self.ss, v.v, v.s.as_ptr()) };
@@ -1347,7 +1345,7 @@ impl<'a> Game<'a> {
         let mut part = Some(v);
         while let Some(u) = part {
             'next: {
-                if u.state() == RVSB_WORMHOLE {
+                if u.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying() {
                     break 'next;
                 }
 
@@ -1462,7 +1460,7 @@ impl<'a> Game<'a> {
             best_diff: u32::MAX,
         };
 
-        if front.state() == RVSB_WORMHOLE {
+        if front.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying() {
             crate::vehicle_func::vehicles_on_tile(self.map(), v.v.tile(), |u| {
                 self.find_closest_blocking_road_veh(u, &mut rvf);
             });
@@ -1725,9 +1723,11 @@ impl<'a> Game<'a> {
         }
 
         /* Check if vehicle is in a road stop, depot, tunnel or bridge or not on a straight road */
-        if v.state() >= RVSB_IN_ROAD_STOP
+        if v.state() >= crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
             || !is_straight_road_trackdir(
-                Trackdir::from_underlying(v.state() & RVSB_TRACKDIR_MASK),
+                Trackdir::from_underlying(
+                    v.state() & RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying(),
+                ),
                 self.check(),
             )
         {
@@ -1789,7 +1789,7 @@ impl<'a> Game<'a> {
                 0
             },
         );
-        v.set_overtaking(RVSB_DRIVE_SIDE);
+        v.set_overtaking(RoadVehicleStates::RVSB_DRIVE_SIDE.to_underlying());
     }
 
     /// `RoadZPosAffectSpeed`.
@@ -1942,7 +1942,7 @@ impl<'a> Game<'a> {
 
             /* Only one track to choose between? */
             if trackdirs.kill_first_bit() == TrackdirBits::TRACKDIR_BIT_NONE {
-                if !v.path_empty() && v.path_back().tile == tile.base() {
+                if !v.path_empty() && TileIndex::from_base(v.path_back().tile) == tile {
                     /* Vehicle expected a choice here, invalidate its path. */
                     v.path_clear();
                 }
@@ -1953,7 +1953,7 @@ impl<'a> Game<'a> {
 
             /* Attempt to follow cached path. */
             if !v.path_empty() {
-                if v.path_back().tile != tile.base() {
+                if TileIndex::from_base(v.path_back().tile) != tile {
                     /* Vehicle didn't expect a choice here, invalidate its path. */
                     v.path_clear();
                 } else {
@@ -2003,7 +2003,9 @@ impl<'a> Game<'a> {
         /* Don't leave unless v and following wagons are in the depot. */
         let mut part = Some(v);
         while let Some(u) = part {
-            if u.state() != RVSB_IN_DEPOT || u.v.tile() != v.v.tile() {
+            if u.state() != crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()
+                || u.v.tile() != v.v.tile()
+            {
                 return false;
             }
             part = u.next();
@@ -2085,7 +2087,9 @@ impl<'a> Game<'a> {
         let prev_state = prev.state();
         let mut dir;
 
-        if prev_state == RVSB_WORMHOLE || prev_state == RVSB_IN_DEPOT {
+        if prev_state == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
+            || prev_state == crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying()
+        {
             let mut diag_dir = DiagDirection::INVALID_DIAGDIR;
 
             if self.world().is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
@@ -2144,8 +2148,13 @@ impl<'a> Game<'a> {
             ];
             dir = REVERSED_TURN_LOOKUP[usize::from(!north)]
                 [usize::from(reverse_diag_dir(entry_dir, self.check()).to_underlying())];
-        } else if crate::bitmath_func::has_bit(prev_state, RVS_IN_DT_ROAD_STOP) {
-            dir = Trackdir::from_underlying(prev_state & RVSB_ROAD_STOP_TRACKDIR_MASK);
+        } else if crate::bitmath_func::has_bit(
+            prev_state,
+            crate::roadveh::RoadVehicleStates::RVS_IN_DT_ROAD_STOP.to_underlying(),
+        ) {
+            dir = Trackdir::from_underlying(
+                prev_state & RoadVehicleStates::RVSB_ROAD_STOP_TRACKDIR_MASK.to_underlying(),
+            );
         } else if prev_state < Trackdir::TRACKDIR_END.to_underlying() {
             dir = Trackdir::from_underlying(prev_state);
         } else {
@@ -2233,7 +2242,8 @@ impl<'a> Game<'a> {
                     /* If overtaking just aborts at a random moment, we can have a out-of-bound problem,
                      *  if the vehicle started a corner. To protect that, only allow an abort of
                      *  overtake if we are on straight roads */
-                    if v.state() < RVSB_IN_ROAD_STOP
+                    if v.state()
+                        < crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
                         && is_straight_road_trackdir(
                             Trackdir::from_underlying(v.state()),
                             self.check(),
@@ -2252,7 +2262,7 @@ impl<'a> Game<'a> {
             return true;
         }
 
-        if v.state() == RVSB_WORMHOLE {
+        if v.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying() {
             /* Vehicle is entering a depot or is on a bridge or in a tunnel */
             let gp = crate::vehicle::get_new_vehicle_pos(v.v, self.map());
 
@@ -2293,8 +2303,11 @@ impl<'a> Game<'a> {
         let rd = Self::road_drive_entry(
             get_road_tram_type(self.roadtype(v.v)),
             (usize::from(
-                if crate::bitmath_func::has_bit(v.state(), RVS_IN_DT_ROAD_STOP) {
-                    v.state() & RVSB_ROAD_STOP_TRACKDIR_MASK
+                if crate::bitmath_func::has_bit(
+                    v.state(),
+                    crate::roadveh::RoadVehicleStates::RVS_IN_DT_ROAD_STOP.to_underlying(),
+                ) {
+                    v.state() & RoadVehicleStates::RVSB_ROAD_STOP_TRACKDIR_MASK.to_underlying()
                 } else {
                     v.state()
                 },
@@ -2456,15 +2469,20 @@ impl<'a> Game<'a> {
 
                 if is_inside_mm(
                     usize::from(v.state()),
-                    usize::from(RVSB_IN_ROAD_STOP),
-                    usize::from(RVSB_IN_DT_ROAD_STOP_END),
+                    usize::from(
+                        crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying(),
+                    ),
+                    usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP_END.to_underlying()),
                 ) && self.world().is_tile_type(v.v.tile(), TileType::MP_STATION)
                 {
                     if is_reversing_road_trackdir(dir, self.check())
                         && is_inside_mm(
                             usize::from(v.state()),
-                            usize::from(RVSB_IN_ROAD_STOP),
-                            usize::from(RVSB_IN_ROAD_STOP_END),
+                            usize::from(
+                                crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP
+                                    .to_underlying(),
+                            ),
+                            usize::from(RoadVehicleStates::RVSB_IN_ROAD_STOP_END.to_underlying()),
                         )
                     {
                         /* New direction is trying to turn vehicle around.
@@ -2648,8 +2666,8 @@ impl<'a> Game<'a> {
         if v.v.is_front_engine()
             && !is_inside_mm(
                 usize::from(v.state()),
-                usize::from(RVSB_IN_ROAD_STOP),
-                usize::from(RVSB_IN_ROAD_STOP_END),
+                usize::from(crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()),
+                usize::from(RoadVehicleStates::RVSB_IN_ROAD_STOP_END.to_underlying()),
             )
         {
             /* Vehicle is not in a road stop.
@@ -2668,8 +2686,8 @@ impl<'a> Game<'a> {
                 if v.v.cur_speed() == 0
                     && is_inside_mm(
                         usize::from(v.state()),
-                        usize::from(RVSB_IN_DT_ROAD_STOP),
-                        usize::from(RVSB_IN_DT_ROAD_STOP_END),
+                        usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP.to_underlying()),
+                        usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP_END.to_underlying()),
                     )
                     && crate::movement::should_stop_at_station(
                         v.v,
@@ -2728,15 +2746,16 @@ impl<'a> Game<'a> {
         if v.v.is_front_engine()
             && ((is_inside_mm(
                 usize::from(v.state()),
-                usize::from(RVSB_IN_ROAD_STOP),
-                usize::from(RVSB_IN_ROAD_STOP_END),
-            ) && crate::road_data::_ROAD_STOP_STOP_FRAME
-                [usize::from(v.state() - RVSB_IN_ROAD_STOP) + self.drive_side()]
+                usize::from(crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()),
+                usize::from(RoadVehicleStates::RVSB_IN_ROAD_STOP_END.to_underlying()),
+            ) && crate::road_data::_ROAD_STOP_STOP_FRAME[usize::from(
+                v.state() - crate::roadveh::RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying(),
+            ) + self.drive_side()]
                 == v.frame())
                 || (is_inside_mm(
                     usize::from(v.state()),
-                    usize::from(RVSB_IN_DT_ROAD_STOP),
-                    usize::from(RVSB_IN_DT_ROAD_STOP_END),
+                    usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP.to_underlying()),
+                    usize::from(RoadVehicleStates::RVSB_IN_DT_ROAD_STOP_END.to_underlying()),
                 ) && crate::movement::should_stop_at_station(
                     v.v,
                     self.world().get_station_index(v.v.tile()),
@@ -2755,7 +2774,10 @@ impl<'a> Game<'a> {
             /* Vehicle is at the stop position (at a bay) in a road stop.
              * Note, if vehicle is loading/unloading it has already been handled,
              * so if we get here the vehicle has just arrived or is just ready to leave. */
-            if !crate::bitmath_func::has_bit(v.state(), RVS_ENTERED_STOP) {
+            if !crate::bitmath_func::has_bit(
+                v.state(),
+                RoadVehicleStates::RVS_ENTERED_STOP.to_underlying(),
+            ) {
                 /* Vehicle has arrived at a bay in a road stop */
 
                 if self.world().is_drive_through_stop_tile(v.v.tile()) {
@@ -2783,15 +2805,17 @@ impl<'a> Game<'a> {
 
                 crate::road_stop::set_entrance_busy(rs, false);
                 let mut state = v.state();
-                crate::bitmath_func::set_bit8(&mut state, RVS_ENTERED_STOP);
+                crate::bitmath_func::set_bit8(
+                    &mut state,
+                    RoadVehicleStates::RVS_ENTERED_STOP.to_underlying(),
+                );
                 v.set_state(state);
 
                 v.v.set_last_station_visited(st.index());
 
                 if self.world().is_drive_through_stop_tile(v.v.tile())
                     || (v.v.current_order().is_type(OrderType::OT_GOTO_STATION)
-                        && v.v.current_order().destination()
-                            == DestinationID::from_base(st.index().base()))
+                        && v.v.current_order().destination() == st.index())
                 {
                     self.road_veh_arrives_at(v, st);
                     crate::vehicle::visits::begin_loading(v.v, self.vs.visits());
@@ -3165,7 +3189,7 @@ impl<'a> Game<'a> {
         }
 
         /* Drive through road stops / wormholes (tunnels) */
-        if v.state() > RVSB_TRACKDIR_MASK {
+        if v.state() > RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying() {
             return diag_dir_to_diag_trackdir(
                 dir_to_diag_dir(v.v.direction(), self.check()),
                 self.check(),
@@ -3203,7 +3227,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
     let mut part = Some(v);
     while let Some(u) = part {
         if ss.settings().roadveh_acceleration_model() == AccelerationModel::AM_REALISTIC {
-            if v.state() <= RVSB_TRACKDIR_MASK
+            if v.state() <= RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
                 && is_reversing_road_trackdir(Trackdir::from_underlying(v.state()), |ok| {
                     crate::movement::native_assert(ss, ok);
                 })
@@ -3216,7 +3240,9 @@ fn get_current_max_speed<'w, 'a: 'w>(
         }
 
         /* Vehicle is on the middle part of a bridge. */
-        if u.state() == RVSB_WORMHOLE && !u.v.vehstatus().test(VehState::Hidden) {
+        if u.state() == crate::roadveh::RoadVehicleStates::RVSB_WORMHOLE.to_underlying()
+            && !u.v.vehstatus().test(VehState::Hidden)
+        {
             let bridge_type = world().get_bridge_type(u.v.tile());
             let speed = service!(crate::movement::table(ss).tunnel_bridge().speed)(bridge_type);
             max_speed = max_speed.min(i32::from(speed) * 2);
@@ -3255,8 +3281,14 @@ fn set_dest_tile(v: Part, tile: TileIndex) {
 pub(crate) unsafe fn clear_removed_drive_stop(rv: *mut State) {
     // SAFETY: As this function's contract.
     unsafe {
-        if crate::bitmath_func::has_bit(state(rv), RVS_IN_DT_ROAD_STOP) {
-            set_state(rv, state(rv) & RVSB_ROAD_STOP_TRACKDIR_MASK);
+        if crate::bitmath_func::has_bit(
+            state(rv),
+            crate::roadveh::RoadVehicleStates::RVS_IN_DT_ROAD_STOP.to_underlying(),
+        ) {
+            set_state(
+                rv,
+                state(rv) & RoadVehicleStates::RVSB_ROAD_STOP_TRACKDIR_MASK.to_underlying(),
+            );
         }
     }
 }
