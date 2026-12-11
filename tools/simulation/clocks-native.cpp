@@ -8,9 +8,19 @@
 #include "settings_type.h"
 #include "openttd.h"
 #include "script/script_fatalerror.hpp"
+#include "error_func.h"
 #include <string_view>
 #include <thread>
 #include <cstdio>
+
+/* `src/error.cpp`'s `FatalError` ends here, as the game's does in its crash log: the probe
+ * writes the message to standard error and aborts. */
+[[noreturn]] void FatalErrorI(const std::string &str)
+{
+	std::fputs(str.c_str(), stderr);
+	std::fputc('\n', stderr);
+	std::abort();
+}
 
 // Clock probes use no script configuration; native settings own empty config pointers.
 class AIConfig {};

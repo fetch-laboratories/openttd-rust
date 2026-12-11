@@ -9,6 +9,7 @@ misses these return, error and order differences; the ordinary comparator also
 compares the logs, snapshots and exit saves.
 """
 
+import re
 import shutil
 from pathlib import Path
 from typing import Any, NotRequired
@@ -116,6 +117,14 @@ def prepare(
             or b"panicked at" in output
         ):
             raise RuntimeError(f"{role} script road slope native fatal path missing")
+        # The reason names the file of the `NOT_REACHED` that ended the game: the
+        # original's `script_road.cpp`, and the candidate's Rust port of it (#997).
+        reason = re.search(
+            rb"Reason: NOT_REACHED triggered at line \d+ of (\S+)", run["stdout"]
+        )
+        site = b"script_road.cpp" if role == "reference" else b"script_road.rs"
+        if reason is None or not reason.group(1).endswith(site):
+            raise RuntimeError(f"{role} NOT_REACHED does not name {site.decode()}")
     core.findings(result)["script_road_slope_fatal"] = {
         role: run["exit"] for role, run in runs.items()
     }
