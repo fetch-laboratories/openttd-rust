@@ -59,7 +59,7 @@ mod financial_command_tests {
     const CLEAR: Recorded = Recorded {
         error: 0,
         cost: 0,
-        expense: ExpensesType::INVALID_EXPENSES.0,
+        expense: ExpensesType::INVALID_EXPENSES.to_underlying(),
         param: 0,
     };
     fn of(out: *mut CommandCost) -> &'static mut Recorded {
@@ -68,11 +68,11 @@ mod financial_command_tests {
     }
     fn code(message: u32) -> i64 {
         match message {
-            m if m == crate::strings_type::StringID::INVALID_STRING_ID.0 => 1,
-            m if m == STR_ERROR_MAXIMUM_PERMITTED_LOAN.0 => 2,
-            m if m == STR_ERROR_LOAN_ALREADY_REPAID.0 => 3,
-            m if m == STR_ERROR_CURRENCY_REQUIRED.0 => 4,
-            m if m == STR_ERROR_INSUFFICIENT_FUNDS.0 => 5,
+            m if m == crate::strings_type::StringID::INVALID_STRING_ID.base() => 1,
+            m if m == STR_ERROR_MAXIMUM_PERMITTED_LOAN.base() => 2,
+            m if m == STR_ERROR_LOAN_ALREADY_REPAID.base() => 3,
+            m if m == STR_ERROR_CURRENCY_REQUIRED.base() => 4,
+            m if m == STR_ERROR_INSUFFICIENT_FUNDS.base() => 5,
             m => panic!("unexpected error message {m}"),
         }
     }
@@ -143,7 +143,7 @@ mod financial_command_tests {
         record([53, i64::from(x / 16), cost]);
     }
     extern "C" fn colour(_: CompanyID) -> crate::gfx_type::TextColour {
-        crate::gfx_type::TextColour(0)
+        crate::gfx_type::TextColour::from_underlying(0)
     }
     /// The probe's `NetworkTextMessage` records the destination name's number and the amount.
     fn message(effect: &crate::news_func::testing::Effect) {
@@ -158,14 +158,14 @@ mod financial_command_tests {
         }
     }
     extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        assert!(company_valid(id.0));
-        std::ptr::without_provenance_mut(usize::from(id.0) + 1)
+        assert!(company_valid(id.base()));
+        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
     }
     extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID((c.addr() - 1) as u8)
+        CompanyID::from_base((c.addr() - 1) as u8)
     }
     extern "C" fn finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        company_finances(index(c).0)
+        company_finances(index(c).base())
     }
 
     const FINANCE: FinanceServices = FinanceServices {
@@ -273,7 +273,7 @@ mod financial_command_tests {
 
         fn reset(&self, variant: u8) {
             CURRENT.set(if self.op >= 24 && variant != 0 {
-                Owner::DEITY.0
+                Owner::DEITY.base()
             } else {
                 0
             });
@@ -313,7 +313,7 @@ mod financial_command_tests {
                 crate::command_type::DoCommandFlags::from_element(
                     crate::command_type::DoCommandFlag::Execute,
                 )
-                .0
+                .base()
             } else {
                 0
             };
@@ -417,7 +417,7 @@ mod financial_command_tests {
         write_field!(owner, money, 100);
         subtract_money_from_company_fract(
             &finance,
-            CompanyID(1),
+            CompanyID::from_base(1),
             0x240,
             ExpensesType::EXPENSES_ROADVEH_RUN,
         );
@@ -446,7 +446,7 @@ mod road_price_tests {
             const { Cell::new(std::ptr::null()) };
     }
     extern "C" fn road_info(rt: RoadType) -> *const RoadTypeInfo {
-        (&raw const INFOS[usize::from(rt.0)]).cast()
+        (&raw const INFOS[usize::from(rt.to_underlying())]).cast()
     }
     extern "C" fn cost_multiplier(rti: *const RoadTypeInfo) -> u16 {
         if rti == road_info(RoadType::ROADTYPE_ROAD) {
@@ -556,24 +556,26 @@ mod control_tests {
     static FAILED: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
 
     fn handle(id: CompanyID) -> *mut OpenTTDCompany {
-        std::ptr::without_provenance_mut(usize::from(id.0) + 1)
+        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
     }
     extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
         handle(id)
     }
     extern "C" fn company_id(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID((c.addr() - 1) as u8)
+        CompanyID::from_base((c.addr() - 1) as u8)
     }
     extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
         SLOTS.with(|s| {
             let s = s.borrow();
             (from..u32::from(MAX_COMPANIES))
                 .find(|&id| s[id as usize].is_some())
-                .map_or(std::ptr::null_mut(), |id| handle(CompanyID(id as u8)))
+                .map_or(std::ptr::null_mut(), |id| {
+                    handle(CompanyID::from_base(id as u8))
+                })
         })
     }
     extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
-        SLOTS.with(|s| s.borrow()[usize::from(company_id(c).0)].unwrap())
+        SLOTS.with(|s| s.borrow()[usize::from(company_id(c).base())].unwrap())
     }
     extern "C" fn company_valid(id: u8) -> bool {
         SLOTS.with(|s| s.borrow().get(usize::from(id)).copied().flatten().is_some())
@@ -604,10 +606,10 @@ mod control_tests {
         owner: Owner,
         tile: TileIndex,
     ) {
-        log(format!("encode {} {}", owner.0, tile.0));
+        log(format!("encode {} {}", owner.base(), tile.base()));
     }
     extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
-        log(format!("owner {}", owner.0));
+        log(format!("owner {}", owner.base()));
     }
     extern "C" fn native_assert(condition: bool) {
         FAILED.lock().unwrap().push(condition);
@@ -648,7 +650,7 @@ mod control_tests {
         }
     }
     fn set(id: CompanyID, slot: Option<bool>) {
-        SLOTS.with(|s| s.borrow_mut()[usize::from(id.0)] = slot);
+        SLOTS.with(|s| s.borrow_mut()[usize::from(id.base())] = slot);
     }
     fn check(s: &Services, owner: Owner, tile: TileIndex) -> Vec<String> {
         ERRORS.with(|e| e.borrow_mut().clear());
@@ -669,14 +671,14 @@ mod control_tests {
         NETWORKING.get()
     }
     extern "C" fn offered_company(id: CompanyID) -> *mut OpenTTDCompany {
-        if id == CompanyID(1) {
+        if id == CompanyID::from_base(1) {
             handle(id)
         } else {
             std::ptr::null_mut()
         }
     }
     extern "C" fn offered_finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        assert_eq!(company_id(c), CompanyID(1));
+        assert_eq!(company_id(c), CompanyID::from_base(1));
         OFFERED.get()
     }
     extern "C" fn human(_: *mut OpenTTDCompany) -> bool {
@@ -713,7 +715,7 @@ mod control_tests {
             road: std::ptr::null(),
         };
         for asked in [0, u16::MAX] {
-            offered.bankrupt_asked = CompanyMask(asked);
+            offered.bankrupt_asked = CompanyMask::from_base(asked);
             for current in (16..=u8::MAX).filter(|current| current % 64 >= 16) {
                 CURRENT.set(current);
                 for hostile in [false, true] {
@@ -722,9 +724,9 @@ mod control_tests {
                         &s,
                         &ownership,
                         crate::services::Cost(std::ptr::null_mut(), s.cost),
-                        crate::command_type::DoCommandFlags(0),
+                        crate::command_type::DoCommandFlags::from_base(0),
                         CmdBuyCompany {
-                            target_company: CompanyID(1),
+                            target_company: CompanyID::from_base(1),
                             hostile_takeover: hostile,
                         },
                     );
@@ -732,7 +734,7 @@ mod control_tests {
                         ERRORS.with(|e| e.borrow().clone()),
                         [format!(
                             "error {}",
-                            crate::strings_type::StringID::INVALID_STRING_ID.0
+                            crate::strings_type::StringID::INVALID_STRING_ID.base()
                         )],
                         "asked {asked:#x} current {current} hostile {hostile}"
                     );
@@ -753,7 +755,7 @@ mod control_tests {
         // allocation credit that the caller's `new (vacant) Company` consumes.
         let select = |checks: u32| {
             ALLOCATION_CHECKS.set(0);
-            let id = get_first_playable_company_id(&s).0;
+            let id = get_first_playable_company_id(&s).base();
             assert_eq!(
                 ALLOCATION_CHECKS.get(),
                 checks,
@@ -761,25 +763,25 @@ mod control_tests {
             );
             id
         };
-        set(CompanyID(3), Some(false));
+        set(CompanyID::from_base(3), Some(false));
         assert_eq!(select(0), 3, "a human wins before the hole at 0");
-        set(CompanyID(3), Some(true));
+        set(CompanyID::from_base(3), Some(true));
         assert_eq!(select(1), 0);
         for id in (0..MAX_COMPANIES).filter(|&id| id != 3) {
-            set(CompanyID(id), Some(true));
+            set(CompanyID::from_base(id), Some(true));
         }
-        assert_eq!(select(1), CompanyID::BEGIN.0, "a full AI pool");
-        set(CompanyID(9), Some(false));
-        set(CompanyID(12), Some(false));
+        assert_eq!(select(1), CompanyID::BEGIN.base(), "a full AI pool");
+        set(CompanyID::from_base(9), Some(false));
+        set(CompanyID::from_base(12), Some(false));
         assert_eq!(select(0), 9);
-        set(CompanyID(1), None);
+        set(CompanyID::from_base(1), None);
         assert_eq!(select(0), 9);
-        set(CompanyID(9), Some(true));
-        set(CompanyID(12), Some(true));
+        set(CompanyID::from_base(9), Some(true));
+        set(CompanyID::from_base(12), Some(true));
         assert_eq!(select(1), 1);
         // The free slot is taken only when the pool grants the allocation.
         ALLOCATION_ANSWER.set(Some(false));
-        assert_eq!(select(1), CompanyID::BEGIN.0, "a refused allocation");
+        assert_eq!(select(1), CompanyID::BEGIN.base(), "a refused allocation");
         ALLOCATION_ANSWER.set(None);
     }
 
@@ -843,22 +845,25 @@ mod control_tests {
     fn ownership_errors() {
         let s = services();
         CURRENT.set(0);
-        for observer in [0, CompanyID::SPECTATOR.0] {
+        for observer in [0, CompanyID::SPECTATOR.base()] {
             LOCAL.set(observer);
-            assert_eq!(check(&s, CompanyID(0), TileIndex(1)), ["zero"]);
-            for owner in [CompanyID(3), Owner::NONE] {
-                let mut expected = vec![format!("error {}", STR_ERROR_OWNED_BY.0)];
+            assert_eq!(
+                check(&s, CompanyID::from_base(0), TileIndex::from_base(1)),
+                ["zero"]
+            );
+            for owner in [CompanyID::from_base(3), Owner::NONE] {
+                let mut expected = vec![format!("error {}", STR_ERROR_OWNED_BY.base())];
                 if observer == 0 {
                     expected.extend([
-                        format!("encode {} 1", owner.0),
-                        format!("owner {}", owner.0),
+                        format!("encode {} 1", owner.base()),
+                        format!("owner {}", owner.base()),
                     ]);
                 }
                 assert_eq!(
-                    check(&s, owner, TileIndex(1)),
+                    check(&s, owner, TileIndex::from_base(1)),
                     expected,
                     "observer {observer} owner {}",
-                    owner.0
+                    owner.base()
                 );
             }
         }
@@ -876,25 +881,25 @@ mod control_tests {
         }
         let s = services();
         CURRENT.set(0);
-        LOCAL.set(CompanyID::SPECTATOR.0);
+        LOCAL.set(CompanyID::SPECTATOR.base());
         for (owner, tile) in [
-            (Owner::OWNER_END, TileIndex(1)),
-            (Owner::TOWN, TileIndex(0)),
+            (Owner::OWNER_END, TileIndex::from_base(1)),
+            (Owner::TOWN, TileIndex::from_base(0)),
         ] {
             FAILED.lock().unwrap().clear();
             assert_eq!(
                 check(&s, owner, tile),
-                [format!("error {}", STR_ERROR_OWNED_BY.0)]
+                [format!("error {}", STR_ERROR_OWNED_BY.base())]
             );
-            assert_eq!(*FAILED.lock().unwrap(), [false], "owner {}", owner.0);
+            assert_eq!(*FAILED.lock().unwrap(), [false], "owner {}", owner.base());
         }
         LOCAL.set(0);
         FAILED.lock().unwrap().clear();
         assert_eq!(
-            check(&s, Owner::TOWN, TileIndex(0)),
+            check(&s, Owner::TOWN, TileIndex::from_base(0)),
             [
-                format!("error {}", STR_ERROR_OWNED_BY.0),
-                format!("encode {} 0", Owner::TOWN.0),
+                format!("error {}", STR_ERROR_OWNED_BY.base()),
+                format!("encode {} 0", Owner::TOWN.base()),
             ]
         );
         assert_eq!(*FAILED.lock().unwrap(), [false]);
@@ -1039,7 +1044,7 @@ mod startup_tests {
     /// Company 2's native record: colour, liveries, face bits and president.
     struct Record {
         colour: Colours,
-        liveries: [Livery; LiveryScheme::LS_END.0 as usize],
+        liveries: [Livery; LiveryScheme::LS_END.to_underlying() as usize],
         face_bits: u32,
         president: (u32, u32),
     }
@@ -1047,7 +1052,7 @@ mod startup_tests {
         static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
         static RECORD: RefCell<Record> = RefCell::new(Record {
             colour: Colours::COLOUR_BEGIN,
-            liveries: [Livery::default(); LiveryScheme::LS_END.0 as usize],
+            liveries: [Livery::default(); LiveryScheme::LS_END.to_underlying() as usize],
             face_bits: 0,
             president: (0, 0),
         });
@@ -1077,11 +1082,11 @@ mod startup_tests {
         let entry = match *effect {
             Effect::InvalidateWindowData(WindowClass::WC_SEND_NETWORK_MSG, number, data, false)
                 if number == WindowNumber::from(crate::network_type::DestType::DESTTYPE_TEAM)
-                    && data == i32::from(CompanyID::SPECTATOR.0) =>
+                    && data == i32::from(CompanyID::SPECTATOR.base()) =>
             {
                 assert_eq!(
                     (LOCAL.get(), CURRENT.get()),
-                    (CompanyID::SPECTATOR.0, CompanyID::SPECTATOR.0)
+                    (CompanyID::SPECTATOR.base(), CompanyID::SPECTATOR.base())
                 );
                 "chat"
             }
@@ -1123,11 +1128,11 @@ mod startup_tests {
         std::ptr::without_provenance_mut(usize::from(ID) + 1)
     }
     extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        assert_eq!(id, CompanyID(ID));
+        assert_eq!(id, CompanyID::from_base(ID));
         handle()
     }
     extern "C" fn company_id(_: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID(ID)
+        CompanyID::from_base(ID)
     }
     extern "C" fn finances(_: *mut OpenTTDCompany) -> *mut Finances {
         FINANCES.get()
@@ -1151,7 +1156,7 @@ mod startup_tests {
         RECORD.with(|r| &raw mut r.borrow_mut().face_bits)
     }
     extern "C" fn set_president_name_1(_: *mut OpenTTDCompany, value: StringID) {
-        RECORD.with(|r| r.borrow_mut().president.0 = value.0);
+        RECORD.with(|r| r.borrow_mut().president.0 = value.base());
     }
     extern "C" fn set_president_name_2(_: *mut OpenTTDCompany, value: u32) {
         RECORD.with(|r| r.borrow_mut().president.1 = value);
@@ -1248,7 +1253,7 @@ mod startup_tests {
     extern "C" fn no_road_label(
         _: *const crate::road::RoadTypeInfo,
     ) -> crate::road_type::RoadTypeLabel {
-        crate::road_type::RoadTypeLabel(0)
+        crate::road_type::RoadTypeLabel::from_base(0)
     }
 
     extern "C" fn networking() -> bool {
@@ -1301,7 +1306,7 @@ mod startup_tests {
         false
     }
     extern "C" fn default_settings(id: CompanyID) {
-        assert_eq!(id, CompanyID(ID));
+        assert_eq!(id, CompanyID::from_base(ID));
         trace("settings");
     }
     extern "C" fn admin_new(c: *mut OpenTTDCompany) {
@@ -1607,10 +1612,11 @@ mod startup_tests {
         colour_scope(|| {
             for matching_client in [false, true] {
                 let s = services(true, false);
-                LOCAL.set(CompanyID::SPECTATOR.0);
-                CURRENT.set(CompanyID::SPECTATOR.0);
+                LOCAL.set(CompanyID::SPECTATOR.base());
+                CURRENT.set(CompanyID::SPECTATOR.base());
                 OWN_CLIENT.set(if matching_client { 7 } else { 8 });
-                let mut call = control_frame(CompanyCtrlAction::CCA_NEW, ClientID(7));
+                let mut call =
+                    control_frame(CompanyCtrlAction::CCA_NEW, ClientID::from_underlying(7));
                 assert!(!control(s, &mut call));
                 let mut expected = vec!["window".to_owned(), "window".to_owned()];
                 expected.extend(STARTED.iter().map(|&e| e.replace("ai true", "ai false")));
@@ -1643,7 +1649,7 @@ mod startup_tests {
                     if matching_client {
                         ID
                     } else {
-                        CompanyID::SPECTATOR.0
+                        CompanyID::SPECTATOR.base()
                     }
                 );
             }
@@ -1677,10 +1683,10 @@ mod bankruptcy_tests {
         })
     }
     extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID((c.addr() - 1) as u8)
+        CompanyID::from_base((c.addr() - 1) as u8)
     }
     extern "C" fn finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        OWNERS.with(|o| o.borrow()[usize::from(index(c).0)])
+        OWNERS.with(|o| o.borrow()[usize::from(index(c).base())])
     }
     extern "C" fn yes() -> bool {
         true
@@ -1692,7 +1698,7 @@ mod bankruptcy_tests {
         0
     }
     extern "C" fn admin_update(c: *mut OpenTTDCompany) {
-        TRACE.with(|t| t.borrow_mut().push(format!("admin {}", index(c).0)));
+        TRACE.with(|t| t.borrow_mut().push(format!("admin {}", index(c).base())));
     }
     fn leak<T>(value: T) -> &'static T {
         Box::leak(Box::new(value))
@@ -1803,7 +1809,7 @@ mod evidence_tests {
         TRACE.with_borrow_mut(std::mem::take)
     }
     fn handle(id: CompanyID) -> *mut OpenTTDCompany {
-        std::ptr::without_provenance_mut(usize::from(id.0) + 1)
+        std::ptr::without_provenance_mut(usize::from(id.base()) + 1)
     }
     fn finances_of(id: usize) -> *mut Finances {
         FINANCES.get()[id]
@@ -1812,29 +1818,31 @@ mod evidence_tests {
         usize::from(id) < COUNT && !finances_of(usize::from(id)).is_null()
     }
     extern "C" fn company(id: CompanyID) -> *mut OpenTTDCompany {
-        assert!(valid(id.0), "Company::Get({})", id.0);
+        assert!(valid(id.base()), "Company::Get({})", id.base());
         handle(id)
     }
     extern "C" fn company_if_valid(id: CompanyID) -> *mut OpenTTDCompany {
-        if valid(id.0) {
+        if valid(id.base()) {
             handle(id)
         } else {
             std::ptr::null_mut()
         }
     }
     extern "C" fn index(c: *mut OpenTTDCompany) -> CompanyID {
-        CompanyID((c.addr() - 1) as u8)
+        CompanyID::from_base((c.addr() - 1) as u8)
     }
     extern "C" fn finances(c: *mut OpenTTDCompany) -> *mut Finances {
-        finances_of(usize::from(index(c).0))
+        finances_of(usize::from(index(c).base()))
     }
     extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
         (from as usize..COUNT)
             .find(|&id| !finances_of(id).is_null())
-            .map_or(std::ptr::null_mut(), |id| handle(CompanyID(id as u8)))
+            .map_or(std::ptr::null_mut(), |id| {
+                handle(CompanyID::from_base(id as u8))
+            })
     }
     extern "C" fn is_ai(c: *mut OpenTTDCompany) -> bool {
-        AI.get()[usize::from(index(c).0)]
+        AI.get()[usize::from(index(c).base())]
     }
     extern "C" fn company_valid(id: u8) -> bool {
         valid(id)
@@ -1860,7 +1868,7 @@ mod evidence_tests {
     }
     extern "C" fn invalidate(_: u8) {}
     extern "C" fn admin_update(c: *mut OpenTTDCompany) {
-        trace(format!("admin {}", index(c).0));
+        trace(format!("admin {}", index(c).base()));
     }
     extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut crate::fleet::EngineRenewList {
         RENEWALS.with(Cell::as_ptr).cast()
@@ -1907,7 +1915,7 @@ mod evidence_tests {
     extern "C" fn infrastructure(
         c: *mut OpenTTDCompany,
     ) -> *mut crate::company_base::CompanyInfrastructure {
-        INFRASTRUCTURE.get()[usize::from(index(c).0)]
+        INFRASTRUCTURE.get()[usize::from(index(c).base())]
     }
     /// The identity table `CompanyInfrastructure::get` resolves: `Company::Get` over the
     /// fixture's handles and `&c->infrastructure` of each.
@@ -2009,7 +2017,7 @@ mod evidence_tests {
         STATS.get()
     }
     extern "C" fn use_free_group(c: *mut OpenTTDCompany) -> u16 {
-        trace(format!("free group of {}", index(c).0));
+        trace(format!("free group of {}", index(c).base()));
         7
     }
     extern "C" fn subsidies() -> *const crate::subsidy::Services {
@@ -2034,7 +2042,7 @@ mod evidence_tests {
     extern "C" fn vehicle_defaults(
         c: *mut OpenTTDCompany,
     ) -> *mut crate::settings_table::VehicleDefaults {
-        DEFAULTS.get()[usize::from(index(c).0)]
+        DEFAULTS.get()[usize::from(index(c).base())]
     }
     extern "C" fn end(_: u32) -> crate::company::PoolCursor {
         crate::company::PoolCursor {
@@ -2046,19 +2054,19 @@ mod evidence_tests {
         &OBJECTIVES
     }
     extern "C" fn change_window_owner(old: Owner, new: Owner) {
-        trace(format!("window owner {} {}", old.0, new.0));
+        trace(format!("window owner {} {}", old.base(), new.base()));
     }
     extern "C" fn ai_stop(c: CompanyID) {
-        trace(format!("ai stop {}", c.0));
+        trace(format!("ai stop {}", c.base()));
     }
     extern "C" fn close_company_windows(c: CompanyID) {
-        trace(format!("close windows {}", c.0));
+        trace(format!("close windows {}", c.base()));
     }
     extern "C" fn delete_company(c: *mut OpenTTDCompany) {
-        trace(format!("delete {}", index(c).0));
+        trace(format!("delete {}", index(c).base()));
     }
     extern "C" fn show_buy_company_dialog(c: CompanyID, hostile: bool) {
-        trace(format!("buy dialog {} {hostile}", c.0));
+        trace(format!("buy dialog {} {hostile}", c.base()));
     }
     /// The news and event effects in the trace, by their recorded form.
     fn news_call(effect: &Effect) {
@@ -2264,7 +2272,7 @@ mod evidence_tests {
         }
     }
     fn get(s: &Services, id: u8) -> CompanyRef {
-        CompanyRef::get(s.identity, CompanyID(id))
+        CompanyRef::get(s.identity, CompanyID::from_base(id))
     }
     fn effect(e: &Effect) -> String {
         format!("{e:?}")
@@ -2289,19 +2297,19 @@ mod evidence_tests {
         write_field!(economy(), max_loan, 300_000);
         company_check_bankrupt(&s, get(&s, 1));
         write_field!(economy(), max_loan, saved);
-        let c = handle(CompanyID(1));
+        let c = handle(CompanyID::from_base(1));
         let name = company_news_name(c);
         assert_eq!(
             traced(),
             [
                 effect(&Effect::CompanyNewsInformation(
-                    crate::table::strings::STR_NEWS_COMPANY_IN_TROUBLE_TITLE.0,
+                    crate::table::strings::STR_NEWS_COMPANY_IN_TROUBLE_TITLE.base(),
                     c,
                     std::ptr::null()
                 )),
                 effect(&Effect::News {
                     headline: encoded(
-                        crate::table::strings::STR_NEWS_COMPANY_IN_TROUBLE_DESCRIPTION.0,
+                        crate::table::strings::STR_NEWS_COMPANY_IN_TROUBLE_DESCRIPTION.base(),
                         &[Param::S(&name)]
                     ),
                     r#type: crate::news_type::NewsType::CompanyInfo,
@@ -2319,7 +2327,7 @@ mod evidence_tests {
                         0,
                         0
                     ),
-                    CompanyID::INVALID.0
+                    CompanyID::INVALID.base()
                 )),
                 effect(&Effect::GameNewEvent(super::company_event(
                     crate::script_event::ScriptEventType::ET_COMPANY_IN_TROUBLE,
@@ -2360,7 +2368,10 @@ mod evidence_tests {
             AI.set([false, ai, false]);
             write_field!(finances_of(1), bankrupt_value, 12_345);
             do_acquire_company(&s, &ownership(), get(&s, 1), hostile);
-            let (c, other) = (handle(CompanyID(1)), handle(CompanyID(0)));
+            let (c, other) = (
+                handle(CompanyID::from_base(1)),
+                handle(CompanyID::from_base(0)),
+            );
             let (name, other_name) = (company_news_name(c), company_news_name(other));
             let mut params = vec![Param::S(&name), Param::S(&other_name)];
             let string = if hostile {
@@ -2371,12 +2382,12 @@ mod evidence_tests {
             };
             let mut expected = vec![
                 effect(&Effect::CompanyNewsInformation(
-                    crate::table::strings::STR_NEWS_COMPANY_MERGER_TITLE.0,
+                    crate::table::strings::STR_NEWS_COMPANY_MERGER_TITLE.base(),
                     c,
                     other,
                 )),
                 effect(&Effect::News {
-                    headline: encoded(string.0, &params),
+                    headline: encoded(string.base(), &params),
                     r#type: crate::news_type::NewsType::CompanyInfo,
                     style: crate::news_type::NewsStyle::Company,
                     flags: crate::news_type::NewsFlags::default(),
@@ -2392,7 +2403,7 @@ mod evidence_tests {
                         0,
                         0,
                     ),
-                    CompanyID::INVALID.0,
+                    CompanyID::INVALID.base(),
                 )),
                 effect(&Effect::GameNewEvent(super::company_event(
                     crate::script_event::ScriptEventType::ET_COMPANY_MERGER,
@@ -2416,7 +2427,7 @@ mod evidence_tests {
             }
             expected.push(window(W::InvalidateWindowData(
                 WindowClass::WC_CLIENT_LIST,
-                WindowNumber(0),
+                WindowNumber::from_base(0),
                 0,
                 false,
             )));
@@ -2440,7 +2451,7 @@ mod evidence_tests {
             write_field!(finances_of(2), old_economy[1].performance_history, 20);
             let f = finances_of(1);
             let mut asked = CompanyMask::default();
-            asked.set(CompanyID(1));
+            asked.set(CompanyID::from_base(1));
             write_field!(f, bankrupt_asked, asked);
             write_field!(f, bankrupt_value, 777);
             handle_bankruptcy_takeover(&s, get(&s, 1));
@@ -2457,7 +2468,7 @@ mod evidence_tests {
                 expected.push("buy dialog 1 false".to_owned());
             }
             assert_eq!(traced(), expected, "local {local}");
-            assert!(read_field!(f, bankrupt_asked).test(CompanyID(2)));
+            assert!(read_field!(f, bankrupt_asked).test(CompanyID::from_base(2)));
             assert_eq!(
                 i32::from(read_field!(f, bankrupt_timeout)),
                 3 * 30 * crate::timer_game_tick::DAY_TICKS / 14
@@ -2494,7 +2505,12 @@ mod evidence_tests {
         world.town(0b010, [0, 500, 0], 1, 3);
         world.town(0b011, [100, 700, 0], 2, 5);
         let s = services();
-        change_ownership_of_company_items(&s, &ownership(), CompanyID(1), CompanyID(0));
+        change_ownership_of_company_items(
+            &s,
+            &ownership(),
+            CompanyID::from_base(1),
+            CompanyID::from_base(0),
+        );
         let towns: Vec<_> = world
             .towns
             .iter()
@@ -2535,14 +2551,19 @@ mod evidence_tests {
                 std::ptr::null_mut(),
                 crate::vehicle_type::VehicleType::VEH_TRAIN,
             );
-            write_field!(v, owner, CompanyID(1));
+            write_field!(v, owner, CompanyID::from_base(1));
             v
         });
         // SAFETY: Both records are the test's own.
         unsafe { crate::vehicle_base::set_next(parts[0], parts[1]) };
         VEHICLES.set(parts.to_vec());
         let s = services();
-        change_ownership_of_company_items(&s, &ownership(), CompanyID(1), Owner::INVALID);
+        change_ownership_of_company_items(
+            &s,
+            &ownership(),
+            CompanyID::from_base(1),
+            Owner::INVALID,
+        );
         let towns: Vec<_> = world
             .towns
             .iter()
@@ -2559,7 +2580,7 @@ mod evidence_tests {
         assert_eq!(
             towns,
             [
-                (0b000, 0, initial, CompanyID::INVALID.0, 0),
+                (0b000, 0, initial, CompanyID::INVALID.base(), 0),
                 (0b001, 100, initial, 2, 5)
             ]
         );
@@ -2573,7 +2594,7 @@ mod evidence_tests {
             ]
             .map(str::to_owned)
         );
-        assert_eq!(STATION_OWNER.get(), Owner::NONE.0);
+        assert_eq!(STATION_OWNER.get(), Owner::NONE.base());
         assert_eq!(world.finances[1].money, (u64::MAX >> 2) as i64);
         assert_eq!(world.infrastructure[0].airport, 4);
         drop(world);
@@ -2591,13 +2612,18 @@ mod evidence_tests {
         let world = World::new();
         let s = services();
         LOCAL.set(2);
-        change_ownership_of_company_items(&s, &ownership(), CompanyID(1), CompanyID(1));
+        change_ownership_of_company_items(
+            &s,
+            &ownership(),
+            CompanyID::from_base(1),
+            CompanyID::from_base(1),
+        );
         drop(world);
         unreachable!("the assertion ends the child");
     }
 
     extern "C" fn start_price(p: Price) -> i64 {
-        match p.0 {
+        match p.to_underlying() {
             0 => 1,
             1 => -1,
             _ => 1_000,
@@ -2638,25 +2664,31 @@ mod evidence_tests {
             read_field!(e, inflation_prices),
             read_field!(e, inflation_payment),
         );
-        let prices: Vec<i64> = (0..Price::PR_END.0).map(|i| price(Price(i))).collect();
+        let prices: Vec<i64> = (0..Price::PR_END.to_underlying())
+            .map(|i| price(Price::from_underlying(i)))
+            .collect();
         write_field!(e, inflation_prices, 1 << 16);
         write_field!(e, inflation_payment, 1 << 16);
         reset_price_base_multipliers();
-        set_price_base_multiplier(Price(0), -2);
-        set_price_base_multiplier(Price(1), -2);
+        set_price_base_multiplier(Price::from_underlying(0), -2);
+        set_price_base_multiplier(Price::from_underlying(1), -2);
         crate::window_func::testing::take();
         crate::cargo_registry::install_test_no_cargo();
         recompute_prices(&s);
         crate::cargo_registry::clear_test_labels();
         crate::window_func::testing::take();
         assert_eq!(
-            (price(Price(0)), price(Price(1)), price(Price(2))),
+            (
+                price(Price::from_underlying(0)),
+                price(Price::from_underlying(1)),
+                price(Price::from_underlying(2))
+            ),
             (1, -1, 1_000)
         );
         assert_eq!(read_field!(e, max_loan), 300_000);
         reset_price_base_multipliers();
         for (i, value) in prices.into_iter().enumerate() {
-            set_price(Price(i as u8), value);
+            set_price(Price::from_underlying(i as u8), value);
         }
         write_field!(e, max_loan, saved.0);
         write_field!(e, inflation_prices, saved.1);
@@ -2712,14 +2744,14 @@ mod evidence_tests {
             subtract_money_from_any_company(
                 s.finance,
                 f,
-                CompanyID(1),
+                CompanyID::from_base(1),
                 0,
                 ExpensesType::INVALID_EXPENSES,
             );
             subtract_money_from_any_company(
                 s.finance,
                 f,
-                CompanyID(1),
+                CompanyID::from_base(1),
                 5,
                 ExpensesType::INVALID_EXPENSES,
             );
@@ -2802,14 +2834,18 @@ mod evidence_tests {
         (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
     }
     extern "C" fn delete_and_free(c: *mut OpenTTDCompany) {
-        let id = usize::from(index(c).0);
+        let id = usize::from(index(c).base());
         trace(format!("delete {id}"));
         let mut slots = FINANCES.get();
         slots[id] = std::ptr::null_mut();
         FINANCES.set(slots);
     }
     extern "C" fn admin_remove(c: CompanyID, reason: crate::company_type::CompanyRemoveReason) {
-        trace(format!("admin remove {} {}", c.0, reason.0));
+        trace(format!(
+            "admin remove {} {}",
+            c.base(),
+            reason.to_underlying()
+        ));
     }
     extern "C" fn no_pages() -> u32 {
         0
@@ -2826,18 +2862,24 @@ mod evidence_tests {
     /// `ServerSetting`.
     extern "C" fn control_flags(cmd: u8) -> u16 {
         use crate::command_type::{CommandFlag, CommandFlags};
-        assert_eq!(cmd, crate::command_type::Commands::CMD_COMPANY_CTRL.0);
+        assert_eq!(
+            cmd,
+            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
+        );
         CommandFlags::from_element(CommandFlag::Spectator)
             .with(CommandFlags::from_element(CommandFlag::ClientID))
             .with(CommandFlags::from_element(CommandFlag::NoEst))
-            .0
+            .base()
     }
     extern "C" fn control_type(cmd: u8) -> u8 {
-        assert_eq!(cmd, crate::command_type::Commands::CMD_COMPANY_CTRL.0);
-        crate::command_type::CommandType::ServerSetting.0
+        assert_eq!(
+            cmd,
+            crate::command_type::Commands::CMD_COMPANY_CTRL.to_underlying()
+        );
+        crate::command_type::CommandType::ServerSetting.to_underlying()
     }
     extern "C" fn control_valid(cmd: u8) -> bool {
-        cmd < crate::command_type::Commands::CMD_END.0
+        cmd < crate::command_type::Commands::CMD_END.to_underlying()
     }
     /// The owner scratch's tables: no tile changes owner in the fixture's world.
     extern "C" fn landscape_commands() -> *const crate::landscape_cmd::LandscapeServices {
@@ -2963,7 +3005,8 @@ mod evidence_tests {
         LOCAL.set(18);
         CURRENT.set(18);
         economy_month(s);
-        let bankrupt_reason = crate::company_type::CompanyRemoveReason::CRR_BANKRUPT.0;
+        let bankrupt_reason =
+            crate::company_type::CompanyRemoveReason::CRR_BANKRUPT.to_underlying();
         let calls: Vec<String> = traced()
             .into_iter()
             .filter(|t| t.starts_with("delete") || t.starts_with("admin"))
@@ -3199,15 +3242,15 @@ mod evidence_tests {
             // SAFETY: Plain integer records.
             let mut consist: Box<crate::orders::Consist> = Box::new(unsafe { std::mem::zeroed() });
             if custom {
-                consist.vehicle_flags =
-                    1 << crate::base_consist::VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM.0;
+                consist.vehicle_flags = 1
+                    << crate::base_consist::VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM.to_underlying();
             }
             write_field!(v, consist, &raw mut *consist);
             write_field!(v, owner, owner);
             write_field!(
                 v,
                 subtype,
-                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0
+                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying()
             );
             let mut cache: Box<crate::newgrf_vehicle::NewGRFCache> = Box::default();
             write_field!(v, grf_cache, &raw mut *cache);
@@ -3242,7 +3285,7 @@ mod evidence_tests {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
         GROUP.set(std::ptr::null_mut());
-        road_vehicle(CompanyID(1), true);
+        road_vehicle(CompanyID::from_base(1), true);
         SHELLS.with_borrow(|shells| {
             let v = crate::vehicle::VehicleRef(std::ptr::NonNull::new(shells[0].0).unwrap());
             v.set_service_interval_is_percent(true);
@@ -3263,7 +3306,7 @@ mod evidence_tests {
                     crate::command_type::DoCommandFlag::Execute,
                 ),
                 crate::vehicle_transactions::CmdChangeServiceInt {
-                    veh_id: crate::vehicle_type::VehicleID(0),
+                    veh_id: crate::vehicle_type::VehicleID::from_base(0),
                     serv_int: 0,
                     is_custom: false,
                     is_percent: false,
@@ -3296,13 +3339,18 @@ mod evidence_tests {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let world = World::new();
         GROUP.set(std::ptr::null_mut());
-        road_vehicle(CompanyID(1), false);
-        road_vehicle(CompanyID(1), true);
-        road_vehicle(CompanyID(2), false);
-        road_vehicle(CompanyID(1), false);
+        road_vehicle(CompanyID::from_base(1), false);
+        road_vehicle(CompanyID::from_base(1), true);
+        road_vehicle(CompanyID::from_base(2), false);
+        road_vehicle(CompanyID::from_base(1), false);
         let s = takeover_services();
         crate::window_func::testing::take();
-        change_ownership_of_company_items(s, &ownership(), CompanyID(1), CompanyID(0));
+        change_ownership_of_company_items(
+            s,
+            &ownership(),
+            CompanyID::from_base(1),
+            CompanyID::from_base(0),
+        );
         let details: Vec<_> = crate::window_func::testing::take()
             .into_iter()
             .filter(|e| {
@@ -3344,7 +3392,7 @@ mod evidence_tests {
             details,
             [0, 3].map(|v| crate::window_func::testing::Effect::SetWindowDirty(
                 crate::window_type::WindowClass::WC_VEHICLE_DETAILS,
-                crate::window_type::WindowNumber(v)
+                crate::window_type::WindowNumber::from_base(v)
             ))
         );
         SHELLS.with_borrow(|shells| {
@@ -3362,7 +3410,7 @@ mod evidence_tests {
             for (i, owner) in [0, 0, 2, 0].into_iter().enumerate() {
                 assert_eq!(
                     read_field!(shells[i].0, owner),
-                    CompanyID(owner),
+                    CompanyID::from_base(owner),
                     "vehicle {i}"
                 );
             }
@@ -3463,7 +3511,8 @@ mod cash_error_tests {
         owner.money = 20;
         OWNER.set(&raw mut *owner);
         let mut expected = utf8(SCC_ENCODED_INTERNAL);
-        expected.extend(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0).bytes());
+        expected
+            .extend(format!("{:x}", STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()).bytes());
         expected.extend(utf8(SCC_RECORD_SEPARATOR));
         expected.extend(utf8(SCC_ENCODED_NUMERIC));
         expected.extend(b"15");
@@ -3480,7 +3529,7 @@ mod cash_error_tests {
             assert!(!result.ok);
             assert_eq!(
                 ERRORS.with_borrow(Clone::clone),
-                [STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.0]
+                [STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY.base()]
             );
             assert_eq!(
                 MESSAGES.with_borrow(Clone::clone),

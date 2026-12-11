@@ -109,7 +109,7 @@ pub(crate) fn station_get(
     index: StationID,
     s: &crate::newgrf_airport::Services,
 ) -> *mut crate::station::Station {
-    (s.get_station)(index.0)
+    (s.get_station)(index.base())
 }
 
 /// `Airport::GetSpec`: get the `AirportSpec` from the airport type of this
@@ -133,7 +133,11 @@ pub(crate) fn station_airport_get_spec(
     s: &crate::newgrf_airport::Services,
 ) -> *const crate::station_cmd::AirportSpec {
     let c = s.commands();
-    airport_get_spec(TileIndex((c.airport_tile)(st)), || (c.airport_type)(st), s)
+    airport_get_spec(
+        TileIndex::from_base((c.airport_tile)(st)),
+        || (c.airport_type)(st),
+        s,
+    )
 }
 
 /// `st->airport.GetFTA()`: get the finite-state machine for this airport or the finite-state
@@ -275,7 +279,7 @@ mod tests {
         const COUNT: u32 = 16;
         let mut tiles: Vec<_> = (0..COUNT + 4)
             .map(|_| BaseTileLayout {
-                kind: TileType::MP_STATION.0 << 4,
+                kind: TileType::MP_STATION.to_underlying() << 4,
                 height: 0,
                 m1: 0,
                 m2: 9,
@@ -286,7 +290,7 @@ mod tests {
             .collect();
         let extended: Vec<_> = (0..COUNT + 4)
             .map(|_| ExtendedTileLayout {
-                m6: StationType::Airport.0 << 3,
+                m6: StationType::Airport.to_underlying() << 3,
                 m7: 0,
                 m8: 0,
             })
@@ -302,20 +306,33 @@ mod tests {
         );
         let world = World::new(shared());
 
-        let inside = TileIndex(5);
-        assert!(tile_belongs_to_airport(&world, StationID(9), inside));
-        assert!(!tile_belongs_to_airport(&world, StationID(8), inside));
-        let gfx = airport_tile_of(&world, StationID(9), inside)
+        let inside = TileIndex::from_base(5);
+        assert!(tile_belongs_to_airport(
+            &world,
+            StationID::from_base(9),
+            inside
+        ));
+        assert!(!tile_belongs_to_airport(
+            &world,
+            StationID::from_base(8),
+            inside
+        ));
+        let gfx = airport_tile_of(&world, StationID::from_base(9), inside)
             .map(crate::station_map::AirportTile::station_gfx);
-        assert_eq!((gfx, FAILED.get()), (Some(StationGfx(23)), 0));
+        assert_eq!((gfx, FAILED.get()), (Some(StationGfx::from_base(23)), 0));
 
-        let outside = TileIndex(COUNT);
-        assert!(tile_belongs_to_airport(&world, StationID(9), outside));
+        let outside = TileIndex::from_base(COUNT);
+        assert!(tile_belongs_to_airport(
+            &world,
+            StationID::from_base(9),
+            outside
+        ));
         assert_eq!(FAILED.get(), 3);
         FAILED.set(0);
-        let airport_tile = airport_tile_of(&world, StationID(9), outside).expect("belongs");
+        let airport_tile =
+            airport_tile_of(&world, StationID::from_base(9), outside).expect("belongs");
         assert_eq!(FAILED.get(), 3);
-        assert_eq!(airport_tile.station_gfx(), StationGfx(23));
+        assert_eq!(airport_tile.station_gfx(), StationGfx::from_base(23));
         assert_eq!(FAILED.get(), 5);
         drop((tiles, extended));
     }

@@ -21,9 +21,9 @@ pub const COMPANY_MAX_LOAN_DEFAULT: i64 = i64::MIN;
 #[repr(C)]
 pub struct CompanyInfrastructure {
     /// Count of company owned track bits for each rail type.
-    pub rail: [u32; RailType::RAILTYPE_END.0 as usize],
+    pub rail: [u32; RailType::RAILTYPE_END.to_underlying() as usize],
     /// Count of company owned track bits for each road type.
-    pub road: [u32; RoadType::ROADTYPE_END.0 as usize],
+    pub road: [u32; RoadType::ROADTYPE_END.to_underlying() as usize],
     /// Count of company owned signals.
     pub signal: u32,
     /// Count of company owned track bits for canals.
@@ -58,7 +58,7 @@ impl CompanyInfrastructure {
         unsafe {
             let field = std::ptr::addr_of_mut!((*this).rail)
                 .cast::<u32>()
-                .add(usize::from(rt.0));
+                .add(usize::from(rt.to_underlying()));
             field.write(field.read().wrapping_add(delta));
         }
     }
@@ -75,7 +75,7 @@ impl CompanyInfrastructure {
         unsafe {
             let field = std::ptr::addr_of_mut!((*this).road)
                 .cast::<u32>()
-                .add(usize::from(rt.0));
+                .add(usize::from(rt.to_underlying()));
             field.write(field.read().wrapping_add(delta));
         }
     }
@@ -148,9 +148,10 @@ impl CompanyInfrastructure {
         reason = "Reads each live native `rail` counter with a field-sized raw load, as the original's `std::accumulate` over `rail`."
     )]
     pub(crate) unsafe fn get_rail_total(this: *const Self) -> u32 {
-        (RailType::RAILTYPE_BEGIN.0..RailType::RAILTYPE_END.0).fold(0_u32, |total, rt| {
-            total.wrapping_add(read_field!(this, rail[usize::from(rt)]))
-        })
+        (RailType::RAILTYPE_BEGIN.to_underlying()..RailType::RAILTYPE_END.to_underlying())
+            .fold(0_u32, |total, rt| {
+                total.wrapping_add(read_field!(this, rail[usize::from(rt)]))
+            })
     }
     /// `GetRoadTotal`.
     ///

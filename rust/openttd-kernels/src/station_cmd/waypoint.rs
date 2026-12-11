@@ -151,7 +151,7 @@ impl Ctx<'_> {
             return Axis::INVALID_AXIS;
         }
         let ground = unsafe { &*self.s.road_ground };
-        let bits = RoadBits((ground.all_bits)(tile.0).0);
+        let bits = (ground.all_bits)(tile.base());
         if bits & RoadBits::ROAD_Y == RoadBits::ROAD_NONE {
             Axis::AXIS_X
         } else if bits & RoadBits::ROAD_X == RoadBits::ROAD_NONE {
@@ -168,9 +168,12 @@ impl Ctx<'_> {
         if wp.is_null() {
             return crate::command_func::cmd_error(out);
         }
-        let owner = CompanyID((self.world().station_owner)(wp));
+        let owner = CompanyID::from_base((self.world().station_owner)(wp));
         if owner != CompanyID::NONE {
-            unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
+            unsafe {
+                self.command
+                    .ownership(out.0, owner, TileIndex::from_base(0));
+            }
             if !out.ok() {
                 return;
             }
@@ -182,7 +185,7 @@ impl Ctx<'_> {
             }
             // `IsUniqueWaypointName`: check whether the name is unique amongst the waypoints.
             for index in 0..(self.world().pool_size)() {
-                let candidate = self.waypoint(StationID(index as u16));
+                let candidate = self.waypoint(StationID::from_base(index as u16));
                 if !candidate.is_null() && (self.s.name_equals)(candidate, args.text, args.length) {
                     return out.error(STR_ERROR_NAME_MUST_BE_UNIQUE);
                 }
@@ -212,9 +215,12 @@ impl Ctx<'_> {
             crate::command_func::cmd_error(out);
             return StationID::INVALID;
         }
-        let owner = CompanyID((self.world().station_owner)(wp));
+        let owner = CompanyID::from_base((self.world().station_owner)(wp));
         if owner != CompanyID::NONE {
-            unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
+            unsafe {
+                self.command
+                    .ownership(out.0, owner, TileIndex::from_base(0));
+            }
             if !out.ok() {
                 return StationID::INVALID;
             }
@@ -252,8 +258,8 @@ pub unsafe extern "C" fn openttd_rust_waypoint_rail_axis(
     tile: u32,
 ) -> u8 {
     unsafe { Ctx::new(s) }
-        .get_axis_for_new_rail_waypoint(TileIndex(tile))
-        .0
+        .get_axis_for_new_rail_waypoint(TileIndex::from_base(tile))
+        .to_underlying()
 }
 /// # Safety
 /// The immutable native services and serialized map remain live.
@@ -263,8 +269,8 @@ pub unsafe extern "C" fn openttd_rust_waypoint_road_axis(
     tile: u32,
 ) -> u8 {
     unsafe { Ctx::new(s) }
-        .get_axis_for_new_road_waypoint(TileIndex(tile))
-        .0
+        .get_axis_for_new_road_waypoint(TileIndex::from_base(tile))
+        .to_underlying()
 }
 /// # Safety
 /// Services, native output, pool and borrowed string bytes remain live for this call.
@@ -283,10 +289,10 @@ pub unsafe extern "C" fn openttd_rust_waypoint_rename(
         WaypointCall {
             cost: c.c(out),
             ret: c.c(out),
-            flags: DoCommandFlags(flags),
+            flags: DoCommandFlags::from_base(flags),
         },
         CmdRenameWaypoint {
-            waypoint_id: StationID(id),
+            waypoint_id: StationID::from_base(id),
             text,
             length,
         },
@@ -308,14 +314,14 @@ pub unsafe extern "C" fn openttd_rust_waypoint_move_name(
         WaypointCall {
             cost: c.c(out),
             ret: c.c(out),
-            flags: DoCommandFlags(flags),
+            flags: DoCommandFlags::from_base(flags),
         },
         CmdMoveWaypointName {
-            waypoint_id: StationID(id),
-            tile: TileIndex(tile),
+            waypoint_id: StationID::from_base(id),
+            tile: TileIndex::from_base(tile),
         },
     )
-    .0
+    .base()
 }
 
 /// Opaque caller-owned `RailStationTileLayout` and iterator, never dereferenced here.
@@ -338,11 +344,11 @@ impl Ctx<'_> {
         // Pool ID order is Waypoint::Iterate order. Equal distances never replace
         // the earlier candidate, including deleted waypoints outside the kdtree.
         for id in 0..(self.world().pool_size)() {
-            let wp = self.waypoint(StationID(id as u16));
+            let wp = self.waypoint(StationID::from_base(id as u16));
             if wp.is_null()
                 || self.world().in_use(wp)
-                || StringID((self.s.string_id)(wp)) != str
-                || CompanyID((self.world().station_owner)(wp)) != cid
+                || StringID::from_base((self.s.string_id)(wp)) != str
+                || CompanyID::from_base((self.world().station_owner)(wp)) != cid
                 || (self.s.road_waypoint)(wp) != is_road
             {
                 continue;
@@ -392,7 +398,10 @@ impl Ctx<'_> {
             return out.error(STR_ERROR_NO_SUITABLE_RAILROAD_TRACK);
         }
         let owner = world.owner(tile);
-        unsafe { self.command.ownership(out.0, owner, TileIndex(0)) };
+        unsafe {
+            self.command
+                .ownership(out.0, owner, TileIndex::from_base(0));
+        }
         if out.ok() {
             self.command.no_vehicle(out.0, tile);
         }
@@ -403,8 +412,8 @@ impl Ctx<'_> {
         if tileh != Slope::SLOPE_FLAT
             && (!(self.shared.build_on_slopes)()
                 || crate::slope_func::is_steep_slope(tileh)
-                || tileh.0 & (0x3 << axis.0) == 0
-                || tileh.0 & !(0x3 << axis.0) == 0)
+                || tileh.to_underlying() & (0x3 << axis.to_underlying()) == 0
+                || tileh.to_underlying() & !(0x3 << axis.to_underlying()) == 0)
         {
             return out.error(STR_ERROR_FLAT_LAND_REQUIRED);
         }
@@ -474,7 +483,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         /* Check if the given station class is valid */
-        if u32::from(spec_class.0) >= StationClass::get_class_count() {
+        if u32::from(spec_class.to_underlying()) >= StationClass::get_class_count() {
             return crate::command_func::cmd_error(cost);
         }
         let cls = StationClass::get(spec_class);
@@ -521,12 +530,12 @@ impl Ctx<'_> {
                 tile,
                 spec,
                 StationType::RailWaypoint,
-                StationGfx(gfx.wrapping_add(axis.0)),
+                StationGfx::from_base(gfx.wrapping_add(axis.to_underlying())),
             );
             if !ret.ok() {
                 return cost.take(ret);
             }
-            tile = TileIndex(tile.0.wrapping_add(offset));
+            tile = tile + offset;
         }
         let mut wp = self.find_joining_base_station(JoiningStation {
             out: ret,
@@ -542,16 +551,12 @@ impl Ctx<'_> {
             return cost.take(ret);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
-        let center_tile = TileIndex(
-            start_tile
-                .0
-                .wrapping_add(u32::from(count / 2).wrapping_mul(offset)),
-        );
+        let center_tile = start_tile + u32::from(count / 2).wrapping_mul(offset);
         if wp.is_null() && reuse {
             wp = self.find_deleted_waypoint_close_to(
                 center_tile,
                 STR_SV_STNAME_WAYPOINT,
-                CompanyID((self.shared.current_company)()),
+                CompanyID::from_base((self.shared.current_company)()),
                 false,
             );
         }
@@ -593,13 +598,13 @@ impl Ctx<'_> {
             return;
         }
         if wp.is_null() {
-            wp = (self.s.new_waypoint)(start_tile.0);
+            wp = (self.s.new_waypoint)(start_tile.base());
         } else if !self.world().in_use(wp) {
             /* Move existing (recently deleted) waypoint to the new location */
-            (self.s.set_location)(wp, start_tile.0);
+            (self.s.set_location)(wp, start_tile.base());
         }
         let owner = crate::map_func::World::new(self.shared).owner(start_tile);
-        (self.s.set_station_owner)(wp, owner.0);
+        (self.s.set_station_owner)(wp, owner.base());
         self.before_add_rect(
             ret,
             wp,
@@ -614,24 +619,26 @@ impl Ctx<'_> {
         self.reset_delete_counter(wp);
         (self.s.set_facility_bits)(
             wp,
-            StationFacilities::from_element(StationFacility::Train).0,
+            StationFacilities::from_element(StationFacility::Train).base(),
         );
-        (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().0);
-        (self.s.set_string_id)(wp, STR_SV_STNAME_WAYPOINT.0);
+        (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().base());
+        (self.s.set_string_id)(wp, STR_SV_STNAME_WAYPOINT.base());
         (self.s.set_train_area)(wp, new_location);
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
         (self.s.virtual_coord)(wp);
-        let infrastructure =
-            CompanyInfrastructure::get(self.shared, CompanyID((self.world().station_owner)(wp)));
+        let infrastructure = CompanyInfrastructure::get(
+            self.shared,
+            CompanyID::from_base((self.world().station_owner)(wp)),
+        );
         let id = (self.links().graphs.station_id)(wp);
         let world = crate::map_func::World::new(self.shared);
         let mut tile = start_tile;
         for i in 0..count {
             let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
             let old_specindex = if world.has_station_tile_rail(tile) {
-                (self.s.custom_rail_index)(tile.0) as u8
+                (self.s.custom_rail_index)(tile.base()) as u8
             } else {
                 0
             };
@@ -640,35 +647,37 @@ impl Ctx<'_> {
                     CompanyInfrastructure::add_station(infrastructure, 1);
                 };
             }
-            let track =
-                crate::track_func::axis_to_track(crate::direction_type::Axis(axis.0), |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                });
+            let track = crate::track_func::axis_to_track(axis, |ok| {
+                crate::movement::native_assert(self.shared, ok);
+            });
             let reserved = if world.is_tile_type(tile, TileType::MP_RAILWAY) {
-                crate::bitmath_func::has_bit((self.rail_map().rail_reservation)(tile.0).0, track.0)
+                crate::bitmath_func::has_bit(
+                    (self.rail_map().rail_reservation)(tile.base()).to_underlying(),
+                    track.to_underlying(),
+                )
             } else {
                 world.has_station_reservation(tile)
             };
             (self.s.make_rail_waypoint)(
-                tile.0,
-                owner.0,
+                tile.base(),
+                owner.base(),
                 id,
-                axis.0,
+                axis.to_underlying(),
                 gfx,
                 world.get_rail_type(tile),
             );
-            (self.s.set_custom_rail_index)(tile.0, specindex.value);
+            (self.s.set_custom_rail_index)(tile.base(), specindex.value);
             self.set_rail_station_tile_flags(tile, spec);
             world.set_rail_station_reservation(tile, reserved);
-            (self.shared.mark_dirty)(tile.0);
+            (self.shared.mark_dirty)(tile.base());
             crate::station_association::deallocate(self.s.rail_association, wp, old_specindex);
             if spec.is_null() {
-                (self.s.close_station_inspect)(tile.0);
+                (self.s.close_station_inspect)(tile.base());
             }
             crate::rail_yapf::yapf_notify_track_layout_change(tile, track);
-            tile = TileIndex(tile.0.wrapping_add(offset));
+            tile = tile + offset;
         }
-        (self.command.infrastructure_dirty)(owner.0);
+        (self.command.infrastructure_dirty)(owner.base());
     }
     /// `CmdBuildRoadWaypoint`: build a road waypoint on an existing road.
     fn cmd_build_road_waypoint(&self, call: WaypointCall<'_>, args: CmdBuildRoadWaypoint) {
@@ -683,7 +692,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         /* Check if the given station class is valid */
-        if u32::from(spec_class.0) >= RoadStopClass::get_class_count() {
+        if u32::from(spec_class.to_underlying()) >= RoadStopClass::get_class_count() {
             return crate::command_func::cmd_error(cost);
         }
         let cls = RoadStopClass::get(spec_class);
@@ -749,16 +758,12 @@ impl Ctx<'_> {
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
         let offset = self.offs_by_other_axis(axis);
-        let center_tile = TileIndex(
-            start_tile
-                .0
-                .wrapping_add(u32::from(count / 2).wrapping_mul(offset)),
-        );
+        let center_tile = start_tile + u32::from(count / 2).wrapping_mul(offset);
         if wp.is_null() && reuse {
             wp = self.find_deleted_waypoint_close_to(
                 center_tile,
                 STR_SV_STNAME_WAYPOINT,
-                CompanyID((self.shared.current_company)()),
+                CompanyID::from_base((self.shared.current_company)()),
                 true,
             );
         }
@@ -787,14 +792,14 @@ impl Ctx<'_> {
             return;
         }
         if wp.is_null() {
-            wp = (self.s.new_waypoint)(start_tile.0);
+            wp = (self.s.new_waypoint)(start_tile.base());
             (self.s.set_road_waypoint)(wp);
         } else if !self.world().in_use(wp) {
             /* Move existing (recently deleted) waypoint to the new location */
-            (self.s.set_location)(wp, start_tile.0);
+            (self.s.set_location)(wp, start_tile.base());
         }
-        let owner = CompanyID((self.shared.current_company)());
-        (self.s.set_station_owner)(wp, owner.0);
+        let owner = CompanyID::from_base((self.shared.current_company)());
+        (self.s.set_station_owner)(wp, owner.base());
         self.before_add_rect(ret, wp, roadstop_area, StationRectMode::ADD_TRY);
         crate::newgrf_roadstop::assign_spec_to_road_stop(roadstopspec, wp, specindex);
         if !roadstopspec.is_null() {
@@ -811,9 +816,9 @@ impl Ctx<'_> {
         self.reset_delete_counter(wp);
         let facilities = StationFacilities::from_element(StationFacility::BusStop)
             .with(StationFacilities::from_element(StationFacility::TruckStop));
-        (self.s.set_facility_bits)(wp, facilities.0);
-        (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().0);
-        (self.s.set_string_id)(wp, STR_SV_STNAME_WAYPOINT.0);
+        (self.s.set_facility_bits)(wp, facilities.base());
+        (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().base());
+        (self.s.set_string_id)(wp, STR_SV_STNAME_WAYPOINT.base());
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
@@ -858,7 +863,7 @@ impl Ctx<'_> {
                     road_owner,
                     -(world
                         .get_road_bits(cur_tile, RoadTramType::RTT_ROAD)
-                        .0
+                        .to_underlying()
                         .count_ones() as i32),
                 );
                 self.update_company_road_infrastructure(
@@ -866,7 +871,7 @@ impl Ctx<'_> {
                     tram_owner,
                     -(world
                         .get_road_bits(cur_tile, RoadTramType::RTT_TRAM)
-                        .0
+                        .to_underlying()
                         .count_ones() as i32),
                 );
             }
@@ -881,19 +886,23 @@ impl Ctx<'_> {
                 ROAD_STOP_TRACKBIT_FACTOR as i32,
             );
             (self.s.make_drive_stop)(
-                cur_tile.0,
-                owner.0,
-                road_owner.0,
-                tram_owner.0,
+                cur_tile.base(),
+                owner.base(),
+                road_owner.base(),
+                tram_owner.base(),
                 id,
-                StationType::RoadWaypoint.0,
-                road_rt.0,
-                tram_rt.0,
-                axis.0,
+                StationType::RoadWaypoint.to_underlying(),
+                road_rt.to_underlying(),
+                tram_rt.to_underlying(),
+                axis.to_underlying(),
             );
-            (self.s.set_custom_road_index)(cur_tile.0, specindex);
+            (self.s.set_custom_road_index)(cur_tile.base(), specindex);
             if !roadstopspec.is_null() {
-                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(wp, cur_tile.0, 0);
+                (crate::newgrf_roadstop::services().set_road_stop_random_bits)(
+                    wp,
+                    cur_tile.base(),
+                    0,
+                );
             }
             unsafe {
                 CompanyInfrastructure::add_station(
@@ -906,23 +915,23 @@ impl Ctx<'_> {
                     1,
                 );
             };
-            (self.shared.mark_dirty)(cur_tile.0);
+            (self.shared.mark_dirty)(cur_tile.base());
         }
-        (self.command.infrastructure_dirty)(owner.0);
+        (self.command.infrastructure_dirty)(owner.base());
     }
     /// `CmdBuildBuoy`: build a buoy.
     fn cmd_build_buoy(&self, call: WaypointCall<'_>, args: CmdBuildBuoy) {
         w::hit(w::WAYPOINT_BUILD_BUOY);
         let (cost, ret, flags, tile) = (call.cost, call.ret, call.flags, args.tile);
-        if tile.0 == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile) {
+        if tile == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         // `IsBuoyBridgeAboveOk`.
-        self.default_bridge_above_ok(ret, tile, StationType::Buoy, StationGfx(0));
+        self.default_bridge_above_ok(ret, tile, StationType::Buoy, StationGfx::from_base(0));
         if !ret.ok() {
             return cost.take(ret);
         }
-        if !(self.s.tile_flat)(tile.0) {
+        if !(self.s.tile_flat)(tile.base()) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
@@ -950,28 +959,31 @@ impl Ctx<'_> {
             return;
         }
         if wp.is_null() {
-            wp = (self.s.new_waypoint)(tile.0);
+            wp = (self.s.new_waypoint)(tile.base());
         } else {
             /* Move existing (recently deleted) buoy to the new location */
-            (self.s.set_location)(wp, tile.0);
+            (self.s.set_location)(wp, tile.base());
             (self.s.waypoint_view_invalidate)(wp);
         }
         self.before_add_tile(ret, wp, tile, StationRectMode::ADD_TRY);
-        (self.s.set_string_id)(wp, STR_SV_STNAME_BUOY.0);
-        (self.s.set_facility_bits)(wp, StationFacilities::from_element(StationFacility::Dock).0);
-        (self.s.set_station_owner)(wp, CompanyID::NONE.0);
-        (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().0);
+        (self.s.set_string_id)(wp, STR_SV_STNAME_BUOY.base());
+        (self.s.set_facility_bits)(
+            wp,
+            StationFacilities::from_element(StationFacility::Dock).base(),
+        );
+        (self.s.set_station_owner)(wp, CompanyID::NONE.base());
+        (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().base());
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);
         }
         let world = crate::map_func::World::new(self.shared);
         (self.s.make_buoy)(
-            tile.0,
+            tile.base(),
             (self.links().graphs.station_id)(wp),
             world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
-        (self.shared.mark_dirty)(tile.0);
+        (self.shared.mark_dirty)(tile.base());
         // SAFETY: the getter lends the process-lifetime water table.
         let water = unsafe { &*(self.shared.water_services)() };
         crate::water::Flood::new(&world, water).clear_neighbour_non_flooding_states(tile);
@@ -988,11 +1000,11 @@ impl Ctx<'_> {
             return cost.error(StringID::INVALID_STRING_ID);
         }
         let world = crate::map_func::World::new(self.shared);
-        let wp = (self.world().get)(world.get_station_index(tile).0);
+        let wp = (self.world().get)(world.get_station_index(tile).base());
         if self.has_station_in_use(
-            StationID((self.links().graphs.station_id)(wp)),
+            StationID::from_base((self.links().graphs.station_id)(wp)),
             false,
-            CompanyID((self.shared.current_company)()),
+            CompanyID::from_base((self.shared.current_company)()),
         ) {
             return cost.error(STR_ERROR_BUOY_IS_IN_USE);
         }
@@ -1007,7 +1019,10 @@ impl Ctx<'_> {
             }
         }
         if flags.test(DoCommandFlag::Execute) {
-            (self.s.reset_facilities)(wp, StationFacilities::from_element(StationFacility::Dock).0);
+            (self.s.reset_facilities)(
+                wp,
+                StationFacilities::from_element(StationFacility::Dock).base(),
+            );
             (self.s.waypoint_view_invalidate)(wp);
             /* We have to set the water tile's state to the same state as before the
              * buoy was placed. Otherwise one could plant a buoy on a canal edge,
@@ -1054,17 +1069,17 @@ pub unsafe extern "C" fn openttd_rust_waypoint_build_rail(
         WaypointCall {
             cost: c.c(cost),
             ret: c.c(ret),
-            flags: DoCommandFlags(flags),
+            flags: DoCommandFlags::from_base(flags),
         },
         layout,
         CmdBuildRailWaypoint {
-            start_tile: TileIndex(start),
-            axis: Axis(axis),
+            start_tile: TileIndex::from_base(start),
+            axis: Axis::from_underlying(axis),
             width,
             height,
-            spec_class: StationClassID(class),
+            spec_class: StationClassID::from_underlying(class),
             spec_index: index,
-            station_to_join: StationID(target),
+            station_to_join: StationID::from_base(target),
             adjacent,
         },
     );
@@ -1091,16 +1106,16 @@ pub unsafe extern "C" fn openttd_rust_waypoint_build_road(
         WaypointCall {
             cost: c.c(cost),
             ret: c.c(ret),
-            flags: DoCommandFlags(flags),
+            flags: DoCommandFlags::from_base(flags),
         },
         CmdBuildRoadWaypoint {
-            start_tile: TileIndex(start),
-            axis: Axis(axis),
+            start_tile: TileIndex::from_base(start),
+            axis: Axis::from_underlying(axis),
             width,
             height,
-            spec_class: RoadStopClassID(class),
+            spec_class: RoadStopClassID::from_underlying(class),
             spec_index: index,
-            station_to_join: StationID(target),
+            station_to_join: StationID::from_base(target),
             adjacent,
         },
     );
@@ -1120,10 +1135,10 @@ pub unsafe extern "C" fn openttd_rust_waypoint_build_buoy(
         WaypointCall {
             cost: c.c(cost),
             ret: c.c(ret),
-            flags: DoCommandFlags(flags),
+            flags: DoCommandFlags::from_base(flags),
         },
         CmdBuildBuoy {
-            tile: TileIndex(tile),
+            tile: TileIndex::from_base(tile),
         },
     );
 }

@@ -60,15 +60,15 @@ impl Default for CargoPacket {
         };
         Self {
             feeder_share: 0,
-            source_xy: crate::tile_type::TileIndex::INVALID.0,
+            source_xy: crate::tile_type::TileIndex::INVALID.base(),
             count: 0,
             periods_in_transit: 0,
-            first_station: StationID::INVALID.0,
-            next_hop: StationID::INVALID.0,
-            source_id: source.id.0,
+            first_station: StationID::INVALID.base(),
+            next_hop: StationID::INVALID.base(),
+            source_id: source.id.base(),
             travelled_x: 0,
             travelled_y: 0,
-            source_type: source.r#type.0,
+            source_type: source.r#type.to_underlying(),
             in_vehicle: 0,
         }
     }
@@ -87,7 +87,7 @@ pub struct Fields {
     pub(crate) feeder_share: i64,
     pub(crate) count: u32,
     pub(crate) reserved_count: u32,
-    pub(crate) action_counts: [u32; MoveToAction::NUM_MOVE_TO_ACTION.0 as usize],
+    pub(crate) action_counts: [u32; MoveToAction::NUM_MOVE_TO_ACTION.to_underlying() as usize],
 }
 /// The native packet pool, the payment and the flows a cargo list reaches.
 #[repr(C)]
@@ -393,7 +393,9 @@ impl CargoList {
             StationID::INVALID
         } else {
             // SAFETY: A list with cargo has a live front packet.
-            StationID(unsafe { (*(s.packet)(self.front().unwrap().shell)).first_station })
+            StationID::from_base(unsafe {
+                (*(s.packet)(self.front().unwrap().shell)).first_station
+            })
         }
     }
 }
@@ -467,7 +469,7 @@ impl CargoPacket {
     }
     /// `CargoPacket::SetNextHop`: sets the station where the packet is supposed to go next.
     pub(crate) fn set_next_hop(&mut self, next_hop: StationID) {
-        self.next_hop = next_hop.0;
+        self.next_hop = next_hop.base();
     }
     /// `CargoPacket::UpdateLoadingTile`: update for the cargo being loaded on this tile.
     ///
@@ -487,8 +489,10 @@ impl CargoPacket {
         shared: &crate::services::Services,
         tile: TileIndex,
     ) {
-        if crate::tile_type::TileIndex(self.source_xy) == crate::tile_type::TileIndex::INVALID {
-            self.source_xy = tile.0;
+        if crate::tile_type::TileIndex::from_base(self.source_xy)
+            == crate::tile_type::TileIndex::INVALID
+        {
+            self.source_xy = tile.base();
         }
         // `in_vehicle` and its assertion are `#ifdef WITH_ASSERT` in the original; the record
         // keeps the field in every build, and `assert_with` follows the build's assertions.
@@ -551,18 +555,18 @@ impl CargoPacket {
     /// `CargoPacket::GetSource`: gets the source of the packet for subsidy purposes.
     pub(crate) fn get_source(&self) -> Source {
         Source {
-            id: crate::source_type::SourceID(self.source_id),
-            r#type: crate::source_type::SourceType(self.source_type),
+            id: crate::source_type::SourceID::from_base(self.source_id),
+            r#type: crate::source_type::SourceType::from_underlying(self.source_type),
         }
     }
     /// `CargoPacket::GetFirstStation`: gets the ID of the station where the cargo was loaded
     /// for the first time.
     pub(crate) fn get_first_station(&self) -> StationID {
-        StationID(self.first_station)
+        StationID::from_base(self.first_station)
     }
     /// `CargoPacket::GetNextHop`: gets the ID of station the cargo wants to go next.
     pub(crate) fn get_next_hop(&self) -> StationID {
-        StationID(self.next_hop)
+        StationID::from_base(self.next_hop)
     }
     /// `CargoPacket::GetDistance`: get the current distance the cargo has travelled.
     #[allow(
@@ -575,7 +579,8 @@ impl CargoPacket {
         current_tile: TileIndex,
     ) -> u32 {
         assert_with(|| {
-            crate::tile_type::TileIndex(self.source_xy) != crate::tile_type::TileIndex::INVALID
+            crate::tile_type::TileIndex::from_base(self.source_xy)
+                != crate::tile_type::TileIndex::INVALID
         });
         assert_with(|| self.in_vehicle != 0);
         let world = crate::map_func::World::new(shared);
@@ -604,7 +609,7 @@ impl CargoPacket {
             i32::from(local_x).unsigned_abs() + i32::from(local_y).unsigned_abs();
         let distance_source_dest = world
             .dimensions
-            .distance_manhattan(TileIndex(self.source_xy), current_tile);
+            .distance_manhattan(TileIndex::from_base(self.source_xy), current_tile);
         distance_travelled.min(distance_source_dest)
     }
     /// `CargoPacket::InvalidateAllFrom(Source)`: invalidates (sets `source_id` to
@@ -620,7 +625,7 @@ impl CargoPacket {
             if cp.get_source() == src {
                 let mut source = cp.get_source();
                 source.make_invalid();
-                cp.source_id = source.id.0;
+                cp.source_id = source.id.base();
             }
             shell = (s.packet_next)(shell);
         }
@@ -635,7 +640,7 @@ impl CargoPacket {
             // SAFETY: As in `invalidate_all_from_source`.
             let cp = unsafe { &mut *cp };
             if cp.get_first_station() == sid {
-                cp.first_station = StationID::INVALID.0;
+                cp.first_station = StationID::INVALID.base();
             }
             shell = (s.packet_next)(shell);
         }
@@ -1122,17 +1127,17 @@ impl VehicleCargoList {
     /// `packets.push_back(cp)`.
     fn push_back(&mut self, cp: *mut NativeCargoPacket) {
         let previous = self.0.last;
-        self.0.link(cp, StationID(0), previous, None);
+        self.0.link(cp, StationID::from_base(0), previous, None);
     }
     /// `packets.push_front(cp)`.
     fn push_front(&mut self, cp: *mut NativeCargoPacket) {
         let next = self.0.first;
-        self.0.link(cp, StationID(0), None, next);
+        self.0.link(cp, StationID::from_base(0), None, next);
     }
     /// `packets.insert(it, cp)`: `cp` before `it`, `None` being `end()`.
     fn insert(&mut self, it: Option<usize>, cp: *mut NativeCargoPacket) {
         let previous = it.map_or(self.0.last, |token| self.0.node(token).previous);
-        self.0.link(cp, StationID(0), previous, it);
+        self.0.link(cp, StationID::from_base(0), previous, it);
     }
     /// `packets.erase(it)`.
     fn erase(&mut self, it: usize) {
@@ -1262,7 +1267,8 @@ impl VehicleCargoList {
         self.assert_count_consistency();
         self.remove_from_cache(cp, count);
         let counts = &mut self.0.fields.action_counts;
-        counts[usize::from(action.0)] = counts[usize::from(action.0)].wrapping_sub(count);
+        counts[usize::from(action.to_underlying())] =
+            counts[usize::from(action.to_underlying())].wrapping_sub(count);
         self.assert_count_consistency();
     }
     /// `VehicleCargoList::AddToMeta`: adds a packet to the metadata.
@@ -1270,18 +1276,18 @@ impl VehicleCargoList {
         self.assert_count_consistency();
         self.add_to_cache(cp);
         let counts = &mut self.0.fields.action_counts;
-        counts[usize::from(action.0)] =
-            counts[usize::from(action.0)].wrapping_add(u32::from(cp.count));
+        counts[usize::from(action.to_underlying())] =
+            counts[usize::from(action.to_underlying())].wrapping_add(u32::from(cp.count));
         self.assert_count_consistency();
     }
     /// `VehicleCargoList::AssertCountConsistency`: assert that the designation counts add up.
     fn assert_count_consistency(&self) {
         assert_with(|| {
             let counts = &self.0.fields.action_counts;
-            counts[usize::from(MoveToAction::MTA_KEEP.0)]
-                .wrapping_add(counts[usize::from(MoveToAction::MTA_DELIVER.0)])
-                .wrapping_add(counts[usize::from(MoveToAction::MTA_TRANSFER.0)])
-                .wrapping_add(counts[usize::from(MoveToAction::MTA_LOAD.0)])
+            counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())]
+                .wrapping_add(counts[usize::from(MoveToAction::MTA_DELIVER.to_underlying())])
+                .wrapping_add(counts[usize::from(MoveToAction::MTA_TRANSFER.to_underlying())])
+                .wrapping_add(counts[usize::from(MoveToAction::MTA_LOAD.to_underlying())])
                 == self.0.fields.count
         });
     }
@@ -1364,9 +1370,9 @@ impl VehicleCargoList {
             (*this).assert_count_consistency();
             assert_with(|| (*this).action_count(MoveToAction::MTA_LOAD) == 0);
             let counts = &mut (*this).0.fields.action_counts;
-            counts[usize::from(MoveToAction::MTA_KEEP.0)] = 0;
-            counts[usize::from(MoveToAction::MTA_DELIVER.0)] = 0;
-            counts[usize::from(MoveToAction::MTA_TRANSFER.0)] = 0;
+            counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())] = 0;
+            counts[usize::from(MoveToAction::MTA_DELIVER.to_underlying())] = 0;
+            counts[usize::from(MoveToAction::MTA_TRANSFER.to_underlying())] = 0;
         }
         let mut deliver: Option<usize> = None;
         let mut it = unsafe { (*this).0.first };
@@ -1427,7 +1433,7 @@ impl VehicleCargoList {
                 if unsafe { (*cp_state).get_first_station() } == StationID::INVALID
                     && let Some(first) = flows.and_then(FlowStatMap::begin)
                 {
-                    unsafe { (*cp_state).first_station = first.0 };
+                    unsafe { (*cp_state).first_station = first.base() };
                 }
                 let mut restricted = false;
                 let flow_it =
@@ -1481,7 +1487,7 @@ impl VehicleCargoList {
                         (*cp_state).add_feeder_share(share);
                         let fields = &mut (*this).0.fields;
                         fields.feeder_share = fields.feeder_share.saturating_add(share);
-                        (*cp_state).next_hop = cargo_next.0;
+                        (*cp_state).next_hop = cargo_next.base();
                     }
                 }
                 _ => not_reached(),
@@ -1489,7 +1495,8 @@ impl VehicleCargoList {
             let count = u32::from(unsafe { (*cp_state).count() });
             unsafe {
                 let counts = &mut (*this).0.fields.action_counts;
-                counts[usize::from(action.0)] = counts[usize::from(action.0)].wrapping_add(count);
+                counts[usize::from(action.to_underlying())] =
+                    counts[usize::from(action.to_underlying())].wrapping_add(count);
             }
             sum = sum.wrapping_add(count);
         }
@@ -1555,8 +1562,10 @@ impl VehicleCargoList {
         }
         unsafe {
             let counts = &mut (*this).0.fields.action_counts;
-            counts[usize::from(from.0)] = counts[usize::from(from.0)].wrapping_sub(max_move);
-            counts[usize::from(to.0)] = counts[usize::from(to.0)].wrapping_add(max_move);
+            counts[usize::from(from.to_underlying())] =
+                counts[usize::from(from.to_underlying())].wrapping_sub(max_move);
+            counts[usize::from(to.to_underlying())] =
+                counts[usize::from(to.to_underlying())].wrapping_add(max_move);
         }
         max_move
     }
@@ -1742,10 +1751,10 @@ impl VehicleCargoList {
         let counts = &mut self.0.fields.action_counts;
         // `action_counts[MTA_DELIVER] = action_counts[MTA_TRANSFER] = action_counts[MTA_LOAD] =
         // 0` stores right to left.
-        counts[usize::from(MoveToAction::MTA_LOAD.0)] = 0;
-        counts[usize::from(MoveToAction::MTA_TRANSFER.0)] = 0;
-        counts[usize::from(MoveToAction::MTA_DELIVER.0)] = 0;
-        counts[usize::from(MoveToAction::MTA_KEEP.0)] = self.0.fields.count;
+        counts[usize::from(MoveToAction::MTA_LOAD.to_underlying())] = 0;
+        counts[usize::from(MoveToAction::MTA_TRANSFER.to_underlying())] = 0;
+        counts[usize::from(MoveToAction::MTA_DELIVER.to_underlying())] = 0;
+        counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())] = self.0.fields.count;
     }
     /// `VehicleCargoList::GetFirstStation`: returns the first station of the first cargo
     /// packet in this list.
@@ -1768,7 +1777,7 @@ impl VehicleCargoList {
     /// `VehicleCargoList::ActionCount`: returns the amount of cargo designated for a given
     /// purpose.
     pub(crate) fn action_count(&self, action: MoveToAction) -> u32 {
-        self.0.fields.action_counts[usize::from(action.0)]
+        self.0.fields.action_counts[usize::from(action.to_underlying())]
     }
     /// `VehicleCargoList::StoredCount`: returns sum of cargo on board the vehicle (ie not only
     /// reserved).
@@ -2428,7 +2437,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_update_loading_tile(
     tile: u32,
 ) {
     // SAFETY: The caller's live record and table.
-    unsafe { (*p).update_loading_tile((*s).shared(), TileIndex(tile)) };
+    unsafe { (*p).update_loading_tile((*s).shared(), TileIndex::from_base(tile)) };
 }
 /// `CargoPacket::GetDistance`.
 ///
@@ -2442,7 +2451,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_distance(
     tile: u32,
 ) -> u32 {
     // SAFETY: The caller's live record and table.
-    unsafe { (*p).get_distance((*s).shared(), TileIndex(tile)) }
+    unsafe { (*p).get_distance((*s).shared(), TileIndex::from_base(tile)) }
 }
 /// `CargoList()`: a new list for a vehicle (`vehicle` 1) or a station.
 #[unsafe(no_mangle)]
@@ -2566,7 +2575,9 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_action_count(
     action: u8,
 ) -> u32 {
     // SAFETY: The caller's live vehicle list.
-    unsafe { (*VehicleCargoList::of(l.cast_mut())).action_count(MoveToAction(action)) }
+    unsafe {
+        (*VehicleCargoList::of(l.cast_mut())).action_count(MoveToAction::from_underlying(action))
+    }
 }
 /// `VehicleCargoList::StoredCount`.
 ///
@@ -2607,12 +2618,12 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_snapshot(
         .iter()
         .filter(|key| !l.destinations.contains_key(key))
     {
-        output(context, key.0, std::ptr::null_mut());
+        output(context, key.base(), std::ptr::null_mut());
     }
     let mut it = l.front();
     while let Some(current) = it {
         it = l.after(current.token);
-        output(context, current.key.0, current.shell);
+        output(context, current.key.base(), current.shell);
     }
 }
 /// `CargoList::ImportPackets`' insertion: `packets.push_back(cp)` for a vehicle list;
@@ -2632,9 +2643,9 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_insert(
     match unsafe { CargoList::typed(l) } {
         Typed::Vehicle(l) => unsafe { (*l).push_back(shell) },
         Typed::Station(l) if shell.is_null() => unsafe {
-            (*l).0.keys.insert(StationID(key));
+            (*l).0.keys.insert(StationID::from_base(key));
         },
-        Typed::Station(l) => unsafe { (*l).insert(StationID(key), shell) },
+        Typed::Station(l) => unsafe { (*l).insert(StationID::from_base(key), shell) },
     }
 }
 /// `CargoList::InvalidateCache`.
@@ -2662,8 +2673,8 @@ pub unsafe extern "C" fn openttd_rust_cargo_list_first(
 ) -> u16 {
     // SAFETY: The caller's live list and table.
     match unsafe { CargoList::typed(l.cast_mut()) } {
-        Typed::Vehicle(l) => unsafe { (*l).get_first_station(&*s) }.0,
-        Typed::Station(l) => unsafe { (*l).get_first_station(&*s) }.0,
+        Typed::Vehicle(l) => unsafe { (*l).get_first_station(&*s) }.base(),
+        Typed::Station(l) => unsafe { (*l).get_first_station(&*s) }.base(),
     }
 }
 /// `VehicleCargoList::KeepAll`.
@@ -2689,7 +2700,14 @@ pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_append(
     action: u8,
 ) {
     // SAFETY: The caller's live list, table and packet.
-    unsafe { VehicleCargoList::append(VehicleCargoList::of(l), &*s, cp, MoveToAction(action)) };
+    unsafe {
+        VehicleCargoList::append(
+            VehicleCargoList::of(l),
+            &*s,
+            cp,
+            MoveToAction::from_underlying(action),
+        );
+    }
 }
 /// `StationCargoList::Append`.
 ///
@@ -2704,7 +2722,9 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
     next: u16,
 ) {
     // SAFETY: The caller's live list, table and packet.
-    unsafe { StationCargoList::append(StationCargoList::of(l), &*s, cp, StationID(next)) };
+    unsafe {
+        StationCargoList::append(StationCargoList::of(l), &*s, cp, StationID::from_base(next));
+    }
 }
 /// `VehicleCargoList::Truncate`.
 ///
@@ -2764,7 +2784,7 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_reserve(
             max_move,
             VehicleCargoList::of(dest),
             next,
-            TileIndex(tile),
+            TileIndex::from_base(tile),
         )
     }
 }
@@ -2813,8 +2833,8 @@ pub(crate) mod tests {
         let mut map = FlowStatMap::default();
         for origin in [10, 11] {
             map.emplace(
-                StationID(origin),
-                crate::cargo_flow::FlowStat::new(StationID(via), 1, false),
+                StationID::from_base(origin),
+                crate::cargo_flow::FlowStat::new(StationID::from_base(via), 1, false),
             );
         }
         Box::into_raw(Box::new(map))
@@ -2870,7 +2890,7 @@ pub(crate) mod tests {
             count,
             periods_in_transit: 2,
             first_station: first,
-            next_hop: StationID::INVALID.0,
+            next_hop: StationID::INVALID.base(),
             source_id: 9,
             travelled_x: 5,
             travelled_y: 0,
@@ -2915,7 +2935,9 @@ pub(crate) mod tests {
         reason = "the fixture builds, reads or frees raw lists, packets and records"
     )]
     pub(crate) unsafe fn append_to(list: *mut CargoList, shell: *mut NativeCargoPacket, key: u16) {
-        unsafe { StationCargoList::append(station(list), &services(), shell, StationID(key)) }
+        unsafe {
+            StationCargoList::append(station(list), &services(), shell, StationID::from_base(key));
+        }
     }
     /// `VehicleCargoList::Append` of `shell` to keep.
     #[allow(
@@ -2963,7 +2985,7 @@ pub(crate) mod tests {
     pub(crate) unsafe fn counts_and_keys(list: *const CargoList) -> Vec<(u16, u16)> {
         unsafe { nodes(list) }
             .iter()
-            .map(|node| (unsafe { packet(node.shell) }.count, node.key.0))
+            .map(|node| (unsafe { packet(node.shell) }.count, node.key.base()))
             .collect()
     }
 
@@ -3072,12 +3094,12 @@ pub(crate) mod tests {
             assert_eq!(both, 2);
             // `UpdateUnloadingTile`: in a vehicle.
             assert_eq!(
-                failed_checks(|| (*p).update_unloading_tile(shared, TileIndex(at))),
+                failed_checks(|| (*p).update_unloading_tile(shared, TileIndex::from_base(at))),
                 1
             );
             // `UpdateLoadingTile`: not yet in a vehicle; it sets the missing source.
             assert_eq!(
-                failed_checks(|| (*p).update_loading_tile(shared, TileIndex(at))),
+                failed_checks(|| (*p).update_loading_tile(shared, TileIndex::from_base(at))),
                 0
             );
             assert_eq!(((*p).source_xy, (*p).in_vehicle), (at, 1));
@@ -3093,7 +3115,7 @@ pub(crate) mod tests {
                 0
             );
             assert_eq!(
-                failed_checks(|| (*p).update_loading_tile(shared, TileIndex(at))),
+                failed_checks(|| (*p).update_loading_tile(shared, TileIndex::from_base(at))),
                 1
             );
             assert_eq!(distance.get(), 0);
@@ -3132,13 +3154,13 @@ pub(crate) mod tests {
         let no_unload = |list: *mut CargoList| {
             let args = StageArgs {
                 accepted: false,
-                current_station: StationID(200),
+                current_station: StationID::from_base(200),
                 next_station: &[],
                 unload_type: OrderUnloadType::NoUnload,
                 ge: std::ptr::null(),
-                cargo: CargoType(0),
+                cargo: CargoType::from_base(0),
                 payment: std::ptr::null_mut(),
-                current_tile: TileIndex(5),
+                current_tile: TileIndex::from_base(5),
             };
             // SAFETY: The caller's live list.
             unsafe { VehicleCargoList::stage(vehicle(list), &s, &args) };
@@ -3195,8 +3217,8 @@ pub(crate) mod tests {
                         &s,
                         8,
                         station(to),
-                        StationID(100),
-                        TileIndex(5),
+                        StationID::from_base(100),
+                        TileIndex::from_base(5),
                     );
                 }),
                 1
@@ -3216,7 +3238,7 @@ pub(crate) mod tests {
                         vehicle(rerouted),
                         vehicle(rerouted),
                         5,
-                        StationID(70),
+                        StationID::from_base(70),
                         StationID::INVALID,
                         std::ptr::null_mut(),
                     );
@@ -3246,7 +3268,7 @@ pub(crate) mod tests {
             );
             assert_eq!(fields(rerouted).count, 3);
             assert_eq!(
-                fields(rerouted).action_counts[usize::from(MoveToAction::MTA_KEEP.0)],
+                fields(rerouted).action_counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())],
                 u32::MAX - 1
             );
             clean(rerouted);
@@ -3276,9 +3298,9 @@ pub(crate) mod tests {
         // SAFETY: this test owns the live packet until its final destruction.
         let observed = unsafe { *packet };
         assert_eq!(observed.source_xy, u32::MAX);
-        assert_eq!(observed.first_station, StationID::INVALID.0);
-        assert_eq!(observed.next_hop, StationID::INVALID.0);
-        assert_eq!(observed.source_id, Source::Invalid.0);
+        assert_eq!(observed.first_station, StationID::INVALID.base());
+        assert_eq!(observed.next_hop, StationID::INVALID.base());
+        assert_eq!(observed.source_id, Source::Invalid.base());
         assert_eq!(observed.count, 0);
         assert_eq!(observed.periods_in_transit, 0);
         assert_eq!(observed.feeder_share, 0);
@@ -3288,9 +3310,9 @@ pub(crate) mod tests {
         // A station transfer covers (20, 20) without travel in a vehicle.
         // SAFETY: the test owns the live packet and the installed rectangular map.
         unsafe {
-            (*packet).update_loading_tile(shared, TileIndex(5 + 10 * 512));
-            (*packet).update_unloading_tile(shared, TileIndex(20 + 30 * 512));
-            (*packet).update_loading_tile(shared, TileIndex(40 + 50 * 512));
+            (*packet).update_loading_tile(shared, TileIndex::from_base(5 + 10 * 512));
+            (*packet).update_unloading_tile(shared, TileIndex::from_base(20 + 30 * 512));
+            (*packet).update_loading_tile(shared, TileIndex::from_base(40 + 50 * 512));
         }
         // SAFETY: the owned packet remains live; this read retains no borrow.
         let observed = unsafe { *packet };
@@ -3319,11 +3341,18 @@ pub(crate) mod tests {
         let s = services();
         let st = list(false);
         let veh = list(true);
-        let next = [StationID(100)];
+        let next = [StationID::from_base(100)];
         unsafe {
             append_to(st, station_cargo(17, 10, 23), 100);
             assert_eq!(
-                StationCargoList::reserve(station(st), &s, 7, vehicle(veh), &next, TileIndex(5)),
+                StationCargoList::reserve(
+                    station(st),
+                    &s,
+                    7,
+                    vehicle(veh),
+                    &next,
+                    TileIndex::from_base(5)
+                ),
                 7
             );
             assert_eq!(fields(st).reserved_count, 7);
@@ -3331,7 +3360,14 @@ pub(crate) mod tests {
             assert_eq!(fields(veh).action_counts, [0, 0, 0, 7]);
             assert_eq!(fields(veh).feeder_share, 9);
             assert_eq!(
-                StationCargoList::load(station(st), &s, 3, vehicle(veh), &next, TileIndex(5)),
+                StationCargoList::load(
+                    station(st),
+                    &s,
+                    3,
+                    vehicle(veh),
+                    &next,
+                    TileIndex::from_base(5)
+                ),
                 3
             );
             assert_eq!(fields(veh).action_counts, [0, 0, 3, 4]);
@@ -3341,8 +3377,8 @@ pub(crate) mod tests {
                     &s,
                     4,
                     station(st),
-                    StationID(100),
-                    TileIndex(5)
+                    StationID::from_base(100),
+                    TileIndex::from_base(5)
                 ),
                 4
             );
@@ -3388,7 +3424,7 @@ pub(crate) mod tests {
             crate::newgrf_callbacks::CargoCallbackMasks::from_element(
                 crate::newgrf_callbacks::CargoCallbackMask::ProfitCalc,
             )
-            .0
+            .base()
         }
         /// Payment 1024 and the profit callback answering 7: `1024 * 7 * pieces / 8192`.
         extern "C" fn current_payment(_: *const crate::cargotype::CargoSpec) -> i64 {
@@ -3561,8 +3597,8 @@ pub(crate) mod tests {
             );
             // Company 0's vehicle at station 200.
             unsafe {
-                (*front).owner = crate::company_type::CompanyID(0);
-                (*front).last_station_visited = StationID(200);
+                (*front).owner = crate::company_type::CompanyID::from_base(0);
+                (*front).last_station_visited = StationID::from_base(200);
             }
             let state = crate::cargo_payment::openttd_rust_cargo_payment_new(front.cast());
             (
@@ -3597,8 +3633,8 @@ pub(crate) mod tests {
         let mut map = FlowStatMap::default();
         for (origin, via) in [(10, 100), (11, 200), (12, 300)] {
             map.emplace(
-                StationID(origin),
-                crate::cargo_flow::FlowStat::new(StationID(via), 1, false),
+                StationID::from_base(origin),
+                crate::cargo_flow::FlowStat::new(StationID::from_base(via), 1, false),
             );
         }
         let flows = Box::into_raw(Box::new(map));
@@ -3607,16 +3643,16 @@ pub(crate) mod tests {
             for first in [10, 11, 12] {
                 keep(veh, &service, cargo(8, first, 0));
             }
-            let next = [StationID(100)];
+            let next = [StationID::from_base(100)];
             let args = StageArgs {
                 accepted: true,
-                current_station: StationID(200),
+                current_station: StationID::from_base(200),
                 next_station: &next,
                 unload_type: OrderUnloadType::UnloadIfPossible,
                 ge: flows.cast(),
-                cargo: CargoType(0),
+                cargo: CargoType::from_base(0),
                 payment: native,
-                current_tile: TileIndex(5),
+                current_tile: TileIndex::from_base(5),
             };
             assert!(VehicleCargoList::stage(vehicle(veh), &service, &args));
             assert_eq!(fields(veh).action_counts, [8, 8, 8, 0]);
@@ -3637,9 +3673,9 @@ pub(crate) mod tests {
                     &service,
                     12,
                     station(st),
-                    CargoType(0),
+                    CargoType::from_base(0),
                     native,
-                    TileIndex(5)
+                    TileIndex::from_base(5)
                 ),
                 12
             );
@@ -3682,7 +3718,7 @@ pub(crate) mod tests {
                         &s,
                         10,
                         station(st),
-                        StationID(70),
+                        StationID::from_base(70),
                         StationID::INVALID,
                         flows.cast()
                     ),
@@ -3690,7 +3726,7 @@ pub(crate) mod tests {
                 );
                 let selected: u32 = nodes(st)
                     .iter()
-                    .filter(|node| node.key == StationID(via))
+                    .filter(|node| node.key == StationID::from_base(via))
                     .map(|node| u32::from(packet(node.shell).count))
                     .sum();
                 assert_eq!(selected, 10);
@@ -3711,7 +3747,7 @@ pub(crate) mod tests {
                     &s,
                     3,
                     vehicle(veh),
-                    StationID(70),
+                    StationID::from_base(70),
                     StationID::INVALID,
                     flows.cast()
                 ),
@@ -3737,15 +3773,25 @@ pub(crate) mod tests {
             append_to(st, station_cargo(8, 10, 3), 100);
             append_to(st, station_cargo(9, 10, 4), 100);
             assert_eq!(nodes(st).len(), 1);
-            let next = [StationID(100)];
-            StationCargoList::load(station(st), &s, 17, vehicle(veh), &next, TileIndex(5));
+            let next = [StationID::from_base(100)];
+            StationCargoList::load(
+                station(st),
+                &s,
+                17,
+                vehicle(veh),
+                &next,
+                TileIndex::from_base(5),
+            );
             VehicleCargoList::age_cargo::<false>(vehicle(veh), &s);
             assert_eq!(fields(veh).cargo_periods_in_transit, 51);
             CargoPacket::invalidate_all_from_source(
                 &s,
-                Source::industry(crate::industry_type::IndustryID(9)),
+                Source::industry(crate::industry_type::IndustryID::from_base(9)),
             );
-            assert_eq!(packet(nodes(veh)[0].shell).source_id, Source::Invalid.0);
+            assert_eq!(
+                packet(nodes(veh)[0].shell).source_id,
+                Source::Invalid.base()
+            );
             ALLOCATE.with(|flag| flag.set(false));
             let destination = list(true);
             assert_eq!(
@@ -3779,17 +3825,17 @@ pub(crate) mod tests {
                 keep(veh, &s, cargo(8, 10, 0));
                 let args = StageArgs {
                     accepted: true,
-                    current_station: StationID(200),
+                    current_station: StationID::from_base(200),
                     next_station: &[],
                     unload_type,
                     ge: std::ptr::null(),
-                    cargo: CargoType(0),
+                    cargo: CargoType::from_base(0),
                     payment: state.cast(),
-                    current_tile: TileIndex(5),
+                    current_tile: TileIndex::from_base(5),
                 };
                 VehicleCargoList::stage(vehicle(veh), &s, &args);
                 let meta = fields(veh);
-                assert_eq!(meta.action_counts[usize::from(action.0)], 8);
+                assert_eq!(meta.action_counts[usize::from(action.to_underlying())], 8);
                 assert_eq!(meta.action_counts.iter().sum::<u32>(), 8);
                 clean(veh);
             }
@@ -3829,7 +3875,7 @@ pub(crate) mod tests {
             DRAWS.with(|draws| assert!(draws.borrow().is_empty()));
             assert_eq!(
                 map.into_iter().collect::<Vec<_>>(),
-                [(StationID(10), 1), (StationID(11), 2)]
+                [(StationID::from_base(10), 1), (StationID::from_base(11), 2)]
             );
             assert_eq!(counts_and_keys(st), [(1, 300), (2, 400)]);
             assert_eq!(fields(st).count, 3);
@@ -3933,8 +3979,9 @@ pub(crate) mod tests {
     )]
     fn articulate(part: &Part) {
         unsafe {
-            (*part.record).subtype |=
-                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.0;
+            (*part.record).subtype |= 1
+                << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART
+                    .to_underlying();
         }
     }
     #[allow(
@@ -3944,7 +3991,7 @@ pub(crate) mod tests {
     fn front_engine(part: &Part) {
         unsafe {
             (*part.record).subtype |=
-                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0;
+                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
         }
     }
     fn head(part: &Part) -> VehicleRef {
@@ -3974,8 +4021,11 @@ pub(crate) mod tests {
             assert_eq!(openttd_rust_cargo_list_key_count(st), 2);
             assert_eq!(openttd_rust_cargo_list_count(st), 0);
             assert!(!(*station(st)).has_cargo_for(&[]));
-            assert!((*station(st)).has_cargo_for(&[StationID(200), StationID(100)]));
-            openttd_rust_cargo_list_insert(st, StationID::INVALID.0, std::ptr::null_mut());
+            assert!(
+                (*station(st))
+                    .has_cargo_for(&[StationID::from_base(200), StationID::from_base(100)])
+            );
+            openttd_rust_cargo_list_insert(st, StationID::INVALID.base(), std::ptr::null_mut());
             assert_eq!(openttd_rust_cargo_list_key_count(st), 3);
             assert!((*station(st)).has_cargo_for(&[]));
             openttd_rust_cargo_list_clear(st);
@@ -4174,7 +4224,7 @@ mod scaling_tests {
             cargo_periods_in_transit: periods,
             ..Fields::default()
         };
-        fields.action_counts[usize::from(MoveToAction::MTA_KEEP.0)] = keep;
+        fields.action_counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())] = keep;
         // SAFETY: A live list and a local input.
         unsafe { openttd_rust_cargo_list_import(list, &raw const fields) };
     }
@@ -4190,13 +4240,13 @@ mod scaling_tests {
         let vehicle = VehicleCargoList::of(list);
         let args = StageArgs {
             accepted: false,
-            current_station: StationID(0),
+            current_station: StationID::from_base(0),
             next_station: &[],
             unload_type: OrderUnloadType::NoUnload,
             ge: std::ptr::null(),
-            cargo: CargoType(0),
+            cargo: CargoType::from_base(0),
             payment: std::ptr::null_mut(),
-            current_tile: TileIndex(0),
+            current_tile: TileIndex::from_base(0),
         };
         // SAFETY: The list is live until destroyed at the end; every shell is a fresh packet.
         unsafe {
@@ -4221,7 +4271,7 @@ mod scaling_tests {
             assert_eq!(
                 (
                     fields.count,
-                    fields.action_counts[usize::from(MoveToAction::MTA_KEEP.0)]
+                    fields.action_counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())]
                 ),
                 (size + 1024, size + 1024)
             );
@@ -4234,7 +4284,7 @@ mod scaling_tests {
             assert_eq!(
                 (
                     fields.count,
-                    fields.action_counts[usize::from(MoveToAction::MTA_KEEP.0)],
+                    fields.action_counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())],
                     fields.cargo_periods_in_transit
                 ),
                 (0, 0, 0),
@@ -4262,8 +4312,10 @@ mod scaling_tests {
             let periods = u64::from(size) * u64::from(size - 1) / 2 + u64::from(size);
             imported(list, size + 1, periods, 0);
             let mut expected = snapshot(list);
-            let (last_key, missing_key) =
-                (StationID(u16::try_from(size + 1).unwrap()), StationID(1));
+            let (last_key, missing_key) = (
+                StationID::from_base(u16::try_from(size + 1).unwrap()),
+                StationID::from_base(1),
+            );
             for _ in 0..1024 {
                 assert!((*station).has_cargo_for(&[last_key]));
                 assert!(!(*station).has_cargo_for(&[missing_key]));
@@ -4272,7 +4324,7 @@ mod scaling_tests {
             assert!((*station).has_cargo_for(&[]));
             READS.set(0);
             for _ in 0..1024 {
-                StationCargoList::append(station, s, packet_aged(size), StationID(0));
+                StationCargoList::append(station, s, packet_aged(size), StationID::from_base(0));
             }
             // `Append` resolves the new packet once and the key's last packet once, and merges
             // into it.
@@ -4285,8 +4337,8 @@ mod scaling_tests {
                 s,
                 1025,
                 VehicleCargoList::of(vehicle_list),
-                &[StationID(0)],
-                TileIndex(0),
+                &[StationID::from_base(0)],
+                TileIndex::from_base(0),
             );
             // `CargoLoad` resolves the packet once, and the vehicle's `Append` once more.
             assert_eq!((moved, READS.get()), (1025, 2), "{size}: keyed load, reads");

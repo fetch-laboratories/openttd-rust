@@ -79,7 +79,7 @@ pub struct CompanyEconomyEntry {
     /// The amount of expenses.
     pub expenses: i64,
     /// The amount of delivered cargo.
-    pub delivered_cargo: [u32; CargoType::NUM_CARGO.0 as usize],
+    pub delivered_cargo: [u32; CargoType::NUM_CARGO.base() as usize],
     /// Company score (scale 0-1000).
     pub performance_history: i32,
     /// The value of the company.
@@ -118,7 +118,7 @@ pub struct Finances {
     /// Amount of tiles we can (still) build objects on (times 65536). Also applies to buying land.
     pub build_object_limit: u32,
     /// Expenses of the company for the last three years.
-    pub yearly_expenses: [[i64; ExpensesType::EXPENSES_END.0 as usize]; 3],
+    pub yearly_expenses: [[i64; ExpensesType::EXPENSES_END.to_underlying() as usize]; 3],
     /// Economic data of the company of this quarter.
     pub cur_economy: CompanyEconomyEntry,
     /// Economic data of the company of the last `MAX_HISTORY_QUARTERS` quarters.
@@ -155,10 +155,13 @@ pub struct Economy {
 /// `owner` is a live serialized company finance record and `cargo` a valid cargo slot.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) unsafe fn record_delivery(owner: *mut Finances, cargo: CargoType, amount: u32) {
-    let delivered = read_field!(owner, cur_economy.delivered_cargo[usize::from(cargo.0)]);
+    let delivered = read_field!(
+        owner,
+        cur_economy.delivered_cargo[usize::from(cargo.base())]
+    );
     write_field!(
         owner,
-        cur_economy.delivered_cargo[usize::from(cargo.0)],
+        cur_economy.delivered_cargo[usize::from(cargo.base())],
         delivered.wrapping_add(amount)
     );
 }
@@ -356,7 +359,7 @@ fn companies(s: &Services, mut body: impl FnMut(CompanyRef)) {
             return;
         }
         let c = CompanyRef::new(s.identity, c);
-        from = u32::from(c.index.0) + 1;
+        from = u32::from(c.index.base()) + 1;
         body(c);
     }
 }
@@ -365,12 +368,15 @@ fn companies(s: &Services, mut body: impl FnMut(CompanyRef)) {
 #[allow(unsafe_code)] // The zeroed initial value of the plain-integer record.
 static mut ECONOMY: Economy = unsafe { std::mem::zeroed() };
 /// `_price`.
-static mut PRICE: [i64; Price::PR_END.0 as usize] = [0; Price::PR_END.0 as usize];
+static mut PRICE: [i64; Price::PR_END.to_underlying() as usize] =
+    [0; Price::PR_END.to_underlying() as usize];
 /// `_score_part`.
-static mut SCORE_PART: [[i64; ScoreID::SCORE_END.0 as usize]; MAX_COMPANIES as usize] =
-    [[0; ScoreID::SCORE_END.0 as usize]; MAX_COMPANIES as usize];
+static mut SCORE_PART: [[i64; ScoreID::SCORE_END.to_underlying() as usize];
+    MAX_COMPANIES as usize] =
+    [[0; ScoreID::SCORE_END.to_underlying() as usize]; MAX_COMPANIES as usize];
 /// `_price_base_multiplier`.
-static mut PRICE_BASE_MULTIPLIER: [i8; Price::PR_END.0 as usize] = [0; Price::PR_END.0 as usize];
+static mut PRICE_BASE_MULTIPLIER: [i8; Price::PR_END.to_underlying() as usize] =
+    [0; Price::PR_END.to_underlying() as usize];
 /// `_cur_company_tick_index`.
 static mut CUR_COMPANY_TICK_INDEX: u32 = 0;
 
@@ -393,7 +399,7 @@ pub(crate) fn price(index: Price) -> i64 {
     unsafe {
         (&raw const PRICE)
             .cast::<i64>()
-            .add(usize::from(index.0))
+            .add(usize::from(index.to_underlying()))
             .read()
     }
 }
@@ -405,7 +411,7 @@ fn set_price(index: Price, value: i64) {
     unsafe {
         (&raw mut PRICE)
             .cast::<i64>()
-            .add(usize::from(index.0))
+            .add(usize::from(index.to_underlying()))
             .write(value);
     }
 }
@@ -416,10 +422,10 @@ fn set_score_part(owner: CompanyID, id: ScoreID, value: i64) {
     // SAFETY: Process-lifetime storage the game-state mutex serializes; `owner` is a company.
     unsafe {
         (&raw mut SCORE_PART)
-            .cast::<[i64; ScoreID::SCORE_END.0 as usize]>()
-            .add(usize::from(owner.0))
+            .cast::<[i64; ScoreID::SCORE_END.to_underlying() as usize]>()
+            .add(usize::from(owner.base()))
             .cast::<i64>()
-            .add(usize::from(id.0))
+            .add(usize::from(id.to_underlying()))
             .write(value);
     }
 }
@@ -430,16 +436,16 @@ fn score_part(owner: CompanyID, id: ScoreID) -> i64 {
     // SAFETY: As `set_score_part`.
     unsafe {
         (&raw const SCORE_PART)
-            .cast::<[i64; ScoreID::SCORE_END.0 as usize]>()
-            .add(usize::from(owner.0))
+            .cast::<[i64; ScoreID::SCORE_END.to_underlying() as usize]>()
+            .add(usize::from(owner.base()))
             .cast::<i64>()
-            .add(usize::from(id.0))
+            .add(usize::from(id.to_underlying()))
             .read()
     }
 }
 
 /// Score info, values used for computing the detailed performance rating (`_score_info`).
-const SCORE_INFO: [ScoreInfo; ScoreID::SCORE_END.0 as usize] = [
+const SCORE_INFO: [ScoreInfo; ScoreID::SCORE_END.to_underlying() as usize] = [
     ScoreInfo {
         needed: 120,
         score: 100,
@@ -579,13 +585,13 @@ pub unsafe extern "C" fn openttd_rust_company_max_loan(p: *const Finances) -> i6
 pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     // company could also be COMPANY_SPECTATOR or OWNER_NONE
     assert_with(|| {
-        (s.shared.company_valid)(new_company.0)
+        (s.shared.company_valid)(new_company.base())
             || new_company == CompanyID::SPECTATOR
             || new_company == CompanyID::NONE
     });
 
     // If actually changing to another company, several windows need closing
-    let switching_company = (s.shared.local_company)() != new_company.0;
+    let switching_company = CompanyID::from_base((s.shared.local_company)()) != new_company;
 
     // Delete the chat window, if you were team chatting.
     if switching_company {
@@ -600,8 +606,8 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     assert_with(|| is_local_company(s.shared));
 
     // `_current_company = _local_company = new_company`.
-    (s.shared.set_local_company_id)(new_company.0);
-    (s.finance.set_current_company)(new_company.0);
+    (s.shared.set_local_company_id)(new_company.base());
+    (s.finance.set_current_company)(new_company.base());
 
     if switching_company {
         invalidate_window_classes_data(WindowClass::WC_COMPANY, 0, false);
@@ -637,7 +643,7 @@ pub(crate) fn get_available_money(
         return i64::MAX;
     }
     // `Company::IsValidID(company)` fails where `company_finances` is null.
-    let c = (f.company_finances)(company.0);
+    let c = (f.company_finances)(company.base());
     if c.is_null() {
         return i64::MAX;
     }
@@ -652,17 +658,17 @@ pub extern "C" fn openttd_rust_company_available_money(s: &Services, company: Co
 }
 
 /// Expenses types whose cost is income: `EXPENSES_TRAIN_REVENUE` to `EXPENSES_SHIP_REVENUE`.
-const REVENUE_EXPENSES: u32 = 1 << ExpensesType::EXPENSES_TRAIN_REVENUE.0
-    | 1 << ExpensesType::EXPENSES_ROADVEH_REVENUE.0
-    | 1 << ExpensesType::EXPENSES_AIRCRAFT_REVENUE.0
-    | 1 << ExpensesType::EXPENSES_SHIP_REVENUE.0;
+const REVENUE_EXPENSES: u32 = 1 << ExpensesType::EXPENSES_TRAIN_REVENUE.to_underlying()
+    | 1 << ExpensesType::EXPENSES_ROADVEH_REVENUE.to_underlying()
+    | 1 << ExpensesType::EXPENSES_AIRCRAFT_REVENUE.to_underlying()
+    | 1 << ExpensesType::EXPENSES_SHIP_REVENUE.to_underlying();
 /// Expenses types whose cost is an expense of the quarter.
-const RUNNING_EXPENSES: u32 = 1 << ExpensesType::EXPENSES_TRAIN_RUN.0
-    | 1 << ExpensesType::EXPENSES_ROADVEH_RUN.0
-    | 1 << ExpensesType::EXPENSES_AIRCRAFT_RUN.0
-    | 1 << ExpensesType::EXPENSES_SHIP_RUN.0
-    | 1 << ExpensesType::EXPENSES_PROPERTY.0
-    | 1 << ExpensesType::EXPENSES_LOAN_INTEREST.0;
+const RUNNING_EXPENSES: u32 = 1 << ExpensesType::EXPENSES_TRAIN_RUN.to_underlying()
+    | 1 << ExpensesType::EXPENSES_ROADVEH_RUN.to_underlying()
+    | 1 << ExpensesType::EXPENSES_AIRCRAFT_RUN.to_underlying()
+    | 1 << ExpensesType::EXPENSES_SHIP_RUN.to_underlying()
+    | 1 << ExpensesType::EXPENSES_PROPERTY.to_underlying()
+    | 1 << ExpensesType::EXPENSES_LOAN_INTEREST.to_underlying();
 
 /// `SubtractMoneyFromAnyCompany`: deduct costs of a command from the money of the company
 /// whose finance record is `c` and whose index is `company`.
@@ -683,20 +689,20 @@ pub(crate) unsafe fn subtract_money_from_any_company(
     assert_with(|| expenses_type != ExpensesType::INVALID_EXPENSES);
 
     write_field!(c, money, read_field!(c, money).saturating_sub(cost));
-    let expenses = usize::from(expenses_type.0);
+    let expenses = usize::from(expenses_type.to_underlying());
     write_field!(
         c,
         yearly_expenses[0][expenses],
         read_field!(c, yearly_expenses[0][expenses]).saturating_add(cost)
     );
 
-    if crate::bitmath_func::has_bit(REVENUE_EXPENSES, expenses_type.0) {
+    if crate::bitmath_func::has_bit(REVENUE_EXPENSES, expenses_type.to_underlying()) {
         write_field!(
             c,
             cur_economy.income,
             read_field!(c, cur_economy.income).saturating_sub(cost)
         );
-    } else if crate::bitmath_func::has_bit(RUNNING_EXPENSES, expenses_type.0) {
+    } else if crate::bitmath_func::has_bit(RUNNING_EXPENSES, expenses_type.to_underlying()) {
         write_field!(
             c,
             cur_economy.expenses,
@@ -704,7 +710,7 @@ pub(crate) unsafe fn subtract_money_from_any_company(
         );
     }
 
-    (f.invalidate_company_windows)(company.0);
+    (f.invalidate_company_windows)(company.base());
 }
 
 /// `SubtractMoneyFromCompany`: subtract money from the `_current_company`, if the company is
@@ -716,8 +722,8 @@ pub(crate) fn subtract_money_from_company(
     cost: i64,
     expenses_type: ExpensesType,
 ) {
-    let company = CompanyID((shared.current_company)());
-    let c = (f.company_finances)(company.0);
+    let company = CompanyID::from_base((shared.current_company)());
+    let c = (f.company_finances)(company.base());
     if !c.is_null() {
         // SAFETY: The pool returned the live record of `company`.
         unsafe { subtract_money_from_any_company(f, c, company, cost, expenses_type) };
@@ -732,8 +738,8 @@ pub(crate) fn subtract_money_from_company_cost(
     f: &FinanceServices,
     cost: Cost<'_>,
 ) {
-    let company = CompanyID((shared.current_company)());
-    let c = (f.company_finances)(company.0);
+    let company = CompanyID::from_base((shared.current_company)());
+    let c = (f.company_finances)(company.base());
     if !c.is_null() {
         // `SubtractMoneyFromAnyCompany(Company *, const CommandCost &)`.
         let money = cost.money();
@@ -755,7 +761,7 @@ pub(crate) fn get_available_money_for_command(
     shared: &crate::services::Services,
     f: &FinanceServices,
 ) -> i64 {
-    get_available_money(shared, f, CompanyID((shared.current_company)()))
+    get_available_money(shared, f, CompanyID::from_base((shared.current_company)()))
 }
 
 /// `CheckCompanyHasMoney`: verify whether the company can pay the bill. `cost` is the money to
@@ -803,7 +809,8 @@ pub(crate) fn check_company_has_money(
 
 /// `IsLocalCompany`: is the current company the local company?
 pub(crate) fn is_local_company(shared: &crate::services::Services) -> bool {
-    CompanyID((shared.local_company)()) == CompanyID((shared.current_company)())
+    CompanyID::from_base((shared.local_company)())
+        == CompanyID::from_base((shared.current_company)())
 }
 
 /// `SubtractMoneyFromCompanyFract`: subtract money from a company, including the money
@@ -821,7 +828,7 @@ pub(crate) fn subtract_money_from_company_fract(
     cost: i64,
     expenses_type: ExpensesType,
 ) {
-    let c = (f.company_get_finances)(company.0);
+    let c = (f.company_get_finances)(company.base());
     let m = read_field!(c, money_fraction);
     let mut cost = cost;
 
@@ -896,9 +903,9 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
 /// current company, else a failed command.
 pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: TileIndex) {
     assert_with(|| owner < Owner::OWNER_END);
-    assert_with(|| owner != Owner::TOWN || tile.0 != 0);
+    assert_with(|| owner != Owner::TOWN || tile != 0);
 
-    if owner.0 == (s.shared.current_company)() {
+    if owner == CompanyID::from_base((s.shared.current_company)()) {
         out.zero();
         return;
     }
@@ -993,7 +1000,7 @@ impl Startup {
 pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool {
     if frame.stage == STARTUP_AI_STARTED {
         frame.stage = STARTUP_DONE;
-        let index = CompanyID(frame.index as u8);
+        let index = CompanyID::from_base(frame.index as u8);
         crate::ai::broadcast_new_event(&ScriptEvent::company_new(index), index);
         crate::game::new_event(&ScriptEvent::company_new(index));
         return false;
@@ -1010,13 +1017,13 @@ pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool 
     let c = if frame.company == CompanyID::INVALID {
         (s.allocate_company)(CompanyID::INVALID, frame.is_ai)
     } else {
-        if (s.shared.company_valid)(frame.company.0) {
+        if (s.shared.company_valid)(frame.company.base()) {
             return false;
         }
         (s.allocate_company)(frame.company, frame.is_ai)
     };
     let c = CompanyRef::new(s.identity, c);
-    frame.index = u32::from(c.index.0);
+    frame.index = u32::from(c.index.base());
     frame.created = c.company;
 
     (s.identity.set_colour)(c.company, colour);
@@ -1070,11 +1077,26 @@ pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool 
 
     crate::company_identity::generate_president_name(s.identity, c.company);
 
-    set_window_dirty(WindowClass::WC_GRAPH_LEGEND, WindowNumber(0));
-    invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
-    invalidate_window_data(WindowClass::WC_LINKGRAPH_LEGEND, WindowNumber(0), 0, false);
+    set_window_dirty(WindowClass::WC_GRAPH_LEGEND, WindowNumber::from_base(0));
+    invalidate_window_data(
+        WindowClass::WC_CLIENT_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
+    invalidate_window_data(
+        WindowClass::WC_LINKGRAPH_LEGEND,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
     (s.identity.build_owner_legend)();
-    invalidate_window_data(WindowClass::WC_SMALLMAP, WindowNumber(0), 1, false);
+    invalidate_window_data(
+        WindowClass::WC_SMALLMAP,
+        WindowNumber::from_base(0),
+        1,
+        false,
+    );
 
     if frame.is_ai && (!(s.finance.networking)() || (s.network_server)()) {
         frame.stage = STARTUP_AI_STARTED;
@@ -1254,7 +1276,7 @@ fn handle_bankruptcy_takeover(s: &Services, c: CompanyRef) {
         &ScriptEvent::company_ask_merger(c.index, read_field!(f, bankrupt_value)),
     );
     // `IsInteractiveCompany(best->index)`.
-    if best.0 == (s.shared.local_company)() {
+    if best == CompanyID::from_base((s.shared.local_company)()) {
         (s.show_buy_company_dialog)(c.index, false);
     }
 }
@@ -1299,9 +1321,9 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         }
 
         // SAFETY: The serialized process-lifetime index.
-        let index = CompanyID(unsafe { CUR_COMPANY_TICK_INDEX } as u8);
+        let index = CompanyID::from_base(unsafe { CUR_COMPANY_TICK_INDEX } as u8);
         if let Some(c) = CompanyRef::get_if_valid(s.identity, index) {
-            if (s.identity.name_1)(c.company) != StringID(0) {
+            if (s.identity.name_1)(c.company) != StringID::from_base(0) {
                 crate::company_identity::generate_company_name(s.identity, c.company);
             }
             if read_field!(c.finances, bankrupt_asked).any() {
@@ -1396,7 +1418,7 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
         write_field!(
             f,
             yearly_expenses[0],
-            [0; ExpensesType::EXPENSES_END.0 as usize]
+            [0; ExpensesType::EXPENSES_END.to_underlying() as usize]
         );
         invalidate_window_data(
             WindowClass::WC_FINANCES,
@@ -1407,7 +1429,7 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
     });
 
     let settings = s.shared.settings();
-    let local_company = CompanyID((s.shared.local_company)());
+    let local_company = CompanyID::from_base((s.shared.local_company)());
     // SAFETY: The catalog's addresses of live settings.
     if unsafe { settings.show_finances.read() } && local_company != CompanyID::SPECTATOR {
         (s.show_company_finances)(local_company);
@@ -1495,7 +1517,7 @@ impl Control {
     pub(crate) const fn new(flags: DoCommandFlags, args: CmdCompanyCtrl) -> Self {
         Self {
             args,
-            flags: flags.0,
+            flags: flags.base(),
             stage: CONTROL_BEGIN,
             startup: Startup::new(true, CompanyID::INVALID),
         }
@@ -1518,7 +1540,7 @@ pub(crate) fn cmd_company_ctrl(
     frame: &mut Control,
 ) -> bool {
     if frame.stage == CONTROL_BEGIN {
-        let flags = DoCommandFlags(frame.flags);
+        let flags = DoCommandFlags::from_base(frame.flags);
         let CmdCompanyCtrl {
             cca,
             company_id,
@@ -1526,7 +1548,12 @@ pub(crate) fn cmd_company_ctrl(
             client_id,
         } = frame.args;
         frame.stage = CONTROL_DONE;
-        invalidate_window_data(WindowClass::WC_COMPANY_LEAGUE, WindowNumber(0), 0, false);
+        invalidate_window_data(
+            WindowClass::WC_COMPANY_LEAGUE,
+            WindowNumber::from_base(0),
+            0,
+            false,
+        );
 
         match cca {
             // Create a new company
@@ -1565,13 +1592,13 @@ pub(crate) fn cmd_company_ctrl(
                     if (s.network_server)() && !ci.is_null() {
                         let f = network_frame(s);
                         let lifecycle = f.lifecycle;
-                        (lifecycle.set_info_company)(ci.as_ptr(), CompanyID::SPECTATOR.0);
+                        (lifecycle.set_info_company)(ci.as_ptr(), CompanyID::SPECTATOR.base());
                         // SAFETY: `ci` is not null here, and the pool's record of the client.
                         let client_id = unsafe { ci.client_id(f.connection) };
-                        (lifecycle.update_client_info)(client_id.0);
+                        (lifecycle.update_client_info)(client_id.to_underlying());
                     }
                 } else {
-                    let index = CompanyID(startup.index as u8);
+                    let index = CompanyID::from_base(startup.index as u8);
                     let c = startup.created;
                     (s.network_admin_company_new)(c);
                     let f = network_frame(s);
@@ -1581,7 +1608,9 @@ pub(crate) fn cmd_company_ctrl(
 
                     // This is the client (or non-dedicated server) who wants a new company
                     if client_id == crate::network_client::own_client_id(f.client) {
-                        assert_with(|| (s.shared.local_company)() == CompanyID::SPECTATOR.0);
+                        assert_with(|| {
+                            CompanyID::from_base((s.shared.local_company)()) == CompanyID::SPECTATOR
+                        });
                         set_local_company(s, index);
 
                         // If a favourite company manager face is selected, choose it.
@@ -1602,7 +1631,7 @@ pub(crate) fn cmd_company_ctrl(
 
             // Make a new AI company
             CompanyCtrlAction::CCA_NEW_AI => {
-                if company_id != CompanyID::INVALID && company_id.0 >= MAX_COMPANIES {
+                if company_id != CompanyID::INVALID && company_id >= MAX_COMPANIES {
                     crate::command_func::cmd_error(out);
                     return false;
                 }
@@ -1610,7 +1639,7 @@ pub(crate) fn cmd_company_ctrl(
                 // For network games, company deletion is delayed.
                 if !(s.finance.networking)()
                     && company_id != CompanyID::INVALID
-                    && (s.shared.company_valid)(company_id.0)
+                    && (s.shared.company_valid)(company_id.base())
                 {
                     crate::command_func::cmd_error(out);
                     return false;
@@ -1623,7 +1652,7 @@ pub(crate) fn cmd_company_ctrl(
 
                 // For network game, just assume deletion happened.
                 assert_with(|| {
-                    company_id == CompanyID::INVALID || !(s.shared.company_valid)(company_id.0)
+                    company_id == CompanyID::INVALID || !(s.shared.company_valid)(company_id.base())
                 });
 
                 frame.startup = Startup::new(true, company_id);
@@ -1679,9 +1708,19 @@ pub(crate) fn cmd_company_ctrl(
 
                 let objectives = (s.objectives)();
                 if (objectives.page_count)() == 0 || (objectives.goal_count)() == 0 {
-                    invalidate_window_data(WindowClass::WC_MAIN_TOOLBAR, WindowNumber(0), 0, false);
+                    invalidate_window_data(
+                        WindowClass::WC_MAIN_TOOLBAR,
+                        WindowNumber::from_base(0),
+                        0,
+                        false,
+                    );
                 }
-                invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+                invalidate_window_data(
+                    WindowClass::WC_CLIENT_LIST,
+                    WindowNumber::from_base(0),
+                    0,
+                    false,
+                );
             }
 
             _ => {
@@ -1765,7 +1804,7 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     args: CmdCompanyAllowListCtrlArgs,
 ) {
     let CmdCompanyAllowListCtrlArgs { action, public_key } = args;
-    let current = CompanyID((s.shared.current_company)());
+    let current = CompanyID::from_base((s.shared.current_company)());
     let c = (s.identity.company_if_valid)(current);
     if c.is_null() {
         crate::command_func::cmd_error(out);
@@ -1789,7 +1828,12 @@ pub(crate) fn cmd_company_allow_list_ctrl(
     if flags.test(DoCommandFlag::Execute)
         && execute_allow_list_ctrl_action(s, action, c, public_key)
     {
-        invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+        invalidate_window_data(
+            WindowClass::WC_CLIENT_LIST,
+            WindowNumber::from_base(0),
+            0,
+            false,
+        );
         set_window_dirty(WindowClass::WC_COMPANY, WindowNumber::from(current));
     }
 
@@ -1809,9 +1853,9 @@ pub extern "C" fn openttd_rust_company_allow_list(
     cmd_company_allow_list_ctrl(
         s,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdCompanyAllowListCtrlArgs {
-            action: CompanyAllowListCtrlAction(action),
+            action: CompanyAllowListCtrlAction::from_underlying(action),
             public_key,
         },
     );
@@ -1884,7 +1928,7 @@ pub(crate) fn cmd_give_money(
         return;
     }
 
-    let current = CompanyID((s.shared.current_company)());
+    let current = CompanyID::from_base((s.shared.current_company)());
     let c = CompanyRef::get(s.identity, current).finances;
     let amount = money.min(20_000_000);
 
@@ -1893,26 +1937,27 @@ pub(crate) fn cmd_give_money(
         out.error(STR_ERROR_INSUFFICIENT_FUNDS);
         return;
     }
-    if !(s.shared.company_valid)(dest_company.0) {
+    if !(s.shared.company_valid)(dest_company.base()) {
         crate::command_func::cmd_error(out);
         return;
     }
 
     if flags.test(DoCommandFlag::Execute) {
         // Add money to company
-        (s.finance.set_current_company)(dest_company.0);
+        (s.finance.set_current_company)(dest_company.base());
         subtract_money_from_company(
             s.shared,
             s.finance,
             neg(amount),
             ExpensesType::EXPENSES_OTHER,
         );
-        (s.finance.set_current_company)(current.0);
+        (s.finance.set_current_company)(current.base());
 
         if (s.finance.networking)() {
             let dest_company_name =
-                get_string(STR_COMPANY_NAME, [Integer(u64::from(dest_company.0))]);
-            let from_company_name = get_string(STR_COMPANY_NAME, [Integer(u64::from(current.0))]);
+                get_string(STR_COMPANY_NAME, [Integer(u64::from(dest_company.base()))]);
+            let from_company_name =
+                get_string(STR_COMPANY_NAME, [Integer(u64::from(current.base()))]);
 
             crate::network_internal::network_text_message(
                 NetworkAction::NETWORK_ACTION_GIVE_MONEY,
@@ -1926,7 +1971,7 @@ pub(crate) fn cmd_give_money(
     }
 
     // Subtract money from local-company
-    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.0, amount);
+    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), amount);
 }
 
 /// `CmdGiveMoney`, for the native facade.
@@ -1942,10 +1987,10 @@ pub extern "C" fn openttd_rust_company_give_money(
     cmd_give_money(
         s,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdGiveMoney {
             money,
-            dest_company: CompanyID(dest_company),
+            dest_company: CompanyID::from_base(dest_company),
         },
     );
 }
@@ -1966,14 +2011,16 @@ pub(crate) fn get_first_playable_company_id(s: &Services) -> CompanyID {
         if crate::company_base::is_human_id(s.identity, index) {
             return index;
         }
-        from = u32::from(index.0) + 1;
+        from = u32::from(index.base()) + 1;
     }
 
     if (s.can_allocate_company)() {
-        for c in CompanyID::BEGIN.0..MAX_COMPANIES {
-            if !(s.shared.company_valid)(c) {
-                return CompanyID(c);
+        let mut c = CompanyID::BEGIN;
+        while c < MAX_COMPANIES {
+            if !(s.shared.company_valid)(c.base()) {
+                return c;
             }
+            c.increment();
         }
     }
 
@@ -2010,7 +2057,7 @@ fn vehicles(s: &Services, mut body: impl FnMut(VehicleRef)) {
     let r = crate::movement::table(s.shared).vehicle().newgrf();
     let mut from = 0_u32;
     while let Some(v) = (s.shared.vehicle_next)(from) {
-        from = v.index(r).0 + 1;
+        from = v.index(r).base() + 1;
         body(v);
     }
 }
@@ -2026,8 +2073,8 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
     // SAFETY: The process-lifetime station table.
     let world = unsafe { &*commands.station };
     stations(s, |st, _| {
-        if (world.station_owner)(st) == owner.0 {
-            num = num.wrapping_add(commands.facilities(st).0.count_ones());
+        if CompanyID::from_base((world.station_owner)(st)) == owner {
+            num = num.wrapping_add(commands.facilities(st).count());
         }
     });
 
@@ -2140,8 +2187,8 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
     let f = c.finances;
     let mut score: i32;
 
-    for i in ScoreID::SCORE_BEGIN.0..ScoreID::SCORE_END.0 {
-        set_score_part(owner, ScoreID(i), 0);
+    for i in ScoreID::range(ScoreID::SCORE_BEGIN, ScoreID::SCORE_END) {
+        set_score_part(owner, i, 0);
     }
 
     // Count vehicles
@@ -2189,11 +2236,11 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         let world = unsafe { &*commands.station };
         stations(s, |st, service| {
             // Only count stations that are actually serviced
-            if (world.station_owner)(st) == owner.0 {
+            if CompanyID::from_base((world.station_owner)(st)) == owner {
                 // SAFETY: The visited station's live service record; immediate copies.
                 let activity = unsafe { crate::station_service::activity(service) };
                 if activity.time_since_load <= 20 || activity.time_since_unload <= 20 {
-                    num = num.wrapping_add(commands.facilities(st).0.count_ones());
+                    num = num.wrapping_add(commands.facilities(st).count());
                 }
             }
         });
@@ -2226,7 +2273,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         if numec != 0 {
             let mut total_delivered = 0_i64;
             for ce in 0..numec {
-                for cargo in 0..usize::from(CargoType::NUM_CARGO.0) {
+                for cargo in 0..usize::from(CargoType::NUM_CARGO.base()) {
                     total_delivered = total_delivered.saturating_add(i64::from(read_field!(
                         f,
                         old_economy[ce].delivered_cargo[cargo]
@@ -2261,7 +2308,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         set_score_part(
             owner,
             ScoreID::SCORE_LOAN,
-            i64::from(SCORE_INFO[usize::from(ScoreID::SCORE_LOAN.0)].needed)
+            i64::from(SCORE_INFO[usize::from(ScoreID::SCORE_LOAN.to_underlying())].needed)
                 .saturating_sub(read_field!(f, current_loan)),
         );
     }
@@ -2271,15 +2318,15 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         let mut total_score = 0_i32;
         let mut s_i: i32;
         score = 0;
-        for i in ScoreID::SCORE_BEGIN.0..ScoreID::SCORE_END.0 {
+        for i in ScoreID::range(ScoreID::SCORE_BEGIN, ScoreID::SCORE_END) {
             // Skip the total
-            if ScoreID(i) == ScoreID::SCORE_TOTAL {
+            if i == ScoreID::SCORE_TOTAL {
                 continue;
             }
             // Check the score
-            let info = SCORE_INFO[usize::from(i)];
+            let info = SCORE_INFO[usize::from(i.to_underlying())];
             s_i = (crate::math::clamp(
-                score_part(owner, ScoreID(i)),
+                score_part(owner, i),
                 0,
                 i64::from(info.needed),
                 crate::services_assert::native_check,
@@ -2310,7 +2357,10 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         write_field!(f, old_economy[0].company_value, value);
     }
 
-    set_window_dirty(WindowClass::WC_PERFORMANCE_DETAIL, WindowNumber(0));
+    set_window_dirty(
+        WindowClass::WC_PERFORMANCE_DETAIL,
+        WindowNumber::from_base(0),
+    );
     score
 }
 
@@ -2344,12 +2394,12 @@ pub(crate) fn change_ownership_of_company_items(
     // We need to set _current_company to old_owner before we try to move the client. This is
     // needed as it needs to know whether "you" really are the current local company.
     let cur_company = (s.shared.current_company)();
-    (s.finance.set_current_company)(old_owner.0);
+    (s.finance.set_current_company)(old_owner.base());
     // In all cases, make spectators of clients connected to that company
     if (s.finance.networking)() {
         (s.network_clients_to_spectators)(old_owner);
     }
-    if old_owner.0 == (s.shared.local_company)() {
+    if old_owner == CompanyID::from_base((s.shared.local_company)()) {
         // Single player cheated to AI company.
         // There are no spectators in singleplayer mode, so we must pick some other company.
         assert_with(|| !(s.finance.networking)());
@@ -2365,10 +2415,10 @@ pub(crate) fn change_ownership_of_company_items(
                 set_local_company(s, index);
                 break;
             }
-            from = u32::from(index.0) + 1;
+            from = u32::from(index.base()) + 1;
         }
         (s.finance.set_current_company)(cur_company2);
-        assert_with(|| old_owner.0 != (s.shared.local_company)());
+        assert_with(|| old_owner != CompanyID::from_base((s.shared.local_company)()));
     }
 
     assert_with(|| old_owner != new_owner);
@@ -2398,11 +2448,11 @@ pub(crate) fn change_ownership_of_company_items(
         }
         from = id + 1;
         let t = (s.shared.town_owner_by_id)(id);
-        let old = usize::from(old_owner.0);
+        let old = usize::from(old_owner.base());
         // If a company takes over, give the ratings to that company.
         if new_owner != Owner::INVALID {
-            let new = usize::from(new_owner.0);
-            let mut have_ratings = CompanyMask(read_field!(t, simulation.have_ratings));
+            let new = usize::from(new_owner.base());
+            let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
             if have_ratings.test(old_owner) {
                 if have_ratings.test(new_owner) {
                     // use max of the two ratings.
@@ -2411,7 +2461,7 @@ pub(crate) fn change_ownership_of_company_items(
                     write_field!(t, simulation.ratings[new], rating);
                 } else {
                     have_ratings.set(new_owner);
-                    write_field!(t, simulation.have_ratings, have_ratings.0);
+                    write_field!(t, simulation.have_ratings, have_ratings.base());
                     write_field!(
                         t,
                         simulation.ratings[new],
@@ -2423,19 +2473,19 @@ pub(crate) fn change_ownership_of_company_items(
 
         // Reset the ratings for the old owner
         write_field!(t, simulation.ratings[old], RATING_INITIAL as i16);
-        let mut have_ratings = CompanyMask(read_field!(t, simulation.have_ratings));
+        let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
         have_ratings.reset(old_owner);
-        write_field!(t, simulation.have_ratings, have_ratings.0);
+        write_field!(t, simulation.have_ratings, have_ratings.base());
 
         // Transfer exclusive rights
         if read_field!(t, simulation.exclusive_counter) > 0
-            && read_field!(t, simulation.exclusivity) == old_owner.0
+            && CompanyID::from_base(read_field!(t, simulation.exclusivity)) == old_owner
         {
             if new_owner == Owner::INVALID {
                 write_field!(t, simulation.exclusive_counter, 0);
-                write_field!(t, simulation.exclusivity, CompanyID::INVALID.0);
+                write_field!(t, simulation.exclusivity, CompanyID::INVALID.base());
             } else {
-                write_field!(t, simulation.exclusivity, new_owner.0);
+                write_field!(t, simulation.exclusivity, new_owner.base());
             }
         }
     }
@@ -2554,7 +2604,7 @@ pub(crate) fn change_ownership_of_company_items(
                             crate::command::command_do(
                                 transactions.commands,
                                 result,
-                                crate::tile_type::TileIndex(0),
+                                crate::tile_type::TileIndex::from_base(0),
                                 crate::command_type::DoCommandFlags::from_element(
                                     DoCommandFlag::Execute,
                                 )
@@ -2606,7 +2656,7 @@ pub(crate) fn change_ownership_of_company_items(
             unsafe {
                 crate::tile_owner::change_tile_owner(
                     ownership,
-                    TileIndex(tile),
+                    TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
                 );
@@ -2629,7 +2679,7 @@ pub(crate) fn change_ownership_of_company_items(
             let map_size = s.shared.map_size();
             let world = crate::map_func::World::new(s.shared);
             for tile in 0..map_size {
-                let index = TileIndex(tile);
+                let index = TileIndex::from_base(tile);
                 if world.kind(index) == TileType::MP_RAILWAY
                     && world.is_tile_owner(index, new_owner)
                     && world.has_signals(index)
@@ -2684,11 +2734,11 @@ pub(crate) fn change_ownership_of_company_items(
     let world = unsafe { &*commands.station };
     // convert owner of stations (including deleted ones, but excluding buoys)
     stations(s, |st, _| {
-        if (world.station_owner)(st) == old_owner.0 {
+        if CompanyID::from_base((world.station_owner)(st)) == old_owner {
             // if a company goes bankrupt, set owner to OWNER_NONE so the sign doesn't
             // disappear immediately also, drawing station window would cause reading invalid
             // company's colour
-            (commands.set_station_owner)(st, replacement.0);
+            (commands.set_station_owner)(st, replacement.base());
         }
     });
 
@@ -2696,8 +2746,8 @@ pub(crate) fn change_ownership_of_company_items(
     // too)
     pool_items(s.next_waypoint, |wp| {
         let wp = wp.item.cast::<crate::station::BaseStation>();
-        if (world.station_owner)(wp) == old_owner.0 {
-            (commands.set_station_owner)(wp, replacement.0);
+        if CompanyID::from_base((world.station_owner)(wp)) == old_owner {
+            (commands.set_station_owner)(wp, replacement.base());
         }
     });
 
@@ -2732,7 +2782,7 @@ pub(crate) fn change_ownership_of_company_items(
             // `delete sp`: the page's elements first, as its destructor deletes them.
             crate::objectives::delete_elements(
                 objectives,
-                crate::story_type::StoryPageID(sp.index as u16),
+                crate::story_type::StoryPageID::from_base(sp.index as u16),
             );
             (s.delete_story_page)(page);
         }
@@ -2826,7 +2876,9 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
         // Bankrupt company after 6 months (if the company has no value) or latest after 9
         // months (if it still had value after 6 months)
         _ => {
-            if !(s.finance.networking)() && (s.shared.local_company)() == c.index.0 {
+            if !(s.finance.networking)()
+                && CompanyID::from_base((s.shared.local_company)()) == c.index
+            {
                 // If we are in singleplayer mode, leave the company playing. Eg. there is no
                 // THE-END, otherwise mark the client as spectator to make sure they are no
                 // longer in control of this company. However... when you join another
@@ -2873,7 +2925,7 @@ fn companies_gen_statistics(s: &Services) {
     if unsafe { s.shared.settings().infrastructure_maintenance.read() } {
         // Improved monthly infrastructure costs.
         companies(s, |c| {
-            (s.finance.set_current_company)(c.index.0);
+            (s.finance.set_current_company)(c.index.base());
 
             let infrastructure = crate::company_base::CompanyInfrastructure::get(s.shared, c.index);
             let mut cost = 0_i64;
@@ -2881,16 +2933,14 @@ fn companies_gen_statistics(s: &Services) {
             let rail_total = unsafe {
                 crate::company_base::CompanyInfrastructure::get_rail_total(infrastructure)
             };
-            for rt in crate::rail_type::RailType::RAILTYPE_BEGIN.0
-                ..crate::rail_type::RailType::RAILTYPE_END.0
-            {
-                let rail = read_field!(infrastructure, rail[usize::from(rt)]);
+            for rt in crate::rail_type::RailType::range(
+                crate::rail_type::RailType::RAILTYPE_BEGIN,
+                crate::rail_type::RailType::RAILTYPE_END,
+            ) {
+                let rail = read_field!(infrastructure, rail[usize::from(rt.to_underlying())]);
                 if rail != 0 {
                     cost = cost.saturating_add(crate::rail::rail_maintenance_cost(
-                        s.shared,
-                        crate::rail_type::RailType(rt),
-                        rail,
-                        rail_total,
+                        s.shared, rt, rail, rail_total,
                     ));
                 }
             }
@@ -2905,12 +2955,12 @@ fn companies_gen_statistics(s: &Services) {
             let tram_total = unsafe {
                 crate::company_base::CompanyInfrastructure::get_tram_total(infrastructure)
             };
-            for rt in crate::road_type::RoadType::ROADTYPE_BEGIN.0
-                ..crate::road_type::RoadType::ROADTYPE_END.0
-            {
-                let road = read_field!(infrastructure, road[usize::from(rt)]);
+            for rt in crate::road_type::RoadType::range(
+                crate::road_type::RoadType::ROADTYPE_BEGIN,
+                crate::road_type::RoadType::ROADTYPE_END,
+            ) {
+                let road = read_field!(infrastructure, road[usize::from(rt.to_underlying())]);
                 if road != 0 {
-                    let rt = crate::road_type::RoadType(rt);
                     cost = cost.saturating_add(crate::road_func::road_maintenance_cost(
                         s.shared,
                         rt,
@@ -2975,12 +3025,15 @@ fn companies_gen_statistics(s: &Services) {
         }
     });
 
-    set_window_dirty(WindowClass::WC_INCOME_GRAPH, WindowNumber(0));
-    set_window_dirty(WindowClass::WC_OPERATING_PROFIT, WindowNumber(0));
-    set_window_dirty(WindowClass::WC_DELIVERED_CARGO, WindowNumber(0));
-    set_window_dirty(WindowClass::WC_PERFORMANCE_HISTORY, WindowNumber(0));
-    set_window_dirty(WindowClass::WC_COMPANY_VALUE, WindowNumber(0));
-    set_window_dirty(WindowClass::WC_COMPANY_LEAGUE, WindowNumber(0));
+    set_window_dirty(WindowClass::WC_INCOME_GRAPH, WindowNumber::from_base(0));
+    set_window_dirty(WindowClass::WC_OPERATING_PROFIT, WindowNumber::from_base(0));
+    set_window_dirty(WindowClass::WC_DELIVERED_CARGO, WindowNumber::from_base(0));
+    set_window_dirty(
+        WindowClass::WC_PERFORMANCE_HISTORY,
+        WindowNumber::from_base(0),
+    );
+    set_window_dirty(WindowClass::WC_COMPANY_VALUE, WindowNumber::from_base(0));
+    set_window_dirty(WindowClass::WC_COMPANY_LEAGUE, WindowNumber::from_base(0));
 }
 
 /// `AddInflation`: add monthly inflation. `check_year`: shall the inflation get stopped after
@@ -3078,8 +3131,7 @@ pub(crate) fn recompute_prices(s: &Services) {
     );
 
     // Setup price bases
-    for i in Price::PR_BEGIN.0..Price::PR_END.0 {
-        let i = Price(i);
+    for i in Price::range(Price::PR_BEGIN, Price::PR_END) {
         let mut price = (s.price_base_start_price)(i);
 
         // Apply difficulty settings
@@ -3114,7 +3166,7 @@ pub(crate) fn recompute_prices(s: &Services) {
         let multiplier = unsafe {
             (&raw const PRICE_BASE_MULTIPLIER)
                 .cast::<i8>()
-                .add(usize::from(i.0))
+                .add(usize::from(i.to_underlying()))
                 .read()
         };
         let shift = i32::from(multiplier) - 16 - 3;
@@ -3155,7 +3207,12 @@ pub(crate) fn recompute_prices(s: &Services) {
     set_window_classes_dirty(WindowClass::WC_REPLACE_VEHICLE);
     set_window_classes_dirty(WindowClass::WC_VEHICLE_DETAILS);
     set_window_classes_dirty(WindowClass::WC_COMPANY_INFRASTRUCTURE);
-    invalidate_window_data(WindowClass::WC_PAYMENT_RATES, WindowNumber(0), 0, false);
+    invalidate_window_data(
+        WindowClass::WC_PAYMENT_RATES,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 }
 
 /// `RecomputePrices`, for the native function.
@@ -3171,7 +3228,7 @@ fn companies_pay_interest(s: &Services) {
     let cur_company = (s.shared.current_company)();
     let e = economy();
     companies(s, |c| {
-        (s.finance.set_current_company)(c.index.0);
+        (s.finance.set_current_company)(c.index.base());
 
         // Over a year the paid interest should be "loan * interest percentage",
         // but... as that number is likely not dividable by 12 (pay each month),
@@ -3267,7 +3324,7 @@ fn handle_economy_fluctuations(s: &Services) {
 pub(crate) fn reset_price_base_multipliers() {
     // SAFETY: Process-lifetime storage the game-state mutex serializes.
     unsafe {
-        PRICE_BASE_MULTIPLIER = [0; Price::PR_END.0 as usize];
+        PRICE_BASE_MULTIPLIER = [0; Price::PR_END.to_underlying() as usize];
     }
 }
 
@@ -3292,7 +3349,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
     unsafe {
         (&raw mut PRICE_BASE_MULTIPLIER)
             .cast::<i8>()
-            .add(usize::from(price.0))
+            .add(usize::from(price.to_underlying()))
             .write(crate::math::clamp(
                 factor,
                 MIN_PRICE_MODIFIER,
@@ -3306,7 +3363,7 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // The native export and its conversion of the native arguments.
 pub extern "C" fn openttd_rust_economy_set_price_multiplier(price: u8, factor: i32) {
-    set_price_base_multiplier(Price(price), factor);
+    set_price_base_multiplier(Price::from_underlying(price), factor);
 }
 
 /// `StartupEconomy`; `industry_builder` is the industry builder state, which
@@ -3407,7 +3464,7 @@ fn do_acquire_company(
     hostile_takeover: bool,
 ) {
     let ci = c.index;
-    let current = CompanyID((s.shared.current_company)());
+    let current = CompanyID::from_base((s.shared.current_company)());
 
     let cni = CompanyNewsInformation::new(
         STR_NEWS_COMPANY_MERGER_TITLE,
@@ -3452,7 +3509,12 @@ fn do_acquire_company(
     invalidate_window_classes_data(WindowClass::WC_SHIPS_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_ROADVEH_LIST, 0, false);
     invalidate_window_classes_data(WindowClass::WC_AIRCRAFT_LIST, 0, false);
-    invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+    invalidate_window_data(
+        WindowClass::WC_CLIENT_LIST,
+        WindowNumber::from_base(0),
+        0,
+        false,
+    );
 
     (s.delete_company)(c.company);
 }
@@ -3484,7 +3546,7 @@ pub(crate) fn cmd_buy_company(
         crate::command_func::cmd_error(out);
         return;
     };
-    let current = CompanyID((s.shared.current_company)());
+    let current = CompanyID::from_base((s.shared.current_company)());
 
     // If you do a hostile takeover but the company went bankrupt, buy it via bankruptcy rules.
     if hostile_takeover && read_field!(c.finances, bankrupt_asked).test(current) {
@@ -3508,7 +3570,7 @@ pub(crate) fn cmd_buy_company(
     }
 
     // Disable taking over the local company in singleplayer mode
-    if !(s.finance.networking)() && (s.shared.local_company)() == c.index.0 {
+    if !(s.finance.networking)() && CompanyID::from_base((s.shared.local_company)()) == c.index {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -3537,7 +3599,7 @@ pub(crate) fn cmd_buy_company(
     } else {
         read_field!(c.finances, bankrupt_value)
     };
-    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.0, cost);
+    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), cost);
 
     if flags.test(DoCommandFlag::Execute) {
         do_acquire_company(s, ownership, c, hostile_takeover);
@@ -3559,7 +3621,7 @@ pub extern "C" fn openttd_rust_company_buy(
         s,
         ownership,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdBuyCompany {
             target_company,
             hostile_takeover,
@@ -3582,13 +3644,13 @@ pub(crate) struct CmdLoan {
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdLoan) {
     let CmdLoan { cmd, amount } = args;
-    let current = CompanyID((s.shared.current_company)());
+    let current = CompanyID::from_base((s.shared.current_company)());
     let c = CompanyRef::get(s.identity, current).finances;
     let max_loan = get_max_loan(c);
     if read_field!(c, current_loan) >= max_loan {
         (s.cost.error_param)(
             out.0,
-            STR_ERROR_MAXIMUM_PERMITTED_LOAN.0,
+            STR_ERROR_MAXIMUM_PERMITTED_LOAN.base(),
             max_loan.cast_unsigned(),
         );
         return;
@@ -3633,17 +3695,17 @@ pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
             current_loan,
             read_field!(c, current_loan).saturating_add(loan)
         );
-        (s.finance.invalidate_company_windows)(current.0);
+        (s.finance.invalidate_company_windows)(current.base());
     }
 
-    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.0, 0);
+    (s.cost.expense_money)(out.0, ExpensesType::EXPENSES_OTHER.to_underlying(), 0);
 }
 
 /// `CmdDecreaseLoan`: decrease the loan of your company.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: CmdLoan) {
     let CmdLoan { cmd, amount } = args;
-    let current = CompanyID((s.shared.current_company)());
+    let current = CompanyID::from_base((s.shared.current_company)());
     let c = CompanyRef::get(s.identity, current).finances;
 
     if read_field!(c, current_loan) == 0 {
@@ -3681,7 +3743,11 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
     };
 
     if get_available_money(s.shared, s.finance, current) < loan {
-        (s.cost.error_param)(out.0, STR_ERROR_CURRENCY_REQUIRED.0, loan.cast_unsigned());
+        (s.cost.error_param)(
+            out.0,
+            STR_ERROR_CURRENCY_REQUIRED.base(),
+            loan.cast_unsigned(),
+        );
         return;
     }
 
@@ -3692,7 +3758,7 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
             current_loan,
             read_field!(c, current_loan).saturating_sub(loan)
         );
-        (s.finance.invalidate_company_windows)(current.0);
+        (s.finance.invalidate_company_windows)(current.base());
     }
     out.zero();
 }
@@ -3710,9 +3776,9 @@ pub extern "C" fn openttd_rust_company_increase_loan(
     cmd_increase_loan(
         s,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdLoan {
-            cmd: LoanCommand(cmd),
+            cmd: LoanCommand::from_underlying(cmd),
             amount,
         },
     );
@@ -3731,9 +3797,9 @@ pub extern "C" fn openttd_rust_company_decrease_loan(
     cmd_decrease_loan(
         s,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdLoan {
-            cmd: LoanCommand(cmd),
+            cmd: LoanCommand::from_underlying(cmd),
             amount,
         },
     );
@@ -3762,7 +3828,7 @@ pub(crate) fn cmd_set_company_max_loan(
         company,
         mut amount,
     } = args;
-    if (s.shared.current_company)() != Owner::DEITY.0 {
+    if CompanyID::from_base((s.shared.current_company)()) != Owner::DEITY {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -3771,7 +3837,7 @@ pub(crate) fn cmd_set_company_max_loan(
         return;
     }
 
-    let c = (s.finance.company_finances)(company.0);
+    let c = (s.finance.company_finances)(company.base());
     if c.is_null() {
         crate::command_func::cmd_error(out);
         return;
@@ -3784,7 +3850,7 @@ pub(crate) fn cmd_set_company_max_loan(
         }
 
         write_field!(c, max_loan, amount);
-        (s.finance.invalidate_company_windows)(company.0);
+        (s.finance.invalidate_company_windows)(company.base());
     }
     out.zero();
 }
@@ -3802,9 +3868,9 @@ pub extern "C" fn openttd_rust_company_set_max_loan(
     cmd_set_company_max_loan(
         s,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetCompanyMaxLoan {
-            company: CompanyID(company),
+            company: CompanyID::from_base(company),
             amount,
         },
     );
@@ -3837,7 +3903,7 @@ pub(crate) fn cmd_change_bank_balance(
         company,
         expenses_type,
     } = args;
-    if !(s.shared.company_valid)(company.0) {
+    if !(s.shared.company_valid)(company.base()) {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -3846,18 +3912,18 @@ pub(crate) fn cmd_change_bank_balance(
         return;
     }
     let current = (s.shared.current_company)();
-    if current != Owner::DEITY.0 {
+    if CompanyID::from_base(current) != Owner::DEITY {
         crate::command_func::cmd_error(out);
         return;
     }
 
     if flags.test(DoCommandFlag::Execute) {
         // Change company bank balance of company.
-        (s.finance.set_current_company)(company.0);
+        (s.finance.set_current_company)(company.base());
         subtract_money_from_company(s.shared, s.finance, neg(delta), expenses_type);
         (s.finance.set_current_company)(current);
 
-        if tile.0 != 0 {
+        if tile != 0 {
             let world = crate::map_func::World::new(s.shared);
             let map = world.dimensions;
             // `GetTilePixelZ(tile)` is `GetTileZ(tile) * TILE_HEIGHT`.
@@ -3871,7 +3937,7 @@ pub(crate) fn cmd_change_bank_balance(
     }
 
     // This command doesn't cost anything for deity.
-    (s.cost.expense_money)(out.0, expenses_type.0, 0);
+    (s.cost.expense_money)(out.0, expenses_type.to_underlying(), 0);
 }
 
 /// `CmdChangeBankBalance`, for the native facade.
@@ -3889,12 +3955,12 @@ pub extern "C" fn openttd_rust_company_change_bank_balance(
     cmd_change_bank_balance(
         s,
         Cost(out, s.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdChangeBankBalance {
-            tile: TileIndex(tile),
+            tile: TileIndex::from_base(tile),
             delta,
-            company: CompanyID(company),
-            expenses_type: ExpensesType(expenses_type),
+            company: CompanyID::from_base(company),
+            expenses_type: ExpensesType::from_underlying(expenses_type),
         },
     );
 }

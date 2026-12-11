@@ -631,7 +631,7 @@ impl Share {
     fn of(share: Option<(u32, StationID)>) -> Self {
         share.map_or_else(Self::default, |(cumulative, station)| Self {
             cumulative,
-            station: station.0,
+            station: station.base(),
             found: 1,
         })
     }
@@ -660,7 +660,7 @@ impl Origin {
             },
             |(origin, flow)| Self {
                 flow,
-                origin: origin.0,
+                origin: origin.base(),
                 found: 1,
             },
         )
@@ -672,7 +672,7 @@ impl Origin {
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_flow_new(st: u16, flow: u32, restricted: u8) -> *mut FlowStat {
     Box::into_raw(Box::new(FlowStat::new(
-        StationID(st),
+        StationID::from_base(st),
         flow,
         restricted != 0,
     )))
@@ -703,7 +703,7 @@ pub unsafe extern "C" fn openttd_rust_flow_append_share(
     restricted: u8,
 ) {
     // SAFETY: The caller's live flow.
-    unsafe { &mut *flow }.append_share(StationID(st), amount, restricted != 0);
+    unsafe { &mut *flow }.append_share(StationID::from_base(st), amount, restricted != 0);
 }
 
 /// `FlowStat::GetUnrestricted`.
@@ -751,7 +751,9 @@ pub unsafe extern "C" fn openttd_rust_flow_get_via(
     random_range: extern "C" fn(u32) -> u32,
 ) -> u16 {
     // SAFETY: The caller's live flow.
-    unsafe { &*flow }.get_via(|limit| random_range(limit)).0
+    unsafe { &*flow }
+        .get_via(|limit| random_range(limit))
+        .base()
 }
 
 /// `FlowStatMap()`, owned by the caller until `openttd_rust_flow_map_destroy`.
@@ -794,7 +796,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_find(
     origin: u16,
 ) -> Origin {
     // SAFETY: The caller's live map.
-    Origin::of(unsafe { &*map }.find_node(StationID(origin)))
+    Origin::of(unsafe { &*map }.find_node(StationID::from_base(origin)))
 }
 
 /// `++it` from the entry at `origin`.
@@ -807,7 +809,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_next(
     origin: u16,
 ) -> Origin {
     // SAFETY: The caller's live map.
-    Origin::of(unsafe { &*map }.next_node(StationID(origin)))
+    Origin::of(unsafe { &*map }.next_node(StationID::from_base(origin)))
 }
 
 /// `emplace(origin, flow)`: copy `flow`, which the caller keeps, into a new entry if `origin`
@@ -826,7 +828,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_insert(
 ) -> u8 {
     // SAFETY: The caller's live map and flow.
     let (map, flow) = unsafe { (&mut *map, &*flow) };
-    u8::from(map.emplace(StationID(origin), flow.clone()))
+    u8::from(map.emplace(StationID::from_base(origin), flow.clone()))
 }
 
 /// `FlowStatMap::GetFlow`.
@@ -849,7 +851,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_via(
     via: u16,
 ) -> u32 {
     // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow_via(StationID(via))
+    unsafe { &*map }.get_flow_via(StationID::from_base(via))
 }
 
 /// `FlowStatMap::GetFlowFrom`.
@@ -862,7 +864,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from(
     from: u16,
 ) -> u32 {
     // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow_from(StationID(from))
+    unsafe { &*map }.get_flow_from(StationID::from_base(from))
 }
 
 /// `FlowStatMap::GetFlowFromVia`.
@@ -876,7 +878,7 @@ pub unsafe extern "C" fn openttd_rust_flow_map_get_flow_from_via(
     via: u16,
 ) -> u32 {
     // SAFETY: The caller's live map.
-    unsafe { &*map }.get_flow_from_via(StationID(from), StationID(via))
+    unsafe { &*map }.get_flow_from_via(StationID::from_base(from), StationID::from_base(via))
 }
 
 /// The finished job, the station tables and the three `GoodsEntry` members the station pool
@@ -901,8 +903,8 @@ pub struct Services {
     reason = "the job's node maps, private to the game thread after the join"
 )]
 fn erase_flows(job: &crate::linkgraph::job::LinkGraphJob, size: u16, from: StationID) {
-    for node_id in (0..size).map(NodeID) {
-        let flows = job.nodes[usize::from(node_id.0)].flows;
+    for node_id in (0..size).map(NodeID::from_base) {
+        let flows = job.nodes[usize::from(node_id.base())].flows;
         // SAFETY: Each job node owns its map, which no other borrow covers after the join.
         unsafe { &mut *flows }.erase(from);
     }
@@ -931,16 +933,16 @@ unsafe fn link_graph_job_destruct(s: &Services) {
     // SAFETY: The job's immutable snapshot, which the job owns.
     let snapshot = unsafe { &*job.graph };
     let cargo = snapshot.cargo;
-    let size = snapshot.size().0;
+    let size = snapshot.size().base();
     let mut edge_begin = 0;
-    for node_id in (0..size).map(NodeID) {
-        let from = &snapshot.nodes[usize::from(node_id.0)];
+    for node_id in (0..size).map(NodeID::from_base) {
+        let from = &snapshot.nodes[usize::from(node_id.base())];
         let station = from.station;
         let first_edge = edge_begin;
         edge_begin += from.edges.len();
 
         // The station can have been deleted. Remove all flows originating from it then.
-        let st = (stations.get)(station.0);
+        let st = (stations.get)(station.base());
         if st.is_null() || !(stations.is_station)(st) {
             erase_flows(job, size, station);
             continue;
@@ -948,15 +950,16 @@ unsafe fn link_graph_job_destruct(s: &Services) {
 
         // Link graph merging and station deletion may change around IDs. Make sure that
         // everything is still consistent or ignore it otherwise.
-        if (links.graphs.graph_id)(st, cargo.0) != job.graph_index.0
-            || NodeID((links.graphs.node)(st, cargo.0)) != node_id
+        if crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(st, cargo.base()))
+            != job.graph_index
+            || NodeID::from_base((links.graphs.node)(st, cargo.base())) != node_id
         {
             erase_flows(job, size, station);
             continue;
         }
-        let ge = (links.goods_entry)(st, cargo.0).cast_mut();
+        let ge = (links.goods_entry)(st, cargo.base()).cast_mut();
 
-        let flows = job.nodes[usize::from(node_id.0)].flows;
+        let flows = job.nodes[usize::from(node_id.base())].flows;
         // SAFETY: The job node's map, which no other borrow covers after the join.
         let flows = unsafe { &mut *flows };
         let geflows = (s.get_or_create_data_flows)(ge);
@@ -966,14 +969,17 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                 continue;
             }
             let dest_id = edge.dest_node;
-            let to = snapshot.nodes[usize::from(dest_id.0)].station;
-            let st2 = (stations.get)(to.0);
+            let to = snapshot.nodes[usize::from(dest_id.base())].station;
+            let st2 = (stations.get)(to.base());
             // SAFETY: The live graph, which no station leaf changes.
-            let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.0)].edge(dest_id);
+            let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
                 || !(stations.is_station)(st2)
-                || (links.graphs.graph_id)(st2, cargo.0) != job.graph_index.0
-                || NodeID((links.graphs.node)(st2, cargo.0)) != dest_id
+                || crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(
+                    st2,
+                    cargo.base(),
+                )) != job.graph_index
+                || NodeID::from_base((links.graphs.node)(st2, cargo.base())) != dest_id
                 || live_edge().is_none_or(|edge| {
                     edge.last_update() == crate::timer_game_economy::EconomyTime::INVALID_DATE
                 })
@@ -1006,7 +1012,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                 live.find_mut(origin).unwrap().swap_shares(new);
                 flows.erase(origin);
                 it = live.next(origin);
-            } else if (links.automatic_distribution)(cargo.0) {
+            } else if (links.automatic_distribution)(cargo.base()) {
                 // SAFETY: The station's flows, borrowed for this call.
                 let live = unsafe { &mut *geflows };
                 live.find_mut(origin).unwrap().invalidate();
@@ -1039,7 +1045,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
         crate::window_func::invalidate_window_data(
             crate::window_type::WindowClass::WC_STATION_VIEW,
             station.into(),
-            i32::from(cargo.0),
+            i32::from(cargo.base()),
             false,
         );
     }
@@ -1097,21 +1103,21 @@ mod tests {
     fn shares<const N: usize>(entries: [(u32, u16); N]) -> SharesMap {
         entries
             .into_iter()
-            .map(|(key, station)| (key, StationID(station)))
+            .map(|(key, station)| (key, StationID::from_base(station)))
             .collect()
     }
 
     #[test]
     fn source_restriction_tail_and_old_map_release_are_preserved() {
-        let mut flow = FlowStat::new(StationID(1), 10, false);
-        flow.append_share(StationID(2), 20, false);
-        flow.restrict_share(StationID(1));
+        let mut flow = FlowStat::new(StationID::from_base(1), 10, false);
+        flow.append_share(StationID::from_base(2), 20, false);
+        flow.restrict_share(StationID::from_base(1));
         assert_eq!(flow.shares, shares([(20, 2), (40, 1)]));
         assert_eq!(flow.unrestricted, 20);
-        flow.change_share(StationID(3), 5);
+        flow.change_share(StationID::from_base(3), 5);
         assert_eq!(flow.shares, shares([(20, 2), (40, 1), (45, 3)]));
         assert_eq!(flow.unrestricted, 20);
-        flow.release_share(StationID(1));
+        flow.release_share(StationID::from_base(1));
         assert_eq!(flow.shares, shares([(20, 1), (40, 2), (45, 3)]));
         assert_eq!(flow.unrestricted, 40);
         flow.invalidate();
@@ -1121,12 +1127,12 @@ mod tests {
 
     #[test]
     fn shares_keep_unsigned_key_wrap_and_empty_origin_state() {
-        let mut flow = FlowStat::new(StationID(1), u32::MAX, false);
-        flow.change_share(StationID(2), 2);
+        let mut flow = FlowStat::new(StationID::from_base(1), u32::MAX, false);
+        flow.change_share(StationID::from_base(2), 2);
         assert_eq!(flow.shares, shares([(1, 2), (u32::MAX, 1)]));
         assert_eq!(flow.unrestricted, 1);
-        let mut flow = FlowStat::new(StationID(1), 1, false);
-        flow.change_share(StationID(1), -1);
+        let mut flow = FlowStat::new(StationID::from_base(1), 1, false);
+        flow.change_share(StationID::from_base(1), -1);
         assert!(flow.shares.is_empty());
         assert_eq!(flow.unrestricted, 0);
     }
@@ -1138,26 +1144,26 @@ mod tests {
             draws += 1;
             0
         };
-        let mut flow = FlowStat::new(StationID(1), 10, false);
-        flow.append_share(StationID(2), 20, false);
-        flow.append_share(StationID(3), 30, false);
+        let mut flow = FlowStat::new(StationID::from_base(1), 10, false);
+        flow.append_share(StationID::from_base(2), 20, false);
+        flow.append_share(StationID::from_base(3), 30, false);
         assert_eq!(
-            flow.get_via_excluded(StationID(1), StationID(2), &mut zero),
-            StationID(3)
+            flow.get_via_excluded(StationID::from_base(1), StationID::from_base(2), &mut zero),
+            StationID::from_base(3)
         );
         assert_eq!(draws, 3);
-        flow.change_share(StationID(3), i32::MIN);
+        flow.change_share(StationID::from_base(3), i32::MIN);
         draws = 0;
         let mut zero = |_: u32| {
             draws += 1;
             0
         };
         assert_eq!(
-            flow.get_via_excluded(StationID(1), StationID(2), &mut zero),
+            flow.get_via_excluded(StationID::from_base(1), StationID::from_base(2), &mut zero),
             StationID::INVALID
         );
         assert_eq!(draws, 2);
-        let restricted = FlowStat::new(StationID(1), 5, true);
+        let restricted = FlowStat::new(StationID::from_base(1), 5, true);
         draws = 0;
         let mut zero = |_: u32| {
             draws += 1;
@@ -1165,13 +1171,17 @@ mod tests {
         };
         assert_eq!(restricted.get_via(&mut zero), StationID::INVALID);
         assert_eq!(
-            restricted.get_via_excluded(StationID(0), StationID(0), &mut zero),
+            restricted.get_via_excluded(
+                StationID::from_base(0),
+                StationID::from_base(0),
+                &mut zero
+            ),
             StationID::INVALID
         );
         let mut is_restricted = false;
         assert_eq!(
             restricted.get_via_with_restricted(&mut is_restricted, &mut zero),
-            StationID(1)
+            StationID::from_base(1)
         );
         assert!(is_restricted);
         assert_eq!(draws, 1);
@@ -1179,20 +1189,23 @@ mod tests {
 
     #[test]
     fn scaling_wraps_before_division_and_nodes_keep_identity() {
-        let mut flow = FlowStat::new(StationID(1), u32::MAX, false);
+        let mut flow = FlowStat::new(StationID::from_base(1), u32::MAX, false);
         flow.scale_to_monthly(30);
         assert_eq!(flow.unrestricted, u32::MAX.wrapping_mul(30) / 30);
         let mut map = FlowStatMap::default();
-        map.add_flow(StationID(10), StationID(1), 5);
-        let first = map.entries[&StationID(10)];
-        map.add_flow(StationID(5), StationID(2), 8);
-        map.add_flow(StationID(20), StationID(3), 9);
-        map.erase(StationID(5));
-        assert_eq!(map.entries[&StationID(10)], first);
+        map.add_flow(StationID::from_base(10), StationID::from_base(1), 5);
+        let first = map.entries[&StationID::from_base(10)];
+        map.add_flow(StationID::from_base(5), StationID::from_base(2), 8);
+        map.add_flow(StationID::from_base(20), StationID::from_base(3), 9);
+        map.erase(StationID::from_base(5));
+        assert_eq!(map.entries[&StationID::from_base(10)], first);
         let mut copy = FlowStatMap::default();
         copy.insert(&map);
-        assert_ne!(copy.entries[&StationID(10)], first);
-        assert_eq!(copy.get_flow_from_via(StationID(10), StationID(1)), 5);
+        assert_ne!(copy.entries[&StationID::from_base(10)], first);
+        assert_eq!(
+            copy.get_flow_from_via(StationID::from_base(10), StationID::from_base(1)),
+            5
+        );
     }
 
     #[test]
@@ -1200,27 +1213,27 @@ mod tests {
         // Values worked from the original's PassOnFlow, ChangeShare and
         // FinalizeLocalConsumption; station 2 consumes locally.
         let mut map = FlowStatMap::default();
-        map.pass_on_flow(StationID(1), StationID(2), 5);
-        let flow = map.find(StationID(1)).unwrap();
+        map.pass_on_flow(StationID::from_base(1), StationID::from_base(2), 5);
+        let flow = map.find(StationID::from_base(1)).unwrap();
         assert_eq!(
             (&flow.shares, flow.unrestricted),
             (&shares([(5, 2), (10, u16::MAX)]), 10)
         );
-        map.pass_on_flow(StationID(1), StationID(3), 4);
-        let flow = map.find(StationID(1)).unwrap();
+        map.pass_on_flow(StationID::from_base(1), StationID::from_base(3), 4);
+        let flow = map.find(StationID::from_base(1)).unwrap();
         assert_eq!(
             (&flow.shares, flow.unrestricted),
             (&shares([(5, 2), (14, u16::MAX), (18, 3)]), 18)
         );
         // A local share above INT_MAX is subtracted in two steps.
-        let mut large = FlowStat::new(StationID(2), 0x7000_0000, false);
+        let mut large = FlowStat::new(StationID::from_base(2), 0x7000_0000, false);
         large.append_share(StationID::INVALID, 0x8000_0001, false);
-        large.append_share(StationID(6), 3, false);
-        assert!(map.emplace(StationID(9), large));
-        map.finalize_local_consumption(StationID(2));
-        let flow = map.find(StationID(1)).unwrap();
+        large.append_share(StationID::from_base(6), 3, false);
+        assert!(map.emplace(StationID::from_base(9), large));
+        map.finalize_local_consumption(StationID::from_base(2));
+        let flow = map.find(StationID::from_base(1)).unwrap();
         assert_eq!((&flow.shares, flow.unrestricted), (&shares([(4, 3)]), 4));
-        let flow = map.find(StationID(9)).unwrap();
+        let flow = map.find(StationID::from_base(9)).unwrap();
         assert_eq!((&flow.shares, flow.unrestricted), (&shares([(3, 6)]), 3));
     }
 
@@ -1248,7 +1261,7 @@ mod tests {
         EVENTS.with(|events| events.borrow_mut().push(event));
     }
     fn live(station: StationID) -> *mut FlowStatMap {
-        LIVE.get()[usize::from(station.0 - 100)]
+        LIVE.get()[usize::from(station.base() - 100)]
     }
     /// A goods entry is its station's live map; this returns the station.
     fn station_of(ge: *const GoodsEntry) -> StationID {
@@ -1257,7 +1270,7 @@ mod tests {
             .iter()
             .position(|&map| map.cast_const().cast() == ge)
             .unwrap();
-        StationID(100 + u16::try_from(index).unwrap())
+        StationID::from_base(100 + u16::try_from(index).unwrap())
     }
     extern "C" fn clear_data(ge: *mut GoodsEntry) {
         record(Event::ClearData(station_of(ge)));
@@ -1281,11 +1294,11 @@ mod tests {
     extern "C" fn flow_map(ge: *const GoodsEntry) -> *mut FlowStatMap {
         let station = station_of(ge);
         let origin_7 = unsafe { &*ge.cast::<FlowStatMap>() }
-            .find(StationID(7))
+            .find(StationID::from_base(7))
             .is_some();
         let moved = unsafe { crate::cargo_storage::tests::counts_and_keys(CARGO_LIST.get()) }
             .into_iter()
-            .filter(|&(_, key)| key == StationID::INVALID.0)
+            .filter(|&(_, key)| key == StationID::INVALID.base())
             .map(|(count, _)| count)
             .collect();
         record(Event::FlowMap(station, origin_7, moved));
@@ -1305,7 +1318,7 @@ mod tests {
         }
     }
     fn id(st: *mut BaseStation) -> StationID {
-        StationID(u16::try_from(st.addr() - 1).unwrap())
+        StationID::from_base(u16::try_from(st.addr() - 1).unwrap())
     }
     extern "C" fn is_station(_: *mut BaseStation) -> bool {
         true
@@ -1314,7 +1327,7 @@ mod tests {
         42
     }
     extern "C" fn node_id(st: *mut BaseStation, _: u8) -> u16 {
-        id(st).0 - 100
+        id(st).base() - 100
     }
     extern "C" fn goods_entry(st: *mut BaseStation, _: u8) -> *const GoodsEntry {
         live(id(st)).cast_const().cast()
@@ -1326,7 +1339,7 @@ mod tests {
         st: *mut BaseStation,
         _: u8,
     ) -> *const crate::cargo_storage::StationCargoList {
-        if id(st) == StationID(100) {
+        if id(st) == StationID::from_base(100) {
             crate::cargo_storage::StationCargoList::of(CARGO_LIST.get())
         } else {
             std::ptr::null()
@@ -1370,7 +1383,7 @@ mod tests {
     /// annotated edge, to node 2, carrying 10. The snapshot is also the live graph.
     #[allow(unsafe_code, reason = "builds the raw snapshot graph and job record")]
     fn job_fixture(flows: [FlowStatMap; STATIONS]) -> (*mut LinkGraph, *mut LinkGraphJob) {
-        let graph = Box::into_raw(Box::new(LinkGraph::new(CargoType(0))));
+        let graph = Box::into_raw(Box::new(LinkGraph::new(CargoType::from_base(0))));
         let settings = LinkGraphSettings {
             recalc_time: 60,
             recalc_interval: 4,
@@ -1384,13 +1397,13 @@ mod tests {
             short_path_saturation: 80,
         };
         unsafe {
-            (*graph).last_compression = EconomyDate(0);
+            (*graph).last_compression = EconomyDate::from_base(0);
             (*graph).init(u32::from(NODES));
             for node in 0..NODES {
-                (&mut (*graph).nodes)[usize::from(node)].station = StationID(100 + node);
+                (&mut (*graph).nodes)[usize::from(node)].station = StationID::from_base(100 + node);
             }
             (&mut (*graph).nodes)[0].add_edge(
-                NodeID(2),
+                NodeID::from_base(2),
                 20,
                 0,
                 0,
@@ -1399,7 +1412,7 @@ mod tests {
         }
         let job = Box::into_raw(Box::new(LinkGraphJob::new(
             unsafe { &*graph },
-            LinkGraphID(42),
+            LinkGraphID::from_base(42),
             settings,
         )));
         unsafe {
@@ -1417,7 +1430,11 @@ mod tests {
     fn map<const N: usize>(flows: [(u16, u16, u32); N]) -> FlowStatMap {
         let mut map = FlowStatMap::default();
         for (origin, via, flow) in flows {
-            map.add_flow(StationID(origin), StationID(via), flow);
+            map.add_flow(
+                StationID::from_base(origin),
+                StationID::from_base(via),
+                flow,
+            );
         }
         map
     }
@@ -1450,23 +1467,23 @@ mod tests {
                 false,
             )
         };
-        let mut expected = vec![Event::GetOrCreateDataFlows(StationID(100))];
+        let mut expected = vec![Event::GetOrCreateDataFlows(StationID::from_base(100))];
         if manual {
             expected.extend([
-                Event::FlowMap(StationID(100), false, vec![]),
-                Event::FlowMap(StationID(100), false, vec![1]),
+                Event::FlowMap(StationID::from_base(100), false, vec![]),
+                Event::FlowMap(StationID::from_base(100), false, vec![1]),
             ]);
         }
         expected.extend([
-            Event::DataIsEmpty(StationID(100)),
-            window(StationID(100)),
-            Event::GetOrCreateDataFlows(StationID(101)),
-            Event::DataIsEmpty(StationID(101)),
-            window(StationID(101)),
-            Event::GetOrCreateDataFlows(StationID(103)),
-            Event::DataIsEmpty(StationID(103)),
-            Event::ClearData(StationID(103)),
-            window(StationID(103)),
+            Event::DataIsEmpty(StationID::from_base(100)),
+            window(StationID::from_base(100)),
+            Event::GetOrCreateDataFlows(StationID::from_base(101)),
+            Event::DataIsEmpty(StationID::from_base(101)),
+            window(StationID::from_base(101)),
+            Event::GetOrCreateDataFlows(StationID::from_base(103)),
+            Event::DataIsEmpty(StationID::from_base(103)),
+            Event::ClearData(StationID::from_base(103)),
+            window(StationID::from_base(103)),
         ]);
         expected
     }
@@ -1532,29 +1549,29 @@ mod tests {
             }
             crate::window_func::testing::observe(None);
 
-            let live0 = unsafe { &*live(StationID(100)) };
+            let live0 = unsafe { &*live(StationID::from_base(100)) };
             // Origin 1's only share went to deleted station 102.
-            assert!(live0.find(StationID(1)).is_none());
-            assert!(live0.find(StationID(3)).is_some());
+            assert!(live0.find(StationID::from_base(1)).is_none());
+            assert!(live0.find(StationID::from_base(3)).is_some());
             // Node 1 already applied its flow when deleted node 2 removes origin 102.
             assert!(
                 unsafe { &*(&(*job).nodes)[1].flows }
-                    .find(StationID(102))
+                    .find(StationID::from_base(102))
                     .is_none()
             );
             assert!(
-                unsafe { &*live(StationID(101)) }
-                    .find(StationID(102))
+                unsafe { &*live(StationID::from_base(101)) }
+                    .find(StationID::from_base(102))
                     .is_some()
             );
             let mut packets = unsafe { crate::cargo_storage::tests::counts_and_keys(list) };
             packets.sort_unstable();
             if manual {
                 // Both reroutes find no flow from origin 7, so both packets lose their hop.
-                assert!(live0.find(StationID(7)).is_none());
+                assert!(live0.find(StationID::from_base(7)).is_none());
                 assert_eq!(packets, [(1, u16::MAX), (2, u16::MAX), (3, 108)]);
             } else {
-                let flow = live0.find(StationID(7)).unwrap();
+                let flow = live0.find(StationID::from_base(7)).unwrap();
                 assert_eq!(flow.shares, shares([(1, 106), (2, 107)]));
                 assert_eq!(packets, [(1, 106), (2, 107), (3, 108)]);
             }
@@ -1616,7 +1633,11 @@ mod tests {
         unsafe {
             openttd_rust_flow_apply(&raw const services);
             // The job's flows are untouched.
-            assert!((*(&(*job).nodes)[0].flows).find(StationID(1)).is_some());
+            assert!(
+                (*(&(*job).nodes)[0].flows)
+                    .find(StationID::from_base(1))
+                    .is_some()
+            );
             drop(Box::from_raw(job));
             drop(Box::from_raw(graph));
             drop(Box::from_raw(pool));

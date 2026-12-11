@@ -60,7 +60,7 @@ pub const CCB_COMPANY_START: u8 = 25;
 /// Number of bits of the company field.
 pub const CCB_COMPANY_LENGTH: u8 = 4;
 
-const _: () = assert!(CargoType::NUM_CARGO.0 as u32 <= (1 << CCB_CARGO_TYPE_LENGTH));
+const _: () = assert!(CargoType::NUM_CARGO.base() as u32 <= (1 << CCB_CARGO_TYPE_LENGTH));
 const _: () = assert!(MAX_COMPANIES as u32 <= (1 << CCB_COMPANY_LENGTH));
 
 /// `EncodeCargoIndustryMonitor`: encode a cargo monitor for pickup or delivery at an industry.
@@ -71,28 +71,28 @@ pub fn encode_cargo_industry_monitor(
     ctype: CargoType,
     ind: IndustryID,
 ) -> CargoMonitorID {
-    crate::services_assert::assert_with(|| u32::from(ctype.0) < (1 << CCB_CARGO_TYPE_LENGTH));
-    crate::services_assert::assert_with(|| u32::from(company.0) < (1 << CCB_COMPANY_LENGTH));
+    crate::services_assert::assert_with(|| u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
+    crate::services_assert::assert_with(|| company < (1_u8 << CCB_COMPANY_LENGTH));
 
     let mut ret = 0_u32;
     sb(
         &mut ret,
         CCB_TOWN_IND_NUMBER_START,
         CCB_TOWN_IND_NUMBER_LENGTH,
-        u32::from(ind.0),
+        u32::from(ind.base()),
     );
     set_bit(&mut ret, CCB_IS_INDUSTRY_BIT);
     sb(
         &mut ret,
         CCB_CARGO_TYPE_START,
         CCB_CARGO_TYPE_LENGTH,
-        u32::from(ctype.0),
+        u32::from(ctype.base()),
     );
     sb(
         &mut ret,
         CCB_COMPANY_START,
         CCB_COMPANY_LENGTH,
-        u32::from(company.0),
+        u32::from(company.base()),
     );
     CargoMonitorID(ret)
 }
@@ -105,27 +105,27 @@ pub fn encode_cargo_town_monitor(
     ctype: CargoType,
     town: TownID,
 ) -> CargoMonitorID {
-    crate::services_assert::assert_with(|| u32::from(ctype.0) < (1 << CCB_CARGO_TYPE_LENGTH));
-    crate::services_assert::assert_with(|| u32::from(company.0) < (1 << CCB_COMPANY_LENGTH));
+    crate::services_assert::assert_with(|| u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
+    crate::services_assert::assert_with(|| company < (1_u8 << CCB_COMPANY_LENGTH));
 
     let mut ret = 0_u32;
     sb(
         &mut ret,
         CCB_TOWN_IND_NUMBER_START,
         CCB_TOWN_IND_NUMBER_LENGTH,
-        u32::from(town.0),
+        u32::from(town.base()),
     );
     sb(
         &mut ret,
         CCB_CARGO_TYPE_START,
         CCB_CARGO_TYPE_LENGTH,
-        u32::from(ctype.0),
+        u32::from(ctype.base()),
     );
     sb(
         &mut ret,
         CCB_COMPANY_START,
         CCB_COMPANY_LENGTH,
-        u32::from(company.0),
+        u32::from(company.base()),
     );
     CargoMonitorID(ret)
 }
@@ -136,7 +136,7 @@ pub fn encode_cargo_town_monitor(
     reason = "`static_cast<CompanyID>(GB(num, CCB_COMPANY_START, CCB_COMPANY_LENGTH))`"
 )]
 pub fn decode_monitor_company(num: CargoMonitorID) -> CompanyID {
-    CompanyID(gb(num.0, CCB_COMPANY_START, CCB_COMPANY_LENGTH) as u8)
+    CompanyID::from_base(gb(num.0, CCB_COMPANY_START, CCB_COMPANY_LENGTH) as u8)
 }
 
 /// `DecodeMonitorCargoType`: extract the cargo type from the cargo monitor `num`.
@@ -145,7 +145,7 @@ pub fn decode_monitor_company(num: CargoMonitorID) -> CompanyID {
     reason = "`GB(num, CCB_CARGO_TYPE_START, CCB_CARGO_TYPE_LENGTH)` returned as `CargoType`"
 )]
 pub fn decode_monitor_cargo_type(num: CargoMonitorID) -> CargoType {
-    CargoType(gb(num.0, CCB_CARGO_TYPE_START, CCB_CARGO_TYPE_LENGTH) as u8)
+    CargoType::from_base(gb(num.0, CCB_CARGO_TYPE_START, CCB_CARGO_TYPE_LENGTH) as u8)
 }
 
 /// `MonitorMonitorsIndustry`: does the cargo number `num` monitor an industry or a town? True
@@ -164,7 +164,7 @@ pub fn decode_monitor_industry(num: CargoMonitorID) -> IndustryID {
     if !monitor_monitors_industry(num) {
         return IndustryID::INVALID;
     }
-    IndustryID(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
+    IndustryID::from_base(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
 }
 
 /// `DecodeMonitorTown`: extract the town number from the cargo monitor `num`, or
@@ -177,7 +177,7 @@ pub fn decode_monitor_town(num: CargoMonitorID) -> TownID {
     if monitor_monitors_industry(num) {
         return TownID::INVALID;
     }
-    TownID(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
+    TownID::from_base(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
 }
 
 /// `ClearCargoMonitoring`: helper method for `ClearCargoPickupMonitoring` and
@@ -336,49 +336,59 @@ pub(crate) fn add_cargo_delivery(
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_encode_industry(company: u8, cargo: u8, id: u16) -> u32 {
-    encode_cargo_industry_monitor(CompanyID(company), CargoType(cargo), IndustryID(id)).0
+    encode_cargo_industry_monitor(
+        CompanyID::from_base(company),
+        CargoType::from_base(cargo),
+        IndustryID::from_base(id),
+    )
+    .0
 }
 /// `EncodeCargoTownMonitor`, for the header.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_encode_town(company: u8, cargo: u8, id: u16) -> u32 {
-    encode_cargo_town_monitor(CompanyID(company), CargoType(cargo), TownID(id)).0
+    encode_cargo_town_monitor(
+        CompanyID::from_base(company),
+        CargoType::from_base(cargo),
+        TownID::from_base(id),
+    )
+    .0
 }
 /// `DecodeMonitorCompany`, for the header.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_company(key: u32) -> u8 {
-    decode_monitor_company(CargoMonitorID(key)).0
+    decode_monitor_company(CargoMonitorID(key)).base()
 }
 /// `DecodeMonitorCargoType`, for the header.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_cargo(key: u32) -> u8 {
-    decode_monitor_cargo_type(CargoMonitorID(key)).0
+    decode_monitor_cargo_type(CargoMonitorID(key)).base()
 }
 /// `DecodeMonitorIndustry`, for the header.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_industry(key: u32) -> u16 {
-    decode_monitor_industry(CargoMonitorID(key)).0
+    decode_monitor_industry(CargoMonitorID(key)).base()
 }
 /// `DecodeMonitorTown`, for the header.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_town(key: u32) -> u16 {
-    decode_monitor_town(CargoMonitorID(key)).0
+    decode_monitor_town(CargoMonitorID(key)).base()
 }
 /// `ClearCargoPickupMonitoring`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_clear_pickups(company: u8) {
-    clear_cargo_pickup_monitoring(CompanyID(company));
+    clear_cargo_pickup_monitoring(CompanyID::from_base(company));
 }
 /// `ClearCargoDeliveryMonitoring`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_monitor_clear_deliveries(company: u8) {
-    clear_cargo_delivery_monitoring(CompanyID(company));
+    clear_cargo_delivery_monitoring(CompanyID::from_base(company));
 }
 /// `GetPickupAmount`.
 #[unsafe(no_mangle)]

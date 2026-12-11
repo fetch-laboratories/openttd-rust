@@ -81,13 +81,13 @@ fn services() -> &'static Services {
 
 /// `BaseStation::xy`: base tile of the station of the live native shell `st`.
 pub(crate) fn xy(st: *const BaseStation) -> TileIndex {
-    TileIndex((services().xy)(st))
+    TileIndex::from_base((services().xy)(st))
 }
 
 /// `BaseStation::GetByTile`: get the base station belonging to the tile `tile`, through the
 /// PBS table's binding.
 pub(crate) fn get_by_tile(shared: &crate::services::Services, tile: TileIndex) -> *mut BaseStation {
-    (crate::pbs::Pbs::acquire(shared).0.station)(tile.0)
+    (crate::pbs::Pbs::acquire(shared).0.station)(tile.base())
 }
 
 /// A test binding of the shared table: `xy` calls the reader the current thread registered.
@@ -107,7 +107,7 @@ pub(crate) mod testing {
         let reader = XY
             .with(Cell::get)
             .expect("no BaseStation::xy reader registered");
-        reader(st).0
+        reader(st).base()
     }
     static RECORDING: Services = Services { xy };
 

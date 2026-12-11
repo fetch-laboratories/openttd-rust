@@ -207,15 +207,15 @@ struct Globals {
     /// present it will map to `CT_INVALID`.
     climate_independent_cargo_labels: [CargoLabel; 32],
     /// Sort order of cargoes by cargo type.
-    sorted_cargo_types: [u8; CargoType::NUM_CARGO.0 as usize],
+    sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize],
 }
 
 static GLOBALS: GameState<Globals> = GameState::new(Globals {
-    cargo_mask: CargoTypes(0),
-    standard_cargo_mask: CargoTypes(0),
-    climate_dependent_cargo_labels: [CargoLabel(0); 12],
-    climate_independent_cargo_labels: [CargoLabel(0); 32],
-    sorted_cargo_types: [0; CargoType::NUM_CARGO.0 as usize],
+    cargo_mask: CargoTypes::from_base(0),
+    standard_cargo_mask: CargoTypes::from_base(0),
+    climate_dependent_cargo_labels: [CargoLabel::from_base(0); 12],
+    climate_independent_cargo_labels: [CargoLabel::from_base(0); 32],
+    sorted_cargo_types: [0; CargoType::NUM_CARGO.base() as usize],
 });
 
 /// One published global, or one element of it: a field-sized place derived from the static's
@@ -278,9 +278,9 @@ impl<const N: usize> Global<[CargoLabel; N]> {
 
 /// `SetBit` on a published mask.
 fn set_mask_bit(mask: Global<CargoTypes>, bit: CargoType) {
-    let mut value = mask.load().0;
-    set_bit64(&mut value, bit.0);
-    mask.store(CargoTypes(value));
+    let mut value = mask.load().base();
+    set_bit64(&mut value, bit.base());
+    mask.store(CargoTypes::from_base(value));
 }
 
 /// The registry state C++ does not read in place, with the table the last setup or sort
@@ -295,7 +295,8 @@ struct Registry {
     /// Cargo specifications sorted alphabetically by name.
     sorted_cargo_specs: Vec<*const CargoSpec>,
     /// List of cargo specs for each Town Product Effect.
-    town_production_cargoes: [Vec<*const CargoSpec>; TownProductionEffect::NUM_TPE.0 as usize],
+    town_production_cargoes:
+        [Vec<*const CargoSpec>; TownProductionEffect::NUM_TPE.to_underlying() as usize],
 }
 
 static REGISTRY: GameState<Registry> = GameState::new(Registry {
@@ -303,7 +304,8 @@ static REGISTRY: GameState<Registry> = GameState::new(Registry {
     default_cargo_labels: Vec::new(),
     label_map: BTreeMap::new(),
     sorted_cargo_specs: Vec::new(),
-    town_production_cargoes: [const { Vec::new() }; TownProductionEffect::NUM_TPE.0 as usize],
+    town_production_cargoes: [const { Vec::new() };
+        TownProductionEffect::NUM_TPE.to_underlying() as usize],
 });
 
 /// Run `f` on the registry state. `f` makes no service call, so no other borrow of the
@@ -372,25 +374,25 @@ pub(crate) fn standard_cargo_mask() -> CargoTypes {
 #[allow(unsafe_code, reason = "export; C++ binds a span to the global")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_reverse() -> *mut u8 {
-    global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.0 as usize])
+    global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize])
         .0
         .cast()
 }
 
 /// `SetupCargoForClimate`: set up the default cargo types for the given landscape type.
 pub(crate) fn setup_cargo_for_climate(s: &'static Services, l: LandscapeType) {
-    assert_with(|| l.0 < NUM_LANDSCAPE);
+    assert_with(|| l.to_underlying() < NUM_LANDSCAPE);
 
     with_registry(|r| r.services = s);
-    global!(cargo_mask: CargoTypes).store(CargoTypes(0));
+    global!(cargo_mask: CargoTypes).store(CargoTypes::from_base(0));
     with_registry(|r| r.default_cargo_labels.clear());
     global!(climate_dependent_cargo_labels: [CargoLabel; 12]).fill(CargoLabel::CT_INVALID);
     global!(climate_independent_cargo_labels: [CargoLabel; 32]).fill(CargoLabel::CT_INVALID);
 
     // Copy from default cargo by label or index.
     let mut insert = 0;
-    while insert < CargoType::NUM_ORIGINAL_CARGO.0 {
-        let cs = cargo_spec_get(s, CargoType(insert));
+    while insert < CargoType::NUM_ORIGINAL_CARGO.base() {
+        let cs = cargo_spec_get(s, CargoType::from_base(insert));
         // `*insert = std::visit(visitor{}, cl)`; the table's binding holds the visitor.
         cs.copy_default_cargo(l, insert);
 
@@ -401,7 +403,7 @@ pub(crate) fn setup_cargo_for_climate(s: &'static Services, l: LandscapeType) {
             set_mask_bit(global!(cargo_mask: CargoTypes), index);
             with_registry(|r| r.default_cargo_labels.push(label));
             global!(climate_dependent_cargo_labels: [CargoLabel; 12])
-                .at(usize::from(index.0))
+                .at(usize::from(index.base()))
                 .store(label);
             global!(climate_independent_cargo_labels: [CargoLabel; 32])
                 .at(usize::from(bitnum))
@@ -420,7 +422,7 @@ pub(crate) fn setup_cargo_for_climate(s: &'static Services, l: LandscapeType) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_cargo_setup(s: *const Services, climate: u8) {
     // SAFETY: The caller passes the process-lifetime table.
-    setup_cargo_for_climate(unsafe { &*s }, LandscapeType(climate));
+    setup_cargo_for_climate(unsafe { &*s }, LandscapeType::from_underlying(climate));
 }
 
 /// `GetClimateDependentCargoTranslationTable`: get default climate-dependent cargo
@@ -448,15 +450,15 @@ pub(crate) fn get_climate_independent_cargo_translation_table() -> Labels {
 pub(crate) fn build_cargo_label_map() {
     with_registry(|r| r.label_map.clear());
     let s = services();
-    for index in 0..CargoType::NUM_CARGO.0 {
-        let cs = cargo_spec_get(s, CargoType(index));
+    for index in 0..CargoType::NUM_CARGO.base() {
+        let cs = cargo_spec_get(s, CargoType::from_base(index));
         // During initialization, CargoSpec can be marked valid before the label has been set.
         if !cs.is_valid() {
             continue;
         }
         let label = cs.label();
         // `CargoLabel{}`.
-        if label == CargoLabel(0) || label == CargoLabel::CT_INVALID {
+        if label == CargoLabel::from_base(0) || label == CargoLabel::CT_INVALID {
             continue;
         }
         // Label already exists, don't add again.
@@ -487,12 +489,12 @@ pub extern "C" fn openttd_rust_cargo_bitnum_changed(
     let cs = CargoSpecRef::of(services(), spec);
     if cs.is_valid() {
         cs.set_grffile(grffile);
-        set_mask_bit(global!(cargo_mask: CargoTypes), CargoType(id));
+        set_mask_bit(global!(cargo_mask: CargoTypes), CargoType::from_base(id));
     } else {
         let mask = global!(cargo_mask: CargoTypes);
-        let mut value = mask.load().0;
+        let mut value = mask.load().base();
         clr_bit64(&mut value, id);
-        mask.store(CargoTypes(value));
+        mask.store(CargoTypes::from_base(value));
     }
     build_cargo_label_map();
 }
@@ -510,7 +512,7 @@ pub(crate) fn get_cargo_type_by_label(label: CargoLabel) -> CargoType {
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_by_label(label: u32) -> u8 {
-    get_cargo_type_by_label(CargoLabel(label)).0
+    get_cargo_type_by_label(CargoLabel::from_base(label)).base()
 }
 
 /// `IsDefaultCargo`: test if a cargo is a default cargo type.
@@ -527,7 +529,7 @@ pub(crate) fn is_default_cargo(cargo_type: CargoType) -> bool {
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_is_default_abi(cargo: u8) -> u8 {
-    u8::from(is_default_cargo(CargoType(cargo)))
+    u8::from(is_default_cargo(CargoType::from_base(cargo)))
 }
 
 /// `CargoSpec::town_production_cargoes[tpe]`: the cargo specs of one town production effect.
@@ -546,7 +548,7 @@ pub(crate) fn town_production_cargoes(tpe: TownProductionEffect) -> TownProducti
 impl TownProductionCargoes {
     /// `size()`.
     pub(crate) fn len(self) -> usize {
-        with_registry(|r| r.town_production_cargoes[usize::from(self.tpe.0)].len())
+        with_registry(|r| r.town_production_cargoes[usize::from(self.tpe.to_underlying())].len())
     }
 
     /// `operator[]`, unchecked as the original's is: an index at or past [`Self::len`] reads
@@ -556,7 +558,9 @@ impl TownProductionCargoes {
         reason = "the original's unchecked std::vector::operator[]"
     )]
     pub(crate) fn get(self, index: usize) -> CargoSpecRef<'static> {
-        let data = with_registry(|r| r.town_production_cargoes[usize::from(self.tpe.0)].as_ptr());
+        let data = with_registry(|r| {
+            r.town_production_cargoes[usize::from(self.tpe.to_underlying())].as_ptr()
+        });
         // SAFETY: Every caller but the one above passes an index below `len()`; that one reads
         // past the list exactly as the original's `operator[]` does.
         let cs = unsafe { data.add(index).read() };
@@ -572,7 +576,7 @@ impl TownProductionCargoes {
 pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     // Language loading sorts the initially empty specification array before climate setup.
     with_registry(|r| r.services = s);
-    for tpe in 0..TownProductionEffect::NUM_TPE.0 {
+    for tpe in 0..TownProductionEffect::NUM_TPE.to_underlying() {
         let data = with_registry(|r| {
             let tpc = &mut r.town_production_cargoes[usize::from(tpe)];
             tpc.clear();
@@ -604,24 +608,29 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     let sorted = |index: usize| CargoSpecRef::of(s, with_registry(|r| r.sorted_cargo_specs[index]));
     for it in 0..count {
         let cargo = sorted(it).index();
-        global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.0 as usize])
-            .at(usize::from(cargo.0))
+        global!(sorted_cargo_types: [u8; CargoType::NUM_CARGO.base() as usize])
+            .at(usize::from(cargo.base()))
             .store(it as u8);
     }
 
     // Count the number of standard cargos and fill the mask.
-    global!(standard_cargo_mask: CargoTypes).store(CargoTypes(0));
+    global!(standard_cargo_mask: CargoTypes).store(CargoTypes::from_base(0));
     let mut nb_standard_cargo: u8 = 0;
     for it in 0..count {
         let cargo = sorted(it);
         let town_production_effect = cargo.town_production_effect();
         assert_with(|| town_production_effect != TownProductionEffect::INVALID_TPE);
         let (town_data, town_count) = with_registry(|r| {
-            let tpc = &mut r.town_production_cargoes[usize::from(town_production_effect.0)];
+            let tpc =
+                &mut r.town_production_cargoes[usize::from(town_production_effect.to_underlying())];
             tpc.push(cargo.as_ptr());
             (tpc.as_mut_ptr(), tpc.len())
         });
-        (s.set_town_production_cargoes)(town_production_effect.0, town_data, town_count);
+        (s.set_town_production_cargoes)(
+            town_production_effect.to_underlying(),
+            town_data,
+            town_count,
+        );
         if cargo.classes().test(CargoClass::Special) {
             break;
         }
@@ -643,8 +652,8 @@ pub unsafe extern "C" fn openttd_rust_cargo_sort(s: *const Services) {
 
 /// `FinaliseCargoArray`: check for invalid cargoes.
 pub(crate) fn finalise_cargo_array(s: &Services) {
-    for index in 0..CargoType::NUM_CARGO.0 {
-        let cs = cargo_spec_get(s, CargoType(index));
+    for index in 0..CargoType::NUM_CARGO.base() {
+        let cs = cargo_spec_get(s, CargoType::from_base(index));
         if cs.town_production_effect() == TownProductionEffect::INVALID_TPE {
             // Set default town production effect by cargo label.
             cs.set_town_production_effect(match cs.label() {
@@ -715,7 +724,7 @@ pub(crate) fn get_cargo_translation(cargo: u8, grffile: GRFFileRef<'_>, usebit: 
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_translate(cargo: u8, file: Handle, usebit: bool) -> u8 {
-    get_cargo_translation(cargo, grf_file(file), usebit).0
+    get_cargo_translation(cargo, grf_file(file), usebit).base()
 }
 
 /// `BuildCargoTranslationMap`: construct the cargo mapping, the reverse of a cargo
@@ -776,7 +785,7 @@ pub(crate) fn maybe_install_fallback_cargo_label(
 #[allow(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_cargo_fallback(file: Handle, id: u32, last: u32, label: u32) {
-    maybe_install_fallback_cargo_label(grf_file(file), id, last, CargoLabel(label));
+    maybe_install_fallback_cargo_label(grf_file(file), id, last, CargoLabel::from_base(label));
 }
 
 /// `CargoResolverObject`: resolver of cargo.
@@ -818,7 +827,7 @@ impl<'a> CargoResolverObject<'a> {
 
 /// `CargoResolverObject::GetDebugID`: the label of the record's spec `cargospec`.
 pub(crate) fn get_debug_id(cargospec: *const CargoSpec) -> u32 {
-    CargoSpecRef::of(services(), cargospec).label().0
+    CargoSpecRef::of(services(), cargospec).label().base()
 }
 
 /// `GetCustomCargoSprite`: get the custom sprite for the given cargo type, or 0 if not
@@ -875,7 +884,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_callback(
     // SAFETY: The caller's contract: `regs` addresses `count` writable registers for the call.
     let regs100 = unsafe { RegisterSpan::from_raw(regs, count) };
     get_cargo_callback(
-        CallbackID(callback),
+        CallbackID::from_underlying(callback),
         param1,
         param2,
         CargoSpecRef::of(services(), spec),
@@ -989,7 +998,8 @@ pub(crate) fn install_test_labels(labels: &'static [u32], cargos: &[u8]) {
         r.services = table;
         r.label_map.clear();
         for (label, cargo) in labels.iter().zip(cargos) {
-            r.label_map.insert(CargoLabel(*label), CargoType(*cargo));
+            r.label_map
+                .insert(CargoLabel::from_base(*label), CargoType::from_base(*cargo));
         }
     });
 }
@@ -1068,14 +1078,14 @@ mod tests {
         SPECS.with_borrow(|specs| specs[slot(cs)].bitnum)
     }
     extern "C" fn label(cs: *const CargoSpec) -> u32 {
-        SPECS.with_borrow(|specs| specs[slot(cs)].label.0)
+        SPECS.with_borrow(|specs| specs[slot(cs)].label.base())
     }
     extern "C" fn town_production_effect(cs: *const CargoSpec) -> u8 {
-        SPECS.with_borrow(|specs| specs[slot(cs)].town_production_effect.0)
+        SPECS.with_borrow(|specs| specs[slot(cs)].town_production_effect.to_underlying())
     }
     extern "C" fn set_town_production_effect(cs: *mut CargoSpec, effect: u8) {
         SPECS.with_borrow_mut(|specs| {
-            specs[slot(cs)].town_production_effect = TownProductionEffect(effect);
+            specs[slot(cs)].town_production_effect = TownProductionEffect::from_underlying(effect);
         });
         record(cs, "town_production_effect", u32::from(effect));
     }
@@ -1109,7 +1119,7 @@ mod tests {
                 bitnum: 0,
                 town_production_effect: TownProductionEffect::TPE_NONE,
             };
-            usize::from(CargoType::NUM_CARGO.0)
+            usize::from(CargoType::NUM_CARGO.base())
         ];
         all[..specs.len()].copy_from_slice(specs);
         SPECS.set(all);
@@ -1147,11 +1157,11 @@ mod tests {
         assert_eq!(
             finalise(&[valid, invalid]),
             [
-                (1, "units_volume", STR_NEWGRF_INVALID_CARGO.0),
-                (1, "name_single", STR_NEWGRF_INVALID_CARGO.0),
-                (1, "name", STR_NEWGRF_INVALID_CARGO.0),
-                (1, "quantifier", STR_NEWGRF_INVALID_CARGO_QUANTITY.0),
-                (1, "abbrev", STR_NEWGRF_INVALID_CARGO_ABBREV.0),
+                (1, "units_volume", STR_NEWGRF_INVALID_CARGO.base()),
+                (1, "name_single", STR_NEWGRF_INVALID_CARGO.base()),
+                (1, "name", STR_NEWGRF_INVALID_CARGO.base()),
+                (1, "quantifier", STR_NEWGRF_INVALID_CARGO_QUANTITY.base()),
+                (1, "abbrev", STR_NEWGRF_INVALID_CARGO_ABBREV.base()),
             ]
         );
     }
@@ -1170,7 +1180,7 @@ mod tests {
             [(
                 0,
                 "town_production_effect",
-                u32::from(TownProductionEffect::TPE_MAIL.0)
+                u32::from(TownProductionEffect::TPE_MAIL.to_underlying())
             )]
         );
     }

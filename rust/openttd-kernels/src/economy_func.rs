@@ -31,7 +31,7 @@ pub(crate) fn get_price(
     if let Some(grf_file) = grf_file {
         shift = shift.wrapping_add((shared.grf_price_shift)(
             grf_file.as_ptr().cast(),
-            u32::from(index.0),
+            u32::from(index.to_underlying()),
         ));
     }
     shift_price(cost, shift)
@@ -69,7 +69,13 @@ pub extern "C" fn openttd_rust_economy_get_price(
 ) -> i64 {
     // SAFETY: A native caller's file is live for the call.
     let grf_file = unsafe { GRFFileRef::new(shared, grf_file.cast()) };
-    get_price(shared, Price(index), cost_factor, grf_file, shift)
+    get_price(
+        shared,
+        Price::from_underlying(index),
+        cost_factor,
+        grf_file,
+        shift,
+    )
 }
 
 /// `ScaleByInverseCargoScale` for its native caller, `ScaleByCargoScale` (`economy_func.h`).
@@ -119,7 +125,7 @@ pub(crate) mod tests {
     use crate::test_tables::SHARED;
 
     extern "C" fn file_shift(file: *const c_void, index: u32) -> i32 {
-        assert_eq!(index, u32::from(Price::PR_BUILD_OBJECT.0));
+        assert_eq!(index, u32::from(Price::PR_BUILD_OBJECT.to_underlying()));
         assert!(!file.is_null());
         -3
     }
@@ -181,7 +187,12 @@ pub(crate) mod tests {
             0
         );
         assert_eq!(
-            get_price_with_stub_file(Multiplier::Unread, Price(Price::PR_END.0 + 1), 1, 0),
+            get_price_with_stub_file(
+                Multiplier::Unread,
+                Price::from_underlying(Price::PR_END.to_underlying() + 1),
+                1,
+                0
+            ),
             0
         );
     }

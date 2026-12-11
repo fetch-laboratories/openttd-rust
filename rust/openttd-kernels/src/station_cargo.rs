@@ -38,10 +38,10 @@ impl Collector {
         Self {
             amount: 0,
             previous: 0,
-            last_key: StationID::INVALID.0,
-            other: other.0,
-            origin: StationID::INVALID.0,
-            selector: selector.0 as u8,
+            last_key: StationID::INVALID.base(),
+            other: other.base(),
+            origin: StationID::INVALID.base(),
+            selector: selector.to_underlying() as u8,
             finalized: 0,
         }
     }
@@ -64,9 +64,9 @@ impl Collector {
 
     /// `CargoCollector::Update<Tselector>`.
     pub(crate) fn packet(&mut self, list: &mut List, from: StationID, via: StationID, amount: u32) {
-        let other = StationID(self.other);
+        let other = StationID::from_base(self.other);
         // Filtering precedes even observing/changing the pending run key.
-        let key = match CargoSelector(u32::from(self.selector)) {
+        let key = match CargoSelector::from_underlying(u32::from(self.selector)) {
             CargoSelector::CS_VIA_BY_FROM if via != other => return,
             CargoSelector::CS_BY_FROM | CargoSelector::CS_VIA_BY_FROM => from,
             CargoSelector::CS_FROM_BY_VIA if from != other => return,
@@ -74,19 +74,19 @@ impl Collector {
             // `StationID key = StationID::Invalid()`, which no case of the switch replaces.
             _ => StationID::INVALID,
         };
-        if key.0 == self.last_key {
+        if key.base() == self.last_key {
             self.amount = self.amount.wrapping_add(amount);
         } else {
             self.flush(list);
             self.amount = amount;
-            self.last_key = key.0;
+            self.last_key = key.base();
         }
     }
 
     /// Begin one `FlowStatMap` entry of `ScriptStationList_CargoPlanned::Add`:
     /// `uint prev = 0`.
     pub(crate) fn origin(&mut self, origin: StationID) {
-        self.origin = origin.0;
+        self.origin = origin.base();
         self.previous = 0;
     }
 
@@ -94,7 +94,7 @@ impl Collector {
     /// `Update(iter->first, flow_iter->second, flow_iter->first - prev)`.
     pub(crate) fn share(&mut self, list: &mut List, via: StationID, cumulative: u32) {
         let amount = cumulative.wrapping_sub(self.previous);
-        self.packet(list, StationID(self.origin), via, amount);
+        self.packet(list, StationID::from_base(self.origin), via, amount);
         // Every visited share advances this, including filtered/restricted shares.
         self.previous = cumulative;
     }
@@ -131,8 +131,8 @@ pub unsafe extern "C" fn openttd_rust_cargo_init(state: *mut Collector, selector
     // SAFETY: The storage contract of this function.
     unsafe {
         state.write(Collector::new(
-            CargoSelector(u32::from(selector)),
-            StationID(other),
+            CargoSelector::from_underlying(u32::from(selector)),
+            StationID::from_base(other),
         ));
     }
 }
@@ -154,8 +154,8 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet(
     unsafe {
         (&mut *state).packet(
             &mut *list.cast::<List>(),
-            StationID(from),
-            StationID(via),
+            StationID::from_base(from),
+            StationID::from_base(via),
             amount,
         );
     }
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet(
 pub unsafe extern "C" fn openttd_rust_cargo_origin(state: *mut Collector, origin: u16) {
     // SAFETY: The collector contract of this function.
     unsafe {
-        (&mut *state).origin(StationID(origin));
+        (&mut *state).origin(StationID::from_base(origin));
     }
 }
 
@@ -188,7 +188,11 @@ pub unsafe extern "C" fn openttd_rust_cargo_share(
 ) {
     // SAFETY: The collector contract of this function.
     unsafe {
-        (&mut *state).share(&mut *list.cast::<List>(), StationID(via), cumulative);
+        (&mut *state).share(
+            &mut *list.cast::<List>(),
+            StationID::from_base(via),
+            cumulative,
+        );
     }
 }
 

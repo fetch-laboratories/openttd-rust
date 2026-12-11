@@ -2384,6 +2384,13 @@ pub mod station_spec {
     pub struct TileFlags(pub u8);
     crate::strong_typedef_type::impl_base!(TileFlags, u8);
     impl TileFlags {
+        /// `TileFlags{}`: no flag set.
+        pub const EMPTY: Self = Self(0);
+        /// `EnumBitSet(value)`: the set holding one flag.
+        #[must_use]
+        pub const fn from_element(flag: TileFlag) -> Self {
+            Self(crate::base_bitset_type::set_u8(0, flag.0))
+        }
         /// Native `EnumBitSet::Test`.
         #[must_use]
         pub fn test(self, flag: TileFlag) -> bool {

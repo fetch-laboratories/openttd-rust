@@ -74,26 +74,26 @@ impl Services {
 /// correctly, with default-name and industry-type sets independent.
 struct NameInformation {
     /// Used default station suffixes.
-    used_names: [bool; (STR_SV_STNAME_FALLBACK.0 - STR_SV_STNAME.0) as usize],
+    used_names: [bool; (STR_SV_STNAME_FALLBACK.base() - STR_SV_STNAME.base()) as usize],
     /// Bit set indicating when an industry type has been found.
-    indtypes: [bool; IndustryType::NUM_INDUSTRYTYPES.0 as usize],
+    indtypes: [bool; IndustryType::NUM_INDUSTRYTYPES.base() as usize],
 }
 impl NameInformation {
     fn is_available(&self, str: StringID, s: &Services) -> bool {
         (s.check())(is_inside_mm(
-            str.0 as usize,
-            STR_SV_STNAME.0 as usize,
-            STR_SV_STNAME_FALLBACK.0 as usize,
+            str.base() as usize,
+            STR_SV_STNAME.base() as usize,
+            STR_SV_STNAME_FALLBACK.base() as usize,
         ));
-        !self.used_names[(str.0 - STR_SV_STNAME.0) as usize]
+        !self.used_names[(str.base() - STR_SV_STNAME.base()) as usize]
     }
     fn set_used(&mut self, str: StringID, s: &Services) {
         (s.check())(is_inside_mm(
-            str.0 as usize,
-            STR_SV_STNAME.0 as usize,
-            STR_SV_STNAME_FALLBACK.0 as usize,
+            str.base() as usize,
+            STR_SV_STNAME.base() as usize,
+            STR_SV_STNAME_FALLBACK.base() as usize,
         ));
-        self.used_names[(str.0 - STR_SV_STNAME.0) as usize] = true;
+        self.used_names[(str.base() - STR_SV_STNAME.base()) as usize] = true;
     }
 }
 /// `CountMapSquareAround`: count the tiles matching `cmp` in the area around
@@ -126,7 +126,7 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
     let owner = (s.catchment.industry_owner)(shell);
     let kind = crate::industry::industry_type(owner);
     /* No extractive industry */
-    if !IndustryLifeTypes(unsafe { (*Services::spec(kind)).life_type })
+    if !IndustryLifeTypes::from_base(unsafe { (*Services::spec(kind)).life_type })
         .test(IndustryLifeType::Extractive)
     {
         return false;
@@ -166,8 +166,8 @@ fn station_name_information(
     s: &Services,
 ) -> NameInformation {
     let mut sni = NameInformation {
-        used_names: [false; (STR_SV_STNAME_FALLBACK.0 - STR_SV_STNAME.0) as usize],
-        indtypes: [false; IndustryType::NUM_INDUSTRYTYPES.0 as usize],
+        used_names: [false; (STR_SV_STNAME_FALLBACK.base() - STR_SV_STNAME.base()) as usize],
+        indtypes: [false; IndustryType::NUM_INDUSTRYTYPES.base() as usize],
     };
     let mut from = 0;
     loop {
@@ -175,18 +175,18 @@ fn station_name_information(
         if other.is_null() {
             break;
         }
-        from = u32::from((s.catchment.id)(other).0) + 1;
+        from = u32::from((s.catchment.id)(other).base()) + 1;
         if other == st || (s.commands().station_town)(other) != town {
             continue;
         }
-        let indtype = IndustryType((s.industry_type)(other));
+        let indtype = IndustryType::from_base((s.industry_type)(other));
         if indtype != IndustryType::IT_INVALID {
-            sni.indtypes[usize::from(indtype.0)] = true;
+            sni.indtypes[usize::from(indtype.base())] = true;
             let name = unsafe { (*Services::spec(indtype)).station_name };
-            if name != STR_UNDEFINED.0 {
+            if name != STR_UNDEFINED.base() {
                 /* Filter for other industrytypes with the same name */
-                for it in 0..IndustryType::NUM_INDUSTRYTYPES.0 {
-                    let indsp = Services::spec(IndustryType(it));
+                for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
+                    let indsp = Services::spec(IndustryType::from_base(it));
                     if unsafe { (*indsp).enabled && (*indsp).station_name == name } {
                         sni.indtypes[usize::from(it)] = true;
                     }
@@ -197,10 +197,10 @@ fn station_name_information(
         let str = (s.commands().string_id)(other);
         if is_inside_mm(
             str as usize,
-            STR_SV_STNAME.0 as usize,
-            STR_SV_STNAME_FALLBACK.0 as usize,
+            STR_SV_STNAME.base() as usize,
+            STR_SV_STNAME_FALLBACK.base() as usize,
         ) {
-            let mut str = StringID(str);
+            let mut str = StringID::from_base(str);
             if str == STR_SV_STNAME_FOREST {
                 str = STR_SV_STNAME_WOODS;
             }
@@ -239,19 +239,19 @@ pub(crate) fn generate_station_name(
             s.check(),
         );
         let indsp = Services::spec(indtype);
-        if unsafe { (*indsp).station_name } == STR_UNDEFINED.0 {
+        if unsafe { (*indsp).station_name } == STR_UNDEFINED.base() {
             continue;
         }
         /* In all cases if an industry that provides a name is found two of
          * the standard names will be disabled. */
         sni.set_used(STR_SV_STNAME_OILFIELD, s);
         sni.set_used(STR_SV_STNAME_MINES, s);
-        if sni.indtypes[usize::from(indtype.0)] {
+        if sni.indtypes[usize::from(indtype.base())] {
             continue;
         }
         /* STR_NULL means it only disables oil rig/mines */
-        if unsafe { (*indsp).station_name } != STR_NULL.0 {
-            (s.set_industry_type)(st, indtype.0);
+        if unsafe { (*indsp).station_name } != STR_NULL.base() {
+            (s.set_industry_type)(st, indtype.base());
             return STR_SV_STNAME_FALLBACK;
         }
         break;
@@ -364,16 +364,16 @@ pub(crate) fn add_facility(
 ) {
     let c = s.commands();
     let world = unsafe { &*c.station };
-    if StationFacilities((world.facilities)(st)) == StationFacilities::EMPTY {
+    if StationFacilities::from_base((world.facilities)(st)) == StationFacilities::EMPTY {
         crate::station::spatial::station_move_sign(s.shared, st, facil_xy);
         (crate::newgrf_station::services().set_random_bits)(
             st,
             (s.shared.random)(std::ptr::null_mut()) as u16,
         );
     }
-    (c.set_facility_bits)(st, StationFacilities::from_element(new_facility_bit).0);
+    (c.set_facility_bits)(st, StationFacilities::from_element(new_facility_bit).base());
     (c.set_station_owner)(st, (s.shared.current_company)());
-    (c.set_build_date)(st, crate::timer_game_common::calendar_date().0);
+    (c.set_build_date)(st, crate::timer_game_common::calendar_date().base());
     (c.orders_dirty)();
 }
 
@@ -471,7 +471,7 @@ pub(crate) unsafe fn tile_loop_station(
                 m.asserted(s.shared, |m| {
                     crate::station_map::toggle_road_waypoint_on_snow_or_desert(m, tile)
                 });
-                (s.shared.mark_dirty)(tile.0);
+                (s.shared.mark_dirty)(tile.base());
             }
             let t = crate::town::spatial::closest_town_from_tile(s.shared, tile, u32::MAX);
             let new_zone = if t.is_null() {
@@ -500,7 +500,7 @@ pub(crate) unsafe fn tile_loop_station(
                         },
                     )
                 });
-                (s.shared.mark_dirty)(tile.0);
+                (s.shared.mark_dirty)(tile.base());
             }
             trigger_road_stop_animation();
         }
@@ -518,7 +518,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     let links = unsafe { &*c.links };
     let state = (w.owner)(st);
     if (s.cleaning_pool)() {
-        for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
+        for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
             let list = links.station_cargo(st, cargo);
             if !list.is_null() {
                 // SAFETY: The goods entry's live list; no other reference covers it.
@@ -549,23 +549,24 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     }
     let graphs = w.graphs;
     let storage = links.storage();
-    for cargo in 0..CargoType::NUM_CARGO.0 {
-        let graph = graphs.get(crate::linkgraph_type::LinkGraphID((graphs.graph_id)(
-            st, cargo,
+    for cargo in 0..CargoType::NUM_CARGO.base() {
+        let graph = graphs.get(crate::linkgraph_type::LinkGraphID::from_base((graphs
+            .graph_id)(
+            st, cargo
         )));
         if graph.is_null() {
             continue;
         }
         let owner = graph;
         let mut node = 0;
-        while node < unsafe { &*owner }.size().0 {
+        while node < unsafe { &*owner }.size().base() {
             let other_id = unsafe { &*owner }.nodes[usize::from(node)].station;
-            let other = (w.get)(other_id.0);
+            let other = (w.get)(other_id.base());
             let goods = (links.goods_entry)(other, cargo);
             let flows = (storage.flow_map)(goods);
             if !flows.is_null() {
                 unsafe { &mut *flows }.erase(id);
-                let destination = NodeID((graphs.node)(st, cargo));
+                let destination = NodeID::from_base((graphs.node)(st, cargo));
                 let edge_live = unsafe { &*owner }.nodes[usize::from(node)]
                     .edge(destination)
                     .is_some_and(|e| {
@@ -576,7 +577,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
                         (&mut *flows).delete_flows(id);
                         crate::station_service::reroute_cargo(
                             other,
-                            CargoType(cargo),
+                            CargoType::from_base(cargo),
                             id,
                             other_id,
                             w,
@@ -590,20 +591,20 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         unsafe {
             crate::linkgraph::live::LinkGraph::remove_node(
                 graph,
-                NodeID((graphs.node)(st, cargo)),
+                NodeID::from_base((graphs.node)(st, cargo)),
                 graphs,
             );
         }
-        if unsafe { &*owner }.size() == NodeID(0) {
+        if unsafe { &*owner }.size() == NodeID::from_base(0) {
             crate::linkgraph_schedule::dequeue(graph);
             (graphs.delete_graph)(graph);
         }
     }
     let vehicles = unsafe { &*c.vehicle };
     let resolver = s.vehicle_resolver();
-    let mut from = VehicleID(0);
-    while let Some(v) = (s.shared.vehicle_next)(from.0) {
-        from = VehicleID(v.index(resolver).0.wrapping_add(1));
+    let mut from = VehicleID::from_base(0);
+    while let Some(v) = (s.shared.vehicle_next)(from.base()) {
+        from = VehicleID::from_base(v.index(resolver).base().wrapping_add(1));
         /* Forget about this station if this station is removed */
         if v.last_station_visited() == id {
             v.set_last_station_visited(StationID::INVALID);
@@ -617,7 +618,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     crate::station::remove_from_all_nearby_lists(st, (catchment.c.owner)(st), &catchment);
     /* Clear the persistent storage. */
     (c.delete_airport_storage)(st);
-    if CompanyID((w.station_owner)(st)) == CompanyID::NONE {
+    if CompanyID::from_base((w.station_owner)(st)) == CompanyID::NONE {
         /* Invalidate all in case of oil rigs. */
         (c.station_list_classes_invalidate)();
     } else {
@@ -633,13 +634,13 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     // SAFETY: The process-lifetime order table.
     crate::orders::remove_order_from_all_vehicles(
         crate::order_type::OrderType::OT_GOTO_STATION,
-        crate::order_type::DestinationID(id.0),
+        crate::order_type::DestinationID::from(id),
         false,
         unsafe { &*(vehicles.orders)() },
     );
     /* Remove all news items */
     crate::news_func::delete_station_news(id);
-    for cargo in (0..CargoType::NUM_CARGO.0).map(CargoType) {
+    for cargo in (0..CargoType::NUM_CARGO.base()).map(CargoType::from_base) {
         let list = links.station_cargo(st, cargo);
         if !list.is_null() {
             unsafe {
@@ -669,7 +670,7 @@ pub unsafe extern "C" fn openttd_rust_station_destruct(s: &Services, st: *mut Ba
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_airport_maintenance(s: &Services, owner: u8) -> i64 {
-    airport_maintenance_cost(s, CompanyID(owner))
+    airport_maintenance_cost(s, CompanyID::from_base(owner))
 }
 /// `AirportMaintenanceCost`: the maintenance cost of all airports of a company.
 pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
@@ -682,9 +683,9 @@ pub(crate) fn airport_maintenance_cost(s: &Services, owner: CompanyID) -> i64 {
         if st.is_null() {
             break;
         }
-        from = u32::from((s.catchment.id)(st).0) + 1;
-        if CompanyID((w.station_owner)(st)) == owner
-            && StationFacilities((w.facilities)(st)).test(StationFacility::Airport)
+        from = u32::from((s.catchment.id)(st).base()) + 1;
+        if CompanyID::from_base((w.station_owner)(st)) == owner
+            && StationFacilities::from_base((w.facilities)(st)).test(StationFacility::Airport)
         {
             let spec =
                 crate::station_base::station_airport_get_spec(st, crate::newgrf_airport::runtime());
