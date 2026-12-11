@@ -10,7 +10,6 @@
 #define RUST_CARGO_REGISTRY_TABLE_H
 #include "cargo_registry_ffi.h"
 struct OpenTTDCargoRegistryServices {
-	const OpenTTDSpriteGroupServices *common;
 	const OpenTTDSharedServices *shared;
 
 	CargoSpec *(*spec)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(spec);

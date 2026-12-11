@@ -98,8 +98,6 @@ pub struct ResolverServices {
     pub make_town: unsafe extern "C" fn(*mut c_void, *mut TownHandle, bool) -> *mut c_void,
     /// `Industry::town`.
     pub town: unsafe extern "C" fn(*mut ShellHandle) -> *const TownHandle,
-    /// The sprite-group table.
-    pub common: unsafe extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
 }
 impl ResolverServices {
     pub(crate) fn shared(&self) -> &crate::services::Services {
@@ -129,11 +127,6 @@ impl ResolverServices {
     pub(crate) fn town(&self, industry: *mut ShellHandle) -> *const TownHandle {
         // SAFETY: A live shell.
         unsafe { (self.town)(industry) }
-    }
-    /// The sprite-group table.
-    fn common(&self) -> &crate::newgrf_spritegroup::Services {
-        // SAFETY: The sprite-group table lives for the process.
-        unsafe { &*(self.common)() }
     }
     fn map(&self) -> crate::map_func::Map {
         self.shared().map()
@@ -1407,7 +1400,7 @@ impl<'a> IndustriesResolverObject<'a> {
     }
     /// `ResolverObject::ResolveCallback`.
     pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = self.s.common();
+        let common = self.s.shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
@@ -1416,7 +1409,7 @@ impl<'a> IndustriesResolverObject<'a> {
     /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the production group, or
     /// null.
     pub(crate) fn resolve_industry_production_sprite_group(&mut self) -> *const SpriteGroup {
-        let common = self.s.common();
+        let common = self.s.shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its spec's file and groups are live.
         unsafe { ResolverObject::resolve_industry_production_sprite_group(common, ro) }
@@ -1639,7 +1632,7 @@ impl<'a> IndustryTileResolverObject<'a> {
     }
     /// `ResolverObject::ResolveCallback`.
     fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = self.s.common();
+        let common = self.s.shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, its spec's file and groups are live, and the
         // span is the caller's.
@@ -1654,7 +1647,7 @@ impl<'a> IndustryTileResolverObject<'a> {
     }
     /// `ResolverObject::ResolveRerandomisation`.
     pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = self.s.common();
+        let common = self.s.shared().sprite_groups();
         let ro = self.bind();
         // SAFETY: The object is this caller's, and its spec's file and groups are live.
         unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
@@ -1972,7 +1965,6 @@ crate::abi::layouts! {
         existing_town,
         make_town,
         town,
-        common,
     };
 }
 
@@ -1986,9 +1978,7 @@ mod tests {
     use crate::industrytype::get_industry_spec;
     use crate::newgrf_storage::PersistentStorageArray;
     use crate::newgrf_storage::evidence_tests::fixture;
-    use crate::test_tables::{
-        unreachable0, unreachable1, unreachable2, unreachable3, unreachable4,
-    };
+    use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::ptr;
@@ -2105,6 +2095,7 @@ mod tests {
         let shared = Box::leak(Box::new(crate::services::Services {
             station_catchment,
             town_owner,
+            sprite_groups: common,
             ..crate::test_tables::SHARED
         }));
         // `TownScope::new` reads the town's owner and index through the house table.
@@ -2128,7 +2119,6 @@ mod tests {
         let s: &'static ResolverServices = Box::leak(Box::new(ResolverServices {
             shared,
             town: counted_town,
-            common,
             ..crate::test_tables::INDUSTRY_RESOLVER
         }));
         COMMON.store(
@@ -2209,7 +2199,6 @@ mod tests {
             existing_town: unreachable1,
             make_town: unreachable3,
             town: unreachable1,
-            common: unreachable0,
         };
         let context = |id: IndustryID| ResolverContext {
             owner,

@@ -5565,11 +5565,11 @@ mod protocol_tests {
         let mut callbacks = resolver::TEST_TABLE;
         callbacks.shared = services;
         callbacks.towns = leaves;
-        callbacks.common = common;
         callbacks.spec_house = spec_house;
         if !services.is_null() {
             // SAFETY: The test's own services; no table reads them during this write.
             unsafe {
+                (*services).sprite_groups = common;
                 (*services).newgrf_specs =
                     crate::newgrf_specs::house_test_specs(house_grffile, house_group);
                 (*services).house_spec_get = animation_spec;

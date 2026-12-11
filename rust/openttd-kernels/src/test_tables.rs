@@ -1737,7 +1737,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         existing_town: unreachable1,
         make_town: unreachable3,
         town: unreachable1,
-        common: unreachable0,
     };
 
 /// `crate::industry::LifecycleServices` with every callback unreachable.

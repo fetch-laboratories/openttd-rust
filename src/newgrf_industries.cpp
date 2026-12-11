@@ -192,7 +192,6 @@ const OpenTTDIndustryResolverServices &GetIndustryResolverServices() noexcept
 		.existing_town = [](ResolverObject *r) noexcept -> TownScopeResolver * { auto &town = static_cast<IndustriesResolverObject *>(r)->town_scope; return town.has_value() ? &*town : nullptr; },
 		.make_town = [](ResolverObject *r, Town *t, bool readonly) noexcept -> TownScopeResolver * { return &static_cast<IndustriesResolverObject *>(r)->town_scope.emplace(*r, t, readonly); },
 		.town = OpenTTDIndustryTownHandle,
-		.common = []() noexcept { return &GetRustSpriteGroupServices(); },
 	};
 	return services;
 }

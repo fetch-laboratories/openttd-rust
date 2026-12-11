@@ -352,6 +352,7 @@ fn tables() -> Tables {
     shared.tick_counter = tick_counter;
     shared.play_sound = play_sound;
     shared.industry_gfx = gfx;
+    shared.sprite_groups = resolver_table;
     crate::cargo_registry::stub_test_label_file(&mut shared);
     shared.settings = leak(settings);
     shared.map = crate::map_func::fixture::statics();
@@ -375,7 +376,6 @@ fn tables() -> Tables {
     let resolver_services = leak(crate::industry::resolver::ResolverServices {
         shared,
         town: industry_town,
-        common: resolver_table,
         ..INDUSTRY_RESOLVER
     });
     RESOLVER.store(

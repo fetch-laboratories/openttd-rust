@@ -2408,7 +2408,7 @@ pub(crate) fn industry_production_callback(
     }
     object.base.callback_param2 = reason as u32;
 
-    let common = unsafe { &*(s.resolver().common)() };
+    let common = s.shared().sprite_groups();
     for loop_ in 0u32.. {
         // limit the number of calls to break infinite loops.
         // 'loop' is provided as 16 bits to the newgrf, so abort when those are exceeded.
@@ -3339,7 +3339,6 @@ mod production_policy_tests {
             existing_town: unreachable1,
             make_town: unreachable3,
             town,
-            common: crate::test_tables::unreachable0,
         }));
         s.transaction = Box::leak(Box::new(TransactionServices {
             population: unreachable1,
@@ -3900,6 +3899,7 @@ mod production_policy_tests {
         let shared = crate::services::Services {
             station_catchment: catchment,
             grf_file_name: corpus_file_name,
+            sprite_groups: production_table,
             ..crate::services::fixture(ptr::null_mut(), random)
         };
         install_corpus_catchment(&shared);
@@ -3907,7 +3907,6 @@ mod production_policy_tests {
         let resolver = resolver::ResolverServices {
             shared: &raw const shared,
             town: corpus_town,
-            common: production_table,
             ..crate::test_tables::INDUSTRY_RESOLVER
         };
         services.resolver = &raw const resolver;
