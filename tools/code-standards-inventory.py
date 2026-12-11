@@ -25,7 +25,8 @@ for the implementer and reviewer to judge, which enter no total and no gate:
 service fields (`extern "C" fn` struct fields) whose only non-test call site in
 the crate is in the given files (`one-call service`), functions that only
 forward their parameters to another without the `_raw` suffix (`unsuffixed
-adapter`), `1 << X.0` shifts outside a set type's `Self(...)` constructor
+adapter`), `1 << X.0` (or `X.base()`, `X.to_underlying()`) shifts outside a set
+type's `Self(...)` constructor
 (`hand-built flag bit`), functions and fields named `*flags*` of a
 primitive integer type (`integer flag set`), and, test modules included, an
 outer `unsafe_code` allow on an `impl`, `trait` or inline `mod` over a member
@@ -1305,8 +1306,37 @@ def parameter_names(node: Node, data: bytes) -> set[str]:
     return names
 
 
+# A wrapper's constructor: `TileIndex(raw)`, `TileIndex::from_base(raw)` or
+# `Trackdir::from_underlying(raw)`.
+CONSTRUCTOR = re.compile(r"(?:\w+::)*[A-Z]\w*(?:::from_(?:base|underlying))?")
+# A wrapper's accessor: `.0`, `.base()` or `.to_underlying()`.
+ACCESSORS = ("base", "to_underlying")
+
+
+def unwrapped(node: Node, data: bytes) -> Node | None:
+    """The wrapper an accessor reads (`x.0`, `x.base()`, `x.to_underlying()`), or None."""
+    if node.type == "field_expression":
+        if text(node.child_by_field_name("field"), data) == "0":
+            return node.child_by_field_name("value")
+        return None
+    if node.type != "call_expression":
+        return None
+    function = node.child_by_field_name("function")
+    arguments = node.child_by_field_name("arguments")
+    if (
+        function is None
+        or function.type != "field_expression"
+        or arguments is None
+        or arguments.named_children
+        or text(function.child_by_field_name("field"), data) not in ACCESSORS
+    ):
+        return None
+    return function.child_by_field_name("value")
+
+
 def forwarded_argument(node: Node, data: bytes, names: set[str]) -> bool:
-    """A parameter, or a wrapper constructor of one such as `TileIndex(tile)`."""
+    """A parameter, or a wrapper constructor of one such as `TileIndex(tile)` or
+    `TileIndex::from_base(tile)`."""
     if node.type in ("identifier", "self"):
         return text(node, data) in names
     if node.type != "call_expression":
@@ -1316,7 +1346,7 @@ def forwarded_argument(node: Node, data: bytes, names: set[str]) -> bool:
     inner = arguments.named_children if arguments else []
     return (
         function is not None
-        and re.fullmatch(r"(?:\w+::)*[A-Z]\w*", text(function, data)) is not None
+        and CONSTRUCTOR.fullmatch(text(function, data)) is not None
         and len(inner) == 1
         and forwarded_argument(inner[0], data, names)
     )
@@ -1325,12 +1355,7 @@ def forwarded_argument(node: Node, data: bytes, names: set[str]) -> bool:
 def adapter_callee(only: Node, data: bytes, names: set[str]) -> str | None:
     """The callee a one-expression body forwards its parameters to, as written
     (`other::foo`, `self.foo`), or None."""
-    node: Node | None = only
-    if (
-        only.type == "field_expression"
-        and text(only.child_by_field_name("field"), data) == "0"
-    ):
-        node = only.child_by_field_name("value")
+    node: Node | None = unwrapped(only, data) or only
     if node is None or node.type != "call_expression":
         return None
     function = node.child_by_field_name("function")
@@ -1382,9 +1407,12 @@ def function_rows(path: str, node: Node, data: bytes) -> list[Site]:
 
 
 def hand_built_bit(node: Node, data: bytes) -> bool:
-    """`1 << X.0` outside a set type's own `Self(1 << ...)` constructor."""
+    """`1 << X.0`, `1 << X.base()` or `1 << X.to_underlying()` outside a set type's own
+    `Self(1 << ...)` constructor."""
     if not re.fullmatch(
-        r"1\w*\s*<<\s*\(?[\w.:]+\.0\)?(?:\s+as\s+\w+)?", text(node, data)
+        r"1\w*\s*<<\s*\(?[\w.:]+\.(?:0|base\(\)|to_underlying\(\))\)?"
+        r"(?:\s+as\s+\w+)?",
+        text(node, data),
     ):
         return False
     call = node.parent.parent if node.parent else None
