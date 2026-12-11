@@ -53,7 +53,7 @@ impl Map {
     /// `Map::Iterate`, over `Map::Size()` captured for a no-reset entry.
     #[inline]
     pub fn iterate(count: u32) -> impl DoubleEndedIterator<Item = TileIndex> + ExactSizeIterator {
-        (0..count).map(TileIndex)
+        (0..count).map(TileIndex::from_base)
     }
 
     /// Width-only context for coordinate, distance and offset calculations.
@@ -77,7 +77,7 @@ impl Map {
     #[must_use]
     #[inline]
     pub fn tile_xy(self, x: u32, y: u32) -> TileIndex {
-        TileIndex(y.wrapping_shl(self.log_x).wrapping_add(x))
+        TileIndex::from_base(y.wrapping_shl(self.log_x).wrapping_add(x))
     }
     /// `TileVirtXY`, including the unsigned coordinate shifts and addition.
     #[must_use]
@@ -131,13 +131,13 @@ impl Map {
     #[must_use]
     #[inline]
     pub fn wrap_to_map(self, tile: TileIndex, size_y: u32) -> TileIndex {
-        TileIndex(tile.0 & (self.size_x() * size_y - 1))
+        TileIndex::from_base(tile.base() & (self.size_x() * size_y - 1))
     }
     /// `RandomTileSeed`, using the original `Map::WrapToMap` helper.
     #[must_use]
     #[inline]
     pub fn random_tile_seed(self, size_y: u32, random: u32) -> TileIndex {
-        self.wrap_to_map(TileIndex(random), size_y)
+        self.wrap_to_map(TileIndex::from_base(random), size_y)
     }
     /// `TileAddWrap`, including freeform-edge exclusion.
     #[must_use]
@@ -177,13 +177,13 @@ impl Map {
     #[must_use]
     #[inline]
     pub fn tile_x(self, tile: TileIndex) -> u32 {
-        tile.0 & (self.size_x() - 1)
+        tile.base() & (self.size_x() - 1)
     }
     /// `TileY`.
     #[must_use]
     #[inline]
     pub fn tile_y(self, tile: TileIndex) -> u32 {
-        tile.0 >> self.log_x
+        tile.base() >> self.log_x
     }
     /// `DistanceManhattan`: sum of the delta of the X and Y components.
     /// Also known as the L1 norm: the shortest distance over diagonal tracks or roads.
@@ -253,7 +253,7 @@ impl Map {
         if !crate::direction_func::is_valid_axis(axis) {
             check(false);
         }
-        self.to_tile_index_diff(TILEOFFS_BY_AXIS[usize::from(axis.0)])
+        self.to_tile_index_diff(TILEOFFS_BY_AXIS[usize::from(axis.to_underlying())])
     }
     /// `DiagdirBetweenTiles`: direction from `from` towards `to`, or invalid
     /// when the tiles do not lie on an axis.
@@ -317,7 +317,7 @@ impl Map {
         }
         // Only the `_DEBUG` reconstruction reads the dimensions and the assertion.
         let _ = (self, &check);
-        TileIndex(tile.0.wrapping_add(offset.cast_unsigned()))
+        tile + offset
     }
     /// The `_DEBUG` body of `TileAdd` (`map.cpp`). The check is the native
     /// `assert`, so a build without assertions evaluates nothing observable.
@@ -351,12 +351,7 @@ impl Map {
         }
         // The original WrapToMap observes the map mask at this assertion.
         let size_y = 1_u32 << unsafe { self.log_y.read() };
-        if self.tile_xy(x, y)
-            != self.wrap_to_map(
-                TileIndex(tile.0.wrapping_add(offset.cast_unsigned())),
-                size_y,
-            )
-        {
+        if self.tile_xy(x, y) != self.wrap_to_map(tile + offset, size_y) {
             check(false);
         }
         self.tile_xy(x, y)
@@ -425,19 +420,19 @@ pub(crate) fn native_check(ok: bool) {
     crate::services_assert::check(ok);
 }
 /// `_tileoffs_by_axis`: southern (SW/SE) coordinate offset for each axis.
-const TILEOFFS_BY_AXIS: [TileIndexDiffC; Axis::AXIS_END.0 as usize] = [
+const TILEOFFS_BY_AXIS: [TileIndexDiffC; Axis::AXIS_END.to_underlying() as usize] = [
     TileIndexDiffC { x: 1, y: 0 }, // AXIS_X
     TileIndexDiffC { x: 0, y: 1 }, // AXIS_Y
 ];
 /// `_tileoffs_by_diagdir`: `TileIndexDiffC` for each `DiagDirection`.
-const TILEOFFS_BY_DIAGDIR: [TileIndexDiffC; DiagDirection::DIAGDIR_END.0 as usize] = [
+const TILEOFFS_BY_DIAGDIR: [TileIndexDiffC; DiagDirection::DIAGDIR_END.to_underlying() as usize] = [
     TileIndexDiffC { x: -1, y: 0 }, // DIAGDIR_NE
     TileIndexDiffC { x: 0, y: 1 },  // DIAGDIR_SE
     TileIndexDiffC { x: 1, y: 0 },  // DIAGDIR_SW
     TileIndexDiffC { x: 0, y: -1 }, // DIAGDIR_NW
 ];
 /// `_tileoffs_by_dir`: `TileIndexDiffC` for each `Direction`.
-const TILEOFFS_BY_DIR: [TileIndexDiffC; Direction::DIR_END.0 as usize] = [
+const TILEOFFS_BY_DIR: [TileIndexDiffC; Direction::DIR_END.to_underlying() as usize] = [
     TileIndexDiffC { x: -1, y: -1 }, // DIR_N
     TileIndexDiffC { x: -1, y: 0 },  // DIR_NE
     TileIndexDiffC { x: -1, y: 1 },  // DIR_E
@@ -455,7 +450,7 @@ pub fn tile_index_diff_c_by_diag_dir(dir: DiagDirection, check: impl Fn(bool)) -
     if !crate::direction_func::is_valid_diag_direction(dir) {
         check(false);
     }
-    TILEOFFS_BY_DIAGDIR[usize::from(dir.0)]
+    TILEOFFS_BY_DIAGDIR[usize::from(dir.to_underlying())]
 }
 /// `TileIndexDiffCByDir`: returns the `TileIndexDiffC` offset from a `Direction`.
 #[must_use]
@@ -464,7 +459,7 @@ pub fn tile_index_diff_c_by_dir(dir: Direction, check: impl Fn(bool)) -> TileInd
     if !crate::direction_func::is_valid_direction(dir) {
         check(false);
     }
-    TILEOFFS_BY_DIR[usize::from(dir.0)]
+    TILEOFFS_BY_DIR[usize::from(dir.to_underlying())]
 }
 
 /// Addresses of the canonical `Tile` and `Map` statics; entries load them instead
@@ -626,7 +621,7 @@ macro_rules! map_stores {
         pub(crate) fn $setter(&self, tile: TileIndex, value: $scalar) -> Option<()> {
             self.available(tile)?;
             // SAFETY: Live allocation under the entry contract, one scalar only.
-            unsafe { std::ptr::addr_of_mut!((*self.allocation.$array.cast_mut().add(tile.0 as usize)).$field).write(value) };
+            unsafe { std::ptr::addr_of_mut!((*self.allocation.$array.cast_mut().add(tile.base() as usize)).$field).write(value) };
             Some(())
         }
     )*};
@@ -662,8 +657,8 @@ impl TileTypeAccess {
     #[inline(always)]
     fn field_addresses(&self, tile: TileIndex) -> TileFields<'_> {
         TileFields {
-            base: self.allocation.base.wrapping_add(tile.0 as usize),
-            extended: self.allocation.extended.wrapping_add(tile.0 as usize),
+            base: self.allocation.base.wrapping_add(tile.base() as usize),
+            extended: self.allocation.extended.wrapping_add(tile.base() as usize),
             _metadata: std::marker::PhantomData,
         }
     }
@@ -679,7 +674,7 @@ impl TileTypeAccess {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn available(&self, tile: TileIndex) -> Option<()> {
-        if tile.0 < self.allocation.count {
+        if tile < self.allocation.count {
             return Some(());
         }
         // An empty allocation has no storage to read through.
@@ -744,7 +739,7 @@ impl TileTypeAccess {
     #[inline(always)]
     pub(crate) fn require_range(&self, tile: TileIndex) -> Option<TileFields<'_>> {
         // A successful source bounds check also proves a nonempty backend.
-        if tile.0 < self.count() {
+        if tile < self.count() {
             return Some(self.field_addresses(tile));
         }
         self.outside_range(tile)
@@ -776,7 +771,7 @@ impl TileTypeAccess {
     pub(crate) fn set_m3(&self, tile: TileIndex, value: u8) -> Option<()> {
         self.available(tile)?;
         unsafe {
-            std::ptr::addr_of!((*self.allocation.base.add(tile.0 as usize)).m3)
+            std::ptr::addr_of!((*self.allocation.base.add(tile.base() as usize)).m3)
                 .cast_mut()
                 .write(value);
         }
@@ -785,7 +780,7 @@ impl TileTypeAccess {
     pub(crate) fn set_m8(&self, tile: TileIndex, value: u16) -> Option<()> {
         self.available(tile)?;
         unsafe {
-            std::ptr::addr_of!((*self.allocation.extended.add(tile.0 as usize)).m8)
+            std::ptr::addr_of!((*self.allocation.extended.add(tile.base() as usize)).m8)
                 .cast_mut()
                 .write(value);
         }
@@ -877,7 +872,7 @@ impl<'a> World<'a> {
         let tile_size = crate::tile_type::TILE_SIZE as i32;
         let ty = crate::math::clamp(y / tile_size, 0, Map::max_y(self.size_y()) as i32, check);
         let tx = crate::math::clamp(x / tile_size, 0, self.dimensions.max_x() as i32, check);
-        TileIndex(((ty as u32) << self.dimensions.log_x).wrapping_add(tx as u32))
+        TileIndex::from_base(((ty as u32) << self.dimensions.log_x).wrapping_add(tx as u32))
     }
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -988,11 +983,11 @@ mod assertion_tests {
             for (tile, offset, expected, failures) in cases {
                 let calls = RefCell::new(Vec::new());
                 let result = super::with_native_debug(debug, || {
-                    map.tile_add(TileIndex(tile), offset, |condition| {
+                    map.tile_add(TileIndex::from_base(tile), offset, |condition| {
                         calls.borrow_mut().push(condition);
                     })
                 });
-                assert_eq!(result, TileIndex(expected));
+                assert_eq!(result, TileIndex::from_base(expected));
                 assert_eq!(
                     *calls.borrow(),
                     vec![false; if debug { failures } else { 0 }],
@@ -1011,9 +1006,11 @@ mod assertion_tests {
             let map = native_map(&0, &7);
             let calls = Cell::new(0);
             let result = super::with_native_debug(debug, || {
-                map.tile_add(TileIndex(4042), 64, |_| calls.set(calls.get() + 1))
+                map.tile_add(TileIndex::from_base(4042), 64, |_| {
+                    calls.set(calls.get() + 1);
+                })
             });
-            assert_eq!(result, TileIndex(4106));
+            assert_eq!(result, TileIndex::from_base(4106));
             assert_eq!(calls.get(), 0);
         }
     }
@@ -1035,16 +1032,20 @@ mod assertion_tests {
             TILE_ADD_ASSERTS.set(0);
             let results = super::with_native_debug(debug, || {
                 [
-                    map.tile_add_xy(TileIndex(0), -1, 0),
-                    map.tile_add_by_dir(TileIndex(0), Direction::DIR_NE, super::native_check),
+                    map.tile_add_xy(TileIndex::from_base(0), -1, 0),
+                    map.tile_add_by_dir(
+                        TileIndex::from_base(0),
+                        Direction::DIR_NE,
+                        super::native_check,
+                    ),
                     map.tile_add_by_diag_dir(
-                        TileIndex(0),
+                        TileIndex::from_base(0),
                         DiagDirection::DIAGDIR_NE,
                         super::native_check,
                     ),
                 ]
             });
-            assert_eq!(results, [TileIndex(u32::MAX); 3]);
+            assert_eq!(results, [TileIndex::from_base(u32::MAX); 3]);
             assert_eq!(TILE_ADD_ASSERTS.get(), if debug { 6 } else { 0 });
         }
     }
@@ -1094,17 +1095,23 @@ mod offset_tests {
     fn map_offsets_follow_the_original_tables() {
         let map = Map::from_log_x(8);
         let diag = |dir| {
-            map.tile_add_by_diag_dir(TileIndex(0x1010), dir, native_check)
-                .0
+            map.tile_add_by_diag_dir(TileIndex::from_base(0x1010), dir, native_check)
+                .base()
         };
         assert_eq!(diag(DiagDirection::DIAGDIR_NE), 0x100f);
         assert_eq!(diag(DiagDirection::DIAGDIR_SE), 0x1110);
-        let dir = |tile, dir| map.tile_add_by_dir(TileIndex(tile), dir, native_check).0;
+        let dir = |tile, dir| {
+            map.tile_add_by_dir(TileIndex::from_base(tile), dir, native_check)
+                .base()
+        };
         assert_eq!(dir(0x1010, Direction::DIR_N), 0x0f0f);
         assert_eq!(dir(0x1010, Direction::DIR_SW), 0x1011);
         assert_eq!(dir(0, Direction::DIR_N), 0_u32.wrapping_sub(257));
         assert_eq!(
-            (map.tile_x(TileIndex(0x1234)), map.tile_y(TileIndex(0x1234))),
+            (
+                map.tile_x(TileIndex::from_base(0x1234)),
+                map.tile_y(TileIndex::from_base(0x1234))
+            ),
             (0x34, 0x12)
         );
     }

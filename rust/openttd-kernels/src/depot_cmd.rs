@@ -60,22 +60,22 @@ struct CmdRenameDepot {
 impl Services {
     /// `Depot::GetIfValid(index)`.
     pub(crate) fn get_if_valid(&self, index: DepotID) -> *mut Depot {
-        (self.depot)(index.0)
+        (self.depot)(index.base())
     }
     /// `Depot::Get(index)`.
     pub(crate) fn get(&self, index: DepotID) -> *mut Depot {
-        (self.get)(index.0)
+        (self.get)(index.base())
     }
     /// `d->xy`.
     pub(crate) fn xy(&self, d: *const Depot) -> TileIndex {
-        TileIndex((self.xy)(d))
+        TileIndex::from_base((self.xy)(d))
     }
 }
 
 /// `IsUniqueDepotName`: check whether the given name is globally unique amongst depots.
 fn is_unique_depot_name(s: &Services, name: ByteSpan) -> bool {
     for index in (0..=u16::MAX).take((s.pool_size)() as usize) {
-        let d = s.get_if_valid(DepotID(index));
+        let d = s.get_if_valid(DepotID::from_base(index));
         if d.is_null() {
             continue;
         }
@@ -132,7 +132,7 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
                 r#type: VehicleListType::VL_DEPOT_LIST,
                 vtype: vt,
                 company: world.owner(s.xy(d)),
-                index: u32::from(args.depot_id.0),
+                index: u32::from(args.depot_id.base()),
             }
             .to_window_number(),
         );
@@ -157,9 +157,9 @@ pub unsafe extern "C" fn openttd_rust_depot_rename(
     cmd_rename_depot(
         s,
         Cost(out, s.costs),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRenameDepot {
-            depot_id: DepotID(depot_id),
+            depot_id: DepotID::from_base(depot_id),
             text,
         },
     );
@@ -180,7 +180,7 @@ mod tests {
     /// The depot's tile, its owner and its ID.
     const XY: u32 = 1;
     const OWNER: u8 = 7;
-    const ID: DepotID = DepotID(5);
+    const ID: DepotID = DepotID::from_base(5);
 
     thread_local! {
         static DEPOT: Cell<u8> = const { Cell::new(0) };
@@ -195,14 +195,14 @@ mod tests {
         DEPOT.with(Cell::as_ptr).cast()
     }
     extern "C" fn depot(id: u16) -> *mut Depot {
-        assert_eq!(id, ID.0);
+        assert_eq!(id, ID.base());
         depot_ptr()
     }
     extern "C" fn pool_size() -> u32 {
-        u32::from(ID.0) + 1
+        u32::from(ID.base()) + 1
     }
     extern "C" fn other_depots(id: u16) -> *mut Depot {
-        if id == ID.0 {
+        if id == ID.base() {
             depot_ptr()
         } else {
             std::ptr::null_mut()
@@ -249,7 +249,11 @@ mod tests {
     fn services() -> &'static Services {
         let base: Box<[BaseTileLayout]> = (0..4)
             .map(|i| BaseTileLayout {
-                kind: if i == XY { TileType::MP_ROAD.0 << 4 } else { 0 },
+                kind: if i == XY {
+                    TileType::MP_ROAD.to_underlying() << 4
+                } else {
+                    0
+                },
                 height: 0,
                 m2: 0,
                 m1: if i == XY { OWNER } else { 0 },
@@ -334,12 +338,12 @@ mod tests {
             data: std::ptr::null(),
             size: 0,
         };
-        let list = WindowNumber(7 << 28 | 1 << 26 | 3 << 23 | 5);
+        let list = WindowNumber::from_base(7 << 28 | 1 << 26 | 3 << 23 | 5);
         let expected = [
             Effect::SetWindowClassesDirty(WindowClass::WC_VEHICLE_ORDERS),
             Effect::SetWindowDirty(
                 WindowClass::WC_VEHICLE_DEPOT,
-                WindowNumber(XY.cast_signed()),
+                WindowNumber::from_base(XY.cast_signed()),
             ),
             Effect::SetWindowDirty(WindowClass::WC_ROADVEH_LIST, list),
         ];
@@ -351,7 +355,7 @@ mod tests {
             take();
             CALLS.with(|c| c.borrow_mut().clear());
             let args = CmdRenameDepot { depot_id: ID, text };
-            cmd_rename_depot(s, Cost(out, s.costs), DoCommandFlags(0), args);
+            cmd_rename_depot(s, Cost(out, s.costs), DoCommandFlags::from_base(0), args);
             assert_eq!(take(), []);
             assert_eq!(CALLS.with(RefCell::take), ["zero", "zero"]);
             let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);

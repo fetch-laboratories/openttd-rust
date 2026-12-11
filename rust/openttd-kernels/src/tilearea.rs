@@ -48,8 +48,8 @@ impl OrthogonalTileArea {
         end: TileIndex,
         check: impl Fn(bool),
     ) -> Self {
-        check(start.0 < size);
-        check(end.0 < size);
+        check(start < size);
+        check(end < size);
         let mut sx = map.tile_x(start);
         let mut sy = map.tile_y(start);
         let mut ex = map.tile_x(end);
@@ -156,7 +156,7 @@ impl OrthogonalTileArea {
         reason = "OrthogonalTileArea::ClampToMap: std::min<int> narrowed to uint16_t"
     )]
     pub fn clamp_to_map(&mut self, map: Map, size: u32, check: impl FnOnce(bool)) {
-        check(self.tile.0 < size);
+        check(self.tile < size);
         let size_y = size >> map.log_x;
         self.w =
             i32::from(self.w).min(map.size_x().wrapping_sub(map.tile_x(self.tile)) as i32) as u16;
@@ -216,7 +216,7 @@ impl OrthogonalTileIterator {
     fn step(&mut self, map: Map) {
         self.x -= 1;
         if self.x > 0 {
-            self.tile = TileIndex(self.tile.0.wrapping_add(1));
+            self.tile = self.tile + 1_u32;
         } else {
             self.y -= 1;
             if self.y > 0 {
@@ -251,8 +251,8 @@ impl DiagonalTileArea {
         end: TileIndex,
         check: impl Fn(bool),
     ) -> Self {
-        check(start.0 < size);
-        check(end.0 < size);
+        check(start < size);
+        check(end < size);
         // Unfortunately we can't find a new base and make all a and b positive because
         // the new base might be a "flattened" corner where there actually is no single
         // tile. If we try anyway the result is either inaccurate ("one off" half of the
@@ -398,7 +398,7 @@ impl DiagonalTileIterator {
             } else {
                 map.tile_xy(x, y)
             };
-            if !(self.tile.0 > size && self.b_max != self.b_cur) {
+            if !(self.tile > size && self.b_max != self.b_cur) {
                 break;
             }
         }
@@ -477,8 +477,8 @@ pub unsafe extern "C" fn openttd_rust_tile_area_corners(
     let area = TileArea::from_corners(
         w.dimensions,
         w.types.count(),
-        TileIndex(start),
-        TileIndex(end),
+        TileIndex::from_base(start),
+        TileIndex::from_base(end),
         |ok| {
             w.check(ok);
         },
@@ -495,7 +495,7 @@ pub unsafe extern "C" fn openttd_rust_tile_area_add(
     shared: *const crate::services::Services,
 ) {
     let w = unsafe { entry(shared) };
-    unsafe { (*area).add(TileIndex(to_add), w.dimensions) };
+    unsafe { (*area).add(TileIndex::from_base(to_add), w.dimensions) };
 }
 /// Native `OrthogonalTileArea::Expand`.
 /// # Safety
@@ -584,18 +584,18 @@ mod tests {
             (68, 69, 2, -2, &[68, 69], &[68, 69]),
         ];
         for &(start, end, a, b, sequence, contained) in cases {
-            let (start, end) = (TileIndex(start), TileIndex(end));
+            let (start, end) = (TileIndex::from_base(start), TileIndex::from_base(end));
             let area = DiagonalTileArea::from_corners(MAP, SIZE, start, end, on_map);
             assert_eq!((area.tile, area.a, area.b), (start, a, b));
             let mut iter = TileIterator::create(MAP, SIZE, start, end, true, on_map);
             let mut seen = Vec::new();
             while iter.tile() != TileIndex::INVALID {
-                seen.push(iter.tile().0);
+                seen.push(iter.tile().base());
                 iter.advance(MAP, SIZE, on_map);
             }
             assert_eq!(seen, sequence, "{start:?} -> {end:?}");
             let inside: Vec<u32> = (0..SIZE)
-                .filter(|&t| area.contains(TileIndex(t), MAP))
+                .filter(|&t| area.contains(TileIndex::from_base(t), MAP))
                 .collect();
             assert_eq!(inside, contained, "{start:?} -> {end:?}");
         }
@@ -604,7 +604,7 @@ mod tests {
     #[test]
     fn orthogonal_corners_add_and_clamp_follow_the_original() {
         let a = TileArea::from_corners(MAP, SIZE, MAP.tile_xy(7, 5), MAP.tile_xy(2, 1), on_map);
-        assert_eq!((a.tile.0, a.w, a.h), (18, 6, 5));
+        assert_eq!((a.tile.base(), a.w, a.h), (18, 6, 5));
         // Reversed corners iterate x-fast from the north corner.
         let mut iter = TileIterator::create(
             MAP,
@@ -616,7 +616,7 @@ mod tests {
         );
         let mut seen = Vec::new();
         while iter.tile() != TileIndex::INVALID {
-            seen.push(iter.tile().0);
+            seen.push(iter.tile().base());
             iter.advance(MAP, SIZE, on_map);
         }
         assert_eq!(seen, [18, 19, 34, 35]);
@@ -624,14 +624,14 @@ mod tests {
         for (x, y) in [(9, 3), (4, 6), (6, 1)] {
             b.add(MAP.tile_xy(x, y), MAP);
         }
-        assert_eq!((b.tile.0, b.w, b.h), (20, 6, 6));
+        assert_eq!((b.tile.base(), b.w, b.h), (20, 6, 6));
         let mut c = TileArea {
             tile: MAP.tile_xy(12, 6),
             w: 9,
             h: 5,
         };
         c.clamp_to_map(MAP, SIZE, on_map);
-        assert_eq!((c.tile.0, c.w, c.h), (108, 4, 2));
+        assert_eq!((c.tile.base(), c.w, c.h), (108, 4, 2));
     }
 
     #[test]
@@ -639,9 +639,9 @@ mod tests {
         // 64x64: sx = sy = 2^26 and TileXY wraps (2^26 << 6) + 2^26 to 2^26;
         // the signed extent -2^27 + 1 narrows to 1.
         let map = Map::from_log_x(6);
-        let mut area = TileArea::new(TileIndex(0), 1, 1);
+        let mut area = TileArea::new(TileIndex::from_base(0), 1, 1);
         area.expand(-67_108_864, map, 64);
-        assert_eq!((area.tile.0, area.w, area.h), (67_108_864, 1, 1));
+        assert_eq!((area.tile.base(), area.w, area.h), (67_108_864, 1, 1));
     }
 
     #[test]
@@ -656,19 +656,19 @@ mod tests {
                 h: 3,
             };
             area.expand(radius, MAP, 8);
-            assert_eq!((area.tile.0, area.w, area.h), expected);
+            assert_eq!((area.tile.base(), area.w, area.h), expected);
         }
         // At the origin INT_MIN - INT_MIN wraps before the uint16_t narrowing.
-        let mut area = TileArea::new(TileIndex(0), 1, 1);
+        let mut area = TileArea::new(TileIndex::from_base(0), 1, 1);
         area.expand(i32::MIN, MAP, 8);
-        assert_eq!((area.tile.0, area.w, area.h), (0, 1, 1));
+        assert_eq!((area.tile.base(), area.w, area.h), (0, 1, 1));
     }
 
     #[test]
     fn zero_height_intersection_reports_the_assertion_and_wraps() {
         // The original asserts after its zero-width return; a zero height at row 0 wraps.
-        let flat = TileArea::new(TileIndex(3), 2, 0);
-        let one = TileArea::new(TileIndex(3), 1, 1);
+        let flat = TileArea::new(TileIndex::from_base(3), 2, 0);
+        let one = TileArea::new(TileIndex::from_base(3), 1, 1);
         let failures = std::cell::Cell::new(0);
         let hit = flat.intersects(one, MAP, |ok| failures.set(failures.get() + u32::from(!ok)));
         assert_eq!((hit, failures.get()), (true, 1));
@@ -679,28 +679,46 @@ mod tests {
         // `OrthogonalTileArea(start, end)` asserts `start < Map::Size()` and `end < Map::Size()`.
         let failures = std::cell::Cell::new(0);
         let count = |ok: bool| failures.set(failures.get() + u32::from(!ok));
-        let area = TileArea::from_corners(MAP, SIZE, TileIndex(SIZE), TileIndex(18), count);
+        let area = TileArea::from_corners(
+            MAP,
+            SIZE,
+            TileIndex::from_base(SIZE),
+            TileIndex::from_base(18),
+            count,
+        );
         assert_eq!(failures.get(), 1);
         // Map::Size() is (0, 8) on the 16x8 map; the area still spans both corners.
-        assert_eq!((area.tile.0, area.w, area.h), (16, 3, 8));
-        let _ = TileArea::from_corners(MAP, SIZE, TileIndex(0), TileIndex(SIZE - 1), count);
+        assert_eq!((area.tile.base(), area.w, area.h), (16, 3, 8));
+        let _ = TileArea::from_corners(
+            MAP,
+            SIZE,
+            TileIndex::from_base(0),
+            TileIndex::from_base(SIZE - 1),
+            count,
+        );
         assert_eq!(failures.get(), 1);
     }
 
     #[test]
     fn tiles_follow_the_orthogonal_iterator_walk() {
-        let walk = |area: TileArea| area.tiles(MAP).map(|t| t.0).collect::<Vec<_>>();
+        let walk = |area: TileArea| area.tiles(MAP).map(TileIndex::base).collect::<Vec<_>>();
         // A multi-row area at (3, 2), three wide and two high.
         assert_eq!(
             walk(TileArea::new(MAP.tile_xy(3, 2), 3, 2)),
             [35, 36, 37, 51, 52, 53]
         );
         // A zero extent starts at INVALID_TILE.
-        assert_eq!(walk(TileArea::new(TileIndex(5), 0, 3)), [] as [u32; 0]);
-        assert_eq!(walk(TileArea::new(TileIndex(5), 3, 0)), [] as [u32; 0]);
+        assert_eq!(
+            walk(TileArea::new(TileIndex::from_base(5), 0, 3)),
+            [] as [u32; 0]
+        );
+        assert_eq!(
+            walk(TileArea::new(TileIndex::from_base(5), 3, 0)),
+            [] as [u32; 0]
+        );
         // The range-`for` ends where the walk reaches INVALID_TILE.
         assert_eq!(
-            walk(TileArea::new(TileIndex(u32::MAX - 1), 3, 2)),
+            walk(TileArea::new(TileIndex::from_base(u32::MAX - 1), 3, 2)),
             [u32::MAX - 1]
         );
     }

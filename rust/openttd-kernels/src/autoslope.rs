@@ -49,7 +49,7 @@ mod tests {
     fn entrance_edge_needs_the_old_maximum_height_and_a_depot_slope() {
         let mut base: Vec<BaseTileLayout> = (0..4096)
             .map(|_| BaseTileLayout {
-                kind: crate::tile_type::TileType::MP_CLEAR.0 << 4,
+                kind: crate::tile_type::TileType::MP_CLEAR.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -79,7 +79,7 @@ mod tests {
         );
         let shared = crate::services::fixture(std::ptr::null_mut(), no_random);
         let world = World::new(&shared);
-        let tile = TileIndex(65);
+        let tile = TileIndex::from_base(65);
         let ne = DiagDirection::DIAGDIR_NE;
 
         // A flat slope one level below the old maximum height.

@@ -12,30 +12,30 @@
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, DiagDirections, DirDiff, Direction};
 
 /// `IsValidDiagDirection`: checks if an integer value is a valid `DiagDirection`.
-pub const fn is_valid_diag_direction(d: DiagDirection) -> bool {
-    d.0 < DiagDirection::DIAGDIR_END.0
+pub fn is_valid_diag_direction(d: DiagDirection) -> bool {
+    d < DiagDirection::DIAGDIR_END
 }
 /// `IsValidDirection`: checks if an integer value is a valid `Direction`.
-pub const fn is_valid_direction(d: Direction) -> bool {
-    d.0 < Direction::DIR_END.0
+pub fn is_valid_direction(d: Direction) -> bool {
+    d < Direction::DIR_END
 }
 /// `IsValidAxis`: checks if an integer value is a valid `Axis`.
-pub const fn is_valid_axis(d: Axis) -> bool {
-    d.0 < Axis::AXIS_END.0
+pub fn is_valid_axis(d: Axis) -> bool {
+    d < Axis::AXIS_END
 }
 /// `IsDiagonalDirection`: checks if a given `Direction` is diagonal.
 pub fn is_diagonal_direction(dir: Direction, check: impl Fn(bool)) -> bool {
     if !is_valid_direction(dir) {
         check(false);
     }
-    (dir.0 & 1) != 0
+    (dir.to_underlying() & 1) != 0
 }
 /// `ReverseDir`: return the reverse of a direction.
 pub fn reverse_dir(d: Direction, check: impl Fn(bool)) -> Direction {
     if !is_valid_direction(d) {
         check(false);
     }
-    Direction(4 ^ d.0)
+    Direction::from_underlying(4 ^ d.to_underlying())
 }
 /// `DirDifference`: calculate the difference between two directions; how the
 /// second direction drifts of the first one.
@@ -48,7 +48,9 @@ pub fn dir_difference(d0: Direction, d1: Direction, check: impl Fn(bool)) -> Dir
     }
     /* Cast to uint so compiler can use bitmask. If the difference is negative
      * and we used int instead of uint, further "+ 8" would have to be added. */
-    DirDiff((u32::from(d0.0).wrapping_sub(u32::from(d1.0)) % 8) as u8)
+    DirDiff::from_underlying(
+        (u32::from(d0.to_underlying()).wrapping_sub(u32::from(d1.to_underlying())) % 8) as u8,
+    )
 }
 /// `ChangeDirDiff`: applies two differences together.
 ///
@@ -57,7 +59,7 @@ pub fn dir_difference(d0: Direction, d1: Direction, check: impl Fn(bool)) -> Dir
 /// `DIRDIFF_SAME` difference.
 pub const fn change_dir_diff(d: DirDiff, delta: DirDiff) -> DirDiff {
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
-    DirDiff(((d.0 as u32 + delta.0 as u32) % 8) as u8)
+    DirDiff::from_underlying(((d.to_underlying() as u32 + delta.to_underlying() as u32) % 8) as u8)
 }
 /// `ChangeDir`: change a direction by a given difference.
 ///
@@ -68,14 +70,16 @@ pub fn change_dir(d: Direction, delta: DirDiff, check: impl Fn(bool)) -> Directi
         check(false);
     }
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
-    Direction(((u32::from(d.0) + u32::from(delta.0)) % 8) as u8)
+    Direction::from_underlying(
+        ((u32::from(d.to_underlying()) + u32::from(delta.to_underlying())) % 8) as u8,
+    )
 }
 /// `ReverseDiagDir`: returns the reverse direction of the given `DiagDirection`.
 pub fn reverse_diag_dir(d: DiagDirection, check: impl Fn(bool)) -> DiagDirection {
     if !is_valid_diag_direction(d) {
         check(false);
     }
-    DiagDirection(2 ^ d.0)
+    DiagDirection::from_underlying(2 ^ d.to_underlying())
 }
 /// `ChangeDiagDir`: applies a difference on a `DiagDirection`.
 ///
@@ -90,7 +94,9 @@ pub fn change_diag_dir(
         check(false);
     }
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
-    DiagDirection(((u32::from(d.0) + u32::from(delta.0)) % 4) as u8)
+    DiagDirection::from_underlying(
+        ((u32::from(d.to_underlying()) + u32::from(delta.to_underlying())) % 4) as u8,
+    )
 }
 /// `DiagDirDifference`: calculate the difference between two `DiagDirection` values; how
 /// the second direction drifts of the first one.
@@ -106,7 +112,9 @@ pub fn diag_dir_difference(
         check(false);
     }
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
-    DiagDirDiff((u32::from(d0.0).wrapping_sub(u32::from(d1.0)) % 4) as u8)
+    DiagDirDiff::from_underlying(
+        (u32::from(d0.to_underlying()).wrapping_sub(u32::from(d1.to_underlying())) % 4) as u8,
+    )
 }
 /// `DirToDiagDir`: convert a `Direction` to a `DiagDirection`.
 ///
@@ -117,7 +125,7 @@ pub fn dir_to_diag_dir(dir: Direction, check: impl Fn(bool)) -> DiagDirection {
     if !is_valid_direction(dir) {
         check(false);
     }
-    DiagDirection(dir.0 >> 1)
+    DiagDirection::from_underlying(dir.to_underlying() >> 1)
 }
 /// `DiagDirToDir`: convert a `DiagDirection` to a `Direction`.
 ///
@@ -128,7 +136,7 @@ pub fn diag_dir_to_dir(dir: DiagDirection, check: impl Fn(bool)) -> Direction {
     if !is_valid_diag_direction(dir) {
         check(false);
     }
-    Direction(dir.0.wrapping_mul(2).wrapping_add(1))
+    Direction::from_underlying(dir.to_underlying().wrapping_mul(2).wrapping_add(1))
 }
 /// `XYNSToDiagDir`: convert an axis and a flag for north/south into a `DiagDirection`.
 /// `ns` is north (0) or south (1).
@@ -141,7 +149,9 @@ pub fn xyns_to_diag_dir(xy: Axis, ns: u32, check: impl Fn(bool)) -> DiagDirectio
         check(false);
     }
     // `(DiagDirection)(xy * 3 ^ ns * 2)`, in the promoted `uint`.
-    DiagDirection((u32::from(xy.0).wrapping_mul(3) ^ ns.wrapping_mul(2)) as u8)
+    DiagDirection::from_underlying(
+        (u32::from(xy.to_underlying()).wrapping_mul(3) ^ ns.wrapping_mul(2)) as u8,
+    )
 }
 /// `OtherAxis`: select the other axis as provided.
 ///
@@ -150,7 +160,7 @@ pub fn other_axis(a: Axis, check: impl Fn(bool)) -> Axis {
     if !is_valid_axis(a) {
         check(false);
     }
-    Axis(a.0 ^ 1)
+    Axis::from_underlying(a.to_underlying() ^ 1)
 }
 /// `DiagDirToAxis`: convert a `DiagDirection` to the axis.
 ///
@@ -161,7 +171,7 @@ pub fn diag_dir_to_axis(d: DiagDirection, check: impl Fn(bool)) -> Axis {
     if !is_valid_diag_direction(d) {
         check(false);
     }
-    Axis(d.0 & 1)
+    Axis::from_underlying(d.to_underlying() & 1)
 }
 /// `AxisToDiagDir`: converts an `Axis` to a `DiagDirection`.
 ///
@@ -173,7 +183,7 @@ pub fn axis_to_diag_dir(a: Axis, check: impl Fn(bool)) -> DiagDirection {
     if !is_valid_axis(a) {
         check(false);
     }
-    DiagDirection(2_u8.wrapping_sub(a.0))
+    DiagDirection::from_underlying(2_u8.wrapping_sub(a.to_underlying()))
 }
 /// `AxisToDiagDirs`: converts an `Axis` to `DiagDirections`.
 ///
@@ -205,8 +215,12 @@ mod tests {
         for d0 in 0..4_u8 {
             for d1 in 0..4_u8 {
                 assert_eq!(
-                    diag_dir_difference(DiagDirection(d0), DiagDirection(d1), |ok| assert!(ok)),
-                    DiagDirDiff(expected[usize::from(d0)][usize::from(d1)]),
+                    diag_dir_difference(
+                        DiagDirection::from_underlying(d0),
+                        DiagDirection::from_underlying(d1),
+                        |ok| assert!(ok)
+                    ),
+                    DiagDirDiff::from_underlying(expected[usize::from(d0)][usize::from(d1)]),
                     "DiagDirDifference({d0}, {d1})"
                 );
             }
@@ -228,18 +242,30 @@ mod tests {
             assert!(!ok);
             failures.set(failures.get() + 1);
         };
-        assert_eq!(diag_dir_to_axis(DiagDirection(4), disabled), Axis(0));
-        assert_eq!(axis_to_diag_dir(Axis(3), disabled), DiagDirection(255));
         assert_eq!(
-            reverse_diag_dir(DiagDirection(4), disabled),
-            DiagDirection(6)
+            diag_dir_to_axis(DiagDirection::from_underlying(4), disabled),
+            Axis::from_underlying(0)
         );
-        assert_eq!(dir_to_diag_dir(Direction(8), disabled), DiagDirection(4));
         assert_eq!(
-            diag_dir_to_dir(DiagDirection(255), disabled),
-            Direction(255)
+            axis_to_diag_dir(Axis::from_underlying(3), disabled),
+            DiagDirection::from_underlying(255)
         );
-        assert_eq!(reverse_dir(Direction(8), disabled), Direction(12));
+        assert_eq!(
+            reverse_diag_dir(DiagDirection::from_underlying(4), disabled),
+            DiagDirection::from_underlying(6)
+        );
+        assert_eq!(
+            dir_to_diag_dir(Direction::from_underlying(8), disabled),
+            DiagDirection::from_underlying(4)
+        );
+        assert_eq!(
+            diag_dir_to_dir(DiagDirection::from_underlying(255), disabled),
+            Direction::from_underlying(255)
+        );
+        assert_eq!(
+            reverse_dir(Direction::from_underlying(8), disabled),
+            Direction::from_underlying(12)
+        );
         assert_eq!(failures.get(), 6);
     }
 }

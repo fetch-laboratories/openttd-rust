@@ -12,33 +12,34 @@ use crate::track_type::{Track, Trackdir};
 /// the map arrays, in the direction along with the trackdir. The original declares
 /// it with `TRACKDIR_END` entries, so the two reversing road trackdirs read the
 /// zero-initialized tail.
-const SIGNAL_ALONG_TRACKDIR: [u8; Trackdir::TRACKDIR_END.0 as usize] = [
+const SIGNAL_ALONG_TRACKDIR: [u8; Trackdir::TRACKDIR_END.to_underlying() as usize] = [
     0x8, 0x8, 0x8, 0x2, 0x4, 0x1, 0, 0, 0x4, 0x4, 0x4, 0x1, 0x8, 0x2, 0, 0,
 ];
 /// `_signal_against_trackdir`: maps a trackdir to the bit that stores its status in
 /// the map arrays, in the direction against the trackdir. Declared with `TRACKDIR_END`
 /// entries, as [`SIGNAL_ALONG_TRACKDIR`].
-const SIGNAL_AGAINST_TRACKDIR: [u8; Trackdir::TRACKDIR_END.0 as usize] = [
+const SIGNAL_AGAINST_TRACKDIR: [u8; Trackdir::TRACKDIR_END.to_underlying() as usize] = [
     0x4, 0x4, 0x4, 0x1, 0x8, 0x2, 0, 0, 0x8, 0x8, 0x8, 0x2, 0x4, 0x1, 0, 0,
 ];
 /// `_signal_on_track`: maps a track to the bits that store the status of the two
 /// signals that can be present on the given track.
-const SIGNAL_ON_TRACK: [u8; Track::TRACK_END.0 as usize] = [0xC, 0xC, 0xC, 0x3, 0xC, 0x3];
+const SIGNAL_ON_TRACK: [u8; Track::TRACK_END.to_underlying() as usize] =
+    [0xC, 0xC, 0xC, 0x3, 0xC, 0x3];
 
 /// Maps a trackdir to the bit that stores its status in the map arrays, in the
 /// direction along with the trackdir (`SignalAlongTrackdir`).
 pub fn signal_along_trackdir(trackdir: Trackdir) -> u8 {
-    SIGNAL_ALONG_TRACKDIR[usize::from(trackdir.0)]
+    SIGNAL_ALONG_TRACKDIR[usize::from(trackdir.to_underlying())]
 }
 /// Maps a trackdir to the bit that stores its status in the map arrays, in the
 /// direction against the trackdir (`SignalAgainstTrackdir`).
 pub fn signal_against_trackdir(trackdir: Trackdir) -> u8 {
-    SIGNAL_AGAINST_TRACKDIR[usize::from(trackdir.0)]
+    SIGNAL_AGAINST_TRACKDIR[usize::from(trackdir.to_underlying())]
 }
 /// Maps a Track to the bits that store the status of the two signals that can
 /// be present on the given track (`SignalOnTrack`).
 pub const fn signal_on_track(track: Track) -> u8 {
-    SIGNAL_ON_TRACK[track.0 as usize]
+    SIGNAL_ON_TRACK[track.to_underlying() as usize]
 }
 
 /// State of the signal segment (`signal_func.h`), retaining every raw byte.

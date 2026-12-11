@@ -42,11 +42,11 @@ pub(crate) unsafe fn change_tile_owner(
     old_owner: Owner,
     new_owner: Owner,
 ) {
-    let (tile, old, new) = (tile.0, old_owner.0, new_owner.0);
+    let (tile, old, new) = (tile.base(), old_owner.base(), new_owner.base());
     // SAFETY: The native outer frame supplies the canonical tables and live slots.
     unsafe {
         let s = &*context.services;
-        match crate::map_func::World::new(&*s.shared).kind(TileIndex(tile)) {
+        match crate::map_func::World::new(&*s.shared).kind(TileIndex::from_base(tile)) {
             // `ChangeTileOwner_Clear`, and `ChangeTileOwner_Town`, `_Trees` and `_Void`, which are
             // not used: none changes anything.
             TileType::MP_CLEAR | TileType::MP_HOUSE | TileType::MP_TREES | TileType::MP_VOID => {}
@@ -54,7 +54,7 @@ pub(crate) unsafe fn change_tile_owner(
                 rail_cmd::change_tile_owner_track(
                     s.rail,
                     context.cost,
-                    TileIndex(tile),
+                    TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
                 );
@@ -64,7 +64,7 @@ pub(crate) unsafe fn change_tile_owner(
                 road_cmd::change_tile_owner_road(
                     &*road.services,
                     road.cost,
-                    TileIndex(tile),
+                    TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
                 );
@@ -73,7 +73,7 @@ pub(crate) unsafe fn change_tile_owner(
                 station_cmd::change_tile_owner_station(
                     s.station,
                     context,
-                    TileIndex(tile),
+                    TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
                 );
@@ -81,7 +81,7 @@ pub(crate) unsafe fn change_tile_owner(
             TileType::MP_WATER => {
                 water_cmd::change_tile_owner_water(
                     &*s.water,
-                    TileIndex(tile),
+                    TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
                 );
@@ -94,7 +94,7 @@ pub(crate) unsafe fn change_tile_owner(
                 crate::tunnelbridge_cmd::change_tile_owner_tunnel_bridge(
                     &*s.tunnel_bridge,
                     context.cost,
-                    TileIndex(tile),
+                    TileIndex::from_base(tile),
                     old_owner,
                     new_owner,
                 );
@@ -103,9 +103,9 @@ pub(crate) unsafe fn change_tile_owner(
                 objects::change_tile_owner_object(
                     &*s.objects,
                     context,
-                    TileIndex(tile),
-                    CompanyID(old),
-                    CompanyID(new),
+                    TileIndex::from_base(tile),
+                    CompanyID::from_base(old),
+                    CompanyID::from_base(new),
                 );
             }
             // Like the native table, the map supplies only defined tile kinds.
@@ -122,7 +122,14 @@ pub unsafe extern "C" fn openttd_rust_tile_change_owner(
     old: u8,
     new: u8,
 ) {
-    unsafe { change_tile_owner(context, TileIndex(tile), CompanyID(old), CompanyID(new)) };
+    unsafe {
+        change_tile_owner(
+            context,
+            TileIndex::from_base(tile),
+            CompanyID::from_base(old),
+            CompanyID::from_base(new),
+        );
+    }
 }
 
 crate::abi::layouts! {

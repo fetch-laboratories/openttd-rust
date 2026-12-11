@@ -29,7 +29,7 @@ pub(crate) fn get_tunnel_bridge_transport_type(
     t: TileIndex,
 ) -> Option<TransportType> {
     let fields = m.require_type(t, TileType::MP_TUNNELBRIDGE)?;
-    Some(TransportType(gb_u8(fields.m5(), 2, 2)))
+    Some(TransportType::from_underlying(gb_u8(fields.m5(), 2, 2)))
 }
 
 impl World<'_> {
@@ -40,7 +40,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_tunnel_bridge_direction(&self, t: TileIndex) -> DiagDirection {
         self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
-        DiagDirection(gb_u8(Self::byte(self.types.m5(t)), 0, 2))
+        DiagDirection::from_underlying(gb_u8(Self::byte(self.types.m5(t)), 0, 2))
     }
 
     /// `GetTunnelBridgeTransportType`: tunnel: get the transport type of the tunnel (road or

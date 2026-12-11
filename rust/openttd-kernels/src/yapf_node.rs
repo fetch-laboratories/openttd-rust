@@ -83,8 +83,8 @@ impl Eq for CYapfNodeKeyExitDir {}
 /// `CYapfNodeKeyExitDir::CalcHash` hashes the fields `operator==` compares.
 impl Hash for CYapfNodeKeyExitDir {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_u32(self.tile.0);
-        state.write_u8(self.exitdir.0);
+        state.write_u32(self.tile.base());
+        state.write_u8(self.exitdir.to_underlying());
     }
 }
 
@@ -101,7 +101,7 @@ impl CYapfNodeKeyTrackDir {
     /// `CYapfNodeKeyTrackDir::CalcHash`.
     #[inline]
     pub(crate) fn calc_hash(self) -> u32 {
-        u32::from(self.0.td.0) | (self.0.tile.0 << 4)
+        u32::from(self.0.td.to_underlying()) | (self.0.tile.base() << 4)
     }
 }
 /// `CYapfNodeKeyTrackDir::operator==`: tile and trackdir.

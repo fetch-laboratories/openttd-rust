@@ -10,7 +10,7 @@
 //! in C++. No world reference survives a call.
 // The `switch` cases keep the original's `if` inside each `case`.
 #![allow(unsafe_code, clippy::collapsible_match)]
-use crate::bitmath_func::{has_bit, kill_first_bit_u32};
+use crate::bitmath_func::{has_bit, kill_first_bit_u16};
 use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_func::diag_dir_to_axis;
@@ -85,9 +85,9 @@ impl PBSTileInfo {
     /// The FFI record of this result, carrying `other` beside it.
     fn to_ffi(self, other: Handle) -> PBSTileInfoRecord {
         PBSTileInfoRecord {
-            tile: self.tile.0,
+            tile: self.tile.base(),
             other,
-            td: self.trackdir.0,
+            td: self.trackdir.to_underlying(),
             okay: u8::from(self.okay),
         }
     }
@@ -162,10 +162,10 @@ impl<'a> Pbs<'a> {
         match w.kind(t) {
             TileType::MP_RAILWAY => {
                 if w.is_rail_depot(t) {
-                    return (self.0.depot_bits)(t.0);
+                    return (self.0.depot_bits)(t.base());
                 }
                 if w.is_plain_rail(t) {
-                    return (self.rail().rail_reservation)(t.0);
+                    return (self.rail().rail_reservation)(t.base());
                 }
             }
             TileType::MP_ROAD => {
@@ -213,7 +213,7 @@ impl<'a> Pbs<'a> {
 
         loop {
             w.set_rail_station_reservation(tile, b);
-            (s.mark_dirty)(tile.0);
+            (s.mark_dirty)(tile.base());
             tile = self.map().tile_add(tile, diff, native_check);
             if !w.is_compatible_train_station_tile(tile, start) {
                 break;
@@ -243,7 +243,7 @@ impl<'a> Pbs<'a> {
             if World::new(self.shared()).is_bridge_tile(tile) {
                 crate::tunnelbridge::mark_bridge_dirty(self.shared(), tile);
             } else {
-                (self.shared().mark_dirty)(tile.0);
+                (self.shared().mark_dirty)(tile.base());
             }
         }
     }
@@ -267,17 +267,17 @@ impl<'a> Pbs<'a> {
         match w.kind(tile) {
             TileType::MP_RAILWAY => {
                 if w.is_plain_rail(tile) {
-                    return (self.0.try_track)(tile.0, t.0);
+                    return (self.0.try_track)(tile.base(), t.to_underlying());
                 }
-                if w.is_rail_depot(tile) && !(self.rail().depot_reserved)(tile.0) {
-                    (self.0.set_depot)(tile.0, true);
-                    (s.mark_dirty)(tile.0); // some GRFs change their appearance when tile is reserved
+                if w.is_rail_depot(tile) && !(self.rail().depot_reserved)(tile.base()) {
+                    (self.0.set_depot)(tile.base(), true);
+                    (s.mark_dirty)(tile.base()); // some GRFs change their appearance when tile is reserved
                     return true;
                 }
             }
             TileType::MP_ROAD => {
                 if w.is_level_crossing(tile) && !w.has_crossing_reservation(tile) {
-                    (s.set_crossing_reserved)(tile.0, true);
+                    (s.set_crossing_reserved)(tile.base(), true);
                     crate::train::update_level_crossing(self.train(), s, tile, false, false);
                     return true;
                 }
@@ -286,24 +286,24 @@ impl<'a> Pbs<'a> {
                 if w.has_station_rail(tile) && !w.has_station_reservation(tile) {
                     w.set_rail_station_reservation(tile, true);
                     if trigger_stations {
-                        let st = (self.0.station)(tile.0);
+                        let st = (self.0.station)(tile.base());
                         // The PBS comparison probe interposes these two exports
                         // (`tools/simulation/rails.py`'s `pbs_interpose`); the probe
                         // leaves with `tools/simulation/pbs-console.cpp` (#725).
                         crate::newgrf_station::openttd_rust_station_randomisation(
                             st,
-                            tile.0,
-                            StationRandomTrigger::PathReservation.0,
-                            CargoType::INVALID_CARGO.0,
+                            tile.base(),
+                            StationRandomTrigger::PathReservation.to_underlying(),
+                            CargoType::INVALID_CARGO.base(),
                         );
                         crate::newgrf_station::openttd_rust_trigger_station(
                             st,
-                            tile.0,
-                            StationAnimationTrigger::PathReservation.0,
-                            CargoType::INVALID_CARGO.0,
+                            tile.base(),
+                            StationAnimationTrigger::PathReservation.to_underlying(),
+                            CargoType::INVALID_CARGO.base(),
                         );
                     }
-                    (s.mark_dirty)(tile.0); // some GRFs need redraw after reserving track
+                    (s.mark_dirty)(tile.base()); // some GRFs need redraw after reserving track
                     return true;
                 }
             }
@@ -311,7 +311,7 @@ impl<'a> Pbs<'a> {
                 if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
                     && w.get_tunnel_bridge_reservation_track_bits(tile) == TrackBits::TRACK_BIT_NONE
                 {
-                    (self.0.set_wormhole)(tile.0, true);
+                    (self.0.set_wormhole)(tile.base(), true);
                     return true;
                 }
             }
@@ -330,27 +330,27 @@ impl<'a> Pbs<'a> {
         match w.kind(tile) {
             TileType::MP_RAILWAY => {
                 if w.is_rail_depot(tile) {
-                    (self.0.set_depot)(tile.0, false);
-                    (s.mark_dirty)(tile.0);
+                    (self.0.set_depot)(tile.base(), false);
+                    (s.mark_dirty)(tile.base());
                 } else if w.is_plain_rail(tile) {
-                    (self.0.unreserve_track)(tile.0, t.0);
+                    (self.0.unreserve_track)(tile.base(), t.to_underlying());
                 }
             }
             TileType::MP_ROAD => {
                 if w.is_level_crossing(tile) {
-                    (s.set_crossing_reserved)(tile.0, false);
+                    (s.set_crossing_reserved)(tile.base(), false);
                     crate::train::update_level_crossing(self.train(), s, tile, true, false);
                 }
             }
             TileType::MP_STATION => {
                 if w.has_station_rail(tile) {
                     w.set_rail_station_reservation(tile, false);
-                    (s.mark_dirty)(tile.0);
+                    (s.mark_dirty)(tile.base());
                 }
             }
             TileType::MP_TUNNELBRIDGE => {
                 if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL {
-                    (self.0.set_wormhole)(tile.0, false);
+                    (self.0.set_wormhole)(tile.base(), false);
                 }
             }
             _ => {}
@@ -435,7 +435,8 @@ impl<'a> Pbs<'a> {
 
             /* One-way signal against us. The reservation can't be ours as it is not
              * a safe position from our direction and we can never pass the signal. */
-            if !ignore_oneway && (self.0.blocking)(ft.new_tile.0, new_trackdir.0) {
+            if !ignore_oneway && (self.0.blocking)(ft.new_tile.base(), new_trackdir.to_underlying())
+            {
                 crate::witness::hit(crate::witness::PBS_ONEWAY_STOP);
                 break;
             }
@@ -486,8 +487,8 @@ impl<'a> Pbs<'a> {
             let t = crate::train::Handle::from_vehicle(v);
             if t.track() == TrackBits::TRACK_BIT_WORMHOLE
                 || has_bit(
-                    t.track().0,
-                    trackdir_to_track(info.res.trackdir, |ok| self.check(ok)).0,
+                    t.track().to_underlying(),
+                    trackdir_to_track(info.res.trackdir, |ok| self.check(ok)).to_underlying(),
                 )
             {
                 let t = t.first();
@@ -524,7 +525,9 @@ impl<'a> Pbs<'a> {
         let tile = v.vehicle().tile();
         let trackdir = crate::train::get_vehicle_trackdir(self.train(), s, v);
 
-        if w.is_rail_depot_tile(tile) && (self.0.depot_bits)(tile.0) == TrackBits::TRACK_BIT_NONE {
+        if w.is_rail_depot_tile(tile)
+            && (self.0.depot_bits)(tile.base()) == TrackBits::TRACK_BIT_NONE
+        {
             return PBSTileInfo {
                 tile,
                 trackdir,
@@ -618,8 +621,10 @@ impl<'a> Pbs<'a> {
             }
             /* If the tile has a one-way block signal in the current trackdir, skip the
              * search in this direction as the reservation can't come from this side.*/
-            if (self.0.blocking)(tile.0, reverse_trackdir(trackdir, |ok| self.check(ok)).0)
-                && !(self.0.has_pbs)(tile.0, trackdir.0)
+            if (self.0.blocking)(
+                tile.base(),
+                reverse_trackdir(trackdir, |ok| self.check(ok)).to_underlying(),
+            ) && !(self.0.has_pbs)(tile.base(), trackdir.to_underlying())
             {
                 crate::witness::hit(crate::witness::PBS_SEARCH_ONEWAY_SKIP);
                 continue;
@@ -677,8 +682,8 @@ impl<'a> Pbs<'a> {
         ft.new_td_bits &= diagdir_reaches_trackdirs(ft.exitdir, |ok| self.check(ok));
         let w = World::new(self.shared());
         if (self.0.rail90)(
-            w.get_tile_rail_type(ft.old_tile).0,
-            w.get_tile_rail_type(ft.new_tile).0,
+            w.get_tile_rail_type(ft.old_tile).to_underlying(),
+            w.get_tile_rail_type(ft.new_tile).to_underlying(),
             forbid_90deg,
         ) {
             ft.new_td_bits &= !trackdir_crosses_trackdirs(trackdir, |ok| self.check(ok));
@@ -732,12 +737,12 @@ impl<'a> Pbs<'a> {
         }
 
         if ft.new_td_bits != TrackdirBits::TRACKDIR_BIT_NONE
-            && kill_first_bit_u32(u32::from(ft.new_td_bits.0))
-                == u32::from(TrackdirBits::TRACKDIR_BIT_NONE.0)
+            && TrackdirBits::from_underlying(kill_first_bit_u16(ft.new_td_bits.to_underlying()))
+                == TrackdirBits::TRACKDIR_BIT_NONE
         {
             let td = find_first_trackdir(ft.new_td_bits, |ok| self.check(ok));
             /* PBS signal on next trackdir? Safe position. */
-            if (self.0.has_pbs)(ft.new_tile.0, td.0) {
+            if (self.0.has_pbs)(ft.new_tile.base(), td.to_underlying()) {
                 crate::witness::hit(crate::witness::PBS_SAFE_PBS);
                 return true;
             }
@@ -812,8 +817,8 @@ impl<'a> Pbs<'a> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pbs_reserved(s: *const PbsServices, tile: u32) -> u8 {
     Pbs(unsafe { &*s })
-        .get_reserved_trackbits(TileIndex(tile))
-        .0
+        .get_reserved_trackbits(TileIndex::from_base(tile))
+        .to_underlying()
 }
 /// # Safety
 /// Same synchronous service/world contract; platform has the source preconditions.
@@ -825,8 +830,8 @@ pub unsafe extern "C" fn openttd_rust_pbs_platform(
     b: bool,
 ) {
     Pbs(unsafe { &*s }).set_rail_station_platform_reservation(
-        TileIndex(tile),
-        DiagDirection(dir),
+        TileIndex::from_base(tile),
+        DiagDirection::from_underlying(dir),
         b,
     );
 }
@@ -839,13 +844,18 @@ pub unsafe extern "C" fn openttd_rust_pbs_try_reserve_abi(
     track: u8,
     trigger: bool,
 ) -> u8 {
-    u8::from(Pbs(unsafe { &*s }).try_reserve_rail_track(TileIndex(tile), Track(track), trigger))
+    u8::from(Pbs(unsafe { &*s }).try_reserve_rail_track(
+        TileIndex::from_base(tile),
+        Track::from_underlying(track),
+        trigger,
+    ))
 }
 /// # Safety
 /// Same synchronous service/world contract; track has the source preconditions.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_pbs_unreserve(s: *const PbsServices, tile: u32, track: u8) {
-    Pbs(unsafe { &*s }).unreserve_rail_track(TileIndex(tile), Track(track));
+    Pbs(unsafe { &*s })
+        .unreserve_rail_track(TileIndex::from_base(tile), Track::from_underlying(track));
 }
 /// # Safety
 /// Live serialized train and service tables outlive the synchronous call.
@@ -868,7 +878,8 @@ pub unsafe extern "C" fn openttd_rust_pbs_train_for(
     tile: u32,
     track: u8,
 ) -> Handle {
-    Pbs(unsafe { &*s }).get_train_for_reservation(TileIndex(tile), Track(track))
+    Pbs(unsafe { &*s })
+        .get_train_for_reservation(TileIndex::from_base(tile), Track::from_underlying(track))
 }
 /// # Safety
 /// Live train and tables; original tile and trackdir preconditions apply.
@@ -883,8 +894,8 @@ pub unsafe extern "C" fn openttd_rust_pbs_safe_abi(
 ) -> u8 {
     u8::from(Pbs(unsafe { &*s }).is_safe_waiting_position(
         v,
-        TileIndex(tile),
-        Trackdir(td),
+        TileIndex::from_base(tile),
+        Trackdir::from_underlying(td),
         end,
         no90,
     ))
@@ -899,7 +910,12 @@ pub unsafe extern "C" fn openttd_rust_pbs_free_abi(
     td: u8,
     no90: bool,
 ) -> u8 {
-    u8::from(Pbs(unsafe { &*s }).is_waiting_position_free(v, TileIndex(tile), Trackdir(td), no90))
+    u8::from(Pbs(unsafe { &*s }).is_waiting_position_free(
+        v,
+        TileIndex::from_base(tile),
+        Trackdir::from_underlying(td),
+        no90,
+    ))
 }
 
 /// Transient endpoint observation for the default unchanged-body gap check.
@@ -915,10 +931,10 @@ pub unsafe extern "C" fn openttd_rust_pbs_follow(
 ) -> PBSTileInfoRecord {
     Pbs(unsafe { &*s })
         .follow_reservation(
-            crate::company_type::CompanyID(owner),
-            RailTypes(types),
-            TileIndex(tile),
-            Trackdir(td),
+            crate::company_type::CompanyID::from_base(owner),
+            RailTypes::from_base(types),
+            TileIndex::from_base(tile),
+            Trackdir::from_underlying(td),
             false,
         )
         .to_ffi(Handle::NONE)

@@ -90,7 +90,7 @@ mod tests {
         let base: Box<[BaseTileLayout]> = tiles
             .iter()
             .map(|&(kind, m5)| BaseTileLayout {
-                kind: kind.0 << 4,
+                kind: kind.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -138,7 +138,7 @@ mod tests {
         for (depot, &arm) in arms.iter().enumerate() {
             for tile in 0..4 {
                 assert_eq!(
-                    w.is_depot_type_tile(TileIndex(tile), arm),
+                    w.is_depot_type_tile(TileIndex::from_base(tile), arm),
                     tile as usize == depot,
                     "tile {tile}, transport {arm:?}"
                 );
@@ -151,23 +151,24 @@ mod tests {
     fn get_depot_vehicle_type_follows_the_tile_type() {
         let w = map();
         assert_eq!(
-            w.get_depot_vehicle_type(TileIndex(0)),
+            w.get_depot_vehicle_type(TileIndex::from_base(0)),
             VehicleType::VEH_TRAIN
         );
         assert_eq!(
-            w.get_depot_vehicle_type(TileIndex(1)),
+            w.get_depot_vehicle_type(TileIndex::from_base(1)),
             VehicleType::VEH_ROAD
         );
         assert_eq!(
-            w.get_depot_vehicle_type(TileIndex(2)),
+            w.get_depot_vehicle_type(TileIndex::from_base(2)),
             VehicleType::VEH_SHIP
         );
-        let kind = w.types.kind(TileIndex(3)).expect("fixture tile");
-        let _ = w
-            .types
-            .set_kind(TileIndex(3), (TileType::MP_STATION.0 << 4) | (kind & 0xF));
+        let kind = w.types.kind(TileIndex::from_base(3)).expect("fixture tile");
+        let _ = w.types.set_kind(
+            TileIndex::from_base(3),
+            (TileType::MP_STATION.to_underlying() << 4) | (kind & 0xF),
+        );
         assert_eq!(
-            w.get_depot_vehicle_type(TileIndex(3)),
+            w.get_depot_vehicle_type(TileIndex::from_base(3)),
             VehicleType::VEH_AIRCRAFT
         );
     }

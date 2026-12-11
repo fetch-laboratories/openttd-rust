@@ -219,7 +219,7 @@ pub(crate) fn make_water_keeping_class(
             /* If we clear the canal, we have to remove it from the infrastructure count as well. */
             if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
                 water.add_water_infrastructure(&c, u32::MAX);
-                (water.commands().infrastructure_dirty)(c.index.0);
+                (water.commands().infrastructure_dirty)(c.index.base());
             }
             /* Sloped canals are locks and no natural water remains whatever the slope direction */
             wc = WaterClass::Invalid;
@@ -237,7 +237,7 @@ pub(crate) fn make_water_keeping_class(
         /* Update company infrastructure count. */
         if let Some(c) = CompanyRef::get_if_valid(water.company().identity, o) {
             water.add_water_infrastructure(&c, 1);
-            (water.commands().infrastructure_dirty)(c.index.0);
+            (water.commands().infrastructure_dirty)(c.index.base());
         }
 
         wc = WaterClass::Canal;
@@ -248,16 +248,16 @@ pub(crate) fn make_water_keeping_class(
 
     /* Maybe change to water */
     match wc {
-        WaterClass::Sea => (water.make_sea)(tile.0),
-        WaterClass::Canal => (r.make_canal)(tile.0, o.0, s.random() as u8),
-        WaterClass::River => (r.make_river)(tile.0, s.random() as u8),
+        WaterClass::Sea => (water.make_sea)(tile.base()),
+        WaterClass::Canal => (r.make_canal)(tile.base(), o.base(), s.random() as u8),
+        WaterClass::River => (r.make_river)(tile.base(), s.random() as u8),
         _ => {}
     }
 
     if wc != WaterClass::Invalid {
         WaterServices::check_for_docking_tile(s, tile);
     }
-    (s.mark_dirty)(tile.0);
+    (s.mark_dirty)(tile.base());
     w::hit(w::WATER_CMD_RESTORE);
 }
 
@@ -271,7 +271,13 @@ pub extern "C" fn openttd_rust_water_restore(
     water: &WaterServices,
     r: &RestorationServices,
 ) {
-    make_water_keeping_class(s, water, r, TileIndex(tile), CompanyID(owner));
+    make_water_keeping_class(
+        s,
+        water,
+        r,
+        TileIndex::from_base(tile),
+        CompanyID::from_base(owner),
+    );
 }
 
 /// The directions of `_flood_from_dirs`' initializer lists.
@@ -312,7 +318,7 @@ pub(crate) const FLOOD_FROM_DIRS: [Directions; 15] = [
 
 /// `for (Direction dir = DIR_BEGIN; dir < DIR_END; dir++)`.
 fn all_directions() -> impl Iterator<Item = Direction> {
-    (Direction::DIR_BEGIN.0..Direction::DIR_END.0).map(Direction)
+    Direction::range(Direction::DIR_BEGIN, Direction::DIR_END)
 }
 
 /// `GetFloodingBehaviour`: returns the behaviour of a tile during flooding. Always inlined:
@@ -387,17 +393,17 @@ impl<'a> Flood<'a> {
     }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.shared().mark_dirty)(tile.0);
+        (self.shared().mark_dirty)(tile.base());
     }
     /// `Backup<CompanyID> cur_company(_current_company, company)`: the company it saved.
     fn backup_current_company(&self, company: CompanyID) -> CompanyID {
-        let saved = CompanyID((self.shared().current_company)());
-        (self.water.company().finance.set_current_company)(company.0);
+        let saved = CompanyID::from_base((self.shared().current_company)());
+        (self.water.company().finance.set_current_company)(company.base());
         saved
     }
     /// `cur_company.Restore()`.
     fn restore_current_company(&self, saved: CompanyID) {
-        (self.water.company().finance.set_current_company)(saved.0);
+        (self.water.company().finance.set_current_company)(saved.base());
     }
 
     /// `MarkTileDirtyIfCanalOrRiver`: marks tile dirty if it is a canal or river tile.
@@ -427,7 +433,7 @@ impl<'a> Flood<'a> {
         for dir in all_directions() {
             let dest = tile + self.world.dimensions.tile_offs_by_dir(dir, self.check());
             if self.world.is_valid_tile(dest) && self.world.is_tile_type(dest, TileType::MP_WATER) {
-                (self.water.set_non_flooding)(dest.0, false);
+                (self.water.set_non_flooding)(dest.base(), false);
                 hit(Witness::Wakeup);
             }
         }
@@ -468,7 +474,7 @@ impl<'a> Flood<'a> {
         );
         let _ = create_effect_vehicle_rel(v, 4, 4, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         if (self.shared().disaster_sound)() {
-            (self.water.vehicles().play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).0);
+            (self.water.vehicles().play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
         hit(Witness::VehicleCrash);
     }
@@ -590,7 +596,7 @@ impl<'a> Flood<'a> {
 
             /* flood flat tile */
             if self.water.landscape_clear_succeeded(target) {
-                (self.water.make_sea)(target.0);
+                (self.water.make_sea)(target.base());
                 self.mark_tile_dirty_by_tile(target);
                 flooded = true;
             }
@@ -606,7 +612,7 @@ impl<'a> Flood<'a> {
                 }
 
                 TileType::MP_TREES if !is_slope_with_one_corner_raised(tileh) => {
-                    (self.water.set_tree_ground)(target.0, TreeGround::TREE_GROUND_SHORE, 3);
+                    (self.water.set_tree_ground)(target.base(), TreeGround::TREE_GROUND_SHORE, 3);
                     self.mark_tile_dirty_by_tile(target);
                     flooded = true;
                 }
@@ -614,7 +620,7 @@ impl<'a> Flood<'a> {
                 TileType::MP_TREES | TileType::MP_CLEAR => {
                     flooded = self.water.landscape_clear_succeeded(target);
                     if flooded {
-                        (self.shared().make_shore)(target.0);
+                        (self.shared().make_shore)(target.base());
                         self.mark_tile_dirty_by_tile(target);
                     }
                 }
@@ -658,13 +664,13 @@ impl<'a> Flood<'a> {
                     TrackBits::TRACK_BIT_RIGHT => RailGroundType::FenceVert2,
                     _ => crate::services_assert::not_reached(),
                 };
-                (self.water.rail().set_ground)(tile.0, new_ground);
+                (self.water.rail().set_ground)(tile.base(), new_ground);
                 self.mark_tile_dirty_by_tile(tile);
                 hit(Witness::DryRail);
             }
 
             TileType::MP_TREES => {
-                (self.water.set_tree_ground)(tile.0, TreeGround::TREE_GROUND_GRASS, 3);
+                (self.water.set_tree_ground)(tile.base(), TreeGround::TREE_GROUND_GRASS, 3);
                 self.mark_tile_dirty_by_tile(tile);
                 hit(Witness::DryTree);
             }
@@ -674,7 +680,7 @@ impl<'a> Flood<'a> {
 
                 if self.water.landscape_clear_succeeded(tile) {
                     (self.water.clear().make_clear)(
-                        tile.0,
+                        tile.base(),
                         crate::clear_map::ClearGround::CLEAR_GRASS,
                         3,
                     );
@@ -750,7 +756,8 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                 }
 
                 if !FLOOD_FROM_DIRS[usize::from(
-                    (slope_dest & !Slope::SLOPE_HALFTILE_MASK & !Slope::SLOPE_STEEP).0,
+                    (slope_dest & !Slope::SLOPE_HALFTILE_MASK & !Slope::SLOPE_STEEP)
+                        .to_underlying(),
                 )]
                 .test(reverse_dir(dir, c.check()))
                 {
@@ -760,7 +767,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                 c.do_flood_tile(dest);
             }
             if !continue_flooding && c.world.is_tile_type(tile, TileType::MP_WATER) {
-                (c.water.set_non_flooding)(tile.0, true);
+                (c.water.set_non_flooding)(tile.base(), true);
             }
         }
 
@@ -768,7 +775,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
             let slope_here = crate::movement::get_foundation_slope(c.shared(), tile).0
                 & !Slope::SLOPE_HALFTILE_MASK
                 & !Slope::SLOPE_STEEP;
-            let from = FLOOD_FROM_DIRS[usize::from(slope_here.0)];
+            let from = FLOOD_FROM_DIRS[usize::from(slope_here.to_underlying())];
             for dir in from.iter() {
                 let dest = map.add_tile_index_diff_c_wrap(
                     tile,
@@ -810,7 +817,7 @@ pub(crate) fn tile_loop_water_at(c: &Flood<'_>, tile: TileIndex) {
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_water_tile_loop(tile: u32, w: &WaterServices, s: &Services) {
-    tile_loop_water_at(&Flood::new(&World::new(s), w), TileIndex(tile));
+    tile_loop_water_at(&Flood::new(&World::new(s), w), TileIndex::from_base(tile));
 }
 
 crate::abi::layouts! {
