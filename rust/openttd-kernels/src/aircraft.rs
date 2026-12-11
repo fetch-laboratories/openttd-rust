@@ -933,8 +933,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// Original `CheckIfAircraftNeedsService`.
     fn check_if_aircraft_needs_service(&self, v: Vehicle) {
         // SAFETY: `company_identity` returns the process-lifetime company identity table.
-        let identity = unsafe { &*(self.ss.company_identity)() };
-        let defaults = (identity.vehicle_defaults)((identity.company)(v.base().owner()));
+        let identity = unsafe { &*Self::call(|| (self.ss.company_identity)()) };
+        let company = Self::call(|| (identity.company)(v.base().owner()));
+        let defaults = Self::call(|| (identity.vehicle_defaults)(company));
         if crate::raw_field::read_field!(defaults, servint_aircraft) == 0
             || !self.needs_automatic_servicing(v)
         {
