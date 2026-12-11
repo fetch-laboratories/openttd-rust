@@ -19,10 +19,7 @@
 //! their `GRFFile` does, which outlives every game. A scope's record is live for its object's
 //! evaluation, which may reenter a scope function with the same record, so the record is read
 //! through its pointer, field by field, and no Rust reference to it lives across a call.
-use crate::airport::{
-    AT_INVALID, INVALID_AIRPORTTILE, NEW_AIRPORT_OFFSET, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTS,
-    NUM_AIRPORTTILES,
-};
+use crate::airport::{AirportTypes, INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES};
 use crate::bitmath_func::{has_bit, sb};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
 use crate::debug::debug;
@@ -302,10 +299,10 @@ impl Services {
     reason = "uint8_t subst_id = _airport_mngr.GetSubstituteID(type) keeps the original's implicit conversion"
 )]
 pub(crate) fn airport_spec_get(r#type: u8, s: &Services) -> *const AirportSpec {
-    crate::services_assert::assert_with(|| u16::from(r#type) < NUM_AIRPORTS);
+    crate::services_assert::assert_with(|| r#type < AirportTypes::NUM_AIRPORTS.to_underlying());
     let substitute = s.shared().specs().airport().substitute();
     let mut r#as = (s.base_spec)(u16::from(r#type));
-    if r#type >= NEW_AIRPORT_OFFSET && !(substitute.enabled)(r#as) {
+    if r#type >= AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() && !(substitute.enabled)(r#as) {
         let airport_mngr = crate::override_manager::airport_mngr();
         // SAFETY: `_airport_mngr` is the live registered manager.
         if unsafe { (*airport_mngr).get_grfid(u16::from(r#type)) } == 0 {
@@ -313,13 +310,13 @@ pub(crate) fn airport_spec_get(r#type: u8, s: &Services) -> *const AirportSpec {
         }
         // SAFETY: As above.
         let subst_id = unsafe { (*airport_mngr).get_substitute_id(u16::from(r#type)) } as u8;
-        if u16::from(subst_id) == AT_INVALID {
+        if subst_id == AirportTypes::AT_INVALID.to_underlying() {
             return r#as;
         }
         r#as = (s.base_spec)(u16::from(subst_id));
     }
     let override_id = (substitute.override_id)(r#as);
-    if override_id != AT_INVALID {
+    if override_id != u16::from(AirportTypes::AT_INVALID.to_underlying()) {
         return (s.base_spec)(override_id);
     }
     r#as

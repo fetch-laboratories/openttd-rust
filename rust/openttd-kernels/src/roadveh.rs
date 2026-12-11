@@ -64,19 +64,6 @@ impl RoadVehicleStates {
     pub const RVSB_ROAD_STOP_TRACKDIR_MASK: Self = Self(0x09);
 }
 
-/// `RVS_USING_SECOND_BAY` bit number.
-pub const RVS_USING_SECOND_BAY: u8 = RoadVehicleStates::RVS_USING_SECOND_BAY.0;
-/// `RVS_IN_ROAD_STOP` bit number.
-pub const RVS_IN_ROAD_STOP: u8 = RoadVehicleStates::RVS_IN_ROAD_STOP.0;
-/// `RVS_IN_DT_ROAD_STOP` bit number.
-pub const RVS_IN_DT_ROAD_STOP: u8 = RoadVehicleStates::RVS_IN_DT_ROAD_STOP.0;
-/// `RVSB_IN_ROAD_STOP` state mask.
-pub const RVSB_IN_ROAD_STOP: u8 = RoadVehicleStates::RVSB_IN_ROAD_STOP.0;
-/// `RVSB_IN_DEPOT`.
-pub const RVSB_IN_DEPOT: u8 = RoadVehicleStates::RVSB_IN_DEPOT.0;
-/// `RVSB_WORMHOLE`.
-pub const RVSB_WORMHOLE: u8 = RoadVehicleStates::RVSB_WORMHOLE.0;
-
 /* State information about the Road Vehicle controller */
 /// We should enter the next tile
 pub const RDE_NEXT_TILE: u8 = 0x80;

@@ -16,7 +16,7 @@
     clippy::too_many_lines,
     clippy::too_many_arguments
 )]
-use crate::airport::{AT_OILRIG, FLYING, NUM_AIRPORTS};
+use crate::airport::{AirportMovementStates, AirportTypes};
 use crate::base_station_base::{self, StationRectMode};
 use crate::bitmath_func::find_first_bit;
 use crate::bitmath_func::{gb, has_bit};
@@ -4347,7 +4347,7 @@ impl Ctx<'_> {
                 continue;
             }
             if TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID
-                && (self.s.airport_type)(st) != AT_OILRIG
+                && (self.s.airport_type)(st) != AirportTypes::AT_OILRIG.to_underlying()
             {
                 let (nearest, dist) =
                     self.airport_get_nearest_town_of(&crate::map_func::World::new(self.shared), st);
@@ -4403,7 +4403,7 @@ impl Ctx<'_> {
                 if (self.s.station_town)(st) == t
                     && StationFacilities::from_base((self.world().facilities)(st))
                         .test(StationFacility::Airport)
-                    && (self.s.airport_type)(st) != AT_OILRIG
+                    && (self.s.airport_type)(st) != AirportTypes::AT_OILRIG.to_underlying()
                 {
                     num += 1;
                 }
@@ -4484,7 +4484,7 @@ impl Ctx<'_> {
         {
             return crate::command_func::cmd_error(cost);
         }
-        if u16::from(airport_type) >= NUM_AIRPORTS {
+        if airport_type >= AirportTypes::NUM_AIRPORTS.to_underlying() {
             return crate::command_func::cmd_error(cost);
         }
         self.check_if_authority_allows_new_station(cost, tile, flags);
@@ -4668,7 +4668,7 @@ impl Ctx<'_> {
             }
             let targetairport = unsafe { (&raw const (*a.state).targetairport).read() };
             let state = unsafe { (&raw const (*a.state).state).read() };
-            if targetairport == index && state != FLYING {
+            if targetairport == index && state != AirportMovementStates::FLYING.to_underlying() {
                 return cost.error(STR_ERROR_AIRCRAFT_IN_THE_WAY);
             }
         }
@@ -5389,7 +5389,11 @@ impl Ctx<'_> {
                 .to_underlying(),
         );
         (self.s.set_station_owner)(st, CompanyID::NONE.base());
-        (self.s.set_airport_kind_rotation)(st, AT_OILRIG, Direction::DIR_N.to_underlying());
+        (self.s.set_airport_kind_rotation)(
+            st,
+            AirportTypes::AT_OILRIG.to_underlying(),
+            Direction::DIR_N.to_underlying(),
+        );
         self.area_add(self.s.airport_area_of(st), tile);
         self.area_add((self.s.ship_station_area)(st), tile);
         (self.s.set_facilities)(
@@ -5447,7 +5451,7 @@ impl Ctx<'_> {
             | StationFacilities::from_element(StationFacility::Dock);
         crate::map_func::World::new(self.shared).assert_with(|| {
             StationFacilities::from_base((self.world().facilities)(st)) == expected_facility
-                && (self.s.airport_type)(st) == AT_OILRIG
+                && (self.s.airport_type)(st) == AirportTypes::AT_OILRIG.to_underlying()
         });
         let industry = (self.s.associated_industry)(st);
         if !industry.is_null() && (self.s.industry_neutral)(industry) == st {

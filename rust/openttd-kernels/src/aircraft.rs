@@ -89,8 +89,6 @@ impl AircraftSubType {
     /// shadow of the aircraft
     pub const AIR_SHADOW: Self = Self(4);
 }
-/// `AIR_SHADOW`.
-pub(crate) const AIR_SHADOW: u8 = AircraftSubType::AIR_SHADOW.0;
 
 /// Native `AirVehicleFlags`: flags for air vehicles; shared with disaster vehicles.
 #[repr(transparent)]

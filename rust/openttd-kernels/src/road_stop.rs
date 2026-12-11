@@ -17,9 +17,7 @@ use crate::map_func::Map;
 use crate::map_func::World;
 use crate::road::State as RoadState;
 use crate::roadstop_base::{RoadStopStatusFlag as StatusFlag, RoadStopStatusFlags as StatusFlags};
-use crate::roadveh::{
-    RVS_IN_DT_ROAD_STOP, RVS_IN_ROAD_STOP, RVS_USING_SECOND_BAY, RVSB_IN_ROAD_STOP,
-};
+use crate::roadveh::RoadVehicleStates;
 use crate::services::Services;
 use crate::station::BaseStation;
 use crate::station_type::{RoadStopID, RoadStopType};
@@ -383,7 +381,10 @@ pub(crate) unsafe fn enter(
         // SAFETY: Caller's live road owner; no service runs during these stores.
         unsafe {
             let mut rv_state = u32::from(crate::road::state(road));
-            set_bit(&mut rv_state, RVS_IN_ROAD_STOP);
+            set_bit(
+                &mut rv_state,
+                RoadVehicleStates::RVS_IN_ROAD_STOP.to_underlying(),
+            );
             crate::road::set_state(road, state_byte(rv_state));
             // Allocate a bay and update the road state
             let bay_nr = allocate_bay(s, state);
@@ -393,7 +394,12 @@ pub(crate) unsafe fn enter(
                 crate::witness::ROAD_STOP_ENTER_BAY1
             });
             let mut rv_state = u32::from(crate::road::state(road));
-            sb(&mut rv_state, RVS_USING_SECOND_BAY, 1, u32::from(bay_nr));
+            sb(
+                &mut rv_state,
+                RoadVehicleStates::RVS_USING_SECOND_BAY.to_underlying(),
+                1,
+                u32::from(bay_nr),
+            );
             crate::road::set_state(road, state_byte(rv_state));
         }
         // Mark the station entrance as busy
@@ -413,7 +419,10 @@ pub(crate) unsafe fn enter(
     // SAFETY: Caller's live road owner; no service runs during the store.
     unsafe {
         let mut rv_state = u32::from(crate::road::state(road));
-        set_bit(&mut rv_state, RVS_IN_DT_ROAD_STOP);
+        set_bit(
+            &mut rv_state,
+            RoadVehicleStates::RVS_IN_DT_ROAD_STOP.to_underlying(),
+        );
         crate::road::set_state(road, state_byte(rv_state));
     }
     true
@@ -443,7 +452,13 @@ pub(crate) unsafe fn leave(
         // SAFETY: Caller's live road owner, read before any store.
         let rv_state = unsafe { crate::road::state(road) };
         // Vehicle is leaving a road stop tile, mark bay as free
-        free_bay(state, u8::from(has_bit(rv_state, RVS_USING_SECOND_BAY)));
+        free_bay(
+            state,
+            u8::from(has_bit(
+                rv_state,
+                RoadVehicleStates::RVS_USING_SECOND_BAY.to_underlying(),
+            )),
+        );
         set_entrance_busy(state, false);
     } else {
         crate::witness::hit(crate::witness::ROAD_STOP_LEAVE_DRIVE);
@@ -520,7 +535,9 @@ fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, thi
             // Don't add ones not in a road stop
             // SAFETY: Live road owner of this road vehicle shell.
             let road = crate::raw_field::read_field!(v.0.as_ptr(), road).cast();
-            if unsafe { crate::road::state(road) } < RVSB_IN_ROAD_STOP {
+            if unsafe { crate::road::state(road) }
+                < RoadVehicleStates::RVSB_IN_ROAD_STOP.to_underlying()
+            {
                 return;
             }
             crate::witness::hit(crate::witness::ROAD_STOP_REBUILD_VEHICLE);

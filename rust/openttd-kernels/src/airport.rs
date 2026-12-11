@@ -49,15 +49,6 @@ impl AirportTypes {
     pub const AT_DUMMY: Self = Self(255);
 }
 
-/// `AT_OILRIG`.
-pub const AT_OILRIG: u8 = AirportTypes::AT_OILRIG.0;
-/// `NEW_AIRPORT_OFFSET`.
-pub const NEW_AIRPORT_OFFSET: u8 = AirportTypes::NEW_AIRPORT_OFFSET.0;
-/// `NUM_AIRPORTS`, at the width of the airport spec indices it bounds.
-pub const NUM_AIRPORTS: u16 = AirportTypes::NUM_AIRPORTS.0 as u16;
-/// `AT_INVALID`, at the width of the override manager IDs it is compared with.
-pub const AT_INVALID: u16 = AirportTypes::AT_INVALID.0 as u16;
-
 /// Native `AirportMovingDataFlag`: Flags for airport movement data. The values Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -161,49 +152,6 @@ impl AirportMovementStates {
     /// Aircraft is looking for a free terminal in a terminalgroup.
     pub const TERMGROUP: Self = Self(255);
 }
-
-/// `HANGAR`.
-pub const HANGAR: u8 = AirportMovementStates::HANGAR.0;
-/// `TERM1`.
-pub const TERM1: u8 = AirportMovementStates::TERM1.0;
-/// `TERM2`.
-pub const TERM2: u8 = AirportMovementStates::TERM2.0;
-/// `TERM3`.
-pub const TERM3: u8 = AirportMovementStates::TERM3.0;
-/// `TERM4`.
-pub const TERM4: u8 = AirportMovementStates::TERM4.0;
-/// `TERM5`.
-pub const TERM5: u8 = AirportMovementStates::TERM5.0;
-/// `TERM6`.
-pub const TERM6: u8 = AirportMovementStates::TERM6.0;
-/// `HELIPAD1`.
-pub const HELIPAD1: u8 = AirportMovementStates::HELIPAD1.0;
-/// `HELIPAD2`.
-pub const HELIPAD2: u8 = AirportMovementStates::HELIPAD2.0;
-/// `TAKEOFF`.
-pub const TAKEOFF: u8 = AirportMovementStates::TAKEOFF.0;
-/// `STARTTAKEOFF`.
-pub const STARTTAKEOFF: u8 = AirportMovementStates::STARTTAKEOFF.0;
-/// `ENDTAKEOFF`.
-pub const ENDTAKEOFF: u8 = AirportMovementStates::ENDTAKEOFF.0;
-/// `HELITAKEOFF`.
-pub const HELITAKEOFF: u8 = AirportMovementStates::HELITAKEOFF.0;
-/// `FLYING`.
-pub const FLYING: u8 = AirportMovementStates::FLYING.0;
-/// `LANDING`.
-pub const LANDING: u8 = AirportMovementStates::LANDING.0;
-/// `ENDLANDING`.
-pub const ENDLANDING: u8 = AirportMovementStates::ENDLANDING.0;
-/// `HELILANDING`.
-pub const HELILANDING: u8 = AirportMovementStates::HELILANDING.0;
-/// `HELIENDLANDING`.
-pub const HELIENDLANDING: u8 = AirportMovementStates::HELIENDLANDING.0;
-/// `TERM7`.
-pub const TERM7: u8 = AirportMovementStates::TERM7.0;
-/// `TERM8`.
-pub const TERM8: u8 = AirportMovementStates::TERM8.0;
-/// `HELIPAD3`.
-pub const HELIPAD3: u8 = AirportMovementStates::HELIPAD3.0;
 
 /// Native `AirportBlock`: Movement Blocks on Airports blocks (`eg_airport_flags`). The values
 /// Rust names.
