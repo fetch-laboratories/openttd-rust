@@ -28,11 +28,11 @@ pub(crate) fn find_vehicles_with_order(
     // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
     let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
     // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
-    for id in (OrderListID::BEGIN.0..OrderListID::END.0)
+    for id in (OrderListID::BEGIN.base()..OrderListID::END.base())
         .take((links.order_pool_size)())
-        .map(OrderListID)
+        .map(OrderListID::from_base)
     {
-        let shell = (links.order_list)(id.0);
+        let shell = (links.order_list)(id.base());
         if shell.is_null() {
             continue;
         }

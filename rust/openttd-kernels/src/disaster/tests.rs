@@ -80,7 +80,7 @@ fn vehicles() -> &'static crate::vehicle::VehicleServices {
 fn install_map(kind: TileType, m1: u8) -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     let base: Vec<_> = (0..4096)
         .map(|_| BaseTileLayout {
-            kind: kind.0 << 4,
+            kind: kind.to_underlying() << 4,
             height: 0,
             m2: 0,
             m1,
@@ -145,13 +145,13 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     ) {
         return;
     }
-    let _map = install_map(TileType::MP_WATER, Owner::WATER.0);
+    let _map = install_map(TileType::MP_WATER, Owner::WATER.base());
     // SAFETY: The small submarine's tick reaches only the shared and vehicle tables and the
     // vehicle table's resolver and maintenance links, which the fixture leaks.
     let t = unsafe { Tables::new(submarine_services()) };
     let v = disaster_vehicle();
-    v.v.set_subtype(crate::disaster_vehicle::DisasterSubType::ST_SMALL_SUBMARINE.0);
-    v.v.set_tile(TileIndex(10)); // (10, 0)
+    v.v.set_subtype(crate::disaster_vehicle::DisasterSubType::ST_SMALL_SUBMARINE.to_underlying());
+    v.v.set_tile(TileIndex::from_base(10)); // (10, 0)
     v.v.set_direction(Direction::DIR_NW);
     v.v.set_tick_counter(0); // Incremented to an odd tick, which moves.
     RANDOM.set(0xFFFF);
@@ -159,7 +159,11 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     let alive = crate::map_func::with_native_debug(true, || super::tick(&t, v));
     assert!(alive);
     assert_eq!(FAILED_ASSERTIONS.get(), 0);
-    assert_eq!(v.v.tile(), TileIndex(10), "the submarine stays where it is");
+    assert_eq!(
+        v.v.tile(),
+        TileIndex::from_base(10),
+        "the submarine stays where it is"
+    );
     // One draw: the turn. Random bit 0 is set: DIRDIFF_90RIGHT turns north-west to north-east.
     assert_eq!(DRAWS.get(), 1);
     assert_eq!(v.v.direction(), Direction::DIR_NE);
@@ -167,7 +171,7 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     // The same step through TileAdd fails the y and wrap assertions.
     crate::map_func::with_native_debug(true, || {
         let _ = t.world().dimensions.tile_add_by_diag_dir(
-            TileIndex(10),
+            TileIndex::from_base(10),
             DiagDirection::DIAGDIR_NW,
             crate::map_func::native_check,
         );
@@ -224,7 +228,7 @@ thread_local! {
     static CURRENT: Cell<u8> = const { Cell::new(0) };
     static SHARED_TABLE: Cell<*const Shared> = const { Cell::new(ptr::null()) };
     static AIRPLANE: Cell<Option<DisasterVehicle>> = const { Cell::new(None) };
-    static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex(0)) };
+    static CLEARING: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
     static FINANCES: Cell<*mut crate::company::Finances> = const { Cell::new(ptr::null_mut()) };
     static CLEAR_LIMIT: Cell<u32> = const { Cell::new(0) };
 }
@@ -239,10 +243,10 @@ extern "C" fn current_company() -> u8 {
 }
 extern "C" fn set_current_company(company: u8) {
     CURRENT.set(company);
-    event(Event::SetCompany(CompanyID(company)));
+    event(Event::SetCompany(CompanyID::from_base(company)));
 }
 extern "C" fn company_valid(owner: u8) -> bool {
-    event(Event::SignalUpdate(CompanyID(owner)));
+    event(Event::SignalUpdate(CompanyID::from_base(owner)));
     true
 }
 extern "C" fn map_max_y() -> u32 {
@@ -278,7 +282,10 @@ fn observe_execution() {
         });
         // SAFETY: The test's shared table outlives the command.
         let shared = unsafe { &*SHARED_TABLE.get() };
-        super::release_disasters_targeting_industry(shared, crate::industry_type::IndustryID(7));
+        super::release_disasters_targeting_industry(
+            shared,
+            crate::industry_type::IndustryID::from_base(7),
+        );
     }
 }
 /// The landscape command's `CommandCost cost(EXPENSES_CONSTRUCTION)`, the first operation of
@@ -293,11 +300,11 @@ extern "C" fn landscape_expense_money(cost: *mut CommandCost, _: u8, _: i64) {
     event(Event::Clear {
         tile,
         execute: false,
-        company: CompanyID(CURRENT.get()),
+        company: CompanyID::from_base(CURRENT.get()),
     });
     crate::objects::clear_areas();
     crate::objects::emplace_cleared_object(
-        TileIndex(tile.0 + 1),
+        TileIndex::from_base(tile.base() + 1),
         crate::tilearea::TileArea::new(tile, 1, 1),
     );
     set_cost_flag(cost, true);
@@ -449,16 +456,16 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     ) {
         return;
     }
-    let house = TileIndex(100);
-    let rail = TileIndex(200);
-    let depot = TileIndex(300);
-    let ai_rail = TileIndex(400);
-    let block = TileIndex(1000);
+    let house = TileIndex::from_base(100);
+    let rail = TileIndex::from_base(200);
+    let depot = TileIndex::from_base(300);
+    let ai_rail = TileIndex::from_base(400);
+    let block = TileIndex::from_base(1000);
     let (mut base, _extended) = install_map(TileType::MP_CLEAR, 0);
-    base[house.0 as usize].kind = TileType::MP_HOUSE.0 << 4;
+    base[house.base() as usize].kind = TileType::MP_HOUSE.to_underlying() << 4;
     for (tile, owner, m5) in [(rail, 1, 0x01), (depot, 1, 0xC0), (ai_rail, 2, 0x01)] {
-        let tile = tile.0 as usize;
-        base[tile].kind = TileType::MP_RAILWAY.0 << 4;
+        let tile = tile.base() as usize;
+        base[tile].kind = TileType::MP_RAILWAY.to_underlying() << 4;
         base[tile].m1 = owner;
         base[tile].m5 = m5;
     }
@@ -472,8 +479,8 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     let airplane = disaster_vehicle();
     airplane
         .v
-        .set_subtype(crate::disaster_vehicle::DisasterSubType::ST_AIRPLANE.0);
-    airplane.v.set_dest_tile(TileIndex(7));
+        .set_subtype(crate::disaster_vehicle::DisasterSubType::ST_AIRPLANE.to_underlying());
+    airplane.v.set_dest_tile(TileIndex::from_base(7));
     AIRPLANE.set(Some(airplane));
 
     // One block queued for company 5 on clear ground, before the house clear. The house's
@@ -481,9 +488,9 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     crate::signal::context(shared).add_track_to_signal_buffer(
         block,
         crate::track_type::Track::TRACK_X,
-        CompanyID(5),
+        CompanyID::from_base(5),
     );
-    let saved = CompanyID(3);
+    let saved = CompanyID::from_base(3);
     // One finance record with room in its clear limit, for every company the clears run as.
     // SAFETY: Every field of the finance record is an integer or an array of integers.
     let record: &'static mut crate::company::Finances =
@@ -493,7 +500,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     FINANCES.set(record);
 
     for (tile, company) in [(house, Owner::NONE), (rail, Owner::WATER)] {
-        CURRENT.set(saved.0);
+        CURRENT.set(saved.base());
         airplane.set_state(1);
         CLEARING.set(tile);
         super::disaster_clear_square(&t, tile);
@@ -513,16 +520,21 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
         ];
         if tile == rail {
             // The block queued before the house's clear is still queued.
-            expected.push(Event::SignalUpdate(CompanyID(5)));
+            expected.push(Event::SignalUpdate(CompanyID::from_base(5)));
         }
-        assert_eq!(take_events(), expected, "tile {}", tile.0);
-        assert_eq!(airplane.state(), 3, "the nested release, tile {}", tile.0);
-        assert_eq!(CURRENT.get(), saved.0);
+        assert_eq!(take_events(), expected, "tile {}", tile.base());
+        assert_eq!(
+            airplane.state(),
+            3,
+            "the nested release, tile {}",
+            tile.base()
+        );
+        assert_eq!(CURRENT.get(), saved.base());
     }
 
     for tile in [depot, ai_rail] {
         super::disaster_clear_square(&t, tile);
-        assert_eq!(take_events(), [], "tile {}", tile.0);
+        assert_eq!(take_events(), [], "tile {}", tile.base());
     }
     assert_eq!(FAILED_ASSERTIONS.get(), 0);
 }
@@ -550,7 +562,7 @@ extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTa
 }
 /// Company `id` as its own address-free handle.
 extern "C" fn company_of(id: CompanyID) -> *mut crate::company_type::OpenTTDCompany {
-    ptr::without_provenance_mut(usize::from(id.0) + 1)
+    ptr::without_provenance_mut(usize::from(id.base()) + 1)
 }
 /// Company 1 is human, every other company an AI.
 extern "C" fn is_ai(c: *mut crate::company_type::OpenTTDCompany) -> bool {

@@ -18,7 +18,11 @@ fn original_movement_and_stop_tables() {
             let x = u8::from_str_radix(&row[start..start + 2], 16).unwrap();
             let y = u8::from_str_radix(&row[start + 2..start + 4], 16).unwrap();
             assert_eq!(
-                super::Game::road_drive_entry(crate::road_type::RoadTramType(tram), state, frame),
+                super::Game::road_drive_entry(
+                    crate::road_type::RoadTramType::from_underlying(tram),
+                    state,
+                    frame
+                ),
                 super::RoadDriveEntry { x, y },
                 "tram={tram}, state={state}, frame={frame}"
             );
@@ -45,8 +49,8 @@ fn tram_reversal_switches() {
      * _SE = 4, _NE = 8. */
     for (dir, needed) in [(6, 2), (7, 1), (14, 8), (15, 4)] {
         assert_eq!(
-            tram_turn_around_needed(Trackdir(dir)),
-            RoadBits(needed),
+            tram_turn_around_needed(Trackdir::from_underlying(dir)),
+            RoadBits::from_underlying(needed),
             "trackdir {dir}"
         );
     }
@@ -55,7 +59,7 @@ fn tram_reversal_switches() {
         for high in [0, 0xFC] {
             assert_eq!(
                 tram_long_corner_trackdir(x | high),
-                Trackdir(dir),
+                Trackdir::from_underlying(dir),
                 "x {x:#x}"
             );
         }
@@ -89,8 +93,8 @@ mod controller {
         static VICTIMS: Cell<u32> = const { Cell::new(0) };
         static EXPECTED: Cell<*const Vec<Effect>> = const { Cell::new(std::ptr::null()) };
     }
-    const VEHICLE_ID: VehicleID = VehicleID(17);
-    const STATION: StationID = StationID(55);
+    const VEHICLE_ID: VehicleID = VehicleID::from_base(17);
+    const STATION: StationID = StationID::from_base(55);
     /// The arrival's `Station *`, never dereferenced by the controller.
     const STATION_HANDLE: StationHandle = StationHandle {
         st: std::ptr::dangling_mut(),
@@ -99,7 +103,7 @@ mod controller {
     extern "C" fn station_id(st: *const crate::station::BaseStation) -> u16 {
         assert_eq!(st, STATION_HANDLE.base().cast_const());
         INDEX_READS.set(INDEX_READS.get() + 1);
-        STATION.0
+        STATION.base()
     }
     /// The airport services table holding [`station_id`], installed until dropped.
     struct StationIndexReader(*const crate::newgrf_airport::Services);
@@ -120,19 +124,19 @@ mod controller {
             unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(self.0) };
         }
     }
-    const LOCAL: CompanyID = CompanyID(3);
-    const TILE: TileIndex = TileIndex(100);
+    const LOCAL: CompanyID = CompanyID::from_base(3);
+    const TILE: TileIndex = TileIndex::from_base(100);
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field,
     /// independent of its constructor.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
-        vehicle: VEHICLE_ID.0,
+        vehicle: VEHICLE_ID.base(),
         other_vehicle: 0,
         tile: 0,
-        crash_reason: CrashReason(0),
+        crash_reason: CrashReason::from_underlying(0),
         victims: 0,
         button: 0,
-        station: STATION.0,
+        station: STATION.base(),
         subsidy: 0,
         industry: 0,
         engine: 0,
@@ -161,9 +165,9 @@ mod controller {
             let saved = unsafe {
                 (
                     crate::type_registry::openttd_rust_road_mask()
-                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_ROAD).0),
+                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_ROAD).base()),
                     crate::type_registry::openttd_rust_tram_mask()
-                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_TRAM).0),
+                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_TRAM).base()),
                 )
             };
             Self {
@@ -184,7 +188,7 @@ mod controller {
     }
 
     extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLE_ID.0
+        VEHICLE_ID.base()
     }
     /// Serviced on day 0 with no interval: due from day 1, since the zero interval has passed.
     extern "C" fn service_interval(_: *mut crate::vehicle_base::VehicleRecord) -> u16 {
@@ -228,7 +232,7 @@ mod controller {
         STOPS.with(std::ptr::from_ref)
     }
     extern "C" fn local_company() -> u8 {
-        LOCAL.0
+        LOCAL.base()
     }
     /// `&st->had_vehicle_of_type` of the arrival's station, at each access: the read,
     /// then on a first arrival the store, both before any news or event.
@@ -320,25 +324,25 @@ mod controller {
         let cases = [
             (
                 true,
-                RoadType(0),
+                RoadType::from_underlying(0),
                 StationHadVehicleOfType::HVOT_BUS,
                 STR_NEWS_FIRST_BUS_ARRIVAL,
             ),
             (
                 true,
-                RoadType(1),
+                RoadType::from_underlying(1),
                 StationHadVehicleOfType::HVOT_BUS,
                 STR_NEWS_FIRST_PASSENGER_TRAM_ARRIVAL,
             ),
             (
                 false,
-                RoadType(0),
+                RoadType::from_underlying(0),
                 StationHadVehicleOfType::HVOT_TRUCK,
                 STR_NEWS_FIRST_TRUCK_ARRIVAL,
             ),
             (
                 false,
-                RoadType(1),
+                RoadType::from_underlying(1),
                 StationHadVehicleOfType::HVOT_TRUCK,
                 STR_NEWS_FIRST_CARGO_TRAM_ARRIVAL,
             ),
@@ -349,13 +353,17 @@ mod controller {
         for (bus, road_type, bit, headline) in cases {
             ROADTYPE.set(road_type);
             BUS.set(bus);
-            for owner in [LOCAL, CompanyID(LOCAL.0 + 1)] {
+            for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
                 let mut f = Fixture::new(owner, &SHARED);
                 HAD.set(0);
                 ACCESSES.set(0);
                 INDEX_READS.set(0);
                 f.game().road_veh_arrives_at(f.part(), STATION_HANDLE);
-                assert_eq!(HAD.get(), bit.0, "bus {bus}, road type {road_type:?}");
+                assert_eq!(
+                    HAD.get(),
+                    bit.to_underlying(),
+                    "bus {bus}, road type {road_type:?}"
+                );
                 assert_eq!(ACCESSES.get(), 2, "a read and a store on the first arrival");
                 assert_eq!(
                     INDEX_READS.get(),
@@ -364,7 +372,7 @@ mod controller {
                 );
                 let expected = vec![
                     Effect::News {
-                        headline: encoded(headline.0, &[Param::N(u64::from(STATION.0))]),
+                        headline: encoded(headline.base(), &[Param::N(u64::from(STATION.base()))]),
                         r#type: if owner == LOCAL {
                             NewsType::ArrivalCompany
                         } else {
@@ -377,7 +385,7 @@ mod controller {
                         data: None,
                         advice_type: AdviceType::Invalid,
                     },
-                    Effect::AiNewEvent(owner.0, FIRST_VEHICLE),
+                    Effect::AiNewEvent(owner.base(), FIRST_VEHICLE),
                     Effect::GameNewEvent(FIRST_VEHICLE),
                 ];
                 assert_eq!(
@@ -390,7 +398,7 @@ mod controller {
                 ACCESSES.set(0);
                 INDEX_READS.set(0);
                 f.game().road_veh_arrives_at(f.part(), STATION_HANDLE);
-                assert_eq!(HAD.get(), bit.0);
+                assert_eq!(HAD.get(), bit.to_underlying());
                 assert_eq!(ACCESSES.get(), 1, "only the read on a repeat visit");
                 assert_eq!(INDEX_READS.get(), 0, "no st->index read on a repeat visit");
                 assert_eq!(take(), Vec::new());
@@ -443,7 +451,7 @@ mod controller {
         let (base_victims, owner) = case.split_once(' ').unwrap();
         let (base_victims, owner) = (
             base_victims.parse().unwrap(),
-            CompanyID(owner.parse().unwrap()),
+            CompanyID::from_base(owner.parse().unwrap()),
         );
         VICTIMS.set(base_victims);
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
@@ -468,11 +476,11 @@ mod controller {
         // victims, v->owner)`, field by field, independent of its constructor.
         let crashed = ScriptEvent {
             r#type: ScriptEventType::ET_VEHICLE_CRASHED,
-            vehicle: VEHICLE_ID.0,
+            vehicle: VEHICLE_ID.base(),
             other_vehicle: 0,
-            tile: TILE.0,
+            tile: TILE.base(),
             // `CRASH_RV_LEVEL_CROSSING`, pinned here: the body supplies the named constant.
-            crash_reason: CrashReason(1),
+            crash_reason: CrashReason::from_underlying(1),
             victims,
             button: 0,
             station: 0,
@@ -483,22 +491,22 @@ mod controller {
             unique_id: 0,
             page: 0,
             element: 0,
-            company: owner.0,
+            company: owner.base(),
             other_company: 0,
             value: 0,
             text: std::ptr::null(),
             text_length: 0,
         };
         let headline = if victims == 1 {
-            encoded(STR_NEWS_ROAD_VEHICLE_CRASH_DRIVER.0, &[])
+            encoded(STR_NEWS_ROAD_VEHICLE_CRASH_DRIVER.base(), &[])
         } else {
             encoded(
-                STR_NEWS_ROAD_VEHICLE_CRASH.0,
+                STR_NEWS_ROAD_VEHICLE_CRASH.base(),
                 &[Param::N(u64::from(victims))],
             )
         };
         let expected = Box::leak(Box::new(vec![
-            Effect::AiNewEvent(owner.0, crashed),
+            Effect::AiNewEvent(owner.base(), crashed),
             Effect::GameNewEvent(crashed),
             Effect::News {
                 headline,
@@ -663,9 +671,12 @@ mod controller {
     fn is_straight_road_trackdir_matches_the_original_over_every_trackdir() {
         for dir in 0..16_u8 {
             let failed = Cell::new(false);
-            let straight = crate::track_func::is_straight_road_trackdir(Trackdir(dir), |ok| {
-                failed.set(failed.get() || !ok);
-            });
+            let straight = crate::track_func::is_straight_road_trackdir(
+                Trackdir::from_underlying(dir),
+                |ok| {
+                    failed.set(failed.get() || !ok);
+                },
+            );
             assert!(!failed.get());
             assert_eq!(straight, matches!(dir, 0 | 1 | 8 | 9), "trackdir {dir}");
         }
@@ -713,11 +724,11 @@ mod controller {
         RECORD.get().cast()
     }
     extern "C" fn bay_primary(tile: u32, kind: RoadStopType) -> *mut crate::road_stop::Stop {
-        assert_eq!((tile, kind), (TILE.0, RoadStopType::Bus));
+        assert_eq!((tile, kind), (TILE.base(), RoadStopType::Bus));
         (&raw const STOP_SHELL).cast_mut().cast()
     }
     extern "C" fn bay_tile(_: *const crate::road_stop::Stop) -> u32 {
-        TILE.0
+        TILE.base()
     }
     extern "C" fn bay_state(rs: *const crate::road_stop::Stop) -> *mut crate::road_stop::State {
         assert_eq!(rs, (&raw const STOP_SHELL).cast());
@@ -738,14 +749,14 @@ mod controller {
         STOPS.with(std::ptr::from_ref)
     }
     extern "C" fn by_tile(tile: u32) -> *mut crate::station::Station {
-        assert_eq!(tile, TILE.0);
+        assert_eq!(tile, TILE.base());
         STATION_HANDLE.st
     }
     extern "C" fn tick_counter() -> u64 {
         0
     }
     extern "C" fn loading_station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, STATION.0);
+        assert_eq!(id, STATION.base());
         crate::station_service::LoadingStation {
             native: STATION_HANDLE.st,
             base: STATION_HANDLE.base(),
@@ -863,10 +874,11 @@ mod controller {
                 })
                 .collect();
             /* The bus bay of station 55: GFX 0 is a bay, not a drive-through stop. */
-            let bay_tile = &mut base[TILE.0 as usize];
-            bay_tile.kind = crate::tile_type::TileType::MP_STATION.0 << 4;
-            bay_tile.m2 = STATION.0;
-            extended[TILE.0 as usize].m6 = crate::station_type::StationType::Bus.0 << 3;
+            let bay_tile = &mut base[TILE.base() as usize];
+            bay_tile.kind = crate::tile_type::TileType::MP_STATION.to_underlying() << 4;
+            bay_tile.m2 = STATION.base();
+            extended[TILE.base() as usize].m6 =
+                crate::station_type::StationType::Bus.to_underlying() << 3;
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
                     base: base.as_ptr(),
@@ -912,10 +924,10 @@ mod controller {
             (*bay_owners.orders)
                 .current_order
                 .write(crate::orders::Order {
-                    r#type: OrderType::OT_GOTO_STATION.0,
+                    r#type: OrderType::OT_GOTO_STATION.to_underlying(),
                     flags: 0,
-                    dest: STATION.0,
-                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.0,
+                    dest: STATION.base(),
+                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: u16::MAX,
@@ -1031,7 +1043,7 @@ mod controller {
         f.state.fields.frame = 20;
         BUS.set(true);
         ROADTYPE.set(RoadType::ROADTYPE_ROAD);
-        HAD.set(StationHadVehicleOfType::HVOT_BUS.0);
+        HAD.set(StationHadVehicleOfType::HVOT_BUS.to_underlying());
         LOADING_STATUS.set(None);
         take();
         crate::window_func::testing::take();
@@ -1058,17 +1070,21 @@ mod controller {
                 [
                     Effect::SetWindowDirty(
                         WindowClass::WC_ROADVEH_LIST,
-                        WindowNumber(LOCAL.0.into())
+                        WindowNumber::from_base(LOCAL.base().into())
                     ),
                     Effect::SetWindowWidgetDirty(
                         WindowClass::WC_VEHICLE_VIEW,
-                        WindowNumber(7),
-                        crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+                        WindowNumber::from_base(7),
+                        crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
+                            .to_underlying(),
                     ),
-                    Effect::SetWindowDirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber(7)),
+                    Effect::SetWindowDirty(
+                        WindowClass::WC_VEHICLE_DETAILS,
+                        WindowNumber::from_base(7)
+                    ),
                     Effect::SetWindowDirty(
                         WindowClass::WC_STATION_VIEW,
-                        WindowNumber(STATION.0.into())
+                        WindowNumber::from_base(STATION.base().into())
                     ),
                 ]
             );
@@ -1087,7 +1103,7 @@ mod controller {
             assert_eq!((*f.record).last_station_visited, STATION);
             assert_eq!(
                 (*bay_owners.orders).current_order.assume_init_ref().r#type & 0x0F,
-                OrderType::OT_LOADING.0
+                OrderType::OT_LOADING.to_underlying()
             );
             assert_eq!(
                 crate::station_service::loading_vehicles_size(bay_owners.station),
@@ -1119,7 +1135,7 @@ mod controller {
 
     thread_local! {
         /// The depot tile the search is expected to report.
-        static SERVICE_DEPOT: Cell<TileIndex> = const { Cell::new(TileIndex(0)) };
+        static SERVICE_DEPOT: Cell<TileIndex> = const { Cell::new(TileIndex::from_base(0)) };
         /// The road speed reads of the search's followed tiles since the last reset.
         static FOLLOWED: Cell<u32> = const { Cell::new(0) };
         /// The orders marked dirty by the service handler since the last reset.
@@ -1141,7 +1157,7 @@ mod controller {
             const { Cell::new(std::ptr::null_mut()) };
     }
     extern "C" fn service_depot_index(tile: u32) -> u16 {
-        assert_eq!(tile, SERVICE_DEPOT.get().0);
+        assert_eq!(tile, SERVICE_DEPOT.get().base());
         55
     }
     extern "C" fn service_road_kind(_: VehicleRef) -> crate::road_type::RoadTramType {
@@ -1202,19 +1218,20 @@ mod controller {
         };
         let (v, index) = SERVICE_VEHICLE.get().unwrap();
         assert_eq!(
-            (class, number.0, widget),
+            (class, number.base(), widget),
             (
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 index,
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
+                    .to_underlying()
             )
         );
         let order = v.current_order();
         assert_eq!(order.kind(), OrderType::OT_GOTO_DEPOT);
-        assert_eq!(order.destination().0, 55);
+        assert_eq!(order.destination().base(), 55);
         assert!(crate::bitmath_func::has_bit(
             v.ground_vehicle_flags(),
-            crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0
+            crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying()
         ));
         DEPOT_ORDERS.set(DEPOT_ORDERS.get() + 1);
     }
@@ -1243,13 +1260,13 @@ mod controller {
             return;
         }
         let _types = DefaultRoadTypes::new();
-        const VEHICLE_TILE: TileIndex = TileIndex(32 + 32 * 64);
+        const VEHICLE_TILE: TileIndex = TileIndex::from_base(32 + 32 * 64);
         let road = |kind: &mut crate::map_func::BaseTileLayout, m5: u8| {
-            kind.kind = crate::tile_type::TileType::MP_ROAD.0 << 4;
+            kind.kind = crate::tile_type::TileType::MP_ROAD.to_underlying() << 4;
             kind.m5 = m5;
         };
-        let depot = (crate::road_map::RoadTileType::Depot.0 << 6)
-            | crate::direction_type::DiagDirection::DIAGDIR_SW.0;
+        let depot = (crate::road_map::RoadTileType::Depot.to_underlying() << 6)
+            | crate::direction_type::DiagDirection::DIAGDIR_SW.to_underlying();
         let mut base: Vec<_> = (0..4096)
             .map(|_| crate::map_func::BaseTileLayout {
                 kind: 0,
@@ -1269,10 +1286,10 @@ mod controller {
             })
             .collect();
         road(
-            &mut base[VEHICLE_TILE.0 as usize],
-            crate::road_type::RoadBits::ROAD_X.0,
+            &mut base[VEHICLE_TILE.base() as usize],
+            crate::road_type::RoadBits::ROAD_X.to_underlying(),
         );
-        road(&mut base[VEHICLE_TILE.0 as usize - 1], depot);
+        road(&mut base[VEHICLE_TILE.base() as usize - 1], depot);
         let install = |base: &[crate::map_func::BaseTileLayout]| {
             crate::map_func::fixture::set(
                 crate::map_func::TileTypeAllocation {
@@ -1318,7 +1335,7 @@ mod controller {
                 ..SHARED
             }));
         movement.shared = shared;
-        let mut f = Fixture::new(CompanyID(0), shared);
+        let mut f = Fixture::new(CompanyID::from_base(0), shared);
         let commands = Box::leak(Box::new(crate::services::CommandServices {
             company: service_company,
             ..crate::test_tables::COMMANDS
@@ -1340,7 +1357,9 @@ mod controller {
             transaction: transactions,
             ..crate::test_tables::MAINTENANCE
         }));
-        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(1));
+        crate::timer_game_common::set_economy_date(
+            crate::timer_game_economy::EconomyDate::from_base(1),
+        );
         movement.vehicle = f.leaves.vehicle;
         /* IsChainInDepot reads the map through the ground services' shared table. */
         let physics = Box::leak(Box::new(crate::ground_vehicle::Services {
@@ -1370,7 +1389,7 @@ mod controller {
         BUS.set(true);
         ROADTYPE.set(RoadType::ROADTYPE_ROAD);
         let v = VehicleRef::of(f.record);
-        SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).0 as i32)));
+        SERVICE_VEHICLE.set(Some((v, v.index(f.game().vs.newgrf()).base() as i32)));
         crate::window_func::testing::take();
         crate::window_func::testing::observe(Some(service_start_stop_dirty));
 
@@ -1383,11 +1402,11 @@ mod controller {
             unsafe {
                 let r = &mut *f.record;
                 r.tile = VEHICLE_TILE;
-                r.dest_tile = TileIndex(42);
+                r.dest_tile = TileIndex::from_base(42);
                 r.cur_speed = 0;
                 (*r.ground).flags = 0;
                 (*orders).current_order.write(crate::orders::Order {
-                    r#type: OrderType::OT_NOTHING.0,
+                    r#type: OrderType::OT_NOTHING.to_underlying(),
                     flags: 0,
                     dest: 0,
                     refit_cargo: 0,
@@ -1396,7 +1415,7 @@ mod controller {
                     max_speed: 0,
                 });
             }
-            f.state.fields.state = Trackdir::TRACKDIR_X_NE.0;
+            f.state.fields.state = Trackdir::TRACKDIR_X_NE.to_underlying();
             let part = f.part();
             f.game().check_if_road_veh_needs_service(part);
             // SAFETY: The fixture's live record.
@@ -1404,35 +1423,35 @@ mod controller {
         };
 
         /* The depot one tile on costs 100. */
-        SERVICE_DEPOT.set(TileIndex(VEHICLE_TILE.0 - 1));
+        SERVICE_DEPOT.set(TileIndex::from_base(VEHICLE_TILE.base() - 1));
         assert_eq!(
             day(&mut f, 99),
-            TileIndex(42),
+            TileIndex::from_base(42),
             "a penalty below the depot's cost"
         );
         assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (0, 0));
         assert_eq!(
             day(&mut f, 100),
-            TileIndex(VEHICLE_TILE.0 - 1),
+            TileIndex::from_base(VEHICLE_TILE.base() - 1),
             "a penalty covering it"
         );
         assert_eq!((DEPOT_ORDERS.get(), FOLLOWED.get()), (1, 0));
 
         /* The depot three tiles on costs 300. */
         road(
-            &mut base[VEHICLE_TILE.0 as usize - 1],
-            crate::road_type::RoadBits::ROAD_X.0,
+            &mut base[VEHICLE_TILE.base() as usize - 1],
+            crate::road_type::RoadBits::ROAD_X.to_underlying(),
         );
         road(
-            &mut base[VEHICLE_TILE.0 as usize - 2],
-            crate::road_type::RoadBits::ROAD_X.0,
+            &mut base[VEHICLE_TILE.base() as usize - 2],
+            crate::road_type::RoadBits::ROAD_X.to_underlying(),
         );
-        road(&mut base[VEHICLE_TILE.0 as usize - 3], depot);
+        road(&mut base[VEHICLE_TILE.base() as usize - 3], depot);
         install(&base);
-        SERVICE_DEPOT.set(TileIndex(VEHICLE_TILE.0 - 3));
+        SERVICE_DEPOT.set(TileIndex::from_base(VEHICLE_TILE.base() - 3));
         assert_eq!(
             day(&mut f, 150),
-            TileIndex(42),
+            TileIndex::from_base(42),
             "the search stops at its limit"
         );
         assert_eq!(
@@ -1445,7 +1464,7 @@ mod controller {
         let unlimited = f.game().find_closest_road_depot(part, 0);
         assert_eq!(
             (unlimited.tile, unlimited.best_length),
-            (TileIndex(VEHICLE_TILE.0 - 3), 300),
+            (TileIndex::from_base(VEHICLE_TILE.base() - 3), 300),
             "an unlimited search reaches the depot"
         );
         assert!(

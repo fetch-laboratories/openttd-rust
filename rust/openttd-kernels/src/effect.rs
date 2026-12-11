@@ -744,7 +744,7 @@ struct EffectProcs {
 }
 
 /// Per-`EffectVehicleType` handling.
-static EFFECT_PROCS: [EffectProcs; EffectVehicleType::EV_END.0 as usize] = {
+static EFFECT_PROCS: [EffectProcs; EffectVehicleType::EV_END.to_underlying() as usize] = {
     const fn p(
         init_proc: fn(EffectVehicle, &Tables),
         tick_proc: fn(EffectVehicle, &Tables) -> bool,
@@ -825,18 +825,18 @@ pub(crate) fn create_effect_vehicle(
         record: allocation.record,
         owner: StateRef(allocation.owner),
     };
-    v.record.set_subtype(r#type.0);
+    v.record.set_subtype(r#type.to_underlying());
     v.record.set_x_pos(x);
     v.record.set_y_pos(y);
     v.record.set_z_pos(z);
-    v.record.set_tile(TileIndex(0));
+    v.record.set_tile(TileIndex::from_base(0));
     (tables.vehicles.update_delta)(v.record);
     v.record
         .set_vehstatus(crate::vehicle_base::VehStates::from_element(
             crate::vehicle_base::VehState::Unclickable,
         ));
 
-    (EFFECT_PROCS[usize::from(r#type.0)].init_proc)(v, &tables);
+    (EFFECT_PROCS[usize::from(r#type.to_underlying())].init_proc)(v, &tables);
 
     v.update_position_and_viewport(&tables);
 
@@ -905,7 +905,12 @@ fn shell_or_null(v: Option<EffectVehicle>) -> *mut c_void {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_effect_create(x: i32, y: i32, z: i32, r#type: u8) -> *mut c_void {
-    shell_or_null(create_effect_vehicle(x, y, z, EffectVehicleType(r#type)))
+    shell_or_null(create_effect_vehicle(
+        x,
+        y,
+        z,
+        EffectVehicleType::from_underlying(r#type),
+    ))
 }
 /// `CreateEffectVehicleAbove`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
@@ -920,7 +925,7 @@ pub extern "C" fn openttd_rust_effect_create_above(
         x,
         y,
         z,
-        EffectVehicleType(r#type),
+        EffectVehicleType::from_underlying(r#type),
     ))
 }
 /// `CreateEffectVehicleRel`, for `src/effectvehicle.cpp`.
@@ -938,7 +943,7 @@ pub extern "C" fn openttd_rust_effect_create_rel(
         x,
         y,
         z,
-        EffectVehicleType(r#type),
+        EffectVehicleType::from_underlying(r#type),
     ))
 }
 
@@ -1085,7 +1090,7 @@ mod tests {
     }
     extern "C" fn industry_gfx(tile: u32) -> u16 {
         observe(|o| o.industry_gfx.push(tile));
-        IndustryGfx::GFX_BUBBLE_GENERATOR.0
+        IndustryGfx::GFX_BUBBLE_GENERATOR.base()
     }
     extern "C" fn play_sound(_: VehicleRef, sound: u16) {
         observe(|o| o.sounds.push(sound));
@@ -1118,9 +1123,9 @@ mod tests {
             (0..SIZE)
                 .map(|tile| BaseTileLayout {
                     kind: if Some(tile) == industry {
-                        TileType::MP_INDUSTRY.0 << 4
+                        TileType::MP_INDUSTRY.to_underlying() << 4
                     } else {
-                        TileType::MP_CLEAR.0 << 4
+                        TileType::MP_CLEAR.to_underlying() << 4
                     },
                     height: 0,
                     m2: 0,
@@ -1179,7 +1184,7 @@ mod tests {
             std::ptr::null_mut(),
             VehicleType::VEH_EFFECT,
         ));
-        record.set_subtype(EffectVehicleType::EV_BUBBLE.0);
+        record.set_subtype(EffectVehicleType::EV_BUBBLE.to_underlying());
         record.set_x_pos(x);
         record.set_y_pos(y);
         record.set_z_pos(z);
@@ -1212,7 +1217,7 @@ mod tests {
                 assert_eq!(o.industry_gfx, asked);
                 assert_eq!(
                     o.sounds,
-                    [SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS).0]
+                    [SoundID::from(SoundFx::SND_31_BUBBLE_GENERATOR_SUCCESS).base()]
                 );
                 assert_eq!(o.sprite, SPR_BUBBLE_0 + 0xA);
             });

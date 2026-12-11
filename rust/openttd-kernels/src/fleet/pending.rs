@@ -34,7 +34,7 @@ use std::collections::BTreeMap;
 
 /// `SetCurrentCompany`, through the command table's finance owner.
 fn set_current_company(finance: &crate::company::FinanceServices, company: CompanyID) {
-    (finance.set_current_company)(company.0);
+    (finance.set_current_company)(company.base());
 }
 
 /// `_vehicles_to_autoreplace`: the vehicles to autoreplace at the end of the tick, each with
@@ -85,7 +85,7 @@ pub(crate) unsafe fn add(index: VehicleID, leave_depot: bool) {
     reason = "the process-wide pending map, under the module contract"
 )]
 unsafe fn for_each_pending(mut action: impl FnMut(VehicleID, bool)) {
-    let mut from = VehicleID(0);
+    let mut from = VehicleID::from_base(0);
     loop {
         // SAFETY: The caller's serialized access; the borrow ends before `action` runs.
         let item = unsafe {
@@ -97,7 +97,7 @@ unsafe fn for_each_pending(mut action: impl FnMut(VehicleID, bool)) {
         let Some((id, leave)) = item else {
             break;
         };
-        from = VehicleID(id.0 + 1);
+        from = VehicleID::from_base(id.base() + 1);
         action(id, leave);
     }
 }
@@ -175,7 +175,7 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                 crate::fleet::transactions::command(
                     base,
                     res,
-                    TileIndex(0),
+                    TileIndex::from_base(0),
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |flags| {
                         super::transactions::cmd_autoreplace_vehicle(
@@ -217,14 +217,14 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                 let headline = if error_message == STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT {
                     crate::strings_func::get_encoded_string(
                         error_message,
-                        &[Integer(u64::from(id.0))],
+                        &[Integer(u64::from(id.base()))],
                     )
                 } else {
                     crate::strings_func::get_encoded_string(
                         STR_NEWS_VEHICLE_AUTORENEW_FAILED,
                         &[
-                            Integer(u64::from(id.0)),
-                            Integer(u64::from(error_message.0)),
+                            Integer(u64::from(id.base())),
+                            Integer(u64::from(error_message.base())),
                             Empty,
                         ],
                     )
@@ -260,19 +260,19 @@ mod tests {
         unsafe { openttd_rust_fleet_pending_clear() };
         for (id, leave) in [(5, true), (3, false), (7, true)] {
             // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
-            unsafe { add(VehicleID(id), leave) };
+            unsafe { add(VehicleID::from_base(id), leave) };
         }
         let mut trace = Vec::new();
         // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
         unsafe {
             for_each_pending(|id, leave| {
-                trace.push((id.0, leave));
-                if id == VehicleID(5) {
-                    add(VehicleID(9), true);
-                    add(VehicleID(2), true);
-                    add(VehicleID(5), false);
+                trace.push((id.base(), leave));
+                if id == VehicleID::from_base(5) {
+                    add(VehicleID::from_base(9), true);
+                    add(VehicleID::from_base(2), true);
+                    add(VehicleID::from_base(5), false);
                 }
-                if id == VehicleID(9) {
+                if id == VehicleID::from_base(9) {
                     add(VehicleID::INVALID, false);
                 }
             });
@@ -291,11 +291,11 @@ mod tests {
         // SAFETY: Serialized by `TEST_LOCK`; no map borrow is held across the calls.
         unsafe {
             assert_eq!(
-                (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID(2)),
+                (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID::from_base(2)),
                 Some(&true)
             );
             assert_eq!(
-                (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID(5)),
+                (&*VEHICLES_TO_AUTOREPLACE.get()).get(&VehicleID::from_base(5)),
                 Some(&false)
             );
             openttd_rust_fleet_pending_clear();

@@ -70,7 +70,9 @@ pub(crate) fn clear_tile_clear(
     // `clear_price_table[ground]` reads past the table for the grounds 6 and 7, which no map
     // holds; the checked index stops there instead.
     if world.asserted(|m| is_snow_tile(m, tile)) {
-        out.add_money(price(CLEAR_PRICE_TABLE[usize::from(ground.0)]));
+        out.add_money(price(
+            CLEAR_PRICE_TABLE[usize::from(ground.to_underlying())],
+        ));
         /* Add a little more for removing snow. */
         // Money subtraction saturates before conversion to int64 for std::abs.
         out.add_money(
@@ -79,7 +81,9 @@ pub(crate) fn clear_tile_clear(
                 .wrapping_abs(),
         );
     } else if ground != ClearGround::CLEAR_GRASS || density != 0 {
-        out.add_money(price(CLEAR_PRICE_TABLE[usize::from(ground.0)]));
+        out.add_money(price(
+            CLEAR_PRICE_TABLE[usize::from(ground.to_underlying())],
+        ));
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -99,8 +103,8 @@ pub unsafe extern "C" fn openttd_rust_clear_tile(
 ) {
     clear_tile_clear(
         crate::services::Cost(out, costs),
-        TileIndex(tile),
-        DoCommandFlags(flags),
+        TileIndex::from_base(tile),
+        DoCommandFlags::from_base(flags),
         s,
     );
 }
@@ -119,11 +123,11 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
     // SAFETY: as above.
     let clear = unsafe { &*water.clear };
     (clear.make_clear)(
-        tile.0,
+        tile.base(),
         ClearGround::CLEAR_GRASS,
         if crate::genworld::generating() { 3 } else { 0 },
     );
-    (s.mark_dirty)(tile.0);
+    (s.mark_dirty)(tile.base());
     if remove {
         // SAFETY: the native getter supplies the process-lifetime station table.
         unsafe { crate::station_cmd::remove_docking_tile((s.station_commands)(), tile) };
@@ -142,7 +146,7 @@ pub(crate) fn do_clear_square(tile: TileIndex, s: &Services) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_clear_square(tile: u32, s: *const Services) {
     // SAFETY: the caller's contract.
-    do_clear_square(TileIndex(tile), unsafe { &*s });
+    do_clear_square(TileIndex::from_base(tile), unsafe { &*s });
 }
 
 /// Landscape branch witnesses, also hit by the water and station loops.
@@ -292,7 +296,7 @@ impl<'a> TileLoop<'a> {
             .tile_offs_by_diag_dir(dir, self.check())
     }
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.s().mark_dirty)(tile.0);
+        (self.s().mark_dirty)(tile.base());
     }
     fn get_snow_line(&self) -> i32 {
         i32::from(crate::snow_line::get_snow_line(self.s()))
@@ -353,7 +357,7 @@ fn update_fence(c: &TileLoop<'_>, field: FieldTile<'_>, dir: DiagDirection) -> b
     {
         return false;
     }
-    (c.s().set_fence)(tile.0, dir, 3);
+    (c.s().set_fence)(tile.base(), dir, 3);
     true
 }
 
@@ -369,7 +373,7 @@ fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
         /* At or above the snow line, make snow tile if needed. */
         if k >= 0 {
             /* Snow density is started at 0 so that it can gradually reach the required density. */
-            (c.s().make_snow)(tile.0, 0);
+            (c.s().make_snow)(tile.base(), 0);
             hit(Witness::SnowStart);
             c.mark_tile_dirty_by_tile(tile);
         }
@@ -385,7 +389,7 @@ fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
         if k >= 0 {
             return;
         }
-        (c.clear().clear_snow)(tile.0);
+        (c.clear().clear_snow)(tile.base());
         hit(Witness::SnowClear);
     } else {
         let d = if current_density < req_density { 1 } else { -1 };
@@ -400,8 +404,10 @@ fn tile_loop_clear_alps(c: &TileLoop<'_>, clear: ClearTile<'_>) {
 #[inline]
 fn neighbour_is_normal(c: &TileLoop<'_>, tile: TileIndex) -> bool {
     let w = &c.world;
-    for dir in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-        let t = c.neighbour(tile, DiagDirection(dir));
+    for dir in
+        DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
+    {
+        let t = c.neighbour(tile, DiagDirection::from_underlying(dir));
         if !w.is_valid_tile(t) {
             continue;
         }
@@ -488,7 +494,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                     clear.add_clear_counter(1);
                     return;
                 }
-                (c.clear().set_counter)(tile.0, 0);
+                (c.clear().set_counter)(tile.base(), 0);
                 clear.add_clear_density(1);
             }
         }
@@ -504,7 +510,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                 clear.add_clear_counter(1);
                 return;
             }
-            (c.clear().set_counter)(tile.0, 0);
+            (c.clear().set_counter)(tile.base(), 0);
 
             // `SetClearCounter` wrote `m5`: the field proof is taken again.
             let field = clear.field();
@@ -512,13 +518,13 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
                 && field.get_field_type() >= 7
             {
                 /* This farmfield is no longer farmfield, so make it grass again */
-                (c.clear().make_clear)(tile.0, ClearGround::CLEAR_GRASS, 2);
+                (c.clear().make_clear)(tile.base(), ClearGround::CLEAR_GRASS, 2);
                 hit(Witness::FieldOrphan);
             } else {
                 let mut field_type = field.get_field_type();
                 field_type = if field_type < 8 { field_type + 1 } else { 0 };
                 hit(Witness::FieldCycle);
-                (c.clear().set_field)(tile.0, field_type);
+                (c.clear().set_field)(tile.base(), field_type);
             }
         }
 
@@ -557,11 +563,13 @@ fn fence_ground(c: &TileLoop<'_>, tile: TileIndex) -> RailGroundType {
     let owner = w.owner(tile);
     let mut fences = DiagDirections::EMPTY;
 
-    for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
-        let d = DiagDirection(d);
+    for d in
+        DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
+    {
+        let d = DiagDirection::from_underlying(d);
 
         /* Track bit on this edge => no fence. */
-        if rail & DIR_TO_TRACKBITS[usize::from(d.0)] != TrackBits::TRACK_BIT_NONE {
+        if rail & DIR_TO_TRACKBITS[usize::from(d.to_underlying())] != TrackBits::TRACK_BIT_NONE {
             continue;
         }
 
@@ -572,7 +580,7 @@ fn fence_ground(c: &TileLoop<'_>, tile: TileIndex) -> RailGroundType {
             || w.kind(tile2) == TileType::MP_HOUSE
             || w.kind(tile2) == TileType::MP_INDUSTRY
             || w.kind(tile2) == TileType::MP_ROAD
-            || (w.kind(tile2) == TileType::MP_OBJECT && !(leaves.owned_land)(tile2.0))
+            || (w.kind(tile2) == TileType::MP_OBJECT && !(leaves.owned_land)(tile2.base()))
             || w.kind(tile2) == TileType::MP_TUNNELBRIDGE
             || !w.is_tile_owner(tile2, owner)
         {
@@ -659,9 +667,9 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
                     }
 
                     half = crate::math::is_inside_mm(
-                        usize::from(f.0),
-                        usize::from(Foundation::FOUNDATION_STEEP_BOTH.0),
-                        usize::from(Foundation::FOUNDATION_HALFTILE_N.0) + 1,
+                        usize::from(f.to_underlying()),
+                        usize::from(Foundation::FOUNDATION_STEEP_BOTH.to_underlying()),
+                        usize::from(Foundation::FOUNDATION_HALFTILE_N.to_underlying()) + 1,
                     );
                 } else {
                     /* is the depot on a non-flat tile? */
@@ -701,7 +709,7 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
     };
 
     if old_ground != new_ground {
-        (leaves.set_ground)(tile.0, new_ground);
+        (leaves.set_ground)(tile.base(), new_ground);
         hit(Witness::RailGround);
         c.mark_tile_dirty_by_tile(tile);
     }
@@ -712,7 +720,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
     let w = &c.world;
     // SAFETY: the batch's table is immutable and lives for the process.
     let t = unsafe { &*c.ground.tunnel };
-    let snow_or_desert = (t.snow_or_desert)(tile.0);
+    let snow_or_desert = (t.snow_or_desert)(tile.base());
     match c.landscape() {
         LandscapeType::Arctic => {
             /* As long as we do not have a snow density, we want to use the density
@@ -724,7 +732,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
                 w.tile_z(tile)
             };
             if snow_or_desert != (z > c.get_snow_line()) {
-                (t.set_snow_or_desert)(tile.0, !snow_or_desert);
+                (t.set_snow_or_desert)(tile.base(), !snow_or_desert);
                 hit(Witness::TunnelGround);
                 c.mark_tile_dirty_by_tile(tile);
             }
@@ -733,7 +741,7 @@ pub(crate) fn tile_loop_tunnel_bridge(c: &TileLoop<'_>, tile: TileIndex) {
         LandscapeType::Tropic
             if c.get_tropic_zone(tile) == TropicZone::TROPICZONE_DESERT && !snow_or_desert =>
         {
-            (t.set_snow_or_desert)(tile.0, true);
+            (t.set_snow_or_desert)(tile.base(), true);
             hit(Witness::TunnelGround);
             c.mark_tile_dirty_by_tile(tile);
         }
@@ -766,9 +774,9 @@ const TOWN_ROAD_TYPES_2: [[Roadside; 2]; crate::house::NUM_HOUSE_ZONES as usize]
 fn adjust_road_ground_type(c: &TileLoop<'_>, tile: TileIndex, grp: HouseZone) {
     let w = &c.world;
     let new_rs = if c.landscape() == LandscapeType::Toyland {
-        TOWN_ROAD_TYPES_2[usize::from(grp.0)]
+        TOWN_ROAD_TYPES_2[usize::from(grp.to_underlying())]
     } else {
-        TOWN_ROAD_TYPES[usize::from(grp.0)]
+        TOWN_ROAD_TYPES[usize::from(grp.to_underlying())]
     };
     let mut cur_rs = w.get_roadside(tile);
 
@@ -865,17 +873,17 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
             } else {
                 w.tile_z(tile)
             };
-            if (leaves.snow_or_desert)(tile.0) != (tile_z > c.get_snow_line()) {
-                (leaves.toggle_snow_or_desert)(tile.0);
+            if (leaves.snow_or_desert)(tile.base()) != (tile_z > c.get_snow_line()) {
+                (leaves.toggle_snow_or_desert)(tile.base());
                 c.mark_tile_dirty_by_tile(tile);
             }
         }
 
         LandscapeType::Tropic
             if c.get_tropic_zone(tile) == TropicZone::TROPICZONE_DESERT
-                && !(leaves.snow_or_desert)(tile.0) =>
+                && !(leaves.snow_or_desert)(tile.base()) =>
         {
-            (leaves.toggle_snow_or_desert)(tile.0);
+            (leaves.toggle_snow_or_desert)(tile.base());
             c.mark_tile_dirty_by_tile(tile);
         }
 
@@ -905,7 +913,7 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
                         || grp != HouseZone::TownEdge)
                     && w.is_normal_road(tile)
                     && !crate::bitmath_func::has_at_most_one_bit(u64::from(
-                        w.get_all_road_bits(tile).0,
+                        w.get_all_road_bits(tile).to_underlying(),
                     ))
                     && crate::movement::get_foundation_slope(s, tile).0 == Slope::SLOPE_FLAT
                     && crate::vehicle::occupancy::ensure_no_vehicle_on_ground(w, tile).is_none()
@@ -916,8 +924,10 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
 
                     if c.sound_ambient() {
                         (s.play_sound)(
-                            tile.0,
-                            u16::from(crate::sound_type::SoundFx::SND_21_ROAD_WORKS.0),
+                            tile.base(),
+                            u16::from(
+                                crate::sound_type::SoundFx::SND_21_ROAD_WORKS.to_underlying(),
+                            ),
                         );
                     }
                     let _ = crate::effect::create_effect_vehicle_above(
@@ -971,23 +981,23 @@ pub(crate) unsafe fn abi_calls(calls: *const ABICalls) -> u8 {
     let foundation = (c.foundation)();
     u8::from(
         foundation.z == 123_456
-            && foundation.slope.0 == 234
+            && foundation.slope.to_underlying() == 234
             && (c.enums)(
-                ClearGround(240),
-                RailGroundType(239),
-                Slope(238),
-                TrackBits(237),
-                crate::track_type::Track(227),
-                Foundation(228),
-                Roadside(229),
-                RoadBits(230),
-                RoadType(231),
-                crate::tree_map::TreeGround(232),
-                WaterClass(233),
-                crate::water::FloodingBehaviour(234),
-                DiagDirection(235),
-                LandscapeType(236),
-                crate::vehicle_type::VehicleType(226),
+                ClearGround::from_underlying(240),
+                RailGroundType::from_underlying(239),
+                Slope::from_underlying(238),
+                TrackBits::from_underlying(237),
+                crate::track_type::Track::from_underlying(227),
+                Foundation::from_underlying(228),
+                Roadside::from_underlying(229),
+                RoadBits::from_underlying(230),
+                RoadType::from_underlying(231),
+                crate::tree_map::TreeGround::from_underlying(232),
+                WaterClass::from_underlying(233),
+                crate::water::FloodingBehaviour::from_underlying(234),
+                DiagDirection::from_underlying(235),
+                LandscapeType::from_underlying(236),
+                crate::vehicle_type::VehicleType::from_underlying(226),
             ),
     )
 }
@@ -1049,7 +1059,7 @@ mod tests {
         fn new(kind: TileType) -> Self {
             let mut tiles: Vec<_> = (0..64 * 64)
                 .map(|_| BaseTileLayout {
-                    kind: kind.0 << 4,
+                    kind: kind.to_underlying() << 4,
                     height: 0,
                     m1: 0,
                     m2: 0,
@@ -1118,7 +1128,7 @@ mod tests {
             crate::trees::LoopSettings {
                 size_x: 64,
                 climate: landscape,
-                extra: crate::trees::ExtraTreePlacement(0),
+                extra: crate::trees::ExtraTreePlacement::from_underlying(0),
                 ambient: false,
                 ambient_callback: false,
             },
@@ -1132,8 +1142,8 @@ mod tests {
     fn update_fences_on_a_grass_tile_reports_each_failed_assertion() {
         FAILED.set(0);
         let mut map = Map::new(TileType::MP_CLEAR);
-        let tile = TileIndex(5 * 64 + 5);
-        let t = tile.0 as usize;
+        let tile = TileIndex::from_base(5 * 64 + 5);
+        let t = tile.base() as usize;
         map.tiles[t].m3 = 1 << 5;
         map.tiles[t].m4 = 1 << 5 | 1 << 2;
         map.extended[t].m6 = 1 << 2;
@@ -1150,11 +1160,11 @@ mod tests {
     fn clear_tile_loop_on_another_tile_type_reports_each_failed_assertion() {
         FAILED.set(0);
         let map = Map::new(TileType::MP_ROAD);
-        let tile = TileIndex(13 * 64 + 13);
+        let tile = TileIndex::from_base(13 * 64 + 13);
         let c = tile_loop(shared(), LandscapeType::Temperate);
         tile_loop_clear::<false>(&c, tile);
         assert_eq!(FAILED.get(), 5);
-        assert_eq!(map.tiles[tile.0 as usize].m5, 1 << 5);
+        assert_eq!(map.tiles[tile.base() as usize].m5, 1 << 5);
     }
 
     /// `TileLoopClearDesert` turns a grass tile of density 0 in the desert zone, whose four
@@ -1166,15 +1176,15 @@ mod tests {
         FAILED.set(0);
         let mut map = Map::new(TileType::MP_CLEAR);
         for tile in &mut map.tiles {
-            tile.kind |= TropicZone::TROPICZONE_DESERT.0;
+            tile.kind |= TropicZone::TROPICZONE_DESERT.to_underlying();
         }
-        let tile = TileIndex(17 * 64 + 17);
+        let tile = TileIndex::from_base(17 * 64 + 17);
         let c = tile_loop(shared(), LandscapeType::Tropic);
         tile_loop_clear::<false>(&c, tile);
         assert_eq!(FAILED.get(), 0);
         assert_eq!(
-            map.tiles[tile.0 as usize].m5,
-            ClearGround::CLEAR_DESERT.0 << 2 | 3
+            map.tiles[tile.base() as usize].m5,
+            ClearGround::CLEAR_DESERT.to_underlying() << 2 | 3
         );
     }
 
@@ -1184,9 +1194,9 @@ mod tests {
     fn clear_tile_loop_advances_a_fenced_field_counter() {
         FAILED.set(0);
         let mut map = Map::new(TileType::MP_CLEAR);
-        let tile = TileIndex(21 * 64 + 21);
-        let t = tile.0 as usize;
-        let fields = ClearGround::CLEAR_FIELDS.0 << 2 | 3;
+        let tile = TileIndex::from_base(21 * 64 + 21);
+        let t = tile.base() as usize;
+        let fields = ClearGround::CLEAR_FIELDS.to_underlying() << 2 | 3;
         map.tiles[t].m5 = 2 << 5 | fields;
         map.tiles[t].m3 = 1 << 5;
         map.tiles[t].m4 = 1 << 5 | 1 << 2;
@@ -1207,18 +1217,18 @@ mod tests {
     fn road_works_report_the_failed_roadside_assertions_and_continue() {
         FAILED.set(0);
         let mut map = Map::new(TileType::MP_ROAD);
-        let tile = TileIndex(7 * 64 + 7);
-        let t = tile.0 as usize;
+        let tile = TileIndex::from_base(7 * 64 + 7);
+        let t = tile.base() as usize;
         let c = tile_loop(shared(), LandscapeType::Temperate);
-        let roadside = |map: &Map| Roadside((map.extended[t].m6 >> 3) & 7);
+        let roadside = |map: &Map| Roadside::from_underlying((map.extended[t].m6 >> 3) & 7);
 
-        map.extended[t].m6 = Roadside::GrassRoadWorks.0 << 3;
+        map.extended[t].m6 = Roadside::GrassRoadWorks.to_underlying() << 3;
         c.world
             .asserted(|m| crate::road_map::start_road_works(m, tile));
         assert_eq!(FAILED.get(), 1);
         assert_eq!(roadside(&map), Roadside::PavedRoadWorks);
 
-        map.extended[t].m6 = Roadside::Grass.0 << 3;
+        map.extended[t].m6 = Roadside::Grass.to_underlying() << 3;
         map.extended[t].m7 = 0xf9;
         c.world
             .asserted(|m| crate::road_map::terminate_road_works(m, tile));
@@ -1232,8 +1242,8 @@ mod tests {
     #[test]
     fn road_works_counter_wraps_within_its_four_bits() {
         let mut map = Map::new(TileType::MP_ROAD);
-        let tile = TileIndex(11 * 64 + 11);
-        let t = tile.0 as usize;
+        let tile = TileIndex::from_base(11 * 64 + 11);
+        let t = tile.base() as usize;
         let c = tile_loop(shared(), LandscapeType::Temperate);
         for (before, after, last) in [(0x8f, 0x80, false), (0x9e, 0x9f, true), (0x00, 0x01, false)]
         {
@@ -1276,8 +1286,8 @@ mod tests {
             [P, B, L, L, B],
         ];
         let mut map = Map::new(TileType::MP_ROAD);
-        let tile = TileIndex(9 * 64 + 9);
-        let t = tile.0 as usize;
+        let tile = TileIndex::from_base(9 * 64 + 9);
+        let t = tile.base() as usize;
         let s = shared();
         for (landscape, expected) in [
             (LandscapeType::Temperate, temperate),
@@ -1286,10 +1296,14 @@ mod tests {
             let c = tile_loop(s, landscape);
             for (grp, row) in expected.iter().enumerate() {
                 for (current, after) in CURRENT.iter().zip(row) {
-                    map.extended[t].m6 = current.0 << 3;
-                    adjust_road_ground_type(&c, tile, HouseZone(u8::try_from(grp).unwrap()));
+                    map.extended[t].m6 = current.to_underlying() << 3;
+                    adjust_road_ground_type(
+                        &c,
+                        tile,
+                        HouseZone::from_underlying(u8::try_from(grp).unwrap()),
+                    );
                     assert_eq!(
-                        Roadside((map.extended[t].m6 >> 3) & 7),
+                        Roadside::from_underlying((map.extended[t].m6 >> 3) & 7),
                         *after,
                         "{landscape:?} group {grp} from {current:?}"
                     );

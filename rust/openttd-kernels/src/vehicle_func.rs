@@ -16,7 +16,7 @@ use crate::vehicle_type::VehicleType;
 
 /// `VEHICLE_PROFIT_MIN_AGE`: only vehicles older than this have a meaningful profit.
 pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
-    crate::timer_game_economy::EconomyDate(
+    crate::timer_game_economy::EconomyDate::from_base(
         crate::timer_game_calendar::CalendarTime::DAYS_IN_YEAR * 2,
     );
 
@@ -71,7 +71,7 @@ pub(crate) fn can_engine_use_station(
                 // `GetFTA()`, then the flag the engine selects, then its test.
                 let fta = crate::station_base::station_airport_get_fta(st.cast_mut(), s);
                 let flag = if EngineRef::of(e).aircraft_veh_info().subtype()
-                    & AircraftSubTypeBits::AIR_CTOL.0
+                    & AircraftSubTypeBits::AIR_CTOL.to_underlying()
                     != 0
                 {
                     AirportFTAClassFlag::AIRPLANES

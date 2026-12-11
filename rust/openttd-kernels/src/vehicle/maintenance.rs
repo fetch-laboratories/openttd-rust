@@ -169,8 +169,8 @@ fn needs_autorenewing<const C: bool>(
         return false;
     }
     if svc!(C, VehicleRef::age, v, r)
-        .0
-        .wrapping_sub(svc!(C, VehicleRef::max_age, v, r).0)
+        .base()
+        .wrapping_sub(svc!(C, VehicleRef::max_age, v, r).base())
         < i32::from(svc!(C, companies.engine_renew_months, c)) * 30
     {
         return false;
@@ -282,9 +282,9 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
         branch!(C, VEHICLE_MAINT_DAYS);
         let interval = i32::from(svc!(C, VehicleRef::get_service_interval, v, r));
         if svc!(C, VehicleRef::date_of_last_service, v, r)
-            .0
+            .base()
             .wrapping_add(interval)
-            >= economy_date().0
+            >= economy_date().base()
         {
             return false;
         }
@@ -330,7 +330,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             if new_engine == EngineID::INVALID {
                 break 'check;
             }
-            let engine = svc!(C, capabilities.engine, new_engine.0);
+            let engine = svc!(C, capabilities.engine, new_engine.base());
             if !crate::vehicle::EngineRef::of(engine)
                 .company_avail()
                 .test(v.owner())
@@ -350,18 +350,18 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                     true,
                 );
             // Is there anything to refit?
-            if union_mask.0 != 0 {
+            if union_mask.base() != 0 {
                 let mut cargo_type = CargoType::INVALID_CARGO;
                 let cargo_mask = crate::engine_capabilities::get_cargo_types_of_articulated_vehicle(
                     capabilities,
                     v,
                     Some(&mut cargo_type),
                 );
-                if has_at_most_one_bit(cargo_mask.0) {
+                if has_at_most_one_bit(cargo_mask.base()) {
                     // Did the old vehicle carry anything?
                     if is_valid_cargo_type(cargo_type) {
                         // We can't refit the vehicle to carry the cargo we want.
-                        if !has_bit64(available_cargo_types.0, cargo_type.0) {
+                        if !has_bit64(available_cargo_types.base(), cargo_type.base()) {
                             break 'check;
                         }
                     }
@@ -371,7 +371,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                             capabilities,
                             new_engine,
                         );
-                    if cargo_mask.0 & new_engine_default_cargoes.0 != cargo_mask.0 {
+                    if cargo_mask.base() & new_engine_default_cargoes.base() != cargo_mask.base() {
                         // We cannot refit to mixed cargoes in an automated way.
                         break 'check;
                     }
@@ -384,7 +384,8 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             // We want 2*(the price of the new vehicle) without looking at the value of the
             // vehicle we are going to sell.
             pending_replace = true;
-            let engine = crate::vehicle::EngineRef::of(svc!(C, capabilities.engine, new_engine.0));
+            let engine =
+                crate::vehicle::EngineRef::of(svc!(C, capabilities.engine, new_engine.base()));
             let cost = crate::engine_capabilities::get_cost(capabilities, engine);
             // `2 * Engine::Get(new_engine)->GetCost()`: the cost's `operator*=` by 2.
             let mut doubled = cost;
@@ -581,7 +582,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                     } else {
                         SoundFx::SND_35_BREAKDOWN_ROADVEHICLE_TOYLAND
                     };
-                    svc!(C, base.play_sound, v, u16::from(sound.0));
+                    svc!(C, base.play_sound, v, u16::from(sound.to_underlying()));
                 }
 
                 if !v.vehstatus().test(VehState::Hidden)
@@ -665,7 +666,7 @@ fn economy_age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices
     if economy_age < EconomyTime::MAX_DATE {
         let economy_age = economy_age + 1;
         svc!(C, VehicleRef::set_economy_age, v, m, economy_age);
-        if v.is_primary_vehicle() && economy_age.0 == VEHICLE_PROFIT_MIN_AGE.0 + 1 {
+        if v.is_primary_vehicle() && economy_age.base() == VEHICLE_PROFIT_MIN_AGE.base() + 1 {
             fleet::vehicle_reached_min_age(m.group(), v);
             branch!(C, VEHICLE_MAINT_PROFIT_AGE);
         }
@@ -695,7 +696,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
 
     let age = calendar_age - svc!(C, VehicleRef::max_age, v, r);
     for i in 0..=4 {
-        if age == date_at_start_of_year(CalendarYear(i)) {
+        if age == date_at_start_of_year(CalendarYear::from_base(i)) {
             let decay = svc!(C, VehicleRef::reliability_spd_dec, v, r);
             svc!(
                 C,
@@ -722,7 +723,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     // Don't warn about vehicles which are non-primary (e.g., part of an articulated vehicle),
     // don't belong to us, are crashed, or are stopped.
     if v.previous().is_some()
-        || v.owner() != CompanyID(svc!(C, shared.local_company))
+        || v.owner() != CompanyID::from_base(svc!(C, shared.local_company))
         || v.vehstatus().any(
             VehStates::from_element(VehState::Crashed)
                 .with(VehStates::from_element(VehState::Stopped)),
@@ -743,11 +744,11 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
         return;
     }
 
-    let str = if age == date_at_start_of_year(CalendarYear(-1)) {
+    let str = if age == date_at_start_of_year(CalendarYear::from_base(-1)) {
         STR_NEWS_VEHICLE_IS_GETTING_OLD
-    } else if age == date_at_start_of_year(CalendarYear(0)) {
+    } else if age == date_at_start_of_year(CalendarYear::from_base(0)) {
         STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD
-    } else if age > date_at_start_of_year(CalendarYear(0))
+    } else if age > date_at_start_of_year(CalendarYear::from_base(0))
         && age.base() % CalendarTime::DAYS_IN_LEAP_YEAR == 0
     {
         STR_NEWS_VEHICLE_IS_GETTING_VERY_OLD_AND
@@ -757,7 +758,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
 
     add_vehicle_advice_news_item(
         AdviceType::VehicleOld,
-        &get_encoded_string(str, &[Integer(u64::from(index.0))]),
+        &get_encoded_string(str, &[Integer(u64::from(index.base()))]),
         index,
     );
     branch!(C, VEHICLE_MAINT_OLD_NEWS);
@@ -1077,14 +1078,16 @@ mod tests {
                 newgrf_vehicle::test_self_scope(ro),
             )
         };
-        assert_eq!(scope.self_type.0, NEW_ID, "the new engine's callback");
+        assert_eq!(scope.self_type.base(), NEW_ID, "the new engine's callback");
         assert_eq!(
             callback,
             crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY
         );
         assert_eq!(
             property,
-            u32::from(crate::newgrf_properties::PropertyID::PROP_ROADVEH_COST_FACTOR.0)
+            u32::from(
+                crate::newgrf_properties::PropertyID::PROP_ROADVEH_COST_FACTOR.to_underlying()
+            )
         );
         read("price");
         let price = PRICE.get();
@@ -1097,7 +1100,7 @@ mod tests {
     extern "C" fn grf_price_shift(_: *const std::ffi::c_void, index: u32) -> i32 {
         assert_eq!(
             index,
-            u32::from(crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.0)
+            u32::from(crate::economy_type::Price::PR_BUILD_VEHICLE_ROAD.to_underlying())
         );
         read("shift");
         0
@@ -1169,7 +1172,10 @@ mod tests {
         v: VehicleRef,
         event: crate::newgrf_sound::VehicleSoundEvent,
     ) -> bool {
-        assert_eq!(event.0, SoundEvent::VSE_BREAKDOWN.0);
+        assert_eq!(
+            event.to_underlying(),
+            SoundEvent::VSE_BREAKDOWN.to_underlying()
+        );
         assert_eq!((v.cur_speed(), v.breakdown_ctr()), (0, 1));
         assert_eq!(native().breakdowns_since_last_service, 255);
         v.set_vehstatus(v.vehstatus().set(VehState::Hidden));
@@ -1350,14 +1356,14 @@ mod tests {
         /// The rule `OLD` to `NEW` in the default group, replacing when old by setting.
         rule: Option<bool>,
     }
-    const OLD: EngineID = EngineID(5);
+    const OLD: EngineID = EngineID::from_base(5);
     /// The new engine's pool index, which its property callback is asked for.
     const NEW_ID: u16 = 123;
-    const NEW: EngineID = EngineID(9);
+    const NEW: EngineID = EngineID::from_base(9);
     thread_local! {
         static OWNER: Cell<Owner> = const {
             Cell::new(Owner {
-                id: CompanyID(0),
+                id: CompanyID::from_base(0),
                 renew: false,
                 months: 0,
                 money: 0,
@@ -1366,10 +1372,10 @@ mod tests {
         };
         static RULE: Cell<crate::fleet::Renew> = const {
             Cell::new(crate::fleet::Renew {
-                from: OLD.0,
-                to: NEW.0,
+                from: OLD.base(),
+                to: NEW.base(),
                 next: ptr::null_mut(),
-                group_id: GroupID::DEFAULT_GROUP.0,
+                group_id: GroupID::DEFAULT_GROUP.base(),
                 replace_when_old: false,
             })
         };
@@ -1389,7 +1395,7 @@ mod tests {
     }
     fn companies() -> &'static Companies {
         extern "C" fn company_of(id: CompanyID) -> *mut OpenTTDCompany {
-            assert_eq!(id, CompanyID(0), "the vehicle's owner");
+            assert_eq!(id, CompanyID::from_base(0), "the vehicle's owner");
             company().cast_mut()
         }
         extern "C" fn company_id(c: *mut OpenTTDCompany) -> CompanyID {
@@ -1444,8 +1450,8 @@ mod tests {
     }
     extern "C" fn company_finances(id: u8) -> *mut crate::company::Finances {
         read("finances");
-        assert_eq!(id, OWNER.get().id.0);
-        if id == CompanyID::SPECTATOR.0 {
+        assert_eq!(id, OWNER.get().id.base());
+        if id == CompanyID::SPECTATOR.base() {
             return ptr::null_mut();
         }
         FINANCES.with(|f| f[ACTIVE.get()])
@@ -1496,7 +1502,7 @@ mod tests {
             // SAFETY: The fresh record this fixture owns.
             unsafe {
                 (*record).engine_type = OLD;
-                (*record).owner = CompanyID(0);
+                (*record).owner = CompanyID::from_base(0);
                 (*record).consist = Box::into_raw(Box::new(Consist {
                     current_order_time: 0,
                     lateness_counter: 0,
@@ -1528,7 +1534,7 @@ mod tests {
             // SAFETY: The fixture's order state.
             unsafe {
                 (*(*self.record).orders).current_order.write(Order {
-                    r#type: kind.0,
+                    r#type: kind.to_underlying(),
                     flags: 0,
                     dest: 0,
                     refit_cargo: 0,
@@ -1564,13 +1570,13 @@ mod tests {
     fn details() -> Window {
         Window::SetWindowDirty(
             WindowClass::WC_VEHICLE_DETAILS,
-            WindowNumber::from(crate::vehicle_type::VehicleID(INDEX)),
+            WindowNumber::from(crate::vehicle_type::VehicleID::from_base(INDEX)),
         )
     }
     fn view() -> Window {
         Window::SetWindowDirty(
             WindowClass::WC_VEHICLE_VIEW,
-            WindowNumber::from(crate::vehicle_type::VehicleID(INDEX)),
+            WindowNumber::from(crate::vehicle_type::VehicleID::from_base(INDEX)),
         )
     }
 
@@ -1638,7 +1644,7 @@ mod tests {
         );
         assert_eq!(crate::window_func::testing::take(), [view(), details()]);
         // A first breakdown since service counts.
-        v.set_vehstatus(VehStates(0));
+        v.set_vehstatus(VehStates::from_base(0));
         set(|n| n.breakdowns_since_last_service = 3);
         assert!(!f.breakdown(VehicleType::VEH_AIRCRAFT, 2, 2, 5));
         assert!(v.vehstatus().test(VehState::AircraftBroken));
@@ -1724,7 +1730,9 @@ mod tests {
     /// `NEW` at 25,600 and the owner company 7 with a million and the rule `OLD` to `NEW`.
     fn due_for_replacement() -> Fixture {
         let f = Fixture::new();
-        crate::timer_game_common::set_economy_date(crate::timer_game_economy::EconomyDate(100));
+        crate::timer_game_common::set_economy_date(
+            crate::timer_game_economy::EconomyDate::from_base(100),
+        );
         set(|n| n.service_interval = 1);
         settings(|s| {
             store(s.no_servicing_if_no_breakdowns, true);
@@ -1736,7 +1744,7 @@ mod tests {
         );
         owner(|o| {
             *o = Owner {
-                id: CompanyID(7),
+                id: CompanyID::from_base(7),
                 money: 1_000_000,
                 months: 0,
                 renew: false,
@@ -1769,7 +1777,7 @@ mod tests {
             for funded in [false, true] {
                 owner(|o| {
                     *o = Owner {
-                        id: CompanyID(7),
+                        id: CompanyID::from_base(7),
                         money: 1_000_000,
                         rule: Some(false),
                         ..*o
@@ -1849,7 +1857,7 @@ mod tests {
         // A replacement only when old waits for the vehicle to be old: no pending replace.
         owner(|o| {
             *o = Owner {
-                id: CompanyID(7),
+                id: CompanyID::from_base(7),
                 money: 1_000_000,
                 months: 0,
                 rule: Some(true),
@@ -1876,7 +1884,8 @@ mod tests {
         // A primary vehicle: a front road vehicle.
         // SAFETY: The fixture's record.
         unsafe {
-            (*f.record).subtype = 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0;
+            (*f.record).subtype =
+                1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
         }
         settings(|s| store(s.old_vehicle_warn, true));
         owner(|o| {
@@ -1909,9 +1918,11 @@ mod tests {
         };
         let advice = |str: crate::strings_type::StringID| {
             vec![(
-                encoded(str.0, &[Param::N(u64::from(INDEX))]),
+                encoded(str.base(), &[Param::N(u64::from(INDEX))]),
                 AdviceType::VehicleOld,
-                crate::news_type::NewsReference::Vehicle(crate::vehicle_type::VehicleID(INDEX)),
+                crate::news_type::NewsReference::Vehicle(
+                    crate::vehicle_type::VehicleID::from_base(INDEX),
+                ),
             )]
         };
         // `DateAtStartOfYear(-1)` is -364: year 0 is a leap year.
@@ -1938,12 +1949,15 @@ mod tests {
             |_| settings(|s| store(s.old_vehicle_warn, true)),
         );
         // Not the local company's.
-        silent(|f| f.set_owner(CompanyID(1)), |f| f.set_owner(CompanyID(0)));
+        silent(
+            |f| f.set_owner(CompanyID::from_base(1)),
+            |f| f.set_owner(CompanyID::from_base(0)),
+        );
         // Stopped or crashed.
         for state in [VehState::Stopped, VehState::Crashed] {
             v.set_vehstatus(VehStates::from_element(state));
             assert_eq!(age(0), []);
-            v.set_vehstatus(VehStates(0));
+            v.set_vehstatus(VehStates::from_base(0));
         }
         // A renew is active while the engine is available to anyone.
         silent(

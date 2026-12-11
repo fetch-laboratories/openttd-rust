@@ -126,22 +126,22 @@ pub unsafe extern "C" fn openttd_rust_ship_state_path(state: *mut ShipState) -> 
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_get_state(state: *const ShipState) -> u8 {
-    read_field!(state, state).0
+    read_field!(state, state).to_underlying()
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_set_state(state: *mut ShipState, value: u8) {
-    write_field!(state, state, TrackBits(value));
+    write_field!(state, state, TrackBits::from_underlying(value));
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_get_rotation(state: *const ShipState) -> u8 {
-    read_field!(state, rotation).0
+    read_field!(state, rotation).to_underlying()
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_set_rotation(state: *mut ShipState, value: u8) {
-    write_field!(state, rotation, Direction(value));
+    write_field!(state, rotation, Direction::from_underlying(value));
 }
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
@@ -339,7 +339,7 @@ impl<'a> Tables<'a> {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.index(self.vs.newgrf())),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
     /// `v->index`.
@@ -459,7 +459,7 @@ fn find_closest_ship_depot(t: &Tables<'_>, v: VehicleRef, max_distance: u32) -> 
     let mut depot = Depot::default();
     while (t.l.next_depot)(first, &raw mut depot) {
         first = u32::from(depot.index) + 1;
-        let tile = TileIndex(depot.xy);
+        let tile = TileIndex::from_base(depot.xy);
         if world.is_ship_depot_tile(tile) && world.is_tile_owner(tile, v.owner()) {
             let dist_sq = map.distance_square(tile, v.tile());
             if dist_sq < best_dist_sq
@@ -511,13 +511,13 @@ fn check_if_ship_needs_service(t: &Tables<'_>, v: Ship) {
     crate::witness::hit(crate::witness::SHIP_AUTO_SERVICE);
 
     crate::orders::current_order(v.v).make_go_to_depot(
-        DestinationID(depot.index),
+        DestinationID::from_base(depot.index),
         OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
         OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
         OrderDepotActionFlags::EMPTY,
         crate::cargo_type::CargoType::CARGO_NO_REFIT,
     );
-    set_dest_tile(v, TileIndex(depot.xy));
+    set_dest_tile(v, TileIndex::from_base(depot.xy));
     t.set_start_stop_dirty(v.v);
 }
 
@@ -651,7 +651,7 @@ pub(crate) fn get_order_station_location(
         crate::base_station_base::xy(st)
     } else {
         crate::orders::increment_real_order_index(v.v, vs.orders());
-        TileIndex(0)
+        TileIndex::from_base(0)
     }
 }
 
@@ -678,14 +678,15 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     /* We are leaving a depot, but have to go to the exact same one; re-enter */
     if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
         && world.is_ship_depot_tile(v.v.tile())
-        && DestinationID((t.ss.depot_index)(v.v.tile().0)) == v.v.current_order().destination()
+        && DestinationID::from_base((t.ss.depot_index)(v.v.tile().base()))
+            == v.v.current_order().destination()
     {
         crate::vehicle::visits::enter_depot(v.v, t.vs.visits());
         return true;
     }
 
     /* Don't leave depot if no destination set */
-    if v.v.dest_tile() == TileIndex(0) {
+    if v.v.dest_tile() == TileIndex::from_base(0) {
         return true;
     }
 
@@ -773,13 +774,16 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut crate::station::BaseS
     let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st.cast());
     /* Check if station was ever visited before */
     // SAFETY: As `had_vehicle_of_type`.
-    if unsafe { *had_vehicle_of_type } & StationHadVehicleOfType::HVOT_SHIP.0 == 0 {
+    if unsafe { *had_vehicle_of_type } & StationHadVehicleOfType::HVOT_SHIP.to_underlying() == 0 {
         // SAFETY: As `had_vehicle_of_type`.
-        unsafe { *had_vehicle_of_type |= StationHadVehicleOfType::HVOT_SHIP.0 };
+        unsafe { *had_vehicle_of_type |= StationHadVehicleOfType::HVOT_SHIP.to_underlying() };
 
         add_vehicle_news_item(
-            &get_encoded_string(STR_NEWS_FIRST_SHIP_ARRIVAL, &[Integer(u64::from(index.0))]),
-            if v.owner().0 == (t.ss.local_company)() {
+            &get_encoded_string(
+                STR_NEWS_FIRST_SHIP_ARRIVAL,
+                &[Integer(u64::from(index.base()))],
+            ),
+            if v.owner().base() == (t.ss.local_company)() {
                 NewsType::ArrivalCompany
             } else {
                 NewsType::ArrivalOther
@@ -803,13 +807,13 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
     let mut path_found = true;
     let mut track;
 
-    if v.v.dest_tile() == TileIndex(0) {
+    if v.v.dest_tile() == TileIndex::from_base(0) {
         /* No destination, don't invoke pathfinder. */
         track = track_bits_to_track(v.state(), check);
         if !is_diagonal_track(track, check) {
             track = track_to_opposite_track(track, check);
         }
-        if !crate::bitmath_func::has_bit(tracks.0, track.0) {
+        if !crate::bitmath_func::has_bit(tracks.to_underlying(), track.to_underlying()) {
             track = find_first_track(tracks);
         }
         path_found = false;
@@ -819,7 +823,7 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
             crate::witness::hit(crate::witness::SHIP_PATH_CACHE);
             track = trackdir_to_track(v.path_back(), check);
 
-            if crate::bitmath_func::has_bit(tracks.0, track.0) {
+            if crate::bitmath_func::has_bit(tracks.to_underlying(), track.to_underlying()) {
                 v.path_pop_back();
                 /* HandlePathfindResult() is not called here because this is not a new pathfinder result. */
                 return track;
@@ -869,8 +873,8 @@ const fn subcoord(x_subcoord: u8, y_subcoord: u8, dir: Direction) -> ShipSubcoor
 /// There will always be three possible tracks going into an adjacent tile via a `Diagdir`,
 /// so each `Diagdir` sub-array will have three valid and three invalid structures per `Track`.
 #[rustfmt::skip]
-const SHIP_SUBCOORD: [[ShipSubcoordData; Track::TRACK_END.0 as usize];
-    DiagDirection::DIAGDIR_END.0 as usize] = {
+const SHIP_SUBCOORD: [[ShipSubcoordData; Track::TRACK_END.to_underlying() as usize];
+    DiagDirection::DIAGDIR_END.to_underlying() as usize] = {
     use Direction as D;
     [
         /* DIAGDIR_NE */
@@ -982,11 +986,13 @@ pub(crate) fn is_ship_destination_tile(
 ) -> bool {
     world.assert_with(|| world.is_docking_tile(tile));
     /* Check each tile adjacent to docking tile. */
-    for d in DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0 {
+    for d in
+        DiagDirection::DIAGDIR_BEGIN.to_underlying()..DiagDirection::DIAGDIR_END.to_underlying()
+    {
         let t = tile
             + world
                 .dimensions
-                .tile_offs_by_diag_dir(DiagDirection(d), |ok| world.check(ok));
+                .tile_offs_by_diag_dir(DiagDirection::from_underlying(d), |ok| world.check(ok));
         if !world.is_valid_tile(t) {
             continue;
         }
@@ -998,7 +1004,7 @@ pub(crate) fn is_ship_destination_tile(
         }
         if world.kind(t) == TileType::MP_INDUSTRY {
             let runtime = crate::newgrf_airport::runtime();
-            let neutral_station = (runtime.commands().neutral_for_tile)(t.0);
+            let neutral_station = (runtime.commands().neutral_for_tile)(t.base());
             if !neutral_station.is_null() && runtime.station_index(neutral_station) == station {
                 return true;
             }
@@ -1040,7 +1046,7 @@ fn reverse_ship_into_trackdir(t: &Tables<'_>, v: Ship, trackdir: Trackdir) {
     ];
     crate::witness::hit(crate::witness::SHIP_REVERSE);
 
-    v.v.set_direction(TRACKDIR_TO_DIRECTION[usize::from(trackdir.0)]);
+    v.v.set_direction(TRACKDIR_TO_DIRECTION[usize::from(trackdir.to_underlying())]);
     t.world()
         .assert_with(|| v.v.direction() != Direction::INVALID_DIR);
     v.set_state(trackdir_bits_to_track_bits(trackdir_to_trackdir_bits(
@@ -1175,7 +1181,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                         if t.water_track_bits(tile, exitdir) == TrackBits::TRACK_BIT_NONE {
                             return reverse_ship(t, v);
                         }
-                    } else if v.v.dest_tile() != TileIndex(0) {
+                    } else if v.v.dest_tile() != TileIndex::from_base(0) {
                         /* We have a target, let's see if we reached it... */
                         if v.v.current_order().is_type(OrderType::OT_GOTO_WAYPOINT)
                             && t.map().distance_manhattan(v.v.dest_tile(), gp.new_tile) <= 3
@@ -1255,7 +1261,8 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                     return reverse_ship(t, v);
                 }
 
-                let b = SHIP_SUBCOORD[usize::from(diagdir.0)][usize::from(track.0)];
+                let b = SHIP_SUBCOORD[usize::from(diagdir.to_underlying())]
+                    [usize::from(track.to_underlying())];
 
                 gp.x = (gp.x & !0xF) | i32::from(b.x_subcoord);
                 gp.y = (gp.y & !0xF) | i32::from(b.y_subcoord);
@@ -1403,7 +1410,7 @@ pub(crate) unsafe fn cmd_build_ship(
         let check = tables.check();
         crate::witness::hit(crate::witness::SHIP_BUILD);
 
-        let company = crate::company_type::CompanyID((base.shared.current_company)());
+        let company = crate::company_type::CompanyID::from_base((base.shared.current_company)());
         v.v.set_owner(company);
         v.v.set_tile(tile);
         let x = (tables.map().tile_x(tile) * TILE_SIZE + TILE_SIZE / 2) as i32;
@@ -1450,7 +1457,7 @@ pub(crate) unsafe fn cmd_build_ship(
         );
         (tables.vs.set_max_age)(
             v.v,
-            crate::engine_capabilities::get_life_length_in_days(refit.capabilities, engine).0,
+            crate::engine_capabilities::get_life_length_in_days(refit.capabilities, engine).base(),
         );
 
         v.set_state(TrackBits::TRACK_BIT_DEPOT);
@@ -1505,7 +1512,11 @@ pub(crate) fn find_closest_depot(t: &Tables<'_>, v: Ship) -> ClosestDepot {
         return ClosestDepot::default();
     };
 
-    ClosestDepot::new(TileIndex(depot.xy), DestinationID(depot.index), false)
+    ClosestDepot::new(
+        TileIndex::from_base(depot.xy),
+        DestinationID::from_base(depot.index),
+        false,
+    )
 }
 
 // The C++ shell's entries. SAFETY for each: the caller holds the game-state mutex and passes
@@ -1569,7 +1580,7 @@ pub unsafe extern "C" fn openttd_rust_ship_cache(
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_ship_destination(v: VehicleRef, tile: u32) {
-    set_dest_tile(Ship::of(v), TileIndex(tile));
+    set_dest_tile(Ship::of(v), TileIndex::from_base(tile));
 }
 /// `Ship::FindClosestDepot`, written to `closest`.
 ///
@@ -1589,8 +1600,8 @@ pub unsafe extern "C" fn openttd_rust_ship_find_depot(
     // SAFETY: As this function's contract.
     unsafe {
         closest.write(crate::vehicle_base::Closest {
-            tile: result.location.0,
-            destination: result.destination.0,
+            tile: result.location.base(),
+            destination: result.destination.base(),
             reverse: u8::from(result.reverse),
             found: u8::from(result.found),
         });
@@ -1607,7 +1618,7 @@ pub unsafe extern "C" fn openttd_rust_ship_station_destination(
 ) -> u32 {
     // SAFETY: As the entries' contract.
     let t = unsafe { Tables::new(&*leaves, &*shared) };
-    get_order_station_location(t.vs, Ship::of(v), StationID(station)).0
+    get_order_station_location(t.vs, Ship::of(v), StationID::from_base(station)).base()
 }
 
 crate::abi::layouts! {

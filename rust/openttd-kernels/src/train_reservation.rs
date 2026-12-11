@@ -175,7 +175,7 @@ impl<'a> Game<'a> {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(self.index(v)),
-            VehicleViewWidgets::WID_VV_START_STOP.0,
+            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
     /// `_settings_game.pf.reserve_paths`.
@@ -259,15 +259,19 @@ impl<'a> Game<'a> {
         trackdir: Trackdir,
         state: SignalState,
     ) {
-        (self.rail().set_signal_state)(tile.0, trackdir.0, state.0);
+        (self.rail().set_signal_state)(
+            tile.base(),
+            trackdir.to_underlying(),
+            state.to_underlying(),
+        );
     }
     /// `HasPbsSignalOnTrackdir(tile, td)`.
     fn has_pbs_signal_on_trackdir(&self, tile: TileIndex, td: Trackdir) -> bool {
-        (self.pbs().0.has_pbs)(tile.0, td.0)
+        (self.pbs().0.has_pbs)(tile.base(), td.to_underlying())
     }
     /// `HasOnewaySignalBlockingTrackdir(tile, td)`.
     fn has_oneway_signal_blocking_trackdir(&self, tile: TileIndex, td: Trackdir) -> bool {
-        (self.pbs().0.blocking)(tile.0, td.0)
+        (self.pbs().0.blocking)(tile.base(), td.to_underlying())
     }
     /// `GetTileRailType(tile)`.
     fn get_tile_rail_type(&self, tile: TileIndex) -> RailType {
@@ -275,19 +279,23 @@ impl<'a> Game<'a> {
     }
     /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
     fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        (self.pbs().0.rail90)(rt1.0, rt2.0, self.forbid_90_deg())
+        (self.pbs().0.rail90)(
+            rt1.to_underlying(),
+            rt2.to_underlying(),
+            self.forbid_90_deg(),
+        )
     }
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
-        (self.rail().depot_reserved)(tile.0)
+        (self.rail().depot_reserved)(tile.base())
     }
     /// `SetDepotReservation(tile, b)`.
     fn set_depot_reservation(&self, tile: TileIndex, b: bool) {
-        (self.pbs().0.set_depot)(tile.0, b);
+        (self.pbs().0.set_depot)(tile.base(), b);
     }
     /// `SetTunnelBridgeReservation(tile, b)`.
     fn set_tunnel_bridge_reservation(&self, tile: TileIndex, b: bool) {
-        (self.pbs().0.set_wormhole)(tile.0, b);
+        (self.pbs().0.set_wormhole)(tile.base(), b);
     }
     /// `TunnelBridgeIsFree(tile, endtile, ignore).Succeeded()`.
     fn tunnel_bridge_is_free(&self, tile: TileIndex, endtile: TileIndex, ignore: Handle) -> bool {
@@ -322,7 +330,7 @@ impl<'a> Game<'a> {
     }
     /// `GetDepotIndex(tile)`.
     fn get_depot_index(&self, tile: TileIndex) -> crate::depot_type::DepotID {
-        crate::depot_type::DepotID((self.services.depot_index)(tile.0))
+        crate::depot_type::DepotID::from_base((self.services.depot_index)(tile.base()))
     }
     /// `TileAddByDiagDir(tile, dir)`.
     fn tile_add_by_diag_dir(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
@@ -348,7 +356,7 @@ impl<'a> Game<'a> {
     }
     /// `MarkTileDirtyByTile(tile)`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.services.mark_dirty)(tile.0);
+        (self.services.mark_dirty)(tile.base());
     }
     /// `MarkBridgeDirty(tile)`.
     fn mark_bridge_dirty(&self, tile: TileIndex) {
@@ -470,7 +478,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
 
         /* Exit if the current order doesn't have a destination, but the train has orders. */
         OrderType::OT_NOTHING | OrderType::OT_LEAVESTATION | OrderType::OT_LOADING
-            if g.get_num_orders(v).0 > 0 =>
+            if g.get_num_orders(v).base() > 0 =>
         {
             return;
         }
@@ -507,7 +515,8 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
 
     if !g.has_reserved_tracks(ft.new_tile, trackdir_bits_to_track_bits(ft.new_td_bits)) {
         /* Next tile is not reserved. */
-        if kill_first_bit_u16(ft.new_td_bits.0) == TrackdirBits::TRACKDIR_BIT_NONE.0
+        if kill_first_bit_u16(ft.new_td_bits.to_underlying())
+            == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
             && g.has_pbs_signal_on_trackdir(
                 ft.new_tile,
                 find_first_trackdir(ft.new_td_bits, g.check()),
@@ -684,7 +693,8 @@ fn extend_train_reservation(
     let mut cur_td = origin.trackdir;
     while ft.follow(g.services, tile, cur_td) {
         /* Possible signal tile. */
-        if kill_first_bit_u16(ft.new_td_bits.0) == TrackdirBits::TRACKDIR_BIT_NONE.0
+        if kill_first_bit_u16(ft.new_td_bits.to_underlying())
+            == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
             && g.has_oneway_signal_blocking_trackdir(
                 ft.new_tile,
                 find_first_trackdir(ft.new_td_bits, g.check()),
@@ -706,7 +716,9 @@ fn extend_train_reservation(
         /* Station, depot or waypoint are a possible target. */
         let target_seen = ft.is_station
             || (g.is_tile_type(ft.new_tile, TileType::MP_RAILWAY) && !g.is_plain_rail(ft.new_tile));
-        if target_seen || kill_first_bit_u16(ft.new_td_bits.0) != TrackdirBits::TRACKDIR_BIT_NONE.0
+        if target_seen
+            || kill_first_bit_u16(ft.new_td_bits.to_underlying())
+                != TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
         {
             /* Choice found or possible target encountered.
              * On finding a possible target, we need to stop and let the pathfinder handle the
@@ -807,7 +819,10 @@ fn extend_train_reservation(
             ft.new_td_bits &= !trackdir_crosses_trackdirs(ft.old_td, g.check());
             assert_with(|| ft.new_td_bits != TrackdirBits::TRACKDIR_BIT_NONE);
         }
-        assert_with(|| kill_first_bit_u16(ft.new_td_bits.0) == TrackdirBits::TRACKDIR_BIT_NONE.0);
+        assert_with(|| {
+            kill_first_bit_u16(ft.new_td_bits.to_underlying())
+                == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
+        });
 
         tile = ft.new_tile;
         cur_td = find_first_trackdir(ft.new_td_bits, g.check());
@@ -850,7 +865,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
             index: v.vehicle().cur_real_order_index(),
             suppress_implicit_orders: has_bit(
                 GroundOwner::of(v.vehicle()).gv_flags(),
-                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
             ),
             restored: false,
         }
@@ -874,7 +889,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
         let mut gv_flags = ground.gv_flags();
         assign_bit16(
             &mut gv_flags,
-            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
             self.suppress_implicit_orders,
         );
         ground.set_gv_flags(gv_flags);
@@ -888,12 +903,12 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
         crate::witness::hit(crate::witness::TRAIN_ORDER_LOOKAHEAD);
         let g = self.g;
         let v = self.v;
-        if g.get_num_orders(v).0 == 0 {
+        if g.get_num_orders(v).base() == 0 {
             return false;
         }
 
         if skip_first {
-            self.index = VehicleOrderID(self.index.0.wrapping_add(1));
+            self.index = VehicleOrderID::from_base(self.index.base().wrapping_add(1));
         }
 
         let mut depth = 0_i32;
@@ -901,7 +916,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
         loop {
             /* Wrap around. */
             if self.index >= g.get_num_orders(v) {
-                self.index = VehicleOrderID(0);
+                self.index = VehicleOrderID::from_base(0);
             }
 
             let order = g.get_order(v, self.index);
@@ -931,7 +946,7 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
                         self.index = next;
                         /* Don't increment next, so no break here. */
                         if self.index != v.vehicle().cur_real_order_index()
-                            && depth < i32::from(g.get_num_orders(v).0)
+                            && depth < i32::from(g.get_num_orders(v).base())
                         {
                             continue;
                         }
@@ -948,10 +963,10 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
             }
             /* Don't increment inside the while because otherwise conditional
              * orders can lead to an infinite loop. */
-            self.index = VehicleOrderID(self.index.0.wrapping_add(1));
+            self.index = VehicleOrderID::from_base(self.index.base().wrapping_add(1));
             depth += 1;
             if !(self.index != v.vehicle().cur_real_order_index()
-                && depth < i32::from(g.get_num_orders(v).0))
+                && depth < i32::from(g.get_num_orders(v).base()))
             {
                 return false;
             }
@@ -999,7 +1014,7 @@ pub(crate) fn choose_train_track(
     }
 
     /* Quick return in case only one possible track is available */
-    if kill_first_bit(tracks.0) == TrackBits::TRACK_BIT_NONE.0 {
+    if kill_first_bit(tracks.to_underlying()) == TrackBits::TRACK_BIT_NONE.to_underlying() {
         let track = find_first_track(tracks);
         /* We need to check for signals only here, as a junction tile can't have signals. */
         if track != Track::INVALID_TRACK
@@ -1181,7 +1196,7 @@ pub(crate) fn choose_train_track(
             clippy::cast_possible_truncation,
             reason = "the original's (TrackdirBits) cast of the track status"
         )]
-        let status = TrackdirBits(g.get_tile_track_status(next_tile) as u16);
+        let status = TrackdirBits::from_underlying(g.get_tile_track_status(next_tile) as u16);
         let mut reachable =
             trackdir_bits_to_track_bits(status) & diagdir_reaches_tracks(exitdir, g.check());
         if g.rail_90_deg_turn_disallowed(
@@ -1256,8 +1271,9 @@ pub(crate) fn choose_train_track(
         && final_dest != TileIndex::INVALID
         && g.is_rail_depot_tile(final_dest)
     {
-        crate::orders::current_order(v.vehicle())
-            .set_destination(DestinationID(g.get_depot_index(final_dest).0));
+        crate::orders::current_order(v.vehicle()).set_destination(DestinationID::from_base(
+            g.get_depot_index(final_dest).base(),
+        ));
         v.vehicle().set_dest_tile(final_dest);
         g.set_start_stop_dirty(v);
     }
@@ -1369,7 +1385,7 @@ pub(crate) fn check_reverse_train(g: &Game, v: Handle) -> bool {
     if g.line_reverse_mode()
         || v.track() == TrackBits::TRACK_BIT_DEPOT
         || v.track() == TrackBits::TRACK_BIT_WORMHOLE
-        || v.vehicle().direction().0 & 1 == 0
+        || v.vehicle().direction().to_underlying() & 1 == 0
     {
         return false;
     }
@@ -1387,10 +1403,10 @@ fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> Til
     }
 
     let (st, stations) = g.station_get(station);
-    if !StationFacilities((stations.facilities)(st.base)).test(StationFacility::Train) {
+    if !StationFacilities::from_base((stations.facilities)(st.base)).test(StationFacility::Train) {
         /* The destination station has no trainstation tiles. */
         g.increment_real_order_index(this);
-        return TileIndex(0);
+        return TileIndex::from_base(0);
     }
 
     crate::base_station_base::xy(st.base)
@@ -1466,7 +1482,12 @@ pub unsafe extern "C" fn openttd_rust_train_reservation_station_location(
     leaves: *const crate::train::Leaves,
     services: *const Services,
 ) -> u32 {
-    get_order_station_location(&entry_game!(leaves, services), v, StationID(station)).0
+    get_order_station_location(
+        &entry_game!(leaves, services),
+        v,
+        StationID::from_base(station),
+    )
+    .base()
 }
 
 /// `Train::ReserveTrackUnderConsist`.
@@ -1564,15 +1585,15 @@ mod tests {
         /// The handle of the train part, standing on the line's first tile and facing
         /// north-east on `TRACK_X`.
         fn handle(&mut self) -> Handle {
-            self.record.dest_tile = TileIndex(9);
-            self.record.last_station_visited = StationID(7);
+            self.record.dest_tile = TileIndex::from_base(9);
+            self.record.last_station_visited = StationID::from_base(7);
             self.record.tile = index(0);
             self.record.direction = crate::direction_type::Direction::DIR_NE;
             self.record.ground = &raw mut self.ground;
             self.record.consist = &raw mut self.consist;
             self.record.orders = &raw mut self.orders;
             self.record.train = &raw mut self.state;
-            self.record.owner = crate::company_type::CompanyID(0);
+            self.record.owner = crate::company_type::CompanyID::from_base(0);
             self.record.shell = std::ptr::from_mut(self).cast();
             self.state.track = TrackBits::TRACK_BIT_X;
             Handle {
@@ -1598,7 +1619,7 @@ mod tests {
     }
     /// The tile `ordinal` steps north-east of the train's tile on a 64 by 64 map.
     const fn index(ordinal: u32) -> TileIndex {
-        TileIndex(72 - ordinal)
+        TileIndex::from_base(72 - ordinal)
     }
     const fn ordinal(tile: u32) -> u32 {
         72 - tile
@@ -1630,7 +1651,7 @@ mod tests {
             return TrackBits::TRACK_BIT_NONE;
         }
         let track = track_b - 1;
-        TrackBits(
+        TrackBits::from_underlying(
             (1 << track)
                 | if m2 & (1 << 11) != 0 {
                     1 << (track ^ 1)
@@ -1649,9 +1670,11 @@ mod tests {
     extern "C" fn has_pbs(tile: u32, td: u8) -> bool {
         // SAFETY: The installing test keeps its line live.
         let w = World::new(unsafe { &*(*PBS_TABLE.get()).shared });
-        w.is_tile_type(TileIndex(tile), TileType::MP_RAILWAY)
-            && w.has_signal_on_trackdir(TileIndex(tile), Trackdir(td))
-            && crate::rail_map::is_pbs_signal(w.get_signal_type(TileIndex(tile), Track(td & 7)))
+        w.is_tile_type(TileIndex::from_base(tile), TileType::MP_RAILWAY)
+            && w.has_signal_on_trackdir(TileIndex::from_base(tile), Trackdir::from_underlying(td))
+            && crate::rail_map::is_pbs_signal(
+                w.get_signal_type(TileIndex::from_base(tile), Track::from_underlying(td & 7)),
+            )
     }
     extern "C" fn try_track(tile: u32, track: u8) -> bool {
         let m = current();
@@ -1733,17 +1756,17 @@ mod tests {
                     .collect(),
             });
             for ordinal in 0..=4 {
-                let tile = &mut line.base[index(ordinal).0 as usize];
-                tile.kind = TileType::MP_RAILWAY.0 << 4;
-                tile.m5 = TrackBits::TRACK_BIT_X.0;
+                let tile = &mut line.base[index(ordinal).base() as usize];
+                tile.kind = TileType::MP_RAILWAY.to_underlying() << 4;
+                tile.m5 = TrackBits::TRACK_BIT_X.to_underlying();
                 if ordinal > 0 {
                     // `RailTileType::Signals`; the signal along `TRACKDIR_X_SW` is present
                     // and green, and it is a two-way path signal.
-                    tile.m5 |= crate::rail_map::RailTileType::Signals.0 << 6;
+                    tile.m5 |= crate::rail_map::RailTileType::Signals.to_underlying() << 6;
                     tile.m3 =
                         crate::signal_func::signal_along_trackdir(Trackdir::TRACKDIR_X_SW) << 4;
                     tile.m4 = tile.m3;
-                    tile.m2 = u16::from(SignalType::SIGTYPE_PBS.0);
+                    tile.m2 = u16::from(SignalType::SIGTYPE_PBS.to_underlying());
                 }
             }
             line.movement.vehicle = &raw const line.vehicle;
@@ -1760,9 +1783,9 @@ mod tests {
         fn install(&mut self, train: Handle) {
             // SAFETY: The test's live mock.
             let stop = unsafe { mock(train) }.stop;
-            let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).0 as usize];
+            let end = &mut self.base[index(if stop == 2 { 3 } else { 4 }).base() as usize];
             *end = BaseTileLayout {
-                kind: TileType::MP_RAILWAY.0 << 4,
+                kind: TileType::MP_RAILWAY.to_underlying() << 4,
                 height: 0,
                 m2: 0,
                 m1: 0,
@@ -1785,7 +1808,8 @@ mod tests {
         }
         /// Reserve `TRACK_X` on the tile `ordinal` steps ahead of the train.
         fn reserve(&mut self, ordinal: u32) {
-            self.base[index(ordinal).0 as usize].m2 |= u16::from(Track::TRACK_X.0 + 1) << 8;
+            self.base[index(ordinal).base() as usize].m2 |=
+                u16::from(Track::TRACK_X.to_underlying() + 1) << 8;
         }
         fn game(&self) -> Game<'_> {
             Game::new(&self.train, &self.shared)
@@ -1891,25 +1915,25 @@ mod tests {
             {
                 let mut outer = VehicleOrderSaver::new(&g, h);
                 m.set_order_token(0x7654_3210);
-                m.record.dest_tile = TileIndex(42);
-                m.record.last_station_visited = StationID(8);
+                m.record.dest_tile = TileIndex::from_base(42);
+                m.record.last_station_visited = StationID::from_base(8);
                 m.ground.flags &= !4;
                 {
                     let mut inner = VehicleOrderSaver::new(&g, h);
                     m.set_order_token(3);
-                    m.record.dest_tile = TileIndex(99);
+                    m.record.dest_tile = TileIndex::from_base(99);
                     inner.restore();
                 }
                 assert_eq!(
                     (
-                        m.record.dest_tile.0,
-                        m.record.last_station_visited.0,
+                        m.record.dest_tile.base(),
+                        m.record.last_station_visited.base(),
                         u8::from(m.ground.flags & 4 != 0),
                         m.order_token()
                     ),
                     (42, 8, 0, 0x7654_3210)
                 );
-                assert_eq!(outer.index, VehicleOrderID(254));
+                assert_eq!(outer.index, VehicleOrderID::from_base(254));
                 if explicit {
                     outer.restore();
                     m.set_order_token(0x1357_2468);
@@ -1917,8 +1941,8 @@ mod tests {
             }
             assert_eq!(
                 (
-                    m.record.dest_tile.0,
-                    m.record.last_station_visited.0,
+                    m.record.dest_tile.base(),
+                    m.record.last_station_visited.base(),
                     u8::from(m.ground.flags & 4 != 0),
                     m.order_token()
                 ),
@@ -1950,7 +1974,7 @@ mod tests {
             ));
             h.set_flags(h.flags().reset(VehicleRailFlag::Stuck));
             h.set_wait_counter(0);
-            h.set_flags(crate::train::VehicleRailFlags(7));
+            h.set_flags(crate::train::VehicleRailFlags::from_base(7));
             true
         }
         let mut m = Mock::new(0);
@@ -1958,11 +1982,11 @@ mod tests {
         let mut line = Line::new();
         line.pbs.try_track = nested;
         // The train's tile, which its track names, is plain rail with `TRACK_BIT_UPPER`.
-        line.base[index(0).0 as usize].m5 = TrackBits::TRACK_BIT_UPPER.0;
+        line.base[index(0).base() as usize].m5 = TrackBits::TRACK_BIT_UPPER.to_underlying();
         line.install(h);
         h.set_track(TrackBits::TRACK_BIT_UPPER);
         reserve_track_under_consist(&line.game(), h);
-        assert_eq!(h.flags().0, 7);
+        assert_eq!(h.flags().base(), 7);
         assert_eq!(m.state.wait_counter, 0);
         assert_eq!(h.track(), TrackBits::TRACK_BIT_DEPOT);
     }
@@ -2078,7 +2102,7 @@ mod tests {
         let g = line.game();
         let mut orders = VehicleOrderSaver::new(&g, h);
         assert!(!orders.switch_to_next_order(true));
-        assert_eq!(orders.index, VehicleOrderID(254));
+        assert_eq!(orders.index, VehicleOrderID::from_base(254));
         drop(orders);
         assert_eq!(m.order_token(), 1);
     }
@@ -2089,9 +2113,9 @@ mod tests {
     }
     /// The base station the recording table resolves.
     const BASE: *mut crate::station::BaseStation = std::ptr::dangling_mut();
-    const STATION: StationID = StationID(5);
+    const STATION: StationID = StationID::from_base(5);
     extern "C" fn station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, STATION.0, "Station::Get(station)");
+        assert_eq!(id, STATION.base(), "Station::Get(station)");
         STATION_LOOKUPS.set(STATION_LOOKUPS.get() + 1);
         crate::station_service::LoadingStation {
             native: std::ptr::dangling_mut(),
@@ -2127,11 +2151,16 @@ mod tests {
     fn get_order_station_location_resolves_the_station_once() {
         crate::base_station_base::testing::set_xy(|st| {
             assert_eq!(st, BASE.cast_const());
-            TileIndex(1234)
+            TileIndex::from_base(1234)
         });
         for (train_facility, location, real, log) in [
-            (true, TileIndex(1234), 254, vec![]),
-            (false, TileIndex(0), 0, vec![("invalidate", 0, 0)]),
+            (true, TileIndex::from_base(1234), 254, vec![]),
+            (
+                false,
+                TileIndex::from_base(0),
+                0,
+                vec![("invalidate", 0, 0)],
+            ),
         ] {
             let mut m = Mock::new(0);
             let h = m.handle();
@@ -2142,7 +2171,7 @@ mod tests {
             line.vehicle.orders = orders_table;
             STATION_LOOKUPS.set(0);
             FACILITIES.set(if train_facility {
-                1 << StationFacility::Train.0
+                1 << StationFacility::Train.to_underlying()
             } else {
                 0
             });

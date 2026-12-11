@@ -202,7 +202,7 @@ pub(crate) unsafe fn airport_change_info(
                     for _ in 0..num_layouts {
                         let mut layout = AirportTileLayout {
                             // Rotation can only be DIR_NORTH, DIR_EAST, DIR_SOUTH or DIR_WEST.
-                            rotation: Direction(buf.read_byte()? & 6),
+                            rotation: Direction::from_underlying(buf.read_byte()? & 6),
                             tiles: Vec::new(),
                         };
 
@@ -263,7 +263,7 @@ pub(crate) unsafe fn airport_change_info(
                         (s.layout_assign)(
                             r#as,
                             index,
-                            layout.rotation.0,
+                            layout.rotation.to_underlying(),
                             layout.tiles.as_ptr(),
                             layout.tiles.len(),
                         );

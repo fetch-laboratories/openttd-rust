@@ -335,7 +335,11 @@ pub(crate) fn rotate_airport_moving_data(
         x: 0,
         y: 0,
         flags: orig.flags,
-        direction: crate::direction_func::change_dir(orig.direction, DirDiff(rotation.0), check),
+        direction: crate::direction_func::change_dir(
+            orig.direction,
+            DirDiff::from_underlying(rotation.to_underlying()),
+            check,
+        ),
     };
     let size_x = num_tiles_x.wrapping_mul(TILE_SIZE);
     let size_y = num_tiles_y.wrapping_mul(TILE_SIZE);
@@ -425,7 +429,7 @@ pub(crate) fn get_vehicle_pos_on_build(
      * of all depots, it is simple */
     let mut i = 0_u32;
     loop {
-        if TileIndex((s.hangar_tile)(st, i, spec)) == hangar_tile {
+        if TileIndex::from_base((s.hangar_tile)(st, i, spec)) == hangar_tile {
             crate::services_assert::assert_with(|| (s.fta_heading)(apc, i) == HANGAR);
             return (s.fta_position)(apc, i);
         }

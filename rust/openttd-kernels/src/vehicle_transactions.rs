@@ -68,7 +68,7 @@ pub(crate) unsafe fn unique_name(s: &TransactionServices, name: ByteSpan) -> boo
     let newgrf = s.groups.vehicles.newgrf();
     let mut from = 0_u32;
     while let Some(v) = (s.shared.vehicle_next)(from) {
-        from = v.index(newgrf).0.wrapping_add(1);
+        from = v.index(newgrf).base().wrapping_add(1);
         let current = (s.name)(v.shell().cast());
         if current.size != 0 && current.same_bytes(name) {
             return false;
@@ -86,16 +86,16 @@ unsafe fn owned_primary(
 ) -> (*mut (), CompanyID, Option<VehicleRef>) {
     let Some(handle) = crate::orders::vehicle_get_if_valid(id, s.groups.vehicles.orders()) else {
         crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
-        return (std::ptr::null_mut(), CompanyID(0), None);
+        return (std::ptr::null_mut(), CompanyID::from_base(0), None);
     };
     if !handle.is_primary_vehicle() {
         crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
-        return (std::ptr::null_mut(), CompanyID(0), None);
+        return (std::ptr::null_mut(), CompanyID::from_base(0), None);
     }
     let owner = handle.owner();
-    unsafe { s.commands.ownership(cost, owner, TileIndex(0)) };
+    unsafe { s.commands.ownership(cost, owner, TileIndex::from_base(0)) };
     if !(s.cost.success)(cost) {
-        return (std::ptr::null_mut(), CompanyID(0), None);
+        return (std::ptr::null_mut(), CompanyID::from_base(0), None);
     }
     (handle.shell().cast(), owner, Some(handle))
 }
@@ -129,7 +129,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
         if !flags.test(DoCommandFlag::AutoReplace) && !unsafe { unique_name(s, text) } {
-            return (s.cost.error)(cost, STR_ERROR_NAME_MUST_BE_UNIQUE.0);
+            return (s.cost.error)(cost, STR_ERROR_NAME_MUST_BE_UNIQUE.base());
         }
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -161,9 +161,9 @@ pub unsafe extern "C" fn openttd_rust_vehicle_rename(
         cmd_rename_vehicle(
             s,
             cost,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdRenameVehicle {
-                veh_id: VehicleID(id),
+                veh_id: VehicleID::from_base(id),
                 text,
             },
         );
@@ -237,9 +237,9 @@ pub unsafe extern "C" fn openttd_rust_vehicle_service_interval(
         cmd_change_service_int(
             s,
             cost,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdChangeServiceInt {
-                veh_id: VehicleID(id),
+                veh_id: VehicleID::from_base(id),
                 serv_int: interval,
                 is_custom: custom,
                 is_percent: percent,
@@ -311,7 +311,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_selection_set(
     include: extern "C" fn(*mut (), u32),
 ) {
     vehicle_set(s, unsafe { vehicle_ref(v, s.vehicles) }, count, |id| {
-        include(set, id.0);
+        include(set, id.base());
     });
 }
 
@@ -417,8 +417,8 @@ pub unsafe extern "C" fn openttd_rust_vehicle_depot_list(
     unsafe {
         build_depot_vehicle_list(
             s,
-            VehicleType(kind),
-            TileIndex(tile),
+            VehicleType::from_underlying(kind),
+            TileIndex::from_base(tile),
             engines,
             wagons,
             individual,
@@ -441,7 +441,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
         let mut from = 0_u32;
         std::iter::from_fn(move || {
             let v = (shared.vehicle_next)(from)?;
-            from = v.index(newgrf).0.wrapping_add(1);
+            from = v.index(newgrf).base().wrapping_add(1);
             Some(v)
         })
     };
@@ -554,9 +554,9 @@ pub unsafe extern "C" fn openttd_rust_vehicle_generate_list_abi(
             s,
             list,
             &VehicleListIdentifier {
-                r#type: VehicleListType(kind),
-                vtype: VehicleType(vehicle_type),
-                company: CompanyID(company),
+                r#type: VehicleListType::from_underlying(kind),
+                vtype: VehicleType::from_underlying(vehicle_type),
+                company: CompanyID::from_base(company),
                 index,
             },
         )
@@ -613,19 +613,23 @@ pub(crate) unsafe fn cmd_sell_vehicle(
         return crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
     };
     let front = v.first();
-    unsafe { b.commands.ownership(cost, front.owner(), TileIndex(0)) };
+    unsafe {
+        b.commands
+            .ownership(cost, front.owner(), TileIndex::from_base(0))
+    };
     if !(b.cost.success)(cost) {
         return;
     }
     if front.vehstatus().test(VehState::Crashed) {
-        return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.0);
+        return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
     }
     // The build root is late-bound through the fleet table, as autoreplace does.
     let root = (s.transactions.build)();
     if !crate::vehicle_base::is_stopped_in_depot(front, root.refit.train.physics) {
         return (b.cost.error)(
             cost,
-            STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.0 + u32::from(front.vehicle_type().0),
+            STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.base()
+                + u32::from(front.vehicle_type().to_underlying()),
         );
     }
     if v.vehicle_type() == VehicleType::VEH_TRAIN {
@@ -646,12 +650,12 @@ pub(crate) unsafe fn cmd_sell_vehicle(
     }
     (b.cost.expense_money)(
         cost,
-        ExpensesType::EXPENSES_NEW_VEHICLES.0,
+        ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(),
         (s.value)(front.shell().cast()).saturating_neg(),
     );
     if flags.test(DoCommandFlag::Execute) {
         if front.is_primary_vehicle() && backup_order {
-            crate::orders::order_backup_backup(front, client_id.0, s.orders);
+            crate::orders::order_backup_backup(front, client_id.to_underlying(), s.orders);
         }
         // No owner access or retained reference crosses the deleting callback.
         (s.vehicles.destroy)(front);
@@ -693,14 +697,14 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
     };
     let status = (handle).vehstatus();
     if status.test(VehState::Crashed) {
-        return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.0);
+        return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
     }
     match handle.vehicle_type() {
         VehicleType::VEH_TRAIN => {
             if status.test(VehState::Stopped)
                 && crate::raw_field::read_field!(handle.ground_cache(), cached_power) == 0
             {
-                return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.0);
+                return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.base());
             }
         }
         VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => (),
@@ -712,11 +716,15 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             });
             let a = crate::aircraft::Vehicle::of(handle, veh_id);
             let state = a.state();
-            if (AirportMovementStates::STARTTAKEOFF.0..AirportMovementStates::TERM7.0)
+            if (AirportMovementStates::STARTTAKEOFF.to_underlying()
+                ..AirportMovementStates::TERM7.to_underlying())
                 .contains(&state)
-                || has_bit(a.flags(), AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.0)
+                || has_bit(
+                    a.flags(),
+                    AirVehicleFlags::VAF_HELI_DIRECT_DESCENT.to_underlying(),
+                )
             {
-                return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.0);
+                return (b.cost.error)(cost, STR_ERROR_AIRCRAFT_IS_IN_FLIGHT.base());
             }
         }
         _ => return crate::command_func::cmd_error(crate::services::Cost(cost, b.cost)),
@@ -740,9 +748,9 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
                 if callback < 0x400 && callback & 0xff != 0xff {
                     error = s.grf_text(
                         handle,
-                        GRFStringID(
+                        GRFStringID::from_base(
                             GRFStringID::GRFSTR_MISC_GRF_TEXT
-                                .0
+                                .base()
                                 .wrapping_add(u32::from(callback)),
                         ),
                     );
@@ -750,9 +758,9 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             } else if callback < 0x400 {
                 error = s.grf_text(
                     handle,
-                    GRFStringID(
+                    GRFStringID::from_base(
                         GRFStringID::GRFSTR_MISC_GRF_TEXT
-                            .0
+                            .base()
                             .wrapping_add(u32::from(callback)),
                     ),
                 );
@@ -763,7 +771,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
                         // The original reads register 100 only for this result.
                         error = s.grf_text(
                             handle,
-                            GRFStringID(unsafe { register100.assume_init() } as u32),
+                            GRFStringID::from_base(unsafe { register100.assume_init() } as u32),
                         );
                     }
                     _ => error = STR_ERROR_INCOMPATIBLE_RAIL_TYPES, // unknown reason -> disallow
@@ -771,7 +779,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             }
         }
         if error != STR_NULL {
-            return (b.cost.error)(cost, error.0);
+            return (b.cost.error)(cost, error.base());
         }
     }
     if flags.test(DoCommandFlag::Execute) {
@@ -797,7 +805,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(veh_id),
-            VehicleViewWidgets::WID_VV_START_STOP.0,
+            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
         set_window_dirty(
             WindowClass::WC_VEHICLE_DEPOT,
@@ -829,12 +837,12 @@ pub unsafe extern "C" fn openttd_rust_vehicle_sell(
         cmd_sell_vehicle(
             s,
             cost,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdSellVehicle {
-                v_id: VehicleID(id),
+                v_id: VehicleID::from_base(id),
                 sell_chain: chain,
                 backup_order: backup,
-                client_id: ClientID(client),
+                client_id: ClientID::from_underlying(client),
             },
         );
     }
@@ -853,9 +861,9 @@ pub unsafe extern "C" fn openttd_rust_vehicle_startstop(
         cmd_start_stop_vehicle(
             s,
             cost,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdStartStopVehicle {
-                veh_id: VehicleID(id),
+                veh_id: VehicleID::from_base(id),
                 evaluate_startstop_cb: evaluate,
             },
         );

@@ -30,9 +30,9 @@ impl ListId {
     /// The typed identifier.
     fn identifier(&self) -> VehicleListIdentifier {
         VehicleListIdentifier {
-            r#type: VehicleListType(self.kind),
-            vtype: VehicleType(self.vehicle_type),
-            company: CompanyID(self.company),
+            r#type: VehicleListType::from_underlying(self.kind),
+            vtype: VehicleType::from_underlying(self.vehicle_type),
+            company: CompanyID::from_base(self.company),
             index: self.index,
         }
     }
@@ -49,7 +49,7 @@ fn depot(s: &Services, tile: TileIndex) -> bool {
     world.is_depot_tile(tile)
         && world.is_tile_owner(
             tile,
-            crate::company_type::CompanyID((s.common.base.shared.current_company)()),
+            crate::company_type::CompanyID::from_base((s.common.base.shared.current_company)()),
         )
 }
 /// `Command<CMD_START_STOP_VEHICLE>::Do(flags, v->index, false)`.
@@ -58,7 +58,7 @@ unsafe fn nested_start(s: &Services, cost: *mut CommandCost, flags: DoCommandFla
     crate::command::command_do(
         b.commands,
         Cost(cost, b.cost),
-        crate::tile_type::TileIndex(0),
+        crate::tile_type::TileIndex::from_base(0),
         flags,
         |flags| unsafe {
             super::cmd_start_stop_vehicle(
@@ -79,7 +79,7 @@ unsafe fn nested_sell(s: &Services, cost: *mut CommandCost, flags: DoCommandFlag
     crate::command::command_do(
         b.commands,
         Cost(cost, b.cost),
-        crate::tile_type::TileIndex(0),
+        crate::tile_type::TileIndex::from_base(0),
         flags,
         |flags| unsafe {
             super::cmd_sell_vehicle(
@@ -188,9 +188,9 @@ pub unsafe extern "C" fn openttd_rust_vehicle_mass_start(
             s,
             cost,
             item,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdMassStartStopVehicle {
-                tile: TileIndex(tile),
+                tile: TileIndex::from_base(tile),
                 do_start: start,
                 vehicle_list_window: window,
                 vli: id.identifier(),
@@ -220,7 +220,7 @@ pub(crate) unsafe fn cmd_depot_sell_all_vehicles(
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
-    (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
+    (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
@@ -276,10 +276,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_depot_sell(
             cost,
             item,
             last_error,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdDepotVehicles {
-                tile: TileIndex(tile),
-                vehicle_type: VehicleType(kind),
+                tile: TileIndex::from_base(tile),
+                vehicle_type: VehicleType::from_underlying(kind),
             },
         );
     }
@@ -296,7 +296,7 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
 ) {
     let b = s.common.base;
     let mut list = List(Vec::new());
-    (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
+    (b.cost.expense_money)(cost, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
     if !crate::vehicle_func::is_company_buildable_vehicle_type(cmd.vehicle_type)
         || !depot(s, cmd.tile)
     {
@@ -329,14 +329,20 @@ pub(crate) unsafe fn cmd_depot_mass_auto_replace(
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
             crate::fleet::transactions::with_cost(b.cost, |ret| {
-                crate::fleet::transactions::command(b, ret, TileIndex(0), flags, |flags| {
-                    crate::fleet::transactions::cmd_autoreplace_vehicle(
-                        w,
-                        ret,
-                        flags,
-                        crate::fleet::transactions::CmdAutoreplaceVehicle { veh_id },
-                    );
-                });
+                crate::fleet::transactions::command(
+                    b,
+                    ret,
+                    TileIndex::from_base(0),
+                    flags,
+                    |flags| {
+                        crate::fleet::transactions::cmd_autoreplace_vehicle(
+                            w,
+                            ret,
+                            flags,
+                            crate::fleet::transactions::CmdAutoreplaceVehicle { veh_id },
+                        );
+                    },
+                );
                 if ret.ok() {
                     (b.cost.amount)(cost, ret.money());
                 }
@@ -358,10 +364,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_depot_replace(
         cmd_depot_mass_auto_replace(
             s,
             cost,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdDepotVehicles {
-                tile: TileIndex(tile),
-                vehicle_type: VehicleType(kind),
+                tile: TileIndex::from_base(tile),
+                vehicle_type: VehicleType::from_underlying(kind),
             },
         );
     }
@@ -381,7 +387,7 @@ unsafe fn send_one(
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return;
     };
-    (s.send)(cost, v.shell().cast(), flags.0, depot_cmd.0);
+    (s.send)(cost, v.shell().cast(), flags.base(), depot_cmd.base());
 }
 /// `SendAllVehiclesToDepot`: send all vehicles of type to depots.
 unsafe fn send_all_vehicles_to_depot(
@@ -413,7 +419,7 @@ unsafe fn send_all_vehicles_to_depot(
         crate::command::command_do(
             b.commands,
             Cost(item, b.cost),
-            crate::tile_type::TileIndex(0),
+            crate::tile_type::TileIndex::from_base(0),
             flags,
             |flags| unsafe {
                 send_one(s, item, flags, id, depot_cmd);
@@ -497,10 +503,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_send(
             s,
             cost,
             item,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdSendVehicleToDepot {
-                veh_id: VehicleID(id),
-                depot_cmd: DepotCommandFlags(command),
+                veh_id: VehicleID::from_base(id),
+                depot_cmd: DepotCommandFlags::from_base(command),
                 vli: list_id.identifier(),
             },
         );

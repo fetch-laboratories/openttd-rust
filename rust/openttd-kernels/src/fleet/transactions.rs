@@ -199,9 +199,9 @@ fn cached_total_length(v: VehicleRef) -> u16 {
 fn engines_have_cargo_in_common(w: &Services, engine_a: EngineID, engine_b: EngineID) -> bool {
     let available_cargoes_a = get_union_of_articulated_refit_masks(w.capabilities, engine_a, true);
     let available_cargoes_b = get_union_of_articulated_refit_masks(w.capabilities, engine_b, true);
-    available_cargoes_a.0 == 0
-        || available_cargoes_b.0 == 0
-        || (available_cargoes_a.0 & available_cargoes_b.0) != 0
+    available_cargoes_a.base() == 0
+        || available_cargoes_b.base() == 0
+        || (available_cargoes_a.base() & available_cargoes_b.base()) != 0
 }
 
 /// `CheckAutoreplaceValidity`: checks some basic properties whether autoreplace is allowed
@@ -270,8 +270,10 @@ pub(crate) fn check_autoreplace_validity(
 
         /* make sure that we do not replace a plane with a helicopter or vice versa */
         VehicleType::VEH_AIRCRAFT
-            if (e_from.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0)
-                != (e_to.aircraft_veh_info().subtype() & AircraftSubTypeBits::AIR_CTOL.0) =>
+            if (e_from.aircraft_veh_info().subtype()
+                & AircraftSubTypeBits::AIR_CTOL.to_underlying())
+                != (e_to.aircraft_veh_info().subtype()
+                    & AircraftSubTypeBits::AIR_CTOL.to_underlying()) =>
         {
             return false;
         }
@@ -330,10 +332,10 @@ fn verify_autoreplace_refit_for_orders(w: &Services, v: VehicleRef, engine_type:
         }
         let cargo_type = o.refit_cargo();
 
-        if !has_bit64(union_refit_mask_a.0, cargo_type.0) {
+        if !has_bit64(union_refit_mask_a.base(), cargo_type.base()) {
             continue;
         }
-        if !has_bit64(union_refit_mask_b.0, cargo_type.0) {
+        if !has_bit64(union_refit_mask_b.base(), cargo_type.base()) {
             return false;
         }
     }
@@ -361,16 +363,16 @@ fn get_incompatible_refit_order_id_for_autoreplace(
     let Some(orders) = crate::orders::order_list(u, w.vehicles.orders()) else {
         return -1;
     };
-    let mut i = VehicleOrderID(0);
+    let mut i = VehicleOrderID::from_base(0);
     while i < orders.get_num_orders() {
         // `GetOrderAt(i)` is an order of the list below `GetNumOrders()`.
         if let Some(o) = orders.get_order_at(i) {
             let o = o.view();
-            if o.is_refit() && !has_bit64(union_refit_mask.0, o.refit_cargo().0) {
-                return i32::from(i.0);
+            if o.is_refit() && !has_bit64(union_refit_mask.base(), o.refit_cargo().base()) {
+                return i32::from(i.base());
             }
         }
-        i = VehicleOrderID(i.0 + 1);
+        i = VehicleOrderID::from_base(i.base() + 1);
     }
 
     -1
@@ -390,17 +392,17 @@ fn get_new_cargo_type_for_replace(
     let (union_mask, available_cargo_types) =
         get_articulated_refit_masks(w.capabilities, engine_type, true);
 
-    if union_mask.0 == 0 {
+    if union_mask.base() == 0 {
         return CargoType::CARGO_NO_REFIT; // Don't try to refit an engine with no cargo capacity
     }
 
     let mut cargo_type = CargoType::INVALID_CARGO;
     let cargo_mask =
         get_cargo_types_of_articulated_vehicle(w.capabilities, v, Some(&mut cargo_type));
-    if !has_at_most_one_bit(cargo_mask.0) {
+    if !has_at_most_one_bit(cargo_mask.base()) {
         let new_engine_default_cargoes =
             get_cargo_types_of_articulated_parts(w.capabilities, engine_type);
-        if (cargo_mask.0 & new_engine_default_cargoes.0) == cargo_mask.0 {
+        if (cargo_mask.base() & new_engine_default_cargoes.base()) == cargo_mask.base() {
             return CargoType::CARGO_NO_REFIT; // engine_type is already a mixed cargo type which matches the incoming vehicle by default, no refit required
         }
 
@@ -425,7 +427,7 @@ fn get_new_cargo_type_for_replace(
             if can_carry_cargo(get(w.capabilities, v.engine_type())) {
                 /* Now we found a cargo type being carried on the train and we will see if it is possible to carry to this one */
                 let cargo_type = v.cargo_type(newgrf);
-                if has_bit64(available_cargo_types.0, cargo_type.0) {
+                if has_bit64(available_cargo_types.base(), cargo_type.base()) {
                     return cargo_type;
                 }
             }
@@ -435,7 +437,7 @@ fn get_new_cargo_type_for_replace(
         return CargoType::CARGO_NO_REFIT; // We failed to find a cargo type on the old vehicle and we will not refit the new one
     }
 
-    if !has_bit64(available_cargo_types.0, cargo_type.0) {
+    if !has_bit64(available_cargo_types.base(), cargo_type.base()) {
         return CargoType::INVALID_CARGO; // We can't refit the vehicle to carry the cargo we want
     }
 
@@ -519,8 +521,8 @@ fn get_new_engine_type(
     }
 
     /* The engine we need is not available. Report error to user */
-    cost.error(StringID(
-        STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE.0 + u32::from(v.vehicle_type().0),
+    cost.error(StringID::from_base(
+        STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE.base() + u32::from(v.vehicle_type().to_underlying()),
     ));
     e
 }
@@ -578,10 +580,10 @@ fn build_replacement_vehicle(
             crate::strings_func::get_encoded_string(
                 STR_NEWS_VEHICLE_AUTORENEW_FAILED,
                 &[
-                    Integer(u64::from(old_veh_id.0)),
-                    Integer(u64::from(STR_ERROR_AUTOREPLACE_INCOMPATIBLE_CARGO.0)),
+                    Integer(u64::from(old_veh_id.base())),
+                    Integer(u64::from(STR_ERROR_AUTOREPLACE_INCOMPATIBLE_CARGO.base())),
                     Integer(u64::from((base.shared.cargo_name)(
-                        old_veh.cargo_type(newgrf).0,
+                        old_veh.cargo_type(newgrf).base(),
                     ))),
                 ],
             )
@@ -590,8 +592,8 @@ fn build_replacement_vehicle(
             crate::strings_func::get_encoded_string(
                 STR_NEWS_VEHICLE_AUTORENEW_FAILED,
                 &[
-                    Integer(u64::from(old_veh_id.0)),
-                    Integer(u64::from(STR_ERROR_AUTOREPLACE_INCOMPATIBLE_REFIT.0)),
+                    Integer(u64::from(old_veh_id.base())),
+                    Integer(u64::from(STR_ERROR_AUTOREPLACE_INCOMPATIBLE_REFIT.base())),
                     Integer(u64::from(order_id.unsigned_abs() + 1)), // 1-based indexing for display
                 ],
             )
@@ -648,7 +650,8 @@ fn build_replacement_vehicle(
     // `Vehicle::Get(new_veh_id)` of the vehicle the command built: its slot holds it, as the
     // original's dereference of the result requires.
     let pool = groups.vehicles.orders().scheduler().pool();
-    let Some(new_veh) = crate::vehicle_base::get_asserted(&pool, VehicleID(result.id)) else {
+    let Some(new_veh) = crate::vehicle_base::get_asserted(&pool, VehicleID::from_base(result.id))
+    else {
         crate::services_assert::not_reached()
     };
 
@@ -665,7 +668,7 @@ fn build_replacement_vehicle(
                     command(
                         base,
                         ret,
-                        TileIndex(0),
+                        TileIndex::from_base(0),
                         DoCommandFlags::from_element(DoCommandFlag::Execute),
                         |flags| {
                             refit::cmd_refit_vehicle(
@@ -722,7 +725,7 @@ fn build_replacement_vehicle(
                     command(
                         base,
                         ret,
-                        TileIndex(0),
+                        TileIndex::from_base(0),
                         DoCommandFlags::from_element(DoCommandFlag::Execute),
                         |flags| {
                             crate::train::cmd_reverse_train_direction(
@@ -755,7 +758,7 @@ fn do_cmd_start_stop_vehicle(w: &Services, cost: Cost<'_>, v: VehicleRef, evalua
     command(
         common.base,
         cost,
-        TileIndex(0),
+        TileIndex::from_base(0),
         DoCommandFlags::from_element(DoCommandFlag::Execute).set(DoCommandFlag::AutoReplace),
         |flags| {
             // SAFETY: The module's table contract; the live result.
@@ -809,7 +812,7 @@ fn cmd_move_vehicle(
 fn sell_vehicle(w: &Services, cost: Cost<'_>, flags: DoCommandFlags, v: VehicleRef) {
     let common = w.build().refit.common;
     let v_id = v.index(w.newgrf());
-    command(common.base, cost, TileIndex(0), flags, |flags| {
+    command(common.base, cost, TileIndex::from_base(0), flags, |flags| {
         // SAFETY: The module's table contract; the live result.
         unsafe {
             crate::vehicle_transactions::cmd_sell_vehicle(
@@ -855,7 +858,7 @@ fn copy_head_specific_things(
                 command(
                     base,
                     ret,
-                    TileIndex(0),
+                    TileIndex::from_base(0),
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |flags| {
                         crate::orders::cmd_clone_order(
@@ -886,7 +889,7 @@ fn copy_head_specific_things(
                 command(
                     base,
                     ret,
-                    TileIndex(0),
+                    TileIndex::from_base(0),
                     DoCommandFlags::from_element(DoCommandFlag::Execute),
                     |flags| {
                         cmd_add_vehicle_group(
@@ -940,8 +943,8 @@ fn copy_head_specific_things(
         add_profit_last_year(groups, new_head);
 
         /* Switch vehicle windows/news to the new vehicle, so they are not closed/deleted when the old vehicle is sold */
-        let from_index = old_head.index(newgrf).0;
-        let to_index = new_head.index(newgrf).0;
+        let from_index = old_head.index(newgrf).base();
+        let to_index = new_head.index(newgrf).base();
         (w.change_vehicle_viewports)(from_index, to_index);
         (w.change_vehicle_view_window)(from_index, to_index);
         (w.change_vehicle_news)(from_index, to_index);
@@ -1501,7 +1504,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         return cmd_error(cost);
     };
 
-    cost.ownership(w.commands(), v.owner(), TileIndex(0));
+    cost.ownership(w.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -1749,7 +1752,7 @@ pub(crate) fn cmd_set_auto_replace(
         if w.is_local_company() {
             crate::window_func::set_window_dirty(
                 WindowClass::WC_REPLACE_VEHICLE,
-                WindowNumber(i32::from(old_engine.r#type().0)),
+                WindowNumber::from_base(i32::from(old_engine.r#type().to_underlying())),
             );
         }
 
@@ -1766,7 +1769,7 @@ pub(crate) fn cmd_set_auto_replace(
         );
     }
     if flags.test(DoCommandFlag::Execute) && w.is_local_company() {
-        (w.invalidate_autoreplace_window)(old_engine_type.0, id_g.0);
+        (w.invalidate_autoreplace_window)(old_engine_type.base(), id_g.base());
     }
 }
 
@@ -1784,9 +1787,9 @@ pub unsafe extern "C" fn openttd_rust_fleet_valid_abi(
     u8::from(check_autoreplace_validity(
         // SAFETY: The caller's live transaction table.
         unsafe { &*w },
-        EngineID(from),
-        EngineID(to),
-        CompanyID(company),
+        EngineID::from_base(from),
+        EngineID::from_base(to),
+        CompanyID::from_base(company),
     ))
 }
 
@@ -1807,9 +1810,9 @@ pub unsafe extern "C" fn openttd_rust_fleet_autoreplace(
     cmd_autoreplace_vehicle(
         w,
         Cost(cost, w.build().refit.common.base.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdAutoreplaceVehicle {
-            veh_id: VehicleID(veh_id),
+            veh_id: VehicleID::from_base(veh_id),
         },
     );
 }
@@ -1834,11 +1837,11 @@ pub unsafe extern "C" fn openttd_rust_fleet_set_rule(
     cmd_set_auto_replace(
         w,
         Cost(cost, w.build().refit.common.base.cost),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetAutoReplace {
-            id_g: GroupID(id_g),
-            old_engine_type: EngineID(old_engine_type),
-            new_engine_type: EngineID(new_engine_type),
+            id_g: GroupID::from_base(id_g),
+            old_engine_type: EngineID::from_base(old_engine_type),
+            new_engine_type: EngineID::from_base(new_engine_type),
             when_old: when_old != 0,
         },
     );

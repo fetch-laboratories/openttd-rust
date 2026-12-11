@@ -85,7 +85,7 @@ impl Group {
     /// `p` is a live group allocation.
     #[allow(unsafe_code)]
     unsafe fn child_at_or_after(p: *const Self, from: u32) -> Option<GroupID> {
-        let from = GroupID(u16::try_from(from).ok()?);
+        let from = GroupID::from_base(u16::try_from(from).ok()?);
         // SAFETY: The caller's live allocation; the set is borrowed for this lookup only.
         unsafe { &(*p).children }.range(from..).next().copied()
     }
@@ -217,7 +217,7 @@ impl Iterator for Children {
     fn next(&mut self) -> Option<GroupID> {
         // SAFETY: The module's lifetime contract: the group outlives the walk.
         let child = unsafe { Group::child_at_or_after(self.group, self.from) }?;
-        self.from = u32::from(child.0) + 1;
+        self.from = u32::from(child.base()) + 1;
         Some(child)
     }
 }
@@ -237,7 +237,7 @@ impl GroupRef {
             shell: record.shell,
             group: NonNull::new(record.group.cast::<Group>())?,
             statistics: record.statistics,
-            index: GroupID(record.index),
+            index: GroupID::from_base(record.index),
         })
     }
     fn fields(self) -> *mut GroupFields {
@@ -249,15 +249,15 @@ impl GroupRef {
     }
     /// `Group::owner`.
     pub(crate) fn owner(self) -> Owner {
-        CompanyID(read_field!(self.fields(), owner))
+        CompanyID::from_base(read_field!(self.fields(), owner))
     }
     /// Store `Group::owner`.
     pub(crate) fn set_owner(self, owner: Owner) {
-        write_field!(self.fields(), owner, owner.0);
+        write_field!(self.fields(), owner, owner.base());
     }
     /// `Group::vehicle_type`.
     pub(crate) fn vehicle_type(self) -> VehicleType {
-        VehicleType(read_field!(self.fields(), vehicle_type))
+        VehicleType::from_underlying(read_field!(self.fields(), vehicle_type))
     }
     /// `Group::flags`.
     pub(crate) fn flags(self) -> GroupFlags {
@@ -274,11 +274,11 @@ impl GroupRef {
     }
     /// `Group::parent`.
     pub(crate) fn parent(self) -> GroupID {
-        GroupID(read_field!(self.fields(), parent))
+        GroupID::from_base(read_field!(self.fields(), parent))
     }
     /// Store `Group::parent`.
     pub(crate) fn set_parent(self, parent: GroupID) {
-        write_field!(self.fields(), parent, parent.0);
+        write_field!(self.fields(), parent, parent.base());
     }
     /// `Group::number`.
     pub(crate) fn number(self) -> u16 {
@@ -461,15 +461,15 @@ impl EngineRenewRef {
     }
     /// `EngineRenew::from`.
     pub(crate) fn from(self) -> EngineID {
-        EngineID(read_field!(self.state, from))
+        EngineID::from_base(read_field!(self.state, from))
     }
     /// `EngineRenew::to`.
     pub(crate) fn to(self) -> EngineID {
-        EngineID(read_field!(self.state, to))
+        EngineID::from_base(read_field!(self.state, to))
     }
     /// Store `EngineRenew::to`.
     fn set_to(self, to: EngineID) {
-        write_field!(self.state, to, to.0);
+        write_field!(self.state, to, to.base());
     }
     /// `EngineRenew::next`.
     pub(crate) fn next(self) -> EngineRenewList {
@@ -481,7 +481,7 @@ impl EngineRenewRef {
     }
     /// `EngineRenew::group_id`.
     pub(crate) fn group_id(self) -> GroupID {
-        GroupID(read_field!(self.state, group_id))
+        GroupID::from_base(read_field!(self.state, group_id))
     }
     /// `EngineRenew::replace_when_old`: do replacement only when vehicle is old.
     pub(crate) fn replace_when_old(self) -> bool {
@@ -591,7 +591,7 @@ impl GroupServices {
     }
     /// `_current_company`.
     pub(crate) fn current_company(&self) -> CompanyID {
-        CompanyID((self.shared().current_company)())
+        CompanyID::from_base((self.shared().current_company)())
     }
     /// `Utf8StringLength(text)`.
     fn utf8_length(&self, text: &[u8]) -> usize {
@@ -600,7 +600,7 @@ impl GroupServices {
     /// `Engine::Get(engine)`.
     pub(crate) fn engine(&self, engine: EngineID) -> crate::vehicle::EngineRef {
         let capabilities = self.vehicles.newgrf().capabilities;
-        crate::vehicle::EngineRef::of((capabilities.engine)(engine.0))
+        crate::vehicle::EngineRef::of((capabilities.engine)(engine.base()))
     }
 }
 
@@ -637,7 +637,7 @@ impl Iterator for Groups<'_> {
     type Item = GroupRef;
     fn next(&mut self) -> Option<GroupRef> {
         let g = GroupRef::of((self.w.next_group)(self.from))?;
-        self.from = u32::from(g.index.0) + 1;
+        self.from = u32::from(g.index.base()) + 1;
         Some(g)
     }
 }
@@ -654,7 +654,7 @@ fn vehicles(w: &GroupServices) -> impl Iterator<Item = VehicleRef> + '_ {
     let mut from = 0_u32;
     std::iter::from_fn(move || {
         let v = (shared.vehicle_next)(from)?;
-        from = v.index(newgrf).0.wrapping_add(1);
+        from = v.index(newgrf).base().wrapping_add(1);
         Some(v)
     })
 }
@@ -692,8 +692,8 @@ pub(crate) fn update_group_children(w: &GroupServices) {
                     misc,
                     2,
                     "Group {} has invalid parent {}",
-                    g.index().0,
-                    g.parent().0
+                    g.index().base(),
+                    g.parent().base()
                 );
                 g.set_parent(GroupID::INVALID);
             }
@@ -730,9 +730,16 @@ pub(crate) fn update_after_load(w: &GroupServices) {
     let company = w.company();
     /* Set up the engine count for all companies */
     crate::company_identity::companies(company.identity, |c| {
-        for r#type in VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0 {
-            GroupStatisticsRef::of((company.group_all)(c, VehicleType(r#type))).clear();
-            GroupStatisticsRef::of((company.group_default)(c, VehicleType(r#type))).clear();
+        for r#type in
+            VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
+        {
+            GroupStatisticsRef::of((company.group_all)(c, VehicleType::from_underlying(r#type)))
+                .clear();
+            GroupStatisticsRef::of((company.group_default)(
+                c,
+                VehicleType::from_underlying(r#type),
+            ))
+            .clear();
         }
         true
     });
@@ -830,9 +837,16 @@ pub(crate) fn update_profits(w: &GroupServices) {
     let company = w.company();
     /* Set up the engine count for all companies */
     crate::company_identity::companies(company.identity, |c| {
-        for r#type in VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0 {
-            GroupStatisticsRef::of((company.group_all)(c, VehicleType(r#type))).clear_profits();
-            GroupStatisticsRef::of((company.group_default)(c, VehicleType(r#type))).clear_profits();
+        for r#type in
+            VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
+        {
+            GroupStatisticsRef::of((company.group_all)(c, VehicleType::from_underlying(r#type)))
+                .clear_profits();
+            GroupStatisticsRef::of((company.group_default)(
+                c,
+                VehicleType::from_underlying(r#type),
+            ))
+            .clear_profits();
         }
         true
     });
@@ -860,9 +874,16 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
     let tables = w.company();
     /* Set up the engine count for all companies */
     let c = (tables.identity.company)(company);
-    for r#type in VehicleType::VEH_BEGIN.0..VehicleType::VEH_COMPANY_END.0 {
-        GroupStatisticsRef::of((tables.group_all)(c, VehicleType(r#type))).clear_autoreplace();
-        GroupStatisticsRef::of((tables.group_default)(c, VehicleType(r#type))).clear_autoreplace();
+    for r#type in
+        VehicleType::VEH_BEGIN.to_underlying()..VehicleType::VEH_COMPANY_END.to_underlying()
+    {
+        GroupStatisticsRef::of((tables.group_all)(c, VehicleType::from_underlying(r#type)))
+            .clear_autoreplace();
+        GroupStatisticsRef::of((tables.group_default)(
+            c,
+            VehicleType::from_underlying(r#type),
+        ))
+        .clear_autoreplace();
     }
 
     /* Recalculate */
@@ -1058,7 +1079,7 @@ pub(crate) fn cmd_create_group(
         invalidate_window_data(
             WindowClass::WC_COMPANY_COLOUR,
             WindowNumber::from(g.owner()),
-            i32::from(g.vehicle_type().0),
+            i32::from(g.vehicle_type().to_underlying()),
             false,
         );
 
@@ -1115,7 +1136,7 @@ pub(crate) fn cmd_delete_group(
         /* Update backupped orders if needed */
         crate::orders::order_backup_clear_group(g.index(), w.orders());
 
-        if g.owner().0 < MAX_COMPANIES {
+        if g.owner().base() < MAX_COMPANIES {
             let tables = w.company();
             let c = (tables.identity.company)(g.owner());
 
@@ -1170,7 +1191,7 @@ pub(crate) fn cmd_delete_group(
         invalidate_window_data(
             WindowClass::WC_COMPANY_COLOUR,
             WindowNumber::from(current_company),
-            i32::from(vt.0),
+            i32::from(vt.to_underlying()),
             false,
         );
     }
@@ -1301,7 +1322,7 @@ pub(crate) fn cmd_alter_group(
         invalidate_window_data(
             WindowClass::WC_COMPANY_COLOUR,
             WindowNumber::from(g.owner()),
-            i32::from(g.vehicle_type().0),
+            i32::from(g.vehicle_type().to_underlying()),
             false,
         );
         invalidate_window_classes_data(WindowClass::WC_VEHICLE_VIEW, 0, false);
@@ -2046,11 +2067,11 @@ pub(crate) fn add_engine_replacement(
         let Some(er) = EngineRenewRef::of(w, shell) else {
             crate::services_assert::not_reached()
         };
-        write_field!(er.state, from, old_engine.0);
-        write_field!(er.state, to, new_engine.0);
+        write_field!(er.state, from, old_engine.base());
+        write_field!(er.state, to, new_engine.base());
         // SAFETY: As above.
         write_field!(er.state, next, unsafe { erl.read() }.cast());
-        write_field!(er.state, group_id, group.0);
+        write_field!(er.state, group_id, group.base());
         write_field!(er.state, replace_when_old, replace_when_old);
         // SAFETY: As above; one pointer-sized store.
         unsafe { erl.write(shell) };
@@ -2105,11 +2126,11 @@ pub(crate) fn remove_engine_replacement(
 pub extern "C" fn openttd_rust_fleet_group_create() -> *mut () {
     Box::into_raw(Box::new(Group {
         fields: GroupFields {
-            owner: Owner::INVALID.0,
-            vehicle_type: VehicleType::VEH_INVALID.0,
-            flags: GroupFlags(0),
+            owner: Owner::INVALID.base(),
+            vehicle_type: VehicleType::VEH_INVALID.to_underlying(),
+            flags: GroupFlags::from_base(0),
             livery: Livery::default(),
-            parent: GroupID::INVALID.0,
+            parent: GroupID::INVALID.base(),
             number: 0,
         },
         name: Vec::new(),
@@ -2153,10 +2174,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_stats_destroy(p: *mut ()) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut () {
     Box::into_raw(Box::new(Renew {
-        from: EngineID::INVALID.0,
-        to: EngineID::INVALID.0,
+        from: EngineID::INVALID.base(),
+        to: EngineID::INVALID.base(),
         next: std::ptr::null_mut(),
-        group_id: GroupID::INVALID.0,
+        group_id: GroupID::INVALID.base(),
         replace_when_old: false,
     }))
     .cast()
@@ -2255,7 +2276,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_set_name(p: *mut (), bytes: *const u
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_child(p: *const (), from: u32) -> u32 {
     // SAFETY: This function's contract.
-    unsafe { Group::child_at_or_after(p.cast(), from) }.map_or(u32::MAX, |id| u32::from(id.0))
+    unsafe { Group::child_at_or_after(p.cast(), from) }.map_or(u32::MAX, |id| u32::from(id.base()))
 }
 /// `g->children.insert(id)`, or `g->children.erase(id)` when `insert` is false.
 ///
@@ -2268,7 +2289,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_child(p: *const (), from: u32) -> u3
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_fleet_child_change(p: *mut (), id: u32, insert: bool) {
-    let id = GroupID(id as u16);
+    let id = GroupID::from_base(id as u16);
     // SAFETY: This function's contract.
     unsafe {
         if insert {
@@ -2282,7 +2303,7 @@ pub unsafe extern "C" fn openttd_rust_fleet_child_change(p: *mut (), id: u32, in
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_engine_count(p: *const (), engine: u16) -> u16 {
-    GroupStatisticsRef::of(p.cast_mut()).get_num_engines(EngineID(engine))
+    GroupStatisticsRef::of(p.cast_mut()).get_num_engines(EngineID::from_base(engine))
 }
 /// `GroupStatistics::Clear`.
 #[allow(unsafe_code)]
@@ -2294,7 +2315,7 @@ pub extern "C" fn openttd_rust_fleet_stats_clear(p: *mut ()) {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_engine_change(p: *mut (), engine: u16, delta: i32) {
-    GroupStatisticsRef::of(p).add_num_engines(EngineID(engine), delta);
+    GroupStatisticsRef::of(p).add_num_engines(EngineID::from_base(engine), delta);
 }
 
 // The bodies' C++ callers.
@@ -2341,7 +2362,7 @@ pub extern "C" fn openttd_rust_fleet_update_profits(w: &'static GroupServices) {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_update_autoreplace(w: &'static GroupServices, company: u8) {
-    update_autoreplace(w, CompanyID(company));
+    update_autoreplace(w, CompanyID::from_base(company));
 }
 /// `CmdCreateGroup`, writing its cost to `out`; the tuple's `GroupID`.
 #[allow(unsafe_code)]
@@ -2356,13 +2377,13 @@ pub extern "C" fn openttd_rust_fleet_create_group(
     cmd_create_group(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdCreateGroup {
-            vt: VehicleType(vt),
-            parent_group: GroupID(parent_group),
+            vt: VehicleType::from_underlying(vt),
+            parent_group: GroupID::from_base(parent_group),
         },
     )
-    .0
+    .base()
 }
 /// `CmdDeleteGroup`, writing its cost to `out`.
 #[allow(unsafe_code)]
@@ -2376,9 +2397,9 @@ pub extern "C" fn openttd_rust_fleet_delete_group(
     cmd_delete_group(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdDeleteGroup {
-            group_id: GroupID(group_id),
+            group_id: GroupID::from_base(group_id),
         },
     );
 }
@@ -2400,11 +2421,11 @@ pub unsafe extern "C" fn openttd_rust_fleet_alter_group(
     cmd_alter_group(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdAlterGroup {
-            mode: AlterGroupMode(mode),
-            group_id: GroupID(group_id),
-            parent_id: GroupID(parent_id),
+            mode: AlterGroupMode::from_underlying(mode),
+            group_id: GroupID::from_base(group_id),
+            parent_id: GroupID::from_base(parent_id),
             // SAFETY: This function's contract; `std::string::data()` is never null.
             text: unsafe { std::slice::from_raw_parts(text.data, text.size) },
         },
@@ -2433,20 +2454,20 @@ pub extern "C" fn openttd_rust_fleet_add_vehicle_group(
     cmd_add_vehicle_group(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdAddVehicleGroup {
-            group_id: GroupID(group_id),
-            veh_id: VehicleID(veh_id),
+            group_id: GroupID::from_base(group_id),
+            veh_id: VehicleID::from_base(veh_id),
             add_shared,
             vli: VehicleListIdentifier {
-                r#type: VehicleListType(r#type),
-                vtype: VehicleType(vtype),
-                company: CompanyID(company),
+                r#type: VehicleListType::from_underlying(r#type),
+                vtype: VehicleType::from_underlying(vtype),
+                company: CompanyID::from_base(company),
                 index,
             },
         },
     )
-    .0
+    .base()
 }
 /// `CmdAddSharedVehicleGroup`, writing its cost to `out`.
 #[allow(unsafe_code)]
@@ -2461,10 +2482,10 @@ pub extern "C" fn openttd_rust_fleet_add_shared_group(
     cmd_add_shared_vehicle_group(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdAddSharedVehicleGroup {
-            id_g: GroupID(id_g),
-            r#type: VehicleType(r#type),
+            id_g: GroupID::from_base(id_g),
+            r#type: VehicleType::from_underlying(r#type),
         },
     );
 }
@@ -2480,9 +2501,9 @@ pub extern "C" fn openttd_rust_fleet_remove_vehicles_group(
     cmd_remove_all_vehicles_group(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdRemoveAllVehiclesGroup {
-            group_id: GroupID(group_id),
+            group_id: GroupID::from_base(group_id),
         },
     );
 }
@@ -2500,11 +2521,11 @@ pub extern "C" fn openttd_rust_fleet_set_livery(
     cmd_set_group_livery(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetGroupLivery {
-            group_id: GroupID(group_id),
+            group_id: GroupID::from_base(group_id),
             primary,
-            colour: Colours(colour),
+            colour: Colours::from_underlying(colour),
         },
     );
 }
@@ -2523,10 +2544,10 @@ pub extern "C" fn openttd_rust_fleet_flag_command(
     cmd_set_group_flag(
         w,
         w.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetGroupFlag {
-            group_id: GroupID(group_id),
-            flag: GroupFlag(flag),
+            group_id: GroupID::from_base(group_id),
+            flag: GroupFlag::from_underlying(flag),
             value,
             recursive,
         },
@@ -2541,7 +2562,12 @@ pub extern "C" fn openttd_rust_fleet_sum_engines(
     id_g: u16,
     id_e: u16,
 ) -> u32 {
-    get_group_num_engines(w, CompanyID(company), GroupID(id_g), EngineID(id_e))
+    get_group_num_engines(
+        w,
+        CompanyID::from_base(company),
+        GroupID::from_base(id_g),
+        EngineID::from_base(id_e),
+    )
 }
 /// `GetGroupNumVehicle`.
 #[allow(unsafe_code)]
@@ -2552,7 +2578,12 @@ pub extern "C" fn openttd_rust_fleet_sum_vehicles(
     id_g: u16,
     r#type: u8,
 ) -> u32 {
-    get_group_num_vehicle(w, CompanyID(company), GroupID(id_g), VehicleType(r#type))
+    get_group_num_vehicle(
+        w,
+        CompanyID::from_base(company),
+        GroupID::from_base(id_g),
+        VehicleType::from_underlying(r#type),
+    )
 }
 /// `GetGroupNumVehicleMinAge`.
 #[allow(unsafe_code)]
@@ -2563,7 +2594,12 @@ pub extern "C" fn openttd_rust_fleet_sum_min_age(
     id_g: u16,
     r#type: u8,
 ) -> u32 {
-    get_group_num_vehicle_min_age(w, CompanyID(company), GroupID(id_g), VehicleType(r#type))
+    get_group_num_vehicle_min_age(
+        w,
+        CompanyID::from_base(company),
+        GroupID::from_base(id_g),
+        VehicleType::from_underlying(r#type),
+    )
 }
 /// `GetGroupProfitLastYearMinAge`.
 #[allow(unsafe_code)]
@@ -2574,7 +2610,12 @@ pub extern "C" fn openttd_rust_fleet_sum_profit(
     id_g: u16,
     r#type: u8,
 ) -> i64 {
-    get_group_profit_last_year_min_age(w, CompanyID(company), GroupID(id_g), VehicleType(r#type))
+    get_group_profit_last_year_min_age(
+        w,
+        CompanyID::from_base(company),
+        GroupID::from_base(id_g),
+        VehicleType::from_underlying(r#type),
+    )
 }
 /// `GroupIsInGroup`.
 #[allow(unsafe_code)]
@@ -2584,7 +2625,11 @@ pub extern "C" fn openttd_rust_fleet_contains_abi(
     search: u16,
     group: u16,
 ) -> u8 {
-    u8::from(group_is_in_group(w, GroupID(search), GroupID(group)))
+    u8::from(group_is_in_group(
+        w,
+        GroupID::from_base(search),
+        GroupID::from_base(group),
+    ))
 }
 /// `EngineReplacement`; a null `replace_when_old` is not written.
 ///
@@ -2602,12 +2647,12 @@ pub unsafe extern "C" fn openttd_rust_fleet_replacement(
     engine_replacement(
         w,
         erl,
-        EngineID(engine),
-        GroupID(group),
+        EngineID::from_base(engine),
+        GroupID::from_base(group),
         // SAFETY: This function's contract; the caller's local is borrowed for the call.
         unsafe { replace_when_old.as_mut() },
     )
-    .0
+    .base()
 }
 /// `RemoveAllEngineReplacement`.
 #[allow(unsafe_code)]

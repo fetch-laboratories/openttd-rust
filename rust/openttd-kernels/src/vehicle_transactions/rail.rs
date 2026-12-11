@@ -172,7 +172,7 @@ impl Ctx {
     }
     /// `Train::GetIfValid`.
     fn train(self, id: VehicleID) -> R {
-        self.rec((self.s.train_if_valid)(id.0))
+        self.rec((self.s.train_if_valid)(id.base()))
     }
     fn consist_changed(self, v: R) {
         crate::train::consist_changed(
@@ -256,7 +256,7 @@ pub(crate) unsafe fn nested_move_rail_vehicle(
     crate::command::command_do(
         t.commands,
         Cost(out, t.cost),
-        crate::tile_type::TileIndex(0),
+        crate::tile_type::TileIndex::from_base(0),
         flags,
         |f| unsafe {
             cmd_move_rail_vehicle(b, out, f, cmd);
@@ -293,7 +293,7 @@ unsafe fn cmd_build_rail_wagon(
     if flags.test(DoCommandFlag::Execute) {
         let a = x.b.construct.articulated;
         // The native allocation clears gcache.first_engine: needs to be set before first callback.
-        v = x.rec((x.s.new_wagon)(tile.0, e));
+        v = x.rec((x.s.new_wagon)(tile.base(), e));
         (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
         Ctx::vref(v).set_group_id(x.g, crate::group_type::GroupID::DEFAULT_GROUP);
         x.reverse_on_build(v);
@@ -429,14 +429,14 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
         let a = k.articulated;
         let company = (x.t.shared.current_company)();
         // The native allocation clears gcache.first_engine: needs to be set before first callback.
-        v = x.rec((s.new_engine)(tile.0, e));
+        v = x.rec((s.new_engine)(tile.base(), e));
         (x.c.vehicles.set_max_age)(
             Ctx::vref(v),
             crate::engine_capabilities::get_life_length_in_days(
                 x.r.capabilities,
                 crate::vehicle::EngineRef::of(e),
             )
-            .0,
+            .base(),
         );
         (s.engine_dates)(Ctx::sh(v), e);
         (a.random_bits)(Ctx::sh(v), x.t.shared.random() as u16);
@@ -445,7 +445,7 @@ pub(crate) unsafe fn cmd_build_rail_vehicle(
             crate::vehicle::EngineRef::of(e)
                 .flags()
                 .test(crate::engine_type::EngineFlag::ExclusivePreview),
-            x.t.interval_is_percent(CompanyID(company)),
+            x.t.interval_is_percent(CompanyID::from_base(company)),
         );
         Ctx::vref(v).set_group_id(x.g, crate::group_type::GroupID::DEFAULT_GROUP);
         x.set_subtype(v, gv::set_front_engine);
@@ -660,7 +660,11 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
             /* Back up and clear the first_engine data to avoid using wagon override group */
             let cache = Ctx::vref(t).ground_cache();
             let first_engine = read_field!(cache, first_engine);
-            write_field!(cache, first_engine, crate::engine_type::EngineID::INVALID.0);
+            write_field!(
+                cache,
+                first_engine,
+                crate::engine_type::EngineID::INVALID.base()
+            );
             /* We don't want the cache to interfere. head's cache is cleared before
              * the loop and after each callback does not need to be cleared here. */
             (x.s.invalidate_grf)(Ctx::sh(t));
@@ -690,7 +694,9 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
                 let grf_text = |n: u32| {
                     x.c.grf_text(
                         Ctx::vref(head),
-                        GRFStringID(GRFStringID::GRFSTR_MISC_GRF_TEXT.0.wrapping_add(n)),
+                        GRFStringID::from_base(
+                            GRFStringID::GRFSTR_MISC_GRF_TEXT.base().wrapping_add(n),
+                        ),
                     )
                 };
                 if x.c.engine_grf_version(Ctx::vref(head)) < 8 {
@@ -717,7 +723,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
                             // The original reads register 100 only for this result.
                             error = x.c.grf_text(
                                 Ctx::vref(head),
-                                GRFStringID(unsafe { regs100.assume_init() } as u32),
+                                GRFStringID::from_base(unsafe { regs100.assume_init() } as u32),
                             );
                         }
                         // unknown reason, or 0x402: disallow attaching
@@ -825,13 +831,13 @@ fn normalise_train_head(x: Ctx, head: R) {
     invalidate_window_data(
         WindowClass::WC_VEHICLE_REFIT,
         id,
-        VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.0,
+        VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
         false,
     );
     set_window_widget_dirty(
         WindowClass::WC_VEHICLE_VIEW,
         id,
-        VehicleViewWidgets::WID_VV_REFIT.0,
+        VehicleViewWidgets::WID_VV_REFIT.to_underlying(),
     );
     /* If we don't have a unit number yet, set one. */
     if (x.s.unit)(Ctx::sh(head)) != 0 {
@@ -908,7 +914,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     }
     unsafe {
         x.t.commands
-            .ownership(out, Ctx::vref(src).owner(), TileIndex(0));
+            .ownership(out, Ctx::vref(src).owner(), TileIndex::from_base(0));
     };
     if !(cost.success)(out) {
         return;
@@ -935,7 +941,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         }
         unsafe {
             x.t.commands
-                .ownership(out, Ctx::vref(dst).owner(), TileIndex(0));
+                .ownership(out, Ctx::vref(dst).owner(), TileIndex::from_base(0));
         };
         if !(cost.success)(out) {
             return;
@@ -971,7 +977,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         dst = x.last_engine_part(dst);
     }
     if x.is_rear(src) {
-        return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.0);
+        return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.base());
     }
     /* When moving all wagons, we can't have the same src_head and dst_head */
     if move_chain && src_head == dst_head {
@@ -983,13 +989,19 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     }
     /* Check if all vehicles in the source train are stopped inside a depot. */
     if !crate::vehicle_base::is_stopped_in_depot(Ctx::vref(src_head), x.r.train.physics) {
-        return (cost.error)(out, STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.0);
+        return (cost.error)(
+            out,
+            STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.base(),
+        );
     }
     /* Check if all vehicles in the destination train are stopped inside a depot. */
     if !dst_head.is_null()
         && !crate::vehicle_base::is_stopped_in_depot(Ctx::vref(dst_head), x.r.train.physics)
     {
-        return (cost.error)(out, STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.0);
+        return (cost.error)(
+            out,
+            STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT.base(),
+        );
     }
     /* First make a backup of the order of the trains. That way we can do
      * whatever we want with the order and later on easily revert. */
@@ -1029,7 +1041,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         /* Restore the train we had. */
         restore_train_backup(x, &original_src);
         restore_train_backup(x, &original_dst);
-        return (cost.error)(out, error.0);
+        return (cost.error)(out, error.base());
     }
     /* do it? */
     if !flags.test(DoCommandFlag::Execute) {
@@ -1078,10 +1090,10 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         close_window_by_id(WindowClass::WC_VEHICLE_REFIT, number, true, 0);
         close_window_by_id(WindowClass::WC_VEHICLE_DETAILS, number, true, 0);
         close_window_by_id(WindowClass::WC_VEHICLE_TIMETABLE, number, true, 0);
-        delete_newgrf_inspect_window(GrfSpecFeature::GSF_TRAINS, id.0);
+        delete_newgrf_inspect_window(GrfSpecFeature::GSF_TRAINS, id.base());
         set_window_dirty(
             WindowClass::WC_COMPANY,
-            WindowNumber::from(CompanyID((x.t.shared.current_company)())),
+            WindowNumber::from(CompanyID::from_base((x.t.shared.current_company)())),
         );
         if !src_head.is_null() && x.is_front(src_head) {
             /* Cases #?b: Transfer order, unit number and other stuff
@@ -1140,7 +1152,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
         mark_dirty(x, x.first(dst_head));
     }
     /* We are undoubtedly changing something in the depot and train list. */
-    (s.depot_changed)(x.tile(src).0);
+    (s.depot_changed)(x.tile(src).base());
     (cost.zero)(out);
 }
 
@@ -1180,7 +1192,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
     let v = x.first_engine_part(x.rec(t));
     let first = x.first(v);
     if x.is_rear(v) {
-        return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.0);
+        return (cost.error)(out, STR_ERROR_REAR_ENGINE_FOLLOW_FRONT.base());
     }
     /* First make a backup of the order of the train. That way we can do
      * whatever we want with the order and later on easily revert. */
@@ -1209,16 +1221,16 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         crate::witness::hit(crate::witness::VT_RAIL_SELL_RESTORE);
         /* Restore the train we had. */
         restore_train_backup(x, &original);
-        return (cost.error)(out, error.0);
+        return (cost.error)(out, error.base());
     }
     if crate::vehicle_base::order_list(first).is_null()
         && (x.c.orders.list_can_allocate_item)() == 0
     {
         /* Restore the train we had. */
         restore_train_backup(x, &original);
-        return (cost.error)(out, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.0);
+        return (cost.error)(out, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.base());
     }
-    (cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
+    (cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
     let mut part = sell_head;
     while !part.is_null() {
         (cost.amount)(out, (x.c.value)(Ctx::sh(part)).saturating_neg());
@@ -1245,12 +1257,16 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         }
         x.count_vehicle(new_head, 1); // after copying over the profit, if required
     } else if Ctx::vref(v).is_primary_vehicle() && backup_order {
-        crate::orders::order_backup_backup(crate::vehicle::VehicleRef::of(v), user.0, x.c.orders);
+        crate::orders::order_backup_backup(
+            crate::vehicle::VehicleRef::of(v),
+            user.to_underlying(),
+            x.c.orders,
+        );
     }
     /* We need to update the information about the train. */
     normalise_train_head(x, new_head);
     /* We are undoubtedly changing something in the depot and train list. */
-    (s.depot_changed)(x.tile(v).0);
+    (s.depot_changed)(x.tile(v).base());
     /* Actually delete the sold 'goods' */
     // No shell access follows the deleting callback.
     (x.c.vehicles.destroy)(Ctx::vref(sell_head));
@@ -1272,10 +1288,10 @@ pub unsafe extern "C" fn openttd_rust_train_move(
         cmd_move_rail_vehicle(
             b,
             out,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdMoveRailVehicle {
-                src_veh: VehicleID(src_veh),
-                dest_veh: VehicleID(dest_veh),
+                src_veh: VehicleID::from_base(src_veh),
+                dest_veh: VehicleID::from_base(dest_veh),
                 move_chain,
             },
         );

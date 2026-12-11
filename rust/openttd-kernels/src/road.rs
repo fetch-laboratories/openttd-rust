@@ -282,7 +282,7 @@ pub(crate) fn has_power_on_road(
     enginetype: RoadType,
     tiletype: RoadType,
 ) -> bool {
-    (shared.road_powered)(enginetype.0, tiletype.0)
+    (shared.road_powered)(enginetype.to_underlying(), tiletype.to_underlying())
 }
 
 /// `RoadBuildCost` (`road.h`): returns the cost of building the specified roadtype.
@@ -360,7 +360,10 @@ pub(crate) fn clean_up_road_bits(
     if !world.is_valid_tile(tile) {
         return RoadBits::ROAD_NONE;
     }
-    for dir in (DiagDirection::DIAGDIR_BEGIN.0..DiagDirection::DIAGDIR_END.0).map(DiagDirection) {
+    for dir in (DiagDirection::DIAGDIR_BEGIN.to_underlying()
+        ..DiagDirection::DIAGDIR_END.to_underlying())
+        .map(DiagDirection::from_underlying)
+    {
         let neighbour_tile =
             world
                 .dimensions
@@ -794,8 +797,8 @@ impl Part {
         // SAFETY: A live owner on the game thread.
         unsafe {
             (*self.s.as_ptr()).path.push(PathElement {
-                trackdir: trackdir.0,
-                tile: tile.0,
+                trackdir: trackdir.to_underlying(),
+                tile: tile.base(),
             });
         }
     }
@@ -843,7 +846,7 @@ fn tram_turn_around_needed(dir: Trackdir) -> RoadBits {
 /// around the long corner, from the drive data's `x` direction bits. Two bits name
 /// every `DiagDirection`, so the default is unreachable.
 fn tram_long_corner_trackdir(x: u8) -> Trackdir {
-    match DiagDirection(x & 0x3) {
+    match DiagDirection::from_underlying(x & 0x3) {
         DiagDirection::DIAGDIR_NW => Trackdir::TRACKDIR_RVREV_SE,
         DiagDirection::DIAGDIR_NE => Trackdir::TRACKDIR_RVREV_SW,
         DiagDirection::DIAGDIR_SE => Trackdir::TRACKDIR_RVREV_NW,
@@ -930,7 +933,7 @@ impl<'a> Game<'a> {
     }
     /// `v->compatible_roadtypes`.
     fn compatible_roadtypes(&self, v: VehicleRef) -> RoadTypes {
-        RoadTypes((self.movement.get().road_compatible)(v))
+        RoadTypes::from_base((self.movement.get().road_compatible)(v))
     }
     /// `v->index`.
     fn index(&self, v: VehicleRef) -> VehicleID {
@@ -943,7 +946,7 @@ impl<'a> Game<'a> {
             self.world(),
             tile,
             TransportType::TRANSPORT_ROAD,
-            u32::from(rtt.0),
+            u32::from(rtt.to_underlying()),
             DiagDirection::INVALID_DIAGDIR,
         )
     }
@@ -954,19 +957,19 @@ impl<'a> Game<'a> {
     }
     /// `Backup<crate::company_type::CompanyID> cur_company(_current_company, company)`: the company it saved.
     fn backup_current_company(&self, company: Owner) -> crate::company_type::CompanyID {
-        let saved = crate::company_type::CompanyID((self.ss.current_company)());
-        (self.company().finance.set_current_company)(company.0);
+        let saved = crate::company_type::CompanyID::from_base((self.ss.current_company)());
+        (self.company().finance.set_current_company)(company.base());
         saved
     }
     /// `cur_company.Restore()`.
     fn restore_current_company(&self, saved: crate::company_type::CompanyID) {
-        (self.company().finance.set_current_company)(saved.0);
+        (self.company().finance.set_current_company)(saved.base());
     }
     /// The `RoadDriveEntry` row `_road_drive_data[GetRoadTramType(v->roadtype)][index]`,
     /// at `frame`. The arguments are evaluated in the subscripts' order: callers read and
     /// classify `v->roadtype` before computing the row index and the frame.
     fn road_drive_entry(rtt: RoadTramType, index: usize, frame: usize) -> RoadDriveEntry {
-        crate::road_data::_ROAD_DRIVE_DATA[usize::from(rtt.0)][index][frame]
+        crate::road_data::_ROAD_DRIVE_DATA[usize::from(rtt.to_underlying())][index][frame]
     }
     /// `_settings_game.vehicle.road_side << RVS_DRIVE_SIDE`.
     fn drive_side(&self) -> usize {
@@ -1077,7 +1080,7 @@ impl<'a> Game<'a> {
             } else {
                 v.v.engine_type()
             };
-            write_field!(u.ground_cache(), first_engine, first_engine.0);
+            write_field!(u.ground_cache(), first_engine, first_engine.base());
 
             /* Update the length of the vehicle. */
             let veh_len = self.get_road_veh_length(u);
@@ -1151,7 +1154,7 @@ impl<'a> Game<'a> {
 
         ClosestDepot::new(
             rfdd.tile,
-            DestinationID(service!(self.ss.depot_index)(rfdd.tile.0)),
+            DestinationID::from_base(service!(self.ss.depot_index)(rfdd.tile.base())),
             false,
         )
     }
@@ -1317,7 +1320,7 @@ impl<'a> Game<'a> {
         } else {
             get_encoded_string(STR_NEWS_ROAD_VEHICLE_CRASH, &[Integer(u64::from(victims))])
         };
-        let newstype = if v.v.owner().0 == service!(self.ss.local_company)() {
+        let newstype = if v.v.owner().base() == service!(self.ss.local_company)() {
             NewsType::Accident
         } else {
             NewsType::AccidentOther
@@ -1333,7 +1336,7 @@ impl<'a> Game<'a> {
             22,
         );
         if service!(self.ss.disaster_sound)() {
-            service!(self.vs.play_sound)(v.v, SoundID::from(SoundFx::SND_12_EXPLOSION).0);
+            service!(self.vs.play_sound)(v.v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
     }
 
@@ -1380,7 +1383,7 @@ impl<'a> Game<'a> {
             {
                 s = SoundID::from(SoundFx::SND_1A_DEPARTURE_OLD_RV_2);
             }
-            service!(self.vs.play_sound)(v, s.0);
+            service!(self.vs.play_sound)(v, s.base());
         }
     }
 
@@ -1425,9 +1428,13 @@ impl<'a> Game<'a> {
             diff < dist && diff >= 0
         };
 
-        if is_close_on_axis(i32::from(DIST_X[usize::from(v.direction().0)]), x_diff)
-            && is_close_on_axis(i32::from(DIST_Y[usize::from(v.direction().0)]), y_diff)
-        {
+        if is_close_on_axis(
+            i32::from(DIST_X[usize::from(v.direction().to_underlying())]),
+            x_diff,
+        ) && is_close_on_axis(
+            i32::from(DIST_Y[usize::from(v.direction().to_underlying())]),
+            y_diff,
+        ) {
             rvf.best = Some(v);
             rvf.best_diff = diff;
         }
@@ -1501,7 +1508,7 @@ impl<'a> Game<'a> {
     #[inline]
     fn had_vehicle_of_type(&self, st: StationHandle) -> StationHadVehicleOfType {
         // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
-        StationHadVehicleOfType(unsafe {
+        StationHadVehicleOfType::from_underlying(unsafe {
             *service!(self.ss.station_had_vehicle_of_type_field)(st.st)
         })
     }
@@ -1511,7 +1518,7 @@ impl<'a> Game<'a> {
     fn add_had_vehicle_of_type(&self, st: StationHandle, kind: StationHadVehicleOfType) {
         // SAFETY: As `had_vehicle_of_type`; one byte-sized read-modify-write.
         unsafe {
-            *service!(self.ss.station_had_vehicle_of_type_field)(st.st) |= kind.0;
+            *service!(self.ss.station_had_vehicle_of_type_field)(st.st) |= kind.to_underlying();
         }
     }
 
@@ -1520,7 +1527,10 @@ impl<'a> Game<'a> {
     fn road_veh_arrives_at(&self, v: Part, st: StationHandle) {
         if crate::road_stop::is_bus(self.ss, v.v) {
             /* Check if station was ever visited before */
-            if self.had_vehicle_of_type(st).0 & StationHadVehicleOfType::HVOT_BUS.0 == 0 {
+            if self.had_vehicle_of_type(st).to_underlying()
+                & StationHadVehicleOfType::HVOT_BUS.to_underlying()
+                == 0
+            {
                 self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_BUS);
                 add_vehicle_news_item(
                     &get_encoded_string(
@@ -1529,9 +1539,9 @@ impl<'a> Game<'a> {
                         } else {
                             STR_NEWS_FIRST_PASSENGER_TRAM_ARRIVAL
                         },
-                        &[Integer(u64::from(st.index().0))],
+                        &[Integer(u64::from(st.index().base()))],
                     ),
-                    if v.v.owner().0 == service!(self.ss.local_company)() {
+                    if v.v.owner().base() == service!(self.ss.local_company)() {
                         NewsType::ArrivalCompany
                     } else {
                         NewsType::ArrivalOther
@@ -1550,7 +1560,10 @@ impl<'a> Game<'a> {
             }
         } else {
             /* Check if station was ever visited before */
-            if self.had_vehicle_of_type(st).0 & StationHadVehicleOfType::HVOT_TRUCK.0 == 0 {
+            if self.had_vehicle_of_type(st).to_underlying()
+                & StationHadVehicleOfType::HVOT_TRUCK.to_underlying()
+                == 0
+            {
                 self.add_had_vehicle_of_type(st, StationHadVehicleOfType::HVOT_TRUCK);
                 add_vehicle_news_item(
                     &get_encoded_string(
@@ -1559,9 +1572,9 @@ impl<'a> Game<'a> {
                         } else {
                             STR_NEWS_FIRST_CARGO_TRAM_ARRIVAL
                         },
-                        &[Integer(u64::from(st.index().0))],
+                        &[Integer(u64::from(st.index().base()))],
                     ),
-                    if v.v.owner().0 == service!(self.ss.local_company)() {
+                    if v.v.owner().base() == service!(self.ss.local_company)() {
                         NewsType::ArrivalCompany
                     } else {
                         NewsType::ArrivalOther
@@ -1677,8 +1690,8 @@ impl<'a> Game<'a> {
         let trackbits = trackdir_bits_to_track_bits(trackdirbits);
 
         /* Track does not continue along overtaking direction || track has junction || levelcrossing is barred */
-        if !crate::bitmath_func::has_bit(trackdirbits.0, od.trackdir.0)
-            || (trackbits.0 & !TrackBits::TRACK_BIT_CROSS.0) != 0
+        if !crate::bitmath_func::has_bit(trackdirbits.to_underlying(), od.trackdir.to_underlying())
+            || (trackbits.to_underlying() & !TrackBits::TRACK_BIT_CROSS.to_underlying()) != 0
             || red_signals != TrackdirBits::TRACKDIR_BIT_NONE
         {
             return true;
@@ -1711,13 +1724,16 @@ impl<'a> Game<'a> {
         }
 
         /* Vehicles are not driving in same direction || direction is not a diagonal direction */
-        if v.v.direction() != u.v.direction() || (v.v.direction().0 & 1) == 0 {
+        if v.v.direction() != u.v.direction() || (v.v.direction().to_underlying() & 1) == 0 {
             return;
         }
 
         /* Check if vehicle is in a road stop, depot, tunnel or bridge or not on a straight road */
         if v.state() >= RVSB_IN_ROAD_STOP
-            || !is_straight_road_trackdir(Trackdir(v.state() & RVSB_TRACKDIR_MASK), self.check())
+            || !is_straight_road_trackdir(
+                Trackdir::from_underlying(v.state() & RVSB_TRACKDIR_MASK),
+                self.check(),
+            )
         {
             return;
         }
@@ -1890,7 +1906,7 @@ impl<'a> Game<'a> {
                     v.path_clear();
                 }
                 /* No reachable tracks, so we'll reverse */
-                break 'found_best_track ROAD_REVERSE_TABLE[usize::from(enterdir.0)];
+                break 'found_best_track ROAD_REVERSE_TABLE[usize::from(enterdir.to_underlying())];
             }
 
             if v.reverse_ctr() != 0 {
@@ -1908,47 +1924,52 @@ impl<'a> Game<'a> {
                         diag_dir_to_axis(enterdir, self.check()),
                         self.check(),
                     );
-                    reverse = ((rb.0 & straight.0) == straight.0)
+                    reverse = ((rb.to_underlying() & straight.to_underlying())
+                        == straight.to_underlying())
                         || (rb == crate::road_func::diag_dir_to_road_bits(enterdir, self.check()));
                 }
                 if reverse {
                     v.set_reverse_ctr(0);
                     if v.v.tile() != tile {
-                        break 'found_best_track ROAD_REVERSE_TABLE[usize::from(enterdir.0)];
+                        break 'found_best_track ROAD_REVERSE_TABLE
+                            [usize::from(enterdir.to_underlying())];
                     }
                 }
             }
 
             let desttile = v.v.dest_tile();
-            if desttile == TileIndex(0) {
+            if desttile == TileIndex::from_base(0) {
                 /* We've got no destination, pick a random track */
-                break 'found_best_track Trackdir(
-                    self.pick_random_bit(u32::from(trackdirs.0)) as u8
+                break 'found_best_track Trackdir::from_underlying(
+                    self.pick_random_bit(u32::from(trackdirs.to_underlying())) as u8,
                 );
             }
 
             /* Only one track to choose between? */
-            if crate::bitmath_func::kill_first_bit_u16(trackdirs.0)
-                == TrackdirBits::TRACKDIR_BIT_NONE.0
+            if crate::bitmath_func::kill_first_bit_u16(trackdirs.to_underlying())
+                == TrackdirBits::TRACKDIR_BIT_NONE.to_underlying()
             {
-                if !v.path_empty() && v.path_back().tile == tile.0 {
+                if !v.path_empty() && v.path_back().tile == tile.base() {
                     /* Vehicle expected a choice here, invalidate its path. */
                     v.path_clear();
                 }
-                break 'found_best_track Trackdir(crate::bitmath_func::find_first_bit(u64::from(
-                    trackdirs.0,
-                )));
+                break 'found_best_track Trackdir::from_underlying(
+                    crate::bitmath_func::find_first_bit(u64::from(trackdirs.to_underlying())),
+                );
             }
 
             /* Attempt to follow cached path. */
             if !v.path_empty() {
-                if v.path_back().tile != tile.0 {
+                if v.path_back().tile != tile.base() {
                     /* Vehicle didn't expect a choice here, invalidate its path. */
                     v.path_clear();
                 } else {
-                    let trackdir = Trackdir(v.path_back().trackdir);
+                    let trackdir = Trackdir::from_underlying(v.path_back().trackdir);
 
-                    if crate::bitmath_func::has_bit(trackdirs.0, trackdir.0) {
+                    if crate::bitmath_func::has_bit(
+                        trackdirs.to_underlying(),
+                        trackdir.to_underlying(),
+                    ) {
                         v.path_pop_back();
                         break 'found_best_track trackdir;
                     }
@@ -1976,7 +1997,7 @@ impl<'a> Game<'a> {
             best_track
         };
 
-        if crate::bitmath_func::has_bit(red_signals.0, best_track.0) {
+        if crate::bitmath_func::has_bit(red_signals.to_underlying(), best_track.to_underlying()) {
             return Trackdir::INVALID_TRACKDIR;
         }
 
@@ -2001,7 +2022,7 @@ impl<'a> Game<'a> {
         let tdir = diag_dir_to_diag_trackdir(dir, self.check());
         let rdp = Self::road_drive_entry(
             get_road_tram_type(self.roadtype(v.v)),
-            self.drive_side() + usize::from(tdir.0),
+            self.drive_side() + usize::from(tdir.to_underlying()),
             usize::from(RVC_DEPOT_START_FRAME),
         );
 
@@ -2034,7 +2055,7 @@ impl<'a> Game<'a> {
         }
 
         v.v.set_vehstatus(v.v.vehstatus().reset(VehState::Hidden));
-        v.set_state(tdir.0);
+        v.set_state(tdir.to_underlying());
         v.set_frame(RVC_DEPOT_START_FRAME);
 
         v.v.set_x_pos(x);
@@ -2065,7 +2086,7 @@ impl<'a> Game<'a> {
         if prev.v.tile() == v.v.tile() && !already_reversed {
             /* If the previous vehicle is on the same tile as this vehicle is
              * then it must have reversed. */
-            return ROAD_REVERSE_TABLE[usize::from(entry_dir.0)];
+            return ROAD_REVERSE_TABLE[usize::from(entry_dir.to_underlying())];
         }
 
         let prev_state = prev.state();
@@ -2087,8 +2108,11 @@ impl<'a> Game<'a> {
             dir = diag_dir_to_diag_trackdir(diag_dir, self.check());
         } else if already_reversed
             && (prev.v.tile() != tile
-                || (prev_state < Trackdir::TRACKDIR_END.0
-                    && is_reversing_road_trackdir(Trackdir(prev_state), self.check())))
+                || (prev_state < Trackdir::TRACKDIR_END.to_underlying()
+                    && is_reversing_road_trackdir(
+                        Trackdir::from_underlying(prev_state),
+                        self.check(),
+                    )))
         {
             /*
              * The vehicle has reversed, but did not go straight back.
@@ -2108,8 +2132,8 @@ impl<'a> Game<'a> {
             let north = if prev.v.tile() != tile {
                 prev.v.tile() < tile
             } else {
-                prev_state == Trackdir::TRACKDIR_RVREV_NW.0
-                    || prev_state == Trackdir::TRACKDIR_RVREV_NE.0
+                prev_state == Trackdir::TRACKDIR_RVREV_NW.to_underlying()
+                    || prev_state == Trackdir::TRACKDIR_RVREV_NE.to_underlying()
             };
             const REVERSED_TURN_LOOKUP: [[Trackdir; 4]; 2] = [
                 [
@@ -2126,11 +2150,11 @@ impl<'a> Game<'a> {
                 ],
             ];
             dir = REVERSED_TURN_LOOKUP[usize::from(!north)]
-                [usize::from(reverse_diag_dir(entry_dir, self.check()).0)];
+                [usize::from(reverse_diag_dir(entry_dir, self.check()).to_underlying())];
         } else if crate::bitmath_func::has_bit(prev_state, RVS_IN_DT_ROAD_STOP) {
-            dir = Trackdir(prev_state & RVSB_ROAD_STOP_TRACKDIR_MASK);
-        } else if prev_state < Trackdir::TRACKDIR_END.0 {
-            dir = Trackdir(prev_state);
+            dir = Trackdir::from_underlying(prev_state & RVSB_ROAD_STOP_TRACKDIR_MASK);
+        } else if prev_state < Trackdir::TRACKDIR_END.to_underlying() {
+            dir = Trackdir::from_underlying(prev_state);
         } else {
             return Trackdir::INVALID_TRACKDIR;
         }
@@ -2139,14 +2163,22 @@ impl<'a> Game<'a> {
         const REQUIRED_ROADBITS: [RoadBits; 8] = [
             RoadBits::ROAD_X,
             RoadBits::ROAD_Y,
-            RoadBits(RoadBits::ROAD_NW.0 | RoadBits::ROAD_NE.0),
-            RoadBits(RoadBits::ROAD_SW.0 | RoadBits::ROAD_SE.0),
-            RoadBits(RoadBits::ROAD_NW.0 | RoadBits::ROAD_SW.0),
-            RoadBits(RoadBits::ROAD_NE.0 | RoadBits::ROAD_SE.0),
+            RoadBits::from_underlying(
+                RoadBits::ROAD_NW.to_underlying() | RoadBits::ROAD_NE.to_underlying(),
+            ),
+            RoadBits::from_underlying(
+                RoadBits::ROAD_SW.to_underlying() | RoadBits::ROAD_SE.to_underlying(),
+            ),
+            RoadBits::from_underlying(
+                RoadBits::ROAD_NW.to_underlying() | RoadBits::ROAD_SW.to_underlying(),
+            ),
+            RoadBits::from_underlying(
+                RoadBits::ROAD_NE.to_underlying() | RoadBits::ROAD_SE.to_underlying(),
+            ),
             RoadBits::ROAD_X,
             RoadBits::ROAD_Y,
         ];
-        let required = REQUIRED_ROADBITS[usize::from(dir.0 & 0x07)];
+        let required = REQUIRED_ROADBITS[usize::from(dir.to_underlying() & 0x07)];
 
         if (required
             & service!(crate::road_map::get_any_road_bits)(
@@ -2217,7 +2249,10 @@ impl<'a> Game<'a> {
                      *  if the vehicle started a corner. To protect that, only allow an abort of
                      *  overtake if we are on straight roads */
                     if v.state() < RVSB_IN_ROAD_STOP
-                        && is_straight_road_trackdir(Trackdir(v.state()), self.check())
+                        && is_straight_road_trackdir(
+                            Trackdir::from_underlying(v.state()),
+                            self.check(),
+                        )
                     {
                         v.set_overtaking(0);
                     }
@@ -2287,7 +2322,7 @@ impl<'a> Game<'a> {
             let mut tile = v.v.tile()
                 + self
                     .map()
-                    .tile_offs_by_diag_dir(DiagDirection(rd.x & 3), self.check());
+                    .tile_offs_by_diag_dir(DiagDirection::from_underlying(rd.x & 3), self.check());
             let mut dir;
 
             if v.v.is_front_engine() {
@@ -2296,7 +2331,11 @@ impl<'a> Game<'a> {
                     .world()
                     .has_tile_any_road_type(tile, self.compatible_roadtypes(v.v))
                 {
-                    dir = self.road_find_path_to_dest(v, tile, DiagDirection(rd.x & 3));
+                    dir = self.road_find_path_to_dest(
+                        v,
+                        tile,
+                        DiagDirection::from_underlying(rd.x & 3),
+                    );
                 } else {
                     dir = ROAD_REVERSE_TABLE[usize::from(rd.x & 3)];
                 }
@@ -2305,7 +2344,7 @@ impl<'a> Game<'a> {
                     v,
                     previous_part(prev),
                     tile,
-                    DiagDirection(rd.x & 3),
+                    DiagDirection::from_underlying(rd.x & 3),
                     false,
                 );
             }
@@ -2401,7 +2440,8 @@ impl<'a> Game<'a> {
                 /* Get position data for first frame on the new tile */
                 let rdp = Self::road_drive_entry(
                     get_road_tram_type(self.roadtype(v.v)),
-                    (usize::from(dir.0) + self.drive_side()) ^ usize::from(v.overtaking()),
+                    (usize::from(dir.to_underlying()) + self.drive_side())
+                        ^ usize::from(v.overtaking()),
                     usize::from(start_frame),
                 );
 
@@ -2464,7 +2504,7 @@ impl<'a> Game<'a> {
                         && v.v.tile() != tile
                     {
                         /* So, keep 'our' state */
-                        dir = Trackdir(v.state());
+                        dir = Trackdir::from_underlying(v.state());
                     } else if self
                         .world()
                         .asserted(|m| crate::station_map::is_station_road_stop(m, v.v.tile()))
@@ -2479,7 +2519,7 @@ impl<'a> Game<'a> {
                     let old_tile = v.v.tile();
 
                     v.v.set_tile(tile);
-                    v.set_state(dir.0);
+                    v.set_state(dir.to_underlying());
                     v.set_frame(start_frame);
                     let rtt = get_road_tram_type(self.roadtype(v.v));
                     if self.world().get_road_type(old_tile, rtt)
@@ -2521,7 +2561,7 @@ impl<'a> Game<'a> {
                         RoadTramType::RTT_TRAM,
                         true,
                     )
-                    .0,
+                    .to_underlying(),
                 )
             {
                 /*
@@ -2537,13 +2577,17 @@ impl<'a> Game<'a> {
                 dir = tram_long_corner_trackdir(rd.x);
             } else if v.v.is_front_engine() {
                 /* If this is the front engine, look for the right path. */
-                dir = self.road_find_path_to_dest(v, v.v.tile(), DiagDirection(rd.x & 3));
+                dir = self.road_find_path_to_dest(
+                    v,
+                    v.v.tile(),
+                    DiagDirection::from_underlying(rd.x & 3),
+                );
             } else {
                 dir = self.follow_previous_road_vehicle(
                     v,
                     previous_part(prev),
                     v.v.tile(),
-                    DiagDirection(rd.x & 3),
+                    DiagDirection::from_underlying(rd.x & 3),
                     true,
                 );
             }
@@ -2555,7 +2599,7 @@ impl<'a> Game<'a> {
 
             let rdp = Self::road_drive_entry(
                 get_road_tram_type(self.roadtype(v.v)),
-                self.drive_side() + usize::from(dir.0),
+                self.drive_side() + usize::from(dir.to_underlying()),
                 usize::from(turn_around_start_frame),
             );
 
@@ -2578,7 +2622,7 @@ impl<'a> Game<'a> {
                 return false;
             }
 
-            v.set_state(dir.0);
+            v.set_state(dir.to_underlying());
             v.set_frame(turn_around_start_frame);
 
             if new_dir != v.v.direction() {
@@ -2761,7 +2805,8 @@ impl<'a> Game<'a> {
 
                 if self.world().is_drive_through_stop_tile(v.v.tile())
                     || (v.v.current_order().is_type(OrderType::OT_GOTO_STATION)
-                        && v.v.current_order().destination() == DestinationID(st.index().0))
+                        && v.v.current_order().destination()
+                            == DestinationID::from_base(st.index().base()))
                 {
                     self.road_veh_arrives_at(v, st);
                     crate::vehicle::visits::begin_loading(v.v, self.vs.visits());
@@ -2799,7 +2844,8 @@ impl<'a> Game<'a> {
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
+                    .to_underlying(),
             );
         }
 
@@ -3010,13 +3056,14 @@ impl<'a> Game<'a> {
                 crate::window_func::set_window_widget_dirty(
                     crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                     crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
-                    crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+                    crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
+                        .to_underlying(),
                 );
             }
             return;
         }
 
-        let depot = service!(self.ss.depot_index)(rfdd.tile.0);
+        let depot = service!(self.ss.depot_index)(rfdd.tile.base());
 
         if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
             && v.v
@@ -3031,11 +3078,11 @@ impl<'a> Game<'a> {
         let mut gv_flags = read_field!(v.v.ground(), flags);
         crate::bitmath_func::set_bit16(
             &mut gv_flags,
-            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
         );
         write_field!(v.v.ground(), flags, gv_flags);
         crate::orders::current_order(v.v).make_go_to_depot(
-            DestinationID(depot),
+            DestinationID::from_base(depot),
             OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),
             OrderNonStopFlags::from_element(OrderNonStopFlag::NoIntermediate),
             OrderDepotActionFlags::EMPTY,
@@ -3045,7 +3092,7 @@ impl<'a> Game<'a> {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.v.index(self.vs.newgrf())),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
 
@@ -3142,8 +3189,8 @@ impl<'a> Game<'a> {
 
         /* If vehicle's state is a valid track direction (vehicle is not turning around) return it,
          * otherwise transform it into a valid track direction */
-        Trackdir(
-            if is_reversing_road_trackdir(Trackdir(v.state()), self.check()) {
+        Trackdir::from_underlying(
+            if is_reversing_road_trackdir(Trackdir::from_underlying(v.state()), self.check()) {
                 v.state() - 6
             } else {
                 v.state()
@@ -3172,13 +3219,13 @@ fn get_current_max_speed<'w, 'a: 'w>(
     while let Some(u) = part {
         if ss.settings().roadveh_acceleration_model() == AccelerationModel::AM_REALISTIC {
             if v.state() <= RVSB_TRACKDIR_MASK
-                && is_reversing_road_trackdir(Trackdir(v.state()), |ok| {
+                && is_reversing_road_trackdir(Trackdir::from_underlying(v.state()), |ok| {
                     crate::movement::native_assert(ss, ok);
                 })
             {
                 max_speed = cached_max_track_speed() / 2;
                 break;
-            } else if (u.v.direction().0 & 1) == 0 {
+            } else if (u.v.direction().to_underlying() & 1) == 0 {
                 max_speed = cached_max_track_speed() * 3 / 4;
             }
         }
@@ -3401,7 +3448,7 @@ pub unsafe extern "C" fn openttd_rust_road_max_speed(
 /// A live record and road owner pair.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_road_set_dest(v: VehicleRef, state: *mut State, tile: u32) {
-    set_dest_tile(Part::new(v, state), TileIndex(tile));
+    set_dest_tile(Part::new(v, state), TileIndex::from_base(tile));
 }
 /// `RoadVehicle::SetDestTile` on a live road vehicle record and the road owner it stores.
 pub(crate) fn set_road_dest_tile(v: VehicleRef, tile: TileIndex) {
@@ -3420,7 +3467,7 @@ pub unsafe extern "C" fn openttd_rust_road_turn_abi(
 ) -> u8 {
     u8::from(entry!(leaves).cmd_turn_road_veh(
         Part::new(v, state),
-        crate::command_type::DoCommandFlags(flags),
+        crate::command_type::DoCommandFlags::from_base(flags),
     ))
 }
 /// `RoadVehicle::GetVehicleTrackdir`.
@@ -3432,7 +3479,9 @@ pub unsafe extern "C" fn openttd_rust_road_trackdir(
     state: *mut State,
     leaves: *const Leaves,
 ) -> u8 {
-    entry!(leaves).get_vehicle_trackdir(Part::new(v, state)).0
+    entry!(leaves)
+        .get_vehicle_trackdir(Part::new(v, state))
+        .to_underlying()
 }
 /// `RoadVehicle::FindClosestDepot`, written to `closest`.
 /// # Safety
@@ -3448,8 +3497,8 @@ pub unsafe extern "C" fn openttd_rust_road_find_closest_depot(
     // SAFETY: As this function's contract.
     unsafe {
         closest.write(Closest {
-            tile: result.location.0,
-            destination: result.destination.0,
+            tile: result.location.base(),
+            destination: result.destination.base(),
             reverse: u8::from(result.reverse),
             found: u8::from(result.found),
         });
@@ -3506,12 +3555,12 @@ mod set_dest_tile_tests {
             );
         }
         let v = VehicleRef::of(record);
-        v.set_dest_tile(TileIndex(42));
+        v.set_dest_tile(TileIndex::from_base(42));
         let path = || unsafe { super::openttd_rust_road_path_size(state) };
-        set_road_dest_tile(v, TileIndex(42));
-        assert_eq!((v.dest_tile(), path()), (TileIndex(42), 1));
-        set_road_dest_tile(v, TileIndex(43));
-        assert_eq!((v.dest_tile(), path()), (TileIndex(43), 0));
+        set_road_dest_tile(v, TileIndex::from_base(42));
+        assert_eq!((v.dest_tile(), path()), (TileIndex::from_base(42), 1));
+        set_road_dest_tile(v, TileIndex::from_base(43));
+        assert_eq!((v.dest_tile(), path()), (TileIndex::from_base(43), 0));
         // SAFETY: The test's owners, deleted once.
         unsafe {
             crate::vehicle_base::VehicleRecord::delete(record);

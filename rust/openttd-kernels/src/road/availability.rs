@@ -23,7 +23,11 @@ pub fn get_mask_for_road_tram_type(rtt: RoadTramType) -> RoadTypes {
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_has_road_type(s: &Services, company: u8, rt: u8) -> u8 {
-    u8::from(has_road_type_avail(s, CompanyID(company), RoadType(rt)))
+    u8::from(has_road_type_avail(
+        s,
+        CompanyID::from_base(company),
+        RoadType::from_underlying(rt),
+    ))
 }
 /// `HasRoadTypeAvail`: finds out, whether given company has a given `RoadType` available for
 /// construction.
@@ -34,14 +38,14 @@ pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType)
         || crate::genworld::generating()
     {
         let rti = get_road_type_info(s, roadtype);
-        if rti.label().0 == 0 {
+        if rti.label().base() == 0 {
             return false;
         }
 
         /* Not yet introduced at this date. */
         let introduction_date = rti.introduction_date();
         if crate::timer_game_calendar::is_introduction_date(introduction_date)
-            && introduction_date.0 > crate::timer_game_common::calendar_date().0
+            && introduction_date.base() > crate::timer_game_common::calendar_date().base()
         {
             return false;
         }
@@ -68,7 +72,11 @@ pub extern "C" fn openttd_rust_has_any_road_types_abi(
     company: u8,
     rtt: RoadTramType,
 ) -> u8 {
-    u8::from(has_any_road_types_avail(s, CompanyID(company), rtt))
+    u8::from(has_any_road_types_avail(
+        s,
+        CompanyID::from_base(company),
+        rtt,
+    ))
 }
 /// `HasAnyRoadTypesAvail`: test if any buildable `RoadType` is available for a company.
 pub fn has_any_road_types_avail(s: &Services, company: CompanyID, rtt: RoadTramType) -> bool {
@@ -81,17 +89,22 @@ pub fn val_param_road_type(shared: &Shared, roadtype: RoadType) -> bool {
     roadtype < RoadType::ROADTYPE_END
         && has_road_type_avail(
             services(shared),
-            CompanyID((shared.current_company)()),
+            CompanyID::from_base((shared.current_company)()),
             roadtype,
         )
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_val_road_type(shared: &Shared, rt: u8) -> u8 {
-    u8::from(val_param_road_type(shared, RoadType(rt)))
+    u8::from(val_param_road_type(shared, RoadType::from_underlying(rt)))
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_add_date_road_types(s: &Services, current: u64, date: i32) -> u64 {
-    add_date_introduced_road_types(s, RoadTypes(current), CalendarDate(date)).0
+    add_date_introduced_road_types(
+        s,
+        RoadTypes::from_base(current),
+        CalendarDate::from_base(date),
+    )
+    .base()
 }
 /// `AddDateIntroducedRoadTypes`: add the road types that are to be introduced at the given
 /// date to `current`, the currently available roadtypes.
@@ -102,10 +115,10 @@ pub fn add_date_introduced_road_types(
 ) -> RoadTypes {
     loop {
         let mut rts = current;
-        for rt in RoadType::ROADTYPE_BEGIN.0..RoadType::ROADTYPE_END.0 {
-            let rti = get_road_type_info(s, RoadType(rt));
+        for rt in RoadType::ROADTYPE_BEGIN.to_underlying()..RoadType::ROADTYPE_END.to_underlying() {
+            let rti = get_road_type_info(s, RoadType::from_underlying(rt));
             /* Unused road type. */
-            if rti.label().0 == 0 {
+            if rti.label().base() == 0 {
                 continue;
             }
 
@@ -116,7 +129,7 @@ pub fn add_date_introduced_road_types(
             }
 
             /* Not yet introduced at this date. */
-            if introduction_date.0 > date.0 {
+            if introduction_date.base() > date.base() {
                 continue;
             }
 
@@ -150,7 +163,9 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
         if !engine
             .info()
             .climates()
-            .test(crate::landscape_type::LandscapeType(climate))
+            .test(crate::landscape_type::LandscapeType::from_underlying(
+                climate,
+            ))
         {
             continue;
         }
@@ -175,7 +190,7 @@ pub extern "C" fn openttd_rust_company_road_types(
     company: u8,
     introduces: bool,
 ) -> u64 {
-    get_company_road_types(s, CompanyID(company), introduces).0
+    get_company_road_types(s, CompanyID::from_base(company), introduces).base()
 }
 /// `GetCompanyRoadTypes`: get the road types the given company can build. If `introduces`,
 /// include road types introduced by other road types.
@@ -188,7 +203,7 @@ pub fn get_company_road_types(s: &Services, company: CompanyID, introduces: bool
 }
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_types(s: &Services, introduces: bool) -> u64 {
-    get_road_types(s, introduces).0
+    get_road_types(s, introduces).base()
 }
 /// `GetRoadTypes`: get list of road types, regardless of company availability. If
 /// `introduces`, include road types introduced by other road types.

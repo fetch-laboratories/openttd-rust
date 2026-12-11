@@ -564,7 +564,7 @@ pub(crate) fn station_lookup(
 ) {
     // SAFETY: The process-lifetime tables resolve the original `Station::Get` once.
     let stations = unsafe { &*(*(services.station_catchment)()).station };
-    ((stations.station)(station.0), stations)
+    ((stations.station)(station.base()), stations)
 }
 
 /// The tables of one synchronous train entry. It holds no vehicle field.
@@ -691,7 +691,11 @@ impl<'a> Game<'a> {
     }
     /// `Rail90DegTurnDisallowed(rt1, rt2)` with the default `_settings_game.pf.forbid_90_deg`.
     fn rail_90_deg_turn_disallowed(&self, rt1: RailType, rt2: RailType) -> bool {
-        (self.pbs().0.rail90)(rt1.0, rt2.0, (self.services.forbid_90_deg)())
+        (self.pbs().0.rail90)(
+            rt1.to_underlying(),
+            rt2.to_underlying(),
+            (self.services.forbid_90_deg)(),
+        )
     }
     /// `GetTileRailType(tile)`.
     fn get_tile_rail_type(&self, tile: TileIndex) -> RailType {
@@ -751,11 +755,11 @@ impl<'a> Game<'a> {
     }
     /// `MarkTileDirtyByTile(tile)`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
-        (self.services.mark_dirty)(tile.0);
+        (self.services.mark_dirty)(tile.base());
     }
     /// `SndPlayTileFx(sound, tile)`.
     fn snd_play_tile_fx(&self, sound: SoundFx, tile: TileIndex) {
-        (self.services.play_sound)(tile.0, SoundID::from(sound).0);
+        (self.services.play_sound)(tile.base(), SoundID::from(sound).base());
     }
     /// `UpdateSignalsOnSegment(tile, side, owner)`.
     fn update_signals_on_segment(
@@ -778,7 +782,9 @@ impl<'a> Game<'a> {
     /// `_settings_game.vehicle.train_acceleration_model`.
     fn train_acceleration_model(&self) -> AccelerationModel {
         // SAFETY: As above.
-        AccelerationModel(unsafe { self.services.settings().train_acceleration_model.read() })
+        AccelerationModel::from_underlying(unsafe {
+            self.services.settings().train_acceleration_model.read()
+        })
     }
     /// `_settings_client.gui.lost_vehicle_warn`.
     fn lost_vehicle_warn(&self) -> bool {
@@ -837,7 +843,7 @@ impl<'a> Game<'a> {
         set_window_widget_dirty(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(v.vehicle().index(self.vs.newgrf())),
-            VehicleViewWidgets::WID_VV_START_STOP.0,
+            VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
     }
     /// `SetWindowDirty(WC_VEHICLE_DETAILS, v->index)`.
@@ -903,7 +909,7 @@ impl Game<'_> {
                 } else {
                     first_engine
                 }
-                .0
+                .base()
             );
             u.set_railtypes(rvi_u.rail_veh_info().railtypes());
 
@@ -962,7 +968,7 @@ impl Game<'_> {
                 && crate::newgrf_vehicle::uses_wagon_override(self.vs.newgrf(), u.vehicle())
                 && !crate::bitmath_func::has_bit(
                     u.vehicle().cached_vis_effect(),
-                    VisualEffect::VE_DISABLE_WAGON_POWER.0,
+                    VisualEffect::VE_DISABLE_WAGON_POWER.to_underlying(),
                 )
             {
                 /* wagon is powered */
@@ -1022,9 +1028,9 @@ impl Game<'_> {
                 /* Verify capacity hasn't changed. */
                 if new_cap != u.vehicle().cargo_cap() {
                     (self.vs.show_newgrf_vehicle_error)(
-                        u.vehicle().engine_type().0,
-                        STR_NEWGRF_BROKEN.0,
-                        STR_NEWGRF_BROKEN_CAPACITY.0,
+                        u.vehicle().engine_type().base(),
+                        STR_NEWGRF_BROKEN.base(),
+                        STR_NEWGRF_BROKEN_CAPACITY.base(),
                         GRFBug::VehCapacity,
                         true,
                     );
@@ -1114,25 +1120,25 @@ impl Game<'_> {
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_REFIT,
                 index,
-                VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.0,
+                VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
                 false,
             );
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_ORDERS,
                 index,
-                VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.0,
+                VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
                 false,
             );
             invalidate_newgrf_inspect_window(
                 crate::newgrf::GrfSpecFeature::GSF_TRAINS,
-                this.vehicle().index(self.vs.newgrf()).0,
+                this.vehicle().index(self.vs.newgrf()).base(),
             );
 
             /* If the consist is changed while in a depot, the vehicle view window must be invalidated to update the availability of refitting. */
             invalidate_window_data(
                 WindowClass::WC_VEHICLE_VIEW,
                 index,
-                VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.0,
+                VehicleInvalidateWindowData::VIWD_CONSIST_CHANGED.to_underlying(),
                 false,
             );
         }
@@ -1378,7 +1384,7 @@ impl Game<'_> {
                 && !u.vehicle().vehstatus().test(VehState::Hidden)
             {
                 max_speed = max_speed.min(i32::from((self.services.bridge_speed)(
-                    u.vehicle().tile().0,
+                    u.vehicle().tile().base(),
                 )));
             }
             u = u.next();
@@ -1605,7 +1611,7 @@ impl Game<'_> {
         for dir in [dir1, dir2] {
             let mut t = tile;
             while !forced_state
-                && t.0 < self.services.map_size()
+                && t.base() < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == axis
             {
@@ -1619,7 +1625,7 @@ impl Game<'_> {
         self.update_level_crossing_tile(tile, sound, forced_state);
         for dir in [dir1, dir2] {
             let mut t = self.tile_add_by_diag_dir(tile, dir);
-            while t.0 < self.services.map_size()
+            while t.base() < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == axis
             {
@@ -1636,7 +1642,7 @@ impl Game<'_> {
         let dir2 = reverse_diag_dir(dir1, self.check());
         for dir in [dir1, dir2] {
             let t = self.tile_add_by_diag_dir(tile, dir);
-            if t.0 < self.services.map_size()
+            if t.base() < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == road_axis
             {
@@ -1660,7 +1666,7 @@ impl Game<'_> {
             let diff = self.tile_offs_by_diag_dir(dir);
             let mut occupied = false;
             let mut t = tile + diff;
-            while t.0 < self.services.map_size()
+            while t.base() < self.services.map_size()
                 && self.is_level_crossing_tile(t)
                 && self.get_crossing_road_axis(t) == road_axis
             {
@@ -1670,7 +1676,7 @@ impl Game<'_> {
             if occupied {
                 /* Mark the immediately adjacent tile dirty */
                 let t = tile + diff;
-                if t.0 < self.services.map_size()
+                if t.base() < self.services.map_size()
                     && self.is_level_crossing_tile(t)
                     && self.get_crossing_road_axis(t) == road_axis
                 {
@@ -1679,7 +1685,7 @@ impl Game<'_> {
             } else {
                 /* Unbar the crossing tiles in this direction as necessary */
                 let mut t = tile + diff;
-                while t.0 < self.services.map_size()
+                while t.base() < self.services.map_size()
                     && self.is_level_crossing_tile(t)
                     && self.get_crossing_road_axis(t) == road_axis
                 {
@@ -1703,7 +1709,7 @@ impl Game<'_> {
     #[inline]
     fn maybe_bar_crossing_with_sound(&self, tile: TileIndex) {
         if !self.is_crossing_barred(tile) {
-            (self.services.set_crossing_reserved)(tile.0, true);
+            (self.services.set_crossing_reserved)(tile.base(), true);
             self.update_level_crossing(tile, true, false);
         }
     }
@@ -1963,8 +1969,8 @@ fn swap_train_flags(
     swap_flag2: *mut crate::ground_vehicle::GroundState,
 ) {
     use crate::bitmath_func::{clr_bit16, has_bit, set_bit16};
-    const UP: u8 = GroundVehicleFlags::GVF_GOINGUP_BIT.0;
-    const DOWN: u8 = GroundVehicleFlags::GVF_GOINGDOWN_BIT.0;
+    const UP: u8 = GroundVehicleFlags::GVF_GOINGUP_BIT.to_underlying();
+    const DOWN: u8 = GroundVehicleFlags::GVF_GOINGDOWN_BIT.to_underlying();
     let flag1: u16 = read_field!(swap_flag1, flags);
     let flag2: u16 = read_field!(swap_flag2, flags);
     let update = |p: *mut crate::ground_vehicle::GroundState, f: &dyn Fn(&mut u16)| {
@@ -2062,7 +2068,7 @@ pub(crate) struct CommandContext<'a> {
 impl CommandContext<'_> {
     /// `Train::GetIfValid(veh_id)`.
     fn train_get_if_valid(&self, veh_id: VehicleID) -> Handle {
-        let shell = (self.rail.train_if_valid)(veh_id.0);
+        let shell = (self.rail.train_if_valid)(veh_id.base());
         if shell.is_null() {
             return Handle::NONE;
         }
@@ -2074,14 +2080,17 @@ impl CommandContext<'_> {
     }
     /// `return CommandCost(msg)`.
     fn error(&self, msg: crate::strings_type::StringID) {
-        (self.common.base.cost.error)(self.out, msg.0);
+        (self.common.base.cost.error)(self.out, msg.base());
     }
     /// `CommandCost ret = CheckOwnership(owner); if (ret.Failed()) return ret;`: whether
     /// the check succeeded, with its result in the output.
     fn check_ownership(&self, owner: Owner) -> bool {
         let base = self.common.base;
         // SAFETY: The command's live native result.
-        unsafe { base.commands.ownership(self.out, owner, TileIndex(0)) };
+        unsafe {
+            base.commands
+                .ownership(self.out, owner, TileIndex::from_base(0))
+        };
         (base.cost.success)(self.out)
     }
     /// `flags.Test(DoCommandFlag::Execute)`.
@@ -2275,7 +2284,9 @@ impl Game<'_> {
 
         ClosestDepot::new(
             tfdd.tile,
-            crate::order_type::DestinationID((self.services.depot_index)(tfdd.tile.0)),
+            crate::order_type::DestinationID::from_base((self.services.depot_index)(
+                tfdd.tile.base(),
+            )),
             tfdd.reverse,
         )
     }
@@ -2370,7 +2381,7 @@ impl Game<'_> {
             return true;
         }
 
-        (self.pbs().0.set_depot)(v.vehicle().tile().0, true);
+        (self.pbs().0.set_depot)(v.vehicle().tile().base(), true);
         if (self.pbs().0.show_reservation)() {
             self.mark_tile_dirty_by_tile(v.vehicle().tile());
         }
@@ -2382,7 +2393,7 @@ impl Game<'_> {
         set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
 
         v.set_track(TrackBits::TRACK_BIT_X);
-        if v.vehicle().direction().0 & 2 != 0 {
+        if v.vehicle().direction().to_underlying() & 2 != 0 {
             v.set_track(TrackBits::TRACK_BIT_Y);
         }
 
@@ -2405,7 +2416,7 @@ impl Game<'_> {
     /// `HasDepotReservation(tile)`.
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
         // SAFETY: The PBS table names the immutable rail map table.
-        (unsafe { &*self.pbs().0.rail }.depot_reserved)(tile.0)
+        (unsafe { &*self.pbs().0.rail }.depot_reserved)(tile.base())
     }
 
     /// `Train::MarkDirty`: goods at the consist have changed, update the graphics, cargo, and
@@ -2464,18 +2475,18 @@ impl Game<'_> {
         let (st, _) = station_lookup(self.services, station);
         // SAFETY: A live station resolved in this serialized entry; one byte-sized load.
         let had = unsafe { *(self.services.station_had_vehicle_of_type_field)(st.native) };
-        if had & StationHadVehicleOfType::HVOT_TRAIN.0 == 0 {
+        if had & StationHadVehicleOfType::HVOT_TRAIN.to_underlying() == 0 {
             // SAFETY: As above; one byte-sized read-modify-write.
             unsafe {
                 *(self.services.station_had_vehicle_of_type_field)(st.native) |=
-                    StationHadVehicleOfType::HVOT_TRAIN.0;
+                    StationHadVehicleOfType::HVOT_TRAIN.to_underlying();
             }
             add_vehicle_news_item(
                 &get_encoded_string(
                     STR_NEWS_FIRST_TRAIN_ARRIVAL,
-                    &[Integer(u64::from(station.0))],
+                    &[Integer(u64::from(station.base()))],
                 ),
-                if v.vehicle().owner().0 == (self.services.local_company)() {
+                if v.vehicle().owner().base() == (self.services.local_company)() {
                     NewsType::ArrivalCompany
                 } else {
                     NewsType::ArrivalOther
@@ -2530,7 +2541,7 @@ impl Game<'_> {
             return;
         }
 
-        let asp = &ACCEL_SLOWDOWN[usize::from(self.get_acceleration_type(v).0)];
+        let asp = &ACCEL_SLOWDOWN[usize::from(self.get_acceleration_type(v).to_underlying())];
 
         let cur_speed = v.vehicle().cur_speed();
         if old_z < v.vehicle().z_pos() {
@@ -2600,7 +2611,7 @@ impl Game<'_> {
                     (self.pbs().0.set_wormhole)(
                         self.world()
                             .get_other_tunnel_bridge_end(v.vehicle().tile())
-                            .0,
+                            .base(),
                         false,
                     );
                 }
@@ -2781,7 +2792,7 @@ impl Game<'_> {
         if (self.services.disaster_sound)() {
             (self.vs.play_sound)(
                 v.vehicle(),
-                SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).0,
+                SoundID::from(SoundFx::SND_13_TRAIN_COLLISION).base(),
             );
         }
         true
@@ -2874,11 +2885,10 @@ impl Game<'_> {
                             {
                                 /* We allow wagons to make 90 deg turns, because forbid_90_deg
                                  * can be switched on halfway a turn */
-                                bits.0 &= !crate::track_func::track_crosses_tracks(
+                                bits &= !crate::track_func::track_crosses_tracks(
                                     crate::track_func::find_first_track(v.track()),
                                     self.check(),
-                                )
-                                .0;
+                                );
                             }
 
                             if bits == TrackBits::TRACK_BIT_NONE {
@@ -2907,9 +2917,12 @@ impl Game<'_> {
                                 chosen_track =
                                     crate::track_func::track_to_track_bits(track, self.check());
                                 crate::services_assert::assert_with(|| {
-                                    chosen_track.0
-                                        & (bits.0
-                                            | self.pbs().get_reserved_trackbits(gp.new_tile).0)
+                                    chosen_track.to_underlying()
+                                        & (bits.to_underlying()
+                                            | self
+                                                .pbs()
+                                                .get_reserved_trackbits(gp.new_tile)
+                                                .to_underlying())
                                         != 0
                                 });
 
@@ -3017,7 +3030,9 @@ impl Game<'_> {
 
                                                     /* not front engine of a train, inside wormhole or depot, crashed */
                                                     if !t.is_front_engine()
-                                                        || t.track().0 & TrackBits::TRACK_BIT_MASK.0
+                                                        || t.track().to_underlying()
+                                                            & TrackBits::TRACK_BIT_MASK
+                                                                .to_underlying()
                                                             == 0
                                                     {
                                                         return false;
@@ -3046,7 +3061,10 @@ impl Game<'_> {
                                      * This does not apply if the reason for reversing is a one-way
                                      * signal blocking us, because a train would then be stuck forever. */
                                     if !self.reverse_at_signals()
-                                        && !(self.pbs().0.blocking)(gp.new_tile.0, i.0)
+                                        && !(self.pbs().0.blocking)(
+                                            gp.new_tile.base(),
+                                            i.to_underlying(),
+                                        )
                                         && self.update_signals_on_segment(
                                             v.vehicle().tile(),
                                             enterdir,
@@ -3089,8 +3107,8 @@ impl Game<'_> {
                                      *     Is also the train just reversing, the wagon inside the tunnel is 'on' the tile of the opposite tunnel entry.
                                      */
                                     const CONNECTING_TRACK: [[TrackBits;
-                                        DiagDirection::DIAGDIR_END.0 as usize];
-                                        DiagDirection::DIAGDIR_END.0 as usize] = [
+                                        DiagDirection::DIAGDIR_END.to_underlying() as usize];
+                                        DiagDirection::DIAGDIR_END.to_underlying() as usize] = [
                                         [
                                             TrackBits::TRACK_BIT_X,
                                             TrackBits::TRACK_BIT_LOWER,
@@ -3122,10 +3140,11 @@ impl Game<'_> {
                                     crate::services_assert::assert_with(|| {
                                         is_valid_diag_direction(exitdir)
                                     });
-                                    chosen_track = CONNECTING_TRACK[usize::from(enterdir.0)]
-                                        [usize::from(exitdir.0)];
+                                    chosen_track = CONNECTING_TRACK
+                                        [usize::from(enterdir.to_underlying())]
+                                        [usize::from(exitdir.to_underlying())];
                                 }
-                                chosen_track.0 &= bits.0;
+                                chosen_track &= bits;
                             }
 
                             /* Make sure chosen track is a valid track */
@@ -3143,11 +3162,13 @@ impl Game<'_> {
 
                             /* Update XY to reflect the entrance to the new tile, and select the direction to use */
                             let b = INITIAL_TILE_SUBCOORD[usize::from(
-                                crate::bitmath_func::find_first_bit(u64::from(chosen_track.0)),
-                            )][usize::from(enterdir.0)];
+                                crate::bitmath_func::find_first_bit(u64::from(
+                                    chosen_track.to_underlying(),
+                                )),
+                            )][usize::from(enterdir.to_underlying())];
                             gp.x = (gp.x & !0xF) | i32::from(b[0]);
                             gp.y = (gp.y & !0xF) | i32::from(b[1]);
-                            let chosen_dir = Direction(b[2]);
+                            let chosen_dir = Direction::from_underlying(b[2]);
 
                             /* Call the landscape function and tell it that the vehicle entered the tile */
                             let vets = self.vehicle_enter_tile(v, gp.new_tile, gp.x, gp.y);
@@ -3166,13 +3187,17 @@ impl Game<'_> {
                                     self.check(),
                                 );
                                 if v.is_front_engine()
-                                    && (self.pbs().0.has_pbs)(gp.new_tile.0, tdir.0)
+                                    && (self.pbs().0.has_pbs)(
+                                        gp.new_tile.base(),
+                                        tdir.to_underlying(),
+                                    )
                                 {
                                     // SAFETY: The PBS table names the immutable rail map table.
                                     (unsafe { &*self.pbs().0.rail }.set_signal_state)(
-                                        gp.new_tile.0,
-                                        tdir.0,
-                                        crate::signal_type::SignalState::SIGNAL_STATE_RED.0,
+                                        gp.new_tile.base(),
+                                        tdir.to_underlying(),
+                                        crate::signal_type::SignalState::SIGNAL_STATE_RED
+                                            .to_underlying(),
                                     );
                                     self.mark_tile_dirty_by_tile(gp.new_tile);
                                 }
@@ -3210,8 +3235,9 @@ impl Game<'_> {
                                     && self.train_acceleration_model()
                                         == AccelerationModel::AM_ORIGINAL
                                 {
-                                    let asp = &ACCEL_SLOWDOWN
-                                        [usize::from(self.get_acceleration_type(v).0)];
+                                    let asp = &ACCEL_SLOWDOWN[usize::from(
+                                        self.get_acceleration_type(v).to_underlying(),
+                                    )];
                                     let diff = dir_difference(
                                         v.vehicle().direction(),
                                         chosen_dir,
@@ -3479,13 +3505,14 @@ impl Game<'_> {
                         self.check(),
                     );
                 } else if train_tbits != TrackBits::TRACK_BIT_DEPOT {
-                    remaining_trackbits.0 |= train_tbits.0;
+                    remaining_trackbits |= train_tbits;
                 }
             });
 
             /* It is important that these two are the first in the loop, as reservation cannot deal with every trackbit combination */
             crate::services_assert::assert_with(|| {
-                Track::TRACK_BEGIN == Track::TRACK_X && Track::TRACK_Y.0 == Track::TRACK_BEGIN.0 + 1
+                Track::TRACK_BEGIN == Track::TRACK_X
+                    && Track::TRACK_Y.to_underlying() == Track::TRACK_BEGIN.to_underlying() + 1
             });
             for t in crate::track_func::set_track_bit_iterator(remaining_trackbits) {
                 self.try_reserve_rail_track(tile, t, true);
@@ -3773,11 +3800,10 @@ impl Game<'_> {
             self.get_tile_rail_type(v.vehicle().tile()),
             self.get_tile_rail_type(tile),
         ) {
-            bits.0 &= !crate::track_func::track_crosses_tracks(
+            bits &= !crate::track_func::track_crosses_tracks(
                 crate::track_func::find_first_track(v.track()),
                 self.check(),
-            )
-            .0;
+            );
         }
 
         /* no suitable trackbits at all || unusable rail (wrong type or owner) */
@@ -3920,13 +3946,15 @@ impl Game<'_> {
                 {
                     /* Show message to player. */
                     if self.lost_vehicle_warn()
-                        && v.vehicle().owner().0 == (self.services.local_company)()
+                        && v.vehicle().owner().base() == (self.services.local_company)()
                     {
                         add_vehicle_advice_news_item(
                             AdviceType::TrainStuck,
                             &get_encoded_string(
                                 STR_NEWS_TRAIN_IS_STUCK,
-                                &[Integer(u64::from(v.vehicle().index(self.vs.newgrf()).0))],
+                                &[Integer(u64::from(
+                                    v.vehicle().index(self.vs.newgrf()).base(),
+                                ))],
                             ),
                             v.vehicle().index(self.vs.newgrf()),
                         );
@@ -4139,7 +4167,9 @@ impl Game<'_> {
             return;
         }
 
-        let depot = crate::order_type::DestinationID((self.services.depot_index)(tfdd.tile.0));
+        let depot = crate::order_type::DestinationID::from_base((self.services.depot_index)(
+            tfdd.tile.base(),
+        ));
 
         if v.vehicle()
             .current_order()
@@ -4153,7 +4183,7 @@ impl Game<'_> {
         let mut gv_flags = read_field!(v.vehicle().ground(), flags);
         crate::bitmath_func::set_bit16(
             &mut gv_flags,
-            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
         );
         write_field!(v.vehicle().ground(), flags, gv_flags);
         crate::orders::current_order(v.vehicle()).make_go_to_depot(
@@ -4203,7 +4233,7 @@ impl Game<'_> {
                     self.station_get(this.vehicle().current_order().destination().to_station_id());
                 // SAFETY: The shared table names the immutable station command table.
                 let commands = unsafe { &*(self.services.station_commands)() };
-                let tile = (commands.tile_area)(st, StationType::Rail.0).tile;
+                let tile = (commands.tile_area)(st, StationType::Rail.to_underlying()).tile;
                 if tile != TileIndex::INVALID {
                     this.vehicle().set_dest_tile(tile);
                 }
@@ -4428,7 +4458,9 @@ pub unsafe extern "C" fn openttd_rust_train_trackdir(
     leaves: *const Leaves,
     services: *const Services,
 ) -> u8 {
-    entry_game!(leaves, services).get_vehicle_trackdir(v).0
+    entry_game!(leaves, services)
+        .get_vehicle_trackdir(v)
+        .to_underlying()
 }
 /// `ReverseTrainSwapVeh`.
 /// # Safety
@@ -4455,7 +4487,7 @@ pub unsafe extern "C" fn openttd_rust_train_update_crossing(
     services: *const Services,
 ) {
     entry_game!(leaves, services).update_level_crossing(
-        TileIndex(tile),
+        TileIndex::from_base(tile),
         sound != 0,
         force_bar != 0,
     );
@@ -4503,8 +4535,8 @@ pub unsafe extern "C" fn openttd_rust_train_find_closest_depot(
     // SAFETY: As this function's contract; `closest` is a writable record.
     unsafe {
         closest.write(Closest {
-            tile: result.location.0,
-            destination: result.destination.0,
+            tile: result.location.base(),
+            destination: result.destination.base(),
             reverse: u8::from(result.reverse),
             found: u8::from(result.found),
         });
@@ -4526,9 +4558,9 @@ pub unsafe extern "C" fn openttd_rust_train_reverse_direction(
     cmd_reverse_train_direction(
         build,
         out,
-        crate::command_type::DoCommandFlags(flags),
+        crate::command_type::DoCommandFlags::from_base(flags),
         CmdReverseTrainDirection {
-            veh_id: VehicleID(veh_id),
+            veh_id: VehicleID::from_base(veh_id),
             reverse_single_veh,
         },
         // SAFETY: As this function's contract.
@@ -4582,10 +4614,10 @@ pub unsafe extern "C" fn openttd_rust_train_force_proceed(
             rail: build.rail,
             common: build.refit.common,
             out,
-            flags: crate::command_type::DoCommandFlags(flags),
+            flags: crate::command_type::DoCommandFlags::from_base(flags),
         },
         CmdForceTrainProceed {
-            veh_id: VehicleID(veh_id),
+            veh_id: VehicleID::from_base(veh_id),
         },
     );
 }

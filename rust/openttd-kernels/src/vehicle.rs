@@ -136,7 +136,7 @@ fn table<T>(getter: extern "C" fn() -> *const T) -> &'static T {
 impl VehicleServices {
     /// `SndPlayVehicleFx(sound, v)`: play a sound at a vehicle's position.
     pub(crate) fn snd_play_vehicle_fx(&self, sound: crate::sound_type::SoundID, v: VehicleRef) {
-        (self.play_sound)(v, sound.0);
+        (self.play_sound)(v, sound.base());
     }
 
     /// The immutable process-wide vehicle resolver services.
@@ -208,7 +208,7 @@ pub(crate) fn get_new_vehicle_pos(v: VehicleRef, map: Map) -> GetNewVehiclePosRe
         -1, 0, 1, 1, 1, 0, -1, -1, /* y */
     ];
 
-    let direction = usize::from(v.direction().0);
+    let direction = usize::from(v.direction().to_underlying());
     let x = v.x_pos().wrapping_add(i32::from(DELTA_COORD[direction]));
     let y = v
         .y_pos()
@@ -376,13 +376,13 @@ mod tests {
         };
         for (dx, dy, want) in cells {
             for facing in 0..8_u8 {
-                v.set_direction(Direction(facing));
+                v.set_direction(Direction::from_underlying(facing));
                 // DirDifference(want, facing) = (want - facing) mod 8.
-                let diff = want.0.wrapping_sub(facing) & 7;
+                let diff = want.to_underlying().wrapping_sub(facing) & 7;
                 let expected = match diff {
                     0 => want,
-                    1..=4 => Direction((facing + 1) & 7),
-                    _ => Direction((facing + 7) & 7),
+                    1..=4 => Direction::from_underlying((facing + 1) & 7),
+                    _ => Direction::from_underlying((facing + 7) & 7),
                 };
                 assert_eq!(
                     get_direction_towards(v, 100 + dx, 100 + dy, check),
@@ -413,15 +413,15 @@ mod tests {
         for (direction, x, y, tile) in cases {
             v.set_x_pos(0x30);
             v.set_y_pos(0x50);
-            v.set_tile(TileIndex(0x0777));
+            v.set_tile(TileIndex::from_base(0x0777));
             v.set_direction(direction);
             assert_eq!(
                 get_new_vehicle_pos(v, map),
                 GetNewVehiclePosResult {
                     x,
                     y,
-                    old_tile: TileIndex(0x0777),
-                    new_tile: TileIndex(tile),
+                    old_tile: TileIndex::from_base(0x0777),
+                    new_tile: TileIndex::from_base(tile),
                 },
                 "{direction:?}"
             );
@@ -430,7 +430,7 @@ mod tests {
         v.set_x_pos(0);
         v.set_direction(Direction::DIR_NE);
         let gp = get_new_vehicle_pos(v, map);
-        assert_eq!((gp.x, gp.new_tile), (-1, TileIndex(0x1000_04ff)));
+        assert_eq!((gp.x, gp.new_tile), (-1, TileIndex::from_base(0x1000_04ff)));
     }
 
     /// `GetAdvanceDistance`: an odd (axial) direction needs 192 progress, an even (corner)

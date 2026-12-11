@@ -61,7 +61,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         }
         crate::witness::hit(crate::witness::VT_ARTICULATED);
         let gcache = v.get_ground_vehicle_cache();
-        crate::raw_field::write_field!(gcache, first_engine, v.engine_type().0); // Needs to be set before first callback
+        crate::raw_field::write_field!(gcache, first_engine, v.engine_type().base()); // Needs to be set before first callback
         let e_artic = crate::engine_capabilities::get(r.capabilities, engine_type);
         match kind {
             VehicleType::VEH_TRAIN => {
@@ -140,7 +140,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         v.set_z_pos(first.z_pos());
         v.set_date_of_last_service(vehicles, first.date_of_last_service(newgrf));
         v.set_date_of_last_service_newgrf(vehicles, first.date_of_last_service_newgrf(newgrf));
-        (s.build_year)(v.shell().cast(), first.build_year(newgrf).0);
+        (s.build_year)(v.shell().cast(), first.build_year(newgrf).base());
         v.set_vehstatus(
             first
                 .vehstatus()
@@ -148,7 +148,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         );
 
         v.set_cargo_subtype(vehicles, 0);
-        (vehicles.set_max_age)(v, crate::timer_game_calendar::CalendarTime::MIN_DATE.0);
+        (vehicles.set_max_age)(v, crate::timer_game_calendar::CalendarTime::MIN_DATE.base());
         v.set_engine_type(engine_type);
         // SAFETY: The native maintenance table lives for the program.
         v.set_value(unsafe { &*vehicles.maintenance }, 0);
@@ -193,13 +193,14 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
             v.engine_type(),
             true,
         );
-    let (purchase_union, purchase_intersection) = (purchase_union.0, purchase_intersection.0);
+    let (purchase_union, purchase_intersection) =
+        (purchase_union.base(), purchase_intersection.base());
     let purchase_capacity = crate::engine_capabilities::get_capacity_of_articulated_parts(
         r.capabilities,
         v.engine_type(),
     );
     let mut real_union = 0;
-    let mut real_intersection = crate::cargo_type::CargoTypes::ALL_CARGOTYPES.0;
+    let mut real_intersection = crate::cargo_type::CargoTypes::ALL_CARGOTYPES.base();
     let mut real_cargo = 0_u64;
     let mut part = Some(v);
     while let Some(v) = part {
@@ -208,7 +209,7 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
             v.engine_type(),
             true,
         )
-        .0;
+        .base();
         real_union |= mask;
         if mask != 0 {
             real_intersection &= mask;
@@ -217,7 +218,10 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
             v.cargo_type(c.vehicles.newgrf()) < CargoType::NUM_CARGO
         });
         if v.cargo_cap() > 0 {
-            crate::bitmath_func::set_bit64(&mut real_cargo, v.cargo_type(c.vehicles.newgrf()).0);
+            crate::bitmath_func::set_bit64(
+                &mut real_cargo,
+                v.cargo_type(c.vehicles.newgrf()).base(),
+            );
         }
         part = if v.has_articulated_part() {
             v.get_next_articulated_part()
@@ -227,10 +231,10 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
     }
     /* Check whether the vehicle carries more cargoes than expected */
     let mut more = false;
-    for cargo in
-        crate::cargotype::SetCargoBitIterator::new(crate::cargo_type::CargoTypes(real_cargo))
-    {
-        let cargo = usize::from(cargo.0);
+    for cargo in crate::cargotype::SetCargoBitIterator::new(
+        crate::cargo_type::CargoTypes::from_base(real_cargo),
+    ) {
+        let cargo = usize::from(cargo.base());
         if purchase_capacity[cargo] == 0 {
             more = true;
             break;
@@ -239,9 +243,9 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
     /* show a warning once for each GRF after each game load */
     if real_union != purchase_union || real_intersection != purchase_intersection || more {
         (c.vehicles.show_newgrf_vehicle_error)(
-            crate::engine_capabilities::index(r.capabilities, engine).0,
-            crate::table::strings::STR_NEWGRF_BUGGY.0,
-            crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO.0,
+            crate::engine_capabilities::index(r.capabilities, engine).base(),
+            crate::table::strings::STR_NEWGRF_BUGGY.base(),
+            crate::table::strings::STR_NEWGRF_BUGGY_ARTICULATED_CARGO.base(),
             crate::newgrf_config::GRFBug::VehRefit,
             false,
         );
