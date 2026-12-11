@@ -95,7 +95,7 @@ use std::ptr::NonNull;
 /// The other enumerators join with their first Rust user.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadTypeFlag(pub u8);
+pub struct RoadTypeFlag(u8);
 crate::enum_type::impl_underlying!(RoadTypeFlag, u8);
 #[allow(
     non_upper_case_globals,
@@ -116,7 +116,7 @@ impl RoadTypeFlag {
 /// Set of `RoadTypeFlag`s (`road.h`), retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RoadTypeFlags(pub u8);
+pub struct RoadTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadTypeFlags, u8);
 impl RoadTypeFlags {
     /// Set containing the named flag (the element is a bit position).
@@ -134,7 +134,7 @@ impl RoadTypeFlags {
 /// `RoadTypeSpriteGroup`: sprite groups for a road type.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadTypeSpriteGroup(pub u8);
+pub struct RoadTypeSpriteGroup(u8);
 crate::enum_type::impl_underlying!(RoadTypeSpriteGroup, u8);
 
 #[allow(dead_code, reason = "road.h's whole enum; Rust reads ROTSG_END only")]

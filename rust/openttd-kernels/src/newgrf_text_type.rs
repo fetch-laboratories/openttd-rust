@@ -10,7 +10,7 @@
 /// GRF-internal string ID, distinct from an `OpenTTD` string ID.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GRFStringID(pub u32);
+pub struct GRFStringID(u32);
 crate::strong_typedef_type::impl_base!(GRFStringID, u32);
 
 impl GRFStringID {

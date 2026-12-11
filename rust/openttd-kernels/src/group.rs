@@ -6,7 +6,7 @@ use crate::group_type::GroupID;
 /// Native `GroupFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GroupFlag(pub u8);
+pub struct GroupFlag(u8);
 crate::enum_type::impl_underlying!(GroupFlag, u8);
 
 impl GroupFlag {
@@ -27,7 +27,7 @@ impl GroupFlag {
 /// Native `GroupFlags`, retaining every underlying `u8` mask.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GroupFlags(pub u8);
+pub struct GroupFlags(u8);
 crate::strong_typedef_type::impl_base!(GroupFlags, u8);
 
 impl GroupFlags {

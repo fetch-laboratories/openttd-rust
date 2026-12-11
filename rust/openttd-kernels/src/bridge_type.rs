@@ -14,7 +14,7 @@ pub type BridgeType = u32;
 /// proper sprite table to use while drawing a given bridge part.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BridgePieces(pub u8);
+pub struct BridgePieces(u8);
 crate::enum_type::impl_underlying!(BridgePieces, u8);
 
 #[allow(

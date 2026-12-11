@@ -53,7 +53,7 @@ use crate::tree_map::{
 /// Where to place trees while in-game?
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExtraTreePlacement(pub u8);
+pub struct ExtraTreePlacement(u8);
 crate::enum_type::impl_underlying!(ExtraTreePlacement, u8);
 impl ExtraTreePlacement {
     /// Grow trees on tiles that have them but don't spread to new ones

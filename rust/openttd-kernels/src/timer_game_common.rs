@@ -42,7 +42,7 @@ pub type TElapsed = u32;
 /// `TimerGame<T>::Trigger`: the transition a timer fires on.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Trigger(pub u8);
+pub struct Trigger(u8);
 crate::enum_type::impl_underlying!(Trigger, u8);
 impl Trigger {
     /// `DAY`.
@@ -60,7 +60,7 @@ impl Trigger {
 /// `TimerGame<T>::Priority`: the order of the timers of one trigger.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Priority(pub u8);
+pub struct Priority(u8);
 crate::enum_type::impl_underlying!(Priority, u8);
 #[allow(
     dead_code,
@@ -111,7 +111,7 @@ macro_rules! strong_integer {
         $(#[$doc])*
         #[repr(transparent)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-        pub struct $name(pub i32);
+        pub struct $name(i32);
         $crate::strong_typedef_type::impl_base!($name, i32);
         $crate::strong_typedef_type::impl_base_compare!($name, i32);
         impl $name {

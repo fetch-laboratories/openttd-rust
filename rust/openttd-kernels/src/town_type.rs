@@ -75,7 +75,7 @@ pub const RATING_ROAD_NEEDED_PERMISSIVE: i32 = RATING_MINIMUM;
 /// Native `TownID`; all uint16 values remain representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownID(pub u16);
+pub struct TownID(u16);
 crate::strong_typedef_type::impl_base!(TownID, u16);
 
 /// Opaque native `Town`; valid only while its native pool shell lives.
@@ -92,7 +92,7 @@ impl TownID {
 /// Native `TownExpandMode` bit positions, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownExpandMode(pub u8);
+pub struct TownExpandMode(u8);
 crate::enum_type::impl_underlying!(TownExpandMode, u8);
 #[allow(
     non_upper_case_globals,
@@ -108,7 +108,7 @@ impl TownExpandMode {
 /// Native `TownExpandModes`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownExpandModes(pub u8);
+pub struct TownExpandModes(u8);
 crate::strong_typedef_type::impl_base!(TownExpandModes, u8);
 impl TownExpandModes {
     /// Native element-to-set conversion.
@@ -154,7 +154,7 @@ pub const MAX_LENGTH_TOWN_NAME_CHARS: u32 = 32;
 /// Supported initial town sizes from `town_type.h`, including unnamed byte values.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TownSize(pub u8);
+pub struct TownSize(u8);
 crate::enum_type::impl_underlying!(TownSize, u8);
 impl TownSize {
     /// Small town.
@@ -172,7 +172,7 @@ impl TownSize {
 /// Town layouts from `town_type.h`; saved and loaded as an eight-bit value.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TownLayout(pub u8);
+pub struct TownLayout(u8);
 crate::enum_type::impl_underlying!(TownLayout, u8);
 impl TownLayout {
     /// First town layout.
@@ -194,7 +194,7 @@ impl TownLayout {
 /// Town founding setting values; saved and loaded as an eight-bit value.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct TownFounding(pub u8);
+pub struct TownFounding(u8);
 crate::enum_type::impl_underlying!(TownFounding, u8);
 impl TownFounding {
     /// Used for iterations and limit testing.
@@ -212,7 +212,7 @@ impl TownFounding {
 /// Town cargo generation modes (`town_type.h`), retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TownCargoGenMode(pub u8);
+pub struct TownCargoGenMode(u8);
 crate::enum_type::impl_underlying!(TownCargoGenMode, u8);
 impl TownCargoGenMode {
     /// First cargo generation mode.

@@ -4,7 +4,7 @@
 /// ID of a goal
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GoalID(pub u16);
+pub struct GoalID(u16);
 crate::strong_typedef_type::impl_base!(GoalID, u16);
 impl GoalID {
     /// Native `PoolID::Begin()`.
@@ -25,7 +25,7 @@ pub const GOAL_QUESTION_BUTTON_COUNT: u32 = 18;
 /// `GoalQuestionType`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GoalQuestionType(pub u8);
+pub struct GoalQuestionType(u8);
 crate::enum_type::impl_underlying!(GoalQuestionType, u8);
 impl GoalQuestionType {
     /// Native `GQT_QUESTION`.
@@ -43,7 +43,7 @@ impl GoalQuestionType {
 /// Types of goal destinations
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GoalType(pub u8);
+pub struct GoalType(u8);
 crate::enum_type::impl_underlying!(GoalType, u8);
 impl GoalType {
     /// Destination is not linked

@@ -29,7 +29,7 @@ pub struct CompanyManagerFace {
 /// Native `CompanyID` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CompanyID(pub u8);
+pub struct CompanyID(u8);
 crate::strong_typedef_type::impl_base!(CompanyID, u8);
 crate::enum_type::impl_increment!(CompanyID, u8);
 crate::strong_typedef_type::impl_base_compare!(CompanyID, u8);
@@ -46,7 +46,7 @@ pub type Owner = CompanyID;
 /// `CompanyMask`: a set of companies, one bit per `CompanyID`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CompanyMask(pub u16);
+pub struct CompanyMask(u16);
 crate::strong_typedef_type::impl_base!(CompanyMask, u16);
 impl CompanyMask {
     /// `BaseBitSet::MASK` of `CompanyMask`: every bit of its `uint16_t` storage.
@@ -129,7 +129,7 @@ pub const MAX_HISTORY_QUARTERS: usize = 24;
 /// `CompanyRemoveReason`: the reason why the company was removed.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct CompanyRemoveReason(pub u8);
+pub struct CompanyRemoveReason(u8);
 crate::enum_type::impl_underlying!(CompanyRemoveReason, u8);
 impl CompanyRemoveReason {
     /// The company is manually removed.
@@ -148,7 +148,7 @@ impl CompanyRemoveReason {
 /// `CompanyCtrlAction`: the action to do with `CMD_COMPANY_CTRL`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CompanyCtrlAction(pub u8);
+pub struct CompanyCtrlAction(u8);
 crate::enum_type::impl_underlying!(CompanyCtrlAction, u8);
 impl CompanyCtrlAction {
     /// Create a new company.
@@ -164,7 +164,7 @@ impl CompanyCtrlAction {
 /// `CompanyAllowListCtrlAction`: the action to do with `CMD_COMPANY_ALLOW_LIST_CTRL`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CompanyAllowListCtrlAction(pub u8);
+pub struct CompanyAllowListCtrlAction(u8);
 crate::enum_type::impl_underlying!(CompanyAllowListCtrlAction, u8);
 impl CompanyAllowListCtrlAction {
     /// Create a public key.

@@ -5,7 +5,7 @@
 /// knows about. Every underlying byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct AbstractFileType(pub u8);
+pub(crate) struct AbstractFileType(u8);
 crate::enum_type::impl_underlying!(AbstractFileType, u8);
 impl AbstractFileType {
     /// old or new savegame
@@ -20,7 +20,7 @@ impl AbstractFileType {
 /// Every underlying byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct DetailedFileType(pub u8);
+pub(crate) struct DetailedFileType(u8);
 crate::enum_type::impl_underlying!(DetailedFileType, u8);
 impl DetailedFileType {
     /// Old save game or scenario file.
@@ -37,7 +37,7 @@ impl DetailedFileType {
 /// byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SaveLoadOperation(pub u8);
+pub(crate) struct SaveLoadOperation(u8);
 crate::enum_type::impl_underlying!(SaveLoadOperation, u8);
 impl SaveLoadOperation {
     /// File is being loaded.
@@ -47,7 +47,7 @@ impl SaveLoadOperation {
 /// Native `Subdirectory : uint8_t`: the different kinds of subdirectories `OpenTTD` uses.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Subdirectory(pub u8);
+pub struct Subdirectory(u8);
 crate::enum_type::impl_underlying!(Subdirectory, u8);
 impl Subdirectory {
     /// Subdirectory for all base data (base sets, intro game)

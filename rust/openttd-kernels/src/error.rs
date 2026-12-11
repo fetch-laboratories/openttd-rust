@@ -16,7 +16,7 @@ use crate::strings_type::EncodedString;
 /// Message severity/type.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WarningLevel(pub u8);
+pub struct WarningLevel(u8);
 crate::enum_type::impl_underlying!(WarningLevel, u8);
 impl WarningLevel {
     /// Used for DoCommand-like (and some non-fatal AI GUI) errors/information.

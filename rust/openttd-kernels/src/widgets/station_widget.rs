@@ -12,7 +12,7 @@ use crate::window_type::WidgetID;
 /// Widgets of the `StationViewWindow` class.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationViewWidgets(pub WidgetID);
+pub struct StationViewWidgets(WidgetID);
 crate::enum_type::impl_underlying!(StationViewWidgets, WidgetID);
 
 impl StationViewWidgets {

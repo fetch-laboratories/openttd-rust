@@ -38,13 +38,13 @@ pub const TAB_SIZE_NEWGRF: u32 = TAB_SIZE * 256;
 /// Native `StringID`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StringID(pub u32);
+pub struct StringID(u32);
 crate::strong_typedef_type::impl_base!(StringID, u32);
 
 /// Native `StringIndexInTab`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StringIndexInTab(pub u32);
+pub struct StringIndexInTab(u32);
 crate::strong_typedef_type::impl_base!(StringIndexInTab, u32);
 crate::strong_typedef_type::impl_base_compare!(StringIndexInTab, u32);
 
@@ -56,7 +56,7 @@ impl StringID {
 /// Native `TextDirection`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TextDirection(pub u8);
+pub struct TextDirection(u8);
 crate::enum_type::impl_underlying!(TextDirection, u8);
 
 impl TextDirection {
@@ -69,7 +69,7 @@ impl TextDirection {
 /// Native `StringTab`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StringTab(pub u8);
+pub struct StringTab(u8);
 crate::enum_type::impl_underlying!(StringTab, u8);
 
 impl StringTab {

@@ -4,7 +4,7 @@
 /// Native `ObjectID`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ObjectID(pub u32);
+pub struct ObjectID(u32);
 crate::strong_typedef_type::impl_base!(ObjectID, u32);
 
 impl ObjectID {
@@ -19,7 +19,7 @@ impl ObjectID {
 /// Native `ObjectAnimationTrigger`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ObjectAnimationTrigger(pub u8);
+pub struct ObjectAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(ObjectAnimationTrigger, u8);
 
 #[allow(
@@ -38,7 +38,7 @@ impl ObjectAnimationTrigger {
 /// Native `ObjectAnimationTriggers`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ObjectAnimationTriggers(pub u16);
+pub struct ObjectAnimationTriggers(u16);
 crate::strong_typedef_type::impl_base!(ObjectAnimationTriggers, u16);
 
 impl ObjectAnimationTriggers {
@@ -66,7 +66,7 @@ crate::base_bitset_type::impl_bitset_ops!(ObjectAnimationTriggers);
 /// Native `ObjectType`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ObjectType(pub u16);
+pub struct ObjectType(u16);
 crate::strong_typedef_type::impl_base!(ObjectType, u16);
 
 impl ObjectType {

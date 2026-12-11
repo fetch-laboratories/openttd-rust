@@ -33,7 +33,7 @@ use std::ffi::c_void;
 /// `SaveOrLoadResult` in `saveload.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SaveOrLoadResult(pub u8);
+pub(crate) struct SaveOrLoadResult(u8);
 crate::enum_type::impl_underlying!(SaveOrLoadResult, u8);
 impl SaveOrLoadResult {
     /// Completed successfully.

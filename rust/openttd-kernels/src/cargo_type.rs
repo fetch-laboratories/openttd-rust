@@ -35,7 +35,7 @@ pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
 /// climate.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MixedCargoType(pub u8);
+pub struct MixedCargoType(u8);
 crate::enum_type::impl_underlying!(MixedCargoType, u8);
 impl MixedCargoType {
     /// Cargo can be livestock or fruit.
@@ -49,19 +49,19 @@ impl MixedCargoType {
 /// Native `CargoType`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoType(pub u8);
+pub struct CargoType(u8);
 crate::strong_typedef_type::impl_base!(CargoType, u8);
 
 /// Native `CargoTypes`, retaining every underlying `u64` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoTypes(pub u64);
+pub struct CargoTypes(u64);
 crate::strong_typedef_type::impl_base!(CargoTypes, u64);
 
 /// Native `CargoLabel`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoLabel(pub u32);
+pub struct CargoLabel(u32);
 crate::strong_typedef_type::impl_base!(CargoLabel, u32);
 
 impl CargoType {

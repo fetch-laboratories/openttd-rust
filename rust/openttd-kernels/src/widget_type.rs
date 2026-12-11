@@ -4,7 +4,7 @@
 /// `WidgetType`, retaining all underlying byte values and push-button bits.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct WidgetType(pub u8);
+pub(crate) struct WidgetType(u8);
 crate::enum_type::impl_underlying!(WidgetType, u8);
 impl WidgetType {
     /// Simple depressed panel

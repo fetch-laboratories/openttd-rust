@@ -2646,7 +2646,7 @@ pub(super) const NAME_CATALAN_RIVER1: &[&str] = &[
 /// Singular/plural grammatical genders from `table/townname.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct CzechGender(pub u8);
+pub(super) struct CzechGender(u8);
 crate::enum_type::impl_underlying!(CzechGender, u8);
 
 pub(super) const CZG_SMASC: CzechGender = CzechGender(0);
@@ -2663,7 +2663,7 @@ pub(super) const CZG_NFREE: CzechGender = CzechGender(7);
 /// Adjective declension pattern from `table/townname.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub(super) struct CzechPattern(pub u8);
+pub(super) struct CzechPattern(u8);
 crate::enum_type::impl_underlying!(CzechPattern, u8);
 
 pub(super) const CZP_JARNI: CzechPattern = CzechPattern(0);
@@ -2674,7 +2674,7 @@ pub(super) const CZP_PRIVL: CzechPattern = CzechPattern(2);
 /// At least one of these flags must be satisfied.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub(super) struct CzechAllowFlag(pub u8);
+pub(super) struct CzechAllowFlag(u8);
 crate::enum_type::impl_underlying!(CzechAllowFlag, u8);
 
 #[allow(non_upper_case_globals)]
@@ -2687,7 +2687,7 @@ impl CzechAllowFlag {
 /// Native `EnumBitSet<CzechAllowFlag, uint8_t>`; elements are bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub(super) struct CzechAllowFlags(pub u8);
+pub(super) struct CzechAllowFlags(u8);
 crate::strong_typedef_type::impl_base!(CzechAllowFlags, u8);
 
 impl CzechAllowFlags {
@@ -2709,7 +2709,7 @@ pub(super) const CZA_ALL: CzechAllowFlags = CzechAllowFlags::from_element(CzechA
 /// All these flags must be satisfied, in the stem-to-others direction.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub(super) struct CzechChooseFlag(pub u8);
+pub(super) struct CzechChooseFlag(u8);
 crate::enum_type::impl_underlying!(CzechChooseFlag, u8);
 
 #[allow(non_upper_case_globals)]
@@ -2724,7 +2724,7 @@ impl CzechChooseFlag {
 /// Native `EnumBitSet<CzechChooseFlag, uint8_t>`; elements are bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy)]
-pub(super) struct CzechChooseFlags(pub u8);
+pub(super) struct CzechChooseFlags(u8);
 crate::strong_typedef_type::impl_base!(CzechChooseFlags, u8);
 
 impl CzechChooseFlags {

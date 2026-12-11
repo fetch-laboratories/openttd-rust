@@ -51,7 +51,7 @@ pub(crate) fn get_industry_type(
 /// Indices into `table/industry_land.h::_industry_draw_tile_data`: gfx << 2 | stage (0 to 3).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryGraphics(pub u8);
+pub struct IndustryGraphics(u8);
 crate::enum_type::impl_underlying!(IndustryGraphics, u8);
 impl IndustryGraphics {
     /// Native `GFX_COAL_MINE_TOWER_NOT_ANIMATED`.

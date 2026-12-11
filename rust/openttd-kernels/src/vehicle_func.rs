@@ -24,7 +24,7 @@ pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
 /// The unscoped native enum uses an integer; stored sprite indices are bytes.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CustomVehicleSpriteNum(pub u32);
+pub struct CustomVehicleSpriteNum(u32);
 crate::enum_type::impl_underlying!(CustomVehicleSpriteNum, u32);
 
 impl CustomVehicleSpriteNum {

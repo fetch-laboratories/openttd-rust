@@ -10,7 +10,7 @@
 /// Native `TransportType` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TransportType(pub u8);
+pub struct TransportType(u8);
 crate::enum_type::impl_underlying!(TransportType, u8);
 
 impl TransportType {

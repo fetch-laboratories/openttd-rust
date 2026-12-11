@@ -51,7 +51,7 @@ fn road_owner_of(field: u8) -> Owner {
 /// The different types of road tiles.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadTileType(pub u8);
+pub struct RoadTileType(u8);
 crate::enum_type::impl_underlying!(RoadTileType, u8);
 
 #[allow(non_upper_case_globals)]
@@ -67,7 +67,7 @@ impl RoadTileType {
 /// The possible road side decorations.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Roadside(pub u8);
+pub struct Roadside(u8);
 crate::enum_type::impl_underlying!(Roadside, u8);
 
 #[allow(non_upper_case_globals)]

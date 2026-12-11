@@ -3,7 +3,7 @@
 /// Native `StringValidationSetting`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StringValidationSetting(pub u8);
+pub struct StringValidationSetting(u8);
 crate::enum_type::impl_underlying!(StringValidationSetting, u8);
 
 #[allow(
@@ -24,7 +24,7 @@ impl StringValidationSetting {
 /// Native `StringValidationSettings`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StringValidationSettings(pub u8);
+pub struct StringValidationSettings(u8);
 crate::strong_typedef_type::impl_base!(StringValidationSettings, u8);
 
 impl StringValidationSettings {
@@ -52,7 +52,7 @@ crate::base_bitset_type::impl_bitset_ops!(StringValidationSettings);
 /// Native `CharSetFilter`: valid filter types for `IsValidChar`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CharSetFilter(pub u8);
+pub struct CharSetFilter(u8);
 crate::enum_type::impl_underlying!(CharSetFilter, u8);
 
 impl CharSetFilter {

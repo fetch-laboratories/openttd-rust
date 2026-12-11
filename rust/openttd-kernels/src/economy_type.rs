@@ -24,7 +24,7 @@ pub const LOCK_DEPOT_TILE_FACTOR: u32 = 2;
 /// Native `EconomyType`: type of the game economy.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EconomyType(pub u8);
+pub struct EconomyType(u8);
 crate::enum_type::impl_underlying!(EconomyType, u8);
 
 impl EconomyType {
@@ -43,13 +43,13 @@ impl EconomyType {
 /// Native `ExpensesType : uint8_t` carrier.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ExpensesType(pub u8);
+pub struct ExpensesType(u8);
 crate::enum_type::impl_underlying!(ExpensesType, u8);
 
 /// Native `Price`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Price(pub u8);
+pub struct Price(u8);
 crate::enum_type::impl_underlying!(Price, u8);
 crate::enum_type::impl_increment!(Price, u8);
 
@@ -240,7 +240,7 @@ impl ExpensesType {
 /// Native `CargoPaymentID`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoPaymentID(pub u32);
+pub struct CargoPaymentID(u32);
 crate::strong_typedef_type::impl_base!(CargoPaymentID, u32);
 
 impl CargoPaymentID {
@@ -263,7 +263,7 @@ impl Price {
 /// `ScoreID`: score categories in the detailed performance rating.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ScoreID(pub u8);
+pub struct ScoreID(u8);
 crate::enum_type::impl_underlying!(ScoreID, u8);
 crate::enum_type::impl_increment!(ScoreID, u8);
 impl ScoreID {
@@ -309,7 +309,7 @@ pub struct ScoreInfo {
 /// `PriceCategory`: categories of a price bases.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PriceCategory(pub u8);
+pub struct PriceCategory(u8);
 crate::enum_type::impl_underlying!(PriceCategory, u8);
 impl PriceCategory {
     /// Not affected by difficulty settings.

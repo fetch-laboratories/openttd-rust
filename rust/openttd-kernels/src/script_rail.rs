@@ -26,12 +26,10 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::{Track, TrackBits, Trackdir};
 
 /// `ScriptRail::RailType`: types of rail known to the game, over the enum's signed `int` (it
-/// holds `RAILTYPE_INVALID = -1`); the C++ facade passes its bits as `uint32_t`. The field is
-/// crate-visible only, so that the ABI generator, which resolves wrappers by name, keeps the
-/// game's `RailType` for that name.
+/// holds `RAILTYPE_INVALID = -1`); the C++ facade passes its bits as `uint32_t`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RailType(pub(crate) i32);
+pub struct RailType(i32);
 crate::enum_type::impl_underlying!(RailType, i32);
 impl RailType {
     /// Invalid `RailType`.
@@ -42,7 +40,7 @@ impl RailType {
 /// represent part of the in-game `TrackBits` enum.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RailTrack(pub(crate) u32);
+pub struct RailTrack(u32);
 crate::enum_type::impl_underlying!(RailTrack, u32);
 impl RailTrack {
     /// Track along the x-axis (north-east to south-west).
@@ -65,7 +63,7 @@ impl RailTrack {
 /// of the in-game `SignalType` enum.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SignalType(pub(crate) u32);
+pub struct SignalType(u32);
 crate::enum_type::impl_underlying!(SignalType, u32);
 impl SignalType {
     /// Block signal.
@@ -95,7 +93,7 @@ impl SignalType {
 /// `ScriptRail::BuildType`: types of rail-related objects in the game.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuildType(pub(crate) u32);
+pub struct BuildType(u32);
 crate::enum_type::impl_underlying!(BuildType, u32);
 impl BuildType {
     /// Build a track.

@@ -22,7 +22,7 @@ use crate::water_map::WaterTileType;
 /// `ScriptMarine::BuildType`: types of water-related objects in the game.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BuildType(pub(crate) u32);
+pub struct BuildType(u32);
 crate::enum_type::impl_underlying!(BuildType, u32);
 impl BuildType {
     /// Build a dock.

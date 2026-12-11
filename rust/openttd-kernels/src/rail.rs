@@ -136,7 +136,7 @@ impl RailTypeInfoRef<'_> {
 /// and `Hidden` only.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailTypeFlag(pub u8);
+pub struct RailTypeFlag(u8);
 crate::enum_type::impl_underlying!(RailTypeFlag, u8);
 
 #[allow(non_upper_case_globals, reason = "rail.h's RailTypeFlag enumerators")]
@@ -152,7 +152,7 @@ impl RailTypeFlag {
 /// `RailTypeFlags`: the set of [`RailTypeFlag`]s.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct RailTypeFlags(pub u8);
+pub struct RailTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RailTypeFlags, u8);
 
 impl RailTypeFlags {
@@ -166,7 +166,7 @@ impl RailTypeFlags {
 /// `RailTypeSpriteGroup`: sprite groups for a rail type.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailTypeSpriteGroup(pub u8);
+pub struct RailTypeSpriteGroup(u8);
 crate::enum_type::impl_underlying!(RailTypeSpriteGroup, u8);
 
 #[allow(dead_code, reason = "rail.h's whole enum; Rust reads RTSG_END only")]

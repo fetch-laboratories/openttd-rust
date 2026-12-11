@@ -651,7 +651,7 @@ mod tests {
 /// Native `industrytype.h::IndustryLifeType`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryLifeType(pub u8);
+pub struct IndustryLifeType(u8);
 crate::enum_type::impl_underlying!(IndustryLifeType, u8);
 
 #[allow(non_upper_case_globals)]
@@ -667,7 +667,7 @@ impl IndustryLifeType {
 /// Native `IndustryLifeTypes`; elements are `IndustryLifeType` bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryLifeTypes(pub u8);
+pub struct IndustryLifeTypes(u8);
 crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8);
 impl IndustryLifeTypes {
     /// Empty native bit set.
@@ -698,7 +698,7 @@ impl IndustryLifeTypes {
 /// Native `industrytype.h::CheckProc`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CheckProc(pub u8);
+pub struct CheckProc(u8);
 crate::enum_type::impl_underlying!(CheckProc, u8);
 impl CheckProc {
     /// Always succeeds.
@@ -726,7 +726,7 @@ impl CheckProc {
 /// Native `industrytype.h::IndustryConstructionType`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryConstructionType(pub u8);
+pub struct IndustryConstructionType(u8);
 crate::enum_type::impl_underlying!(IndustryConstructionType, u8);
 impl IndustryConstructionType {
     /// in previous game version or without newindustries activated
@@ -742,7 +742,7 @@ impl IndustryConstructionType {
 /// Native `industrytype.h::IndustryBehaviour`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryBehaviour(pub u8);
+pub struct IndustryBehaviour(u8);
 crate::enum_type::impl_underlying!(IndustryBehaviour, u8);
 
 #[allow(non_upper_case_globals)]
@@ -793,7 +793,7 @@ impl IndustryBehaviour {
 /// Native `IndustryBehaviours`; elements are `IndustryBehaviour` bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryBehaviours(pub u32);
+pub struct IndustryBehaviours(u32);
 crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32);
 impl IndustryBehaviours {
     /// Empty native bit set.
@@ -824,7 +824,7 @@ impl IndustryBehaviours {
 /// Native `industrytype.h::IndustryTileSpecialFlag`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryTileSpecialFlag(pub u8);
+pub struct IndustryTileSpecialFlag(u8);
 crate::enum_type::impl_underlying!(IndustryTileSpecialFlag, u8);
 
 #[allow(non_upper_case_globals)]
@@ -838,7 +838,7 @@ impl IndustryTileSpecialFlag {
 /// Native `IndustryTileSpecialFlags`; elements are `IndustryTileSpecialFlag` bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryTileSpecialFlags(pub u8);
+pub struct IndustryTileSpecialFlags(u8);
 crate::strong_typedef_type::impl_base!(IndustryTileSpecialFlags, u8);
 impl IndustryTileSpecialFlags {
     /// Empty native bit set.

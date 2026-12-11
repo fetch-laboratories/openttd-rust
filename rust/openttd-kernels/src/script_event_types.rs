@@ -26,7 +26,7 @@ use crate::vehicle_type::VehicleID;
 /// The reasons for vehicle crashes (`ScriptEventVehicleCrashed::CrashReason`).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CrashReason(pub i32);
+pub struct CrashReason(i32);
 crate::enum_type::impl_underlying!(CrashReason, i32);
 impl CrashReason {
     /// Two trains collided

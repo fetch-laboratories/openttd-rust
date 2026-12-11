@@ -11,7 +11,7 @@
 /// Native `DoCommandFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DoCommandFlag(pub u8);
+pub struct DoCommandFlag(u8);
 crate::enum_type::impl_underlying!(DoCommandFlag, u8);
 
 #[allow(
@@ -46,7 +46,7 @@ impl DoCommandFlag {
 /// Native `CommandFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandFlag(pub u8);
+pub struct CommandFlag(u8);
 crate::enum_type::impl_underlying!(CommandFlag, u8);
 
 #[allow(
@@ -83,7 +83,7 @@ impl CommandFlag {
 /// Native `CommandType`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandType(pub u8);
+pub struct CommandType(u8);
 crate::enum_type::impl_underlying!(CommandType, u8);
 
 #[allow(
@@ -116,7 +116,7 @@ impl CommandType {
 /// Native `DoCommandFlags`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DoCommandFlags(pub u16);
+pub struct DoCommandFlags(u16);
 crate::strong_typedef_type::impl_base!(DoCommandFlags, u16);
 
 impl DoCommandFlags {
@@ -132,7 +132,7 @@ impl DoCommandFlags {
 /// Native `CommandFlags`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandFlags(pub u16);
+pub struct CommandFlags(u16);
 crate::strong_typedef_type::impl_base!(CommandFlags, u16);
 
 impl CommandFlags {
@@ -194,7 +194,7 @@ impl CommandFlags {
 /// Native `Commands`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Commands(pub u8);
+pub struct Commands(u8);
 crate::enum_type::impl_underlying!(Commands, u8);
 
 impl Commands {
@@ -495,7 +495,7 @@ impl Commands {
 /// Native `CommandPauseLevel`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommandPauseLevel(pub u8);
+pub struct CommandPauseLevel(u8);
 crate::enum_type::impl_underlying!(CommandPauseLevel, u8);
 
 #[allow(

@@ -10,7 +10,7 @@
 /// `LinkGraphID`, retaining the native u16 coordinate and reuse semantics.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LinkGraphID(pub u16);
+pub struct LinkGraphID(u16);
 crate::strong_typedef_type::impl_base!(LinkGraphID, u16);
 impl crate::pool::PoolId for LinkGraphID {
     fn index(self) -> usize {
@@ -21,7 +21,7 @@ impl crate::pool::PoolId for LinkGraphID {
 /// `LinkGraphJobID`, with the source u16 index/end/null representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LinkGraphJobID(pub u16);
+pub struct LinkGraphJobID(u16);
 crate::strong_typedef_type::impl_base!(LinkGraphJobID, u16);
 impl crate::pool::PoolId for LinkGraphJobID {
     fn index(self) -> usize {
@@ -32,7 +32,7 @@ impl crate::pool::PoolId for LinkGraphJobID {
 /// `EdgeUpdateModes`, the `EnumBitSet<EdgeUpdateMode, uint8_t>` base value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EdgeUpdateModes(pub u8);
+pub struct EdgeUpdateModes(u8);
 crate::strong_typedef_type::impl_base!(EdgeUpdateModes, u8);
 impl EdgeUpdateModes {
     /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
@@ -74,7 +74,7 @@ impl LinkGraphJobID {
 /// Every underlying byte remains representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct EdgeUpdateMode(pub u8);
+pub struct EdgeUpdateMode(u8);
 crate::enum_type::impl_underlying!(EdgeUpdateMode, u8);
 
 #[allow(
@@ -95,7 +95,7 @@ impl EdgeUpdateMode {
 /// `DistributionType`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DistributionType(pub u8);
+pub struct DistributionType(u8);
 crate::enum_type::impl_underlying!(DistributionType, u8);
 impl DistributionType {
     /// Manual distribution. No link graph calculations are run.
@@ -110,7 +110,7 @@ impl DistributionType {
 /// Native `NodeID`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NodeID(pub u16);
+pub struct NodeID(u16);
 crate::strong_typedef_type::impl_base!(NodeID, u16);
 
 impl EdgeUpdateModes {

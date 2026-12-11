@@ -18,7 +18,7 @@ pub struct BaseStation {
 /// Native `StationID` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationID(pub u16);
+pub struct StationID(u16);
 crate::strong_typedef_type::impl_base!(StationID, u16);
 impl StationID {
     /// Native invalid sentinel.
@@ -56,13 +56,13 @@ pub const CA_UNMODIFIED: u32 = 4;
 /// Native station tile kind (uint8).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationType(pub u8);
+pub struct StationType(u8);
 crate::enum_type::impl_underlying!(StationType, u8);
 
 /// Native `RoadStopType : uint8_t` (bus 0, truck 1).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadStopType(pub u8);
+pub struct RoadStopType(u8);
 crate::enum_type::impl_underlying!(RoadStopType, u8);
 
 #[allow(
@@ -95,7 +95,7 @@ impl StationType {
 /// Native `StationFacility`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationFacility(pub u8);
+pub struct StationFacility(u8);
 crate::enum_type::impl_underlying!(StationFacility, u8);
 
 #[allow(
@@ -120,7 +120,7 @@ impl StationFacility {
 /// Native `StationHadVehicleOfType`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationHadVehicleOfType(pub u8);
+pub struct StationHadVehicleOfType(u8);
 crate::enum_type::impl_underlying!(StationHadVehicleOfType, u8);
 
 impl StationHadVehicleOfType {
@@ -143,7 +143,7 @@ impl StationHadVehicleOfType {
 /// Native `StationRandomTrigger`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationRandomTrigger(pub u8);
+pub struct StationRandomTrigger(u8);
 crate::enum_type::impl_underlying!(StationRandomTrigger, u8);
 
 #[allow(
@@ -168,7 +168,7 @@ impl StationRandomTrigger {
 /// Native `StationAnimationTrigger`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationAnimationTrigger(pub u8);
+pub struct StationAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(StationAnimationTrigger, u8);
 
 #[allow(
@@ -201,7 +201,7 @@ impl StationAnimationTrigger {
 /// Native `AirportAnimationTrigger`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportAnimationTrigger(pub u8);
+pub struct AirportAnimationTrigger(u8);
 crate::enum_type::impl_underlying!(AirportAnimationTrigger, u8);
 
 #[allow(
@@ -226,7 +226,7 @@ impl AirportAnimationTrigger {
 /// Native `StationFacilities`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationFacilities(pub u8);
+pub struct StationFacilities(u8);
 crate::strong_typedef_type::impl_base!(StationFacilities, u8);
 
 impl StationFacilities {
@@ -247,7 +247,7 @@ impl StationFacilities {
 /// Native `StationRandomTriggers`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationRandomTriggers(pub u8);
+pub struct StationRandomTriggers(u8);
 crate::strong_typedef_type::impl_base!(StationRandomTriggers, u8);
 
 impl StationRandomTriggers {
@@ -263,7 +263,7 @@ impl StationRandomTriggers {
 /// Native `StationAnimationTriggers`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StationAnimationTriggers(pub u16);
+pub struct StationAnimationTriggers(u16);
 crate::strong_typedef_type::impl_base!(StationAnimationTriggers, u16);
 
 impl StationAnimationTriggers {
@@ -279,7 +279,7 @@ impl StationAnimationTriggers {
 /// Native `AirportAnimationTriggers`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportAnimationTriggers(pub u8);
+pub struct AirportAnimationTriggers(u8);
 crate::strong_typedef_type::impl_base!(AirportAnimationTriggers, u8);
 
 impl AirportAnimationTriggers {
@@ -295,7 +295,7 @@ impl AirportAnimationTriggers {
 /// Native `RoadStopID`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadStopID(pub u16);
+pub struct RoadStopID(u16);
 crate::strong_typedef_type::impl_base!(RoadStopID, u16);
 
 impl RoadStopID {

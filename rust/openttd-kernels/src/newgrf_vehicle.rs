@@ -2042,7 +2042,7 @@ impl RandomTriggersBase for VehicleRandomTriggers {
 /// `VehicleResolverObject::WagonOverride`: application of 'wagon overrides'.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct WagonOverride(pub u8);
+pub(crate) struct WagonOverride(u8);
 crate::enum_type::impl_underlying!(WagonOverride, u8);
 
 impl WagonOverride {
@@ -2730,7 +2730,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
 /// `BuildProbabilityType`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct BuildProbabilityType(pub u8);
+pub(crate) struct BuildProbabilityType(u8);
 crate::enum_type::impl_underlying!(BuildProbabilityType, u8);
 
 #[allow(non_upper_case_globals)]

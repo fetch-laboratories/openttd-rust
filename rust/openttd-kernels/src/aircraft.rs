@@ -79,7 +79,7 @@ pub(crate) const HELICOPTER_HOLD_MAX_FLYING_ALTITUDE: i32 = 184;
 /// Native `AircraftSubType`: an aircraft can be one of those types.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AircraftSubType(pub u8);
+pub struct AircraftSubType(u8);
 crate::enum_type::impl_underlying!(AircraftSubType, u8);
 impl AircraftSubType {
     /// an helicopter
@@ -93,7 +93,7 @@ impl AircraftSubType {
 /// Native `AirVehicleFlags`: flags for air vehicles; shared with disaster vehicles.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirVehicleFlags(pub u8);
+pub struct AirVehicleFlags(u8);
 crate::enum_type::impl_underlying!(AirVehicleFlags, u8);
 impl AirVehicleFlags {
     /// Next destination is too far away.

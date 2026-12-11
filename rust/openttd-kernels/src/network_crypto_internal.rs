@@ -69,7 +69,7 @@ pub(crate) type X25519DerivedKeys = [u8; X25519_KEY_SIZE + X25519_KEY_SIZE];
 /// The side of the key exchange, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct X25519KeyExchangeSide(pub u8);
+pub(crate) struct X25519KeyExchangeSide(u8);
 crate::enum_type::impl_underlying!(X25519KeyExchangeSide, u8);
 impl X25519KeyExchangeSide {
     /// We are the client.

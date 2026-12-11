@@ -15,7 +15,7 @@ pub const VEHICLE_LENGTH: u32 = 8;
 /// Vehicle acceleration models, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AccelerationModel(pub u8);
+pub struct AccelerationModel(u8);
 crate::enum_type::impl_underlying!(AccelerationModel, u8);
 
 impl AccelerationModel {
@@ -28,14 +28,14 @@ impl AccelerationModel {
 /// Native `VehicleType`, including unnamed uint8 values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleType(pub u8);
+pub struct VehicleType(u8);
 crate::enum_type::impl_underlying!(VehicleType, u8);
 crate::enum_type::impl_increment!(VehicleType, u8);
 
 /// Native `VehicleID` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleID(pub u32);
+pub struct VehicleID(u32);
 crate::strong_typedef_type::impl_base!(VehicleID, u32);
 impl VehicleID {
     /// Native invalid sentinel.
@@ -68,7 +68,7 @@ impl VehicleType {
 /// Native `DepotCommandFlag`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DepotCommandFlag(pub u8);
+pub struct DepotCommandFlag(u8);
 crate::enum_type::impl_underlying!(DepotCommandFlag, u8);
 
 #[allow(
@@ -87,7 +87,7 @@ impl DepotCommandFlag {
 /// Native `VehicleRandomTrigger`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleRandomTrigger(pub u8);
+pub struct VehicleRandomTrigger(u8);
 crate::enum_type::impl_underlying!(VehicleRandomTrigger, u8);
 
 #[allow(
@@ -110,7 +110,7 @@ impl VehicleRandomTrigger {
 /// Native `DepotCommandFlags`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DepotCommandFlags(pub u8);
+pub struct DepotCommandFlags(u8);
 crate::strong_typedef_type::impl_base!(DepotCommandFlags, u8);
 
 impl DepotCommandFlags {
@@ -126,7 +126,7 @@ impl DepotCommandFlags {
 /// Native `VehicleRandomTriggers`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleRandomTriggers(pub u8);
+pub struct VehicleRandomTriggers(u8);
 crate::strong_typedef_type::impl_base!(VehicleRandomTriggers, u8);
 
 impl VehicleRandomTriggers {

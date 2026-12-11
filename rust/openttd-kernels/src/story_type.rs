@@ -4,7 +4,7 @@
 /// ID of a story page element
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StoryPageElementID(pub u16);
+pub struct StoryPageElementID(u16);
 crate::strong_typedef_type::impl_base!(StoryPageElementID, u16);
 impl StoryPageElementID {
     /// Native `PoolID::Begin()`.
@@ -17,7 +17,7 @@ impl StoryPageElementID {
 /// ID of a story page
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StoryPageID(pub u16);
+pub struct StoryPageID(u16);
 crate::strong_typedef_type::impl_base!(StoryPageID, u16);
 impl StoryPageID {
     /// Native `PoolID::Begin()`.

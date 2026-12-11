@@ -52,7 +52,7 @@ pub struct Services {
 /// Original `tcp.h` packet sending state, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SendPacketsState(pub u8);
+pub struct SendPacketsState(u8);
 crate::enum_type::impl_underlying!(SendPacketsState, u8);
 impl SendPacketsState {
     /// The connection got closed.

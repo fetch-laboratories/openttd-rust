@@ -956,7 +956,7 @@ extern "C" fn fixture_water_regions() -> *mut crate::water_regions::Regions {
 /// `FloodingBehaviour`: describes the behaviour of a tile during flooding.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FloodingBehaviour(pub u8);
+pub struct FloodingBehaviour(u8);
 crate::enum_type::impl_underlying!(FloodingBehaviour, u8);
 
 impl FloodingBehaviour {

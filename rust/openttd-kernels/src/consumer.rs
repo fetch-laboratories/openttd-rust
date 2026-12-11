@@ -11,7 +11,7 @@
 /// `StringConsumer::SeparatorUsage`.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct SeparatorUsage(pub i32);
+pub struct SeparatorUsage(i32);
 crate::enum_type::impl_underlying!(SeparatorUsage, i32);
 impl SeparatorUsage {
     /// Read all consecutive separators, and include them all in the result

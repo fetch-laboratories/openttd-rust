@@ -12,7 +12,7 @@ use crate::services_assert::assert_with;
 /// `FaceVarType`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FaceVarType(pub u8);
+pub struct FaceVarType(u8);
 crate::enum_type::impl_underlying!(FaceVarType, u8);
 
 #[allow(

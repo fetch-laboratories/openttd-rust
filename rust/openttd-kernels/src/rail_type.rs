@@ -4,7 +4,7 @@
 /// Native `RailType` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailType(pub u8);
+pub struct RailType(u8);
 crate::enum_type::impl_underlying!(RailType, u8);
 crate::enum_type::impl_increment!(RailType, u8);
 
@@ -28,7 +28,7 @@ impl RailType {
 /// Native `RailTypes`, retaining every underlying `u64` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailTypes(pub u64);
+pub struct RailTypes(u64);
 crate::strong_typedef_type::impl_base!(RailTypes, u64);
 
 impl RailTypes {
@@ -86,7 +86,7 @@ impl RailTypes {
 /// Native `RailTypeLabel`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RailTypeLabel(pub u32);
+pub struct RailTypeLabel(u32);
 crate::strong_typedef_type::impl_base!(RailTypeLabel, u32);
 
 impl RailTypes {

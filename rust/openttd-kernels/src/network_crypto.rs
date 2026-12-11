@@ -13,7 +13,7 @@ pub(crate) struct NetworkAuthenticationHandler {
 /// The authentication method from `network_crypto.h`, retaining every byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NetworkAuthenticationMethod(pub u8);
+pub(crate) struct NetworkAuthenticationMethod(u8);
 crate::enum_type::impl_underlying!(NetworkAuthenticationMethod, u8);
 
 #[allow(
@@ -34,7 +34,7 @@ impl NetworkAuthenticationMethod {
 /// Original `EnumBitSet<NetworkAuthenticationMethod, uint16_t>`.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NetworkAuthenticationMethodMask(pub u16);
+pub(crate) struct NetworkAuthenticationMethodMask(u16);
 crate::strong_typedef_type::impl_base!(NetworkAuthenticationMethodMask, u16);
 
 impl NetworkAuthenticationMethodMask {
@@ -47,7 +47,7 @@ impl NetworkAuthenticationMethodMask {
 /// `NetworkAuthenticationClientHandler::RequestResult`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct RequestResult(pub u8);
+pub(crate) struct RequestResult(u8);
 crate::enum_type::impl_underlying!(RequestResult, u8);
 
 #[allow(
@@ -66,7 +66,7 @@ impl RequestResult {
 /// `NetworkAuthenticationServerHandler::ResponseResult`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ResponseResult(pub u8);
+pub(crate) struct ResponseResult(u8);
 crate::enum_type::impl_underlying!(ResponseResult, u8);
 
 #[allow(

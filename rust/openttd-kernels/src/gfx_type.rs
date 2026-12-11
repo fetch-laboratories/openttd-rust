@@ -13,7 +13,7 @@ pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 /// Native `gfx_type.h::Colours`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Colours(pub u8);
+pub struct Colours(u8);
 crate::enum_type::impl_underlying!(Colours, u8);
 
 impl Colours {
@@ -61,7 +61,7 @@ impl Colours {
 /// `docs/ottd-colourtext-palette.png`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextColour(pub u16);
+pub struct TextColour(u16);
 crate::enum_type::impl_underlying!(TextColour, u16);
 
 impl TextColour {

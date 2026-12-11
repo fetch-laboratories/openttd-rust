@@ -4,7 +4,7 @@
 /// Type for the unique identifier of depots.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DepotID(pub u16);
+pub struct DepotID(u16);
 crate::strong_typedef_type::impl_base!(DepotID, u16);
 
 impl DepotID {

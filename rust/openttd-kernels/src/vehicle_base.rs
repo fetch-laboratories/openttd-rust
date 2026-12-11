@@ -41,7 +41,7 @@ pub const TILE_CORNER_DISTANCE: u32 = 128;
 /// Vehicle state bit positions in `Vehicle::vehstatus`, from `vehicle_base.h`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehState(pub u8);
+pub struct VehState(u8);
 crate::enum_type::impl_underlying!(VehState, u8);
 
 #[allow(non_upper_case_globals)]
@@ -68,7 +68,7 @@ impl VehState {
 /// Native `EnumBitSet<VehState, uint8_t>`, retaining every stored bit.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehStates(pub u8);
+pub struct VehStates(u8);
 crate::strong_typedef_type::impl_base!(VehStates, u8);
 
 impl VehStates {
@@ -122,7 +122,7 @@ impl VehStates {
 /// Bit numbers indicating which `NewGRFCache` values are valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NewGRFCacheValidValues(pub u8);
+pub struct NewGRFCacheValidValues(u8);
 crate::enum_type::impl_underlying!(NewGRFCacheValidValues, u8);
 
 impl NewGRFCacheValidValues {
@@ -143,7 +143,7 @@ impl NewGRFCacheValidValues {
 /// Models for spawning visual effects.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VisualEffectSpawnModel(pub u8);
+pub struct VisualEffectSpawnModel(u8);
 crate::enum_type::impl_underlying!(VisualEffectSpawnModel, u8);
 
 impl VisualEffectSpawnModel {
@@ -163,7 +163,7 @@ impl VisualEffectSpawnModel {
 /// need them; use the subtype access functions rather than accessing flags directly.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GroundVehicleSubtypeFlags(pub u8);
+pub struct GroundVehicleSubtypeFlags(u8);
 crate::enum_type::impl_underlying!(GroundVehicleSubtypeFlags, u8);
 
 impl GroundVehicleSubtypeFlags {

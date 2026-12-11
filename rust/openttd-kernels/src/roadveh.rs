@@ -21,7 +21,7 @@
 /// is stopping at this road stop.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct RoadVehicleStates(pub u8);
+pub struct RoadVehicleStates(u8);
 crate::enum_type::impl_underlying!(RoadVehicleStates, u8);
 impl RoadVehicleStates {
     /* Numeric values */

@@ -8,7 +8,7 @@ pub const NUM_LANDSCAPE: u8 = 4;
 /// Native `LandscapeType : uint8_t`; every underlying byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LandscapeType(pub u8);
+pub struct LandscapeType(u8);
 crate::enum_type::impl_underlying!(LandscapeType, u8);
 
 #[allow(
@@ -29,7 +29,7 @@ impl LandscapeType {
 /// Native `LandscapeTypes`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LandscapeTypes(pub u8);
+pub struct LandscapeTypes(u8);
 crate::strong_typedef_type::impl_base!(LandscapeTypes, u8);
 
 impl LandscapeTypes {
@@ -60,7 +60,7 @@ crate::base_bitset_type::impl_bitset_ops!(LandscapeTypes);
 /// Native `BorderFlag : uint8_t`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BorderFlag(pub u8);
+pub struct BorderFlag(u8);
 crate::enum_type::impl_underlying!(BorderFlag, u8);
 
 #[allow(
@@ -84,7 +84,7 @@ impl BorderFlag {
 /// value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BorderFlags(pub u8);
+pub struct BorderFlags(u8);
 crate::strong_typedef_type::impl_base!(BorderFlags, u8);
 
 impl BorderFlags {

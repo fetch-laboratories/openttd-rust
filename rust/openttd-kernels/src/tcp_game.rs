@@ -5,7 +5,7 @@
 /// For the exact meaning, look at `NetworkGameSocketHandler`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PacketGameType(pub u8);
+pub struct PacketGameType(u8);
 crate::enum_type::impl_underlying!(PacketGameType, u8);
 
 impl PacketGameType {

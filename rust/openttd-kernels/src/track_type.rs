@@ -10,20 +10,20 @@
 /// Native `Trackdir` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Trackdir(pub u8);
+pub struct Trackdir(u8);
 crate::enum_type::impl_underlying!(Trackdir, u8);
 
 /// Native `Track` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Track(pub u8);
+pub struct Track(u8);
 crate::enum_type::impl_underlying!(Track, u8);
 crate::enum_type::impl_increment!(Track, u8);
 
 /// Native `TrackBits` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TrackBits(pub u8);
+pub struct TrackBits(u8);
 crate::enum_type::impl_underlying!(TrackBits, u8);
 
 impl Track {
@@ -135,7 +135,7 @@ impl Trackdir {
 /// Native `TrackdirBits`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TrackdirBits(pub u16);
+pub struct TrackdirBits(u16);
 crate::enum_type::impl_underlying!(TrackdirBits, u16);
 
 impl TrackdirBits {

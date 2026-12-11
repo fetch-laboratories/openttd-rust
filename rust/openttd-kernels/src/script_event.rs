@@ -14,7 +14,7 @@ use std::sync::OnceLock;
 /// The type of an event (`ScriptEvent::ScriptEventType`).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScriptEventType(pub i32);
+pub struct ScriptEventType(i32);
 crate::enum_type::impl_underlying!(ScriptEventType, i32);
 impl ScriptEventType {
     /// `ET_SUBSIDY_OFFER`.

@@ -4,7 +4,7 @@
 /// The JSON value types, pinned by `admin_conversion.cpp`'s static assertions.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ValueT(pub u8);
+pub struct ValueT(u8);
 crate::enum_type::impl_underlying!(ValueT, u8);
 
 impl ValueT {

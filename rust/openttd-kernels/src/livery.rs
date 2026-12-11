@@ -6,7 +6,7 @@ use crate::gfx_type::Colours;
 /// List of different livery schemes, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LiveryScheme(pub u8);
+pub struct LiveryScheme(u8);
 crate::enum_type::impl_underlying!(LiveryScheme, u8);
 crate::enum_type::impl_increment!(LiveryScheme, u8);
 
@@ -76,7 +76,7 @@ impl LiveryScheme {
 /// `Livery::Flag`: the colours a livery sets.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LiveryFlag(pub u8);
+pub struct LiveryFlag(u8);
 crate::enum_type::impl_underlying!(LiveryFlag, u8);
 
 #[allow(
@@ -93,7 +93,7 @@ impl LiveryFlag {
 /// `Livery::Flags`, the `EnumBitSet` of `LiveryFlag`, retaining every underlying byte.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct LiveryFlags(pub u8);
+pub struct LiveryFlags(u8);
 crate::strong_typedef_type::impl_base!(LiveryFlags, u8);
 
 impl LiveryFlags {

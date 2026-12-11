@@ -13,7 +13,7 @@ use crate::tile_type::TileIndex;
 /// Animation state of a possibly-animated tile.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct AnimatedTileState(pub u8);
+pub(crate) struct AnimatedTileState(u8);
 crate::enum_type::impl_underlying!(AnimatedTileState, u8);
 #[allow(
     non_upper_case_globals,

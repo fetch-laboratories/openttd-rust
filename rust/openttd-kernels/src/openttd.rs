@@ -5,7 +5,7 @@
 /// `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct GameMode(pub u8);
+pub struct GameMode(u8);
 crate::enum_type::impl_underlying!(GameMode, u8);
 impl GameMode {
     /// `GM_MENU`.
@@ -22,7 +22,7 @@ impl GameMode {
 /// underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SwitchMode(pub u8);
+pub struct SwitchMode(u8);
 crate::enum_type::impl_underlying!(SwitchMode, u8);
 impl SwitchMode {
     /// `SM_NONE`.
@@ -60,7 +60,7 @@ impl SwitchMode {
 /// `DisplayOptions : uint8_t`: display options, bit numbers of `_display_opt`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DisplayOptions(pub u8);
+pub struct DisplayOptions(u8);
 crate::enum_type::impl_underlying!(DisplayOptions, u8);
 impl DisplayOptions {
     /// Perform palette animation.
@@ -71,7 +71,7 @@ impl DisplayOptions {
 /// `u8` value, as a command's input may hold any.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PauseMode(pub u8);
+pub struct PauseMode(u8);
 crate::enum_type::impl_underlying!(PauseMode, u8);
 #[allow(
     non_upper_case_globals,
@@ -100,7 +100,7 @@ impl PauseMode {
 /// default is the empty set, `{}`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PauseModes(pub u8);
+pub struct PauseModes(u8);
 crate::strong_typedef_type::impl_base!(PauseModes, u8);
 impl PauseModes {
     /// The set holding one element, as `EnumBitSet`'s converting constructor builds it.

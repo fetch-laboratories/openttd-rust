@@ -11,7 +11,7 @@
 /// Native `Axis`, including unnamed uint8 values.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Axis(pub u8);
+pub struct Axis(u8);
 crate::enum_type::impl_underlying!(Axis, u8);
 
 /// Native byte enums use transparent carriers: every bit pattern remains valid
@@ -19,14 +19,14 @@ crate::enum_type::impl_underlying!(Axis, u8);
 /// Native `DiagDirection` with its unchanged uint8 representation.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DiagDirection(pub u8);
+pub struct DiagDirection(u8);
 crate::enum_type::impl_underlying!(DiagDirection, u8);
 crate::enum_type::impl_increment!(DiagDirection, u8);
 
 /// Native `Direction`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Direction(pub u8);
+pub struct Direction(u8);
 crate::enum_type::impl_underlying!(Direction, u8);
 crate::enum_type::impl_increment!(Direction, u8);
 
@@ -58,7 +58,7 @@ impl Direction {
 /// Native `DirDiff`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DirDiff(pub u8);
+pub struct DirDiff(u8);
 crate::enum_type::impl_underlying!(DirDiff, u8);
 
 impl DirDiff {
@@ -96,7 +96,7 @@ impl DiagDirection {
 /// Native `DiagDirDiff`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DiagDirDiff(pub u8);
+pub struct DiagDirDiff(u8);
 crate::enum_type::impl_underlying!(DiagDirDiff, u8);
 crate::enum_type::impl_increment!(DiagDirDiff, u8);
 
@@ -129,7 +129,7 @@ impl Axis {
 /// Native `Directions`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Directions(pub u8);
+pub struct Directions(u8);
 crate::strong_typedef_type::impl_base!(Directions, u8);
 
 impl Directions {
@@ -145,7 +145,7 @@ impl Directions {
 /// Native `DiagDirections`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DiagDirections(pub u8);
+pub struct DiagDirections(u8);
 crate::strong_typedef_type::impl_base!(DiagDirections, u8);
 
 impl DiagDirections {

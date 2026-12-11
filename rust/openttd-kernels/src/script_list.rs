@@ -33,11 +33,10 @@ use std::ptr;
 /// `MAX_VALUATE_OPS`: the number of ops a valuate or list filter function may consume.
 pub(crate) const MAX_VALUATE_OPS: SQInteger = 1_000_000;
 
-/// `ScriptList::SorterType`: type of sorter, over the unscoped enum's `int`. The field is
-/// crate-visible only.
+/// `ScriptList::SorterType`: type of sorter, over the unscoped enum's `int`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SorterType(pub(crate) i32);
+pub struct SorterType(i32);
 crate::enum_type::impl_underlying!(SorterType, i32);
 impl SorterType {
     /// Sort the list based on the value of the item.

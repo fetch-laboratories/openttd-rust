@@ -44,7 +44,7 @@ const WBL_DEPOT_AXIS: u8 = 1;
 /// Available water tile types.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct WaterTileType(pub u8);
+pub struct WaterTileType(u8);
 crate::enum_type::impl_underlying!(WaterTileType, u8);
 #[allow(non_upper_case_globals, reason = "WaterTileType enumerator spelling")]
 impl WaterTileType {
@@ -61,7 +61,7 @@ impl WaterTileType {
 /// Classes of water (for `WaterTileType::Clear` water tile type).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct WaterClass(pub u8);
+pub struct WaterClass(u8);
 crate::enum_type::impl_underlying!(WaterClass, u8);
 #[allow(non_upper_case_globals, reason = "WaterClass enumerator spelling")]
 impl WaterClass {
@@ -84,7 +84,7 @@ pub fn is_valid_water_class(wc: WaterClass) -> bool {
 /// Sections of the water depot.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DepotPart(pub u8);
+pub struct DepotPart(u8);
 crate::enum_type::impl_underlying!(DepotPart, u8);
 #[allow(non_upper_case_globals, reason = "DepotPart enumerator spelling")]
 impl DepotPart {
@@ -99,7 +99,7 @@ impl DepotPart {
 /// Sections of the water lock.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LockPart(pub u8);
+pub struct LockPart(u8);
 crate::enum_type::impl_underlying!(LockPart, u8);
 crate::enum_type::impl_increment!(LockPart, u8);
 #[allow(non_upper_case_globals, reason = "LockPart enumerator spelling")]

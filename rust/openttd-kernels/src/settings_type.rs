@@ -9,7 +9,7 @@ use crate::linkgraph_type::DistributionType;
 /// byte remains valid.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SettingsProfile(pub u8);
+pub struct SettingsProfile(u8);
 crate::enum_type::impl_underlying!(SettingsProfile, u8);
 impl SettingsProfile {
     /// No profile, special "custom" highscore.
@@ -871,7 +871,7 @@ impl SettingAddresses {
 /// `PH_ALLOWED` (1) has no Rust reader; the settings table stays native.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlaceHouses(pub u8);
+pub struct PlaceHouses(u8);
 crate::enum_type::impl_underlying!(PlaceHouses, u8);
 impl PlaceHouses {
     /// Placing houses is forbidden.
@@ -884,7 +884,7 @@ impl PlaceHouses {
 /// setting.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TimekeepingUnits(pub u8);
+pub struct TimekeepingUnits(u8);
 crate::enum_type::impl_underlying!(TimekeepingUnits, u8);
 impl TimekeepingUnits {
     /// `TKU_CALENDAR`.
@@ -900,7 +900,7 @@ impl TimekeepingUnits {
 /// This enumeration defines all possible tree placer algorithm in the game.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreePlacer(pub u8);
+pub struct TreePlacer(u8);
 crate::enum_type::impl_underlying!(TreePlacer, u8);
 impl TreePlacer {
     /// No tree placer algorithm
@@ -914,7 +914,7 @@ impl TreePlacer {
 /// Native `settings_type.h::IndustryDensity`, retaining the full underlying integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct IndustryDensity(pub u8);
+pub struct IndustryDensity(u8);
 crate::enum_type::impl_underlying!(IndustryDensity, u8);
 impl IndustryDensity {
     /// The game does not build industries.
@@ -938,7 +938,7 @@ impl IndustryDensity {
 /// Possible values for the `participate_survey` setting.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ParticipateSurvey(pub u8);
+pub struct ParticipateSurvey(u8);
 crate::enum_type::impl_underlying!(ParticipateSurvey, u8);
 impl ParticipateSurvey {
     /// Ask whether the user wants to participate.

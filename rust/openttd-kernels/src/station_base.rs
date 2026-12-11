@@ -14,7 +14,7 @@ pub mod goods_entry {
     /// `GoodsEntry::State` bit positions.
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct State(pub u8);
+    pub struct State(u8);
     crate::enum_type::impl_underlying!(State, u8);
     #[allow(non_upper_case_globals)]
     impl State {
@@ -39,7 +39,7 @@ pub mod goods_entry {
     /// `GoodsEntry::States`, retaining all bits in the saved status byte.
     #[repr(transparent)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub struct States(pub u8);
+    pub struct States(u8);
     crate::strong_typedef_type::impl_base!(States, u8);
     impl States {
         /// Native `EnumBitSet::Test`.

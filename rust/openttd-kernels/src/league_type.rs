@@ -4,7 +4,7 @@
 /// ID of a league table
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LeagueTableID(pub u8);
+pub struct LeagueTableID(u8);
 crate::strong_typedef_type::impl_base!(LeagueTableID, u8);
 impl LeagueTableID {
     /// Native `PoolID::Begin()`.
@@ -17,7 +17,7 @@ impl LeagueTableID {
 /// ID of a league table element
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LeagueTableElementID(pub u16);
+pub struct LeagueTableElementID(u16);
 crate::strong_typedef_type::impl_base!(LeagueTableElementID, u16);
 impl LeagueTableElementID {
     /// Native `PoolID::Begin()`.
@@ -35,7 +35,7 @@ pub struct LeagueTableElement {
 /// Types of the possible link targets.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LinkType(pub u8);
+pub struct LinkType(u8);
 crate::enum_type::impl_underlying!(LinkType, u8);
 impl LinkType {
     /// No link

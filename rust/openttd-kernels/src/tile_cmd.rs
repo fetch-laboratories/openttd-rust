@@ -28,7 +28,7 @@ pub extern "C" fn openttd_rust_may_animate_abi(tile: u32) -> u8 {
 /// Native `VehicleEnterTileState`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleEnterTileState(pub u8);
+pub struct VehicleEnterTileState(u8);
 crate::enum_type::impl_underlying!(VehicleEnterTileState, u8);
 #[allow(
     non_upper_case_globals,
@@ -46,7 +46,7 @@ impl VehicleEnterTileState {
 /// Native `VehicleEnterTileStates`; elements are `VehicleEnterTileState` bit positions.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct VehicleEnterTileStates(pub u8);
+pub struct VehicleEnterTileStates(u8);
 crate::strong_typedef_type::impl_base!(VehicleEnterTileStates, u8);
 impl VehicleEnterTileStates {
     /// Native bit set containing one element.

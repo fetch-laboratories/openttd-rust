@@ -11,12 +11,10 @@
 
 use crate::services::Services;
 
-/// `ScriptCompany::CompanyID`: different constants related to `CompanyID`. The field is
-/// crate-visible only, so that the ABI generator, which resolves wrappers by name, keeps the
-/// game's `CompanyID` for that name.
+/// `ScriptCompany::CompanyID`: different constants related to `CompanyID`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CompanyID(pub(crate) i32);
+pub struct CompanyID(i32);
 crate::enum_type::impl_underlying!(CompanyID, i32);
 impl CompanyID {
     /// An invalid company.

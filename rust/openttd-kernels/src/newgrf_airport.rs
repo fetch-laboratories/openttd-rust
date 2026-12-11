@@ -54,7 +54,7 @@ use std::{ffi::c_void, ptr};
 /// `AirportClassID`: list of default airport classes.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AirportClassID(pub u8);
+pub struct AirportClassID(u8);
 crate::enum_type::impl_underlying!(AirportClassID, u8);
 #[allow(
     dead_code,
@@ -78,7 +78,7 @@ impl AirportClassID {
 /// `TTDPAirportType`: TTDP airport types. Used to map our types to `TTDPatch`'s
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TTDPAirportType(pub u8);
+pub struct TTDPAirportType(u8);
 crate::enum_type::impl_underlying!(TTDPAirportType, u8);
 #[allow(
     dead_code,

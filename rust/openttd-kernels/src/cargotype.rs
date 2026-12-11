@@ -242,7 +242,7 @@ pub const fn is_cargo_in_class_raw(classes: u16, requested: u16) -> bool {
 /// Native `TownAcceptanceEffect`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownAcceptanceEffect(pub u8);
+pub struct TownAcceptanceEffect(u8);
 crate::enum_type::impl_underlying!(TownAcceptanceEffect, u8);
 
 impl TownAcceptanceEffect {
@@ -269,7 +269,7 @@ impl TownAcceptanceEffect {
 /// Native `TownProductionEffect`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TownProductionEffect(pub u8);
+pub struct TownProductionEffect(u8);
 crate::enum_type::impl_underlying!(TownProductionEffect, u8);
 
 impl TownProductionEffect {
@@ -289,7 +289,7 @@ impl TownProductionEffect {
 /// Native `CargoClass`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoClass(pub u8);
+pub struct CargoClass(u8);
 crate::enum_type::impl_underlying!(CargoClass, u8);
 
 #[allow(non_upper_case_globals)]
@@ -331,7 +331,7 @@ impl CargoClass {
 /// Native `CargoClasses`, retaining every underlying `u16` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CargoClasses(pub u16);
+pub struct CargoClasses(u16);
 crate::strong_typedef_type::impl_base!(CargoClasses, u16);
 
 impl CargoClasses {

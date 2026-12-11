@@ -77,7 +77,7 @@ use std::mem::MaybeUninit;
 /// `VehicleRailFlag`: rail vehicle flags, as bit positions of `VehicleRailFlags`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VehicleRailFlag(pub u8);
+pub struct VehicleRailFlag(u8);
 crate::enum_type::impl_underlying!(VehicleRailFlag, u8);
 
 #[allow(
@@ -105,7 +105,7 @@ impl VehicleRailFlag {
 /// `VehicleRailFlags`: the `VehicleRailFlag` bit set, stored as `uint16_t`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct VehicleRailFlags(pub u16);
+pub struct VehicleRailFlags(u16);
 crate::strong_typedef_type::impl_base!(VehicleRailFlags, u16);
 
 impl VehicleRailFlags {
@@ -149,7 +149,7 @@ impl VehicleRailFlags {
 /// `TrainForceProceeding`: modes for ignoring signals.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TrainForceProceeding(pub u8);
+pub struct TrainForceProceeding(u8);
 crate::enum_type::impl_underlying!(TrainForceProceeding, u8);
 
 impl TrainForceProceeding {
@@ -165,7 +165,7 @@ impl TrainForceProceeding {
 /// `ConsistChangeFlag`: what may change when a consist changes.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ConsistChangeFlag(pub u8);
+pub struct ConsistChangeFlag(u8);
 crate::enum_type::impl_underlying!(ConsistChangeFlag, u8);
 
 #[allow(
@@ -182,7 +182,7 @@ impl ConsistChangeFlag {
 /// `ConsistChangeFlags`: the `ConsistChangeFlag` bit set, stored as `uint8_t`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ConsistChangeFlags(pub u8);
+pub struct ConsistChangeFlags(u8);
 crate::strong_typedef_type::impl_base!(ConsistChangeFlags, u8);
 
 impl ConsistChangeFlags {

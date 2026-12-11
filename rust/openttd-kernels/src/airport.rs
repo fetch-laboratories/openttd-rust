@@ -28,7 +28,7 @@ pub const INVALID_AIRPORTTILE: u16 = NUM_AIRPORTTILES;
 /// Native `AirportTypes`: Airport types. The values Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportTypes(pub u8);
+pub struct AirportTypes(u8);
 crate::enum_type::impl_underlying!(AirportTypes, u8);
 impl AirportTypes {
     /// Small airport.
@@ -52,7 +52,7 @@ impl AirportTypes {
 /// Native `AirportMovingDataFlag`: Flags for airport movement data. The values Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportMovingDataFlag(pub u8);
+pub struct AirportMovingDataFlag(u8);
 crate::enum_type::impl_underlying!(AirportMovingDataFlag, u8);
 impl AirportMovingDataFlag {
     /// No speed restrictions.
@@ -78,7 +78,7 @@ impl AirportMovingDataFlag {
 /// Native `AirportMovingDataFlags`: the `uint16_t` set of `AirportMovingDataFlag`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct AirportMovingDataFlags(pub u16);
+pub struct AirportMovingDataFlags(u16);
 crate::strong_typedef_type::impl_base!(AirportMovingDataFlags, u16);
 impl AirportMovingDataFlags {
     /// `Test`: whether the flag is set.
@@ -102,7 +102,7 @@ impl AirportMovingDataFlags {
 /// Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportMovementStates(pub u8);
+pub struct AirportMovementStates(u8);
 crate::enum_type::impl_underlying!(AirportMovementStates, u8);
 impl AirportMovementStates {
     /// Go in this direction for every target.
@@ -157,7 +157,7 @@ impl AirportMovementStates {
 /// Rust names.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportBlock(pub u8);
+pub struct AirportBlock(u8);
 crate::enum_type::impl_underlying!(AirportBlock, u8);
 impl AirportBlock {
     /// Block belonging to terminal 1.
@@ -201,7 +201,7 @@ impl AirportBlock {
 /// Native `AirportBlocks`: the `uint64_t` set of `AirportBlock`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct AirportBlocks(pub u64);
+pub struct AirportBlocks(u64);
 crate::strong_typedef_type::impl_base!(AirportBlocks, u64);
 impl AirportBlocks {
     /// The set holding one block.
@@ -320,7 +320,7 @@ pub(crate) fn rotate_airport_moving_data(
 /// Native `AirportFTAClass::Flag`: Bitmask of airport flags.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportFTAClassFlag(pub u8);
+pub struct AirportFTAClassFlag(u8);
 crate::enum_type::impl_underlying!(AirportFTAClassFlag, u8);
 impl AirportFTAClassFlag {
     /// Can planes land on this airport type?
@@ -334,7 +334,7 @@ impl AirportFTAClassFlag {
 /// Native `AirportFTAClass::Flags`: the `uint8_t` set of `AirportFTAClass::Flag`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct AirportFTAClassFlags(pub u8);
+pub struct AirportFTAClassFlags(u8);
 crate::strong_typedef_type::impl_base!(AirportFTAClassFlags, u8);
 impl AirportFTAClassFlags {
     /// Native `EnumBitSet::Test`: is the named flag set?
