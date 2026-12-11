@@ -32,7 +32,7 @@ use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
-use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownID;
 use crate::witness;
 use std::{ffi::c_void, ptr};
@@ -1355,7 +1355,7 @@ pub(crate) struct IndustriesResolverObject<'a> {
     /// Scope resolver for the industry.
     industries_scope: ResolverContext,
     /// Scope resolver for the associated town (if needed and available, else `None`).
-    town_scope: Option<TownScope>,
+    pub(crate) town_scope: Option<TownScope>,
     /// The resolver table.
     s: &'a ResolverServices,
 }
@@ -1416,17 +1416,6 @@ impl<'a> ResolverObjectMethods<'a> for IndustriesResolverObject<'a> {
     fn resolver_object(&self) -> &ResolverObject {
         &self.base
     }
-}
-/// `IndustriesResolverObject::town_scope` of the Rust-built object `state`, which `bind`
-/// stored in the record's scopes.
-///
-/// # Safety
-/// `state` is a live `IndustriesResolverObject`.
-pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
-    // SAFETY: The caller's contract.
-    RustTownHolder::new(unsafe {
-        &raw mut (*state.cast::<IndustriesResolverObject<'_>>()).town_scope
-    })
 }
 /// `IndustriesResolverObject::GetTown`: get or create the town scope object associated with
 /// the industry of `industries_scope`, in `holder`. Returns the associated town scope, if it

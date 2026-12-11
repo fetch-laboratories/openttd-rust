@@ -54,7 +54,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::tilearea::TileArea;
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_common::calendar_date;
-use crate::town::resolver::{NativeTownHolder, RustTownHolder, TownHolder, TownScope};
+use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
 
@@ -1421,7 +1421,7 @@ pub(crate) struct StationResolverObject {
     /// The station scope resolver.
     station_scope: StationScopeResolver,
     /// The town scope resolver (created on the first call).
-    town_scope: Option<TownScope>,
+    pub(crate) town_scope: Option<TownScope>,
 }
 
 impl StationResolverObject {
@@ -1645,17 +1645,6 @@ pub unsafe extern "C" fn openttd_rust_station_resolver_object(
 ) {
     // SAFETY: The caller's contract.
     unsafe { station_resolver_object_body(ro, station_scope) };
-}
-
-/// `StationResolverObject::town_scope` of the Rust-built object `state`, which `bind` stored
-/// in the record's scopes.
-///
-/// # Safety
-/// `state` is a live `StationResolverObject`.
-#[allow(unsafe_code, reason = "the module's contract")]
-pub(crate) unsafe fn rust_town_holder(state: *mut c_void) -> RustTownHolder {
-    // SAFETY: The caller's contract.
-    RustTownHolder::new(unsafe { &raw mut (*state.cast::<StationResolverObject>()).town_scope })
 }
 
 /// The holder of the C++ `StationResolverObject` `ro`'s town scope.

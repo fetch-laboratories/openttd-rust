@@ -45,6 +45,7 @@ use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_storage::TemporaryStorageArray;
 use crate::services_assert;
+use crate::town::resolver::RustTownHolder;
 use crate::witness;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -1194,7 +1195,11 @@ impl ResolverObject {
         unsafe {
             let native = (*ro).native;
             if native.is_null() {
-                let holder = industry::rust_town_holder((*ro).scopes.state);
+                let object = (*ro)
+                    .scopes
+                    .state
+                    .cast::<industry::IndustriesResolverObject<'_>>();
+                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
                 industry::get_town(industries_scope, holder, &*s.industry)
             } else {
                 let holder = crate::town::resolver::NativeTownHolder::new(
@@ -1228,7 +1233,8 @@ impl ResolverObject {
         unsafe {
             let native = (*ro).native;
             if native.is_null() {
-                let holder = station::rust_town_holder((*ro).scopes.state);
+                let object = (*ro).scopes.state.cast::<station::StationResolverObject>();
+                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
                 station::get_town(station_scope, holder)
             } else {
                 let holder = station::native_town_holder(native.cast());
@@ -1258,7 +1264,11 @@ impl ResolverObject {
         unsafe {
             let native = (*ro).native;
             if native.is_null() {
-                let holder = roadstop::rust_town_holder((*ro).scopes.state);
+                let object = (*ro)
+                    .scopes
+                    .state
+                    .cast::<roadstop::RoadStopResolverObject>();
+                let holder = RustTownHolder::new(&raw mut (*object).town_scope);
                 roadstop::get_town(roadstop_scope, holder)
             } else {
                 let holder = roadstop::native_town_holder(native.cast());
