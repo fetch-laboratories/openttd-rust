@@ -38,7 +38,7 @@ You check that each changed body reaches what it uses the way [porting](porting.
 
 ## A re-check
 
-A re-check is a PR's second and last review stage ([ADR 0025](adr/0025-two-review-stages.md)): no reviewer reads what the implementer changes after your report. It reads the fixing commits, not the PR again, against the findings of the first-stage reports.
+A re-check reads the fixing commits, not the PR again, against the findings of the reports your message names: the first-stage reports, or for a closure check the re-check's ([ADR 0056](adr/0056-a-re-check-with-findings-gets-one-closure-check.md)). A closure check, or a re-check you accept, is the PR's last review: no reviewer reads what the implementer changes after it.
 
 - Say for each earlier finding whether its fixing commit resolves it, or whether what the implementer's answer names allows it.
 - Raise a new finding only in a line a fixing commit changed, or for a behaviour difference on input the game can produce, wherever you see one.
@@ -46,7 +46,7 @@ A re-check is a PR's second and last review stage ([ADR 0025](adr/0025-two-revie
 
 ## A records review
 
-A records review gives back the acceptance that a fix took from a cleanup record or an `unsafe_code` item ([review](workflow.md#review)). It is not a further review of the fixes: no reviewer reads them after the re-check.
+A records review gives back the acceptance that a fix took from a cleanup record or an `unsafe_code` item ([review](workflow.md#review)). It is not a further review of the fixes: no reviewer reads them after the PR's last review.
 
 - Judge each record the commits change as a porting review judges [cleanup records](#a-porting-review), and each `unsafe_code` item they change as [where `unsafe` sits](porting.md#where-unsafe-sits) reviews one: whether the item needs the allow and the allow covers only items that need it, and each obligation Rust adds beyond the original. These are your findings; accept each record that holds.
 - Raise a finding about other lines only for a behaviour difference on input the game can produce.

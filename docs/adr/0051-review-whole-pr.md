@@ -8,7 +8,7 @@ A pull request is reviewed by separate agents before it merges ([ADR 0032](0032-
 
 The 37th steering review measured it that day. It checked against the code the 339 findings in the review reports of 14 of the 16 pull requests merged from 2026-11-14 to 2026-11-19, and of one still open. 329 were true, and none changed the state of a game. Replayed on #1000 as first reviewed (5,806 changed lines), two reviewers reading the whole pull request found 17 and 23, in two runs, of the 28 serious and medium defects the eight had found, and both runs found a design fault the eight had missed. The reports after a re-check found nothing serious. Fixing review findings had come to take implementers 334 active minutes against 363 to build the same ten pull requests.
 
-A pull request has two first reviewers whatever its size, one for behaviour and one for porting, and is not split into groups. One that changes no game code has the behaviour reviewer alone. One re-check of the fixing commits is the last review: what the implementer fixes after it is not reviewed.
+A pull request has two first reviewers whatever its size, one for behaviour and one for porting, and is not split into groups. One that changes no game code has the behaviour reviewer alone. One re-check of the fixing commits is the last review: what the implementer fixes after it is not reviewed. [ADR 0056](0056-a-re-check-with-findings-gets-one-closure-check.md) adds a closure check after a re-check with findings.
 
 An agent made this decision: the 37th steering review, on the user's question. [docs/workflow.md](../workflow.md#review) holds the working rule.
 

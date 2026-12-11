@@ -9549,12 +9549,16 @@ class ReviewerTests(unittest.TestCase):
     URL = "https://github.com/example/fork/pull/170"
 
     def report(
-        self, number: int, agent: str, model: str = "gpt-6.2-sol"
+        self,
+        number: int,
+        agent: str,
+        model: str = "gpt-6.2-sol",
+        disposition: str = "findings to remediate",
     ) -> status_comment.Comment:
         body = (
             f"Reviewed commit: {HEAD}\n"
             f"Agent: /root/{agent} | Model: {model} | Reasoning effort: high\n"
-            "Disposition: findings to remediate, whole PR"
+            f"Disposition: {disposition}, whole PR"
         )
         return FakeComments.comment(
             number, body, updated=f"2026-11-25T2{number % 10}:00:00Z"
@@ -9664,15 +9668,140 @@ class ReviewerTests(unittest.TestCase):
             self.assertIn("commits aaa bbb against the findings in", task)
             self.assertIn("#issuecomment-1000 ", task)
             self.assertIn("#issuecomment-1001.", task)
-            code, _, err = self.run_reviewer(
-                agents + ["review-170-recheck"],
+
+    def test_a_re_check_with_findings_gets_one_closure_check(self) -> None:
+        """The closure check reads the commits after the re-check against the
+        re-check's findings alone, and is the last review (ADR 0056)."""
+        agents = ["review-170-behaviour", "review-170-porting", "review-170-recheck"]
+        with tempfile.TemporaryDirectory() as directory:
+            code, out, err = self.run_reviewer(
+                agents, "recheck", "--commits", "c1", "c2", ledger=Path(directory)
+            )
+            self.assertEqual(code, 0, err)
+            task = json.loads(out)["task"]
+            self.assertIn("You are /root/review-170-recheck-2,", task)
+            self.assertTrue(
+                task.endswith(
+                    "commits c1 c2 against the findings in "
+                    f"{self.URL}#issuecomment-1002."
+                ),
+                task,
+            )
+            # Its start counts before its report lands, and it is the last.
+            for done in (agents, agents + ["review-170-recheck-2"]):
+                code, out, err = self.run_reviewer(
+                    done, "recheck", "--commits", "c3", ledger=Path(directory)
+                )
+                self.assertEqual((code, out), (1, ""))
+                self.assertIn("a third re-check", err)
+
+    def test_a_note_after_the_disposition_still_calls_for_the_closure_check(
+        self,
+    ) -> None:
+        agents = ["review-170-behaviour", "review-170-porting"]
+        noted = self.report(1009, "review-170-recheck")
+        noted["body"] += "\n\nNote: the CI run is still pending."
+        with tempfile.TemporaryDirectory() as directory:
+            code, out, err = self.run_reviewer(
+                agents,
                 "recheck",
                 "--commits",
                 "c",
                 ledger=Path(directory),
+                pr=ReviewerFixture(extra=[noted]),
+            )
+        self.assertEqual(code, 0, err)
+        self.assertIn("/root/review-170-recheck-2,", json.loads(out)["task"])
+
+    def test_an_edited_re_check_keeps_its_place_before_the_closure_check(
+        self,
+    ) -> None:
+        """Reports are ordered by when they were posted, not last edited."""
+        agents = ["review-170-behaviour", "review-170-porting"]
+        first = self.report(1008, "review-170-recheck")
+        first["created_at"] = "2026-11-25T21:00:00Z"
+        first["updated_at"] = "2026-11-25T23:30:00Z"
+        closure = self.report(1009, "review-170-recheck-2")
+        closure["created_at"] = "2026-11-25T22:00:00Z"
+        closure["updated_at"] = "2026-11-25T22:00:00Z"
+        with tempfile.TemporaryDirectory() as directory:
+            _, out, _ = self.run_reviewer(
+                agents,
+                "--check",
+                ledger=Path(directory),
+                pr=ReviewerFixture(extra=[first, closure]),
+            )
+        self.assertIn("Past the limits: 0\n", out)
+
+    def test_a_closure_check_printed_again_needs_its_re_check_findings(
+        self,
+    ) -> None:
+        agents = ["review-170-behaviour", "review-170-porting", "review-170-recheck"]
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            code, _, err = self.run_reviewer(
+                agents, "recheck", "--commits", "c", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            # The re-check's reviewer corrects its report to accepted.
+            corrected = ReviewerFixture(
+                extra=[self.report(1002, "review-170-recheck", disposition="accepted")]
+            )
+            code, out, err = self.run_reviewer(
+                agents[:2], "recheck", "--again", ledger=ledger, pr=corrected
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("after an accepted one", err)
+            # Or withdraws its disposition, so the report is no review at all.
+            code, out, err = self.run_reviewer(
+                agents[:2], "recheck", "--again", ledger=ledger
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("#issuecomment-1002 no longer records a disposition", err)
+            # Or edits it into an accepted scoped review at the same URL.
+            scoped = ReviewerFixture(
+                extra=[
+                    self.report(
+                        1002, "review-170-records-porting", disposition="accepted"
+                    )
+                ]
+            )
+            code, out, err = self.run_reviewer(
+                agents[:2], "recheck", "--again", ledger=ledger, pr=scoped
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("is now a scoped review", err)
+            # Still with findings, the same start prints again.
+            code, out, err = self.run_reviewer(
+                agents, "recheck", "--again", ledger=ledger
+            )
+            self.assertEqual(code, 0, err)
+            self.assertIn("review-170-recheck-2", out)
+
+    def test_no_closure_check_after_an_accepted_or_unreported_re_check(self) -> None:
+        agents = ["review-170-behaviour", "review-170-porting"]
+        accepted = ReviewerFixture(
+            extra=[self.report(1009, "review-170-recheck", disposition="accepted")]
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            code, _, err = self.run_reviewer(
+                agents, "recheck", "--commits", "c", ledger=Path(directory), pr=accepted
             )
             self.assertEqual(code, 1)
-            self.assertIn("a second re-check", err)
+            self.assertIn("a second re-check after an accepted one", err)
+        with tempfile.TemporaryDirectory() as directory:
+            ledger = Path(directory)
+            self.assertEqual(
+                self.run_reviewer(agents, "recheck", "--commits", "c", ledger=ledger)[
+                    0
+                ],
+                0,
+            )
+            code, _, err = self.run_reviewer(
+                agents, "recheck", "--commits", "d", ledger=ledger
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("has no report", err)
 
     def test_a_records_review_judges_the_records_not_the_fixes(self) -> None:
         agents = ["review-170-behaviour", "review-170-porting", "review-170-recheck"]
@@ -9821,7 +9950,11 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(entries[-1]["root"], "one more, then residue")
 
     def test_an_adr_limit_is_not_lifted_by_root(self) -> None:
-        agents = ["review-170-behaviour", "review-170-recheck"]
+        agents = [
+            "review-170-behaviour",
+            "review-170-recheck",
+            "review-170-recheck-2",
+        ]
         with tempfile.TemporaryDirectory() as directory:
             code, out, err = self.run_reviewer(
                 agents,
@@ -9835,7 +9968,7 @@ class ReviewerTests(unittest.TestCase):
                 ledger=Path(directory),
             )
         self.assertEqual((code, out), (1, ""))
-        self.assertIn("a second re-check", err)
+        self.assertIn("a third re-check", err)
         self.assertNotIn("Send root", err)
 
     def test_a_re_check_waits_for_every_first_stage_report(self) -> None:

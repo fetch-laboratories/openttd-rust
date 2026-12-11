@@ -6,10 +6,12 @@ table, worktree isolation and the fixed message of docs/implementer-brief.md.
 Before printing it, the command counts the PR's reviews, from the reports on
 GitHub and the starts it printed in this checkout, and refuses a review beyond
 what docs/workflow.md's Review gives a PR: a second whole-PR review of one kind
-(ADR 0051), a second re-check (ADR 0025), or a third scoped review that is not a
-base update's. The first two are fixed by their ADRs; the third prints the one
-line the implementer sends root, and root's approval, passed back with --root,
-lets that call through. A re-check waits for every first-stage report.
+(ADR 0051), a re-check beyond the closure check that follows one with findings
+(ADR 0056), or a third scoped review that is not a base update's. The first two
+are fixed by their ADRs; the third prints the one line the implementer sends
+root, and root's approval, passed back with --root, lets that call through. A
+re-check waits for every first-stage report, and a closure check for its
+re-check's.
 
 A start holds its place until its report lands: --again prints the same call
 for a dispatch that failed, and --release frees a start whose reviewer ended
@@ -32,7 +34,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -131,16 +133,23 @@ def signed(body: str) -> list[tuple[str, str]]:
 
 
 DECIDED = re.compile(
-    r"^\W*Disposition\W*:\W*(?:accepted|findings to remediate)\b", re.I | re.M
+    r"^\W*Disposition\W*:\W*(accepted|findings to remediate)\b", re.I | re.M
 )
 
 
+def stated(body: str) -> str:
+    """The disposition a report records: on its closing line, or on a line of
+    its own that later follow-up text pushed up; UNKNOWN when it records none."""
+    known = review_report.disposition(body)[0]
+    if known != review_report.UNKNOWN:
+        return known
+    line = DECIDED.search(review_report.own_text(body))
+    return line[1].lower() if line else review_report.UNKNOWN
+
+
 def decided(body: str) -> bool:
-    """Whether a report records its disposition: on its closing line, or on a
-    line of its own that later follow-up text pushed up."""
-    own = review_report.own_text(body)
-    known = review_report.disposition(body)[0] != review_report.UNKNOWN
-    return known or DECIDED.search(own) is not None
+    """Whether a report records its disposition (`stated`)."""
+    return stated(body) != review_report.UNKNOWN
 
 
 def off_row(body: str) -> list[tuple[str, str]]:
@@ -208,6 +217,35 @@ class Refusal:
     fixed: bool  # an ADR's limit, which root's answer does not lift
 
 
+def closure_refusal(earlier: list[Review]) -> Refusal | None:
+    """Why a PR that has had a re-check gets no further one, or None. A re-check
+    that reported findings to remediate gets one closure check of the commits
+    that answer it; that check, or an accepted re-check, is the last review
+    (ADR 0056)."""
+    rechecks = [review for review in earlier if review.stage == "recheck"]
+    if not rechecks:
+        return None
+    last = rechecks[-1]
+    if len(rechecks) >= 2:
+        reason = (
+            "a third re-check: the closure check is the PR's last review (ADR "
+            "0056). Fix what it reported or record it as residue, and queue"
+        )
+    elif not last.url:
+        reason = (
+            f"a closure check while the re-check {last.name} has no report: wait "
+            "for it, or free one that ended with none with --release NAME"
+        )
+    elif last.disposition != "findings to remediate":
+        reason = (
+            "a second re-check after an accepted one: it is the PR's last review "
+            "(ADR 0056). Queue"
+        )
+    else:
+        return None
+    return Refusal(f"{reason} (docs/workflow.md, Review)", True)
+
+
 def recheck_open(kind: str, earlier: list[Review]) -> Refusal | None:
     """A records review while a re-check started here has no report: the re-check
     accepts the pending records itself (#1096, #1100). Simulation and base reviews
@@ -238,13 +276,8 @@ def refusal(
             "one reviewer of each kind (ADR 0051)",
             True,
         )
-    if kind == "recheck" and "recheck" in stages:
-        return Refusal(
-            "a second re-check: a PR has one, and it is the last review (ADR "
-            "0025). Fix what it reported or record it as residue, and queue "
-            "(docs/workflow.md, Review)",
-            True,
-        )
+    if kind == "recheck" and (found := closure_refusal(earlier)):
+        return found
     reported = {r.stage for r in earlier if r.stage in FIRST_STAGE and r.url}
     if kind == "recheck" and (missing := [s for s in required if s not in reported]):
         return Refusal(
@@ -387,19 +420,35 @@ def save(pr: int, entries: list[LedgerEntry]) -> None:
     os.replace(temporary, path)
 
 
+@dataclass(frozen=True)
+class Posted:
+    """What the PR's comment at one URL says about the report in it."""
+
+    at: str  # when it was posted, so that an edit does not reorder it
+    disposition: str  # the disposition it states (`stated`)
+    void: bool = False  # signed off the review row
+    review: bool = True  # one attribution and a disposition: a review at all
+
+
 def reviews(
     pr: int,
     found: list[review_report.ReviewReport],
     starts: list[LedgerEntry],
-    void: frozenset[str] | set[str] = frozenset(),
-    undecided: frozenset[str] | set[str] = frozenset(),
+    posted: Mapping[str, Posted] | None = None,
 ) -> list[Review]:
     """The PR's reviews: each report, and each start printed here that has none.
-    A report whose URL is in `void` was signed off the review row; one in
-    `undecided`, or with no agent, recorded no disposition and is no review."""
+    A report `posted` says is no review, or that has no agent, counts for
+    nothing; one it says is void was signed off the review row."""
+    posted = posted or {}
     seen: dict[str, Review] = {}
-    for report in sorted(found, key=lambda item: item.reported_at):
-        if report.agent == review_report.UNKNOWN or report.url in undecided:
+
+    def at(report: review_report.ReviewReport) -> str:
+        known = posted.get(report.url)
+        return (known.at if known else "") or report.reported_at
+
+    for report in sorted(found, key=at):
+        known = posted.get(report.url, Posted("", report.disposition))
+        if report.agent == review_report.UNKNOWN or not known.review:
             continue
         name = report.agent.rsplit("/", 1)[-1]
         seen.setdefault(
@@ -407,10 +456,10 @@ def reviews(
             Review(
                 name,
                 stage(pr, report.agent),
-                report.reported_at,
+                at(report),
                 report.url,
-                report.disposition,
-                report.url in void,
+                known.disposition,
+                known.void,
             ),
         )
     for start in starts:
@@ -537,6 +586,17 @@ def first_stage(files: list[str]) -> tuple[str, ...]:
     return FIRST_STAGE if game else ("behaviour",)
 
 
+def posting(item: status_comment.Comment | review_report.Review) -> Posted:
+    """What one PR comment or submitted review says about the report in it."""
+    body = item.get("body") or ""
+    return Posted(
+        item.get("created_at") or item.get("submitted_at") or "",
+        stated(body),
+        bool(off_row(body)),
+        decided(body) and len(review_report.attributions(body)) == 1,
+    )
+
+
 def read_reviews(repository: str, pr: int) -> Facts:
     """The PR's head and its reviews, from GitHub and this checkout's ledger."""
     facts = pull(repository, pr)
@@ -544,18 +604,10 @@ def read_reviews(repository: str, pr: int) -> Facts:
     comments = status_comment.comments(Target(repository, pr, "PR", str(pr)))
     submitted = pull_reviews(repository, pr)
     found = review_report.review_reports(comments, submitted, head)
-    bodies = {
-        item["html_url"]: item.get("body") or "" for item in [*comments, *submitted]
-    }
-    void = {url for url, body in bodies.items() if off_row(body)}
     # A report has one attribution and a disposition (`ci.py report`); any other
     # text under a header is no review.
-    undecided = {
-        url
-        for url, body in bodies.items()
-        if not decided(body) or len(review_report.attributions(body)) != 1
-    }
-    earlier = reviews(pr, found, started(pr), void, undecided)
+    posted = {item["html_url"]: posting(item) for item in [*comments, *submitted]}
+    earlier = reviews(pr, found, started(pr), posted)
     return Facts(head, earlier, first_stage(pull_files(repository, pr)))
 
 
@@ -607,10 +659,47 @@ def again(pr: int, kind: str, earlier: list[Review], name: str | None) -> None:
             f"PR #{pr} has {len(waiting)} {kind} starts without a report ({names}); "
             "name the one whose dispatch failed: --again NAME"
         )
+    if kind == "recheck" and (found := source_refusal(waiting[0], earlier)):
+        print(f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr)
+        raise SystemExit(1)
     print(json.dumps(waiting[0]["call"], indent=1))
     print(
         "The same start, again: pass it to delegate_task as written.", file=sys.stderr
     )
+
+
+REPORT_URL = re.compile(r"https://\S+?#(?:issuecomment|pullrequestreview)-\d+")
+
+
+def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> Refusal | None:
+    """Why a re-check start cannot be printed again, or None. Each report its
+    message names must still be a review on the review row; a re-check's, which
+    makes the start a closure check, must still report findings to remediate
+    (ADR 0056)."""
+    current = {r.url: r for r in earlier if r.url and not r.void}
+    for url in REPORT_URL.findall(entry["call"]["task"]):
+        source = current.get(url)
+        if source is None:
+            return Refusal(
+                f"a re-check whose source report {url} no longer records a "
+                "disposition on the review row: start one anew, or --release "
+                f"{entry['name']}",
+                True,
+            )
+        if source.stage == "recheck" and source.disposition != "findings to remediate":
+            return Refusal(
+                "a second re-check after an accepted one: it is the PR's last "
+                "review (ADR 0056). Queue (docs/workflow.md, Review)",
+                True,
+            )
+        if source.stage not in ("recheck", *FIRST_STAGE):
+            return Refusal(
+                f"a re-check whose source report {url} is now a {source.stage} "
+                "review, which a re-check does not follow: start one anew, or "
+                f"--release {entry['name']}",
+                True,
+            )
+    return None
 
 
 def refuse(
@@ -639,7 +728,8 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
         head, earlier = facts.head, facts.earlier
         if args.again:
             # A start printed again is held by an open re-check as a new one is.
-            if found := recheck_open(kind, [r for r in earlier if not r.void]):
+            found = recheck_open(kind, [r for r in earlier if not r.void])
+            if found:
                 print(
                     f"Not started: PR #{pr} asks for {found.reason}.", file=sys.stderr
                 )
@@ -647,10 +737,10 @@ def begin(args: argparse.Namespace, repository: str, kind: str) -> None:
             again(pr, kind, earlier, None if args.again is True else args.again)
             return
         name = name_for(pr, kind, earlier)
-        findings = [
-            review.url
-            for review in earlier
-            if review.stage in FIRST_STAGE and review.url and not review.void
+        reported = [(r.stage, r.url) for r in earlier if r.url and not r.void]
+        # A closure check reads the re-check's findings; a re-check the first stage's.
+        findings = [url for stage, url in reported if stage == "recheck"][-1:] or [
+            url for stage, url in reported if stage in FIRST_STAGE
         ]
         asked = Start(kind, name, args.commits or [], findings)
         if found := refusal(pr, kind, earlier, facts.required):

@@ -85,7 +85,7 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0022](0022-progress-is-net-cpp-removed.md) | Progress is measured by net lines of C++ removed |
 | [0023](0023-cpp-tests-stay-until-code-is-ported.md) | C++ tests of C++ code stay in C++ until that code is ported |
 | [0024](0024-lint-ratchet-scope.md) | The lint check enforces only parameter count, safety documentation and production assertions |
-| [0025](0025-two-review-stages.md) | A pull request gets at most two review stages |
+| [0025](0025-two-review-stages.md) | A pull request gets at most two review stages (superseded by 0056) |
 | [0026](0026-roadmap-commit-timing.md) | Root commits the roadmap only at a stocktake, a change of course or wind-down |
 | [0027](0027-speed-measured-on-merged-branch.md) | Speed is measured on the merged branch, not on each pull request (superseded by 0052) |
 | [0033](0033-correctness-is-compared-game-state.md) | Correctness is judged by running both games on the same scenarios and comparing their saved game state |
@@ -103,3 +103,4 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0052](0052-speed-on-the-merged-branch-and-per-pass-counts.md) | Speed is judged on the merged branch, and a pass on a hot path compares instruction counts at its base and head (superseded by 0054) |
 | [0053](0053-a-fathom-takes-no-slot.md) | A fathom agent and the pull request it opens take no implementer slot |
 | [0054](0054-per-pass-counts-run-beside-review.md) | A pass's instruction count runs beside its review, and a rise is explained before merge |
+| [0056](0056-a-re-check-with-findings-gets-one-closure-check.md) | A re-check with findings gets one closure check |
