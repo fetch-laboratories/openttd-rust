@@ -1637,7 +1637,6 @@ pub(crate) const STATION_COMMANDS: crate::station_cmd::CommandServicesTable =
         town_view_dirty: unreachable1,
         aircraft_vehicle: unreachable1,
         hangar_count: unreachable2,
-        hangar_tile: unreachable3,
         delete_airport_storage: unreachable1,
         clear_airport: unreachable1,
         clear: ptr::null(),
@@ -2022,6 +2021,5 @@ pub(crate) const SUBSIDY: crate::subsidy::Services = crate::subsidy::Services {
     manual_pax: unreachable0,
     any_manual: unreachable0,
     dirty: unreachable0,
-    station: unreachable1,
     assert_destination: unreachable1,
 };

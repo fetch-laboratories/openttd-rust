@@ -26,7 +26,6 @@ use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::script_event_types::ScriptEvent;
 use crate::source_type::{Source, SourceType};
-use crate::station::Station;
 use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
@@ -96,7 +95,6 @@ pub struct Services {
     pub manual_pax: extern "C" fn() -> bool,
     pub any_manual: extern "C" fn() -> bool,
     pub dirty: extern "C" fn(),
-    pub station: extern "C" fn(u16) -> *const Station,
     pub assert_destination: extern "C" fn(Source),
 }
 struct RegistryState {
@@ -859,7 +857,6 @@ crate::abi::layouts! {
         manual_pax,
         any_manual,
         dirty,
-        station,
         assert_destination,
     };
 }
@@ -919,7 +916,6 @@ mod tests {
             manual_pax: unreachable0,
             any_manual: unreachable0,
             dirty: nothing,
-            station: unreachable1,
             assert_destination: unreachable1,
         }
     }

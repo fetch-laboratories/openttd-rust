@@ -71,8 +71,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
     let vehicles = unsafe { &*commands.vehicle };
     let grf = unsafe { &*(vehicles.newgrf)() };
     let orders: &crate::orders::Leaves = unsafe { &*(vehicles.orders)() };
-    let resolver = unsafe { &*s.resolver };
-    let subsidies = unsafe { &*(resolver.lifecycle().subsidies)() };
+    let airports = unsafe { &*commands.airport_runtime };
     let local_company = || CompanyID((shared.local_company)());
     let mut result = Servicing::Nobody;
     let mut from = 0;
@@ -127,9 +126,9 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
                 && o.unload_type() != OrderUnloadType::Transfer
             {
                 // Vehicle visits a station to load or unload
-                let st = (subsidies.station)(o.destination().0)
-                    .cast_mut()
-                    .cast::<crate::station::BaseStation>();
+                let st =
+                    crate::station_base::station_get(o.destination().to_station_id(), airports)
+                        .cast::<crate::station::BaseStation>();
                 crate::movement::native_assert(shared, !st.is_null());
                 // Same cargo produced by industry is dropped here => not serviced by vehicle v
                 if o.unload_type() == OrderUnloadType::Unload && !c_accepts {

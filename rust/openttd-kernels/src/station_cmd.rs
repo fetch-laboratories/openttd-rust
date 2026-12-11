@@ -307,7 +307,6 @@ pub struct CommandServicesTable {
     pub town_view_dirty: extern "C" fn(*const crate::town_type::TownHandle),
     pub aircraft_vehicle: extern "C" fn(crate::vehicle::VehicleRef) -> crate::aircraft::Vehicle,
     pub hangar_count: extern "C" fn(*mut BaseStation, *const AirportSpec) -> u32,
-    pub hangar_tile: extern "C" fn(*const BaseStation, u32, *const AirportSpec) -> u32,
     pub delete_airport_storage: extern "C" fn(*mut BaseStation),
     pub clear_airport: extern "C" fn(*mut BaseStation),
     pub clear: *const crate::ground::ClearServices,
@@ -4654,13 +4653,10 @@ impl Ctx<'_> {
             }
         }
         if flags.test(DoCommandFlag::Execute) {
-            let spec = || {
-                crate::station_base::station_airport_get_spec(st, unsafe {
-                    &*self.s.airport_runtime
-                })
-            };
+            let runtime = unsafe { &*self.s.airport_runtime };
+            let spec = || crate::station_base::station_airport_get_spec(st, runtime);
             for i in 0..(self.s.hangar_count)(st, spec()) {
-                let tile_cur = TileIndex((self.s.hangar_tile)(st, i, spec()));
+                let tile_cur = TileIndex((runtime.hangar_tile)(st, i, spec()));
                 crate::orders::order_backup_reset(
                     tile_cur,
                     false,
@@ -6198,7 +6194,6 @@ crate::abi::layouts! {
         town_view_dirty,
         aircraft_vehicle,
         hangar_count,
-        hangar_tile,
         delete_airport_storage,
         clear_airport,
         clear,
