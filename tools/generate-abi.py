@@ -95,7 +95,7 @@ class Declaration(NamedTuple):
 def rust_sources(root: Path) -> list[tuple[Path, str]]:
     """Comment-stripped Rust sources in path order."""
     return [
-        (path, re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8")))
+        (path, strip_comments(path.read_text(encoding="utf-8")))
         for path in sorted((root / "rust/openttd-kernels/src").rglob("*.rs"))
     ]
 
@@ -130,43 +130,72 @@ def use_tree(prefix: str, tree: str) -> Iterator[tuple[str, str]]:
 
 
 INLINE_MOD = re.compile(r"\bmod\s+(\w+)\s*\{")
+# A comment or literal, whose braces, `mod` and `use` are not code: a line comment, a
+# block comment, a raw string, a (byte) string or a char literal (not a lifetime).
+LITERAL = re.compile(
+    r"//[^\n]*|/\*.*?\*/|\bb?r(#*)\".*?\"\1|\bb?\"(?:[^\"\\]|\\.)*\"|\"(?:[^\"\\]|\\.)*\""
+    r"|\bb?'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'"
+    r"|'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'",
+    re.S,
+)
 
 
-def closing_brace(text: str, opening: int) -> int:
-    """The index of the brace closing `text[opening]`, outside string and char literals."""
-    depth, index = 0, opening
-    while index < len(text):
-        char = text[index]
-        if char == '"':
-            index += 1
-            while index < len(text) and text[index] != '"':
-                index += 2 if text[index] == "\\" else 1
-        elif char == "'":
-            literal = re.match(r"'(?:\\.|[^\\'])'", text[index:])
-            if literal:
-                index += len(literal[0]) - 1
-        elif char == "{":
-            depth += 1
-        elif char == "}":
-            depth -= 1
-            if depth == 0:
-                return index
-        index += 1
+def literal_spans(text: str) -> Iterator[tuple[int, int]]:
+    """Each comment and literal of a Rust text, as (start, end)."""
+    for match in LITERAL.finditer(text):
+        yield match.span()
+
+
+def strip_comments(text: str) -> str:
+    """`text` without its line comments, the literals and block comments kept."""
+    out, position = [], 0
+    for start, end in literal_spans(text):
+        if text.startswith("//", start):
+            out.append(text[position:start])
+            position = end
+    out.append(text[position:])
+    return "".join(out)
+
+
+def code_mask(text: str) -> str:
+    """`text` with each comment and literal blanked, offsets kept."""
+    out, position = [], 0
+    for start, end in literal_spans(text):
+        out.append(text[position:start])
+        out.append(re.sub(r"[^\n]", " ", text[start:end]))
+        position = end
+    out.append(text[position:])
+    return "".join(out)
+
+
+def closing_brace(code: str, opening: int) -> int:
+    """The index of the brace closing `code[opening]` in masked code."""
+    depth = 0
+    for brace in re.finditer(r"[{}]", code[opening:]):
+        depth += 1 if brace[0] == "{" else -1
+        if depth == 0:
+            return opening + brace.start()
     raise ValueError("unbalanced braces in a Rust source")
 
 
-def module_texts(source: str, module: str) -> Iterator[tuple[str, str]]:
-    """Each module of a source with its own text, its inline modules cut out and given
-    under their own paths."""
-    own, position = [], 0
-    while match := INLINE_MOD.search(source, position):
+def module_texts(
+    source: str, module: str, code: str | None = None
+) -> Iterator[tuple[str, str, str]]:
+    """Each module of a source with its own text and masked code, its inline modules cut
+    out and given under their own paths."""
+    code = code_mask(source) if code is None else code
+    own, masked, position = [], [], 0
+    while match := INLINE_MOD.search(code, position):
         own.append(source[position : match.start()])
-        close = closing_brace(source, match.end() - 1)
+        masked.append(code[position : match.start()])
+        close = closing_brace(code, match.end() - 1)
         child = f"{module}::{match[1]}" if module else match[1]
-        yield from module_texts(source[match.end() : close], child)
+        inner = slice(match.end(), close)
+        yield from module_texts(source[inner], child, code[inner])
         position = close + 1
     own.append(source[position:])
-    yield module, "".join(own)
+    masked.append(code[position:])
+    yield module, "".join(own), "".join(masked)
 
 
 class Scalars:
@@ -183,32 +212,35 @@ class Scalars:
         self.modules: defaultdict[str, list[str]] = defaultdict(list)
         self.known: set[str] = {""}
         for path, source in sources:
-            for module, text in module_texts(source, module_path(path, src)):
+            for module, _, code in module_texts(source, module_path(path, src)):
                 self.known.add(module)
-                for name, inner in TRANSPARENT.findall(text) + ALIAS.findall(text):
+                for name, inner in TRANSPARENT.findall(code) + ALIAS.findall(code):
                     self.types[module][name] = inner
                     self.modules[name].append(module)
-                for tree in USE.findall(text):
+                for tree in USE.findall(code):
                     for local, full in use_tree("", re.sub(r"\s+", " ", tree)):
                         self.imports[module][local] = (module, full)
 
     def absolute(self, module: str, path: str) -> tuple[str, str]:
-        """The module and name a path written in `module` names, before any reexport."""
+        """The module and name a path written in `module` names, before any reexport of
+        the name; each module segment follows its binding, a module `use` included."""
         *segments, name = path.split("::")
         parts = module.split("::") if module else []
         if segments and segments[0] == "crate":
             parts, segments = [], segments[1:]
         elif segments and segments[0] not in ("self", "super"):
-            imported = self.imports[module].get(segments[0])
-            if imported is not None:
-                declaring, full = imported
-                return self.absolute(declaring, "::".join([full, *segments[1:], name]))
-            if "::".join(parts + segments[:1]) not in self.known:
-                parts = []
-        while segments and segments[0] in ("self", "super"):
-            if segments.pop(0) == "super":
+            if "::".join([*parts, segments[0]]) not in self.known:
+                parts = [] if segments[0] not in self.imports[module] else parts
+        for segment in segments:
+            current = "::".join(parts)
+            if segment == "super":
                 parts = parts[:-1]
-        return "::".join(parts + segments), name
+            elif segment != "self" and segment in self.imports[current]:
+                parts = list(self.absolute(*self.imports[current][segment]))
+                parts = [part for part in "::".join(parts).split("::") if part]
+            elif segment != "self":
+                parts = [*parts, segment]
+        return "::".join(parts), name
 
     def definition(self, module: str, rust: str) -> tuple[str, str] | None:
         """The defining module and name of a type written in `module`, through imports and
@@ -234,14 +266,18 @@ class Scalars:
 
     def record(self, module: str, rust: str, records: dict[str, str]) -> str | None:
         """The C++ name of the record a type written in `module` names, by its final name,
-        or None; a qualified scalar is that scalar, whatever record shares its final name."""
+        or None; a scalar the module binds is that scalar, whatever record shares its name."""
         if self.qualified_scalar(module, rust):
             return None
         return records.get(rust.split("::")[-1])
 
     def qualified_scalar(self, module: str, rust: str) -> bool:
-        """Whether a type written in `module` is a path to a scalar wrapper or alias."""
-        return "::" in rust and self.definition(module, rust) is not None
+        """Whether a type written in `module` is bound to a scalar wrapper or alias: by a
+        path, or a bare name its module defines or imports."""
+        bound = (
+            "::" in rust or rust in self.types[module] or rust in self.imports[module]
+        )
+        return bound and self.definition(module, rust) is not None
 
     def resolve(self, module: str, rust: str) -> str:
         """The primitive a field type written in `module` carries, or the name unchanged."""
@@ -272,7 +308,7 @@ def shared_records(
         for path, source in sources
         for pair in module_texts(source, module_path(path, src))
     ]
-    for module, text in texts:
+    for module, text, _ in texts:
         for block in RECORDS.findall(text):
             block = re.sub(r"#\[[^\]]*\]", "", block)
             found += [

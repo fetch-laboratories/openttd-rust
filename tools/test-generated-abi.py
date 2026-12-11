@@ -568,6 +568,42 @@ class GeneratedAbiTests(unittest.TestCase):
             self.assertIn("\tuint8_t *game_pointer;\n", header)
             self.assertIn("\tScriptId script;\n", header)
 
+    def test_scalars_through_module_reexports_imports_and_literals(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rust = root / "rust/openttd-kernels/src"
+            rust.mkdir(parents=True)
+            (rust / "game.rs").write_text("#[repr(transparent)]\npub struct Id(u8);\n")
+            (rust / "facade.rs").write_text("pub use crate::game as model;\n")
+            (rust / "script.rs").write_text(
+                'layouts! { "Other" ["probe"] => Other {}; }\n'
+                "shared_records! { fn abi_record;\n"
+                '"ScriptId" ["probe"] => pub struct Id {\n'
+                "pub value: u32,\n    }\n}\n"
+            )
+            (rust / "probe.rs").write_text(
+                "use crate::game::Id;\n"
+                'const TEXT: &str = "mod demo { {";\n'
+                "/* a comment's { and mod other { */\n"
+                'const RAW: &str = r#"}"#;\n'
+                "shared_records! { fn abi_record;\n"
+                '"Probe" ["probe"] => pub struct Probe {\n'
+                "pub imported: Id,\n"
+                "pub through_module: crate::facade::model::Id,\n"
+                "pub qualified: crate::game::Id,\n"
+                "pub record: crate::script::Id,\n"
+                "    }\n}\n"
+            )
+            header = GENERATOR["generate"](root)["abi-record-probe.h"]
+            for field, native in (
+                ("imported", "uint8_t"),
+                ("through_module", "uint8_t"),
+                ("qualified", "uint8_t"),
+                ("record", "ScriptId"),
+            ):
+                with self.subTest(field=field):
+                    self.assertIn(f"\t{native} {field};\n", header)
+
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
