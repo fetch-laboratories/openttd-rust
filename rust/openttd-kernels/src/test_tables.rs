@@ -767,8 +767,6 @@ pub(crate) const AIRCRAFT_LEAVES: crate::aircraft::Leaves = crate::aircraft::Lea
     rotation: unreachable1,
     rotor_image: unreachable1,
     rotor_image_if_changed: unreachable1,
-    service_interval: unreachable1,
-    service_order: unreachable2,
     shared: ptr::null(),
     station: unreachable1,
     station_owner: unreachable1,
