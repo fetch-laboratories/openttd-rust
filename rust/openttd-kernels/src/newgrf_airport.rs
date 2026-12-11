@@ -36,8 +36,8 @@ use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::{
-    RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData,
-    ScopeResolver, VarSpriteGroupScope,
+    RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
+    ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::newgrf_storage::{PersistentStorageArray, PersistentStorageRef};
 use crate::station::{BaseStation, Station};
@@ -224,6 +224,12 @@ impl Services {
 pub unsafe extern "C" fn openttd_rust_airport_exchange(
     services: *const Services,
 ) -> *const Services {
+    exchange(services)
+}
+/// Install `services`, returning the previous table; [`openttd_rust_airport_exchange`]'s
+/// body. The previous table is never dereferenced, and `runtime` reads the installed one under
+/// the module's contract.
+pub(crate) fn exchange(services: *const Services) -> *const Services {
     REGISTRY.exchange(services)
 }
 /// The airport table.
@@ -1290,7 +1296,12 @@ impl AirportTileResolverObject {
         }
         object
     }
+}
 
+impl ResolverObjectMethods<'static> for AirportTileResolverObject {
+    fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
+        crate::newgrf_station::services().shared().sprite_groups()
+    }
     /// The record, with the tile's and the airport's scopes bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         self.base.scopes = ResolverScopes {
@@ -1310,15 +1321,8 @@ impl AirportTileResolverObject {
         };
         &raw mut self.base
     }
-
-    /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = crate::newgrf_station::services().shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base
     }
 }
 

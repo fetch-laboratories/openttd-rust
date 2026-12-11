@@ -20,7 +20,7 @@ use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
-use crate::newgrf_spritegroup::VarSpriteGroupScope;
+use crate::newgrf_spritegroup::{ResolverObjectMethods, VarSpriteGroupScope};
 use crate::tile_type::{TileIndex, TileType};
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};

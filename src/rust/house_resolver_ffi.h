@@ -10,7 +10,6 @@
 #include "newgrf_storage_ffi.h"
 struct OpenTTDTownCommandServices;
 struct OpenTTDResolverObject;
-struct OpenTTDSpriteGroupServices;
 struct ScopeResolver;
 struct HouseSpec;
 struct GRFFile;
@@ -57,7 +56,6 @@ struct OpenTTDHouseResolverServices {
 	OpenTTDHouseFileIdentity (*file_identity)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(file_identity);
 	OpenTTDBadgeSpan (*badges)(uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badges);
 	uint16_t (*spec_house)(const HouseSpec *) noexcept OPENTTD_SERVICE_DEFAULT(spec_house);
-	const OpenTTDSpriteGroupServices *(*common)() noexcept OPENTTD_SERVICE_DEFAULT(common);
 };
 const OpenTTDHouseResolverServices &GetHouseResolverServices() noexcept;
 extern "C" {

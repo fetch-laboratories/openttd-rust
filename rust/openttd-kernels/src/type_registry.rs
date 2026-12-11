@@ -522,6 +522,22 @@ pub(crate) fn roadtypes_tram() -> RoadTypes {
     load(&ROADTYPES_TRAM)
 }
 
+/// Store `mask` to `_roadtypes_road` for a test's fixture, returning the previous mask.
+#[cfg(test)]
+pub(crate) fn exchange_roadtypes_road(mask: RoadTypes) -> RoadTypes {
+    let previous = load(&ROADTYPES_ROAD);
+    store(&ROADTYPES_ROAD, mask);
+    previous
+}
+
+/// Store `mask` to `_roadtypes_tram` for a test's fixture, returning the previous mask.
+#[cfg(test)]
+pub(crate) fn exchange_roadtypes_tram(mask: RoadTypes) -> RoadTypes {
+    let previous = load(&ROADTYPES_TRAM);
+    store(&ROADTYPES_TRAM, mask);
+    previous
+}
+
 /// The registry state C++ does not read in place, with the table the last reset installed.
 /// The sorted lists' buffers are published to C++ as spans after each change.
 struct Registry {

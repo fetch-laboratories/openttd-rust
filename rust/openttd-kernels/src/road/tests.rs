@@ -108,20 +108,18 @@ mod controller {
     /// The airport services table holding [`station_id`], installed until dropped.
     struct StationIndexReader(*const crate::newgrf_airport::Services);
     impl StationIndexReader {
-        #[allow(unsafe_code, reason = "swaps the process-wide airport table")]
         fn install() -> Self {
-            // SAFETY: Serialized by the game-state test lock the caller holds; restored on drop.
+            // Serialized by the game-state test lock the caller holds; restored on drop.
             let table = Box::leak(Box::new(crate::newgrf_airport::Services::with_station_id(
                 station_id,
             )));
-            Self(unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(table) })
+            Self(crate::newgrf_airport::exchange(table))
         }
     }
     impl Drop for StationIndexReader {
-        #[allow(unsafe_code, reason = "restores the process-wide airport table")]
         fn drop(&mut self) {
-            // SAFETY: As `install`; the lock is still held.
-            unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(self.0) };
+            // As `install`; the lock is still held.
+            crate::newgrf_airport::exchange(self.0);
         }
     }
     const LOCAL: CompanyID = CompanyID::from_base(3);
@@ -154,22 +152,21 @@ mod controller {
     /// `ROADTYPE_TRAM` a tram type, held under the game-state test lock until dropped,
     /// which restores the previous masks.
     struct DefaultRoadTypes {
-        saved: (u64, u64),
+        saved: (RoadTypes, RoadTypes),
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
-        #[allow(unsafe_code, reason = "replaces the process-wide road and tram masks")]
         fn new() -> Self {
             let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-            // SAFETY: Process-wide masks, serialized by the lock and restored on drop.
-            let saved = unsafe {
-                (
-                    crate::type_registry::openttd_rust_road_mask()
-                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_ROAD).base()),
-                    crate::type_registry::openttd_rust_tram_mask()
-                        .replace(RoadTypes::from_element(RoadType::ROADTYPE_TRAM).base()),
-                )
-            };
+            // Process-wide masks, serialized by the lock and restored on drop.
+            let saved = (
+                crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
+                    RoadType::ROADTYPE_ROAD,
+                )),
+                crate::type_registry::exchange_roadtypes_tram(RoadTypes::from_element(
+                    RoadType::ROADTYPE_TRAM,
+                )),
+            );
             Self {
                 saved,
                 _guard: guard,
@@ -177,13 +174,10 @@ mod controller {
         }
     }
     impl Drop for DefaultRoadTypes {
-        #[allow(unsafe_code, reason = "restores the process-wide road and tram masks")]
         fn drop(&mut self) {
-            // SAFETY: The lock is still held.
-            unsafe {
-                *crate::type_registry::openttd_rust_road_mask() = self.saved.0;
-                *crate::type_registry::openttd_rust_tram_mask() = self.saved.1;
-            }
+            // The lock is still held.
+            crate::type_registry::exchange_roadtypes_road(self.saved.0);
+            crate::type_registry::exchange_roadtypes_tram(self.saved.1);
         }
     }
 
@@ -893,21 +887,16 @@ mod controller {
         let mut stations = crate::newgrf_airport::Services::with_station_id(station_id);
         stations.by_tile = by_tile;
         let stations = Box::leak(Box::new(stations));
-        // SAFETY: Serialized by the game-state test lock; restored below.
-        let previous_stations =
-            unsafe { crate::newgrf_airport::openttd_rust_airport_exchange(stations) };
+        // Serialized by the game-state test lock; restored below.
+        let previous_stations = crate::newgrf_airport::exchange(stations);
         let roadstops = Box::leak(Box::new(crate::newgrf_roadstop::Services {
             cached_roadstop_anim_triggers: no_road_triggers,
             cached_roadstop_cargo_triggers: no_cargo,
             ..crate::test_tables::ROAD_STOPS
         }));
-        // SAFETY: As above.
-        let previous_roadstops =
-            unsafe { crate::newgrf_roadstop::openttd_rust_roadstop_resolver_exchange(roadstops) };
+        let previous_roadstops = crate::newgrf_roadstop::exchange(roadstops);
         let animation = Box::leak(Box::new(crate::test_tables::ANIMATION));
-        // SAFETY: As above.
-        let previous_animation =
-            unsafe { crate::animated_tile::openttd_rust_animation_exchange(animation) };
+        let previous_animation = crate::animated_tile::exchange(animation);
 
         let stop = crate::road_stop::create();
         // SAFETY: The fresh owner.
@@ -1127,9 +1116,9 @@ mod controller {
             crate::road_stop::destroy(stop);
             crate::orders::openttd_rust_vehicle_orders_delete(bay_owners.orders);
             crate::orders::openttd_rust_consist_delete(bay_owners.consist);
-            crate::animated_tile::openttd_rust_animation_exchange(previous_animation);
-            crate::newgrf_roadstop::openttd_rust_roadstop_resolver_exchange(previous_roadstops);
-            crate::newgrf_airport::openttd_rust_airport_exchange(previous_stations);
+            crate::animated_tile::exchange(previous_animation);
+            crate::newgrf_roadstop::exchange(previous_roadstops);
+            crate::newgrf_airport::exchange(previous_stations);
         }
         BAY.set(std::ptr::null());
     }

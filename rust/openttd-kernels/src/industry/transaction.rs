@@ -29,7 +29,7 @@ use crate::newgrf_callbacks::{
     IndustryTileCallbackMask, IndustryTileCallbackMasks,
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
-use crate::newgrf_spritegroup::RegisterSpan;
+use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
 use crate::slope_func::{complement_slope, is_steep_slope};
 use crate::slope_type::Slope;
 use crate::strings_func::get_encoded_string;

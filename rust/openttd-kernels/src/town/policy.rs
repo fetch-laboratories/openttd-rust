@@ -136,6 +136,7 @@ pub extern "C" fn openttd_rust_town_climate_mask(landscape: u8) -> u16 {
 #[cfg(test)]
 mod tests {
     use crate::news_func::testing::{Param, encoded, error_message, take};
+    use crate::road_type::{RoadType, RoadTypes};
     use crate::table::strings::{
         STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL,
         STR_ERROR_NO_TOWN_ROADTYPES_AVAILABLE_AT_ALL_EXPLANATION,
@@ -162,9 +163,10 @@ mod tests {
     #[test]
     fn check_town_road_types_shows_the_original_messages() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
-        let mask = crate::type_registry::openttd_rust_road_mask();
-        // SAFETY: The registry mask is a process-wide scalar serialized by the lock.
-        let saved_mask = unsafe { mask.replace(1) };
+        // The registry mask is a process-wide scalar serialized by the lock.
+        let saved_mask = crate::type_registry::exchange_roadtypes_road(RoadTypes::from_element(
+            RoadType::ROADTYPE_ROAD,
+        ));
         let mut leaves = crate::test_tables::TOWN_LEAVES;
         leaves.road_info = road_info;
         take();
@@ -173,8 +175,7 @@ mod tests {
         let later = super::check_town_road_types(&leaves);
         INTRODUCTION.set(i32::MAX);
         let never = super::check_town_road_types(&leaves);
-        // SAFETY: Same serialized registry scalar.
-        unsafe { mask.write(saved_mask) };
+        crate::type_registry::exchange_roadtypes_road(saved_mask);
         assert!(!later && !never);
         assert_eq!(
             take(),

@@ -318,6 +318,18 @@ pub(crate) fn is_chain_in_depot(
     }
 }
 
+/// Virtual `Vehicle::IsInDepot`: check whether the vehicle is in the depot; dispatched on the
+/// vehicle's type to `Train::IsInDepot`, `RoadVehicle::IsInDepot`, `Ship::IsInDepot` and
+/// `Aircraft::IsInDepot`, with the base class's false for the other types.
+pub(crate) fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
+    match v.vehicle_type() {
+        VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD => crate::ground_vehicle::is_in_depot(v),
+        VehicleType::VEH_SHIP => crate::ship_control::Ship::of(v).is_in_depot(),
+        VehicleType::VEH_AIRCRAFT => crate::aircraft::is_in_depot(v),
+        _ => false,
+    }
+}
+
 /// `Vehicle::IsStoppedInDepot`: check whether the vehicle is in the depot *and* stopped.
 /// `physics` is the ground vehicle table [`is_chain_in_depot`] takes.
 pub(crate) fn is_stopped_in_depot(
