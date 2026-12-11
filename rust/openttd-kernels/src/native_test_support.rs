@@ -815,13 +815,13 @@ impl ShipYapfProbe {
 /// probe's order type and destination. An entry holds it for the search and drops it, which
 /// deletes the record, after the search returns.
 struct ProbeShip {
-    /// The record's orders, which outlive the record.
-    _orders: Box<crate::orders::VehicleOrders>,
+    /// The record's orders, from `Box::into_raw`, which outlive the record.
+    orders: *mut crate::orders::VehicleOrders,
     record: *mut crate::vehicle_base::VehicleRecord,
 }
 impl ProbeShip {
     fn new(probe: &ShipYapfProbe) -> Self {
-        let mut orders = Box::new(crate::orders::VehicleOrders {
+        let orders = Box::into_raw(Box::new(crate::orders::VehicleOrders {
             current_order: std::mem::MaybeUninit::new(crate::orders::Order {
                 r#type: probe.order_type.0,
                 dest: probe.order_destination,
@@ -830,17 +830,14 @@ impl ProbeShip {
             orders: std::ptr::null_mut(),
             next_shared: std::ptr::null_mut(),
             previous_shared: std::ptr::null_mut(),
-        });
+        }));
         let record = crate::vehicle_base::VehicleRecord::new(
             std::ptr::null_mut(),
             crate::vehicle_type::VehicleType::VEH_SHIP,
         );
-        // SAFETY: The fresh record; the boxed orders keep their address while it lives.
-        unsafe { (*record).orders = &raw mut *orders };
-        Self {
-            _orders: orders,
-            record,
-        }
+        // SAFETY: The fresh record; the orders are freed only after it is deleted.
+        unsafe { (*record).orders = orders };
+        Self { orders, record }
     }
     fn vehicle(&self) -> crate::vehicle::VehicleRef {
         crate::vehicle::VehicleRef(std::ptr::NonNull::new(self.record).unwrap())
@@ -848,8 +845,12 @@ impl ProbeShip {
 }
 impl Drop for ProbeShip {
     fn drop(&mut self) {
-        // SAFETY: The record came from `VehicleRecord::new` and is released once.
-        unsafe { crate::vehicle_base::VehicleRecord::delete(self.record) };
+        // SAFETY: The record came from `VehicleRecord::new` and the orders from
+        // `Box::into_raw`; each is released once, the record first.
+        unsafe {
+            crate::vehicle_base::VehicleRecord::delete(self.record);
+            drop(Box::from_raw(self.orders));
+        }
     }
 }
 
