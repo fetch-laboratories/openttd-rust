@@ -1249,6 +1249,30 @@ class HousekeepingTests(unittest.TestCase):
         )
         self.assertEqual(housekeeping.remove(self.main, row), "holds kept worktree s2")
         self.assertTrue(made.exists())
+        # Review finding 8: one made during the permission walk is seen too.
+        walked = self.main / ".local/simulation/20250103T000000Z-9"
+        write(walked / "log")
+        for path in (walked / "log", walked):
+            os.utime(path, (old, old))
+        (row,) = [
+            item
+            for item in housekeeping.plan_local(self.main / ".local", time.time())
+            if item.path == walked
+        ]
+        permissions = housekeeping.writable
+
+        def walk(path: Path) -> None:
+            if path == walked:
+                self.nested(
+                    walked.parent.parent.parent, "simulation/20250103T000000Z-9/s3"
+                )
+            permissions(path)
+
+        with patch.object(housekeeping, "writable", side_effect=walk):
+            self.assertEqual(
+                housekeeping.remove(self.main, row), "holds kept worktree s3"
+            )
+        self.assertTrue((walked / "s3").exists())
         tree = self.t3_tree("t3-kept")
         build = self.build(tree, housekeeping.IDLE_HOURS * 3600 + 60)
         git(self.main, "worktree", "add", "--quiet", "--detach", str(build / "nested"))

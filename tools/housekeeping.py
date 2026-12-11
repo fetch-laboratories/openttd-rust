@@ -972,9 +972,10 @@ def delete_output(main: Path, item: Item) -> str | None:
         refusal := indexed_refusal(item.owner) or idle_refusal(item)
     ):
         return refusal
+    writable(item.path)
+    # Last, after the slow permission walk: only the recursive removal follows.
     if refusal := nested_refusal(main, item.path):
         return refusal
-    writable(item.path)
     if item.path.is_dir() and not item.path.is_symlink():
         shutil.rmtree(item.path)
     else:
