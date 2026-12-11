@@ -567,13 +567,10 @@ mod tests {
     /// The `NOT_REACHED` stand-in of the located test: it writes the site it was given, then
     /// ends the child.
     extern "C" fn write_not_reached(file: *const u8, file_length: usize, line: u32) {
-        // SAFETY: `not_reached` passes its caller's `static` file name by pointer and length.
-        #[allow(
-            unsafe_code,
-            reason = "Reads the file name the caller passes by pointer"
-        )]
-        let file = unsafe { std::slice::from_raw_parts(file, file_length) };
-        eprintln!("NOT_REACHED at {}:{line}", String::from_utf8_lossy(file));
+        // The recorder reads the site's text; the file stands for the expression too.
+        super::record(file, file_length, file, file_length, line);
+        let site = super::failures().pop().expect("the recorded site");
+        eprintln!("NOT_REACHED at {}:{}", site.file, site.line);
         std::process::exit(NOT_REACHED_EXIT);
     }
     const NOT_REACHED_EXIT: i32 = 89;
