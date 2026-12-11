@@ -16,7 +16,7 @@ use crate::binaryheap::BinaryHeap;
 use crate::direction_type::DiagDirection;
 use crate::landscape_generation::{World, river_flows_down};
 use crate::node_hash::NodeMap;
-use crate::services_assert::{assert_with, native_check, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::tile_type::TileIndex;
 use crate::track_type::Trackdir;
 use crate::witness as w;
@@ -72,9 +72,9 @@ impl NodeList {
     /// `open_queue`).
     fn insert_open_node(&mut self, item: usize) {
         let key = self.items[item].get_key();
-        assert_with(|| !self.closed_nodes.contains_key(&key));
+        native_assert!(!self.closed_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        assert_with(|| !self.open_nodes.contains_key(&key));
+        native_assert!(!self.open_nodes.contains_key(&key));
         self.open_nodes.insert(key, item);
         let items = &self.items;
         self.open_queue
@@ -92,7 +92,7 @@ impl NodeList {
     fn pop_open_node(&mut self, key: CYapfNodeKeyTrackDir) -> usize {
         let item = self.open_nodes.remove(&key);
         // `HashTable::Pop`'s `assert(item != nullptr)`.
-        assert_with(|| item.is_some());
+        native_assert!(item.is_some());
         let Some(item) = item else { not_reached() };
         let items = &self.items;
         self.open_queue
@@ -102,9 +102,9 @@ impl NodeList {
     /// `InsertClosedNode`: close node.
     fn insert_closed_node(&mut self, item: usize) {
         let key = self.items[item].get_key();
-        assert_with(|| !self.open_nodes.contains_key(&key));
+        native_assert!(!self.open_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        assert_with(|| !self.closed_nodes.contains_key(&key));
+        native_assert!(!self.closed_nodes.contains_key(&key));
         self.closed_nodes.insert(key, item);
     }
     /// `FindClosedNode`: return the closed node specified by a key or `None` if not found.
@@ -202,7 +202,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
                     .distance_manhattan(self.end_tile, n.get_tile()),
             )
             .cast_signed();
-        assert_with(|| n.estimate >= self.nodes.items[parent].estimate);
+        native_assert!(n.estimate >= self.nodes.items[parent].estimate);
         true
     }
 
@@ -210,7 +210,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
     fn pf_follow_node(&mut self, old_node: usize) {
         let old_tile = self.nodes.items[old_node].get_tile();
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-            let t = old_tile + self.view.dimensions.tile_offs_by_diag_dir(d, native_check);
+            let t = old_tile + self.view.dimensions.tile_offs_by_diag_dir(d);
             if self.view.is_valid_tile(t) && river_flows_down(&self.view, old_tile, t) {
                 let node = YapfRiverBuilderNode::set(
                     Some(old_node),
@@ -293,8 +293,8 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
     /// `AddStartupNode`: add new node (created by `CreateNewNode` and filled with data)
     /// into open list.
     fn add_startup_node(&mut self, mut n: YapfRiverBuilderNode) {
-        assert_with(|| n.parent.is_none());
-        assert_with(|| self.num_steps == 0);
+        native_assert!(n.parent.is_none());
+        native_assert!(self.num_steps == 0);
 
         Self::pf_node_cache_fetch(&mut n);
         /* insert the new node only if it is not there */
@@ -309,7 +309,7 @@ impl<'a, 'w> YapfRiverBuilder<'a, 'w> {
     /// here and added into open list. The cost and estimate come before either duplicate
     /// check, so a rejected node still draws its `RandomRange`.
     fn add_new_node(&mut self, mut n: YapfRiverBuilderNode) {
-        assert_with(|| n.parent.is_some());
+        native_assert!(n.parent.is_some());
 
         /* evaluate the node */
         Self::pf_node_cache_fetch(&mut n);

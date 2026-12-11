@@ -8,6 +8,7 @@
 //! `core/math_func.hpp` and `core/math_func.cpp` integer functions: interval tests, rounded
 //! division, the rounded square root and width-aware `SoftClamp`.
 
+use crate::services_assert::{native_assert, native_check};
 /// `IsInsideMM`: checks if a value is in an interval. Returns true if a value is in the
 /// interval of `[min, max)`.
 pub(crate) const fn is_inside_mm(x: usize, min: usize, max: usize) -> bool {
@@ -55,16 +56,14 @@ pub(crate) const fn ceil_div(a: u32, b: u32) -> u32 {
 /// `ToPercent16`: converts a "fract" value 0..65535 to "percent" value 0..100. `i` is the
 /// value to convert, range 0..65535; returns a value in range 0..100.
 pub(crate) fn to_percent16(i: u32) -> u32 {
-    crate::services_assert::assert_with(|| i < 65536);
+    native_assert!(i < 65536);
     (i * 101) >> 16
 }
 
 /// `Clamp`: clamp a value between an interval. Returns `min` when the value is at or below
 /// it, `max` when at or above it, otherwise the value. The `int` overload is `T = i32`.
-pub(crate) fn clamp<T: Ord + Copy>(a: T, min: T, max: T, check: impl Fn(bool)) -> T {
-    if min > max {
-        check(false);
-    }
+pub(crate) fn clamp<T: Ord + Copy>(a: T, min: T, max: T) -> T {
+    native_check!(min <= max);
     if a <= min {
         return min;
     }
@@ -76,10 +75,8 @@ pub(crate) fn clamp<T: Ord + Copy>(a: T, min: T, max: T, check: impl Fn(bool)) -
 
 /// `ClampU`: clamp an unsigned integer between an interval. Returns `min` when the value
 /// is at or below it, `max` when at or above it, otherwise the value.
-pub(crate) fn clamp_u(a: u32, min: u32, max: u32, check: impl Fn(bool)) -> u32 {
-    if min > max {
-        check(false);
-    }
+pub(crate) fn clamp_u(a: u32, min: u32, max: u32) -> u32 {
+    native_check!(min <= max);
     if a <= min {
         return min;
     }

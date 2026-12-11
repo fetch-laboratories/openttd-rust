@@ -22,7 +22,7 @@ use crate::game_state::GameState;
 use crate::newgrf_storage::{PersistentStorageMode, switch_mode};
 use crate::openttd::{GameMode, PauseMode};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Cost};
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_NOT_ALLOWED_WHILE_PAUSED, STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
@@ -334,7 +334,7 @@ pub(crate) fn is_command_allowed_while_paused(s: &CommandServices, cmd: Commands
         CommandPauseLevel::NoActions,      // CommandType::Cheat
     ];
 
-    assert_with(|| (s.command_valid)(cmd.to_underlying()));
+    native_assert!((s.command_valid)(cmd.to_underlying()));
     crate::session::game_mode() == GameMode::GM_EDITOR
         || COMMAND_TYPE_LOOKUP[usize::from((s.command_type)(cmd.to_underlying()))]
             <= command_pause_level(s.shared)
@@ -358,17 +358,17 @@ impl CompanyBackup {
     /// `Change`: change the value of the variable. While this does not touch the backup at
     /// all, it ensures that the variable is only modified while backupped.
     fn change(&self, s: &CommandServices, new_value: CompanyID) {
-        assert_with(|| self.valid != 0);
+        native_assert!(self.valid != 0);
         (s.finance.set_current_company)(new_value.base());
     }
     /// `Revert`: revert the variable to its original value, but do not mark it as restored.
     fn revert(&self, s: &CommandServices) {
-        assert_with(|| self.valid != 0);
+        native_assert!(self.valid != 0);
         (s.finance.set_current_company)(self.original_value.base());
     }
     /// `Trash`: trash the backup. The variable shall not be restored anymore.
     fn trash(&mut self) {
-        assert_with(|| self.valid != 0);
+        native_assert!(self.valid != 0);
         self.valid = 0;
     }
     /// `Restore`: restore the variable.
@@ -378,7 +378,7 @@ impl CompanyBackup {
     }
     /// `Verify`: check whether the variable is currently equals the backup.
     fn verify(&self, s: &CommandServices) -> bool {
-        assert_with(|| self.valid != 0);
+        native_assert!(self.valid != 0);
         self.original_value == CompanyID::from_base((s.shared.current_company)())
     }
 }
@@ -443,7 +443,7 @@ fn internal_execute_validate_test_and_prep_exec(
     crate::town::set_town_rating_test_mode(s.shared, false);
 
     /* Make sure we're not messing things up here. */
-    assert_with(|| company_unchanged(s, execution));
+    native_assert!(company_unchanged(s, execution));
 
     /* If the command fails, we're doing an estimate
      * or the player does not have enough money
@@ -509,7 +509,7 @@ fn internal_execute_process_result(
         (s.finance.set_current_company)((s.shared.local_company)());
     } else {
         /* Make sure nothing bad happened, like changing the current company. */
-        assert_with(|| company_unchanged(s, execution));
+        native_assert!(company_unchanged(s, execution));
         execution.cur_company.restore(s);
     }
 
@@ -519,7 +519,7 @@ fn internal_execute_process_result(
      * i.e. cost and error state are the same. */
     let test_and_exec_can_differ = execution.cmd_flags.test(CommandFlag::NoTest);
     if !test_and_exec_can_differ {
-        assert_with(|| res_test.money() == res_exec.money() && res_test.ok() == res_exec.ok()); // sanity check
+        native_assert!(res_test.money() == res_exec.money() && res_test.ok() == res_exec.ok()); // sanity check
     } else if !res_exec.ok() {
         return;
     }
@@ -1024,14 +1024,14 @@ fn execute<C: PostedCommand>(
 
     /* Prevent recursion; it gives a mess over the network */
     let _counter = RecursiveCommandCounter::new();
-    assert_with(is_top_level);
+    native_assert!(is_top_level());
 
     /* Command flags are used internally */
     let cmd_flags = CommandFlags::from_base((s.command_flags)(C::CMD.to_underlying()));
 
     if cmd_flags.test(CommandFlag::ClientID) {
         /* Make sure arguments are properly set to a ClientID also when processing external commands. */
-        assert_with(|| posting.args.all_client_ids_set());
+        native_assert!(posting.args.all_client_ids_set());
     }
 
     let mut execution = Execution {

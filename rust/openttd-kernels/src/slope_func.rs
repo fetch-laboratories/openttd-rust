@@ -12,6 +12,7 @@
 pub use crate::slope_type::*;
 
 use crate::direction_type::{Axis, DiagDirection};
+use crate::services_assert::{native_assert, native_check};
 
 /// `IsValidCorner`: rangecheck for `Corner` enumeration.
 #[must_use]
@@ -44,7 +45,7 @@ pub const fn remove_halftile_slope(s: Slope) -> Slope {
 #[must_use]
 #[inline]
 pub fn get_halftile_slope_corner(s: Slope) -> Corner {
-    crate::services_assert::assert_with(|| is_halftile_slope(s));
+    native_assert!(is_halftile_slope(s));
     Corner::from_underlying((s.to_underlying() >> 6) & 3)
 }
 /// `ComplementSlope`: return the complement of a slope.
@@ -52,10 +53,8 @@ pub fn get_halftile_slope_corner(s: Slope) -> Corner {
 /// This method returns the complement of a slope. The complement of a
 /// slope is a slope with raised corner which aren't raised in the given
 /// slope. The slope must be neither steep nor a halftile slope.
-pub fn complement_slope(s: Slope, check: impl Fn(bool)) -> Slope {
-    if is_steep_slope(s) || is_halftile_slope(s) {
-        check(false);
-    }
+pub fn complement_slope(s: Slope) -> Slope {
+    native_check!(!(is_steep_slope(s) || is_halftile_slope(s)));
     s ^ Slope::SLOPE_ELEVATED
 }
 /// `IsSlopeWithOneCornerRaised`: tests if a specific slope has exactly one corner raised.
@@ -64,10 +63,8 @@ pub fn is_slope_with_one_corner_raised(s: Slope) -> bool {
     (s == Slope::SLOPE_W) || (s == Slope::SLOPE_S) || (s == Slope::SLOPE_E) || (s == Slope::SLOPE_N)
 }
 /// `SlopeWithOneCornerRaised`: returns the slope with a specific corner raised.
-pub fn slope_with_one_corner_raised(corner: Corner, check: impl Fn(bool)) -> Slope {
-    if !is_valid_corner(corner) {
-        check(false);
-    }
+pub fn slope_with_one_corner_raised(corner: Corner) -> Slope {
+    native_check!(is_valid_corner(corner));
     Slope::from_underlying((1_u32.wrapping_shl(u32::from(corner.to_underlying())) & 0xff) as u8)
 }
 /// `HasSlopeHighestCorner`: tests if a slope has a highest corner (i.e. one
@@ -121,18 +118,16 @@ pub const fn opposite_corner(corner: Corner) -> Corner {
 pub fn is_slope_with_three_corners_raised(s: Slope) -> bool {
     !is_halftile_slope(s)
         && !is_steep_slope(s)
-        && is_slope_with_one_corner_raised(complement_slope(s, |ok| {
-            crate::services_assert::check(ok);
-        }))
+        && is_slope_with_one_corner_raised(complement_slope(s))
 }
 /// `SlopeWithThreeCornersRaised`: returns the slope with all except one corner raised.
-pub fn slope_with_three_corners_raised(corner: Corner, check: impl Fn(bool)) -> Slope {
-    let s = slope_with_one_corner_raised(corner, &check);
-    complement_slope(s, check)
+pub fn slope_with_three_corners_raised(corner: Corner) -> Slope {
+    let s = slope_with_one_corner_raised(corner);
+    complement_slope(s)
 }
 /// `SteepSlope`: returns a specific steep slope.
-pub fn steep_slope(corner: Corner, check: impl Fn(bool)) -> Slope {
-    Slope::SLOPE_STEEP | slope_with_three_corners_raised(opposite_corner(corner), check)
+pub fn steep_slope(corner: Corner) -> Slope {
+    Slope::SLOPE_STEEP | slope_with_three_corners_raised(opposite_corner(corner))
 }
 /// `IsInclinedSlope`: tests if a specific slope is an inclined slope.
 #[must_use]
@@ -190,10 +185,8 @@ pub fn inclined_foundation(axis: Axis) -> Foundation {
 }
 /// `HalftileFoundation`: returns the halftile foundation for single
 /// horizontal/vertical track.
-pub fn halftile_foundation(corner: Corner, check: impl Fn(bool)) -> Foundation {
-    if !is_valid_corner(corner) {
-        check(false);
-    }
+pub fn halftile_foundation(corner: Corner) -> Foundation {
+    native_check!(is_valid_corner(corner));
     Foundation::from_underlying(
         Foundation::FOUNDATION_HALFTILE_W
             .to_underlying()
@@ -202,10 +195,8 @@ pub fn halftile_foundation(corner: Corner, check: impl Fn(bool)) -> Foundation {
 }
 /// `SpecialRailFoundation`: returns the special rail foundation for single
 /// horizontal/vertical track.
-pub fn special_rail_foundation(corner: Corner, check: impl Fn(bool)) -> Foundation {
-    if !is_valid_corner(corner) {
-        check(false);
-    }
+pub fn special_rail_foundation(corner: Corner) -> Foundation {
+    native_check!(is_valid_corner(corner));
     Foundation::from_underlying(
         Foundation::FOUNDATION_RAIL_W
             .to_underlying()

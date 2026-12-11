@@ -100,9 +100,6 @@ pub struct Services {
 pub(crate) fn socket_has_quit(s: &Services, game: *mut socket::GameSocket) -> bool {
     unsafe { (s.packet.has_quit)(socket::base(game)) }
 }
-pub(crate) fn packet_check(s: &Services) -> extern "C" fn(bool) {
-    crate::movement::table(s.command.company.shared).native_assert
-}
 pub(crate) fn packet_new(
     s: &Services,
     game: *mut socket::GameSocket,
@@ -112,7 +109,6 @@ pub(crate) fn packet_new(
         packet::new_outgoing(
             socket::base(game),
             s.packet,
-            packet_check(s),
             kind.to_underlying(),
             crate::network_config::COMPAT_MTU,
         )
@@ -120,17 +116,13 @@ pub(crate) fn packet_new(
 }
 pub(crate) fn packet_send(s: &Services, game: *mut socket::GameSocket, p: &mut PacketState) {
     unsafe {
-        packet::prepare_to_send(p, s.packet, packet_check(s));
+        packet::prepare_to_send(p, s.packet);
     }
     (s.tcp.packet_enqueue)(socket::tcp(game), p);
 }
-pub(crate) fn packet_send_string(
-    s: &Services,
-    p: &mut PacketState,
-    text: crate::services::ByteSpan,
-) {
+pub(crate) fn packet_send_string(p: &mut PacketState, text: crate::services::ByteSpan) {
     let bytes = unsafe { crate::utf8::borrow(text.data, text.size) };
-    p.send_string(bytes, packet_check(s));
+    p.send_string(bytes);
 }
 pub(crate) fn packet_recv_string(
     s: &Services,
@@ -145,7 +137,6 @@ pub(crate) fn packet_recv_string(
                 state: p,
                 services: s.packet,
             },
-            packet_check(s),
             length,
             crate::string_type::StringValidationSettings::from_element(
                 crate::string_type::StringValidationSetting::ReplaceWithQuestionMark,
@@ -232,8 +223,8 @@ pub(crate) unsafe fn send_frame(
     sync: *mut SocketSync,
 ) -> NetworkRecvStatus {
     let mut p = packet_new(s, game, PacketGameType::PACKET_SERVER_FRAME);
-    p.send_uint32(frame_counter(), packet_check(s));
-    p.send_uint32(frame_counter_max(), packet_check(s));
+    p.send_uint32(frame_counter());
+    p.send_uint32(frame_counter_max());
 
     /* If token equals 0, we need to make a new token and send that. */
     if read_field!(sync, last_token) == 0 {
@@ -241,7 +232,7 @@ pub(crate) unsafe fn send_frame(
         #[allow(clippy::cast_possible_truncation)]
         let token = ((s.interactive_random_range)(u32::from(u8::MAX - 1)) + 1) as u8;
         write_field!(sync, last_token, token);
-        p.send_uint8(read_field!(sync, last_token), packet_check(s));
+        p.send_uint8(read_field!(sync, last_token));
     }
 
     packet_send(s, game, &mut p);
@@ -259,8 +250,8 @@ pub(crate) fn send_sync(s: &Services, game: *mut socket::GameSocket) -> NetworkR
         state!(sync_seed_1)
     );
     let mut p = packet_new(s, game, PacketGameType::PACKET_SERVER_SYNC);
-    p.send_uint32(frame_counter(), packet_check(s));
-    p.send_uint32(state!(sync_seed_1), packet_check(s));
+    p.send_uint32(frame_counter());
+    p.send_uint32(state!(sync_seed_1));
     packet_send(s, game, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -354,9 +345,9 @@ fn send_ack(s: &Services) -> NetworkRecvStatus {
     let game = (s.client_game)();
     let mut p = packet_new(s, game, PacketGameType::PACKET_CLIENT_ACK);
 
-    p.send_uint32(frame_counter(), packet_check(s));
+    p.send_uint32(frame_counter());
     let sync = socket::sync((s.client_game)());
-    p.send_uint8(read_field!(sync, token), packet_check(s));
+    p.send_uint8(read_field!(sync, token));
     packet_send(s, game, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }

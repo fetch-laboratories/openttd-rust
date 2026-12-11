@@ -10,6 +10,7 @@ use crate::bitmath_func::{gb, has_bit, sb, toggle_bit};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::station_type::{RoadStopType, StationID, StationType};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
@@ -212,7 +213,7 @@ pub(crate) fn is_hangar_in(
     tile: TileIndex,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    world.assert_with(|| world.kind(tile) == TileType::MP_STATION);
+    native_assert!(world.assertions() => world.kind(tile) == TileType::MP_STATION);
     // If the tile isn't an airport there's no chance it's a hangar.
     if !world.is_airport(tile) {
         return false;
@@ -249,8 +250,7 @@ pub(crate) fn is_hangar_tile_in(
 fn require_road_waypoint(m: &crate::map_func::TileTypeAccess, tile: TileIndex) -> Option<()> {
     m.available(tile)?;
     if m.assertions() {
-        let ok = m.read(tile) == TileType::MP_STATION && is_road_waypoint(m, tile)?;
-        m.check(ok)?;
+        native_check!(in m, m.read(tile) == TileType::MP_STATION && is_road_waypoint(m, tile)?)?;
     }
     Some(())
 }
@@ -379,7 +379,7 @@ impl crate::map_func::World<'_> {
     /// `GetStationGfx`, before the translation.
     #[inline]
     pub(crate) fn get_airport_station_gfx(&self, t: TileIndex) -> StationGfx {
-        self.assert_with(|| self.is_airport(t));
+        native_assert!(self.assertions() => self.is_airport(t));
         self.get_station_gfx(t)
     }
     /// `IsOilRig`: is tile `t` part of an oilrig? Keeps `GetStationType`'s
@@ -398,12 +398,12 @@ impl crate::map_func::World<'_> {
     /// `GetDockDirection`: get the direction of a dock.
     pub(crate) fn get_dock_direction(&self, t: TileIndex) -> DiagDirection {
         let gfx = self.get_station_gfx(t);
-        self.assert_with(|| self.is_dock(t) && gfx.0 < GFX_DOCK_BASE_WATER_PART);
+        native_assert!(self.assertions() => self.is_dock(t) && gfx.0 < GFX_DOCK_BASE_WATER_PART);
         DiagDirection::from_underlying(gfx.0)
     }
     /// `IsDockWaterPart`: check whether a dock tile is the tile on water.
     pub(crate) fn is_dock_water_part(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_dock_tile(t));
+        native_assert!(self.assertions() => self.is_dock_tile(t));
         let gfx = self.get_station_gfx(t);
         gfx.0 >= GFX_DOCK_BASE_WATER_PART
     }
@@ -414,7 +414,7 @@ impl crate::map_func::World<'_> {
     /// `GetRailStationTrack`: get the rail track of a rail station tile.
     pub(crate) fn get_rail_station_track(&self, t: TileIndex) -> Track {
         let axis = self.get_rail_station_axis(t);
-        crate::track_func::axis_to_track(axis, |ok| self.check(ok))
+        crate::track_func::axis_to_track(axis)
     }
     /// `IsDriveThroughStopTile`: is tile `t` a drive through road stop
     /// station or waypoint?
@@ -425,7 +425,7 @@ impl crate::map_func::World<'_> {
     }
     /// `GetDriveThroughStopAxis`: gets the axis of the drive through stop.
     pub(crate) fn get_drive_through_stop_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.is_drive_through_stop_tile(t));
+        native_assert!(self.assertions() => self.is_drive_through_stop_tile(t));
         Axis::from_underlying(
             self.get_station_gfx(t)
                 .0
@@ -435,9 +435,7 @@ impl crate::map_func::World<'_> {
     /// `GetRoadStopType`: get the road stop type of this tile.
     pub(crate) fn get_road_stop_type(&self, t: TileIndex) -> RoadStopType {
         let station_type = || self.asserted(|m| get_station_type(m, t));
-        self.assert_with(|| {
-            station_type() == StationType::Truck || station_type() == StationType::Bus
-        });
+        native_assert!(self.assertions() => station_type() == StationType::Truck || station_type() == StationType::Bus);
         if station_type() == StationType::Truck {
             RoadStopType::Truck
         } else {
@@ -487,35 +485,35 @@ impl crate::map_func::World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_bay_road_stop_dir(&self, t: TileIndex) -> DiagDirection {
-        self.assert_with(|| self.is_bay_road_stop_tile(t));
+        native_assert!(self.assertions() => self.is_bay_road_stop_tile(t));
         DiagDirection::from_underlying(self.get_station_gfx(t).0)
     }
     /// `GetStationGfx`: get the station graphics of this tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_station_gfx(&self, t: TileIndex) -> StationGfx {
-        self.assert_with(|| self.kind(t) == TileType::MP_STATION);
+        native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
         StationGfx(Self::byte(self.types.m5(t)))
     }
     /// `GetStationIndex`: get `StationID` from a tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_station_index(&self, t: TileIndex) -> StationID {
-        self.assert_with(|| self.kind(t) == TileType::MP_STATION);
+        native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
         StationID::from_base(Self::word(self.types.m2(t)))
     }
     /// `IsStationTileBlocked`: is tile `t` a blocked tile?
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn is_station_tile_blocked(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.has_station_rail(t));
+        native_assert!(self.assertions() => self.has_station_rail(t));
         has_bit(Self::byte(self.types.m3(t)), 0)
     }
     /// `GetRailStationAxis`: get the rail direction of a rail station.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_rail_station_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.has_station_rail(t));
+        native_assert!(self.assertions() => self.has_station_rail(t));
         if has_bit(self.get_station_gfx(t).0, 0) {
             Axis::AXIS_Y
         } else {
@@ -524,19 +522,19 @@ impl crate::map_func::World<'_> {
     }
     /// `GetRailStationTrackBits`: get the trackbits of a rail station tile.
     pub(crate) fn get_rail_station_track_bits(&self, t: TileIndex) -> TrackBits {
-        crate::track_func::axis_to_track_bits(self.get_rail_station_axis(t), |ok| self.check(ok))
+        crate::track_func::axis_to_track_bits(self.get_rail_station_axis(t))
     }
     /// `HasStationReservation`: get the reservation state of the rail station.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn has_station_reservation(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.has_station_rail(t));
+        native_assert!(self.assertions() => self.has_station_rail(t));
         has_bit(Self::byte(self.types.m6(t)), 2)
     }
     /// `SetRailStationReservation`: set the reservation state of the rail station. Requires
     /// `HasStationRail(t)`.
     pub(crate) fn set_rail_station_reservation(&self, t: TileIndex, b: bool) {
-        self.assert_with(|| self.has_station_rail(t));
+        native_assert!(self.assertions() => self.has_station_rail(t));
         let mut m6 = Self::byte(self.types.m6(t));
         crate::bitmath_func::assign_bit8(&mut m6, 2, b);
         let _ = self.types.set_m6(t, m6);
@@ -561,7 +559,7 @@ impl crate::map_func::World<'_> {
         test_tile: TileIndex,
         station_tile: TileIndex,
     ) -> bool {
-        self.assert_with(|| self.is_rail_station_tile(station_tile));
+        native_assert!(self.assertions() => self.is_rail_station_tile(station_tile));
         self.is_rail_station_tile(test_tile)
             && !self.is_station_tile_blocked(test_tile)
             && crate::rail::is_compatible_rail(
@@ -580,16 +578,10 @@ mod tests {
     use crate::station_type::StationType;
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::TrackBits;
-    use std::cell::RefCell;
 
-    thread_local! {
-        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_check(condition: bool) {
-        CHECKS.with(|c| c.borrow_mut().push(condition));
-    }
+    /// The failed native assertions since the last call, each as the `false` it failed on.
     fn take_checks() -> Vec<bool> {
-        CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+        vec![false; crate::services_assert::take_failure_count()]
     }
 
     /// A shared table over a four-tile map whose native assertion records: tiles 0 and 1 are
@@ -633,7 +625,6 @@ mod tests {
         Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED
@@ -645,6 +636,11 @@ mod tests {
     /// `TRACK_BIT_NONE` without the reservation. Both assert `HasStationRail(t)`.
     #[test]
     fn rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track() {
+        if crate::services_assert::isolate_test_record(
+            "station_map::tests::rail_station_reservation_is_m6_bit_2_and_reads_back_as_the_axis_track",
+        ) {
+            return;
+        }
         let world = World::new(map());
         take_checks();
         for (tile, track) in [

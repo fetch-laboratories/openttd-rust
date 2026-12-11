@@ -44,7 +44,7 @@ void OPENTTD_RUST_CALL openttd_rust_auth_handler_destroy(OpenTTDAuthHandler *);
 const uint8_t *OPENTTD_RUST_CALL openttd_rust_auth_handler_name(const OpenTTDAuthHandler *, size_t *);
 const uint8_t *OPENTTD_RUST_CALL openttd_rust_auth_handler_peer(const OpenTTDAuthHandler *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_can_be_used(const OpenTTDAuthHandler *);
-void OPENTTD_RUST_CALL openttd_rust_auth_handler_send_request(OpenTTDAuthHandler *, OpenTTDPacketState *, void (*)(bool) noexcept);
+void OPENTTD_RUST_CALL openttd_rust_auth_handler_send_request(OpenTTDAuthHandler *, OpenTTDPacketState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_receive_request(OpenTTDAuthHandler *, OpenTTDPacketState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_send_response(OpenTTDAuthHandler *, OpenTTDPacketState *);
 uint8_t OPENTTD_RUST_CALL openttd_rust_auth_handler_receive_response(OpenTTDAuthHandler *, OpenTTDPacketState *);

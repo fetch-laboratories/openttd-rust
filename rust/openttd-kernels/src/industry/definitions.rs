@@ -245,7 +245,7 @@ pub unsafe fn finalise(s: &Services) {
 /// `ResetIndustries` with the override managers.
 pub(crate) unsafe fn reset(climate: crate::landscape_type::LandscapeType, s: &Services) {
     unsafe {
-        industrytype::reset(s.shared, climate, s.origin, s.origin_tiles);
+        industrytype::reset(climate, s.origin, s.origin_tiles);
         /* Reset any overrides that have been set. */
         (*override_manager::industile_mngr()).reset_override();
         (*override_manager::industry_mngr()).reset_override();

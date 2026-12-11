@@ -27,7 +27,7 @@ pub(crate) fn add_rectangle(w: &World<'_>, list: &mut List, t1: TileIndex, t2: T
         return;
     }
 
-    let ta = TileArea::from_corners(w.dimensions, w.types.count(), t1, t2, |ok| w.check(ok));
+    let ta = TileArea::from_corners(w.dimensions, w.types.count(), t1, t2);
     for t in ta.tiles(w.dimensions) {
         list.add_item(i64::from(t.base()), 0);
     }
@@ -52,7 +52,7 @@ pub(crate) fn remove_rectangle(w: &World<'_>, list: &mut List, t1: TileIndex, t2
         return;
     }
 
-    let ta = TileArea::from_corners(w.dimensions, w.types.count(), t1, t2, |ok| w.check(ok));
+    let ta = TileArea::from_corners(w.dimensions, w.types.count(), t1, t2);
     for t in ta.tiles(w.dimensions) {
         list.remove_item(i64::from(t.base()));
     }

@@ -133,7 +133,6 @@ pub(super) fn industry_get_by_tile(
         &crate::map_func::World::new(shared).types,
         tile,
         catchment.industry_by_id,
-        crate::movement::table(shared).native_assert,
     )
 }
 fn ambient(s: &Services) -> bool {

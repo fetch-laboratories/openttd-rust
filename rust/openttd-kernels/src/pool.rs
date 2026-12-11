@@ -15,6 +15,7 @@
 use crate::bitmath_func::{clr_bit_size, find_first_bit, set_bit_size};
 use crate::industrytype::NativeVec;
 use crate::math::align;
+use crate::services_assert::{native_assert, native_check};
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr::null_mut;
@@ -68,8 +69,6 @@ crate::abi::shared_records! {
         pub destroy: unsafe extern "C" fn(*mut c_void, *mut c_void),
         /// `Titem::PostDestructor(index)`; may reuse this index immediately.
         pub post_destructor: unsafe extern "C" fn(*mut c_void, usize),
-        /// Native assertion, called only on failure with native assertions enabled.
-        pub assertion: unsafe extern "C" fn(*mut c_void, bool),
     }
 
     /// Immutable native instantiation parameters.
@@ -138,15 +137,6 @@ impl PoolCore {
         unsafe { &raw mut (*pool).view }
     }
 
-    unsafe fn check(pool: *mut Self, condition: bool) {
-        unsafe {
-            if (*pool).config.assertions && !condition {
-                let ops = (*pool).ops;
-                (ops.assertion)(ops.context, condition);
-            }
-        }
-    }
-
     /// Source unsigned subtraction, including `n > max_size` wraparound.
     pub unsafe fn can_allocate(pool: *mut Self, n: usize) -> bool {
         unsafe {
@@ -163,8 +153,8 @@ impl PoolCore {
     unsafe fn resize_for(pool: *mut Self, index: usize) {
         unsafe {
             let old_size = (*pool).view.slots.len();
-            Self::check(pool, index >= old_size);
-            Self::check(pool, index < (*pool).config.max_size);
+            native_check!((*pool).config.assertions => index >= old_size);
+            native_check!((*pool).config.assertions => index < (*pool).config.max_size);
             let step = (*pool).config.growth_step;
             let new_size = align(index + 1, step);
             let new_size = new_size.min((*pool).config.max_size);
@@ -202,12 +192,12 @@ impl PoolCore {
                     return word * bits + usize::from(find_first_bit(available as u64));
                 }
             }
-            Self::check(pool, (*pool).view.first_unused == (*pool).view.slots.len());
+            native_check!((*pool).config.assertions => (*pool).view.first_unused == (*pool).view.slots.len());
             if (*pool).view.first_unused < (*pool).config.max_size {
                 Self::resize_for(pool, (*pool).view.first_unused);
                 return (*pool).view.first_unused;
             }
-            Self::check(pool, (*pool).view.first_unused == (*pool).config.max_size);
+            native_check!((*pool).config.assertions => (*pool).view.first_unused == (*pool).config.max_size);
             NO_FREE_ITEM
         }
     }
@@ -220,7 +210,7 @@ impl PoolCore {
         unsafe {
             let index = Self::find_first_free(pool);
             if (*pool).config.assertions {
-                Self::check(pool, (*pool).view.checked != 0);
+                native_check!((*pool).config.assertions => (*pool).view.checked != 0);
                 (*pool).view.checked = (*pool).view.checked.wrapping_sub(1);
             }
             if index == NO_FREE_ITEM {
@@ -265,17 +255,14 @@ impl PoolCore {
     )]
     unsafe fn allocate_item(pool: *mut Self, size: usize, index: usize) -> *mut c_void {
         unsafe {
-            Self::check(
-                pool,
-                (*(*pool).view.slots.as_mut_ptr().add(index))
+            native_check!((*pool).config.assertions => (*(*pool).view.slots.as_mut_ptr().add(index))
                     .shell
-                    .is_null(),
-            );
+                    .is_null());
             (*pool).view.first_unused = (*pool).view.first_unused.max(index + 1);
             (*pool).view.items += 1;
             let ops = (*pool).ops;
             let shell = if (*pool).config.cache && !(*pool).view.alloc_cache.is_null() {
-                Self::check(pool, (*pool).config.item_size == size);
+                native_check!((*pool).config.assertions => (*pool).config.item_size == size);
                 let cached = (*pool).view.alloc_cache;
                 (*pool).view.alloc_cache = (*cached).next;
                 cached.cast()
@@ -317,9 +304,9 @@ impl PoolCore {
     )]
     pub unsafe fn free_item(pool: *mut Self, size: usize, index: usize) {
         unsafe {
-            Self::check(pool, index < (*pool).view.slots.len());
+            native_check!((*pool).config.assertions => index < (*pool).view.slots.len());
             let shell = (*(*pool).view.slots.as_mut_ptr().add(index)).shell;
-            Self::check(pool, !shell.is_null());
+            native_check!((*pool).config.assertions => !shell.is_null());
             let ops = (*pool).ops;
             if (*pool).config.cache {
                 let cached = shell.cast::<PoolCacheLink>();
@@ -358,7 +345,7 @@ impl PoolCore {
                 }
                 index += 1;
             }
-            Self::check(pool, (*pool).view.items == 0);
+            native_check!((*pool).config.assertions => (*pool).view.items == 0);
             (*pool).view.slots = NativeVec::new();
             (*pool).view.used_bitmap = NativeVec::new();
             (*pool).view.first_unused = 0;
@@ -423,7 +410,7 @@ impl<I: PoolId, R, S> TypedPool<I, R, S> {
     pub unsafe fn get(&self, id: I) -> *mut R {
         let index = id.index();
         // SAFETY: The view's live descriptor.
-        crate::services_assert::assert_with(|| index < unsafe { (*self.view).first_unused });
+        native_assert!(index < unsafe { (*self.view).first_unused });
         // SAFETY: As above.
         unsafe { self.record(id) }
     }

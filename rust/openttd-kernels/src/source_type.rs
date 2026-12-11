@@ -7,6 +7,7 @@
 
 //! Inline cargo-source representation from `source_type.h`.
 
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_INDUSTRY_NAME, STR_TOWN_NAME};
 /// `Source`: a location from where cargo can come from (or go to). Specifically industries,
@@ -42,13 +43,13 @@ impl Source {
     /// `Source::ToIndustryID`, with its assertion that the source is an industry.
     #[must_use]
     pub fn to_industry_id(self) -> crate::industry_type::IndustryID {
-        crate::services_assert::assert_with(|| self.r#type == SourceType::Industry);
+        native_assert!(self.r#type == SourceType::Industry);
         crate::industry_type::IndustryID::from_base(self.id.0)
     }
     /// `Source::ToTownID`, with its assertion that the source is a town.
     #[must_use]
     pub fn to_town_id(self) -> crate::town_type::TownID {
-        crate::services_assert::assert_with(|| self.r#type == SourceType::Town);
+        native_assert!(self.r#type == SourceType::Town);
         crate::town_type::TownID::from_base(self.id.0)
     }
     /// `Source::MakeInvalid`.

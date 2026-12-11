@@ -26,6 +26,7 @@ use crate::newgrf_properties::PropertyID;
 use crate::rail_type::RailType;
 use crate::raw_field::{read_field, write_field};
 use crate::road_type::RoadType;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_SIZE, TILE_UNIT_MASK};
 use crate::track_func::track_status_to_track_bits;
 use crate::track_type::{TrackBits, Trackdir};
@@ -281,11 +282,9 @@ impl Services {
     fn shared(&self) -> &'static crate::services::Services {
         self.capabilities.shared
     }
-    /// `assert(condition)`: evaluated only where the native build asserts.
-    fn assert(&self, condition: impl FnOnce() -> bool) {
-        if self.assertions {
-            crate::movement::native_assert(self.shared(), condition());
-        }
+    /// Whether the native build asserts: the policy of `native_assert!(s.assertions() => …)`.
+    fn assertions(&self) -> bool {
+        self.assertions
     }
     fn newgrf(&self) -> &crate::newgrf_vehicle::Services {
         // SAFETY: the vehicle table names the immutable process-lifetime NewGRF table.
@@ -779,12 +778,7 @@ impl GroundVehicleType for RoadVehicle {
          * We already know it has either GVF_GOINGUP_BIT or GVF_GOINGDOWN_BIT set. */
 
         if rv_state <= crate::roadveh::RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
-            && crate::track_func::is_reversing_road_trackdir(
-                Trackdir::from_underlying(rv_state),
-                |ok| {
-                    crate::services_assert::check(ok);
-                },
-            )
+            && crate::track_func::is_reversing_road_trackdir(Trackdir::from_underlying(rv_state))
         {
             /* If the first vehicle is reversing, this vehicle may be reversing too
              * (especially if this is the first, and maybe the only, vehicle).*/
@@ -822,7 +816,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         reason = "`uint16_t max_speed = v->GetDisplayMaxSpeed()` and the uint8_t air_drag"
     )]
     fn power_changed(s: &Services, v: VehicleRef, o: Owner) {
-        s.assert(|| v.first() == v);
+        native_assert!(s.assertions() => v.first() == v);
         let w = World::new(s.shared());
         hit(if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
             witness::GROUND_RAIL_POWER
@@ -930,7 +924,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         reason = "the uint16_t `cached_axle_resistance = 10 * weight`"
     )]
     fn cargo_changed(s: &Services, v: VehicleRef, o: Owner) {
-        s.assert(|| v.first() == v);
+        native_assert!(s.assertions() => v.first() == v);
         hit(if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
             witness::GROUND_RAIL_WEIGHT
         } else {
@@ -1189,14 +1183,13 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
                 v.set_z_pos(movement.get().get_slope_pixel_z(v.x_pos(), v.y_pos(), true));
                 return;
             }
-            let check = |ok| crate::movement::native_assert(s.shared(), ok);
             /* DirToDiagDir() is a simple right shift */
-            let dir = dir_to_diag_dir(v.direction(), check);
+            let dir = dir_to_diag_dir(v.direction());
             /* Read variables, so the compiler knows the access doesn't trap */
             let x_pos = v.x_pos() as i8;
             let y_pos = v.y_pos() as i8;
             /* DiagDirToAxis() is a simple mask */
-            let mut d = if diag_dir_to_axis(dir, check) == Axis::AXIS_X {
+            let mut d = if diag_dir_to_axis(dir) == Axis::AXIS_X {
                 x_pos
             } else {
                 y_pos
@@ -1215,7 +1208,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             v.set_z_pos(v.z_pos().wrapping_add(i32::from(delta)));
         }
 
-        s.assert(|| v.z_pos() == movement.get().get_slope_pixel_z(v.x_pos(), v.y_pos(), true));
+        native_assert!(s.assertions() => v.z_pos() == movement.get().get_slope_pixel_z(v.x_pos(), v.y_pos(), true));
     }
 
     /// Checks if the vehicle is in a slope and sets the required flags in that case. Returns
@@ -1488,16 +1481,7 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
 
-    thread_local! {
-        static FAILED: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
-            FAILED.set(FAILED.get() + 1);
-        }
-    }
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         0
     }
@@ -1508,7 +1492,6 @@ mod tests {
         let shared: &'static mut crate::services::Services = Box::leak(shared);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
-            native_assert: record_assertion,
             ..crate::test_tables::MOVEMENT
         }));
         shared.movement = std::ptr::from_ref(movement);
@@ -1642,7 +1625,12 @@ mod tests {
     /// assertion on a later part, and the body then runs as the release build does.
     #[test]
     fn power_changed_on_a_later_part_reports_the_failed_assertion_and_continues() {
-        FAILED.set(0);
+        if crate::services_assert::isolate_test_record(
+            "ground_vehicle::tests::power_changed_on_a_later_part_reports_the_failed_assertion_and_continues",
+        ) {
+            return;
+        }
+        crate::services_assert::clear_failures();
         let s = services(
             Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
             true,
@@ -1650,7 +1638,7 @@ mod tests {
         let part = LaterPart::new();
         let v = part.v();
         GroundVehicle::<Fixed>::power_changed(s, v, Owner::of(v));
-        assert_eq!(FAILED.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(part.ground.cache.cached_max_track_speed, 77);
         assert_eq!(part.ground.cache.cached_air_drag, 0);
     }
@@ -1659,7 +1647,12 @@ mod tests {
     /// weight caches between them.
     #[test]
     fn cargo_changed_on_a_later_part_reports_both_failed_assertions_and_continues() {
-        FAILED.set(0);
+        if crate::services_assert::isolate_test_record(
+            "ground_vehicle::tests::cargo_changed_on_a_later_part_reports_both_failed_assertions_and_continues",
+        ) {
+            return;
+        }
+        crate::services_assert::clear_failures();
         let s = services(
             Box::new(crate::services::fixture(std::ptr::null_mut(), random)),
             true,
@@ -1667,7 +1660,7 @@ mod tests {
         let part = LaterPart::new();
         let v = part.v();
         GroundVehicle::<Fixed>::cargo_changed(s, v, Owner::of(v));
-        assert_eq!(FAILED.get(), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
         assert_eq!(part.ground.cache.cached_weight, 5);
         assert_eq!(part.ground.cache.cached_slope_resistance, 5 * 2 * 100);
         assert_eq!(part.ground.cache.cached_axle_resistance, 50);
@@ -1677,7 +1670,12 @@ mod tests {
     /// at height 0 over a flat tile at height 3 reports one failed assertion.
     #[test]
     fn update_z_position_reports_a_z_that_differs_from_the_slope() {
-        FAILED.set(0);
+        if crate::services_assert::isolate_test_record(
+            "ground_vehicle::tests::update_z_position_reports_a_z_that_differs_from_the_slope",
+        ) {
+            return;
+        }
+        crate::services_assert::clear_failures();
         let mut tiles: Vec<_> = (0..64 * 64)
             .map(|_| crate::map_func::BaseTileLayout {
                 kind: 0,
@@ -1713,10 +1711,10 @@ mod tests {
         v.set_xy(5 * 16 + 8, 5 * 16 + 8);
         let movement = crate::movement::CachedTable::new(s.shared());
         GroundVehicle::<Fixed>::update_z_position(s, &movement, v, Owner::of(v));
-        assert_eq!(FAILED.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         v.set_z_pos(3 * crate::tile_type::TILE_HEIGHT.cast_signed());
         GroundVehicle::<Fixed>::update_z_position(s, &movement, v, Owner::of(v));
-        assert_eq!(FAILED.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 
     /// With assertions compiled out, `UpdateZPosition` does not evaluate `GetSlopePixelZ`
@@ -1724,7 +1722,7 @@ mod tests {
     /// start panics.
     #[test]
     fn update_z_position_without_assertions_does_not_read_the_slope() {
-        FAILED.set(0);
+        crate::services_assert::clear_failures();
         crate::map_func::fixture::set(
             crate::map_func::TileTypeAllocation {
                 base: std::ptr::null(),
@@ -1740,7 +1738,7 @@ mod tests {
         let v = part.v();
         let movement = crate::movement::CachedTable::new(s.shared());
         GroundVehicle::<Fixed>::update_z_position(s, &movement, v, Owner::of(v));
-        assert_eq!(FAILED.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
     }
 
     /// `Owner::of` reads the ground, train and road owner links of the shared record, which

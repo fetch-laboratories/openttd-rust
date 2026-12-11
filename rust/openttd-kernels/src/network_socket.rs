@@ -192,7 +192,6 @@ pub(crate) fn send(
                 socket: tcp(socket),
             },
             false,
-            crate::network_frame::packet_check(s),
         )
     };
     if result == crate::network_tcp::Send::Close {
@@ -210,7 +209,6 @@ pub(crate) fn send_closing(s: &Services, socket: *mut GameSocket) {
                 socket: tcp(socket),
             },
             true,
-            crate::network_frame::packet_check(s),
         )
     };
 }

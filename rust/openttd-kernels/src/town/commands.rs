@@ -7,7 +7,6 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::Map;
-use crate::movement::native_assert;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
@@ -15,6 +14,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::objects::ObjectServices;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Services};
+use crate::services_assert::native_check;
 use crate::slope_func::is_steep_slope;
 use crate::station::BaseStation;
 use crate::station::Station;
@@ -529,13 +529,11 @@ impl<'a> Commands<'a> {
             return false;
         }
         let adjacent = tile
-            + self.map().tile_offs_by_diag_dir(
-                crate::direction_func::reverse_diag_dir(
+            + self
+                .map()
+                .tile_offs_by_diag_dir(crate::direction_func::reverse_diag_dir(
                     crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(tile),
-                    |ok| crate::movement::native_assert(self.shared, ok),
-                ),
-                |ok| crate::movement::native_assert(self.shared, ok),
-            );
+                ));
         let owns = |at: TileIndex| {
             self.tile_type(at) == TileType::MP_ROAD
                 && crate::tile_map::is_tile_owner(self.shared, at, crate::company_type::Owner::TOWN)
@@ -548,13 +546,11 @@ impl<'a> Commands<'a> {
         let end = crate::map_func::World::new(self.shared).get_other_tunnel_bridge_end(tile);
         // The other end's direction is added to this tile, not to the other end.
         owns(
-            tile + self.map().tile_offs_by_diag_dir(
-                crate::direction_func::reverse_diag_dir(
+            tile + self
+                .map()
+                .tile_offs_by_diag_dir(crate::direction_func::reverse_diag_dir(
                     crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(end),
-                    |ok| crate::movement::native_assert(self.shared, ok),
-                ),
-                |ok| crate::movement::native_assert(self.shared, ok),
-            ),
+                )),
         )
     }
     /// Delete a town (`CmdDeleteTown`, scenario editor or worldgen only).
@@ -921,12 +917,7 @@ pub(crate) unsafe fn cmd_town_rating(
         c.error(out);
         return;
     }
-    let rating = crate::math::clamp(
-        i32::from(rating),
-        RATING_MINIMUM,
-        RATING_MAXIMUM,
-        crate::services_assert::native_check,
-    ) as i16;
+    let rating = crate::math::clamp(i32::from(rating), RATING_MINIMUM, RATING_MAXIMUM) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
             (*t.state).simulation.ratings[usize::from(company_id.base())] = rating;
@@ -1234,31 +1225,27 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
                 break;
             }
             from = i.next;
-            native_assert(c.shared, i.town != t.shell);
+            native_check!(i.town != t.shell);
         }
         // ... and no object is related to us.
         let objects = c.objects();
         crate::company::pool_items(objects.next, |o| {
             let town = (objects.town)(o.item.cast());
             // SAFETY: The member address of a live object.
-            native_assert(c.shared, unsafe { town.read() } != t.shell);
+            native_check!(unsafe { town.read() } != t.shell);
         });
         // Check no tile is related to us.
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
                 TileType::MP_HOUSE => {
-                    native_assert(
-                        c.shared,
-                        TownID::from_base((c.shared.town_index)(tile.base())) != t.id,
-                    );
+                    native_check!(TownID::from_base((c.shared.town_index)(tile.base())) != t.id);
                 }
-                TileType::MP_ROAD => native_assert(
-                    c.shared,
+                TileType::MP_ROAD => native_check!(
                     !c.town_owned_road(tile)
-                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id,
+                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id
                 ),
                 TileType::MP_TUNNELBRIDGE => {
-                    native_assert(c.shared, !c.test_town_owns_bridge(tile, t));
+                    native_check!(!c.test_town_owns_bridge(tile, t));
                 }
                 _ => {}
             }

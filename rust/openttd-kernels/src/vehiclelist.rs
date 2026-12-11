@@ -10,7 +10,7 @@
 use crate::company_type::{CompanyID, Owner};
 use crate::group_type::GroupID;
 use crate::order_type::DestinationID;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::window_type::WindowNumber;
@@ -82,10 +82,10 @@ impl VehicleListIdentifier {
         } else {
             self.company.base()
         };
-        assert_with(|| c < (1 << 4));
-        assert_with(|| self.vtype.to_underlying() < (1 << 2));
-        assert_with(|| self.index < (1 << 20));
-        assert_with(|| self.r#type < VehicleListType::VLT_END);
+        native_assert!(c < (1 << 4));
+        native_assert!(self.vtype.to_underlying() < (1 << 2));
+        native_assert!(self.index < (1 << 20));
+        native_assert!(self.r#type < VehicleListType::VLT_END);
 
         // `c << 28 | type << 23 | vtype << 26 | index` in `uint`, as the `int` window number.
         WindowNumber::from_base(
@@ -103,31 +103,31 @@ impl VehicleListIdentifier {
     /// `VehicleListIdentifier::ToCompanyID`.
     #[must_use]
     pub fn to_company_id(&self) -> CompanyID {
-        assert_with(|| self.r#type == VehicleListType::VL_STANDARD);
+        native_assert!(self.r#type == VehicleListType::VL_STANDARD);
         CompanyID::from_base(self.index as u8)
     }
     /// `VehicleListIdentifier::ToDestinationID`.
     #[must_use]
     pub fn to_destination_id(&self) -> DestinationID {
-        assert_with(|| self.r#type == VehicleListType::VL_DEPOT_LIST);
+        native_assert!(self.r#type == VehicleListType::VL_DEPOT_LIST);
         DestinationID::from_base(self.index as u16)
     }
     /// `VehicleListIdentifier::ToGroupID`.
     #[must_use]
     pub fn to_group_id(&self) -> GroupID {
-        assert_with(|| self.r#type == VehicleListType::VL_GROUP_LIST);
+        native_assert!(self.r#type == VehicleListType::VL_GROUP_LIST);
         GroupID::from_base(self.index as u16)
     }
     /// `VehicleListIdentifier::ToStationID`.
     #[must_use]
     pub fn to_station_id(&self) -> StationID {
-        assert_with(|| self.r#type == VehicleListType::VL_STATION_LIST);
+        native_assert!(self.r#type == VehicleListType::VL_STATION_LIST);
         StationID::from_base(self.index as u16)
     }
     /// `VehicleListIdentifier::ToVehicleID`.
     #[must_use]
     pub fn to_vehicle_id(&self) -> VehicleID {
-        assert_with(|| self.r#type == VehicleListType::VL_SHARED_ORDERS);
+        native_assert!(self.r#type == VehicleListType::VL_SHARED_ORDERS);
         VehicleID::from_base(self.index)
     }
 }

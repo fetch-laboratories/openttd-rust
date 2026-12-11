@@ -3,6 +3,7 @@
 #![allow(unsafe_code)]
 use crate::industry::tile::ShellHandle;
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
+use crate::services_assert::native_check;
 use crate::tile_type::{TileIndex, TileType};
 
 /// `GetIndustryIndex`: get the industry ID of the given tile, including its tile-type
@@ -28,15 +29,14 @@ pub(crate) fn get_industry_gfx(shared: &crate::services::Services, t: TileIndex)
 }
 /// `Industry::GetByTile` (`industry.h`): get the industry of the given tile,
 /// `Industry::Get(GetIndustryIndex(tile))`. `GetIndustryIndex` holds the one tile-type
-/// assertion, which `check` takes.
+/// assertion, which a reporting reader reports.
 pub(crate) fn get_industry_by_tile(
     m: &crate::map_func::TileTypeAccess,
     tile: TileIndex,
     get: extern "C" fn(IndustryID) -> *mut ShellHandle,
-    check: extern "C" fn(bool),
 ) -> *mut ShellHandle {
     get(m
-        .with_native_assert(check, |m| get_industry_index(m, tile))
+        .with_native_assert(|m| get_industry_index(m, tile))
         .expect("live map scalar"))
 }
 /// `GetIndustryType`: retrieve the type for this industry. Although it is called
@@ -47,11 +47,10 @@ pub(crate) fn get_industry_type(
     tile: TileIndex,
     get: extern "C" fn(IndustryID) -> *mut ShellHandle,
     owner: extern "C" fn(*mut ShellHandle) -> *mut crate::industry::Industry,
-    check: extern "C" fn(bool),
 ) -> IndustryType {
-    check(m.read(tile) == TileType::MP_INDUSTRY);
-    let ind = get_industry_by_tile(m, tile, get, check);
-    check(!ind.is_null());
+    native_check!(m.read(tile) == TileType::MP_INDUSTRY);
+    let ind = get_industry_by_tile(m, tile, get);
+    native_check!(!ind.is_null());
     crate::industry::industry_type(owner(ind))
 }
 

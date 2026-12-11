@@ -8,9 +8,7 @@ use crate::debug::{Bytes, debug};
 use crate::network_action::{Actions, Resume};
 use crate::network_command::next_client;
 use crate::network_frame::Services as FrameServices;
-use crate::network_frame::{
-    packet_check, packet_new, packet_recv_string, packet_send, packet_send_string,
-};
+use crate::network_frame::{packet_new, packet_recv_string, packet_send, packet_send_string};
 use crate::network_internal::{get_network_error_msg, network_text_message};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket as socket;
@@ -18,6 +16,7 @@ use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecv
 use crate::openttd::PauseMode;
 use crate::packet::{self, State as PacketState};
 use crate::raw_field::write_field;
+use crate::services_assert::native_check;
 use crate::strings_func::get_string;
 use crate::strings_type::StringParameterData;
 use crate::table::strings::{
@@ -334,7 +333,7 @@ pub(crate) fn send_welcome(
     unsafe { s.clients_on.write(s.clients_on.read().wrapping_add(1)) };
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_WELCOME);
-    p.send_uint32((f.dispatch.client_id)(socket), packet_check(f));
+    p.send_uint32((f.dispatch.client_id)(socket));
     packet_send(f, socket, &mut p);
 
     /* Transmit info about all the active clients */
@@ -388,7 +387,7 @@ pub(crate) fn send_wait(
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_WAIT);
     #[allow(clippy::cast_possible_truncation)]
-    p.send_uint8(waiting as u8, packet_check(f));
+    p.send_uint8(waiting as u8);
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -493,7 +492,7 @@ pub(crate) fn send_map(
 
         /* Now send the _frame_counter and how many packets are coming */
         let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_MAP_BEGIN);
-        p.send_uint32(crate::network_frame::frame_counter(), packet_check(f));
+        p.send_uint32(crate::network_frame::frame_counter());
         packet_send(f, socket, &mut p);
 
         unsafe {
@@ -539,11 +538,11 @@ fn transfer_to_network_queue(
             break;
         }
         let record = (f.tcp.packet_record)(packet);
-        last_packet = PacketGameType::from_underlying(unsafe {
-            packet::get_type(record, f.packet, packet_check(f))
-        }) == PacketGameType::PACKET_SERVER_MAP_DONE;
+        last_packet =
+            PacketGameType::from_underlying(unsafe { packet::get_type(record, f.packet) })
+                == PacketGameType::PACKET_SERVER_MAP_DONE;
         unsafe {
-            packet::prepare_to_send(record, f.packet, packet_check(f));
+            packet::prepare_to_send(record, f.packet);
         }
         (s.map_enqueue)(writer);
 
@@ -779,7 +778,6 @@ pub(crate) fn send_newgrf_check(
         packet::new_outgoing(
             socket::base(socket),
             f.packet,
-            packet_check(f),
             PacketGameType::PACKET_SERVER_CHECK_NEWGRFS.to_underlying(),
             crate::network_config::TCP_MTU,
         )
@@ -803,7 +801,7 @@ pub(crate) fn send_newgrf_check(
         cursor += 1;
     }
     #[allow(clippy::cast_possible_truncation)]
-    p.send_uint8(grf_count as u8, packet_check(f));
+    p.send_uint8(grf_count as u8);
 
     cursor = 0;
     loop {
@@ -818,7 +816,7 @@ pub(crate) fn send_newgrf_check(
                 grfid: (s.grf.grfid)(c),
                 md5sum: unsafe { md5sum.data.cast::<crate::md5::MD5Hash>().read_unaligned() },
             };
-            crate::network_game_info::serialize_grf_identifier(&mut p, &ident, packet_check(f));
+            crate::network_game_info::serialize_grf_identifier(&mut p, &ident);
         }
         cursor += 1;
     }
@@ -1107,9 +1105,9 @@ pub(crate) fn send_error(
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_ERROR);
 
-    p.send_uint8(error.to_underlying(), packet_check(f));
+    p.send_uint8(error.to_underlying());
     if reason.size != 0 {
-        packet_send_string(f, &mut p, reason);
+        packet_send_string(&mut p, reason);
     }
     packet_send(f, socket, &mut p);
 
@@ -1235,8 +1233,8 @@ pub(crate) fn send_error_quit(
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_ERROR_QUIT);
 
-    p.send_uint32(client_id.to_underlying(), packet_check(f));
-    p.send_uint8(errorno.to_underlying(), packet_check(f));
+    p.send_uint32(client_id.to_underlying());
+    p.send_uint8(errorno.to_underlying());
 
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1259,7 +1257,7 @@ pub(crate) fn send_quit(
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_QUIT);
 
-    p.send_uint32(client_id.to_underlying(), packet_check(f));
+    p.send_uint32(client_id.to_underlying());
 
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1282,7 +1280,7 @@ pub(crate) fn send_join(
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_JOIN);
 
-    p.send_uint32(client_id.to_underlying(), packet_check(f));
+    p.send_uint32(client_id.to_underlying());
 
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1472,10 +1470,7 @@ pub(crate) fn close_connection(
     status: NetworkRecvStatus,
     work: Actions,
 ) -> NetworkRecvStatus {
-    crate::movement::native_assert(
-        f.command.company.shared,
-        status != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY,
-    );
+    native_check!(status != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
     /*
      * Sending a message just before leaving the game calls cs->SendPackets.
      * This might invoke this function, which means that when we close the

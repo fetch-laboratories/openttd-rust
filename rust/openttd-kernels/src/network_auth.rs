@@ -8,7 +8,7 @@ use crate::debug::debug;
 use crate::network_action::Actions;
 use crate::network_client::ServerStatus;
 use crate::network_crypto::{NetworkAuthenticationMethod, RequestResult, ResponseResult};
-use crate::network_frame::{Services, packet_check, packet_new, packet_send};
+use crate::network_frame::{Services, packet_new, packet_send};
 use crate::network_server::{self as server, ClientStatus};
 use crate::network_socket::{self as socket, GameSocket};
 use crate::network_type::{NetworkErrorCode, NetworkRecvStatus};
@@ -61,7 +61,7 @@ pub(crate) fn send_auth_request(
     let owner = (f.auth_owner)((s.auth)(native));
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_AUTH_REQUEST);
     unsafe {
-        auth::send_request(owner, &raw mut p, packet_check(f));
+        auth::send_request(owner, &raw mut p);
     }
 
     packet_send(f, socket, &mut p);

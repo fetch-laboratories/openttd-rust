@@ -285,10 +285,8 @@ pub(crate) fn get_rail_depot_front_tile(w: &World<'_>, depot: TileIndex) -> Tile
     }
 
     depot
-        + w.dimensions.tile_offs_by_diag_dir(
-            w.get_rail_depot_direction(depot),
-            crate::map_func::native_check,
-        )
+        + w.dimensions
+            .tile_offs_by_diag_dir(w.get_rail_depot_direction(depot))
 }
 
 /// `ScriptRail::GetRailStationDirection`: gets the direction of a rail station tile.
@@ -422,10 +420,7 @@ pub(crate) fn get_rail_tracks(w: &World<'_>, tile: TileIndex) -> u32 {
 
     if is_rail_station_tile(w, tile) || is_rail_waypoint_tile(w, tile) {
         return u32::from(
-            crate::track_func::track_to_track_bits(w.get_rail_station_track(tile), |ok| {
-                w.check(ok);
-            })
-            .to_underlying(),
+            crate::track_func::track_to_track_bits(w.get_rail_station_track(tile)).to_underlying(),
         );
     }
     if is_level_crossing_tile(w, tile) {
@@ -566,9 +561,7 @@ fn tile_y(w: &World<'_>, t: TileIndex) -> i32 {
     reason = "SimulateDrag's int subtracted from the unsigned TileIndex"
 )]
 fn step_x(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
-    let step = crate::math::clamp(tile_x(w, *to).wrapping_sub(tile_x(w, tile)), -1, 1, |ok| {
-        w.check(ok);
-    });
+    let step = crate::math::clamp(tile_x(w, *to).wrapping_sub(tile_x(w, tile)), -1, 1);
     *to = *to - step as u32;
 }
 
@@ -584,7 +577,6 @@ fn step_y(w: &World<'_>, tile: TileIndex, to: &mut TileIndex) {
         tile_y(w, *to).wrapping_sub(tile_y(w, tile)),
         -1,
         1,
-        |ok| w.check(ok),
     )));
     *to = *to - step as u32;
 }
@@ -817,9 +809,8 @@ pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) 
 
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let track = data.track;
-        if u32::from(
-            crate::track_func::track_to_track_bits(track, |ok| w.check(ok)).to_underlying(),
-        ) & get_rail_tracks(w, tile)
+        if u32::from(crate::track_func::track_to_track_bits(track).to_underlying())
+            & get_rail_tracks(w, tile)
             == 0
         {
             continue;
@@ -831,10 +822,7 @@ pub(crate) fn get_signal_type(w: &World<'_>, tile: TileIndex, front: TileIndex) 
             continue;
         }
         let mut st = SignalType(u32::from(w.get_signal_type(tile, track).to_underlying()));
-        if w.has_signal_on_trackdir(
-            tile,
-            crate::track_func::reverse_trackdir(data.trackdir, |ok| w.check(ok)),
-        ) {
+        if w.has_signal_on_trackdir(tile, crate::track_func::reverse_trackdir(data.trackdir)) {
             st = SignalType(st.0 | SignalType::SIGNALTYPE_TWOWAY.0);
         }
         return st;
@@ -894,7 +882,7 @@ pub(crate) fn build_signal(
         .cast_signed();
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let t = data.track;
-        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).to_underlying())
+        if u32::from(crate::track_func::track_to_track_bits(t).to_underlying())
             & get_rail_tracks(w, tile)
             == 0
         {
@@ -948,7 +936,7 @@ pub(crate) fn remove_signal(w: &World<'_>, tile: TileIndex, front: TileIndex) ->
         .cast_signed();
     for data in &POSSIBLE_TRACKDIRS[data_index as usize] {
         let t = data.track;
-        if u32::from(crate::track_func::track_to_track_bits(t, |ok| w.check(ok)).to_underlying())
+        if u32::from(crate::track_func::track_to_track_bits(t).to_underlying())
             & get_rail_tracks(w, tile)
             == 0
         {

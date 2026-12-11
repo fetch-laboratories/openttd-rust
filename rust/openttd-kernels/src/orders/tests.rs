@@ -236,14 +236,12 @@ const NOT_REACHED_MARKER: &str = "openttd-rust test: orders reached the native N
 /// Run `body` in a child of this test binary whose native `NOT_REACHED` callback is bound
 /// to write a marker and exit, and require the child to end through that callback.
 fn ends_unreachable(name: &str, body: impl FnOnce()) {
-    extern "C" fn record_not_reached() {
+    extern "C" fn record_not_reached(_: *const u8, _: usize, _: u32) {
         eprintln!("{NOT_REACHED_MARKER}");
         std::process::exit(NOT_REACHED_EXIT);
     }
-    extern "C" fn abort_on_failure(condition: bool) {
-        if !condition {
-            std::process::abort();
-        }
+    extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        std::process::abort();
     }
     if crate::services_assert::isolate_test_ends(name, NOT_REACHED_EXIT, NOT_REACHED_MARKER) {
         return;

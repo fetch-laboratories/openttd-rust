@@ -30,6 +30,7 @@ use crate::newgrf_callbacks::{
 };
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{RegisterSpan, ResolverObjectMethods};
+use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, is_steep_slope};
 use crate::slope_type::Slope;
 use crate::strings_func::get_encoded_string;
@@ -472,7 +473,7 @@ impl Engine<'_> {
             let gfx = IndustryGfx::from_base(unsafe { (self.c.translated_gfx)(it.gfx) });
             let cur_tile = self.tile_add_wrap(candidate.tile, i32::from(it.x), i32::from(it.y));
             let world = crate::map_func::World::new(self.s.shared());
-            world.assert_with(|| world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
+            native_assert!(world.assertions() => world.is_valid_tile(cur_tile)); // checked before in CheckIfIndustryTilesAreFree
 
             if gfx != IndustryGfx::GFX_WATERTILE_SPECIALCHECK {
                 let its = get_industry_tile_spec(gfx);
@@ -717,8 +718,7 @@ impl Engine<'_> {
         ip: *mut *mut ShellHandle,
     ) -> bool {
         let (tile, kind) = (candidate.tile, candidate.kind);
-        self.s
-            .assert_with(|| candidate.layout_index < unsafe { (*indspec).layouts.len() });
+        native_assert!(self.s.assertions() => candidate.layout_index < unsafe { (*indspec).layouts.len() });
         let layout = unsafe { &raw const (*indspec).layouts.as_slice()[candidate.layout_index] };
         unsafe { *ip = ptr::null_mut() };
         // 1. Cheap: Built-in checks on industry level.
@@ -728,7 +728,7 @@ impl Engine<'_> {
         let Some(t) = self.find_town_for_industry(tile, kind) else {
             return false;
         };
-        self.s.assert_with(|| !t.is_null());
+        native_assert!(self.s.assertions() => !t.is_null());
 
         if !self.check_if_industry_is_allowed(tile, kind, t) {
             return false;
@@ -945,7 +945,7 @@ fn is_slope_refused(current: Slope, refused: Slope) -> bool {
         if is_steep_slope(refused) {
             return true;
         }
-        let t = complement_slope(current, |ok| crate::services_assert::check(ok));
+        let t = complement_slope(current);
         if refused & Slope::SLOPE_W != Slope::SLOPE_FLAT && t & Slope::SLOPE_NW != Slope::SLOPE_FLAT
         {
             return true;
@@ -1291,7 +1291,7 @@ unsafe fn create_new_industry(
         seed,
         industry,
     );
-    e.s.assert_with(|| unsafe { !(*industry).is_null() } || !succeeded);
+    native_assert!(e.s.assertions() => unsafe { !(*industry).is_null() } || !succeeded);
 }
 
 /// # Safety

@@ -16,6 +16,7 @@ use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
 use crate::road_type::{RoadBits, RoadTramType, RoadTypes};
 use crate::services::Services;
+use crate::services_assert::native_check;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_trackdirs, reverse_trackdir, set_track_bit_iterator,
@@ -109,16 +110,14 @@ impl CFollowTrackT {
     /// `Init(Owner o, RailTypes railtype_override)`, with `veh` already set by the
     /// constructor or the vehicle `Init`.
     pub(crate) fn new(
-        s: &Services,
         mode: TransportType,
         v: Option<VehicleRef>,
         o: Owner,
         railtype_override: RailTypes,
         allow90: bool,
     ) -> Self {
-        let m = crate::movement::table(s);
-        m.native_assert_call(mode != ROAD || v.is_some());
-        m.native_assert_call(mode != RAIL || railtype_override != RailTypes::INVALID_RAILTYPES);
+        native_check!(mode != ROAD || v.is_some());
+        native_check!(mode != RAIL || railtype_override != RailTypes::INVALID_RAILTYPES);
         Self {
             veh: v,
             veh_owner: o,
@@ -140,18 +139,16 @@ impl CFollowTrackT {
     }
     /// `Init(const VehicleType *v, RailTypes railtype_override)`.
     pub(crate) fn vehicle(
-        s: &Services,
         mode: TransportType,
         v: Option<VehicleRef>,
         railtype_override: RailTypes,
         allow90: bool,
     ) -> Self {
-        let m = crate::movement::table(s);
-        m.native_assert_call(
+        native_check!(
             mode != RAIL
                 || v.is_some_and(|v| {
                     v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
-                }),
+                })
         );
         let o = v.map_or(Owner::INVALID, crate::vehicle::VehicleRef::owner);
         let railtypes = if mode == RAIL && railtype_override == RailTypes::INVALID_RAILTYPES {
@@ -159,15 +156,15 @@ impl CFollowTrackT {
         } else {
             railtype_override
         };
-        Self::new(s, mode, v, o, railtypes, allow90)
+        Self::new(mode, v, o, railtypes, allow90)
     }
     /// `CFollowTrackRail(v, types)` for a train, else `CFollowTrackRail(owner, types)`.
-    pub(crate) fn rail(s: &Services, v: crate::train::Handle, o: Owner, types: RailTypes) -> Self {
+    pub(crate) fn rail(v: crate::train::Handle, o: Owner, types: RailTypes) -> Self {
         let vehicle = std::ptr::NonNull::new(v.record).map(VehicleRef);
         if vehicle.is_some() {
-            Self::vehicle(s, RAIL, vehicle, types, true)
+            Self::vehicle(RAIL, vehicle, types, true)
         } else {
-            Self::new(s, RAIL, None, o, types, true)
+            Self::new(RAIL, None, o, types, true)
         }
     }
 
@@ -196,7 +193,7 @@ impl CFollowTrackT {
         tile: TileIndex,
         road: Option<&RoadContext>,
     ) -> DiagDirection {
-        w.check(self.is_tram(w, road)); // this function shouldn't be called in other cases
+        native_check!(self.is_tram(w, road)); // this function shouldn't be called in other cases
 
         if w.is_normal_road_tile(tile) {
             let rb = w.get_road_bits(tile, RoadTramType::RTT_TRAM);
@@ -234,7 +231,7 @@ impl CFollowTrackT {
 
         // The original's assertion lambda runs only in assertion builds.
         if w.types.assertions() {
-            w.check(
+            native_check!(
                 // Skip the check for single tram bits
                 (self.is_tram(&w, road)
                     && self.get_single_tram_bit(&w, self.old_tile, road)
@@ -254,14 +251,13 @@ impl CFollowTrackT {
                                 DiagDirection::INVALID_DIAGDIR,
                             ),
                         );
-                        (old_tile_valid_dirs
-                            & trackdir_to_trackdir_bits(self.old_td, |ok| w.check(ok)))
+                        (old_tile_valid_dirs & trackdir_to_trackdir_bits(self.old_td))
                             != TrackdirBits::TRACKDIR_BIT_NONE
-                    },
+                    }
             );
         }
 
-        self.exitdir = trackdir_to_exitdir(self.old_td, |ok| w.check(ok));
+        self.exitdir = trackdir_to_exitdir(self.old_td);
         if self.forced_reverse(&w, road) {
             return true;
         }
@@ -272,7 +268,7 @@ impl CFollowTrackT {
         if !self.query_new_tile_track_status(&w, road) {
             return self.try_reverse(&w, road);
         }
-        self.new_td_bits &= diagdir_reaches_trackdirs(self.exitdir, |ok| w.check(ok));
+        self.new_td_bits &= diagdir_reaches_trackdirs(self.exitdir);
         if self.new_td_bits == TrackdirBits::TRACKDIR_BIT_NONE || !self.can_enter_new_tile(&w, road)
         {
             /* In case we can't enter the next tile, but are
@@ -307,7 +303,7 @@ impl CFollowTrackT {
                     !self.allow90,
                 ))
         {
-            self.new_td_bits &= !trackdir_crosses_trackdirs(self.old_td, |ok| w.check(ok));
+            self.new_td_bits &= !trackdir_crosses_trackdirs(self.old_td);
             if self.new_td_bits == TrackdirBits::TRACKDIR_BIT_NONE {
                 self.err = ErrorCode::EC_90DEG;
                 return false;
@@ -323,9 +319,7 @@ impl CFollowTrackT {
     pub(crate) fn mask_reserved_tracks(&mut self, pbs: Pbs<'_>) -> bool {
         if self.is_station {
             /* Check skipped station tiles as well. */
-            let diff = pbs
-                .map()
-                .tile_offs_by_diag_dir(self.exitdir, crate::map_func::native_check);
+            let diff = pbs.map().tile_offs_by_diag_dir(self.exitdir);
             let mut tile = self.new_tile - diff.wrapping_mul(self.tiles_skipped);
             while tile != self.new_tile {
                 if World::new(pbs.shared()).has_station_reservation(tile) {
@@ -341,10 +335,9 @@ impl CFollowTrackT {
         /* Mask already reserved trackdirs. */
         self.new_td_bits &= !track_bits_to_trackdir_bits(reserved);
         /* Mask out all trackdirs that conflict with the reservation. */
-        let check = |ok| crate::movement::native_assert(pbs.shared(), ok);
         for t in set_track_bit_iterator(trackdir_bits_to_track_bits(self.new_td_bits)) {
-            if tracks_overlap(reserved | track_to_track_bits(t, check)) {
-                self.new_td_bits &= !track_to_trackdir_bits(t, check);
+            if tracks_overlap(reserved | track_to_track_bits(t)) {
+                self.new_td_bits &= !track_to_trackdir_bits(t);
             }
         }
         if self.new_td_bits == TrackdirBits::TRACKDIR_BIT_NONE {
@@ -381,15 +374,13 @@ impl CFollowTrackT {
                 ) as i32;
                 return;
             }
-            w.check(reverse_diag_dir(enterdir, |ok| w.check(ok)) == self.exitdir);
+            native_check!(reverse_diag_dir(enterdir) == self.exitdir);
         }
 
         /* normal or station tile, do one step */
-        self.new_tile = w.dimensions.tile_add_by_diag_dir(
-            self.old_tile,
-            self.exitdir,
-            crate::map_func::native_check,
-        );
+        self.new_tile = w
+            .dimensions
+            .tile_add_by_diag_dir(self.old_tile, self.exitdir);
 
         /* special handling for stations */
         if (self.mode == RAIL && w.has_station_tile_rail(self.new_tile))
@@ -468,7 +459,7 @@ impl CFollowTrackT {
         if self.mode == ROAD && w.is_bay_road_stop_tile(self.new_tile) {
             /* road stop can be entered from one direction only unless it's a drive-through stop */
             let exitdir = w.get_bay_road_stop_dir(self.new_tile);
-            if reverse_diag_dir(exitdir, |ok| w.check(ok)) != self.exitdir {
+            if reverse_diag_dir(exitdir) != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
                 return false;
             }
@@ -478,7 +469,7 @@ impl CFollowTrackT {
         if self.is_tram(w, road) {
             let single_tram = self.get_single_tram_bit(w, self.new_tile, road);
             if single_tram != DiagDirection::INVALID_DIAGDIR
-                && single_tram != reverse_diag_dir(self.exitdir, |ok| w.check(ok))
+                && single_tram != reverse_diag_dir(self.exitdir)
             {
                 self.err = ErrorCode::EC_NO_WAY;
                 return false;
@@ -488,7 +479,7 @@ impl CFollowTrackT {
         /* road and rail depots can also be entered from one direction only */
         if self.mode == ROAD && w.is_depot_type_tile(self.new_tile, self.mode) {
             let exitdir = w.get_road_depot_direction(self.new_tile);
-            if reverse_diag_dir(exitdir, |ok| w.check(ok)) != self.exitdir {
+            if reverse_diag_dir(exitdir) != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
                 return false;
             }
@@ -500,7 +491,7 @@ impl CFollowTrackT {
         }
         if self.mode == RAIL && w.is_depot_type_tile(self.new_tile, self.mode) {
             let exitdir = w.get_rail_depot_direction(self.new_tile);
-            if reverse_diag_dir(exitdir, |ok| w.check(ok)) != self.exitdir {
+            if reverse_diag_dir(exitdir) != self.exitdir {
                 self.err = ErrorCode::EC_NO_WAY;
                 return false;
             }
@@ -570,18 +561,14 @@ impl CFollowTrackT {
             let length = crate::station::get_platform_length_by_tile(
                 w,
                 self.new_tile,
-                trackdir_to_exitdir(self.old_td, |ok| w.check(ok)),
+                trackdir_to_exitdir(self.old_td),
             );
             /* how big step we must do to get to the last platform tile? */
             self.tiles_skipped = length.wrapping_sub(1) as i32;
             /* move to the platform end */
-            let mut diff = w
-                .dimensions
-                .tile_offs_by_diag_dir(self.exitdir, crate::map_func::native_check);
+            let mut diff = w.dimensions.tile_offs_by_diag_dir(self.exitdir);
             diff = diff.wrapping_mul(self.tiles_skipped);
-            self.new_tile =
-                w.dimensions
-                    .tile_add(self.new_tile, diff, crate::map_func::native_check);
+            self.new_tile = w.dimensions.tile_add(self.new_tile, diff);
             return true;
         }
 
@@ -590,10 +577,9 @@ impl CFollowTrackT {
 
     /// `ForcedReverse` and `TryReverse`'s shared stores for a reversal on `old_tile`,
     /// in the original's order.
-    fn reverse_state(&mut self, w: &World<'_>, exitdir: DiagDirection) {
+    fn reverse_state(&mut self, exitdir: DiagDirection) {
         self.new_tile = self.old_tile;
-        let check = |ok| w.check(ok);
-        self.new_td_bits = trackdir_to_trackdir_bits(reverse_trackdir(self.old_td, check), check);
+        self.new_td_bits = trackdir_to_trackdir_bits(reverse_trackdir(self.old_td));
         self.exitdir = exitdir;
         self.tiles_skipped = 0;
         self.is_tunnel = false;
@@ -612,7 +598,7 @@ impl CFollowTrackT {
             };
             if exitdir != self.exitdir {
                 /* reverse */
-                self.reverse_state(w, exitdir);
+                self.reverse_state(exitdir);
                 return true;
             }
         }
@@ -621,13 +607,12 @@ impl CFollowTrackT {
         if self.mode == ROAD
             && ((self.is_tram(w, road)
                 && self.get_single_tram_bit(w, self.old_tile, road)
-                    == reverse_diag_dir(self.exitdir, |ok| w.check(ok)))
+                    == reverse_diag_dir(self.exitdir))
                 || (w.is_bay_road_stop_tile(self.old_tile)
-                    && w.get_bay_road_stop_dir(self.old_tile)
-                        == reverse_diag_dir(self.exitdir, |ok| w.check(ok))))
+                    && w.get_bay_road_stop_dir(self.old_tile) == reverse_diag_dir(self.exitdir)))
         {
             /* reverse */
-            self.reverse_state(w, reverse_diag_dir(self.exitdir, |ok| w.check(ok)));
+            self.reverse_state(reverse_diag_dir(self.exitdir));
             return true;
         }
 
@@ -638,12 +623,12 @@ impl CFollowTrackT {
     fn try_reverse(&mut self, w: &World<'_>, road: Option<&RoadContext>) -> bool {
         if self.mode == ROAD && !self.is_tram(w, road) {
             /* if we reached the end of road, we can reverse the RV and continue moving */
-            self.exitdir = reverse_diag_dir(self.exitdir, |ok| w.check(ok));
+            self.exitdir = reverse_diag_dir(self.exitdir);
             /* new tile will be the same as old one */
             self.new_tile = self.old_tile;
             /* set new trackdir bits to all reachable trackdirs */
             self.query_new_tile_track_status(w, road);
-            self.new_td_bits &= diagdir_reaches_trackdirs(self.exitdir, |ok| w.check(ok));
+            self.new_td_bits &= diagdir_reaches_trackdirs(self.exitdir);
             if self.new_td_bits != TrackdirBits::TRACKDIR_BIT_NONE {
                 /* we have some trackdirs reachable after reversal */
                 return true;

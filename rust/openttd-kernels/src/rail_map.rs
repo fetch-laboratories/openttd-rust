@@ -15,6 +15,7 @@ use crate::bitmath_func::gb;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
+use crate::services_assert::{native_assert, native_check};
 use crate::signal_func::{signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalState, SignalType};
 use crate::tile_type::{TileIndex, TileType};
@@ -154,7 +155,7 @@ impl World<'_> {
     /// `GetTrackBits`: gets the track bits of the given tile.
     #[inline]
     pub(crate) fn get_track_bits(&self, tile: TileIndex) -> TrackBits {
-        self.assert_with(|| self.is_plain_rail_tile(tile));
+        native_assert!(self.assertions() => self.is_plain_rail_tile(tile));
         TrackBits::from_underlying(gb(u32::from(Self::byte(self.types.m5(tile))), 0, 6) as u8)
     }
 
@@ -176,13 +177,13 @@ impl World<'_> {
     /// `GetRailDepotTrack`: returns the track of a depot, ignoring direction.
     #[inline]
     pub(crate) fn get_rail_depot_track(&self, t: TileIndex) -> Track {
-        diag_dir_to_diag_track(self.get_rail_depot_direction(t), |ok| self.check(ok))
+        diag_dir_to_diag_track(self.get_rail_depot_direction(t))
     }
 
     /// `GetSignalType`: get the signal type for a track on a tile.
     #[inline]
     pub(crate) fn get_signal_type(&self, t: TileIndex, track: Track) -> SignalType {
-        self.assert_with(|| self.get_rail_tile_type(t) == RailTileType::Signals);
+        native_assert!(self.assertions() => self.get_rail_tile_type(t) == RailTileType::Signals);
         let pos = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
             4
         } else {
@@ -230,7 +231,7 @@ impl World<'_> {
     /// track on the given rail tile.
     #[inline]
     pub(crate) fn has_signal_on_track(&self, tile: TileIndex, track: Track) -> bool {
-        self.check(is_valid_track(track));
+        native_check!(is_valid_track(track));
         self.get_rail_tile_type(tile) == RailTileType::Signals
             && (self.get_present_signals(tile) & u32::from(signal_on_track(track))) != 0
     }
@@ -242,7 +243,7 @@ impl World<'_> {
     /// signal that is facing us (for which we stop when it's red).
     #[inline]
     pub(crate) fn has_signal_on_trackdir(&self, tile: TileIndex, trackdir: Trackdir) -> bool {
-        self.check(is_valid_trackdir(trackdir));
+        native_check!(is_valid_trackdir(trackdir));
         self.get_rail_tile_type(tile) == RailTileType::Signals
             && self.get_present_signals(tile) & u32::from(signal_along_trackdir(trackdir)) != 0
     }
@@ -257,10 +258,8 @@ impl World<'_> {
         tile: TileIndex,
         trackdir: Trackdir,
     ) -> SignalState {
-        self.check(is_valid_trackdir(trackdir));
-        self.assert_with(|| {
-            self.has_signal_on_track(tile, trackdir_to_track(trackdir, |ok| self.check(ok)))
-        });
+        native_check!(is_valid_trackdir(trackdir));
+        native_assert!(self.assertions() => self.has_signal_on_track(tile, trackdir_to_track(trackdir)));
         if self.get_signal_states(tile) & u32::from(signal_along_trackdir(trackdir)) != 0 {
             SignalState::SIGNAL_STATE_GREEN
         } else {
@@ -281,22 +280,10 @@ mod tests {
     use crate::signal_type::{SignalState, SignalType};
     use crate::tile_type::{TileIndex, TileType};
     use crate::track_type::{Track, TrackBits, Trackdir};
-    use std::cell::RefCell;
 
-    thread_local! {
-        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_check(condition: bool) {
-        CHECKS.with(|c| c.borrow_mut().push(condition));
-    }
     /// The number of failed native assertions since the last call.
     fn failed_checks() -> usize {
-        CHECKS.with(|c| {
-            std::mem::take(&mut *c.borrow_mut())
-                .iter()
-                .filter(|ok| !**ok)
-                .count()
-        })
+        crate::services_assert::take_failure_count()
     }
 
     /// A four-tile rail map whose native assertion records: tile 0 a depot (`RailTileType::Depot`
@@ -342,7 +329,6 @@ mod tests {
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED
@@ -354,6 +340,11 @@ mod tests {
     /// reads the field in place either way.
     #[test]
     fn readers_assert_the_tile_they_read() {
+        if crate::services_assert::isolate_test_record(
+            "rail_map::tests::readers_assert_the_tile_they_read",
+        ) {
+            return;
+        }
         let w = map();
         failed_checks();
         assert_eq!(
@@ -382,6 +373,11 @@ mod tests {
     /// trackdir and `SIGNAL_STATE_RED` for a clear one, after asserting a signal on its track.
     #[test]
     fn signal_state_by_trackdir_follows_the_state_bit() {
+        if crate::services_assert::isolate_test_record(
+            "rail_map::tests::signal_state_by_trackdir_follows_the_state_bit",
+        ) {
+            return;
+        }
         let w = map();
         failed_checks();
         assert_eq!(

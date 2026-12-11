@@ -29,7 +29,7 @@ use crate::openttd::{DisplayOptions, GameMode, PauseMode, PauseModes, SwitchMode
 use crate::raw_field::{read_field, write_field};
 use crate::saveload::SaveOrLoadResult;
 use crate::services::ByteSpan;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::settings_type::ParticipateSurvey;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::EncodedString;
@@ -854,8 +854,8 @@ impl<'a> Session<'a> {
     /// a network disconnect queued the restoration, which `safe_load_restore` resumes.
     pub(crate) fn safe_load(&self, input: *mut Load, newgm: GameMode) -> Outcome<bool> {
         let s = self.s;
-        assert_with(|| (s.load_arguments)(input).fop == SaveLoadOperation::SLO_LOAD);
-        assert_with(|| {
+        native_assert!((s.load_arguments)(input).fop == SaveLoadOperation::SLO_LOAD);
+        native_assert!({
             let arguments = (s.load_arguments)(input);
             arguments.dft == DetailedFileType::DFT_GAME_FILE
                 || (!arguments.filter && arguments.dft == DetailedFileType::DFT_OLD_GAME_FILE)
@@ -1379,7 +1379,7 @@ impl<'a> Session<'a> {
             (s.company_restore)(self.frame);
         }
 
-        assert_with(|| crate::company::is_local_company(s.shared()));
+        native_assert!(crate::company::is_local_company(s.shared()));
         Ok(())
     }
 

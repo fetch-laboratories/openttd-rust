@@ -42,6 +42,7 @@ use crate::newgrf_spritegroup::{
 use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, ObjectID, ObjectType};
 use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services_assert::{native_assert, native_check};
 use crate::slope_type::{Foundation, Slope};
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -133,7 +134,7 @@ fn with_state<T>(body: impl FnOnce(&mut State) -> T) -> T {
 /// `Object::IncTypeCount`: increment the count of objects for this type. `type` is below
 /// `NUM_OBJECTS`.
 pub(crate) fn inc_type_count(r#type: ObjectType) {
-    crate::services_assert::native_check(r#type < ObjectType::NUM_OBJECTS);
+    native_check!(r#type < ObjectType::NUM_OBJECTS);
     with_state(|s| {
         let count = &mut s.counts[usize::from(r#type.base())];
         *count = count.wrapping_add(1);
@@ -143,7 +144,7 @@ pub(crate) fn inc_type_count(r#type: ObjectType) {
 /// `Object::DecTypeCount`: decrement the count of objects for this type. `type` is below
 /// `NUM_OBJECTS`.
 pub(crate) fn dec_type_count(r#type: ObjectType) {
-    crate::services_assert::native_check(r#type < ObjectType::NUM_OBJECTS);
+    native_check!(r#type < ObjectType::NUM_OBJECTS);
     with_state(|s| {
         let count = &mut s.counts[usize::from(r#type.base())];
         *count = count.wrapping_sub(1);
@@ -153,7 +154,7 @@ pub(crate) fn dec_type_count(r#type: ObjectType) {
 /// `Object::GetTypeCount`: get the count of objects for this type. `type` is below
 /// `NUM_OBJECTS`.
 pub(crate) fn get_type_count(r#type: ObjectType) -> u16 {
-    crate::services_assert::native_check(r#type < ObjectType::NUM_OBJECTS);
+    native_check!(r#type < ObjectType::NUM_OBJECTS);
     with_state(|s| s.counts[usize::from(r#type.base())])
 }
 
@@ -220,10 +221,9 @@ pub(crate) fn restore_areas(areas: Vec<ClearedObjectArea>) {
 pub(crate) fn find_cleared_object(map: Map, tile: TileIndex) -> Option<usize> {
     let ta = TileArea::new(tile, 1, 1);
     with_state(|s| {
-        s.cleared_object_areas.iter().position(|coa| {
-            coa.area
-                .intersects(ta, map, crate::services_assert::native_check)
-        })
+        s.cleared_object_areas
+            .iter()
+            .position(|coa| coa.area.intersects(ta, map))
     })
 }
 
@@ -718,7 +718,7 @@ pub(crate) fn build_object(
         }
     }
 
-    crate::services_assert::assert_with(|| !load((s.town)(o)).is_null());
+    native_assert!(!load((s.town)(o)).is_null());
 
     let map = c.map();
     for t in ta.tiles(map.dimensions) {
@@ -1410,8 +1410,7 @@ fn cmd_build_object_area(
     });
 
     let size = map.types.count();
-    let check = crate::services_assert::native_check;
-    let mut iter = TileIterator::create(map.dimensions, size, tile, start_tile, diagonal, check);
+    let mut iter = TileIterator::create(map.dimensions, size, tile, start_tile, diagonal);
     while iter.tile() != TileIndex::INVALID {
         let t = iter.tile();
         build_object_do(
@@ -1434,7 +1433,7 @@ fn cmd_build_object_area(
 
         if !ret.ok() {
             last_error.take(ret);
-            iter.advance(map.dimensions, size, check);
+            iter.advance(map.dimensions, size);
             continue;
         }
 
@@ -1452,7 +1451,7 @@ fn cmd_build_object_area(
             build_object_do(c, called, flags, t, r#type, view);
         }
         cost.add_money(ret_cost);
-        iter.advance(map.dimensions, size, check);
+        iter.advance(map.dimensions, size);
     }
 
     if !had_success {
@@ -1803,7 +1802,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
 
     // HQ level (depends on company performance) in the range 1..5.
     let level = u32::from(get_company_hq_size(c, tile)) + 1;
-    crate::services_assert::native_check(level < 6);
+    native_check!(level < 6);
 
     let mut stations = crate::station::StationFinder::new(TileArea::new(tile, 2, 2));
     let catchment = std::cell::OnceCell::new();
@@ -1919,7 +1918,7 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
         (crate::bitmath_func::gb(r, 16, 16) % (2 * (max_x + max_y))).wrapping_sub(max_y) as i32;
     let mut dir = crate::direction_type::DiagDirection::DIAGDIR_NE;
     while perimeter > 0 {
-        perimeter -= if crate::direction_func::diag_dir_to_axis(dir, crate::map_func::native_check)
+        perimeter -= if crate::direction_func::diag_dir_to_axis(dir)
             == crate::direction_type::Axis::AXIS_X
         {
             max_x
@@ -1959,13 +1958,11 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
                 ptr::null_mut(),
                 0,
             );
-            crate::services_assert::native_check(tile < map.types.count());
+            native_check!(tile < map.types.count());
             crate::witness::hit(crate::witness::OBJECT_LIGHTHOUSE);
             return true;
         }
-        tile += map
-            .dimensions
-            .tile_offs_by_diag_dir(dir, crate::map_func::native_check);
+        tile += map.dimensions.tile_offs_by_diag_dir(dir);
         if !map.is_valid_tile(tile) {
             return false;
         }

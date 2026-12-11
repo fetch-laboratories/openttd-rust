@@ -6,19 +6,11 @@ use super::{AircraftState, Leaves, Vehicle, World};
 use crate::airport::{AirportMovementStates, AirportMovingData, AirportMovingDataFlags};
 use crate::direction_type::Direction;
 use crate::services::Services;
-use std::cell::RefCell;
 use std::ffi::c_void;
 
-#[cfg(test)]
-thread_local! {
-    static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-}
-/// The recording native assertion: each call's condition, in order.
-extern "C" fn record_check(condition: bool) {
-    CHECKS.with(|c| c.borrow_mut().push(condition));
-}
+/// The failed native assertions since the last call, each as the `false` it failed on.
 fn take_checks() -> Vec<bool> {
-    CHECKS.with(|c| std::mem::take(&mut *c.borrow_mut()))
+    vec![false; crate::services_assert::take_failure_count()]
 }
 
 /// A shared table whose native assertion records, over this thread's empty map.
@@ -35,7 +27,6 @@ fn shared() -> &'static Services {
     let mut shared = crate::test_tables::SHARED;
     shared.map = crate::map_func::fixture::statics();
     shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
-        native_assert: record_check,
         ..crate::test_tables::MOVEMENT
     }));
     Box::leak(Box::new(shared))
@@ -96,9 +87,7 @@ fn rotate_airport_moving_data_follows_the_original_rotations() {
         (Direction::DIR_W, 32 - 5 - 1, 3, Direction::DIR_NW),
     ];
     for (rotation, x, y, direction) in cases {
-        let amd = crate::airport::rotate_airport_moving_data(orig, rotation, 2, 3, |ok| {
-            assert!(ok, "ChangeDir precondition");
-        });
+        let amd = crate::airport::rotate_airport_moving_data(orig, rotation, 2, 3);
         assert_eq!(
             amd,
             AirportMovingData {
@@ -124,7 +113,7 @@ fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
             flags: AirportMovingDataFlags::from_base(0),
             direction: Direction::DIR_N,
         };
-        let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1, |_| {});
+        let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
         // Reaching this line would mean the unreachable path returned.
         std::process::exit(0);
     }
@@ -152,6 +141,11 @@ fn aircraft_get_entry_point_asserts_a_null_airport() {
         assert!(apc.is_null());
         dir
     }
+    if crate::services_assert::isolate_test_record(
+        "aircraft::tests::aircraft_get_entry_point_asserts_a_null_airport",
+    ) {
+        return;
+    }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.station = no_station;
     leaves.airport_entry = entry;
@@ -177,6 +171,11 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
     }
     extern "C" fn heading(_: *const c_void) -> u8 {
         AirportMovementStates::TERM1.to_underlying()
+    }
+    if crate::services_assert::isolate_test_record(
+        "aircraft::tests::airport_move_past_the_last_position_reports_and_asserts",
+    ) {
+        return;
     }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_elements = one_element;

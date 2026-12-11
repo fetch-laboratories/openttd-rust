@@ -22,6 +22,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::industry_type::{Industry, IndustryID};
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, CargoCallbackMask};
+use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_service::LoadingStation;
 use crate::station_type::{Station, StationID};
@@ -342,7 +343,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
         company,
         src,
     } = args;
-    crate::services_assert::assert_with(|| num_pieces > 0);
+    native_assert!(num_pieces > 0);
 
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime tables.

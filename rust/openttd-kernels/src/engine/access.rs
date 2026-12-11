@@ -1041,7 +1041,7 @@ mod tests {
     use super::*;
     use crate::engine::records::{RoadVehicleInfo, VehicleInfo};
 
-    extern "C" fn no_check(_: bool) {}
+    extern "C" fn no_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     /// `VehInfo<RailVehicleInfo>()` of a road engine ends the game through the shared
     /// `bad_variant_access` leaf, as the original's `std::get` throws

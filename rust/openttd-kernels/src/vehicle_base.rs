@@ -26,6 +26,7 @@ use crate::economy_type::ExpensesType;
 use crate::engine_type::EngineID;
 use crate::group_type::GroupID;
 use crate::raw_field::{read_field, write_field};
+use crate::services_assert::{native_assert, native_check};
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
 use crate::timer_game_calendar::CalendarDate;
@@ -336,7 +337,7 @@ pub(crate) fn is_stopped_in_depot(
     physics: &crate::ground_vehicle::Services,
 ) -> bool {
     // `this == this->First()` compares the raw link, which a broken chain leaves null.
-    crate::services_assert::assert_with(|| v.first_link() == Some(v));
+    native_assert!(v.first_link() == Some(v));
     /* Free wagons have no VehState::Stopped state */
     if v.is_primary_vehicle() && !v.vehstatus().test(VehState::Stopped) {
         return false;
@@ -621,9 +622,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_set_next(
 /// `this` and non-null `next` are live records, and every record reachable
 /// through their links is live.
 pub(crate) unsafe fn set_next(this: *mut VehicleRecord, next: *mut VehicleRecord) {
-    if this == next {
-        crate::services_assert::check(false);
-    }
+    native_check!(this != next);
 
     let old = read_field!(this, next);
     if !old.is_null() {
@@ -785,7 +784,7 @@ impl crate::vehicle::VehicleRef {
     ///
     /// Precondition: the vehicle is an articulated engine.
     pub(crate) fn get_next_articulated_part(self) -> Option<Self> {
-        crate::services_assert::assert_with(|| self.has_articulated_part());
+        native_assert!(self.has_articulated_part());
         self.next()
     }
     /// `Vehicle::GetFirstEnginePart`: get the first part of an articulated engine.
@@ -894,14 +893,14 @@ impl crate::vehicle::VehicleRef {
     ///
     /// Precondition: the vehicle is a `GroundVehicle`.
     pub(crate) fn ground_vehicle_flags(self) -> u16 {
-        crate::services_assert::check(is_ground_vehicle(self.vehicle_type()));
+        native_check!(is_ground_vehicle(self.vehicle_type()));
         read_field!(self.ground(), flags)
     }
     /// Store through `Vehicle::GetGroundVehicleFlags`.
     ///
     /// Precondition: the vehicle is a `GroundVehicle`.
     pub(crate) fn set_ground_vehicle_flags(self, value: u16) {
-        crate::services_assert::check(is_ground_vehicle(self.vehicle_type()));
+        native_check!(is_ground_vehicle(self.vehicle_type()));
         write_field!(self.ground(), flags, value);
     }
     /// `v->vehstatus.Set(VehState::Hidden)` or `.Reset(VehState::Hidden)`.
@@ -926,11 +925,11 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
     /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
     pub(crate) fn get_ground_vehicle_cache(self) -> *mut crate::ground_vehicle::GroundCache {
-        crate::services_assert::assert_with(|| self.is_ground_vehicle());
+        native_assert!(self.is_ground_vehicle());
         if self.vehicle_type() == VehicleType::VEH_TRAIN {
             crate::train::Handle::assert_from(|| self.vehicle_type());
         } else {
-            crate::services_assert::assert_with(|| self.vehicle_type() == VehicleType::VEH_ROAD);
+            native_assert!(self.vehicle_type() == VehicleType::VEH_ROAD);
         }
         self.ground_cache()
     }
@@ -1645,13 +1644,11 @@ mod record_tests {
     /// Failed native assertions seen by `record_failure` in this test process.
     static FAILED: AtomicU32 = AtomicU32::new(0);
 
-    extern "C" fn record_failure(condition: bool) {
-        if !condition {
-            FAILED.fetch_add(1, Ordering::SeqCst);
-        }
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, Ordering::SeqCst);
     }
 
-    extern "C" fn exit_on_any_call(_: bool) {
+    extern "C" fn exit_on_any_call(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::exit(87);
     }
 

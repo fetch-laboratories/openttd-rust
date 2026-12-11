@@ -25,7 +25,7 @@ use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_sound::VehicleSoundEvent as SoundEvent;
 use crate::openttd::GameMode;
 use crate::pool::{PoolDescriptor, PoolId};
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::timer_game_tick::DAY_TICKS;
 use crate::vehicle_base::{Pool, VehState, VehStates};
 use crate::vehicle_type::{VehicleID, VehicleType};
@@ -452,7 +452,7 @@ fn after_tick<const COUNTED: bool>(
         }
         VehicleType::VEH_ROAD => {
             // `RoadVehicle::From(v)`.
-            assert_with(|| kind == VehicleType::VEH_ROAD);
+            native_assert!(kind == VehicleType::VEH_ROAD);
             if !vehicle_base::is_front_engine(
                 vehicle_base::is_ground_vehicle(kind),
                 load!(COUNTED, v.subtype()),
@@ -462,7 +462,7 @@ fn after_tick<const COUNTED: bool>(
         }
         VehicleType::VEH_AIRCRAFT => {
             // `Aircraft::From(v)`.
-            assert_with(|| kind == VehicleType::VEH_AIRCRAFT);
+            native_assert!(kind == VehicleType::VEH_AIRCRAFT);
             if !aircraft::is_normal_aircraft(load!(COUNTED, v.subtype())) {
                 return;
             }
@@ -574,7 +574,7 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
             // `TypedPool::shell` returns null instead. That assertion holds: the walk yielded
             // the index below `first_unused`, `FreeItem` never lowers it, and `CleanPool` does
             // not run during this entry.
-            assert_with(|| unsafe { pool.shell(vehicle_index) }.is_null());
+            native_assert!(unsafe { pool.shell(vehicle_index) }.is_null());
             if COUNTED {
                 crate::witness::hit(crate::witness::VEHICLE_DELETED);
             }
@@ -582,7 +582,7 @@ fn call_vehicle_ticks<const COUNTED: bool>(tables: &Tables) {
         }
 
         // `Tick` can delete or allocate vehicles, so the slot is read again.
-        assert_with(|| unsafe { pool.shell(vehicle_index) } == shell);
+        native_assert!(unsafe { pool.shell(vehicle_index) } == shell);
 
         after_tick::<COUNTED>(tables, vs, newgrf, v);
     }
@@ -1007,10 +1007,8 @@ mod tests {
         fn subtype_casts_assert_their_own_type() {
             use std::sync::atomic::{AtomicU32, Ordering};
             static FAILURES: AtomicU32 = AtomicU32::new(0);
-            extern "C" fn record(condition: bool) {
-                if !condition {
-                    FAILURES.fetch_add(1, Ordering::Relaxed);
-                }
+            extern "C" fn record(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+                FAILURES.fetch_add(1, Ordering::Relaxed);
             }
             if crate::services_assert::isolate_test_check(
                 "vehicle::scheduler::tests::post_tick::subtype_casts_assert_their_own_type",
@@ -1169,9 +1167,6 @@ mod tests {
             }
         }
         unsafe extern "C" fn post_destructor(_: *mut c_void, _: usize) {}
-        unsafe extern "C" fn assertion(_: *mut c_void, condition: bool) {
-            assert!(condition);
-        }
 
         /// The test's pool owner, kept at the address `POOL` records.
         struct TestPool {
@@ -1194,7 +1189,6 @@ mod tests {
                     set_index,
                     destroy,
                     post_destructor,
-                    assertion,
                 },
             );
             POOL.set(&raw mut *core);
@@ -1693,10 +1687,8 @@ mod tests {
 
         /// The failed native assertions an isolated child records.
         static FAILURES: AtomicU32 = AtomicU32::new(0);
-        extern "C" fn record_failure(condition: bool) {
-            if !condition {
-                FAILURES.fetch_add(1, Ordering::Relaxed);
-            }
+        extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            FAILURES.fetch_add(1, Ordering::Relaxed);
         }
 
         /// An effect's tick that deletes its own vehicle from the pool, keeping its record and
@@ -2107,9 +2099,7 @@ mod tests {
         }
         /// The first leaf an arm reaches, with the vehicle it was given.
         fn reached(v: *mut VehicleRecord) -> ! {
-            if v == ARM_RECORD.get() {
-                crate::services_assert::check(false);
-            }
+            crate::services_assert::native_check!(v != ARM_RECORD.get());
             std::process::exit(1)
         }
         /// `AgeVehicle`'s first read, `v->age`, through the calendar handlers' resolver.

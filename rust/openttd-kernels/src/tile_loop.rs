@@ -14,6 +14,7 @@
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::landscape::{TILE_UPDATE_FREQUENCY, TILE_UPDATE_FREQUENCY_LOG};
 use crate::map_type::{MAX_MAP_SIZE_BITS, MIN_MAP_SIZE_BITS};
+use crate::services_assert::native_check;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{ground, industry, services, town, trees, water};
 use std::ffi::c_uint;
@@ -241,7 +242,7 @@ unsafe fn run_batch<const AMBIENT: bool>(
 
     let mut tile = unsafe { CUR_TILELOOP_TILE };
     // The LFSR cannot have a zeroed state.
-    crate::movement::native_assert(shared, tile != 0);
+    native_check!(tile != 0);
 
     // Manually update tile 0 every TILE_UPDATE_FREQUENCY ticks - the LFSR never iterates
     // over it itself.
@@ -436,7 +437,6 @@ mod comparison_tests {
         shared.pbs_services = station_pbs;
         shared.map = crate::map_func::fixture::statics();
         let movement = crate::movement::MovementServices {
-            native_assert: record_failed_check,
             ..crate::test_tables::MOVEMENT
         };
         shared.movement = Box::leak(Box::new(movement));
@@ -555,9 +555,9 @@ mod comparison_tests {
     }
 
     /// A tile type read with no storage panics, as `World::byte` does: no game reads an
-    /// empty allocation, or a tile off the map under assertions with no native handler,
-    /// whether the bare reader or `World::kind` reads it.
-    /// On the map, the reader with no handler returns each tile's own type.
+    /// empty allocation, or a tile off the map under assertions by a reader that does not
+    /// report, whether the bare reader or `World::kind` reads it.
+    /// On the map, the reader that does not report returns each tile's own type.
     #[test]
     fn tile_type_reader_without_storage_panics() {
         let mut tiles = map_tiles(4096);
@@ -708,11 +708,9 @@ mod comparison_tests {
         STEPS.with(|steps| steps.borrow_mut().push(step));
     }
     /// The native assertion service, recording the visit count at each failure.
-    extern "C" fn record_failed_check(condition: bool) {
-        if !condition {
-            let visits = RUN.with(|run| run.borrow().count);
-            FAILED_AT.with(|failed| failed.borrow_mut().push(visits));
-        }
+    extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        let visits = RUN.with(|run| run.borrow().count);
+        FAILED_AT.with(|failed| failed.borrow_mut().push(visits));
     }
 
     /// `assert(tile != 0)` fails once per batch, after the cursor is loaded and before the

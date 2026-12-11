@@ -3,6 +3,7 @@
 #![allow(clippy::many_single_char_names)]
 use super::{refit, vehicle_ref};
 use crate::cargo_type::{CargoType, is_valid_cargo_type};
+use crate::services_assert::native_assert;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 #[repr(C)]
@@ -91,9 +92,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             }
             VehicleType::VEH_ROAD => {
                 // `RoadVehicle::From(first)`'s type assertion.
-                crate::services_assert::assert_with(|| {
-                    first.vehicle_type() == VehicleType::VEH_ROAD
-                });
+                native_assert!(first.vehicle_type() == VehicleType::VEH_ROAD);
                 let shell = (s.new_road)();
                 let t = unsafe { vehicle_ref(shell, c.vehicles) };
                 // SAFETY: New and previous records are live through assembly.
@@ -116,9 +115,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 (c.vehicles.write_spritenum)(v, e_artic.road_veh_info().image_index());
                 if crate::engine_capabilities::can_carry_cargo(e_artic) {
                     v.set_cargo_type(c.vehicles, e_artic.get_default_cargo_type());
-                    crate::services_assert::assert_with(|| {
-                        is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf()))
-                    });
+                    native_assert!(is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf())));
                     // Callback 36 is called when the consist is finished
                     v.set_cargo_cap(u16::from(e_artic.road_veh_info().capacity()));
                 } else {
@@ -130,7 +127,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 (s.mark_road)(v.shell().cast());
             }
             _ => {
-                (c.base.shared.not_reached)();
+                crate::services_assert::not_reached_through(c.base.shared.not_reached);
                 std::process::abort()
             }
         }
@@ -219,9 +216,7 @@ pub(crate) unsafe fn check_consistency_of_articulated_vehicle(s: &Services, v: V
         if mask != 0 {
             real_intersection &= mask;
         }
-        crate::services_assert::assert_with(|| {
-            v.cargo_type(c.vehicles.newgrf()) < CargoType::NUM_CARGO
-        });
+        native_assert!(v.cargo_type(c.vehicles.newgrf()) < CargoType::NUM_CARGO);
         if v.cargo_cap() > 0 {
             crate::bitmath_func::set_bit64(
                 &mut real_cargo,

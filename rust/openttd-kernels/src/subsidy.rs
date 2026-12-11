@@ -25,6 +25,7 @@ use crate::industry_type::IndustryID;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
 use crate::news_type::{NewsFlags, NewsStyle, NewsType};
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
@@ -464,7 +465,7 @@ impl Services {
         let cargo_num = self.shared().random_range(num_cargos);
         let slot = unsafe { industry::subsidy_produced_slot(state, cargo_num) };
         let world = crate::map_func::World::new(self.shared());
-        world.assert_with(|| slot.is_some()); // indicates loop didn't end as intended
+        native_assert!(world.assertions() => slot.is_some()); // indicates loop didn't end as intended
 
         // Past a returning assertion the original reads past the end; stop natively.
         let Some(slot) = slot else {

@@ -36,7 +36,7 @@ enum class OpenTTDTcpSend : uint8_t { Closed, None, Partly, All, Close };
 enum class OpenTTDTcpReceive : uint8_t { None, Close, Ready };
 const OpenTTDNetworkTcpServices &GetRustNetworkTcpServices() noexcept;
 extern "C" {
-OpenTTDTcpSend openttd_rust_tcp_send(const OpenTTDNetworkTcpServices *, NetworkTCPSocketHandler *, bool, void (*)(bool) noexcept);
-OpenTTDTcpReceive openttd_rust_tcp_receive(const OpenTTDNetworkTcpServices *, NetworkTCPSocketHandler *, void (*)(bool) noexcept);
+OpenTTDTcpSend openttd_rust_tcp_send(const OpenTTDNetworkTcpServices *, NetworkTCPSocketHandler *, bool);
+OpenTTDTcpReceive openttd_rust_tcp_receive(const OpenTTDNetworkTcpServices *, NetworkTCPSocketHandler *);
 }
 #endif /* RUST_NETWORK_TCP_FFI_H */

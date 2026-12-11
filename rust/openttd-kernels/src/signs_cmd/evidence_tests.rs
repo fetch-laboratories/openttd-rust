@@ -178,9 +178,6 @@ extern "C" fn utf8_length(data: *const u8, size: usize) -> usize {
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     unreachable!()
 }
-extern "C" fn native_assert(ok: bool) {
-    assert!(ok);
-}
 extern "C" fn no_error(_: *mut CommandCost, _: u32) {
     unreachable!("the commands succeed")
 }
@@ -230,7 +227,6 @@ fn shared() -> &'static crate::services::Services {
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         shared: shared.cast_const(),
-        native_assert,
         ..crate::test_tables::MOVEMENT
     }));
     // SAFETY: The leaked table, written once before its only reference is formed.

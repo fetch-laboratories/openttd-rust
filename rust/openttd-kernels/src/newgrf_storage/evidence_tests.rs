@@ -47,10 +47,8 @@ static SERVICES: Services = Services {
 };
 
 static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-extern "C" fn record_assertion(condition: bool) {
-    if !condition {
-        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-    }
+extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+    FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
 }
 
 /// The discard messages `SwitchMode` wrote since the last call.

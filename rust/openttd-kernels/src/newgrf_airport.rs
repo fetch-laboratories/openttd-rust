@@ -37,6 +37,7 @@ use crate::newgrf_spritegroup::{
     ScopeData, ScopeResolver, VarSpriteGroupScope,
 };
 use crate::newgrf_storage::{PersistentStorageArray, PersistentStorageRef};
+use crate::services_assert::native_assert;
 use crate::station::{BaseStation, Station};
 use crate::station_cmd::AirportSpec;
 use crate::station_map::StationGfx;
@@ -299,7 +300,7 @@ impl Services {
     reason = "uint8_t subst_id = _airport_mngr.GetSubstituteID(type) keeps the original's implicit conversion"
 )]
 pub(crate) fn airport_spec_get(r#type: u8, s: &Services) -> *const AirportSpec {
-    crate::services_assert::assert_with(|| r#type < AirportTypes::NUM_AIRPORTS.to_underlying());
+    native_assert!(r#type < AirportTypes::NUM_AIRPORTS.to_underlying());
     let substitute = s.shared().specs().airport().substitute();
     let mut r#as = (s.base_spec)(u16::from(r#type));
     if r#type >= AirportTypes::NEW_AIRPORT_OFFSET.to_underlying() && !(substitute.enabled)(r#as) {
@@ -684,9 +685,7 @@ impl AirportScopeResolver {
                 unsafe { GRFFileRef::new(s.shared(), (*ro).grffile) }.map_or(0, GRFFileRef::grfid);
             // SAFETY: C++ points it at the process-lifetime storage table.
             let storage = unsafe { &*s.storage };
-            crate::services_assert::assert_with(|| {
-                PersistentStorageRef::can_allocate_item(storage)
-            });
+            native_assert!(PersistentStorageRef::can_allocate_item(storage));
             let psa = PersistentStorageRef::new(
                 storage,
                 grfid,
@@ -998,7 +997,7 @@ impl AirportTileScopeResolver {
         st: *mut Station,
         s: &Services,
     ) -> Self {
-        crate::services_assert::assert_with(|| !st.is_null());
+        native_assert!(!st.is_null());
         Self {
             st,
             airport_id: (s.commands().airport_type)(st.cast()),
@@ -1028,7 +1027,7 @@ impl AirportTileScopeResolver {
     ) -> u32 {
         // SAFETY: The caller's contract.
         let st = unsafe { (*scope).st };
-        crate::services_assert::assert_with(|| !st.is_null());
+        native_assert!(!st.is_null());
 
         let shared = s.shared();
         // The map descriptor, loaded by the variables that read the map.
@@ -1789,10 +1788,8 @@ mod tests {
         parameter ^ 0x5A
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-        }
+    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
     }
 
     /// The tables the tests use: the command table answers `st->airport.tile` and

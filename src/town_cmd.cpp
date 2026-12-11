@@ -355,7 +355,6 @@ static bool RustTown_build_tunnel(uint32_t tile, uint32_t road_type, uint32_t ex
 	if (execute != 0) flags.Set(DoCommandFlag::Execute);
 	return Command<CMD_BUILD_TUNNEL>::Do(flags, TileIndex{tile}, TRANSPORT_ROAD, static_cast<RoadType>(road_type)).Succeeded();
 }
-static void RustTown_assert_clear_house([[maybe_unused]] bool success) noexcept { assert(success); }
 /* Thin FFI conversion facades over the shared station observations. */
 static void RustTownDirtyAuthority(uint32_t town) noexcept { SetWindowDirty(WC_TOWN_AUTHORITY, TownID(town)); }
 
@@ -501,7 +500,6 @@ const OpenTTDTownLeaves &GetRustTownServices() noexcept
 		.house_count = RustHouseSpecCount32,
 		.build_bridge = RustTown_build_bridge,
 		.build_tunnel = RustTown_build_tunnel,
-		.assert_clear_house = RustTown_assert_clear_house,
 		.houses = &GetRustHouseServices(),
 	};
 	return services;

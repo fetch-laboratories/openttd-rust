@@ -21,6 +21,7 @@ use crate::debug::{debug, grf_msg};
 use crate::math::{clamp_to_u8, clamp_to_u16};
 use crate::newgrf_stringmapping::map_grf_string_id;
 use crate::newgrf_text_type::{GRFStringID, NFO_UTF8_IDENTIFIER};
+use crate::services_assert::native_assert;
 use crate::string_func::is_valid_char;
 use crate::string_type::CharSetFilter;
 use crate::table::strings::LANGUAGE_MAX_PLURAL_FORMS;
@@ -363,7 +364,7 @@ pub(crate) fn translate_ttdpatch_codes(
         } else {
             c = u32::from(consumer.read_uint8()); // read as unsigned, otherwise integer promotion breaks it
         }
-        crate::services_assert::assert_with(|| c <= 0xFF);
+        native_assert!(c <= 0xFF);
         if c == 0 {
             break;
         }

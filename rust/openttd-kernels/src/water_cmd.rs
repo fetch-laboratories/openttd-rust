@@ -208,10 +208,6 @@ impl<'a> Ctx<'a> {
     fn infrastructure(&self, c: &CompanyRef) -> *mut CompanyInfrastructure {
         c.infrastructure(self.company().identity)
     }
-    /// The native assertion of the shared header helpers.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        move |ok| self.world.check(ok)
-    }
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -342,7 +338,7 @@ impl<'a> Ctx<'a> {
         if !is_valid_axis(axis) {
             return cmd_error(cost);
         }
-        let tile2 = tile + self.map().offs_by_axis(axis, self.check());
+        let tile2 = tile + self.map().offs_by_axis(axis);
 
         if !world.has_tile_water_ground(tile) || !world.has_tile_water_ground(tile2) {
             return cost.error(STR_ERROR_MUST_BE_BUILT_ON_WATER);
@@ -514,7 +510,7 @@ impl<'a> Ctx<'a> {
         let world = &self.world;
         cost.set(0);
 
-        let delta = self.map().tile_offs_by_diag_dir(dir, self.check());
+        let delta = self.map().tile_offs_by_diag_dir(dir);
         let done = self.with_cost(|ret| {
             self.ensure_no_vehicle_on_ground(ret, tile);
             if ret.ok() {
@@ -662,7 +658,7 @@ impl<'a> Ctx<'a> {
 
             let delta = self
                 .map()
-                .tile_offs_by_diag_dir(world.get_lock_direction(tile), self.check());
+                .tile_offs_by_diag_dir(world.get_lock_direction(tile));
 
             /* make sure no vehicle is on the tile. */
             self.ensure_no_vehicle_on_ground(ret, tile);
@@ -719,11 +715,7 @@ impl<'a> Ctx<'a> {
             return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
 
-        let lower_tile = self.map().tile_add_by_diag_dir(
-            tile,
-            reverse_diag_dir(dir, self.check()),
-            self.check(),
-        );
+        let lower_tile = self.map().tile_add_by_diag_dir(tile, reverse_diag_dir(dir));
 
         /* If freeform edges are disabled, don't allow building on edge tiles. */
         if !self.freeform_edges() && self.is_edge_tile(lower_tile) {
@@ -770,7 +762,7 @@ impl<'a> Ctx<'a> {
         cost.set(0);
 
         let map = self.map();
-        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, self.check());
+        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
         while iter.tile() != TileIndex::INVALID {
             let current_tile = iter.tile();
             let failed = self.with_cost(|ret| {
@@ -854,7 +846,7 @@ impl<'a> Ctx<'a> {
             if failed {
                 return;
             }
-            iter.advance(map, size, self.check());
+            iter.advance(map, size);
         }
 
         if cost.money() == 0 {

@@ -21,14 +21,13 @@ inline void RustClockUnregister(BaseTimer<TimerGameEconomy> &timer) noexcept
 {
 	openttd_rust_economy_unregister(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), timer.period);
 }
-inline void AssertClockPeriod([[maybe_unused]] bool valid) noexcept { assert(valid); }
 inline void RustClockChangePeriod(BaseTimer<TimerGameCalendar> &timer, uint8_t trigger, uint8_t priority) noexcept
 {
-	openttd_rust_calendar_change(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), &timer.period, &timer.clock_binding, {static_cast<TimerGameCalendar::Trigger>(trigger), static_cast<TimerGameCalendar::Priority>(priority)}, AssertClockPeriod);
+	openttd_rust_calendar_change(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), &timer.period, &timer.clock_binding, {static_cast<TimerGameCalendar::Trigger>(trigger), static_cast<TimerGameCalendar::Priority>(priority)});
 }
 inline void RustClockChangePeriod(BaseTimer<TimerGameEconomy> &timer, uint8_t trigger, uint8_t priority) noexcept
 {
-	openttd_rust_economy_change(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), &timer.period, &timer.clock_binding, {static_cast<TimerGameEconomy::Trigger>(trigger), static_cast<TimerGameEconomy::Priority>(priority)}, AssertClockPeriod);
+	openttd_rust_economy_change(reinterpret_cast<OpenTTDNativeClockTimer *>(&timer), &timer.period, &timer.clock_binding, {static_cast<TimerGameEconomy::Trigger>(trigger), static_cast<TimerGameEconomy::Priority>(priority)});
 }
 inline void RustClockBind(BaseTimer<TimerGameCalendar> &timer, RustClockCallback callback, bool *fired) noexcept
 {

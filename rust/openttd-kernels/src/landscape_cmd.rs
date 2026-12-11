@@ -27,6 +27,7 @@ use crate::map_func::{self, Map};
 use crate::map_type::LevelMode;
 use crate::openttd::GameMode;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
+use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -180,7 +181,7 @@ fn terraform_tile_height(
     tile: TileIndex,
     height: i32,
 ) -> TileIndex {
-    crate::services_assert::assert_with(|| tile < w.map.types.count());
+    native_assert!(tile < w.map.types.count());
 
     /* Check range of destination height */
     if height < 0 {
@@ -695,8 +696,7 @@ impl<'a> World<'a> {
         }
 
         let (map, size) = (self.map.dimensions, self.map.types.count());
-        let check = |ok| self.map.check(ok);
-        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, check);
+        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
         while iter.tile() != TileIndex::INVALID {
             let t = iter.tile();
             self.do_landscape_clear(ret, flags.reset(DoCommandFlag::Execute), t);
@@ -711,7 +711,7 @@ impl<'a> World<'a> {
                 if !c.is_null() && gb(unsafe { addr_of!((*c).clear_limit).read() }, 16, 16) < 1 {
                     break;
                 }
-                iter.advance(map, size, check);
+                iter.advance(map, size);
                 continue;
             }
 
@@ -751,7 +751,7 @@ impl<'a> World<'a> {
                 }
             }
             cost.add_money(ret.money());
-            iter.advance(map, size, check);
+            iter.advance(map, size);
         }
 
         // had_success ? cost : last_error
@@ -862,7 +862,7 @@ impl<'a> World<'a> {
                 crate::witness::hit(crate::witness::LANDSCAPE_CMD_TWO_PASS);
             }
             for &t in &ts.dirty_tiles {
-                crate::services_assert::assert_with(|| t < self.map.types.count());
+                native_assert!(t < self.map.types.count());
                 /* MP_VOID tiles can be terraformed but as tunnels and bridges
                  * cannot go under / over these tiles they don't need checking. */
                 if self.map.is_tile_type(t, TileType::MP_VOID) {
@@ -1098,8 +1098,7 @@ impl<'a> World<'a> {
 
         let mut error_tile = TileIndex::INVALID;
         let (map, size) = (self.map.dimensions, self.map.types.count());
-        let check = |ok| self.map.check(ok);
-        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal, check);
+        let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
         while iter.tile() != TileIndex::INVALID {
             let t = iter.tile();
             let mut curh = tile_height_in(&self.map, t);
@@ -1153,7 +1152,7 @@ impl<'a> World<'a> {
             if limit <= 0 {
                 break;
             }
-            iter.advance(map, size, check);
+            iter.advance(map, size);
         }
 
         // CommandCost cc_ret = had_success ? cost : last_error;
@@ -1335,10 +1334,8 @@ mod tests {
     thread_local! {
         static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
     }
-    extern "C" fn record_failed_check(condition: bool) {
-        if !condition {
-            CALLS.with_borrow_mut(|calls| calls.push(Call::FailedCheck));
-        }
+    extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        CALLS.with_borrow_mut(|calls| calls.push(Call::FailedCheck));
     }
     extern "C" fn error(_: *mut CommandCost, message: u32) {
         CALLS.with_borrow_mut(|calls| calls.push(Call::Error(message)));

@@ -29,6 +29,7 @@ use crate::newgrf_spritegroup::{
     VarSpriteGroupScope,
 };
 use crate::newgrf_storage::PersistentStorageRef;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
 use crate::timer_game_calendar::{CalendarDate, CalendarTime};
 use crate::timer_game_economy::{EconomyDate, EconomyTime, EconomyYear};
@@ -958,7 +959,7 @@ pub(crate) unsafe fn store_psa(
         /* Create storage on first modification. */
         // SAFETY: a valid industry's owner and spec are live.
         let indsp = unsafe { &*get_industry_spec(super::industry_type(c.owner)) };
-        crate::services_assert::assert_with(|| PersistentStorageRef::can_allocate_item(storage));
+        native_assert!(PersistentStorageRef::can_allocate_item(storage));
         let psa = PersistentStorageRef::new(
             storage,
             indsp.grf_prop.grfid,
@@ -1033,13 +1034,11 @@ impl ResolverContext {
     /// `IndustryTileScopeResolver`'s two assertions on its industry and tile.
     fn assert_tile(&self, s: &ResolverServices) {
         let map = crate::map_func::World::new(s.shared());
-        crate::services_assert::assert_with(|| {
-            !self.industry.is_null() && map.is_valid_tile(self.tile())
-        });
-        crate::services_assert::assert_with(|| {
+        native_assert!(!self.industry.is_null() && map.is_valid_tile(self.tile()));
+        native_assert!(
             self.index() == IndustryID::INVALID
                 || map.is_tile_type(self.tile(), crate::tile_type::TileType::MP_INDUSTRY)
-        });
+        );
     }
     /// `IndustryTileScopeResolver::GetRandomBits`.
     pub(crate) fn tile_random_bits(&self, s: &ResolverServices) -> u32 {
@@ -1693,11 +1692,11 @@ pub(crate) fn get_industry_tile_callback(
 ) -> u16 {
     let map = crate::map_func::World::new(s.shared());
     let (industry, tile) = (args.indus, args.tile);
-    crate::services_assert::assert_with(|| !industry.is_null() && map.is_valid_tile(tile));
-    crate::services_assert::assert_with(|| {
+    native_assert!(!industry.is_null() && map.is_valid_tile(tile));
+    native_assert!(
         s.industry_id(industry) == IndustryID::INVALID
             || map.is_tile_type(tile, crate::tile_type::TileType::MP_INDUSTRY)
-    });
+    );
 
     let mut object = IndustryTileResolverObject::new(s, args);
     object.resolve_callback(regs100)
@@ -1998,10 +1997,8 @@ mod tests {
         PSA.set(fixture::array_of(shell));
     }
     static FAILED_ASSERTIONS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
-            FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
-        }
+    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED_ASSERTIONS.fetch_add(1, Ordering::SeqCst);
     }
 
     thread_local! {

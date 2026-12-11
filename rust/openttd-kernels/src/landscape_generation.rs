@@ -26,7 +26,7 @@ use crate::map_func::{Map, tile_index_diff_c_by_diag_dir};
 use crate::node_hash::NodeSet;
 use crate::random_func::chance16;
 use crate::services::Services;
-use crate::services_assert::{assert_with, native_check, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::{SettingAddresses, TreePlacer};
 use crate::slope_func::{
     complement_slope, get_inclined_slope_direction, is_inclined_slope,
@@ -278,7 +278,7 @@ impl World<'_> {
         let mut w = templ.width;
         let mut h = templ.height;
 
-        if diag_dir_to_axis(direction, native_check) == Axis::AXIS_Y {
+        if diag_dir_to_axis(direction) == Axis::AXIS_Y {
             std::mem::swap(&mut w, &mut h);
         }
 
@@ -599,7 +599,7 @@ impl World<'_> {
                 for d in
                     DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
                 {
-                    let t = tile + view.dimensions.tile_offs_by_diag_dir(d, native_check);
+                    let t = tile + view.dimensions.tile_offs_by_diag_dir(d);
                     if view.is_water_tile(t) {
                         make_river_and_modify_desert_zone_around(self.water_commands(), tile);
                         break;
@@ -759,7 +759,7 @@ impl World<'_> {
             /* First, determine the desired slope based on adjacent river tiles. This doesn't necessarily match the origin tile for the SpiralTileSequence. */
             for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
             {
-                let other_tile = map.tile_add_by_diag_dir(tile, d, native_check);
+                let other_tile = map.tile_add_by_diag_dir(tile, d);
                 let other_slope = view.tile_slope(other_tile);
 
                 /* Only consider river tiles. */
@@ -770,9 +770,9 @@ impl World<'_> {
                     {
                         /* Check for a parallel slope. If we don't find one, we're above or below the slope instead. */
                         if get_inclined_slope_direction(other_slope)
-                            == change_diag_dir(d, DiagDirDiff::DIAGDIRDIFF_90RIGHT, native_check)
+                            == change_diag_dir(d, DiagDirDiff::DIAGDIRDIFF_90RIGHT)
                             || get_inclined_slope_direction(other_slope)
-                                == change_diag_dir(d, DiagDirDiff::DIAGDIRDIFF_90LEFT, native_check)
+                                == change_diag_dir(d, DiagDirDiff::DIAGDIRDIFF_90LEFT)
                         {
                             desired_slope = other_slope;
                             sloped_river_found = true;
@@ -803,7 +803,7 @@ impl World<'_> {
                 for d in
                     DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
                 {
-                    let other_tile = map.tile_add_by_diag_dir(tile, d, native_check);
+                    let other_tile = map.tile_add_by_diag_dir(tile, d);
                     if is_inclined_slope(view.tile_slope(other_tile))
                         && view.is_water_tile(other_tile)
                     {
@@ -811,13 +811,12 @@ impl World<'_> {
                     }
                 }
                 w::hit(w::GENERATION_WIDEN_TERRAFORM);
-                self.terraform_land(both, tile, complement_slope(cur_slope, native_check), true);
+                self.terraform_land(both, tile, complement_slope(cur_slope), true);
 
             /* If the river is descending and the adjacent tile has either one or three corners raised, we want to make it match the slope. */
             } else if is_inclined_slope(desired_slope) {
                 /* Don't break existing flat river tiles by terraforming under them. */
-                let river_direction =
-                    reverse_diag_dir(get_inclined_slope_direction(desired_slope), native_check);
+                let river_direction = reverse_diag_dir(get_inclined_slope_direction(desired_slope));
 
                 for d in
                     DiagDirDiff::range(DiagDirDiff::DIAGDIRDIFF_BEGIN, DiagDirDiff::DIAGDIRDIFF_END)
@@ -827,11 +826,8 @@ impl World<'_> {
                         continue;
                     }
 
-                    let other_tile = map.tile_add_by_diag_dir(
-                        tile,
-                        change_diag_dir(river_direction, d, native_check),
-                        native_check,
-                    );
+                    let other_tile =
+                        map.tile_add_by_diag_dir(tile, change_diag_dir(river_direction, d));
                     if view.is_water_tile(other_tile)
                         && view.is_river(other_tile)
                         && view.tile_flat(other_tile)
@@ -845,7 +841,7 @@ impl World<'_> {
 
                 /* Lower unwanted corners first. If only one corner is raised, no corners need lowering. */
                 if !is_slope_with_one_corner_raised(cur_slope) {
-                    to_change &= complement_slope(desired_slope, native_check);
+                    to_change &= complement_slope(desired_slope);
                     self.terraform_land(both, tile, to_change, false);
                 }
 
@@ -865,12 +861,8 @@ impl World<'_> {
             w::hit(w::GENERATION_WIDEN_SLOPE);
             let slope_direction = get_inclined_slope_direction(cur_slope);
 
-            let upstream_tile = map.tile_add_by_diag_dir(tile, slope_direction, native_check);
-            let downstream_tile = map.tile_add_by_diag_dir(
-                tile,
-                reverse_diag_dir(slope_direction, native_check),
-                native_check,
-            );
+            let upstream_tile = map.tile_add_by_diag_dir(tile, slope_direction);
+            let downstream_tile = map.tile_add_by_diag_dir(tile, reverse_diag_dir(slope_direction));
 
             /* Don't look outside the map. */
             if !view.is_valid_tile(upstream_tile) || !view.is_valid_tile(downstream_tile) {
@@ -918,7 +910,7 @@ pub(crate) fn river_flows_down(
     begin: TileIndex,
     end: TileIndex,
 ) -> bool {
-    assert_with(|| view.dimensions.distance_manhattan(begin, end) == 1);
+    native_assert!(view.dimensions.distance_manhattan(begin, end) == 1);
 
     let (slope_end, height_end) = view.tile_slope_z(end);
 
@@ -979,7 +971,7 @@ fn count_connected_sea_tiles(
 
     /* Count adjacent tiles using recusion. */
     for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-        let t = tile + view.dimensions.tile_offs_by_diag_dir(d, native_check);
+        let t = tile + view.dimensions.tile_offs_by_diag_dir(d);
         if view.is_valid_tile(t)
             && !sea.contains(t)
             && count_connected_sea_tiles(view, t, sea, limit)
@@ -1058,7 +1050,7 @@ impl World<'_> {
                         let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
                         for sea_tile in sea.iter() {
                             self.terraform_land(execute, sea_tile, Slope::SLOPE_ELEVATED, false);
-                            let slope = complement_slope(view.tile_slope(sea_tile), native_check);
+                            let slope = complement_slope(view.tile_slope(sea_tile));
                             self.terraform_land(execute, sea_tile, slope, true);
                         }
                     } else {
@@ -1072,7 +1064,7 @@ impl World<'_> {
 
             for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END)
             {
-                let t = end + map.tile_offs_by_diag_dir(d, native_check);
+                let t = end + map.tile_offs_by_diag_dir(d);
                 if view.is_valid_tile(t) && !marks.contains(&t) && river_flows_down(&view, end, t) {
                     marks.insert(t);
                     queue.push(t);
@@ -1237,7 +1229,7 @@ impl World<'_> {
                 {
                     let neighbour_tile = map.add_tile_index_diff_c_wrap(
                         tile,
-                        tile_index_diff_c_by_diag_dir(dir, native_check),
+                        tile_index_diff_c_by_diag_dir(dir),
                         size_y,
                     );
                     if view.is_valid_tile(neighbour_tile)
@@ -1440,10 +1432,10 @@ impl World<'_> {
                 _ => {
                     let r = self.s.random();
 
-                    assert_with(|| {
+                    native_assert!(
                         u32::from(self.settings().quantity_sea_lakes())
                             != CUSTOM_SEA_LEVEL_NUMBER_DIFFICULTY
-                    });
+                    );
                     // `(3 - quantity_sea_lakes) * 256` is int arithmetic, added to the uint.
                     let i = map.scale_by_size(
                         size_y,
@@ -1457,12 +1449,7 @@ impl World<'_> {
                     for _ in 0..i {
                         /* Make sure we do not overflow. */
                         self.generate_terrain(
-                            crate::math::clamp(
-                                i32::from(self.settings().terrain_type()),
-                                0,
-                                3,
-                                native_check,
-                            ),
+                            crate::math::clamp(i32::from(self.settings().terrain_type()), 0, 3),
                             0,
                         );
                     }
@@ -1587,8 +1574,8 @@ impl World<'_> {
                         _ => not_reached(),
                     };
 
-                    assert_with(|| img_row < img_height);
-                    assert_with(|| img_col < img_width);
+                    native_assert!(img_row < img_height);
+                    native_assert!(img_col < img_width);
 
                     let mut heightmap_height =
                         u32::from(map[(img_row * img_width + img_col) as usize]);
@@ -1777,7 +1764,7 @@ impl World<'_> {
                         let dirs = crate::water::FLOOD_FROM_DIRS
                             [usize::from((slope & !Slope::SLOPE_STEEP).to_underlying())];
                         for dir in dirs.iter() {
-                            let dest = map.tile_add_by_dir(tile, dir, native_check);
+                            let dest = map.tile_add_by_dir(tile, dir);
                             let slope_dest = view.tile_slope(dest) & !Slope::SLOPE_STEEP;
                             if slope_dest == Slope::SLOPE_FLAT
                                 || is_slope_with_one_corner_raised(slope_dest)

@@ -32,6 +32,7 @@ use crate::news_type::AdviceType;
 use crate::openttd::GameMode;
 use crate::order_type::{OrderDepotTypeFlag, OrderType};
 use crate::random_func::chance16_i;
+use crate::services_assert::native_assert;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -162,7 +163,7 @@ fn needs_autorenewing<const C: bool>(
     // However this takes time and since the Company pointer is often present
     // when this function is called then it's faster to pass the pointer as an
     // argument rather than finding it again.
-    crate::services_assert::assert_with(|| std::ptr::eq(c, svc!(C, companies.company, v.owner())));
+    native_assert!(std::ptr::eq(c, svc!(C, companies.company, v.owner())));
     branch!(C, VEHICLE_MAINT_RENEW);
 
     if use_renew_setting && !svc!(C, companies.engine_renew, c) {
@@ -1653,10 +1654,8 @@ mod tests {
 
     /// The failed assertions the recording policy saw in this test process.
     static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_failure(condition: bool) {
-        if !condition {
-            FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// `NeedsAutorenewing` asserts that it was given the owner's company, looking it up only

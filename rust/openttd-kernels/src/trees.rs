@@ -33,7 +33,7 @@ use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
-use crate::services_assert::not_reached;
+use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::TreePlacer;
 use crate::sound_type::SoundFx;
 use crate::strings_type::StringID;
@@ -274,8 +274,8 @@ fn plant_trees_on_tile(
     count: u32,
     growth: TreeGrowthStage,
 ) {
-    w.assert_with(|| treetype != TreeType::TREE_INVALID);
-    w.assert_with(|| can_plant_trees_on_tile(w, tile, true));
+    native_assert!(w.assertions() => treetype != TreeType::TREE_INVALID);
+    native_assert!(w.assertions() => can_plant_trees_on_tile(w, tile, true));
 
     let ground;
     let mut density = 3;
@@ -731,11 +731,9 @@ pub(crate) fn place_tree_group_around_tile(
     set_zone: bool,
 ) -> u32 {
     let w = World::new(c.s);
-    w.assert_with(editor); // Due to InteractiveRandom being used in this function
-    w.assert_with(|| {
-        u32::from(treetype.to_underlying())
-            < u32::from(TreeType::TREE_TOYLAND.to_underlying()) + TREE_COUNT_TOYLAND
-    });
+    native_assert!(w.assertions() => editor()); // Due to InteractiveRandom being used in this function
+    native_assert!(w.assertions() => u32::from(treetype.to_underlying())
+            < u32::from(TreeType::TREE_TOYLAND.to_underlying()) + TREE_COUNT_TOYLAND);
     let allow_desert = treetype == TreeType::TREE_CACTUS;
     let mut planted = 0_u32;
 
@@ -908,14 +906,12 @@ fn cmd_plant_tree(
         }
     };
 
-    let check = |ok| w.check(ok);
     let mut iter = crate::tilearea::TileIterator::create(
         w.dimensions,
         w.types.count(),
         TileIndex::from_base(args.tile),
         TileIndex::from_base(args.start_tile),
         args.diagonal,
-        check,
     );
     'tiles: while iter.tile() != TileIndex::INVALID {
         let current_tile = iter.tile();
@@ -1084,7 +1080,7 @@ fn cmd_plant_tree(
                 break 'tiles;
             }
         }
-        iter.advance(w.dimensions, w.types.count(), check);
+        iter.advance(w.dimensions, w.types.count());
     }
 
     if cost == 0 {
@@ -1341,7 +1337,7 @@ pub(crate) fn tile_loop_trees(
                             % u32::from(crate::direction_type::Direction::DIR_END.to_underlying()))
                             as u8,
                     );
-                    tile += w.dimensions.tile_offs_by_dir(direction, |ok| w.check(ok));
+                    tile += w.dimensions.tile_offs_by_dir(direction);
 
                     if !can_plant_trees_on_tile(&w, tile, false) {
                         return;
@@ -1776,11 +1772,6 @@ pub(crate) mod tests {
     }
     /// What `random` writes when it serves the last queued draw.
     const DRAWN: &str = "trees test: last queued draw served";
-    /// The movement table's native assertion, through the process-wide policy that an
-    /// isolated child binds.
-    extern "C" fn process_assert(ok: bool) {
-        crate::services_assert::native_check(ok);
-    }
     extern "C" fn dirty(tile: u32) {
         log(Event::Dirty(tile));
     }
@@ -1796,10 +1787,8 @@ pub(crate) mod tests {
     extern "C" fn sound(_: u32, id: u16) {
         log(Event::Sound(id));
     }
-    extern "C" fn record_assert(ok: bool) {
-        if !ok {
-            log(Event::Assert);
-        }
+    extern "C" fn record_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        log(Event::Assert);
     }
     extern "C" fn tick_counter() -> u64 {
         0
@@ -1876,7 +1865,6 @@ pub(crate) mod tests {
         Box::leak(Box::new(Services {
             settings: settings(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_assert,
                 ..crate::test_tables::MOVEMENT
             })),
             mark_dirty: dirty,
@@ -2698,6 +2686,12 @@ pub(crate) mod tests {
 
     #[test]
     fn planting_an_unsuitable_tile_asserts_once_where_the_build_asserts() {
+        if crate::services_assert::isolate_test_check(
+            "trees::tests::planting_an_unsuitable_tile_asserts_once_where_the_build_asserts",
+            record_assert,
+        ) {
+            return;
+        }
         for assertions in [true, false] {
             let _map = install(6, TileType::MP_VOID, assertions);
             clear(TileIndex::from_base(1), ClearGround::CLEAR_FIELDS, 2);
@@ -2728,7 +2722,7 @@ pub(crate) mod tests {
     /// check that it does.
     fn takes_native_unreachable(name: &str, body: fn()) {
         const CHILD: &str = "OPENTTD_TREES_UNREACHABLE_CHILD";
-        extern "C" fn exit_not_reached() {
+        extern "C" fn exit_not_reached(_: *const u8, _: usize, _: u32) {
             std::process::exit(73);
         }
         if std::env::var(CHILD).ok().as_deref() == Some(name) {
@@ -2840,7 +2834,6 @@ pub(crate) mod tests {
             t: services(),
             s: Box::leak(Box::new(Services {
                 movement: Box::leak(Box::new(crate::movement::MovementServices {
-                    native_assert: process_assert,
                     ..crate::test_tables::MOVEMENT
                 })),
                 ..*shared

@@ -1,0 +1,55 @@
+[
+  {
+    "from": "rust/openttd-kernels/src/cargo_storage.rs | mod tests > fn list_assertions_reach_the_native_check | allow clippy::too_many_lines",
+    "kind": "carry",
+    "to": "rust/openttd-kernels/src/cargo_storage.rs | mod tests > fn list_assertions_reach_the_native_policy | allow clippy::too_many_lines",
+    "tool": "rust"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/cargo_storage.rs | mod tests > fn list_assertions_reach_the_native_check | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/cargo_storage.rs | mod tests > fn list_assertions_reach_the_native_policy | allow unsafe_code"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/services_assert.rs | fn assert_with | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/services_assert.rs | fn asserting | allow unsafe_code"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/services_assert.rs | fn check | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/services_assert.rs | fn report | allow unsafe_code"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess > fn check | allow clippy::inline_always",
+    "to": "rust/openttd-kernels/src/map_func.rs | impl TileTypeAccess > fn report | allow clippy::inline_always"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/services_assert.rs | fn record | allow unsafe_code",
+    "operation": "services_assert::record",
+    "source_contract": "A failing site passes its `static` predicate text and file name by pointer and length, as `report` hands them to the bound `Failed` entry",
+    "reason": "#1190 M1 (#997): the test recorder that replaces the per-file record-only handlers is the `Failed` entry an isolated child binds; it reads the two byte spans it is given into the recorded `Failure`, which needs the allow.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when no Rust test binds a native assertion entry: when the entry's C++ policy is Rust's and `services_assert` records failures without crossing a C ABI."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/clocks-native.cpp": 6
+    },
+    "reason": "#1190 M1's evidence (#997's acceptance): the clock probes gain a release build with assertions, which links src/error.cpp so that a failed assertion ends in AssertFailedError's FatalError line, and the probe supplies the FatalErrorI that line ends in: it writes the message to standard error and aborts, as the game's crash log records it. Each label's SetDate failure is then checked for its own file and predicate. The windows-abi probe's PacketAssert goes with the packet exports' check parameter; tools C++ grows by 4 lines.",
+    "existing_alternatives": "Linking src/openttd.cpp's FatalErrorI, which pulls the game into the probe; or observing only the game's crash reason, which no game run reaches through a failed Rust assertion (#1040).",
+    "retiring_owner": "#736",
+    "retirement_condition": "Retires with the clock native probe, when the timer bodies and their registration are Rust's."
+  }
+]

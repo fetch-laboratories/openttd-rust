@@ -43,7 +43,6 @@ typedef struct OpenTTDRustSaveLoadCodec {
 /** Native leaves; filter frames catch exceptions, keep them and return false. */
 typedef struct OpenTTDSaveLoadServices {
 	const OpenTTDSharedServices *shared; ///< not_reached is the native NOT_REACHED.
-	void (*native_assert)(bool ok);
 	bool (*read)(void *filter, uint8_t *buf, size_t len, size_t *read);
 	bool (*write)(void *filter, const uint8_t *buf, size_t len);
 	bool (*finish)(void *filter);
@@ -90,7 +89,7 @@ void openttd_rust_saveload_grow(void);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_flush(const OpenTTDSaveLoadServices *services, void *writer);
 
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_read_gamma(const OpenTTDSaveLoadServices *services, uint32_t *value);
-void openttd_rust_saveload_write_gamma(const OpenTTDSaveLoadServices *services, size_t i);
+void openttd_rust_saveload_write_gamma(size_t i);
 uint32_t openttd_rust_saveload_gamma_length(size_t i);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_iterate_array(const OpenTTDSaveLoadServices *services, int32_t *index);
 OpenTTDRustSaveLoadStatus openttd_rust_saveload_skip_array(const OpenTTDSaveLoadServices *services);

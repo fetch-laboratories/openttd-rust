@@ -16,6 +16,7 @@ use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
 use crate::newgrf_text_type::{GRFStringID, LanguageMap};
 use crate::services::ByteSpan;
+use crate::services_assert::native_assert;
 use crate::strings_func::make_string_id;
 use crate::strings_type::{StringID, StringIndexInTab, StringTab, TAB_SIZE_NEWGRF};
 use crate::table::strings::{STR_EMPTY, STR_UNDEFINED};
@@ -353,10 +354,8 @@ fn get_grf_string_ptr(stringid: StringIndexInTab) -> Result<ByteSpan, StringID> 
     let index = stringid.base() as usize;
     // SAFETY: The module's contract; each read ends before the assertion handler, which may
     // return.
-    crate::services_assert::assert_with(|| index < unsafe { &*GRF_TEXT.get() }.len());
-    crate::services_assert::assert_with(|| unsafe {
-        (*(*GRF_TEXT.get()).as_ptr().add(index)).grfid != 0
-    });
+    native_assert!(index < unsafe { &*GRF_TEXT.get() }.len());
+    native_assert!(unsafe { (*(*GRF_TEXT.get()).as_ptr().add(index)).grfid != 0 });
 
     // `_grf_text[stringid]` is unchecked where assertions are disabled.
     // SAFETY: The module's contract; the borrow ends here, and the span it answers lasts
@@ -659,8 +658,7 @@ mod tests {
         unsafe_code,
         reason = "the process-wide text table and the native exports under test"
     )]
-    extern "C" fn returning_assert(condition: bool) {
-        assert!(!condition);
+    extern "C" fn returning_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         unsafe {
             match ASSERTIONS.fetch_add(1, Ordering::SeqCst) {
                 0 => {

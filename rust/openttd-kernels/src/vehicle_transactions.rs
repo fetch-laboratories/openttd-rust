@@ -27,6 +27,7 @@ use crate::network_type::ClientID;
 use crate::newgrf_text_type::GRFStringID;
 use crate::order_type::{OrderDepotActionFlag, OrderType};
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, CommandServices, Services};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_ERROR_AIRCRAFT_IS_IN_FLIGHT, STR_ERROR_INCOMPATIBLE_RAIL_TYPES,
@@ -707,9 +708,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         VehicleType::VEH_AIRCRAFT => {
             /* cannot stop airplane when in flight, or when taking off / landing */
             // `Aircraft::From(v)`'s type assertion comes before either condition.
-            crate::services_assert::assert_with(|| {
-                handle.vehicle_type() == VehicleType::VEH_AIRCRAFT
-            });
+            native_assert!(handle.vehicle_type() == VehicleType::VEH_AIRCRAFT);
             let a = crate::aircraft::Vehicle::of(handle, veh_id);
             let state = a.state();
             if (AirportMovementStates::STARTTAKEOFF.to_underlying()

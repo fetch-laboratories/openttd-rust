@@ -8,8 +8,6 @@ rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec
 rebound | RustAirportSpec | src/rust/airport_definitions.cpp | airport_base
 rebound | RustAirportTileSpec | src/newgrf_airport.cpp | tile_spec
 rebound | RustAirportTileSpec | src/rust/airport_definitions.cpp | tile_base
-rebound | RustAssertCondition | src/landscape.cpp | native_assert
-rebound | RustAssertCondition | src/signal.cpp | assert_condition
 rebound | RustBaseStationID | src/newgrf_airport.cpp | station_id
 rebound | RustBaseStationID | src/rust/services.cpp | station_id
 rebound | RustBaseStationID | src/station.cpp | id

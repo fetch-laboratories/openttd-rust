@@ -10,6 +10,7 @@
 use crate::direction_type::DiagDirection;
 use crate::industry_type::IndustryID;
 use crate::map_func::{TileFields, TileTypeAccess, World};
+use crate::services_assert::native_check;
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 /// `IsSnowTile`.
@@ -153,7 +154,7 @@ pub(crate) fn set_clear_ground_density_from_fields(
 pub(crate) fn require_field(m: &TileTypeAccess, t: TileIndex) -> Option<TileFields<'_>> {
     let fields = if m.assertions() {
         let fields = m.require_type(t, TileType::MP_CLEAR)?;
-        m.check(get_clear_ground_from_fields(&fields) == ClearGround::CLEAR_FIELDS)?;
+        native_check!(in m, get_clear_ground_from_fields(&fields) == ClearGround::CLEAR_FIELDS)?;
         fields
     } else {
         m.fields(t)?

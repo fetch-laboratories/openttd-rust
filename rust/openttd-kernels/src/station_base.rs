@@ -239,16 +239,7 @@ mod tests {
     use crate::station_map::StationGfx;
     use crate::station_type::StationType;
     use crate::tile_type::TileType;
-    use std::cell::Cell;
 
-    thread_local! {
-        static FAILED: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
-            FAILED.set(FAILED.get() + 1);
-        }
-    }
     /// Shared services over this thread's map whose native assertion records failures; every
     /// other leaf aborts.
     fn shared() -> &'static Services {
@@ -258,7 +249,6 @@ mod tests {
         }));
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
-            native_assert: record_assertion,
             ..crate::test_tables::MOVEMENT
         }));
         shared.movement = std::ptr::from_ref(movement);
@@ -276,6 +266,11 @@ mod tests {
     #[test]
     fn a_tile_outside_the_map_takes_every_assertion() {
         const COUNT: u32 = 16;
+        if crate::services_assert::isolate_test_record(
+            "station_base::tests::a_tile_outside_the_map_takes_every_assertion",
+        ) {
+            return;
+        }
         let mut tiles: Vec<_> = (0..COUNT + 4)
             .map(|_| BaseTileLayout {
                 kind: TileType::MP_STATION.to_underlying() << 4,
@@ -318,7 +313,10 @@ mod tests {
         ));
         let gfx = airport_tile_of(&world, StationID::from_base(9), inside)
             .map(crate::station_map::AirportTile::station_gfx);
-        assert_eq!((gfx, FAILED.get()), (Some(StationGfx::from_base(23)), 0));
+        assert_eq!(
+            (gfx, crate::services_assert::failure_count()),
+            (Some(StationGfx::from_base(23)), 0)
+        );
 
         let outside = TileIndex::from_base(COUNT);
         assert!(tile_belongs_to_airport(
@@ -326,13 +324,13 @@ mod tests {
             StationID::from_base(9),
             outside
         ));
-        assert_eq!(FAILED.get(), 3);
-        FAILED.set(0);
+        assert_eq!(crate::services_assert::failure_count(), 3);
+        crate::services_assert::clear_failures();
         let airport_tile =
             airport_tile_of(&world, StationID::from_base(9), outside).expect("belongs");
-        assert_eq!(FAILED.get(), 3);
+        assert_eq!(crate::services_assert::failure_count(), 3);
         assert_eq!(airport_tile.station_gfx(), StationGfx::from_base(23));
-        assert_eq!(FAILED.get(), 5);
+        assert_eq!(crate::services_assert::failure_count(), 5);
         drop((tiles, extended));
     }
 }

@@ -24,6 +24,7 @@ pub(crate) mod control;
 
 use crate::debug::debug;
 use crate::services_assert;
+use crate::services_assert::native_check;
 use crate::squirrel::{SQInteger, SQObjectType};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -556,8 +557,7 @@ impl List {
 
         let (sorter, list) = self.sorter();
         sorter.remove(list, item);
-        let found = self.values.contains((value, item));
-        services_assert::native_check(found);
+        native_check!(self.values.contains((value, item)));
         self.values.remove((value, item));
         self.items.remove(&item);
     }
@@ -623,8 +623,7 @@ impl List {
         // This skips the pending item even when sorting by item, as the original does.
         let (sorter, list) = self.sorter();
         sorter.remove(list, item);
-        let found = self.values.contains((value_old, item));
-        services_assert::native_check(found);
+        native_check!(self.values.contains((value_old, item)));
         self.items.insert(item, value);
         self.values.set_value((value_old, item), value);
 

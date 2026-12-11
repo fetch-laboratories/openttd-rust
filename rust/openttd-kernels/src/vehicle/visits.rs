@@ -35,7 +35,7 @@ use crate::order_type::{
 };
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services as SharedServices;
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::ship_control::{Ship, Tables, update_cache};
 use crate::station::{BaseStation, Station};
 use crate::station_service::{Links, Loading, World, has_rating, prepare_unload};
@@ -340,7 +340,7 @@ impl Refresher {
             };
             refresher.refit_capacities.push(desc);
             if desc.remaining > 0 {
-                assert_with(|| desc.cargo < CargoType::NUM_CARGO);
+                native_assert!(desc.cargo < CargoType::NUM_CARGO);
                 let total = refresher.capacity(desc.cargo);
                 *total = total.wrapping_add(u32::from(desc.remaining));
             }
@@ -472,7 +472,7 @@ impl Refresher {
         s: &Services,
     ) -> VehicleOrderID {
         let o = s.orders();
-        assert_with(|| !orders(self.vehicle).is_null());
+        native_assert!(!orders(self.vehicle).is_null());
         let orderlist = orders(self.vehicle);
         let span = crate::orders::OrderListRef::of(orderlist, o);
 
@@ -535,7 +535,7 @@ impl Refresher {
     fn refresh_stats(&self, cur: VehicleOrderID, next: VehicleOrderID, s: &Services) {
         let o = s.orders();
         let v = self.vehicle;
-        assert_with(|| !orders(v).is_null());
+        native_assert!(!orders(v).is_null());
         let orderlist = orders(v);
         let span = crate::orders::OrderListRef::of(orderlist, o);
 
@@ -680,7 +680,7 @@ impl Refresher {
         s: &Services,
     ) {
         let o = s.orders();
-        assert_with(|| !orders(self.vehicle).is_null());
+        native_assert!(!orders(self.vehicle).is_null());
         let orderlist = orders(self.vehicle);
         let span = crate::orders::OrderListRef::of(orderlist, o);
         while next < span.get_num_orders() {
@@ -870,7 +870,7 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
 
     /* The station may be nullptr when the (colour) string does not need to be set. */
     let st = s.station_if_valid(front.last_station_visited());
-    assert_with(|| colour.is_none() || (!st.is_null() && is_loading));
+    native_assert!(colour.is_none() || (!st.is_null() && is_loading));
 
     let order_no_load = is_loading && front.current_order().load_type() == OrderLoadType::NoLoad;
     let order_full_load = is_loading && front.current_order().is_full_load();
@@ -950,10 +950,10 @@ pub unsafe extern "C" fn openttd_rust_percent_filled(
     reason = "BeginLoading's TimerGameTick::Ticks travel time passed as IncreaseStats' uint32_t"
 )]
 pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
-    assert_with(|| {
+    native_assert!(
         crate::map_func::World::new(s.shared).is_tile_type(v.tile(), TileType::MP_STATION)
             || v.vehicle_type() == VehicleType::VEH_SHIP
-    });
+    );
     witness::hit(witness::VISITS_BEGIN_LOADING);
 
     let travel_time = (s.shared.tick_counter)().wrapping_sub(v.last_loading_tick(s));
@@ -1004,12 +1004,12 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     reason = "`trip_occupancy = CalcPercentVehicleFilled(..)` converts uint8_t to int8_t"
 )]
 pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
-    assert_with(|| v.current_order().is_type(OrderType::OT_LOADING));
+    native_assert!(v.current_order().is_type(OrderType::OT_LOADING));
 
     let l = s.loading;
     // `delete this->cargo_payment`.
     (l.delete_payment)((l.get_payment)(v));
-    assert_with(|| (l.get_payment)(v).is_null()); // cleared by ~CargoPayment
+    native_assert!((l.get_payment)(v).is_null()); // cleared by ~CargoPayment
 
     let o = s.orders();
     /* Only update the timetable if the vehicle was supposed to stop here. */
@@ -1169,7 +1169,7 @@ fn entered_depot_this_tick(v: VehicleRef, index: VehicleID) {
 pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     /* Always work with the front of the vehicle */
     // `v->First()` returns the stored link, which may be null; only the assertion reads it.
-    assert_with(|| v.first_link() == Some(v));
+    native_assert!(v.first_link() == Some(v));
     witness::hit(witness::VISITS_DEPOT);
 
     let vs = s.vehicles();

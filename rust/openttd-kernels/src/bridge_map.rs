@@ -21,6 +21,7 @@ use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileTypeAccess, World};
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
 
 /// `IsBridgeTile` for a tile no proof covers: `IsTileType`, then the asserting `IsBridge`,
@@ -46,7 +47,7 @@ impl World<'_> {
     /// `IsBridge`: checks if this is a bridge, instead of a tunnel.
     #[inline]
     pub(crate) fn is_bridge(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         is_bridge_of(Self::byte(self.types.m5(t)))
     }
 
@@ -79,7 +80,7 @@ impl World<'_> {
     /// `GetBridgeType`: determines the type of bridge on a tile.
     #[inline]
     pub(crate) fn get_bridge_type(&self, t: TileIndex) -> BridgeType {
-        self.assert_with(|| self.is_bridge_tile(t));
+        native_assert!(self.assertions() => self.is_bridge_tile(t));
         gb(u32::from(Self::byte(self.types.m6(t))), 2, 4)
     }
 
@@ -87,16 +88,15 @@ impl World<'_> {
     /// ramp.
     #[inline]
     pub(crate) fn get_bridge_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.is_bridge_above(t));
+        native_assert!(self.assertions() => self.is_bridge_above(t));
         Axis::from_underlying(gb_u8(Self::byte(self.types.kind(t)), 2, 2).wrapping_sub(1))
     }
 
     /// `GetBridgeEnd`: finds the end of a bridge in the specified direction starting at a
     /// middle tile.
     fn get_bridge_end(&self, mut tile: TileIndex, mut dir: DiagDirection) -> TileIndex {
-        let check = |ok| self.check(ok);
-        let delta = self.dimensions.tile_offs_by_diag_dir(dir, check);
-        dir = reverse_diag_dir(dir, check);
+        let delta = self.dimensions.tile_offs_by_diag_dir(dir);
+        dir = reverse_diag_dir(dir);
         loop {
             tile += delta;
             if self.is_bridge_tile(tile) && self.get_tunnel_bridge_direction(tile) == dir {
@@ -107,34 +107,27 @@ impl World<'_> {
 
     /// `GetNorthernBridgeEnd`: finds the northern end of a bridge starting at a middle tile.
     pub(crate) fn get_northern_bridge_end(&self, t: TileIndex) -> TileIndex {
-        let check = |ok| self.check(ok);
         self.get_bridge_end(
             t,
-            reverse_diag_dir(axis_to_diag_dir(self.get_bridge_axis(t), check), check),
+            reverse_diag_dir(axis_to_diag_dir(self.get_bridge_axis(t))),
         )
     }
 
     /// `GetSouthernBridgeEnd`: finds the southern end of a bridge starting at a middle tile.
     pub(crate) fn get_southern_bridge_end(&self, t: TileIndex) -> TileIndex {
-        self.get_bridge_end(
-            t,
-            axis_to_diag_dir(self.get_bridge_axis(t), |ok| self.check(ok)),
-        )
+        self.get_bridge_end(t, axis_to_diag_dir(self.get_bridge_axis(t)))
     }
 
     /// `GetOtherBridgeEnd`: starting at one bridge end finds the other bridge end.
     pub(crate) fn get_other_bridge_end(&self, tile: TileIndex) -> TileIndex {
-        self.assert_with(|| self.is_bridge_tile(tile));
+        native_assert!(self.assertions() => self.is_bridge_tile(tile));
         self.get_bridge_end(tile, self.get_tunnel_bridge_direction(tile))
     }
 
     /// `GetBridgeHeight`: get the height ('z') of a bridge.
     pub(crate) fn get_bridge_height(&self, t: TileIndex) -> i32 {
         let (tileh, h) = self.tile_slope_z(t);
-        let f = get_bridge_foundation(
-            tileh,
-            diag_dir_to_axis(self.get_tunnel_bridge_direction(t), |ok| self.check(ok)),
-        );
+        let f = get_bridge_foundation(tileh, diag_dir_to_axis(self.get_tunnel_bridge_direction(t)));
 
         /* one height level extra for the ramp */
         h.wrapping_add(1)
@@ -168,22 +161,10 @@ mod tests {
     use crate::direction_type::Axis;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
     use crate::tile_type::TileIndex;
-    use std::cell::RefCell;
 
-    thread_local! {
-        static CHECKS: RefCell<Vec<bool>> = const { RefCell::new(Vec::new()) };
-    }
-    extern "C" fn record_check(condition: bool) {
-        CHECKS.with(|c| c.borrow_mut().push(condition));
-    }
     /// The number of failed native assertions since the last call.
     fn failed_checks() -> usize {
-        CHECKS.with(|c| {
-            std::mem::take(&mut *c.borrow_mut())
-                .iter()
-                .filter(|ok| !**ok)
-                .count()
-        })
+        crate::services_assert::take_failure_count()
     }
 
     /// Tile (x, y) of the 8x8 fixture map.
@@ -257,7 +238,6 @@ mod tests {
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED
@@ -291,6 +271,11 @@ mod tests {
     /// under `IsTileType`, then the same one under `IsBridge`'s `assert(IsTileType(..))`.
     #[test]
     fn bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
+        if crate::services_assert::isolate_test_record(
+            "bridge_map::tests::bridge_tile_reads_under_its_proof_inside_the_map_and_asserts_past_it",
+        ) {
+            return;
+        }
         let tunnel = xy(0, 0);
         let w = map_with(|base| {
             base[tunnel.base() as usize].kind = 0x90;
@@ -298,11 +283,11 @@ mod tests {
             base[64].kind = 0x90;
             base[64].m5 = 0x80;
         });
-        CHECKS.with(|c| c.borrow_mut().clear());
+        failed_checks();
         assert!(w.is_bridge_tile(xy(1, 2)));
         assert!(!w.is_bridge_tile(tunnel));
         assert!(!w.is_bridge_tile(xy(7, 7)));
-        assert!(CHECKS.with(|c| c.borrow().is_empty()));
+        assert_eq!(failed_checks(), 0);
         assert!(w.is_bridge_tile(TileIndex::from_base(64)));
         assert_eq!(failed_checks(), 2);
     }

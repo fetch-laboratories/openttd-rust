@@ -24,10 +24,8 @@ thread_local! {
     static DRAWS: Cell<u32> = const { Cell::new(0) };
     static AGE: Cell<i32> = const { Cell::new(0) };
 }
-extern "C" fn record_assertion(condition: bool) {
-    if !condition {
-        FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
-    }
+extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+    FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
 }
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(DRAWS.get() + 1);
@@ -170,11 +168,10 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     assert_eq!(AGE.get(), 1);
     // The same step through TileAdd fails the y and wrap assertions.
     crate::map_func::with_native_debug(true, || {
-        let _ = t.world().dimensions.tile_add_by_diag_dir(
-            TileIndex::from_base(10),
-            DiagDirection::DIAGDIR_NW,
-            crate::map_func::native_check,
-        );
+        let _ = t
+            .world()
+            .dimensions
+            .tile_add_by_diag_dir(TileIndex::from_base(10), DiagDirection::DIAGDIR_NW);
     });
     assert_eq!(FAILED_ASSERTIONS.get(), 2);
 }
@@ -373,10 +370,7 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
         company_finances: finances,
         ..crate::test_tables::FINANCE
     });
-    let signals = leak(crate::signal::SignalServices {
-        assertions: true,
-        assert_condition: record_assertion,
-    });
+    let signals = leak(crate::signal::SignalServices { assertions: true });
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
     shared.map_max_y = map_max_y;
@@ -388,7 +382,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     movement_world.map = fixture::statics();
     shared.movement = leak(crate::movement::MovementServices {
         shared: leak(movement_world),
-        native_assert: record_assertion,
         ..crate::test_tables::MOVEMENT
     });
     let shared: &'static mut Shared = Box::leak(Box::new(shared));

@@ -8,9 +8,19 @@
 #include "settings_type.h"
 #include "openttd.h"
 #include "script/script_fatalerror.hpp"
+#include "error_func.h"
 #include <string_view>
 #include <thread>
 #include <cstdio>
+
+/* `src/error.cpp`'s `FatalError` ends here, as the game's does in its crash log: the probe
+ * writes the message to standard error and aborts. */
+[[noreturn]] void FatalErrorI(const std::string &str)
+{
+	std::fputs(str.c_str(), stderr);
+	std::fputc('\n', stderr);
+	std::abort();
+}
 
 // Clock probes use no script configuration; native settings own empty config pointers.
 class AIConfig {};
@@ -181,7 +191,7 @@ int main(int argc, char **argv)
 {
 #ifdef WITH_RUST
 	/* The game binds the native assertion policy at startup; so does the probe. */
-	openttd_rust_assert_bind(RustAssertCondition, GetRustClockServices().shared);
+	openttd_rust_assert_bind(RustAssertFailed, GetRustClockServices().shared);
 #endif
 	_game_mode = GM_NORMAL;
 	_settings_game.economy.minutes_per_calendar_year = CalendarTime::DEF_MINUTES_PER_YEAR;

@@ -23,6 +23,7 @@ use crate::aircraft::AircraftSubType;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::services::{CommandCost, CommandServices, Cost};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::STR_ERROR_TRAIN_IN_THE_WAY;
 use crate::tile_type::{TILE_SIZE, TileIndex};
@@ -317,7 +318,7 @@ impl Near {
     /// Advance the internal state to the next potential vehicle.
     #[inline]
     fn increment(&mut self) {
-        crate::services_assert::assert_with(|| !self.current_veh.is_null());
+        native_assert!(!self.current_veh.is_null());
         self.current_veh = VehicleRef::of(self.current_veh).hash_tile_next();
         self.skip_empty_buckets();
     }

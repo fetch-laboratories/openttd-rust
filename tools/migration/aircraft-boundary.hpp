@@ -58,7 +58,7 @@ static OpenTTDAircraftLeaves AircraftTestLeaves(OpenTTDVehicleServices &vehicle,
 	shared.newgrf_specs = &specs;
 	/* This fixture links no src/rust/services.cpp, which binds the game's assertion: a failed
 	 * native assertion ends it. */
-	openttd_rust_assert_bind([](bool condition) noexcept { if (!condition) std::abort(); }, nullptr);
+	openttd_rust_assert_bind([](const char *, size_t, const char *, size_t, uint32_t) noexcept { std::abort(); }, nullptr);
 	auto &runtime = AircraftTestAirportServices(); runtime = OpenTTDAirportResolverServices{};
 	runtime.base_spec = [](uint16_t) noexcept { return reinterpret_cast<const AirportSpec *>(&airport_tag); };
 	runtime.dummy_fta = reinterpret_cast<const AirportFTAClass *>(&airport_tag);

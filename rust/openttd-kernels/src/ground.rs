@@ -33,6 +33,7 @@ use crate::road_type::RoadBits;
 use crate::road_type::RoadTramType;
 use crate::road_type::RoadType;
 use crate::services::{FoundationSlope, Services};
+use crate::services_assert::native_assert;
 use crate::slope_func::{is_slope_with_three_corners_raised, is_steep_slope};
 use crate::slope_type::Foundation;
 use crate::slope_type::Slope;
@@ -239,9 +240,9 @@ pub(crate) struct TileLoop<'a> {
     pub settings: crate::trees::LoopSettings,
 }
 impl<'a> TileLoop<'a> {
-    /// The batch's context over `world`, whose reader is stripped of its native handler: the
-    /// bodies probe preconditions without assertions ([`ClearTile`]) and report a failed one
-    /// through `World::asserted`, which retries with the shared table's handler.
+    /// The batch's context over `world`, whose reader does not report: the bodies probe
+    /// preconditions without assertions ([`ClearTile`]) and report a failed one through
+    /// `World::asserted`, which retries as a reporting reader.
     #[inline]
     pub(crate) fn new(
         world: &World<'a>,
@@ -283,15 +284,9 @@ impl<'a> TileLoop<'a> {
         // SAFETY: the batch's table is immutable and lives for the process.
         unsafe { &*self.ground.clear }
     }
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        |ok| self.world.check(ok)
-    }
     /// `TileIndex + TileOffsByDiagDir(dir)`.
     fn neighbour(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
-        tile + self
-            .world
-            .dimensions
-            .tile_offs_by_diag_dir(dir, self.check())
+        tile + self.world.dimensions.tile_offs_by_diag_dir(dir)
     }
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.s().mark_dirty)(tile.base());
@@ -317,10 +312,8 @@ fn update_fences(c: &TileLoop<'_>, clear: ClearTile<'_>) {
     let field = clear.field();
     // A present field proof is this assertion holding.
     if !field.is_proven() {
-        w.assert_with(|| {
-            w.is_tile_type(tile, TileType::MP_CLEAR)
-                && w.asserted(|m| is_clear_ground(m, tile, ClearGround::CLEAR_FIELDS))
-        });
+        native_assert!(w.assertions() => w.is_tile_type(tile, TileType::MP_CLEAR)
+                && w.asserted(|m| is_clear_ground(m, tile, ClearGround::CLEAR_FIELDS)));
     }
     let mut dirty = false;
 
@@ -627,7 +620,7 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
                  * in other cases, use the highest part with track */
                 if w.is_plain_rail(tile) {
                     let track = w.get_track_bits(tile);
-                    let f = crate::movement::get_rail_foundation(slope, track, c.check());
+                    let f = crate::movement::get_rail_foundation(slope, track);
 
                     match f {
                         Foundation::FOUNDATION_NONE => {
@@ -1027,16 +1020,7 @@ crate::abi::layouts! {
 mod tests {
     use super::*;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
-    use std::cell::Cell;
 
-    thread_local! {
-        static FAILED: Cell<u32> = const { Cell::new(0) };
-    }
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
-            FAILED.set(FAILED.get() + 1);
-        }
-    }
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         0
     }
@@ -1088,7 +1072,6 @@ mod tests {
         shared.map = crate::map_func::fixture::statics();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
-            native_assert: record_assertion,
             ..crate::test_tables::MOVEMENT
         }));
         shared.movement = std::ptr::from_ref(movement);
@@ -1131,7 +1114,12 @@ mod tests {
     /// build does: every fence is already set, so no neighbour is read and nothing is written.
     #[test]
     fn update_fences_on_a_grass_tile_reports_each_failed_assertion() {
-        FAILED.set(0);
+        if crate::services_assert::isolate_test_record(
+            "ground::tests::update_fences_on_a_grass_tile_reports_each_failed_assertion",
+        ) {
+            return;
+        }
+        crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_CLEAR);
         let tile = TileIndex::from_base(5 * 64 + 5);
         let t = tile.base() as usize;
@@ -1140,7 +1128,7 @@ mod tests {
         map.extended[t].m6 = 1 << 2;
         let c = tile_loop(shared(), LandscapeType::Temperate);
         update_fences(&c, ClearTile::new(&c.world, tile));
-        assert_eq!(FAILED.get(), 5);
+        assert_eq!(crate::services_assert::failure_count(), 5);
     }
 
     /// `TileLoop_Clear` on a road tile: `IsSnowTile`, `GetClearGround`, `GetClearDensity`,
@@ -1149,12 +1137,17 @@ mod tests {
     /// the counter. A failed probe that skipped an assertion or stopped the body fails here.
     #[test]
     fn clear_tile_loop_on_another_tile_type_reports_each_failed_assertion() {
-        FAILED.set(0);
+        if crate::services_assert::isolate_test_record(
+            "ground::tests::clear_tile_loop_on_another_tile_type_reports_each_failed_assertion",
+        ) {
+            return;
+        }
+        crate::services_assert::clear_failures();
         let map = Map::new(TileType::MP_ROAD);
         let tile = TileIndex::from_base(13 * 64 + 13);
         let c = tile_loop(shared(), LandscapeType::Temperate);
         tile_loop_clear::<false>(&c, tile);
-        assert_eq!(FAILED.get(), 5);
+        assert_eq!(crate::services_assert::failure_count(), 5);
         assert_eq!(map.tiles[tile.base() as usize].m5, 1 << 5);
     }
 
@@ -1164,7 +1157,7 @@ mod tests {
     /// the counter instead.
     #[test]
     fn clear_tile_loop_reads_the_desert_write_it_made() {
-        FAILED.set(0);
+        crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_CLEAR);
         for tile in &mut map.tiles {
             tile.kind |= TropicZone::TROPICZONE_DESERT.to_underlying();
@@ -1172,7 +1165,7 @@ mod tests {
         let tile = TileIndex::from_base(17 * 64 + 17);
         let c = tile_loop(shared(), LandscapeType::Tropic);
         tile_loop_clear::<false>(&c, tile);
-        assert_eq!(FAILED.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         assert_eq!(
             map.tiles[tile.base() as usize].m5,
             ClearGround::CLEAR_DESERT.to_underlying() << 2 | 3
@@ -1183,7 +1176,7 @@ mod tests {
     /// keeps its fences, with no failed assertion.
     #[test]
     fn clear_tile_loop_advances_a_fenced_field_counter() {
-        FAILED.set(0);
+        crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_CLEAR);
         let tile = TileIndex::from_base(21 * 64 + 21);
         let t = tile.base() as usize;
@@ -1194,7 +1187,7 @@ mod tests {
         map.extended[t].m6 = 1 << 2;
         let c = tile_loop(shared(), LandscapeType::Temperate);
         tile_loop_clear::<false>(&c, tile);
-        assert_eq!(FAILED.get(), 0);
+        assert_eq!(crate::services_assert::failure_count(), 0);
         assert_eq!(map.tiles[t].m5, 3 << 5 | fields);
         assert_eq!(
             (map.tiles[t].m3, map.tiles[t].m4, map.extended[t].m6),
@@ -1206,7 +1199,12 @@ mod tests {
     /// `HasRoadWorks(t)`; after the failed assertion each writes as the release build does.
     #[test]
     fn road_works_report_the_failed_roadside_assertions_and_continue() {
-        FAILED.set(0);
+        if crate::services_assert::isolate_test_record(
+            "ground::tests::road_works_report_the_failed_roadside_assertions_and_continue",
+        ) {
+            return;
+        }
+        crate::services_assert::clear_failures();
         let mut map = Map::new(TileType::MP_ROAD);
         let tile = TileIndex::from_base(7 * 64 + 7);
         let t = tile.base() as usize;
@@ -1216,14 +1214,14 @@ mod tests {
         map.extended[t].m6 = Roadside::GrassRoadWorks.to_underlying() << 3;
         c.world
             .asserted(|m| crate::road_map::start_road_works(m, tile));
-        assert_eq!(FAILED.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(roadside(&map), Roadside::PavedRoadWorks);
 
         map.extended[t].m6 = Roadside::Grass.to_underlying() << 3;
         map.extended[t].m7 = 0xf9;
         c.world
             .asserted(|m| crate::road_map::terminate_road_works(m, tile));
-        assert_eq!(FAILED.get(), 2);
+        assert_eq!(crate::services_assert::failure_count(), 2);
         assert_eq!(roadside(&map), Roadside::Paved);
         assert_eq!(map.extended[t].m7, 0xf0);
     }

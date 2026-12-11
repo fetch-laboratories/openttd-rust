@@ -73,10 +73,6 @@ mod tests {
     use crate::transport_type::TransportType;
     use crate::vehicle_type::VehicleType;
 
-    extern "C" fn assert_holds(condition: bool) {
-        assert!(condition, "a depot reader's precondition failed");
-    }
-
     /// A map of four tiles: a rail depot (`RailTileType::Depot` in m5 bits 6..7), a road depot
     /// (`RoadTileType::Depot`), a ship depot (`WaterTileType::Depot` in m5 bits 4..7) and a
     /// clear tile.
@@ -118,7 +114,6 @@ mod tests {
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: assert_holds,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED

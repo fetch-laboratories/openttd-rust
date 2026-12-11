@@ -14,6 +14,7 @@
 
 use crate::geometry_type::{rect_height, rect_width};
 use crate::map_func::Map;
+use crate::services_assert::native_check;
 use crate::tile_type::TileIndex;
 use crate::tilearea::{OrthogonalTileIterator, TileArea};
 
@@ -83,14 +84,14 @@ impl BitmapTileArea {
         self.data.resize(size as usize, false);
     }
     /// `SetTile`, asserting containment.
-    pub fn set_tile(&mut self, tile: TileIndex, map: Map, check: impl Fn(bool)) {
-        check(self.area.contains(tile, map, &check));
+    pub fn set_tile(&mut self, tile: TileIndex, map: Map) {
+        native_check!(self.area.contains(tile, map));
         let index = self.index(tile, map);
         self.data[index] = true;
     }
     /// `HasTile`.
-    pub fn has_tile(&self, tile: TileIndex, map: Map, check: impl Fn(bool)) -> bool {
-        self.area.contains(tile, map, check) && self.data[self.index(tile, map)]
+    pub fn has_tile(&self, tile: TileIndex, map: Map) -> bool {
+        self.area.contains(tile, map) && self.data[self.index(tile, map)]
     }
 }
 
@@ -108,15 +109,15 @@ impl BitmapTileIterator {
         unsafe_code,
         reason = "Reads the live bitmap a native or Rust caller names by pointer"
     )]
-    pub unsafe fn new(bitmap: *const BitmapTileArea, map: Map, check: impl Fn(bool)) -> Self {
+    pub unsafe fn new(bitmap: *const BitmapTileArea, map: Map) -> Self {
         // SAFETY: Caller contract; the geometry copy ends this borrow.
         let mut it = Self {
             iter: OrthogonalTileIterator::new(unsafe { (*bitmap).area }),
         };
         // SAFETY: Caller contract.
-        if !unsafe { (*bitmap).has_tile(it.iter.tile, map, &check) } {
+        if !unsafe { (*bitmap).has_tile(it.iter.tile, map) } {
             // SAFETY: Caller contract.
-            unsafe { it.advance(bitmap, map, check) };
+            unsafe { it.advance(bitmap, map) };
         }
         it
     }
@@ -134,18 +135,13 @@ impl BitmapTileIterator {
     )]
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub unsafe fn advance(
-        &mut self,
-        bitmap: *const BitmapTileArea,
-        map: Map,
-        check: impl Fn(bool),
-    ) {
-        self.iter.advance(map, &check);
+    pub unsafe fn advance(&mut self, bitmap: *const BitmapTileArea, map: Map) {
+        self.iter.advance(map);
         // SAFETY: Caller contract; each membership read is an immediate borrow.
         while self.iter.tile != TileIndex::INVALID
-            && !unsafe { (*bitmap).has_tile(self.iter.tile, map, &check) }
+            && !unsafe { (*bitmap).has_tile(self.iter.tile, map) }
         {
-            self.iter.advance(map, &check);
+            self.iter.advance(map);
         }
     }
 }
@@ -204,11 +200,7 @@ pub unsafe extern "C" fn openttd_rust_bitmap_set(
     let map = unsafe { &*shared }.map();
     // SAFETY: the module contract: a live bitmap with no other borrow.
     unsafe {
-        (*bitmap).set_tile(
-            TileIndex::from_base(tile),
-            map,
-            crate::services_assert::native_check,
-        );
+        (*bitmap).set_tile(TileIndex::from_base(tile), map);
     }
 }
 /// Native `HasTile`.
@@ -227,13 +219,7 @@ pub unsafe extern "C" fn openttd_rust_bitmap_has_abi(
     // SAFETY: the module contract: `shared` is the process-lifetime shared table.
     let map = unsafe { &*shared }.map();
     // SAFETY: the module contract: a live bitmap with no mutable borrow.
-    u8::from(unsafe {
-        (*bitmap).has_tile(
-            TileIndex::from_base(tile),
-            map,
-            crate::services_assert::native_check,
-        )
-    })
+    u8::from(unsafe { (*bitmap).has_tile(TileIndex::from_base(tile), map) })
 }
 
 crate::abi::layouts! {
@@ -261,15 +247,15 @@ mod tests {
         );
         // `Index(w, h) == w * (h + 1)`.
         assert_eq!(b.data.len(), 12);
-        b.set_tile(m.tile_xy(4, 5), m, |ok| assert!(ok));
-        assert!(b.has_tile(m.tile_xy(4, 5), m, |ok| assert!(ok)));
-        assert!(!b.has_tile(m.tile_xy(5, 5), m, |ok| assert!(ok)));
+        b.set_tile(m.tile_xy(4, 5), m);
+        assert!(b.has_tile(m.tile_xy(4, 5), m));
+        assert!(!b.has_tile(m.tile_xy(5, 5), m));
         b.reset();
         assert_eq!(
             (b.area.tile, b.area.w, b.area.h),
             (TileIndex::INVALID, 0, 0)
         );
-        assert!(!b.has_tile(m.tile_xy(4, 5), m, |ok| assert!(ok)));
+        assert!(!b.has_tile(m.tile_xy(4, 5), m));
     }
 
     #[test]
@@ -283,19 +269,19 @@ mod tests {
             h: 2,
         });
         for (x, y) in [(3, 1), (2, 1)] {
-            b.set_tile(m.tile_xy(x, y), m, |ok| assert!(ok));
+            b.set_tile(m.tile_xy(x, y), m);
         }
         let ptr = &raw mut b;
         // SAFETY: the module contract: `b` is live and unborrowed.
-        let mut it = unsafe { BitmapTileIterator::new(ptr, m, |ok| assert!(ok)) };
+        let mut it = unsafe { BitmapTileIterator::new(ptr, m) };
         let mut seen = Vec::new();
         while it.tile() != TileIndex::INVALID {
             seen.push(it.tile());
             // Setting a later tile during iteration shows it, as the native pointer does.
             // SAFETY: the module contract: `b` is live and no borrow of it is active.
-            unsafe { (*ptr).set_tile(m.tile_xy(1, 2), m, |ok| assert!(ok)) };
+            unsafe { (*ptr).set_tile(m.tile_xy(1, 2), m) };
             // SAFETY: as above.
-            unsafe { it.advance(ptr, m, |ok| assert!(ok)) };
+            unsafe { it.advance(ptr, m) };
         }
         assert_eq!(
             seen,
@@ -306,19 +292,17 @@ mod tests {
     #[test]
     #[allow(unsafe_code, reason = "Builds a cursor over a stack bitmap")]
     fn default_empty_cursor_keeps_the_assertion_quirk() {
+        if crate::services_assert::isolate_test_record(
+            "bitmap_type::tests::default_empty_cursor_keeps_the_assertion_quirk",
+        ) {
+            return;
+        }
         // #71: constructing over a default-empty bitmap steps from INVALID_TILE.
         let m = map();
         let b = BitmapTileArea::new();
-        let failures = std::cell::Cell::new(0);
         // SAFETY: the module contract: `b` is live and unborrowed.
-        let it = unsafe {
-            BitmapTileIterator::new(&raw const b, m, |ok| {
-                if !ok {
-                    failures.set(failures.get() + 1);
-                }
-            })
-        };
+        let it = unsafe { BitmapTileIterator::new(&raw const b, m) };
         assert_eq!(it.tile(), TileIndex::INVALID);
-        assert_eq!(failures.get(), 1);
+        assert_eq!(crate::services_assert::failure_count(), 1);
     }
 }

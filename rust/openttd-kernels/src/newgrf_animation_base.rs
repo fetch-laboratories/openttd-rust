@@ -19,6 +19,7 @@ use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 
 /// The animation frame get/set helper of an `AnimationBase` (`Tframehelper`).
@@ -117,7 +118,7 @@ pub trait AnimationBase {
         random_animation: bool,
         extra_data: Self::Textra,
     ) {
-        crate::services_assert::assert_with(|| !spec.is_null());
+        native_assert!(!spec.is_null());
         let shared = services().shared();
 
         /* Acquire the animation speed from the NewGRF. */
@@ -137,12 +138,7 @@ pub trait AnimationBase {
                         callback,
                     );
                 }
-                animation_speed = crate::math::clamp(
-                    i32::from(callback & 0xFF),
-                    0,
-                    16,
-                    crate::services_assert::native_check,
-                ) as u8;
+                animation_speed = crate::math::clamp(i32::from(callback & 0xFF), 0, 16) as u8;
             }
         }
 

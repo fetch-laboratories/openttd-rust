@@ -12,7 +12,6 @@
 #include "../core/random_func.hpp"
 #include "../debug.h"
 #include "../rust/crypto_ffi.h"
-#include "../rust/services_assert.h"
 #include "../string_func.h"
 #include "../safeguards.h"
 
@@ -62,7 +61,7 @@ RustAuthenticationServerHandler::RustAuthenticationServerHandler(const NetworkAu
 NetworkAuthenticationClientHandler::RequestResult RustAuthenticationClientHandler::ReceiveRequest(Packet &p) { return static_cast<RequestResult>(openttd_rust_auth_handler_receive_request(this->handler.get(), p.Record())); }
 bool RustAuthenticationClientHandler::SendResponse(Packet &p) { return openttd_rust_auth_handler_send_response(this->handler.get(), p.Record()) != 0; }
 bool RustAuthenticationClientHandler::ReceiveEnableEncryption(Packet &p) { return openttd_rust_auth_handler_receive_enable(this->handler.get(), p.Record()) != 0; }
-void RustAuthenticationServerHandler::SendRequest(Packet &p) { openttd_rust_auth_handler_send_request(this->handler.get(), p.Record(), RustAssertCondition); }
+void RustAuthenticationServerHandler::SendRequest(Packet &p) { openttd_rust_auth_handler_send_request(this->handler.get(), p.Record()); }
 NetworkAuthenticationServerHandler::ResponseResult RustAuthenticationServerHandler::ReceiveResponse(Packet &p) { return static_cast<ResponseResult>(openttd_rust_auth_handler_receive_response(this->handler.get(), p.Record())); }
 void RustAuthenticationServerHandler::SendEnableEncryption(Packet &p) { openttd_rust_auth_handler_send_enable(this->handler.get(), p.Record()); }
 bool RustAuthenticationServerHandler::CanBeUsed() const { return openttd_rust_auth_handler_can_be_used(this->handler.get()) != 0; }

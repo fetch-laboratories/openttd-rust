@@ -16,6 +16,7 @@ use crate::newgrf_commons::CargoGRFFileProps;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::raw_field::{read_field, write_field};
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::vehicle::EngineRef;
 use std::ffi::c_void;
 crate::abi::shared_records! {
@@ -141,7 +142,7 @@ pub(crate) fn set_wagon_override_sprites(
     engine_ids: &[EngineID],
 ) {
     // Include SpriteGroupCargo::SG_DEFAULT and SpriteGroupCargo::SG_PURCHASE pseudo cargoes.
-    crate::services_assert::assert_with(|| cargo.base() < CargoType::NUM_CARGO.base() + 2);
+    native_assert!(cargo.base() < CargoType::NUM_CARGO.base() + 2);
 
     // SAFETY: The record is live and nothing else borrows its vector during the call.
     let overrides = unsafe { &mut (*e.0.as_ptr()).bindings.overrides };

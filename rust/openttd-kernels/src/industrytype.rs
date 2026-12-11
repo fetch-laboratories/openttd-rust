@@ -13,6 +13,7 @@ use crate::newgrf::{CargoLabelChoice, GRFFile};
 use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_commons::StandardSpriteGroup;
+use crate::services_assert::native_check;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -424,19 +425,10 @@ pub(crate) struct FileSpecs {
 }
 static FILES: GameState<BTreeMap<usize, FileSpecs>> = GameState::new(BTreeMap::new());
 
-/// The native assertion policy used by the original spec accessors, installed at reset.
-static SHARED: GameState<*const crate::services::Services> = GameState::new(std::ptr::null());
-
-fn spec_index<T>(base: *mut T, id: u16, count: u16, assert: impl FnOnce(bool)) -> *mut T {
-    if id >= count {
-        assert(false);
-    }
+fn spec_index<T>(base: *mut T, id: u16, count: u16) -> *mut T {
+    native_check!(id < count);
     // With native assertions disabled, the original accessor adds no bounds rejection.
     base.wrapping_add(usize::from(id))
-}
-fn spec_assert(ok: bool) {
-    // SAFETY: production resets the specs with the process-lifetime shared table before use.
-    crate::movement::native_assert(unsafe { SHARED.table() }, ok);
 }
 /// `GetIndustrySpec`: accessor for array `_industry_specs`, including its native assertion
 /// policy.
@@ -445,7 +437,6 @@ pub(crate) fn get_industry_spec(thistype: IndustryType) -> *mut IndustrySpec {
         SPECS.get().cast(),
         u16::from(thistype.base()),
         u16::from(IndustryType::NUM_INDUSTRYTYPES.base()),
-        spec_assert,
     )
 }
 /// `GetIndustryTileSpec`: accessor for array `_industry_tile_specs`, including its native
@@ -455,7 +446,6 @@ pub(crate) fn get_industry_tile_spec(gfx: IndustryGfx) -> *mut IndustryTileSpec 
         TILES.get().cast(),
         gfx.base(),
         IndustryGfx::NUM_INDUSTRYTILES.base(),
-        spec_assert,
     )
 }
 /// `IndustrySpec::behaviour`, as its `IndustryBehaviours` wrapper.
@@ -492,12 +482,10 @@ pub(crate) fn clear_file(file: *const GRFFile) {
 /// `origin` and `origin_tiles` address the native tables of `NEW_INDUSTRYOFFSET` and
 /// `NEW_INDUSTRYTILEOFFSET` records.
 pub(crate) unsafe fn reset(
-    shared: *const crate::services::Services,
     climate: crate::landscape_type::LandscapeType,
     origin: *const IndustrySpec,
     origin_tiles: *const IndustryTileSpec,
 ) {
-    SHARED.exchange(shared);
     let specs = unsafe { &mut *SPECS.get() };
     for (id, spec) in specs.iter_mut().enumerate() {
         *spec = if id < usize::from(IndustryType::NEW_INDUSTRYOFFSET.base()) {
@@ -624,25 +612,20 @@ crate::abi::layouts! {
 mod tests {
     #[test]
     fn spec_indices_follow_native_assertion_policy() {
+        if crate::services_assert::isolate_test_record(
+            "industrytype::tests::spec_indices_follow_native_assertion_policy",
+        ) {
+            return;
+        }
         let mut values = [0_u8; 2];
         let base = values.as_mut_ptr();
-        let mut assertions = 0;
-        assert_eq!(
-            super::spec_index(base, 1, 2, |_| assertions += 1),
-            base.wrapping_add(1)
-        );
-        assert_eq!(assertions, 0);
+        assert_eq!(super::spec_index(base, 1, 2), base.wrapping_add(1));
+        assert_eq!(crate::services_assert::failure_count(), 0);
         // A returning native handler models WITH_ASSERT off; do not dereference the invalid pointer.
+        assert_eq!(super::spec_index(base, 2, 2), base.wrapping_add(2));
+        assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(
-            super::spec_index(base, 2, 2, |ok| {
-                assert!(!ok);
-                assertions += 1;
-            }),
-            base.wrapping_add(2)
-        );
-        assert_eq!(assertions, 1);
-        assert_eq!(
-            super::spec_index(base, u16::MAX, 2, |_| {}),
+            super::spec_index(base, u16::MAX, 2),
             base.wrapping_add(usize::from(u16::MAX))
         );
     }

@@ -8,6 +8,7 @@
 //! `StringConsumer::ParseIntegerBase` and `StringConsumer::SkipIntegerBase` from
 //! `core/string_consumer.hpp` and `core/string_consumer.cpp`.
 
+use crate::services_assert::native_assert;
 /// `IntegerResult::error_kind` of the "Cannot parse integer" diagnostic.
 pub(crate) const INTEGER_INVALID: u8 = 1;
 /// `IntegerResult::error_kind` of the "Integer out of range" diagnostic.
@@ -97,7 +98,7 @@ pub(crate) fn parse(src: &[u8], base: u8, width: u8, signed: bool, clamp: bool) 
     }
 
     // We only support these bases when skipping.
-    crate::services_assert::assert_with(|| base == 8 || base == 10 || base == 16);
+    native_assert!(base == 8 || base == 10 || base == 16);
     let negative = signed && src.starts_with(b"-");
     let start = usize::from(negative);
     let limit = if signed {
@@ -159,7 +160,7 @@ pub(crate) fn skip(src: &[u8], mut base: u8) -> usize {
                 pos += 1;
             }
         }
-        _ => crate::services_assert::assert_with(|| false),
+        _ => native_assert!(false),
     }
     pos
 }

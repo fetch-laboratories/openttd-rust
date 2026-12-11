@@ -682,7 +682,6 @@ OpenTTDLandscapeLoopServices RustLandscapeLoopServices(const OpenTTDRoadCommandC
 #include "rust/presentation_services.h"
 
 #include "rust/generation_services.hpp"
-#include "rust/services_assert.h"
 #include "rust/heightmap_services.hpp"
 
 #include "rust/landscape_generation_frame.hpp"
@@ -738,7 +737,6 @@ bool CheckAbi_landscape()
 		AbiServicesComplete(GetRustMovementServices());
 }
 
-#include "rust/services_assert.h"
 /* Namespace scope: the constinit shared table holds this address, so Rust loads
  * it instead of calling. Its nested getters initialize before main. */
 const OpenTTDMovementServices _rust_movement_services{
@@ -751,7 +749,6 @@ const OpenTTDMovementServices _rust_movement_services{
 	.road_type_speed = RustRoadTypeMaxSpeed,
 	.road_kind = RustMovementRoadKind,
 	.resolve = RustMovementResolve,
-	.native_assert = RustAssertCondition,
 	.objects = &GetRustObjectServices(),
 	.town = &GetRustTownServices(),
 	.industry_tiles = &GetIndustryTileServices(),

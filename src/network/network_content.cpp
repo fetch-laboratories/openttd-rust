@@ -24,7 +24,6 @@
 #include "../timer/timer_window.h"
 #include "network_content.h"
 #include "../rust/network_content_table.h"
-#include "../rust/services_assert.h"
 #include "../rust/string_services.h"
 
 #include "table/strings.h"

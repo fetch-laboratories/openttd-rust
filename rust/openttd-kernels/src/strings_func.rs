@@ -12,7 +12,7 @@
 
 use crate::encoded::{self, Descriptor};
 use crate::news_func::services;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::strings_type::{
     EncodedString, StringID, StringIndexInTab, StringParameterData, StringTab, TAB_SIZE,
     TAB_SIZE_BITS, TAB_SIZE_GAMESCRIPT, TAB_SIZE_NEWGRF,
@@ -24,12 +24,12 @@ use std::ffi::c_void;
 #[must_use]
 pub fn make_string_id(tab: StringTab, index: StringIndexInTab) -> StringID {
     if tab == StringTab::TEXT_TAB_NEWGRF_START {
-        assert_with(|| index < TAB_SIZE_NEWGRF);
+        native_assert!(index < TAB_SIZE_NEWGRF);
     } else if tab == StringTab::TEXT_TAB_GAMESCRIPT_START {
-        assert_with(|| index < TAB_SIZE_GAMESCRIPT);
+        native_assert!(index < TAB_SIZE_GAMESCRIPT);
     } else {
-        assert_with(|| tab < StringTab::TEXT_TAB_END);
-        assert_with(|| index < TAB_SIZE);
+        native_assert!(tab < StringTab::TEXT_TAB_END);
+        native_assert!(index < TAB_SIZE);
     }
     StringID::from_base(
         (u32::from(tab.to_underlying()) << TAB_SIZE_BITS).wrapping_add(index.base()),
@@ -145,10 +145,8 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn check(condition: bool) {
-        if !condition {
-            FAILED.fetch_add(1, Ordering::Relaxed);
-        }
+    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
     }
 
     /// `MakeStringID(TEXT_TAB_NEWGRF_START, index)` asserts `index < TAB_SIZE_NEWGRF` and returns

@@ -88,7 +88,6 @@ static void ShipBoundary()
 	static const OpenTTDWaterGroundServices ship_water = [] { OpenTTDWaterGroundServices w{}; w.water_regions = []() noexcept { return ship_probe.regions; }; return w; }();
 	ship_probe.services.water_services = []() noexcept -> const OpenTTDWaterGroundServices * { return &ship_water; };
 	ship_probe.movement.shared = &ship_probe.services; ship_probe.movement.vehicle = &ship_vehicle;
-	ship_probe.movement.native_assert = [](bool okay) noexcept { CHECK(okay); };
 	ship_probe.services.movement = &ship_probe.movement;
 	static const uint32_t ship_curve45_penalty = 20, ship_curve90_penalty = 100;
 	static const OpenTTDSettingAddresses ship_settings = [] { OpenTTDSettingAddresses s{}; s.ship_curve45_penalty = &ship_curve45_penalty; s.ship_curve90_penalty = &ship_curve90_penalty; return s; }();

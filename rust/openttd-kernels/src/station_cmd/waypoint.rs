@@ -429,12 +429,7 @@ impl Ctx<'_> {
     /// `TileOffsByAxis(OtherAxis(axis))`, as the unsigned pattern of its `TileIndexDiff`.
     fn offs_by_other_axis(&self, axis: Axis) -> u32 {
         self.map()
-            .offs_by_axis(
-                crate::direction_func::other_axis(axis, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                }),
-                |ok| crate::services_assert::check(ok),
-            )
+            .offs_by_axis(crate::direction_func::other_axis(axis))
             .cast_unsigned()
     }
     /// The common checks of `CmdBuildRailWaypoint` and `CmdBuildRoadWaypoint` after
@@ -647,9 +642,7 @@ impl Ctx<'_> {
                     CompanyInfrastructure::add_station(infrastructure, 1);
                 };
             }
-            let track = crate::track_func::axis_to_track(axis, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let track = crate::track_func::axis_to_track(axis);
             let reserved = if world.is_tile_type(tile, TileType::MP_RAILWAY) {
                 crate::bitmath_func::has_bit(
                     (self.rail_map().rail_reservation)(tile.base()).to_underlying(),
@@ -722,9 +715,7 @@ impl Ctx<'_> {
                 crate::economy_type::Price::PR_BUILD_STATION_TRUCK,
             )
         };
-        let ddir = crate::direction_func::axis_to_diag_dir(axis, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        });
+        let ddir = crate::direction_func::axis_to_diag_dir(axis);
         let mut est = StationID::INVALID;
         self.calculate_road_stop_cost(RoadStopCost {
             cost,

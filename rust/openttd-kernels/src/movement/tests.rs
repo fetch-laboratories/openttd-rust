@@ -66,8 +66,7 @@ fn foundations_match_original() {
                 i32::from(
                     super::get_rail_foundation(
                         Slope::from_underlying(slope),
-                        TrackBits::from_underlying(bits),
-                        |ok| assert!(ok)
+                        TrackBits::from_underlying(bits)
                     )
                     .to_underlying()
                 ),
@@ -78,8 +77,7 @@ fn foundations_match_original() {
                 i32::from(
                     super::get_road_foundation(
                         Slope::from_underlying(slope),
-                        RoadBits::from_underlying(bits),
-                        |ok| assert!(ok)
+                        RoadBits::from_underlying(bits)
                     )
                     .to_underlying()
                 ),
@@ -119,9 +117,6 @@ extern "C" fn kind(_: VehicleRef) -> RoadTramType {
 extern "C" fn resolve(_: VehicleRef) -> MovementVehicle {
     unreachable!()
 }
-extern "C" fn check(ok: bool) {
-    assert!(ok);
-}
 
 fn services(shared: &Services) -> MovementServices {
     MovementServices {
@@ -134,7 +129,6 @@ fn services(shared: &Services) -> MovementServices {
         road_type_speed: speed,
         road_kind: kind,
         resolve,
-        native_assert: check,
         objects: ptr::null(),
         town: ptr::null(),
         industry_tiles: ptr::null(),
@@ -233,10 +227,6 @@ fn extreme_coordinates_match_original() {
     assert_eq!(cases, 9880);
 }
 
-#[cfg(test)]
-thread_local! {
-    static FAILED: Cell<usize> = const { Cell::new(0) };
-}
 /// `ApplyFoundationToSlope` stand-in that adds the foundation's code in height levels and
 /// keeps the slope, so each foundation `GetRoadFoundation` returns gives its own height.
 extern "C" fn foundation_as_height(
@@ -246,11 +236,6 @@ extern "C" fn foundation_as_height(
     crate::services::FoundationSlope {
         z: i32::from(f.to_underlying()),
         slope,
-    }
-}
-extern "C" fn record(ok: bool) {
-    if !ok {
-        FAILED.set(FAILED.get() + 1);
     }
 }
 
@@ -268,6 +253,11 @@ extern "C" fn record(ok: bool) {
 /// bits that choose it show in the heights.
 #[test]
 fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it() {
+    if crate::services_assert::isolate_test_record(
+        "movement::evidence_tests::road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it",
+    ) {
+        return;
+    }
     // Both tables are finished through their owning raw pointers before the first
     // reference to either is formed, so no write follows a reborrow.
     let shared = Box::into_raw(Box::new(crate::services::fixture(ptr::null_mut(), random)));
@@ -279,7 +269,6 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
     }
     // SAFETY: The temporary reference ends here; `shared` is reset below to the owning pointer.
     let movement = Box::into_raw(Box::new(MovementServices {
-        native_assert: record,
         ..services(unsafe { &*shared })
     }));
     // SAFETY: Both pointers own live leaked tables; no reference to either exists yet.
@@ -346,11 +335,11 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
         (0, 256),
         (8, 260),
     ] {
-        FAILED.set(0);
+        crate::services_assert::clear_failures();
         // Initialized tables and allocation remain live for this entry; the handler
         // returns and neither resets nor yields the map.
         let z = movement.get_slope_pixel_z(x, y, true);
-        observed.push((x, y, z, FAILED.get()));
+        observed.push((x, y, z, crate::services_assert::failure_count()));
     }
     fixture::set(
         TileTypeAllocation {

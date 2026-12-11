@@ -19,6 +19,7 @@ use crate::road::State as RoadState;
 use crate::roadstop_base::{RoadStopStatusFlag as StatusFlag, RoadStopStatusFlags as StatusFlags};
 use crate::roadveh::RoadVehicleStates;
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::station::BaseStation;
 use crate::station_type::{RoadStopID, RoadStopType};
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
@@ -260,7 +261,7 @@ pub(crate) fn get_by_tile(
             return (rs, (t.state)(rs));
         }
         let next = (t.next)(rs);
-        World::new(s).assert_with(|| !next.is_null());
+        native_assert!(World::new(s).assertions() => !next.is_null());
         rs = next;
     }
 }
@@ -312,7 +313,7 @@ pub(crate) fn set_entrance_busy(state: *mut State, busy: bool) {
 }
 /// `RoadStop::AllocateBay`: allocates a bay and returns its number.
 fn allocate_bay(s: &Services, state: *mut State) -> u8 {
-    World::new(s).assert_with(|| has_free_bay(state));
+    native_assert!(World::new(s).assertions() => has_free_bay(state));
     // Find the first free bay.
     let mut bay_nr = 0;
     while !is_free_bay(state, bay_nr) {
@@ -356,7 +357,7 @@ fn enter_entry(entry: *mut Entry, total_length: u16) {
 /// `RoadStop::Entry::Leave`: leave the road stop.
 fn leave_entry(s: &Services, entry: *mut Entry, total_length: u16) {
     // SAFETY: Live shared entry; the copy ends the load before the native assertion.
-    World::new(s).assert_with(|| unsafe { (*entry).occupied } >= total_length);
+    native_assert!(World::new(s).assertions() => unsafe { (*entry).occupied } >= total_length);
     // SAFETY: Live shared entry; uint16_t arithmetic.
     unsafe { (*entry).occupied = (*entry).occupied.wrapping_sub(total_length) };
 }
@@ -408,12 +409,7 @@ pub(crate) unsafe fn enter(
     }
     crate::witness::hit(crate::witness::ROAD_STOP_ENTER_DRIVE);
     // Vehicles entering a drive-through stop from the 'normal' side use first bay (bay 0).
-    let e = entry(
-        state,
-        dir_to_diag_dir(v.direction(), |ok| {
-            crate::movement::native_assert(s, ok);
-        }),
-    );
+    let e = entry(state, dir_to_diag_dir(v.direction()));
     enter_entry(e, total_length(v));
     // Indicate a drive-through stop
     // SAFETY: Caller's live road owner; no service runs during the store.
@@ -463,12 +459,7 @@ pub(crate) unsafe fn leave(
     } else {
         crate::witness::hit(crate::witness::ROAD_STOP_LEAVE_DRIVE);
         // Otherwise just leave the drive through's entry cache.
-        let e = entry(
-            state,
-            dir_to_diag_dir(v.direction(), |ok| {
-                crate::movement::native_assert(s, ok);
-            }),
-        );
+        let e = entry(state, dir_to_diag_dir(v.direction()));
         leave_entry(s, e, total_length(v));
     }
 }
@@ -508,15 +499,13 @@ fn entry_direction(east: bool, axis: Axis) -> DiagDirection {
 /// original, the length is written per tile and the occupied space is summed
 /// from the vehicles' cached lengths after the traversal.
 fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, this: *mut Entry) {
-    World::new(s).assert_with(|| status(state).test(StatusFlag::BaseEntry));
+    native_assert!(World::new(s).assertions() => status(state).test(StatusFlag::BaseEntry));
     let axis = crate::map_func::World::new(s).get_drive_through_stop_axis(xy);
     let entry_dir = entry_direction(east, axis);
     let mut vehicles: Vec<VehicleRef> = Vec::new();
     // SAFETY: `this` is the caller's live entry; no service runs during the write.
     unsafe { (*this).length = 0 };
-    let offset = map(s)
-        .offs_by_axis(axis, |ok| crate::services_assert::check(ok))
-        .cast_unsigned();
+    let offset = map(s).offs_by_axis(axis).cast_unsigned();
     let mut tile = xy;
     while is_drive_through_road_stop_continuation(s, xy, tile) {
         // SAFETY: As above; the read and write end before the vehicle traversal.
@@ -524,9 +513,7 @@ fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, thi
         crate::vehicle_func::vehicles_on_tile(map(s), tile, |v| {
             // Not a RV or not in the right direction or crashed :(
             if v.vehicle_type() != VehicleType::VEH_ROAD
-                || dir_to_diag_dir(v.direction(), |ok| {
-                    crate::movement::native_assert(s, ok);
-                }) != entry_dir
+                || dir_to_diag_dir(v.direction()) != entry_dir
                 || !v.is_front_engine()
                 || v.vehstatus().test(VehState::Crashed)
             {
@@ -566,12 +553,10 @@ fn rebuild(s: &Services, xy: TileIndex, state: *mut State, east: bool) {
 /// 'base' road stop if possible; fill all necessary data to become an actual
 /// drive through road stop. Also update the length etc.
 pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State) {
-    World::new(s).assert_with(|| entries(state).is_null());
+    native_assert!(World::new(s).assertions() => entries(state).is_null());
     let rst = crate::map_func::World::new(s).get_road_stop_type(xy);
     let axis = crate::map_func::World::new(s).get_drive_through_stop_axis(xy);
-    let offset = map(s)
-        .offs_by_axis(axis, |ok| crate::services_assert::check(ok))
-        .cast_unsigned();
+    let offset = map(s).offs_by_axis(axis).cast_unsigned();
 
     // Information about the tile north of us
     let north_tile = xy - offset;
@@ -648,12 +633,10 @@ pub(crate) fn make_drive_through(s: &Services, xy: TileIndex, state: *mut State)
 /// `RoadStop::ClearDriveThrough`: prepare for removal of the stop at `xy`;
 /// update other neighbouring stops if needed. Also update the length etc.
 pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State) {
-    World::new(s).assert_with(|| !entries(state).is_null());
+    native_assert!(World::new(s).assertions() => !entries(state).is_null());
     let rst = crate::map_func::World::new(s).get_road_stop_type(xy);
     let axis = crate::map_func::World::new(s).get_drive_through_stop_axis(xy);
-    let offset = map(s)
-        .offs_by_axis(axis, |ok| crate::services_assert::check(ok))
-        .cast_unsigned();
+    let offset = map(s).offs_by_axis(axis).cast_unsigned();
 
     // Information about the tile north of us
     let mut north_tile = xy - offset;
@@ -714,7 +697,7 @@ pub(crate) fn clear_drive_through(s: &Services, xy: TileIndex, state: *mut State
             rebuild(s, base_tile, rs_south_base, true);
             rebuild(s, base_tile, rs_south_base, false);
 
-            World::new(s).assert_with(|| status(rs_north).test(StatusFlag::BaseEntry));
+            native_assert!(World::new(s).assertions() => status(rs_north).test(StatusFlag::BaseEntry));
             rebuild(s, rs_north_xy, rs_north, true);
             rebuild(s, rs_north_xy, rs_north, false);
         } else {
@@ -748,16 +731,12 @@ fn check_integrity(s: &Services, xy: TileIndex, state: *mut State, dir: DiagDire
     crate::witness::hit(crate::witness::ROAD_STOP_INTEGRITY);
     // The tile 'before' the road stop must not be part of this 'line'
     let world = World::new(s);
-    world.assert_with(|| world.is_drive_through_stop_tile(xy));
-    world.assert_with(|| {
-        !is_drive_through_road_stop_continuation(
-            s,
-            xy,
-            xy - map(s).offs_by_axis(world.get_drive_through_stop_axis(xy), |ok| {
-                crate::services_assert::check(ok);
-            }),
-        )
-    });
+    native_assert!(world.assertions() => world.is_drive_through_stop_tile(xy));
+    native_assert!(world.assertions() => !is_drive_through_road_stop_continuation(
+        s,
+        xy,
+        xy - map(s).offs_by_axis(world.get_drive_through_stop_axis(xy)),
+    ));
     let east = dir < DiagDirection::DIAGDIR_SW;
     let mut temp = Entry::default();
     rebuild_entry(s, xy, state, east, &raw mut temp);

@@ -45,6 +45,7 @@ use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID};
 use crate::newgrf_storage::TemporaryStorageArray;
 use crate::services_assert;
+use crate::services_assert::native_assert;
 use crate::town::resolver::RustTownHolder;
 use crate::witness;
 use std::ffi::c_void;
@@ -2103,7 +2104,7 @@ unsafe fn resolve_deterministic(
                 let lower = ranges.data.add(lower);
                 let low = (*lower).low;
                 if low <= value {
-                    services_assert::assert_with(|| low <= value && value <= (*lower).high);
+                    native_assert!(low <= value && value <= (*lower).high);
                     result = (*lower).result;
                 }
             }

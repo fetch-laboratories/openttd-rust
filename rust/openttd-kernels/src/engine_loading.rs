@@ -41,7 +41,7 @@ use crate::newgrf_properties::PropertyID;
 use crate::rail_type::{RailType, RailTypeLabel};
 use crate::road_type::RoadType;
 use crate::services::Services as Shared;
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::sound_type::SoundID;
 use crate::table::strings::STR_NEWGRF_INVALID_ENGINE;
 use crate::timer_game_calendar::{CalendarTime, CalendarYear};
@@ -348,7 +348,7 @@ pub(crate) fn setup_engines(s: &Services) {
     for r#type in VehicleType::range(VehicleType::VEH_BEGIN, VehicleType::VEH_COMPANY_END) {
         // Verify that the engine override manager has at least been set up with the default
         // engines.
-        assert_with(|| mappings(r#type).len() >= usize::from(s.engine_counts(r#type)));
+        native_assert!(mappings(r#type).len() >= usize::from(s.engine_counts(r#type)));
 
         let mut i = 0;
         while let Some(&eid) = mappings(r#type).get(i) {
@@ -1620,8 +1620,8 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
         let it_source = ordering.iter().position(|&id| id == source);
         let it_target = ordering.iter().position(|&id| id == target);
 
-        assert_with(|| it_source.is_some() && it_target.is_some());
-        assert_with(|| it_source != it_target);
+        native_assert!(it_source.is_some() && it_target.is_some());
+        native_assert!(it_source != it_target);
         // Where assertions are compiled out the original slides an end iterator, which is
         // undefined; no input reaches it, since both IDs come from the pool the list holds.
         let (Some(it_source), Some(it_target)) = (it_source, it_target) else {

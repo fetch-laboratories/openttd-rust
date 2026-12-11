@@ -1921,18 +1921,27 @@ class CompileCheckTests(unittest.TestCase):
 
         def ran(argv: list[object], **kwargs: object) -> CompletedProcess[object]:
             # The clock policy cases abort with an assertion report only under
-            # assertions.
+            # assertions; a release build with assertions reports the failed
+            # assertion's site and text through `FatalError`.
             policy = argv[1:] in (
                 ["duplicate"],
                 ["setdate-calendar"],
                 ["setdate-economy"],
             )
-            asserted = policy and "-True" in str(argv[0])
-            code = -signal.SIGABRT if asserted else 0
+            build = Path(str(argv[0])).parent.name
+            asserted = policy and not build.endswith("-release")
+            fatal = policy and build.endswith("-asserting-release")
+            code = -signal.SIGABRT if asserted or fatal else 0
             if not policy:
                 events.append("run")
             out = "" if kwargs.get("text") else b""
             err = b"Assertion failed" if asserted else out
+            if fatal:
+                file, expression = clocks.SETDATE_CALENDAR[build.split("-")[0]]
+                err = b"Assertion failed at line 1 of %s: %s" % (
+                    file.encode(),
+                    expression,
+                )
             return CompletedProcess([str(a) for a in argv], code, out, err)
 
         with tempfile.TemporaryDirectory() as d:

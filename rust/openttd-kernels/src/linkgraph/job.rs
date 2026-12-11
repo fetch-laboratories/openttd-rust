@@ -13,7 +13,7 @@ use crate::cargo_flow::FlowStatMap;
 use crate::cargotype::CargoClasses;
 use crate::industrytype::NativeVec;
 use crate::linkgraph_type::{LinkGraphID, NodeID};
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::settings_type::LinkGraphSettings;
 use crate::timer_game_common::economy_date;
 use crate::timer_game_economy::{EconomyDate, EconomyTime};
@@ -272,7 +272,7 @@ impl<'g> EdgeAnnotation<'g> {
 
     /// `EdgeAnnotation::RemoveFlow`: remove some flow.
     pub(crate) fn remove_flow(&mut self, flow: u32) {
-        assert_with(|| flow <= self.flow);
+        native_assert!(flow <= self.flow);
         self.flow = self.flow.wrapping_sub(flow);
     }
 }
@@ -317,7 +317,7 @@ impl<'g> NodeAnnotation<'g> {
             .iter()
             .position(|e| e.base.dest_node == to)
             .unwrap_or(self.edges.len());
-        assert_with(|| it != self.edges.len());
+        native_assert!(it != self.edges.len());
         it
     }
 
@@ -340,7 +340,7 @@ impl<'g> NodeAnnotation<'g> {
     /// `NodeAnnotation::SatisfyDemandTo`: satisfy some demand.
     pub(crate) fn satisfy_demand_to(&mut self, to: NodeID, demand: u32) {
         let annotation = &mut self.demands[usize::from(to.base())];
-        assert_with(|| demand <= annotation.unsatisfied_demand);
+        native_assert!(demand <= annotation.unsatisfied_demand);
         annotation.unsatisfied_demand = annotation.unsatisfied_demand.wrapping_sub(demand);
     }
 
@@ -429,9 +429,7 @@ impl Path {
     /// `Path::GetCapacityRatio(int free, uint total)`: get ratio of free * 16 (so that we get
     /// fewer 0) / max(total capacity, 1) (so that we don't divide by 0).
     pub(crate) fn get_capacity_ratio_of(free: i32, total: u32) -> i32 {
-        let free = crate::math::clamp(free, PATH_CAP_MIN_FREE, PATH_CAP_MAX_FREE, |ok| {
-            assert_with(|| ok);
-        });
+        let free = crate::math::clamp(free, PATH_CAP_MIN_FREE, PATH_CAP_MAX_FREE);
         // The int numerator converts to uint against the uint divisor.
         (free.wrapping_mul(PATH_CAP_MULTIPLIER).cast_unsigned() / total.max(1)).cast_signed()
     }
@@ -520,7 +518,7 @@ impl Paths {
         path.capacity = b.capacity.min(cap);
         path.free_capacity = b.free_capacity.min(free_cap);
         path.distance = b.distance.wrapping_add(dist);
-        assert_with(|| path.distance > 0);
+        native_assert!(path.distance > 0);
         if path.parent != Some(base) {
             self.detach(this);
             self[this].parent = Some(base);

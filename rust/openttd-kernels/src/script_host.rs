@@ -24,6 +24,7 @@ use crate::road_type::RoadType;
 use crate::script_companymode;
 use crate::script_types::ScriptErrorType;
 use crate::services::{CommandCost, CommandServices};
+use crate::services_assert::native_check;
 use crate::strings_type::StringID;
 
 /// Opaque native `ScriptInstance`.
@@ -276,7 +277,7 @@ pub extern "C" fn openttd_rust_script_context() -> *mut Context {
 fn get_storage() -> *mut Host {
     // SAFETY: the context is process-wide state serialized by the game-state mutex.
     let active = unsafe { (*CONTEXT.get()).active };
-    crate::services_assert::native_check(!active.is_null());
+    native_check!(!active.is_null());
     active
 }
 
@@ -513,7 +514,7 @@ fn suspend(h: &mut Host, time: i32, callback: *mut ScriptCallback) {
 /// `ScriptInstance::Continue`: a script in multiplayer waits for the server to handle its
 /// `DoCommand`; this resumes it.
 fn continue_(h: &mut Host) {
-    crate::services_assert::native_check(h.suspend < 0);
+    native_check!(h.suspend < 0);
     h.suspend = h.suspend.wrapping_neg().wrapping_sub(1);
 }
 

@@ -9,6 +9,7 @@
 //! writers' little-endian bytes and `PutIntegerBase`'s text, with the original
 //! 32-byte formatting capacity. The builders and their sinks stay in C++.
 
+use crate::services_assert::native_check;
 /// Eight little-endian bytes returned by value; the typed C++ adapter selects its width.
 #[repr(C)]
 pub struct LittleEndian {
@@ -43,9 +44,7 @@ pub fn little_endian(value: u64) -> LittleEndian {
 pub fn integer(bits: u64, negative: bool, base: i32) -> FormattedInteger {
     const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
     // std::to_chars requires a base in the range 2 through 36.
-    if !(2..=36).contains(&base) {
-        crate::services_assert::check(false);
-    }
+    native_check!((2..=36).contains(&base));
     let base = u64::from(base.unsigned_abs());
     // C++ converts signed inputs directly to uint64_t, sign-extending modulo 2^64.
     // Unsigned negation gives the magnitude even for INT64_MIN without signed overflow.

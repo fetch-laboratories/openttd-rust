@@ -8,6 +8,7 @@
 //! `airport.h` and `airport.cpp` values and helpers. `services.cpp` asserts every value.
 
 use crate::direction_type::{DirDiff, Direction};
+use crate::services_assert::native_assert;
 use crate::tile_type::{TILE_SIZE, TileIndex};
 
 /* Some airport-related constants */
@@ -260,8 +261,8 @@ pub struct AirportMovingData {
 
 /// Original `RotateAirportMovingData`: rotate the airport moving data to another rotation.
 /// `orig` is the original moving data, `rotation` the rotation to apply and `num_tiles_x`
-/// and `num_tiles_y` the size of the airport in tiles. `check` is the native assertion of
-/// `ChangeDir`.
+/// and `num_tiles_y` the size of the airport in tiles. `ChangeDir` keeps its native
+/// assertion.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "RotateAirportMovingData stores each uint expression in the int16_t x or y"
@@ -271,7 +272,6 @@ pub(crate) fn rotate_airport_moving_data(
     rotation: Direction,
     num_tiles_x: u32,
     num_tiles_y: u32,
-    check: impl Fn(bool),
 ) -> AirportMovingData {
     let mut amd = AirportMovingData {
         x: 0,
@@ -280,7 +280,6 @@ pub(crate) fn rotate_airport_moving_data(
         direction: crate::direction_func::change_dir(
             orig.direction,
             DirDiff::from_underlying(rotation.to_underlying()),
-            check,
         ),
     };
     let size_x = num_tiles_x.wrapping_mul(TILE_SIZE);
@@ -371,9 +370,9 @@ pub(crate) fn get_vehicle_pos_on_build(
     let mut i = 0_u32;
     loop {
         if TileIndex::from_base((s.hangar_tile)(st, i, spec)) == hangar_tile {
-            crate::services_assert::assert_with(|| {
+            native_assert!(
                 (s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying()
-            });
+            );
             return (s.fta_position)(apc, i);
         }
         i = i.wrapping_add(1);

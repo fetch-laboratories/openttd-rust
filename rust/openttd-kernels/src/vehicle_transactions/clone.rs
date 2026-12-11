@@ -7,6 +7,7 @@ use crate::economy_type::ExpensesType;
 use crate::network_type::ClientID;
 use crate::order_type::CloneOptions;
 use crate::services::{ByteSpan, CommandCost, Cost};
+use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
 use crate::table::strings::{STR_ERROR_TOO_MANY_VEHICLES_IN_GAME, STR_ERROR_VEHICLE_IS_DESTROYED};
 use crate::tile_type::TileIndex;
@@ -357,7 +358,7 @@ unsafe fn cmd_clone_vehicle(
     loop {
         loop {
             if flags.test(DoCommandFlag::Execute) {
-                crate::services_assert::assert_with(|| w.is_some());
+                native_assert!(w.is_some());
                 // The assertion above, or the original's dereference, guards `w`.
                 let cw = w.unwrap_or_else(|| crate::services_assert::not_reached());
                 /* Find out what's the best sub type */

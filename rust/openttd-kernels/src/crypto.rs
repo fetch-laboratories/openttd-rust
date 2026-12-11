@@ -13,6 +13,7 @@ use crate::network_crypto_internal::{
     X25519_KEY_SIZE, X25519DerivedKeys, X25519Key, X25519KeyExchangeSide, X25519PublicKey,
     X25519SecretKey,
 };
+use crate::services_assert::native_check;
 use blake2::{Blake2b128, Blake2b256, Blake2b512, Digest};
 use chacha20::{
     ChaCha20Legacy, R20,
@@ -49,7 +50,7 @@ impl Hash {
             64 => Self::Long(Blake2b512::new()),
             // OpenTTD hashes only 16-, 32- and 64-byte digests.
             _ => {
-                crate::services_assert::check(false);
+                native_check!(false);
                 std::process::abort()
             }
         }

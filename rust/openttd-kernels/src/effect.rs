@@ -853,7 +853,6 @@ pub(crate) fn create_effect_vehicle_above(
 ) -> Option<EffectVehicle> {
     let shared = creation().shared;
     let world = crate::map_func::World::new(shared);
-    let check = |condition| world.check(condition);
     let safe_x = crate::math::clamp(
         x,
         0,
@@ -862,7 +861,6 @@ pub(crate) fn create_effect_vehicle_above(
             .max_x()
             .wrapping_mul(TILE_SIZE)
             .cast_signed(),
-        check,
     );
     let safe_y = crate::math::clamp(
         y,
@@ -870,7 +868,6 @@ pub(crate) fn create_effect_vehicle_above(
         crate::map_func::Map::max_y(world.size_y())
             .wrapping_mul(TILE_SIZE)
             .cast_signed(),
-        check,
     );
     create_effect_vehicle(
         x,
@@ -1253,7 +1250,7 @@ mod tests {
         });
     }
 
-    extern "C" fn unused_check(_: bool) {
+    extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         std::process::abort();
     }
     static ALLOCATED: std::sync::atomic::AtomicPtr<VehicleRecord> =

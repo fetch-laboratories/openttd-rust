@@ -19,6 +19,7 @@ use crate::bitmath_func::{gb_u8, has_bit};
 use crate::direction_func::xyns_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
+use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
 
 /* Bit field layout of m5 for water tiles. */
@@ -180,10 +181,10 @@ fn get_water_class(m: &TileTypeAccess, t: TileIndex) -> Option<WaterClass> {
     if m.assertions() {
         let probe = m.without_native_assert();
         if let Some(fields) = probe.require_range(t) {
-            m.check(has_tile_water_class_from_fields(&fields))?;
+            native_check!(in m, has_tile_water_class_from_fields(&fields))?;
             return Some(WaterClass(gb_u8(fields.m1(), 5, 2)));
         }
-        m.check(has_tile_water_class_slow(m, t)?)?;
+        native_check!(in m, has_tile_water_class_slow(m, t)?)?;
     }
     Some(WaterClass(gb_u8(m.fields(t)?.m1(), 5, 2)))
 }
@@ -310,14 +311,14 @@ impl World<'_> {
     /// `GetShipDepotAxis`: get the axis of the ship depot.
     #[inline]
     pub(crate) fn get_ship_depot_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.is_ship_depot_tile(t));
+        native_assert!(self.assertions() => self.is_ship_depot_tile(t));
         Axis::from_underlying(gb_u8(Self::byte(self.types.m5(t)), WBL_DEPOT_AXIS, 1))
     }
 
     /// `GetShipDepotPart`: get the part of a ship depot.
     #[inline]
     pub(crate) fn get_ship_depot_part(&self, t: TileIndex) -> DepotPart {
-        self.assert_with(|| self.is_ship_depot_tile(t));
+        native_assert!(self.assertions() => self.is_ship_depot_tile(t));
         DepotPart(gb_u8(Self::byte(self.types.m5(t)), WBL_DEPOT_PART, 1))
     }
 
@@ -327,7 +328,6 @@ impl World<'_> {
         xyns_to_diag_dir(
             self.get_ship_depot_axis(t),
             u32::from(self.get_ship_depot_part(t).0),
-            |ok| self.check(ok),
         )
     }
 
@@ -339,16 +339,13 @@ impl World<'_> {
         } else {
             -1
         })
-        .wrapping_mul(
-            self.dimensions
-                .offs_by_axis(self.get_ship_depot_axis(t), |ok| self.check(ok)),
-        )
+        .wrapping_mul(self.dimensions.offs_by_axis(self.get_ship_depot_axis(t)))
     }
 
     /// `GetShipDepotNorthTile`: get the most northern tile of a ship depot.
     #[inline]
     pub(crate) fn get_ship_depot_north_tile(&self, t: TileIndex) -> TileIndex {
-        self.assert_with(|| self.is_ship_depot(t));
+        native_assert!(self.assertions() => self.is_ship_depot(t));
         let tile2 = self.get_other_ship_depot_tile(t);
 
         if t < tile2 { t } else { tile2 }
@@ -363,7 +360,7 @@ impl World<'_> {
     /// `GetLockDirection`: get the direction of the water lock.
     #[inline]
     pub(crate) fn get_lock_direction(&self, t: TileIndex) -> DiagDirection {
-        self.assert_with(|| self.is_lock(t));
+        native_assert!(self.assertions() => self.is_lock(t));
         DiagDirection::from_underlying(gb_u8(
             Self::byte(self.types.m5(t)),
             WBL_LOCK_ORIENT_BEGIN,
@@ -374,7 +371,7 @@ impl World<'_> {
     /// `GetLockPart`: get the part of a lock.
     #[inline]
     pub(crate) fn get_lock_part(&self, t: TileIndex) -> LockPart {
-        self.assert_with(|| self.is_lock(t));
+        native_assert!(self.assertions() => self.is_lock(t));
         LockPart(gb_u8(
             Self::byte(self.types.m5(t)),
             WBL_LOCK_PART_BEGIN,
@@ -421,8 +418,7 @@ mod tests {
         unsafe_code,
         reason = "the handler's write to the test's live tile backing"
     )]
-    extern "C" fn returning_assert(ok: bool) {
-        assert!(!ok);
+    extern "C" fn returning_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         let calls = ASSERTS.get() + 1;
         ASSERTS.set(calls);
         let tile = MUTATE.get();
@@ -447,6 +443,12 @@ mod tests {
         reason = "the test's raw map access and its writes to the live tile backing"
     )]
     fn water_class_returning_assertions_keep_short_circuit_observations() {
+        if crate::services_assert::isolate_test_check(
+            "water_map::tests::water_class_returning_assertions_keep_short_circuit_observations",
+            returning_assert,
+        ) {
+            return;
+        }
         let mut base = std::array::from_fn::<_, 2, _>(|_| BaseTileLayout {
             kind: 0,
             height: 0,
@@ -485,19 +487,13 @@ mod tests {
                 }
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| has_tile_water_class(
-                        m,
-                        TileIndex::from_base(1)
-                    )),
+                    map.with_native_assert(|m| has_tile_water_class(m, TileIndex::from_base(1))),
                     Some(TileType::from_underlying(kind) != TileType::MP_CLEAR)
                 );
                 assert_eq!(ASSERTS.get(), if assertions { checks } else { 0 });
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| get_water_class(
-                        m,
-                        TileIndex::from_base(1)
-                    )),
+                    map.with_native_assert(|m| get_water_class(m, TileIndex::from_base(1))),
                     Some(WaterClass::from_underlying(1))
                 );
                 assert_eq!(
@@ -514,10 +510,7 @@ mod tests {
                 MUTATE.set(base_pointer.wrapping_add(1));
                 ASSERTS.set(0);
                 assert_eq!(
-                    map.with_native_assert(returning_assert, |m| get_water_class(
-                        m,
-                        TileIndex::from_base(1)
-                    )),
+                    map.with_native_assert(|m| get_water_class(m, TileIndex::from_base(1))),
                     Some(WaterClass::from_underlying(2))
                 );
                 MUTATE.set(std::ptr::null_mut());
@@ -532,10 +525,6 @@ mod plain_water_tests {
     use super::LockPart;
     use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
     use crate::tile_type::TileIndex;
-
-    extern "C" fn no_failed_check(condition: bool) {
-        assert!(condition, "no native assertion fails on these tiles");
-    }
 
     /// A 4x4 map whose tiles 0 to 9 hold the type, m1 and m5 bytes the pinned
     /// `water_map.h` tile makers write: clear land (`MP_CLEAR`, 0x00); `MakeSea` and
@@ -591,7 +580,6 @@ mod plain_water_tests {
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: no_failed_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED

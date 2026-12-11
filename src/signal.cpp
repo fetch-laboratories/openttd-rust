@@ -25,7 +25,6 @@
 #include "rust/signal_ffi.h"
 #include "rust/command_services_ffi.h"
 #include "rust/command_cost_services.h"
-#include "rust/services_assert.h"
 #include "rust/services_rail.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
@@ -36,7 +35,6 @@ static const OpenTTDSignalServices _signal_services{
 #else
 	.assertions = false,
 #endif
-	.assert_condition = RustAssertCondition,
 };
 
 const OpenTTDSignalServices &GetRustSignalServices() noexcept
@@ -64,7 +62,3 @@ void SetSignalsOnBothDir(TileIndex tile, Track track, Owner owner)
 {
 	openttd_rust_signal_both(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services, tile.base(), track, owner.base());
 }
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDSignalServices.hpp"
-bool CheckAbi_signal() { return AbiServicesComplete(_signal_services); }

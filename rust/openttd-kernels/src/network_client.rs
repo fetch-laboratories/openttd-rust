@@ -8,12 +8,13 @@ use crate::debug::debug;
 use crate::error::{WarningLevel, show_error_message};
 use crate::network_connection::ClientInfo;
 use crate::network_frame::Services as FrameServices;
-use crate::network_frame::{packet_check, packet_new, packet_send, packet_send_string};
+use crate::network_frame::{packet_new, packet_send, packet_send_string};
 use crate::network_internal::{NetworkJoinStatus, get_network_error_msg, network_text_message};
 use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
+use crate::services_assert::native_check;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
@@ -177,8 +178,8 @@ pub(crate) fn send_join(s: &Services, f: &FrameServices) -> NetworkRecvStatus {
     );
 
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_JOIN);
-    packet_send_string(f, &mut p, (s.revision)());
-    p.send_uint32((f.connection.newgrf_version)(), packet_check(f));
+    packet_send_string(&mut p, (s.revision)());
+    p.send_uint32((f.connection.newgrf_version)());
     packet_send(f, my_client, &mut p);
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -190,8 +191,8 @@ pub(crate) fn send_identify(s: &Services, f: &FrameServices) -> NetworkRecvStatu
 
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_IDENTIFY);
-    packet_send_string(f, &mut p, (s.client_name)()); // Client name
-    p.send_uint8(join_company(s).base(), packet_check(f)); // PlayAs
+    packet_send_string(&mut p, (s.client_name)()); // Client name
+    p.send_uint8(join_company(s).base()); // PlayAs
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -235,7 +236,7 @@ pub(crate) fn send_error(f: &FrameServices, errorno: NetworkErrorCode) -> Networ
     let my_client = (f.client_game)();
     let mut p = packet_new(f, my_client, PacketGameType::PACKET_CLIENT_ERROR);
 
-    p.send_uint8(errorno.to_underlying(), packet_check(f));
+    p.send_uint8(errorno.to_underlying());
     packet_send(f, my_client, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
 }
@@ -349,7 +350,6 @@ pub(crate) fn receive_server_error(
                     state: p,
                     services: f.packet,
                 },
-                packet_check(f),
                 crate::network_config::NETWORK_CHAT_LENGTH,
                 StringValidationSettings::from_element(
                     StringValidationSetting::ReplaceWithQuestionMark,
@@ -913,15 +913,12 @@ pub(crate) fn close_connection(
     game: *mut socket::GameSocket,
     status: NetworkRecvStatus,
 ) -> NetworkRecvStatus {
-    crate::movement::native_assert(
-        f.command.company.shared,
-        status != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY,
-    );
+    native_check!(status != NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY);
     if socket::pending(game) {
         return status;
     }
 
-    crate::movement::native_assert(f.command.company.shared, (f.tcp.valid)(socket::tcp(game)));
+    native_check!((f.tcp.valid)(socket::tcp(game)));
 
     if !crate::network_frame::socket_has_quit(f, game) {
         debug!(
@@ -1317,11 +1314,7 @@ mod tests {
     fn server_error_shows_the_original_string_and_kick_detail() {
         use crate::news_func::testing::{Effect, Param, encoded, take};
         use crate::table::strings;
-        extern "C" fn holds(condition: bool) {
-            assert!(condition);
-        }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            native_assert: holds,
             ..crate::test_tables::MOVEMENT
         }));
         let shared = Box::leak(Box::new(crate::services::Services {
@@ -1419,8 +1412,8 @@ mod tests {
 
     #[test]
     fn each_newgrf_checksum_starts_empty() {
-        extern "C" fn assert_condition(condition: bool) {
-            assert!(condition);
+        extern "C" fn no_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("a native assertion failed");
         }
         extern "C" fn check(id: u32, hash: *const u8) -> bool {
             let hash = unsafe { std::slice::from_raw_parts(hash, crate::md5::MD5_HASH_BYTES) };
@@ -1438,7 +1431,7 @@ mod tests {
         }
         if crate::services_assert::isolate_test_check(
             "network_client::tests::each_newgrf_checksum_starts_empty",
-            assert_condition,
+            no_failure,
         ) {
             return;
         }

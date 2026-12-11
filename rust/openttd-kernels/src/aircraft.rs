@@ -40,6 +40,7 @@ use crate::order_type::{
 };
 use crate::script_event_types::{CrashReason, ScriptEvent};
 use crate::services::Services;
+use crate::services_assert::{native_assert, native_check};
 use crate::sound_type::{ORIGINAL_SAMPLE_COUNT, SoundFx, SoundID};
 use crate::station::Station;
 use crate::station_type::StationHadVehicleOfType;
@@ -276,7 +277,7 @@ impl Vehicle {
     /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
     /// with `Aircraft::From`'s type assertion.
     pub(crate) fn from_vehicle(v: VehicleRef, id: VehicleID) -> Self {
-        crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
+        native_assert!(v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
         Self::of(v, id)
     }
     fn base(self) -> VehicleRef {
@@ -514,11 +515,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         }
         result
     }
-    /// The native assertion.
-    #[inline]
-    fn check(&self, condition: bool) {
-        self.map.check(condition);
-    }
     fn dims(&self) -> Map {
         self.map.dimensions
     }
@@ -531,9 +527,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 .wrapping_mul(TILE_SIZE)
                 .cast_signed(),
         )
-    }
-    fn clamp(&self, a: i32, min: i32, max: i32) -> i32 {
-        crate::math::clamp(a, min, max, |c| self.check(c))
     }
     /// `TileVirtXY(x, y)` of `int` coordinates.
     fn tile_virt_xy(&self, x: i32, y: i32) -> TileIndex {
@@ -743,8 +736,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         crate::vehicle::get_new_vehicle_pos(v.base(), self.dims())
     }
     /// `GetDirectionTowards(v, x, y)`.
-    fn get_direction_towards(&self, v: Vehicle, x: i32, y: i32) -> Direction {
-        crate::vehicle::get_direction_towards(v.base(), x, y, |c| self.check(c))
+    fn get_direction_towards(v: Vehicle, x: i32, y: i32) -> Direction {
+        crate::vehicle::get_direction_towards(v.base(), x, y)
     }
     fn random(&self) -> u32 {
         Self::call(|| self.ss.random())
@@ -955,7 +948,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let destination = Self::order_destination(v);
         let st = Self::station_get(destination);
 
-        self.check(!st.is_null());
+        native_check!(!st.is_null());
 
         /* only goto depot if the target airport has a depot */
         if Self::airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
@@ -1112,8 +1105,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let u = next_part(b);
 
         let (max_x, max_y) = self.map_max_xy();
-        let safe_x = self.clamp(x, 0, max_x);
-        let mut safe_y = self.clamp(y.wrapping_sub(1), 0, max_y);
+        let safe_x = crate::math::clamp(x, 0, max_x);
+        let mut safe_y = crate::math::clamp(y.wrapping_sub(1), 0, max_y);
         u.set_x_pos(x);
         u.set_y_pos(
             y.wrapping_sub(
@@ -1123,7 +1116,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             ),
         );
 
-        safe_y = self.clamp(u.y_pos(), 0, max_y);
+        safe_y = crate::math::clamp(u.y_pos(), 0, max_y);
         u.set_z_pos(self.get_slope_pixel_z(safe_x, safe_y));
         Self::call(|| unsafe { (self.leaves.copy_sprite)(u, b) }); // the shadow is never coloured
 
@@ -1301,8 +1294,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// This function is needed because aircraft can leave the mapborders.
     fn get_tile_height_below_aircraft(&self, v: VehicleRef) -> i32 {
         let (max_x, max_y) = self.map_max_xy();
-        let safe_x = self.clamp(v.x_pos(), 0, max_x);
-        let safe_y = self.clamp(v.y_pos(), 0, max_y);
+        let safe_x = crate::math::clamp(v.x_pos(), 0, max_x);
+        let safe_y = crate::math::clamp(v.y_pos(), 0, max_y);
         crate::tile_map::tile_height_in(&self.map, self.tile_virt_xy(safe_x, safe_y))
             .wrapping_mul(TILE_HEIGHT)
             .cast_signed()
@@ -1378,8 +1371,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         let aircraft_middle_altitude = (aircraft_min_altitude + aircraft_max_altitude) / 2;
 
         /* If those assumptions would be violated, aircraft would behave fairly strange. */
-        self.check(aircraft_min_altitude < aircraft_middle_altitude);
-        self.check(aircraft_middle_altitude < aircraft_max_altitude);
+        native_check!(aircraft_min_altitude < aircraft_middle_altitude);
+        native_check!(aircraft_middle_altitude < aircraft_max_altitude);
 
         // SAFETY: The flags belong to the live aircraft or disaster owner; no callback
         // runs between this load and the store below.
@@ -1433,7 +1426,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// the airport is approached.
     fn aircraft_get_entry_point(&self, v: Vehicle, apc: *const c_void, rotation: Direction) -> u8 {
         /* assert(v != nullptr) holds by the type of v. */
-        self.check(!apc.is_null());
+        native_check!(!apc.is_null());
 
         /* In the case the station doesn't exit anymore, set target tile 0.
          * It doesn't hurt much, aircraft will go to next order, nearest hangar
@@ -1480,15 +1473,9 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 DiagDirection::DIAGDIR_SE
             }
         };
-        let check = |c| self.check(c);
         dir = change_diag_dir(
             dir,
-            diag_dir_difference(
-                DiagDirection::DIAGDIR_NE,
-                dir_to_diag_dir(rotation, check),
-                check,
-            ),
-            check,
+            diag_dir_difference(DiagDirection::DIAGDIR_NE, dir_to_diag_dir(rotation)),
         );
         self.entry_points(apc, dir)
     }
@@ -1563,7 +1550,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             rotation,
             size_x,
             size_y,
-            |c| self.check(c),
         );
 
         let x = self
@@ -1697,12 +1683,10 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             return true;
         }
 
-        let check = |c| self.check(c);
-
         /* At final pos? */
         if dist == 0 {
             /* Change direction smoothly to final direction. */
-            let dirdiff = dir_difference(amd.direction, b.direction(), check);
+            let dirdiff = dir_difference(amd.direction, b.direction());
             /* if distance is 0, and plane points in right direction, no point in calling
              * UpdateAircraftSpeed(). So do it only afterwards */
             if dirdiff == DirDiff::DIRDIFF_SAME {
@@ -1721,7 +1705,6 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 } else {
                     DirDiff::DIRDIFF_45RIGHT
                 },
-                check,
             ));
             b.set_cur_speed(b.cur_speed() >> 1);
 
@@ -1804,7 +1787,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 } else {
                     /* Turn. Do it slowly if in the air. */
                     let newdir =
-                        self.get_direction_towards(v, x + i32::from(amd.x), y + i32::from(amd.y));
+                        Self::get_direction_towards(v, x + i32::from(amd.x), y + i32::from(amd.y));
                     if newdir != b.direction() {
                         if amd.flags.test(AirportMovingDataFlag::SLOW_TURN)
                             && v.number_consecutive_turns() < 8
@@ -1891,7 +1874,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     && !st.is_null()
                 {
                     /* HasHangar() runs only where the native build asserts. */
-                    self.map.assert_with(|| Self::airport_has_hangar(st));
+                    native_assert!(self.map.assertions() => Self::airport_has_hangar(st));
                     let runtime = crate::newgrf_airport::runtime();
                     let hangar_tile = TileIndex::from_base(Self::call(|| {
                         (runtime.hangar_tile)(st.cast(), 0, Self::airport_spec(st))
@@ -1922,7 +1905,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     }
 
                     /* We're not flying below our destination, right? */
-                    self.check(airport_z <= z);
+                    native_check!(airport_z <= z);
                     let t = 1_u32.max(dist.wrapping_sub(4)).cast_signed();
                     let delta = z - airport_z;
 
@@ -1971,8 +1954,8 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         if v.crashed_counter() < 500 && st.is_null() && v.crashed_counter().is_multiple_of(3) {
             let (max_x, max_y) = self.map_max_xy();
             let z = self.get_slope_pixel_z(
-                self.clamp(b.x_pos(), 0, max_x),
-                self.clamp(b.y_pos(), 0, max_y),
+                crate::math::clamp(b.x_pos(), 0, max_x),
+                crate::math::clamp(b.y_pos(), 0, max_y),
             );
             b.set_z_pos(b.z_pos() - 1);
             if b.z_pos() <= z {
@@ -1994,13 +1977,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                     DirDiff::DIRDIFF_45RIGHT,
                 ];
 
-                b.set_direction(change_dir(
-                    b.direction(),
-                    DELTA[gb(r, 16, 2) as usize],
-                    |c| {
-                        self.check(c);
-                    },
-                ));
+                b.set_direction(change_dir(b.direction(), DELTA[gb(r, 16, 2) as usize]));
                 self.set_aircraft_position(v, b.x_pos(), b.y_pos(), b.z_pos());
                 r = self.random();
                 Self::create_effect_vehicle_rel(
@@ -2796,7 +2773,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 v.pos(),
                 i32::from(nofelements) - 1
             );
-            self.check(v.pos() < nofelements);
+            native_check!(v.pos() < nofelements);
         }
 
         let mut current = self.layout(apc, v.pos());
@@ -2950,7 +2927,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// it. `i` is the first terminal to examine and `last_terminal` the terminal number to
     /// stop examining. Returns whether a terminal or helipad has been found and assigned.
     fn free_terminal(&self, v: Vehicle, mut i: u8, last_terminal: u8) -> bool {
-        self.check(usize::from(last_terminal) <= AIRPORT_TERMINAL_MAPPING.len());
+        native_check!(usize::from(last_terminal) <= AIRPORT_TERMINAL_MAPPING.len());
         let st = Self::station_get(v.targetairport());
         while i < last_terminal {
             let mapping = &AIRPORT_TERMINAL_MAPPING[usize::from(i)];
@@ -3200,7 +3177,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `v->target_airport` is a valid station with airport, null if invalid.
     fn get_target_airport_if_valid(&self, v: Vehicle) -> *const Station {
         target_airport_if_valid(
-            || self.check(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT),
+            || native_check!(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT),
             || self.station_get_if_valid(v.targetairport()),
             |st| self.airport_tile(st),
         )
@@ -3227,7 +3204,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if !is_normal_aircraft(v.base().subtype()) || v.targetairport() != index {
                 continue;
             }
-            self.check(v.state() == AirportMovementStates::FLYING.to_underlying());
+            native_check!(v.state() == AirportMovementStates::FLYING.to_underlying());
 
             /* The aircraft is heading to a hangar, but the new station doesn't have one,
              * or the aircraft can't land on the new station. Cancel current order. */
@@ -3295,7 +3272,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
 /// `Aircraft::IsInDepot`, which is also an aircraft's `Vehicle::IsChainInDepot`.
 pub(crate) fn is_in_depot(v: VehicleRef) -> bool {
-    crate::services_assert::assert_with(|| is_primary_vehicle(v.subtype()));
+    native_assert!(is_primary_vehicle(v.subtype()));
     vehstatus_test(v, VehState::Hidden)
         && crate::station_map::is_hangar_tile(v.tile(), crate::newgrf_airport::runtime())
 }
@@ -3324,7 +3301,7 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
 )]
 pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *const Station {
     target_airport_if_valid(
-        || crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_AIRCRAFT),
+        || native_assert!(v.vehicle_type() == VehicleType::VEH_AIRCRAFT),
         || {
             // SAFETY: A live aircraft's state; one field-sized load.
             let targetairport = unsafe { (*v.aircraft_state()).targetairport };

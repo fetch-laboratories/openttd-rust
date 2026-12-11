@@ -37,6 +37,7 @@ use crate::error::{WarningLevel, show_error_message};
 use crate::news_func::add_tile_news_item;
 use crate::news_type::NewsType;
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::EncodedString;
@@ -775,7 +776,7 @@ pub(crate) unsafe fn cmd_found_town(
         if !observed!((f.leaves.environment.editor)()) {
             // 't' can't be nullptr since 'random' is false outside scenedit
             let world = crate::map_func::World::new(f.shared);
-            world.assert_with(|| !random_location);
+            native_assert!(world.assertions() => !random_location);
 
             let current = CompanyID::from_base(observed!((f.shared.current_company)()));
             found_town_news(current, town.id, tile);
@@ -869,12 +870,7 @@ pub(crate) unsafe fn generate_towns(
                 .wrapping_add(f.random() & 7),
         ))
     };
-    total = crate::math::clamp(
-        total,
-        1,
-        u32::from(TownID::END.base()),
-        crate::services_assert::native_check,
-    );
+    total = crate::math::clamp(total, 1, u32::from(TownID::END.base()));
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);

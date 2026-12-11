@@ -10,6 +10,7 @@ use crate::economy_type::{ExpensesType, Price};
 use crate::engine_type::EngineID;
 use crate::engine_type::RailVehicleTypes;
 use crate::services::CommandCost;
+use crate::services_assert::native_assert;
 use crate::table::strings::{
     STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT, STR_ERROR_VEHICLE_IS_DESTROYED,
 };
@@ -54,7 +55,7 @@ pub struct Services {
 impl Services {
     /// `NOT_REACHED()`: the native fatal error; it does not return.
     fn not_reached(&self) -> ! {
-        (self.common.base.shared.not_reached)();
+        crate::services_assert::not_reached_through(self.common.base.shared.not_reached);
         std::process::abort()
     }
     /// `v->GetEngine()`.
@@ -389,7 +390,7 @@ unsafe fn refit_vehicle(
             u.set_cargo_subtype(c.vehicles, result.subtype);
             if u.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                 let w = u.next();
-                crate::services_assert::assert_with(|| w.is_some());
+                native_assert!(w.is_some());
                 // The assertion above, or the original's dereference, guards the shadow.
                 let w = w.unwrap();
                 w.set_refit_cap(w.refit_cap().min(result.mail_capacity as u16));

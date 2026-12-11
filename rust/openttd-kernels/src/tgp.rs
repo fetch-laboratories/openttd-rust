@@ -151,7 +151,7 @@ use crate::landscape_generation::{Frame, World};
 use crate::landscape_type::{BORDERFLAGS_ALL, BorderFlag, BorderFlags, LandscapeType};
 use crate::map_type::MIN_MAP_SIZE_BITS;
 use crate::services::Services;
-use crate::services_assert::{assert_with, native_check};
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use std::f64::consts::FRAC_PI_2 as M_PI_2;
 
@@ -346,7 +346,6 @@ fn get_amplitude(s: &Services, frequency: i32) -> Amplitude {
         (i32::from(tgp_get_max_height(s)) - height_range) / height_range,
         0,
         1,
-        native_check,
     ) * amplitude
 }
 
@@ -363,7 +362,7 @@ fn is_valid_xy(hm: &HeightMap, x: i32, y: i32) -> bool {
     reason = "AllocHeightMap stores the uint Map::SizeX() and Map::SizeY() in int members and static_cast<size_t>s them"
 )]
 fn alloc_height_map(hm: &mut HeightMap, s: &Services) {
-    assert_with(|| hm.h.is_empty());
+    native_assert!(hm.h.is_empty());
 
     let map = crate::map_func::World::new(s);
     hm.size_x = map.dimensions.size_x() as i32;
@@ -412,7 +411,7 @@ fn random_height(s: &Services, r_max: Amplitude) -> Height {
 )]
 fn height_map_generate(hm: &mut HeightMap, s: &Services) {
     // Trying to apply noise to uninitialized height map
-    assert_with(|| !hm.h.is_empty());
+    native_assert!(!hm.h.is_empty());
 
     let start = (MAX_TGP_FREQUENCIES - s.map().log_x.min(s.map_log_y()) as i32).max(0);
     let mut first = true;
@@ -531,8 +530,8 @@ fn height_map_get_min_max_avg(hm: &mut HeightMap) -> (Height, Height, Height) {
 fn height_map_make_histogram(hm: &HeightMap, h_min: Height, h_max: Height, hist_buf: &mut [i32]) {
     // Count the heights and fill the histogram
     for &h in &hm.h {
-        assert_with(|| h >= h_min);
-        assert_with(|| h <= h_max);
+        native_assert!(h >= h_min);
+        native_assert!(h <= h_max);
         hist_buf[(i32::from(h) - i32::from(h_min)) as usize] += 1;
     }
 }
@@ -676,8 +675,7 @@ fn height_map_curves(hm: &mut HeightMap, s: &Services, level: u32) {
     // Set up a grid to choose curve maps based on location; attempt to get a somewhat square grid
     let factor = (hm.size_x as f32 / hm.size_y as f32).sqrt();
     // `(uint)Clamp((int)(side + 0.5), 1, 128)` of each float side of the grid.
-    let grid =
-        |side: f32| crate::math::clamp((f64::from(side) + 0.5) as i32, 1, 128, native_check) as u32;
+    let grid = |side: f32| crate::math::clamp((f64::from(side) + 0.5) as i32, 1, 128) as u32;
     let sx = grid((1_i32 << level) as f32 * factor);
     let sy = grid((1_i32 << level) as f32 / factor);
     let mut c = vec![0_u8; sx as usize * sy as usize];
@@ -767,7 +765,7 @@ fn height_map_curves(hm: &mut HeightMap, s: &Services, level: u32) {
                         break;
                     }
                 }
-                assert_with(|| found);
+                native_assert!(found);
             }
 
             // Apply interpolation of curve map results.
@@ -955,7 +953,7 @@ fn height_map_smooth_coast_in_direction(
 
     let mut h_prev = i2h(1);
 
-    assert_with(|| is_valid_xy(hm, org_x, org_y));
+    native_assert!(is_valid_xy(hm, org_x, org_y));
 
     // Search for the coast (first non-water tile)
     let (mut x, mut y, mut ed) = (org_x, org_y, 0); // ed: coast distance from edge
@@ -1241,12 +1239,7 @@ pub(crate) fn generate_terrain_perlin(world: &World<'_>, frame: *mut Frame) -> b
     let hm = unsafe { &mut *HEIGHT_MAP.get() };
     for y in 0..hm.size_y {
         for x in 0..hm.size_x {
-            let height = crate::math::clamp(
-                h2i(*hm.height(x as u32, y as u32)),
-                0,
-                max_height,
-                native_check,
-            );
+            let height = crate::math::clamp(h2i(*hm.height(x as u32, y as u32)), 0, max_height);
             tgen_set_tile_height(
                 world,
                 &view,
@@ -1266,10 +1259,8 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn count_failed_check(condition: bool) {
-        if !condition {
-            FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
-        }
+    extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
     }
 
     /// `AllocHeightMap` asserts that the height map is empty (`tgp.cpp:328`), and

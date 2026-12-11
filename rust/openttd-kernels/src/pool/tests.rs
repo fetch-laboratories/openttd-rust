@@ -107,9 +107,6 @@ unsafe extern "C" fn post(context: *mut c_void, index: usize) {
         }
     }
 }
-unsafe extern "C" fn assertion(_: *mut c_void, condition: bool) {
-    assert!(condition);
-}
 struct Fixture {
     context: Box<Context>,
     pool: Box<PoolCore>,
@@ -124,7 +121,6 @@ impl Fixture {
             set_index,
             destroy,
             post_destructor: post,
-            assertion,
         };
         let mut pool = PoolCore::new(
             PoolConfig {

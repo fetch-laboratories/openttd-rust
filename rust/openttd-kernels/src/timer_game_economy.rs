@@ -23,6 +23,7 @@
 
 use crate::openttd::GameMode;
 use crate::pool::PoolId;
+use crate::services_assert::native_assert;
 use crate::timer_game_common::{
     self as common, ClockServices, ConsoleException, DateFract, Day, Month, TElapsed, Trigger,
 };
@@ -111,7 +112,7 @@ pub fn convert_ymd_to_date(
 /// `TimerGameEconomy::SetDate`: set the date; `fract` is the number of ticks that have passed on
 /// this date.
 pub fn set_date(services: &ClockServices, date: EconomyDate, fract: DateFract) {
-    crate::services_assert::assert_with(|| i32::from(fract) < DAY_TICKS);
+    native_assert!(i32::from(fract) < DAY_TICKS);
 
     common::set_economy_date(date);
     common::set_economy_date_fract(fract);
@@ -174,7 +175,7 @@ pub(crate) fn elapsed(
     delta: TElapsed,
     console_exception: *mut ConsoleException,
 ) -> bool {
-    crate::services_assert::assert_with(|| delta == 1);
+    native_assert!(delta == 1);
 
     if crate::session::game_mode() == GameMode::GM_MENU {
         return false;

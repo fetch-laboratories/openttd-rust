@@ -6,6 +6,7 @@
  */
 
 //! Inline helpers of `town_map.h` over the typed house map services.
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::town::house::HouseServices;
 
@@ -14,7 +15,7 @@ use crate::town::house::HouseServices;
 /// One observation reads `IsHouseCompleted(t)` and, for a completed house, `t.m5()`.
 pub fn increment_house_age(s: &crate::services::Services, h: &HouseServices, t: TileIndex) {
     let world = crate::map_func::World::new(s);
-    world.assert_with(|| crate::tile_map::is_tile_type(s, t, crate::tile_type::TileType::MP_HOUSE));
+    native_assert!(world.assertions() => crate::tile_map::is_tile_type(s, t, crate::tile_type::TileType::MP_HOUSE));
     let house = (h.age)(t.base());
     if house.completed && house.age < 0xFF {
         (h.set_age)(t.base(), house.age + 1);

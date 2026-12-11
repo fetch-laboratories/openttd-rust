@@ -40,6 +40,7 @@ use crate::newgrf_spritegroup::{
 use crate::newgrf_station::{clamp_build_date, commands, stations};
 use crate::road_type::{RoadTramType, RoadType};
 use crate::services::Services as Shared;
+use crate::services_assert::native_assert;
 use crate::station::BaseStation;
 use crate::station_cmd::RoadSpec;
 use crate::station_map::get_custom_road_stop_spec_index;
@@ -1142,7 +1143,7 @@ pub(crate) fn trigger_road_stop_animation(
     trigger: StationAnimationTrigger,
     cargo_type: CargoType,
 ) {
-    crate::services_assert::assert_with(|| !st.is_null());
+    native_assert!(!st.is_null());
 
     let s = services();
 
@@ -1219,7 +1220,7 @@ pub(crate) fn trigger_road_stop_randomisation(
     trigger: StationRandomTrigger,
     cargo_type: CargoType,
 ) {
-    crate::services_assert::assert_with(|| !st.is_null());
+    native_assert!(!st.is_null());
 
     let s = services();
 

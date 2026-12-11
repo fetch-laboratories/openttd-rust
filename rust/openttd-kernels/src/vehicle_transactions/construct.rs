@@ -12,6 +12,7 @@ use crate::company_type::CompanyID;
 use crate::engine::Lifecycle;
 use crate::engine_type::AircraftSubTypeBits;
 use crate::services::CommandCost;
+use crate::services_assert::native_assert;
 use crate::station::Station;
 use crate::station_type::StationID;
 use crate::table::strings::STR_ERROR_DEPOT_WRONG_DEPOT_TYPE;
@@ -88,9 +89,9 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     let engine = e;
     (r.common.vehicles.write_spritenum)(v, engine.road_veh_info().image_index());
     v.set_cargo_type(r.common.vehicles, engine.get_default_cargo_type());
-    crate::services_assert::assert_with(|| {
-        is_valid_cargo_type(v.cargo_type(r.common.vehicles.newgrf()))
-    });
+    native_assert!(is_valid_cargo_type(
+        v.cargo_type(r.common.vehicles.newgrf())
+    ));
     v.set_cargo_cap(u16::from(engine.road_veh_info().capacity()));
     v.set_refit_cap(0);
     v.set_last_station_visited(StationID::INVALID);
@@ -210,7 +211,7 @@ pub(crate) unsafe fn cmd_build_aircraft(
     v.set_refit_cap(0);
     u.set_refit_cap(0);
     v.set_cargo_type(c.vehicles, engine.get_default_cargo_type());
-    crate::services_assert::assert_with(|| is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf())));
+    native_assert!(is_valid_cargo_type(v.cargo_type(c.vehicles.newgrf())));
     let mail =
         crate::cargo_registry::get_cargo_type_by_label(crate::cargo_type::CargoLabel::CT_MAIL);
     if is_valid_cargo_type(mail) {

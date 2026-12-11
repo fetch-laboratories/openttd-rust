@@ -32,6 +32,7 @@ use crate::news_func::{add_industry_news_item, add_tile_news_item};
 use crate::news_type::NewsType;
 use crate::random_func::chance16_i;
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_assert;
 use crate::sound_type::SoundFx;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
@@ -534,9 +535,10 @@ impl Services {
         // SAFETY: The resolver table lives for the process.
         unsafe { &*self.resolver }
     }
-    /// `assert(condition)`: evaluates the condition only where the native build asserts.
-    pub(crate) fn assert_with(&self, condition: impl FnOnce() -> bool) {
-        crate::map_func::World::new(self.shared()).assert_with(condition);
+    /// Whether the native build asserts, read from this entry's map descriptor: the policy
+    /// of `native_assert!(s.assertions() => …)`.
+    pub(crate) fn assertions(&self) -> bool {
+        crate::map_func::World::new(self.shared()).assertions()
     }
     /// Reads one catalog setting with a field-sized load at the observation point.
     fn setting<T: Copy>(
@@ -1019,14 +1021,12 @@ unsafe fn transport_industry_goods(
 /// `prod_level`. This function is only valid when not using smooth economy.
 fn recompute_production_multipliers(owner: *mut Industry, svc: &Services) {
     let indspec = spec_of(owner);
-    svc.assert_with(|| {
-        uses_original_economy(
-            crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
-                (*indspec).callback_mask
-            }),
-            svc.economy_type(),
-        )
-    });
+    native_assert!(svc.assertions() => uses_original_economy(
+        crate::newgrf_callbacks::IndustryCallbackMasks::from_base(unsafe {
+            (*indspec).callback_mask
+        }),
+        svc.economy_type(),
+    ));
     recompute_production_rates(owner);
 }
 /// The body of `Industry::RecomputeProductionMultipliers` after its assertion, which
@@ -1207,7 +1207,6 @@ fn change_industry_production(
                             gb(reg[0] as u32, 16, 8) as i32,
                             i32::from(PRODLEVEL_MINIMUM),
                             i32::from(PRODLEVEL_MAXIMUM),
-                            crate::services_assert::native_check,
                         ) as u8;
                     }
                     recalculate_multipliers = true;
@@ -1287,16 +1286,14 @@ fn change_industry_production(
                     );
                 }
                 // Prevent production to overflow or Oil Rig passengers to be over-"produced"
-                new_prod =
-                    crate::math::clamp(new_prod, 1, 255, crate::services_assert::native_check);
+                new_prod = crate::math::clamp(new_prod, 1, 255);
                 if crate::cargo_type::CargoType::from_base(unsafe { (*p).cargo })
                     == crate::cargo_registry::get_cargo_type_by_label(
                         crate::cargo_type::CargoLabel::CT_PASSENGERS,
                     )
                     && !obs.behaviour.test(IndustryBehaviour::NoPaxProdClamp)
                 {
-                    new_prod =
-                        crate::math::clamp(new_prod, 0, 16, crate::services_assert::native_check);
+                    new_prod = crate::math::clamp(new_prod, 0, 16);
                 }
                 // If override flags are set, prevent actually changing production if any was
                 // decided on
@@ -1398,7 +1395,6 @@ fn change_industry_production(
                     (i32::from((*state).prod_level) + i32::from(increment)) as u32,
                     u32::from(PRODLEVEL_MINIMUM),
                     u32::from(PRODLEVEL_MAXIMUM),
-                    crate::services_assert::native_check,
                 ) as u8;
             }
             recalculate_multipliers = true;
@@ -1680,9 +1676,9 @@ fn setup_target_count(builder: *mut Builder, s: &Services) {
         while r >= unsafe { (*builddata(b, it)).probability } {
             r -= unsafe { (*builddata(b, it)).probability };
             it = IndustryType::from_base(it.base() + 1);
-            s.assert_with(|| it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
+            native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
         }
-        s.assert_with(|| unsafe { (*builddata(b, it)).probability } > 0);
+        native_assert!(s.assertions() => unsafe { (*builddata(b, it)).probability } > 0);
         unsafe {
             (*builddata(b, it)).target_count = (*builddata(b, it)).target_count.wrapping_add(1);
         }
@@ -1699,7 +1695,7 @@ pub(crate) fn get_industry_type_count(
     it: IndustryType,
     s: &Services,
 ) -> u16 {
-    s.assert_with(|| it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
+    native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
     // SAFETY: The live builder owns the per-type registry; immediate length read.
     unsafe { (&(*builder).registry)[usize::from(it.base())].len() as u16 }
 }
@@ -1797,11 +1793,9 @@ fn try_build_new_industry(builder: *mut Builder, s: &Services) {
                 }
                 it = IndustryType::from_base(it.base() + 1);
             }
-            s.assert_with(|| {
-                it.base() < IndustryType::NUM_INDUSTRYTYPES.base()
+            native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base()
                     && unsafe { (*builddata(b, it)).target_count }
-                        > get_industry_type_count(builder, it, s)
-            });
+                        > get_industry_type_count(builder, it, s));
             it
         } else {
             forced_build
@@ -1993,13 +1987,9 @@ fn setup_farm_field_fence(
     map: Map,
     s: &Services,
 ) {
-    let world = crate::map_func::World::new(s.shared());
-    let check = |ok| world.check(ok);
-    let diff =
-        map.coordinates()
-            .offs_by_axis(other_axis(diag_dir_to_axis(side, check), check), |ok| {
-                crate::services_assert::check(ok);
-            });
+    let diff = map
+        .coordinates()
+        .offs_by_axis(other_axis(diag_dir_to_axis(side)));
     loop {
         tile = map.coordinates().wrap_to_map(tile, map.size_y);
         // The tile is a field whose neighbour in `side` is not a field with a fence in the
@@ -2057,10 +2047,7 @@ fn plant_farm_field(
         size_x as u16,
         size_y as u16,
     );
-    let world = crate::map_func::World::new(svc.shared());
-    ta.clamp_to_map(tiles, map.size_x.wrapping_mul(map.size_y), |ok| {
-        world.check(ok);
-    });
+    ta.clamp_to_map(tiles, map.size_x.wrapping_mul(map.size_y));
     if ta.w == 0 || ta.h == 0 {
         return;
     }

@@ -39,7 +39,6 @@
 #include "table/track_land.h"
 
 #include "rust/ground_ffi.h"
-#include "rust/services_assert.h"
 #include "rust/services_landscape.h"
 #include "rust/environment_services.h"
 
@@ -226,7 +225,7 @@ static const uint8_t _track_sloped_sprites[14] = {
  */
 Foundation GetRailFoundation(Slope tileh, TrackBits bits)
 {
-	return openttd_rust_rail_foundation(tileh, bits, RustAssertCondition);
+	return openttd_rust_rail_foundation(tileh, bits);
 }
 
 

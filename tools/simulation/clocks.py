@@ -1,5 +1,6 @@
 """Clock ownership: semantic DATE state and unchanged-original subscription probes."""
 
+import re
 import signal
 import subprocess
 from collections.abc import Iterator
@@ -37,10 +38,28 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     )
 
 
-def policy_cases(
-    target: Path, label: str, assertions: bool, env: dict[str, str]
-) -> None:
-    """The duplicate priority and both SetDate fractions follow the build's policy."""
+# The native policies the probes build under: `NDEBUG` alone compiles assertions out,
+# `WITH_ASSERT` alone keeps the C library's `assert`, and both together report through
+# `AssertFailedError`'s `FatalError` line, as a release build with assertions does.
+POLICIES = (
+    ("release", ("-DNDEBUG",)),
+    ("debug", ("-DWITH_ASSERT",)),
+    ("asserting-release", ("-DNDEBUG", "-DWITH_ASSERT")),
+)
+# `FatalError`'s line for a failed assertion, which the probe's sink writes to stderr.
+FATAL_ASSERTION = re.compile(rb"Assertion failed at line (\d+) of (.+?): ([^\n]*)")
+# `SetDate`'s failed assertion as each build reports it: the file that holds the
+# assertion and the text of its predicate (#997). The reference probe compiles the
+# original's `timer_game_calendar.cpp` body from `clock-bodies.inc`.
+SETDATE_CALENDAR = {
+    "reference": ("clock-bodies.inc", b"fract < Ticks::DAY_TICKS"),
+    "candidate": ("timer_game_calendar.rs", b"i32::from(fract) < DAY_TICKS"),
+}
+
+
+def policy_cases(target: Path, label: str, policy: str, env: dict[str, str]) -> None:
+    """The duplicate priority and both SetDate fractions follow the build's policy, and a
+    release build with assertions reports the failed assertion's own site and text."""
     for case in ("duplicate", "setdate-calendar", "setdate-economy"):
         run = subprocess.run(
             [target / "probe", case], env=env, capture_output=True, check=False
@@ -49,22 +68,37 @@ def policy_cases(
         # A native assertion reports its expression and aborts; without assertions
         # each case returns 0, and 2 is a SetDate that did not store its fraction.
         asserted = run.returncode == -signal.SIGABRT and b"Assertion" in run.stderr
-        if not (asserted if assertions else run.returncode == 0):
+        if not (asserted if policy != "release" else run.returncode == 0):
             raise RuntimeError(f"{label}: native {case} assertion policy differs")
+        if policy != "asserting-release":
+            continue
+        reported = FATAL_ASSERTION.search(run.stderr)
+        if reported is None:
+            raise RuntimeError(f"{label}: native {case} reports no FatalError line")
+        if case == "setdate-calendar":
+            file, expression = SETDATE_CALENDAR[label]
+            if not (
+                reported.group(2).decode().endswith(file)
+                and reported.group(3) == expression
+            ):
+                raise RuntimeError(
+                    f"{label}: SetDate reports {reported.group(0)!r}, not "
+                    f"{expression!r} at a line of {file}"
+                )
 
 
 def build_native_probes(
     folder: Path, env: dict[str, str]
-) -> Iterator[tuple[str, bool, Path]]:
-    """Compile each native clock probe in turn, yielding its label, assertions
+) -> Iterator[tuple[str, str, Path]]:
+    """Compile each native clock probe in turn, yielding its label, policy
     and folder before compiling the next, so the scenario runs each as it is
     built. Preflight's compile check builds them all and runs none (#1104)."""
     import probe
 
     out = probe.output("clock-native", folder)
-    for assertions in (False, True):
+    for policy, defines in POLICIES:
         for label, source in probe.LABELS:
-            target = out / f"{label}-{assertions}"
+            target = out / f"{label}-{policy}"
             target.mkdir(exist_ok=True)
             bodies = []
             if label == "candidate":
@@ -108,11 +142,15 @@ def build_native_probes(
                 "-std=c++20",
                 "-O2",
                 *probe.target_flags(),
-                "-DWITH_ASSERT" if assertions else "-DNDEBUG",
+                *defines,
+                # `src/error.cpp`'s `FatalError` formats with fmt, which the probe
+                # compiles header-only, as the comparison tools do.
+                "-DFMT_HEADER_ONLY",
                 "-I" + str(source / "src"),
                 "-I" + str(ROOT / "build-rust/generated-abi"),
                 "-I" + str(target),
                 str(ROOT / "tools/simulation/clocks-native.cpp"),
+                str(source / "src/error.cpp"),
                 "-pthread",
                 "-o",
                 str(target / "probe"),
@@ -122,7 +160,7 @@ def build_native_probes(
                 target / "build.log",
                 env,
             )
-            yield label, assertions, target
+            yield label, policy, target
 
 
 def probes(build: Path, folder: Path, env: dict[str, str]) -> None:
@@ -136,12 +174,12 @@ def native_probes(folder: Path, env: dict[str, str]) -> None:
     import probe
 
     expected: bytes | None = None
-    for label, assertions, target in build_native_probes(folder, env):
+    for label, policy, target in build_native_probes(folder, env):
         output = probe.execute([target / "probe"], target / "run", env=env)
         if expected is None:
             expected = output
         probe.same(expected, output, label, target)
-        policy_cases(target, label, assertions, env)
+        policy_cases(target, label, policy, env)
     if expected is None or b"CLOCK exception-snapshot-cleanup true" not in expected:
         raise RuntimeError("clock native comparison did not run")
 

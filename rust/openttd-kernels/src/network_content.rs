@@ -23,7 +23,7 @@ use crate::network_config::{
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
 use crate::packet::{self, State as PacketState};
 use crate::services::ByteSpan;
-use crate::services_assert::check;
+use crate::services_assert::native_check;
 use crate::string_services::append;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
@@ -233,10 +233,10 @@ fn on_download_complete(s: &Services, cid: ContentID) {
 }
 
 fn new_packet(s: &Services, kind: PacketContentType, limit: usize) -> PacketState {
-    unsafe { packet::new_outgoing(socket(s), s.tcp.packet, check, kind.to_underlying(), limit) }
+    unsafe { packet::new_outgoing(socket(s), s.tcp.packet, kind.to_underlying(), limit) }
 }
 fn send_packet(s: &Services, mut p: PacketState) {
-    unsafe { packet::prepare_to_send(&raw mut p, s.tcp.packet, check) };
+    unsafe { packet::prepare_to_send(&raw mut p, s.tcp.packet) };
     (s.tcp.packet_enqueue)(s.client, &raw mut p);
 }
 
@@ -253,7 +253,6 @@ fn recv_string(
                 state: p,
                 services: s.tcp.packet,
             },
-            check,
             length,
             settings,
             |bytes| {
@@ -323,13 +322,10 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
 /// `NetworkTCPSocketHandler::ReceivePacket` using the integrated TCP and packet owners.
 fn receive_packet(s: &Services) -> *mut Packet {
     match unsafe {
-        tcp::receive_packet(
-            tcp::Context {
-                services: s.tcp,
-                socket: s.client,
-            },
-            check,
-        )
+        tcp::receive_packet(tcp::Context {
+            services: s.tcp,
+            socket: s.client,
+        })
     } {
         tcp::Receive::None => std::ptr::null_mut(),
         tcp::Receive::Close => {
@@ -507,11 +503,11 @@ fn request_content_list_type(s: &Services, kind: ContentType) {
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_LIST,
         crate::network_config::COMPAT_MTU,
     );
-    p.send_uint8(kind.to_underlying(), check);
-    p.send_uint32(0xffff_ffff, check);
-    p.send_uint8(1, check);
-    p.send_string(b"vanilla", check);
-    p.send_string(unsafe { (s.content_version)().bytes() }, check);
+    p.send_uint8(kind.to_underlying());
+    p.send_uint32(0xffff_ffff);
+    p.send_uint8(1);
+    p.send_string(b"vanilla");
+    p.send_string(unsafe { (s.content_version)().bytes() });
     // Patchpacks can extend this list with a branch name and version. The BaNaNaS
     // metadata compatibility list filters that branch; web-interface listing is
     // requested through an issue at https://github.com/OpenTTD/bananas-api.
@@ -529,9 +525,9 @@ fn request_content_list_ids(s: &Services, content_ids: &[ContentID]) {
     for chunk in content_ids.chunks(MAX_CONTENT_IDS_PER_PACKET) {
         let mut p = new_packet(s, PacketContentType::PACKET_CONTENT_CLIENT_INFO_ID, TCP_MTU);
         #[allow(clippy::cast_possible_truncation)]
-        p.send_uint16(chunk.len() as u16, check);
+        p.send_uint16(chunk.len() as u16);
         for &id in chunk {
-            p.send_uint32(id.base(), check);
+            p.send_uint32(id.base());
         }
         send_packet(s, p);
     }
@@ -545,8 +541,8 @@ fn request_content_list_vector(s: &Services, cv: *mut ContentVector, send_md5sum
     connect(s);
 
     let count = (s.list_size)(cv);
-    check(count < 255);
-    check(
+    native_check!(count < 255);
+    native_check!(
         count
             < (TCP_MTU - size_of::<packet::PacketSize>() - size_of::<u8>() - size_of::<u8>())
                 / (size_of::<u8>()
@@ -565,11 +561,11 @@ fn request_content_list_vector(s: &Services, cv: *mut ContentVector, send_md5sum
     };
     let mut p = new_packet(s, kind, TCP_MTU);
     #[allow(clippy::cast_possible_truncation)]
-    p.send_uint8(count as u8, check);
+    p.send_uint8(count as u8);
     for i in 0..count {
         let ci = info((s.list_get)(cv, i));
-        p.send_uint8(ci.r#type, check);
-        p.send_uint32(ci.unique_id, check);
+        p.send_uint8(ci.r#type);
+        p.send_uint32(ci.unique_id);
         if send_md5sum {
             p.send_bytes(&ci.md5sum);
         }
@@ -647,9 +643,9 @@ fn download_selected_content_fallback(s: &Services, content: &[ContentID]) {
     for chunk in content.chunks(MAX_CONTENT_IDS_PER_PACKET) {
         let mut p = new_packet(s, PacketContentType::PACKET_CONTENT_CLIENT_CONTENT, TCP_MTU);
         #[allow(clippy::cast_possible_truncation)]
-        p.send_uint16(chunk.len() as u16, check);
+        p.send_uint16(chunk.len() as u16);
         for &id in chunk {
-            p.send_uint32(id.base(), check);
+            p.send_uint32(id.base());
         }
         send_packet(s, p);
     }
@@ -747,7 +743,6 @@ fn transfer_out(s: &Services, p: *mut PacketState) -> isize {
     let Ok(bytes) = unsafe {
         packet::transfer_out_with_limit(
             p,
-            check,
             |data, amount| Ok::<_, Infallible>((s.file_write)(data, amount) as isize),
             usize::MAX,
         )
@@ -812,7 +807,7 @@ fn on_failure(s: &Services) {
 }
 
 fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
-    check(!has_data || !data.is_empty());
+    native_check!(!has_data || !data.is_empty());
     /* Ignore any latent data coming from a connection we closed. */
     let index = with(|c| c.http_response_index);
     if index == -2 {
@@ -1297,7 +1292,6 @@ fn send_receive(s: &Services) {
                 socket: s.client,
             },
             false,
-            check,
         )
     } == tcp::Send::Close
     {

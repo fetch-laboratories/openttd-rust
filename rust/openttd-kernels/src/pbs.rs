@@ -16,9 +16,10 @@ use crate::company_type::Owner;
 use crate::direction_func::diag_dir_to_axis;
 use crate::direction_type::DiagDirection;
 use crate::follow_track::CFollowTrackT;
-use crate::map_func::{World, native_check};
+use crate::map_func::World;
 use crate::rail_type::RailTypes;
 use crate::services::{RailMapServices, Services};
+use crate::services_assert::native_assert;
 use crate::signal_type::SignalType;
 use crate::station_type::StationAnimationTrigger;
 use crate::station_type::StationRandomTrigger;
@@ -144,15 +145,9 @@ impl<'a> Pbs<'a> {
     pub(crate) fn map(self) -> crate::map_func::Map {
         self.shared().map()
     }
-    /// The native assertion on a failed condition.
-    fn check(self, condition: bool) {
-        crate::movement::native_assert(self.shared(), condition);
-    }
-    /// `assert(condition)`: evaluates the condition only where the native build asserts.
-    fn assert_with(self, condition: impl FnOnce() -> bool) {
-        if self.0.assertions {
-            self.check(condition());
-        }
+    /// Whether the native build asserts: the policy of `native_assert!(pbs.assertions() => …)`.
+    fn assertions(self) -> bool {
+        self.0.assertions
     }
 
     /// Get the reserved trackbits for any tile, regardless of type.
@@ -204,17 +199,15 @@ impl<'a> Pbs<'a> {
         let s = self.shared();
         let w = World::new(s);
         let mut tile = start;
-        let diff = self.map().tile_offs_by_diag_dir(dir, native_check);
+        let diff = self.map().tile_offs_by_diag_dir(dir);
 
-        self.assert_with(|| w.is_rail_station_tile(start));
-        self.assert_with(|| {
-            w.get_rail_station_axis(start) == diag_dir_to_axis(dir, |ok| self.check(ok))
-        });
+        native_assert!(self.assertions() => w.is_rail_station_tile(start));
+        native_assert!(self.assertions() => w.get_rail_station_axis(start) == diag_dir_to_axis(dir));
 
         loop {
             w.set_rail_station_reservation(tile, b);
             (s.mark_dirty)(tile.base());
-            tile = self.map().tile_add(tile, diff, native_check);
+            tile = self.map().tile_add(tile, diff);
             if !w.is_compatible_train_station_tile(tile, start) {
                 break;
             }
@@ -224,7 +217,7 @@ impl<'a> Pbs<'a> {
     /// `assert(HasTrack(TrackStatusToTrackBits(GetTileTrackStatus(tile, TRANSPORT_RAIL, 0)), t))`,
     /// which opens `TryReserveRailTrack` and `UnreserveRailTrack`.
     fn assert_has_track(self, tile: TileIndex, t: Track) {
-        self.assert_with(|| {
+        native_assert!(self.assertions() => {
             let bits = track_status_to_track_bits(crate::movement::get_tile_track_status(
                 self.shared(),
                 tile,
@@ -232,7 +225,7 @@ impl<'a> Pbs<'a> {
                 0,
                 DiagDirection::INVALID_DIAGDIR,
             ));
-            has_track(bits, t, |ok| self.check(ok))
+            has_track(bits, t)
         });
     }
 
@@ -360,12 +353,10 @@ impl<'a> Pbs<'a> {
     /// `IsTileType(tile, MP_RAILWAY) && HasSignalOnTrackdir(tile, trackdir) &&
     /// !IsPbsSignal(GetSignalType(tile, TrackdirToTrack(trackdir)))`: a non-PBS
     /// signal on the trackdir.
-    fn has_non_pbs_signal(self, w: &World<'_>, tile: TileIndex, trackdir: Trackdir) -> bool {
+    fn has_non_pbs_signal(w: &World<'_>, tile: TileIndex, trackdir: Trackdir) -> bool {
         w.is_tile_type(tile, TileType::MP_RAILWAY)
             && w.has_signal_on_trackdir(tile, trackdir)
-            && !crate::rail_map::is_pbs_signal(
-                w.get_signal_type(tile, trackdir_to_track(trackdir, |ok| self.check(ok))),
-            )
+            && !crate::rail_map::is_pbs_signal(w.get_signal_type(tile, trackdir_to_track(trackdir)))
     }
 
     /// Follow a reservation starting from a specific tile to the end.
@@ -386,12 +377,7 @@ impl<'a> Pbs<'a> {
         /* Start track not reserved? This can happen if two trains
          * are on the same tile. The reservation on the next tile
          * is not ours in this case, so exit. */
-        if !self.has_reserved_tracks(
-            tile,
-            track_to_track_bits(trackdir_to_track(trackdir, |ok| self.check(ok)), |ok| {
-                self.check(ok);
-            }),
-        ) {
+        if !self.has_reserved_tracks(tile, track_to_track_bits(trackdir_to_track(trackdir))) {
             crate::witness::hit(crate::witness::PBS_START_UNRESERVED);
             return PBSTileInfo {
                 tile,
@@ -401,7 +387,7 @@ impl<'a> Pbs<'a> {
         }
 
         /* Do not disallow 90 deg turns as the setting might have changed between reserving and now. */
-        let mut ft = CFollowTrackT::rail(s, Handle::NONE, o, rts);
+        let mut ft = CFollowTrackT::rail(Handle::NONE, o, rts);
         while ft.follow(s, tile, trackdir) {
             let reserved = ft.new_td_bits
                 & track_bits_to_trackdir_bits(self.get_reserved_trackbits(ft.new_tile));
@@ -410,7 +396,7 @@ impl<'a> Pbs<'a> {
             if reserved == TrackdirBits::TRACKDIR_BIT_NONE {
                 if ft.is_station {
                     /* Check skipped station tiles as well, maybe our reservation ends inside the station. */
-                    let diff = self.map().tile_offs_by_diag_dir(ft.exitdir, native_check);
+                    let diff = self.map().tile_offs_by_diag_dir(ft.exitdir);
                     while {
                         let skipped = ft.tiles_skipped;
                         ft.tiles_skipped = ft.tiles_skipped.wrapping_sub(1);
@@ -419,9 +405,7 @@ impl<'a> Pbs<'a> {
                         ft.new_tile = ft.new_tile - diff;
                         if w.has_station_reservation(ft.new_tile) {
                             tile = ft.new_tile;
-                            trackdir = diag_dir_to_diag_trackdir(ft.exitdir, |ok| {
-                                self.check(ok);
-                            });
+                            trackdir = diag_dir_to_diag_trackdir(ft.exitdir);
                             crate::witness::hit(crate::witness::PBS_PLATFORM_INTERIOR);
                             break;
                         }
@@ -431,7 +415,7 @@ impl<'a> Pbs<'a> {
             }
 
             /* Can't have more than one reserved trackdir */
-            let new_trackdir = find_first_trackdir(reserved, |ok| self.check(ok));
+            let new_trackdir = find_first_trackdir(reserved);
 
             /* One-way signal against us. The reservation can't be ours as it is not
              * a safe position from our direction and we can never pass the signal. */
@@ -462,7 +446,7 @@ impl<'a> Pbs<'a> {
                 break;
             }
             /* Non-pbs signal? Reservation can't continue. */
-            if self.has_non_pbs_signal(&w, tile, trackdir) {
+            if Self::has_non_pbs_signal(&w, tile, trackdir) {
                 break;
             }
         }
@@ -488,7 +472,7 @@ impl<'a> Pbs<'a> {
             if t.track() == TrackBits::TRACK_BIT_WORMHOLE
                 || has_bit(
                     t.track().to_underlying(),
-                    trackdir_to_track(info.res.trackdir, |ok| self.check(ok)).to_underlying(),
+                    trackdir_to_track(info.res.trackdir).to_underlying(),
                 )
             {
                 let t = t.first();
@@ -518,9 +502,7 @@ impl<'a> Pbs<'a> {
     ) -> PBSTileInfo {
         let s = self.shared();
         let w = World::new(s);
-        self.assert_with(|| {
-            v.vehicle().vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
-        });
+        native_assert!(self.assertions() => v.vehicle().vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN);
 
         let tile = v.vehicle().tile();
         let trackdir = crate::train::get_vehicle_trackdir(self.train(), s, v);
@@ -563,13 +545,11 @@ impl<'a> Pbs<'a> {
                  * has stopped on the last platform tile where we haven't
                  * found a train. Also check all previous platform tiles
                  * for a possible train. */
-                let diff = self.map().tile_offs_by_diag_dir(
-                    trackdir_to_exitdir(
-                        reverse_trackdir(ftoti.res.trackdir, |ok| self.check(ok)),
-                        |ok| self.check(ok),
-                    ),
-                    native_check,
-                );
+                let diff = self
+                    .map()
+                    .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(
+                        ftoti.res.trackdir,
+                    )));
                 let mut st_tile = res_tile + diff;
                 while train_on_res.read().record.is_null()
                     && w.is_compatible_train_station_tile(st_tile, res_tile)
@@ -601,10 +581,8 @@ impl<'a> Pbs<'a> {
     pub(crate) fn get_train_for_reservation(self, tile: TileIndex, track: Track) -> Handle {
         let s = self.shared();
         let w = World::new(s);
-        self.assert_with(|| {
-            self.has_reserved_tracks(tile, track_to_track_bits(track, |ok| self.check(ok)))
-        });
-        let mut trackdir = track_to_trackdir(track, |ok| self.check(ok));
+        native_assert!(self.assertions() => self.has_reserved_tracks(tile, track_to_track_bits(track)));
+        let mut trackdir = track_to_trackdir(track);
 
         let rts =
             crate::rail::get_rail_type_info(s, w.get_tile_rail_type(tile)).compatible_railtypes();
@@ -616,15 +594,13 @@ impl<'a> Pbs<'a> {
             // The original's loop increment, `trackdir = ReverseTrackdir(trackdir)`,
             // which also runs after the `continue` below.
             if i == 1 {
-                trackdir = reverse_trackdir(trackdir, |ok| self.check(ok));
+                trackdir = reverse_trackdir(trackdir);
                 crate::witness::hit(crate::witness::PBS_SECOND_DIRECTION);
             }
             /* If the tile has a one-way block signal in the current trackdir, skip the
              * search in this direction as the reservation can't come from this side.*/
-            if (self.0.blocking)(
-                tile.base(),
-                reverse_trackdir(trackdir, |ok| self.check(ok)).to_underlying(),
-            ) && !(self.0.has_pbs)(tile.base(), trackdir.to_underlying())
+            if (self.0.blocking)(tile.base(), reverse_trackdir(trackdir).to_underlying())
+                && !(self.0.has_pbs)(tile.base(), trackdir.to_underlying())
             {
                 crate::witness::hit(crate::witness::PBS_SEARCH_ONEWAY_SKIP);
                 continue;
@@ -643,13 +619,11 @@ impl<'a> Pbs<'a> {
 
             /* Special case for stations: check the whole platform for a vehicle. */
             if w.is_rail_station_tile(res_tile) {
-                let diff = self.map().tile_offs_by_diag_dir(
-                    trackdir_to_exitdir(
-                        reverse_trackdir(ftoti.res.trackdir, |ok| self.check(ok)),
-                        |ok| self.check(ok),
-                    ),
-                    native_check,
-                );
+                let diff = self
+                    .map()
+                    .tile_offs_by_diag_dir(trackdir_to_exitdir(reverse_trackdir(
+                        ftoti.res.trackdir,
+                    )));
                 let mut st_tile = res_tile + diff;
                 while w.is_compatible_train_station_tile(st_tile, res_tile) {
                     self.check_trains_on_track(&mut ftoti, st_tile);
@@ -679,14 +653,14 @@ impl<'a> Pbs<'a> {
     /// `if (Rail90DegTurnDisallowed(..)) ft.new_td_bits &= ~TrackdirCrossesTrackdirs(trackdir)`:
     /// the reachable tracks of `IsSafeWaitingPosition` and `IsWaitingPositionFree`.
     fn mask_reachable_tracks(self, ft: &mut CFollowTrackT, trackdir: Trackdir, forbid_90deg: bool) {
-        ft.new_td_bits &= diagdir_reaches_trackdirs(ft.exitdir, |ok| self.check(ok));
+        ft.new_td_bits &= diagdir_reaches_trackdirs(ft.exitdir);
         let w = World::new(self.shared());
         if (self.0.rail90)(
             w.get_tile_rail_type(ft.old_tile).to_underlying(),
             w.get_tile_rail_type(ft.new_tile).to_underlying(),
             forbid_90deg,
         ) {
-            ft.new_td_bits &= !trackdir_crosses_trackdirs(trackdir, |ok| self.check(ok));
+            ft.new_td_bits &= !trackdir_crosses_trackdirs(trackdir);
         }
     }
 
@@ -708,13 +682,12 @@ impl<'a> Pbs<'a> {
         }
 
         /* For non-pbs signals, stop on the signal tile. */
-        if self.has_non_pbs_signal(&w, tile, trackdir) {
+        if Self::has_non_pbs_signal(&w, tile, trackdir) {
             return true;
         }
 
         /* Check next tile. For performance reasons, we check for 90 degree turns ourself. */
         let mut ft = CFollowTrackT::vehicle(
-            s,
             TransportType::TRANSPORT_RAIL,
             Some(v.vehicle()),
             crate::rail::get_all_compatible_rail_types(s, v.railtypes()),
@@ -740,7 +713,7 @@ impl<'a> Pbs<'a> {
             && TrackdirBits::from_underlying(kill_first_bit_u16(ft.new_td_bits.to_underlying()))
                 == TrackdirBits::TRACKDIR_BIT_NONE
         {
-            let td = find_first_trackdir(ft.new_td_bits, |ok| self.check(ok));
+            let td = find_first_trackdir(ft.new_td_bits);
             /* PBS signal on next trackdir? Safe position. */
             if (self.0.has_pbs)(ft.new_tile.base(), td.to_underlying()) {
                 crate::witness::hit(crate::witness::PBS_SAFE_PBS);
@@ -748,8 +721,8 @@ impl<'a> Pbs<'a> {
             }
             /* One-way PBS signal against us? Safe if end-of-line is allowed. */
             if is_tile_type(s, ft.new_tile, TileType::MP_RAILWAY)
-                && w.has_signal_on_trackdir(ft.new_tile, reverse_trackdir(td, |ok| self.check(ok)))
-                && w.get_signal_type(ft.new_tile, trackdir_to_track(td, |ok| self.check(ok)))
+                && w.has_signal_on_trackdir(ft.new_tile, reverse_trackdir(td))
+                && w.get_signal_type(ft.new_tile, trackdir_to_track(td))
                     == SignalType::SIGTYPE_PBS_ONEWAY
             {
                 crate::witness::hit(crate::witness::PBS_SAFE_OPPOSING_PBS);
@@ -770,11 +743,11 @@ impl<'a> Pbs<'a> {
         forbid_90deg: bool,
     ) -> bool {
         let s = self.shared();
-        let track = trackdir_to_track(trackdir, |ok| self.check(ok));
+        let track = trackdir_to_track(trackdir);
         let reserved = self.get_reserved_trackbits(tile);
 
         /* Tile reserved? Can never be a free waiting position. */
-        if track_overlaps_tracks(reserved, track, |ok| self.check(ok)) {
+        if track_overlaps_tracks(reserved, track) {
             crate::witness::hit(crate::witness::PBS_OVERLAP);
             return false;
         }
@@ -794,7 +767,6 @@ impl<'a> Pbs<'a> {
         /* Check the next tile, it has to be free as well. Do not filter for compatible railtypes
          * to make sure we never accidentally join up reservations. */
         let mut ft = CFollowTrackT::vehicle(
-            s,
             TransportType::TRANSPORT_RAIL,
             Some(v.vehicle()),
             RailTypes::EMPTY,

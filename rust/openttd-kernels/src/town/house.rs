@@ -38,6 +38,7 @@ use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::ResolverObjectMethods;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
+use crate::services_assert::native_assert;
 use crate::settings_type::PlaceHouses;
 use crate::slope_func::{flattening_foundation, get_slope_max_z, is_steep_slope};
 use crate::slope_type::{Foundation, Slope};
@@ -549,7 +550,7 @@ impl<'a> House<'a> {
         first: bool,
     ) {
         // We can't trigger a non-existent building...
-        crate::services_assert::assert_with(|| self.is_house_tile(tile));
+        native_assert!(self.is_house_tile(tile));
 
         let hid = self.get_house_type(tile);
         let hs = crate::house::HouseSpec::get(self.s, hid);
@@ -930,18 +931,8 @@ impl<'a> House<'a> {
                     let xy = unsafe { super::position(t.state) };
                     // `TileIndexToTileIndexDiffC(t->xy, tile)`, clamped to 0..=1.
                     let grid_pos = map.tile_index_to_tile_index_diff_c(xy, tile);
-                    let x = crate::math::clamp(
-                        i32::from(grid_pos.x),
-                        0,
-                        1,
-                        crate::services_assert::native_check,
-                    );
-                    let y = crate::math::clamp(
-                        i32::from(grid_pos.y),
-                        0,
-                        1,
-                        crate::services_assert::native_check,
-                    );
+                    let x = crate::math::clamp(i32::from(grid_pos.x), 0, 1);
+                    let y = crate::math::clamp(i32::from(grid_pos.y), 0, 1);
                     if flags.test(BuildingFlag::Size2x2) {
                         tile = self.tile_add_xy(tile, x, y);
                     } else if flags.test(BuildingFlag::Size1x2) {
@@ -1218,17 +1209,13 @@ impl<'a> House<'a> {
         }
         if building_flags.test(BuildingFlag::Size2x1) {
             ta.add(
-                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SW, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                }),
+                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SW),
                 map,
             );
         }
         if building_flags.test(BuildingFlag::Size1x2) {
             ta.add(
-                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SE, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                }),
+                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SE),
                 map,
             );
         }

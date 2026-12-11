@@ -23,7 +23,7 @@ use crate::cargo_payment::NativePayment;
 use crate::cargo_type::CargoType;
 use crate::cargopacket::MoveToAction;
 use crate::order_type::OrderUnloadType;
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::source_type::Source;
 use crate::station_base::GoodsEntry;
 use crate::station_type::StationID;
@@ -316,7 +316,7 @@ impl CargoList {
     /// `CargoList::RemoveFromCache`: update the cached values to reflect the removal of this
     /// packet or part of it. Decreases count and `periods_in_transit`.
     fn remove_from_cache(&mut self, cp: &CargoPacket, count: u32) {
-        assert_with(|| count <= u32::from(cp.count));
+        native_assert!(count <= u32::from(cp.count));
         self.fields.count = self.fields.count.wrapping_sub(count);
         self.fields.cargo_periods_in_transit = self
             .fields
@@ -466,7 +466,7 @@ impl CargoPacket {
         reason = "`this->count -= count` narrows `uint` to the `uint16_t` count, as the original does"
     )]
     pub(crate) fn reduce(&mut self, count: u32) {
-        assert_with(|| count < u32::from(self.count));
+        native_assert!(count < u32::from(self.count));
         self.feeder_share = self
             .feeder_share
             .saturating_sub(self.get_feeder_share_part(count));
@@ -501,7 +501,7 @@ impl CargoPacket {
         }
         // `in_vehicle` and its assertion are `#ifdef WITH_ASSERT` in the original; the record
         // keeps the field in every build, and `assert_with` follows the build's assertions.
-        assert_with(|| self.in_vehicle == 0);
+        native_assert!(self.in_vehicle == 0);
         self.in_vehicle = 1;
         let world = crate::map_func::World::new(shared);
         // We want to calculate the vector from tile-unload to tile-load. As we currently only
@@ -525,7 +525,7 @@ impl CargoPacket {
         tile: TileIndex,
     ) {
         // `#ifdef WITH_ASSERT` in the original, as in `update_loading_tile`.
-        assert_with(|| self.in_vehicle != 0);
+        native_assert!(self.in_vehicle != 0);
         self.in_vehicle = 0;
         let world = crate::map_func::World::new(shared);
         self.travelled_x = self
@@ -583,11 +583,11 @@ impl CargoPacket {
         shared: &crate::services::Services,
         current_tile: TileIndex,
     ) -> u32 {
-        assert_with(|| {
+        native_assert!(
             crate::tile_type::TileIndex::from_base(self.source_xy)
                 != crate::tile_type::TileIndex::INVALID
-        });
-        assert_with(|| self.in_vehicle != 0);
+        );
+        native_assert!(self.in_vehicle != 0);
         let world = crate::map_func::World::new(shared);
         // Distance is always requested when the cargo is still inside the vehicle. So first
         // finish the calculation for travelled to become a vector.
@@ -931,7 +931,7 @@ impl CargoAction for CargoReturn<'_> {
         let new_state = m.state(cp, cp_state, cp_new);
         unsafe {
             let count = u32::from((*new_state).count());
-            assert_with(|| count <= (*m.destination).0.fields.reserved_count);
+            native_assert!(count <= (*m.destination).0.fields.reserved_count);
             (*new_state).update_unloading_tile(m.s.shared(), self.current_tile);
             (*m.source).remove_from_meta(&*new_state, MoveToAction::MTA_LOAD, count);
             let destination = &mut (*m.destination).0;
@@ -1018,7 +1018,7 @@ impl CargoAction for StationCargoReroute<'_> {
         }
         let new_state = self.movement.state(cp, cp_state, cp_new);
         let next = self.get_via(unsafe { (*new_state).get_first_station() });
-        assert_with(|| next != self.avoid && next != self.avoid2);
+        native_assert!(next != self.avoid && next != self.avoid2);
         let m = &self.movement;
         unsafe {
             if m.source != m.destination {
@@ -1050,7 +1050,7 @@ impl<'a> VehicleCargoReroute<'a> {
         flows: *mut FlowStatMap,
     ) -> Self {
         // SAFETY: The caller's live source list; one count read.
-        assert_with(|| max_move <= unsafe { (*source).action_count(MoveToAction::MTA_TRANSFER) });
+        native_assert!(max_move <= unsafe { (*source).action_count(MoveToAction::MTA_TRANSFER) });
         Self {
             movement: CargoMovement {
                 s,
@@ -1168,13 +1168,13 @@ impl VehicleCargoList {
         cp: *mut NativeCargoPacket,
         action: MoveToAction,
     ) {
-        assert_with(|| !cp.is_null());
+        native_assert!(!cp.is_null());
         // SAFETY: The module's contract; each reference ends before the next call.
-        assert_with(|| {
+        native_assert!(
             action == MoveToAction::MTA_LOAD
                 || (action == MoveToAction::MTA_KEEP
                     && unsafe { (*this).action_count(MoveToAction::MTA_LOAD) } == 0)
-        });
+        );
         let cp_state = CargoPacket::of(s, cp);
         unsafe {
             (*this).add_to_meta(&*cp_state, action);
@@ -1268,7 +1268,7 @@ impl VehicleCargoList {
     }
     /// `VehicleCargoList::RemoveFromMeta`: removes a packet or part of it from the metadata.
     fn remove_from_meta(&mut self, cp: &CargoPacket, action: MoveToAction, count: u32) {
-        assert_with(|| count <= self.action_count(action));
+        native_assert!(count <= self.action_count(action));
         self.assert_count_consistency();
         self.remove_from_cache(cp, count);
         let counts = &mut self.0.fields.action_counts;
@@ -1287,7 +1287,7 @@ impl VehicleCargoList {
     }
     /// `VehicleCargoList::AssertCountConsistency`: assert that the designation counts add up.
     fn assert_count_consistency(&self) {
-        assert_with(|| {
+        native_assert!({
             let counts = &self.0.fields.action_counts;
             counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())]
                 .wrapping_add(counts[usize::from(MoveToAction::MTA_DELIVER.to_underlying())])
@@ -1373,7 +1373,7 @@ impl VehicleCargoList {
         // SAFETY: The module's contract; each reference ends before the next call.
         unsafe {
             (*this).assert_count_consistency();
-            assert_with(|| (*this).action_count(MoveToAction::MTA_LOAD) == 0);
+            native_assert!((*this).action_count(MoveToAction::MTA_LOAD) == 0);
             let counts = &mut (*this).0.fields.action_counts;
             counts[usize::from(MoveToAction::MTA_KEEP.to_underlying())] = 0;
             counts[usize::from(MoveToAction::MTA_DELIVER.to_underlying())] = 0;
@@ -1393,7 +1393,7 @@ impl VehicleCargoList {
         let force_unload = args.unload_type == OrderUnloadType::Unload;
         let force_transfer = args.unload_type == OrderUnloadType::Transfer
             || args.unload_type == OrderUnloadType::Unload;
-        assert_with(|| unsafe { (*this).0.fields.count } > 0 || it.is_none());
+        native_assert!(unsafe { (*this).0.fields.count } > 0 || it.is_none());
         while sum < unsafe { (*this).0.fields.count } {
             let current = unsafe { (*this).0.node(it.unwrap()) };
             it = current.next;
@@ -1885,7 +1885,7 @@ impl StationCargoList {
         cp: *mut NativeCargoPacket,
         next: StationID,
     ) {
-        assert_with(|| !cp.is_null());
+        native_assert!(!cp.is_null());
         let cp_state = CargoPacket::of(s, cp);
         // SAFETY: The module's contract; each reference ends before the next call.
         unsafe { (*this).0.add_to_cache(&*cp_state) };
@@ -2255,13 +2255,13 @@ pub(crate) unsafe fn check_cargo_capacity(
     v: Option<VehicleRef>,
     s: &crate::newgrf_vehicle::Services,
 ) {
-    assert_with(|| v.is_none_or(|v| v.first() == v));
+    native_assert!(v.is_none_or(|v| v.first() == v));
     let storage = s.cargo_storage();
     let mut src = v;
     while let Some(src_part) = src {
         let source = CargoPart::of(src_part, s);
         // SAFETY: The module's contract; each count read ends before the next call.
-        assert_with(|| unsafe {
+        native_assert!(unsafe {
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
         });
         // Do we need to more cargo away?
@@ -2276,7 +2276,7 @@ pub(crate) unsafe fn check_cargo_capacity(
             && to_spread != 0
         {
             let destination = CargoPart::of(dest_part, s);
-            assert_with(|| unsafe {
+            native_assert!(unsafe {
                 (*destination.cargo).total_count()
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
             });
@@ -2315,13 +2315,13 @@ pub(crate) unsafe fn transfer_cargo(
     part_of_chain: bool,
     s: &crate::newgrf_vehicle::Services,
 ) -> bool {
-    assert_with(|| !part_of_chain || new_head.is_primary_vehicle());
+    native_assert!(!part_of_chain || new_head.is_primary_vehicle());
     let storage = s.cargo_storage();
     let mut src = Some(old_veh);
     while let Some(src_part) = src {
         let source = CargoPart::of(src_part, s);
         // SAFETY: The module's contract; each count read ends before the next call.
-        assert_with(|| unsafe {
+        native_assert!(unsafe {
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
         });
         if !part_of_chain
@@ -2346,7 +2346,7 @@ pub(crate) unsafe fn transfer_cargo(
             && unsafe { (*source.cargo).total_count() } > 0
         {
             let destination = CargoPart::of(dest_part, s);
-            assert_with(|| unsafe {
+            native_assert!(unsafe {
                 (*destination.cargo).total_count()
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
             });
@@ -2422,7 +2422,7 @@ pub unsafe extern "C" fn openttd_rust_cargo_packet_new(p: *const CargoPacket) ->
     } else {
         // SAFETY: The caller's live record.
         let cp = unsafe { *p };
-        assert_with(|| cp.count != 0);
+        native_assert!(cp.count != 0);
         cp
     }))
 }
@@ -3055,10 +3055,8 @@ pub(crate) mod tests {
     thread_local! {
         static FAILED_CHECKS: Cell<u32> = const { Cell::new(0) };
     }
-    extern "C" fn record_failed_check(condition: bool) {
-        if !condition {
-            FAILED_CHECKS.with(|failed| failed.set(failed.get() + 1));
-        }
+    extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED_CHECKS.with(|failed| failed.set(failed.get() + 1));
     }
     /// Failed native checks while running `operation`. None may fail between two
     /// operations: the count is zero on entry, and taking it resets it.
@@ -3157,9 +3155,9 @@ pub(crate) mod tests {
         clippy::too_many_lines,
         reason = "one case for each restored assertion, in the plan's order"
     )]
-    fn list_assertions_reach_the_native_check() {
+    fn list_assertions_reach_the_native_policy() {
         if crate::services_assert::isolate_test_check(
-            "cargo_storage::tests::list_assertions_reach_the_native_check",
+            "cargo_storage::tests::list_assertions_reach_the_native_policy",
             record_failed_check,
         ) {
             return;

@@ -14,6 +14,7 @@ use crate::news_func::add_industry_news_item;
 use crate::news_type::NewsType;
 use crate::order_type::{OrderType, OrderUnloadType};
 use crate::script_event_types::ScriptEvent;
+use crate::services_assert::native_check;
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringID;
 use crate::strings_type::StringParameterData::Integer;
@@ -131,7 +132,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
                 let st =
                     crate::station_base::station_get(o.destination().to_station_id(), airports)
                         .cast::<crate::station::BaseStation>();
-                crate::movement::native_assert(shared, !st.is_null());
+                native_check!(!st.is_null());
                 // Same cargo produced by industry is dropped here => not serviced by vehicle v
                 if o.unload_type() == OrderUnloadType::Unload && !c_accepts {
                     break;
@@ -204,12 +205,8 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
         return false;
     }
     let catchment = unsafe { &*(shared.station_catchment)() };
-    let shell = crate::industry_map::get_industry_by_tile(
-        &world.types,
-        tile,
-        catchment.industry_by_id,
-        crate::movement::table(shared).native_assert,
-    );
+    let shell =
+        crate::industry_map::get_industry_by_tile(&world.types, tile, catchment.industry_by_id);
     let ind = (catchment.industry_owner)(shell);
     let spec = crate::industrytype::get_industry_spec(
         crate::industry_type::IndustryType::from_base(unsafe { (*ind).metadata.kind }),

@@ -37,6 +37,7 @@ use crate::order_type::{
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::ship_yapf::ShipPathCache;
 use crate::slope_func::get_inclined_slope_direction;
 use crate::station_type::{StationFacility, StationHadVehicleOfType, StationID};
@@ -182,7 +183,7 @@ impl Ship {
     }
     /// `Ship::From(v)`: the ship `v` is, with `Ship::From`'s type assertion.
     pub(crate) fn from_vehicle(v: VehicleRef) -> Self {
-        crate::services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_SHIP);
+        native_assert!(v.vehicle_type() == VehicleType::VEH_SHIP);
         Self::of(v)
     }
     /// `Ship::state`.
@@ -303,10 +304,6 @@ impl<'a> Tables<'a> {
     fn map(&self) -> Map {
         self.world().dimensions
     }
-    /// The native assertion handler, as a header helper's precondition check.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        |ok| crate::movement::native_assert(self.ss, ok)
-    }
     /// `v->UpdatePosition()`.
     fn update_position(&self, v: VehicleRef) {
         crate::vehicle::occupancy::update_position(v, self.map());
@@ -362,15 +359,11 @@ pub(crate) fn get_effective_water_class(world: &World<'_>, tile: TileIndex) -> W
         return world.get_water_class(tile);
     }
     if world.kind(tile) == TileType::MP_TUNNELBRIDGE {
-        world.assert_with(|| {
-            world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER
-        });
+        native_assert!(world.assertions() => world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_WATER);
         return WaterClass::Canal;
     }
     if world.kind(tile) == TileType::MP_RAILWAY {
-        world.assert_with(|| {
-            world.get_rail_ground_type(tile) == crate::rail_map::RailGroundType::HalfTileWater
-        });
+        native_assert!(world.assertions() => world.get_rail_ground_type(tile) == crate::rail_map::RailGroundType::HalfTileWater);
         return WaterClass::Sea;
     }
     crate::services_assert::not_reached()
@@ -616,22 +609,21 @@ pub(crate) fn on_new_economy_day(v: VehicleRef, leaves: &Leaves, shared: &Servic
 
 /// `Ship::GetVehicleTrackdir`.
 pub(crate) fn get_vehicle_trackdir(world: &World<'_>, v: Ship) -> Trackdir {
-    let check = |ok| world.check(ok);
     if v.v.vehstatus().test(VehState::Crashed) {
         return Trackdir::INVALID_TRACKDIR;
     }
 
     if v.is_in_depot() {
         /* We'll assume the ship is facing outwards */
-        return diag_dir_to_diag_trackdir(world.get_ship_depot_direction(v.v.tile()), check);
+        return diag_dir_to_diag_trackdir(world.get_ship_depot_direction(v.v.tile()));
     }
 
     if v.state() == TrackBits::TRACK_BIT_WORMHOLE {
         /* ship on aqueduct, so just use its direction and assume a diagonal track */
-        return diag_dir_to_diag_trackdir(dir_to_diag_dir(v.v.direction(), check), check);
+        return diag_dir_to_diag_trackdir(dir_to_diag_dir(v.v.direction()));
     }
 
-    track_direction_to_trackdir(find_first_track(v.state()), v.v.direction(), check)
+    track_direction_to_trackdir(find_first_track(v.state()), v.v.direction())
 }
 
 /// `Ship::GetOrderStationLocation`.
@@ -665,7 +657,6 @@ fn check_reverse_ship(t: &Tables<'_>, v: Ship, trackdir: Option<&mut Trackdir>) 
 /// should stay in the depot, false if it has to leave.
 fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     let world = t.world();
-    let check = t.check();
     if !v.is_in_depot() {
         return false;
     }
@@ -698,23 +689,17 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
         return true;
     }
 
-    world.assert_with(|| {
-        get_vehicle_trackdir(world, v) == Trackdir::TRACKDIR_X_NE
-            || get_vehicle_trackdir(world, v) == Trackdir::TRACKDIR_Y_NW
-    });
-    v.v.set_direction(diag_dir_to_dir(
-        trackdir_to_exitdir(get_vehicle_trackdir(world, v), check),
-        check,
-    ));
+    native_assert!(world.assertions() => get_vehicle_trackdir(world, v) == Trackdir::TRACKDIR_X_NE
+            || get_vehicle_trackdir(world, v) == Trackdir::TRACKDIR_Y_NW);
+    v.v.set_direction(diag_dir_to_dir(trackdir_to_exitdir(get_vehicle_trackdir(
+        world, v,
+    ))));
     if check_reverse_ship(t, v, None) {
-        v.v.set_direction(reverse_dir(v.v.direction(), check));
+        v.v.set_direction(reverse_dir(v.v.direction()));
     }
     crate::witness::hit(crate::witness::SHIP_DEPOT_LEAVE);
 
-    v.set_state(axis_to_track_bits(
-        world.get_ship_depot_axis(v.v.tile()),
-        check,
-    ));
+    v.set_state(axis_to_track_bits(world.get_ship_depot_axis(v.v.tile())));
     v.set_rotation(v.v.direction());
     v.v.set_hidden(false);
     v.v.set_cur_speed(0);
@@ -760,7 +745,7 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
     let number_of_steps =
         advance_speed.wrapping_add(u32::from(v.progress())) / v.get_advance_distance();
     let remainder = advance_speed.wrapping_add(u32::from(v.progress())) % v.get_advance_distance();
-    t.world().assert_with(|| u8::try_from(remainder).is_ok());
+    native_assert!(t.world().assertions() => u8::try_from(remainder).is_ok());
     v.set_progress(remainder as u8);
     number_of_steps
 }
@@ -810,15 +795,14 @@ fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut crate::station::BaseS
 /// the tile the ship is about to enter, from the available track choices `tracks`. Returns
 /// the track to choose, or `INVALID_TRACK` when to reverse.
 fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits) -> Track {
-    let check = t.check();
     let mut path_found = true;
     let mut track;
 
     if v.v.dest_tile() == TileIndex::from_base(0) {
         /* No destination, don't invoke pathfinder. */
-        track = track_bits_to_track(v.state(), check);
-        if !is_diagonal_track(track, check) {
-            track = track_to_opposite_track(track, check);
+        track = track_bits_to_track(v.state());
+        if !is_diagonal_track(track) {
+            track = track_to_opposite_track(track);
         }
         if !crate::bitmath_func::has_bit(tracks.to_underlying(), track.to_underlying()) {
             track = find_first_track(tracks);
@@ -828,7 +812,7 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
         /* Attempt to follow cached path. */
         if !v.path_empty() {
             crate::witness::hit(crate::witness::SHIP_PATH_CACHE);
-            track = trackdir_to_track(v.path_back(), check);
+            track = trackdir_to_track(v.path_back());
 
             if crate::bitmath_func::has_bit(tracks.to_underlying(), track.to_underlying()) {
                 v.path_pop_back();
@@ -853,8 +837,7 @@ fn choose_ship_track(t: &Tables<'_>, v: Ship, tile: TileIndex, tracks: TrackBits
 /// for a ship entering it in direction `dir`.
 #[inline]
 fn get_avail_ship_tracks(t: &Tables<'_>, tile: TileIndex, dir: DiagDirection) -> TrackBits {
-    t.water_track_bits(tile, DiagDirection::INVALID_DIAGDIR)
-        & diagdir_reaches_tracks(dir, t.check())
+    t.water_track_bits(tile, DiagDirection::INVALID_DIAGDIR) & diagdir_reaches_tracks(dir)
 }
 
 /// `ShipSubcoordData`: ship sub-coordinate data for moving into a new tile via a `Diagdir`
@@ -945,9 +928,9 @@ fn ship_test_up_down_on_lock(t: &Tables<'_>, v: VehicleRef) -> i32 {
     }
 
     let diagdir = get_inclined_slope_direction(world.tile_slope(v.tile()));
-    world.assert_with(|| is_valid_diag_direction(diagdir));
+    native_assert!(world.assertions() => is_valid_diag_direction(diagdir));
 
-    if dir_to_diag_dir(v.direction(), t.check()) == diagdir {
+    if dir_to_diag_dir(v.direction()) == diagdir {
         /* Move up */
         i32::from(v.z_pos() < world.tile_max_z(v.tile()) * TILE_HEIGHT as i32)
     } else {
@@ -991,13 +974,10 @@ pub(crate) fn is_ship_destination_tile(
     tile: TileIndex,
     station: StationID,
 ) -> bool {
-    world.assert_with(|| world.is_docking_tile(tile));
+    native_assert!(world.assertions() => world.is_docking_tile(tile));
     /* Check each tile adjacent to docking tile. */
     for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-        let t = tile
-            + world
-                .dimensions
-                .tile_offs_by_diag_dir(d, |ok| world.check(ok));
+        let t = tile + world.dimensions.tile_offs_by_diag_dir(d);
         if !world.is_valid_tile(t) {
             continue;
         }
@@ -1052,11 +1032,9 @@ fn reverse_ship_into_trackdir(t: &Tables<'_>, v: Ship, trackdir: Trackdir) {
     crate::witness::hit(crate::witness::SHIP_REVERSE);
 
     v.v.set_direction(TRACKDIR_TO_DIRECTION[usize::from(trackdir.to_underlying())]);
-    t.world()
-        .assert_with(|| v.v.direction() != Direction::INVALID_DIR);
+    native_assert!(t.world().assertions() => v.v.direction() != Direction::INVALID_DIR);
     v.set_state(trackdir_bits_to_track_bits(trackdir_to_trackdir_bits(
         trackdir,
-        t.check(),
     )));
 
     /* Remember our current location to avoid movement glitch */
@@ -1076,7 +1054,7 @@ fn reverse_ship_into_trackdir(t: &Tables<'_>, v: Ship, trackdir: Trackdir) {
 )]
 fn reverse_ship(t: &Tables<'_>, v: Ship) {
     crate::witness::hit(crate::witness::SHIP_REVERSE);
-    v.v.set_direction(reverse_dir(v.v.direction(), t.check()));
+    v.v.set_direction(reverse_dir(v.v.direction()));
 
     /* Remember our current location to avoid movement glitch */
     v.set_rotation_x_pos(v.v.x_pos() as i16);
@@ -1101,7 +1079,6 @@ pub(crate) fn get_current_max_speed(v: VehicleRef) -> i32 {
 )]
 #[allow(unsafe_code)]
 fn ship_controller(t: &Tables<'_>, v: Ship) {
-    let check = t.check();
     v.v.set_tick_counter(v.v.tick_counter().wrapping_add(1));
     v.v.set_current_order_time(v.v.current_order_time().wrapping_add(1));
 
@@ -1133,7 +1110,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
     if v.v.direction() != v.rotation() {
         crate::witness::hit(crate::witness::SHIP_ROTATE);
         if (v.v.tick_counter() & 7) == 0 {
-            let diff = dir_difference(v.v.direction(), v.rotation(), check);
+            let diff = dir_difference(v.v.direction(), v.rotation());
             v.set_rotation(change_dir(
                 v.rotation(),
                 if diff > DirDiff::DIRDIFF_REVERSE {
@@ -1141,7 +1118,6 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                 } else {
                     DirDiff::DIRDIFF_45RIGHT
                 },
-                check,
             ));
             /* Invalidate the sprite cache direction to force recalculation of viewport */
             v.v.set_sprite_cache_last_direction(Direction::INVALID_DIR);
@@ -1181,8 +1157,8 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                         crate::orders::free(v.v);
                         t.set_start_stop_dirty(v.v);
                         /* Test if continuing forward would lead to a dead-end, moving into the dock. */
-                        let exitdir = vehicle_exit_dir(v.v.direction(), v.state(), check);
-                        let tile = t.map().tile_add_by_diag_dir(v.v.tile(), exitdir, check);
+                        let exitdir = vehicle_exit_dir(v.v.direction(), v.state());
+                        let tile = t.map().tile_add_by_diag_dir(v.v.tile(), exitdir);
                         if t.water_track_bits(tile, exitdir) == TrackBits::TRACK_BIT_NONE {
                             return reverse_ship(t, v);
                         }
@@ -1219,7 +1195,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                             let index = runtime.station_index(st);
                             // SAFETY: The live station's docking area, read in place.
                             let docking_station = unsafe { *(runtime.commands().docking_area)(st) };
-                            if docking_station.contains(gp.new_tile, t.map(), check)
+                            if docking_station.contains(gp.new_tile, t.map())
                                 && is_ship_destination_tile(t.world(), gp.new_tile, index)
                             {
                                 v.v.set_last_station_visited(index);
@@ -1248,8 +1224,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                 }
 
                 let diagdir = t.map().diagdir_between_tiles(gp.old_tile, gp.new_tile);
-                t.world()
-                    .assert_with(|| diagdir != DiagDirection::INVALID_DIAGDIR);
+                native_assert!(t.world().assertions() => diagdir != DiagDirection::INVALID_DIAGDIR);
                 let tracks = get_avail_ship_tracks(t, gp.new_tile, diagdir);
                 if tracks == TrackBits::TRACK_BIT_NONE {
                     let mut trackdir = Trackdir::INVALID_TRACKDIR;
@@ -1280,7 +1255,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
 
                 if !vets.test(VehicleEnterTileState::EnteredWormhole) {
                     v.v.set_tile(gp.new_tile);
-                    v.set_state(track_to_track_bits(track, check));
+                    v.set_state(track_to_track_bits(track));
 
                     /* Update ship cache when the water class changes. Aqueducts are always canals. */
                     if get_effective_water_class(t.world(), gp.old_tile)
@@ -1292,7 +1267,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                 }
 
                 let new_direction = b.dir;
-                let diff = dir_difference(new_direction, v.v.direction(), check);
+                let diff = dir_difference(new_direction, v.v.direction());
                 match diff {
                     DirDiff::DIRDIFF_SAME | DirDiff::DIRDIFF_45RIGHT | DirDiff::DIRDIFF_45LEFT => {
                         /* Continue at speed */
@@ -1412,7 +1387,6 @@ pub(crate) unsafe fn cmd_build_ship(
         // SAFETY: The new shell's record.
         let v = Ship::of(unsafe { VehicleRef::from_shell(shell.cast(), refit.common.vehicles) });
         let tables = Tables::new(refit.ship, base.shared);
-        let check = tables.check();
         crate::witness::hit(crate::witness::SHIP_BUILD);
 
         let company = crate::company_type::CompanyID::from_base((base.shared.current_company)());
@@ -1426,7 +1400,6 @@ pub(crate) unsafe fn cmd_build_ship(
 
         v.v.set_direction(diag_dir_to_dir(
             tables.world().get_ship_depot_direction(tile),
-            check,
         ));
 
         /* UpdateDeltaXY() requires rotation to be initialised as well. */
@@ -1441,9 +1414,7 @@ pub(crate) unsafe fn cmd_build_ship(
 
         (tables.vs.write_spritenum)(v.v, svi.image_index());
         v.v.set_cargo_type(tables.vs, engine.get_default_cargo_type());
-        crate::services_assert::assert_with(|| {
-            is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf()))
-        });
+        native_assert!(is_valid_cargo_type(v.v.cargo_type(tables.vs.newgrf())));
         v.v.set_cargo_cap(svi.capacity());
         v.v.set_refit_cap(0);
 

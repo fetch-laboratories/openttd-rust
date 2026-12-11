@@ -17,10 +17,8 @@ mod handle_tests {
 
     /// Failed native assertions seen by the isolated child.
     static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(condition: bool) {
-        if !condition {
-            FAILED.fetch_add(1, Ordering::Relaxed);
-        }
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.fetch_add(1, Ordering::Relaxed);
     }
 
     #[test]
@@ -98,8 +96,8 @@ mod bodies {
     extern "C" fn local_company() -> u8 {
         LOCAL.base()
     }
-    extern "C" fn no_assertion(_: bool) {}
-    extern "C" fn not_reached() {
+    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         std::process::exit(NOT_REACHED);
     }
     extern "C" fn loading_station(id: u16) -> crate::station_service::LoadingStation {
@@ -192,7 +190,6 @@ mod bodies {
             let shared = Box::leak(Box::new(Services {
                 map: crate::map_func::fixture::statics(),
                 movement: Box::leak(Box::new(crate::movement::MovementServices {
-                    native_assert: no_assertion,
                     ..crate::test_tables::MOVEMENT
                 })),
                 ..*shared
@@ -665,10 +662,8 @@ mod bodies {
             static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<u32> = const { Cell::new(0) };
         }
-        extern "C" fn record_failure(ok: bool) {
-            if !ok {
-                FAILED.with(|f| f.set(f.get() + 1));
-            }
+        extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            FAILED.with(|f| f.set(f.get() + 1));
         }
         fn call(c: Call) {
             CALLS.with(|calls| calls.borrow_mut().push(c));
@@ -1386,10 +1381,8 @@ mod bodies {
         thread_local! {
             static HEAD_FAILED: Cell<u32> = const { Cell::new(0) };
         }
-        extern "C" fn record_head_failure(ok: bool) {
-            if !ok {
-                HEAD_FAILED.with(|f| f.set(f.get() + 1));
-            }
+        extern "C" fn record_head_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            HEAD_FAILED.with(|f| f.set(f.get() + 1));
         }
         /// `Vehicle::IsStoppedInDepot` asserts `this == this->First()`: the second part of
         /// a chain fails it once, and the head passes it.

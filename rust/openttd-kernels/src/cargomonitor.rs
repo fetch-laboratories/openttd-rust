@@ -19,6 +19,7 @@ use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
 use crate::game_state::GameState;
 use crate::industry_type::IndustryID;
 use crate::overflowsafe_type::add_u32;
+use crate::services_assert::native_assert;
 use crate::source_type::{Source, SourceType};
 use crate::station_service::LoadingStation;
 use crate::town_type::TownID;
@@ -70,8 +71,8 @@ pub fn encode_cargo_industry_monitor(
     ctype: CargoType,
     ind: IndustryID,
 ) -> CargoMonitorID {
-    crate::services_assert::assert_with(|| u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
-    crate::services_assert::assert_with(|| company < (1_u8 << CCB_COMPANY_LENGTH));
+    native_assert!(u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
+    native_assert!(company < (1_u8 << CCB_COMPANY_LENGTH));
 
     let mut ret = 0_u32;
     sb(
@@ -104,8 +105,8 @@ pub fn encode_cargo_town_monitor(
     ctype: CargoType,
     town: TownID,
 ) -> CargoMonitorID {
-    crate::services_assert::assert_with(|| u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
-    crate::services_assert::assert_with(|| company < (1_u8 << CCB_COMPANY_LENGTH));
+    native_assert!(u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
+    native_assert!(company < (1_u8 << CCB_COMPANY_LENGTH));
 
     let mut ret = 0_u32;
     sb(

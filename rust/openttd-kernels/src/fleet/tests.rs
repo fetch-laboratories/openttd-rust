@@ -1234,12 +1234,12 @@ const NOT_REACHED_MARKER: &str = "openttd-rust test: fleet reached the native NO
 #[test]
 #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
 fn add_vehicle_to_group_of_an_effect_is_not_reached() {
-    extern "C" fn not_reached() {
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         eprintln!("{NOT_REACHED_MARKER}");
         std::process::exit(NOT_REACHED_EXIT);
     }
-    extern "C" fn holds(condition: bool) {
-        assert!(condition);
+    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("a native assertion failed");
     }
     if crate::services_assert::isolate_test_ends(
         "fleet::tests::add_vehicle_to_group_of_an_effect_is_not_reached",

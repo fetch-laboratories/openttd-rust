@@ -138,7 +138,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             }
         }
         _ => {
-            (b.shared.not_reached)(); // Safe due to IsDepotTile()
+            crate::services_assert::not_reached_through(b.shared.not_reached); // Safe due to IsDepotTile()
             std::process::abort()
         }
     };
@@ -220,7 +220,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
             )
         },
         _ => {
-            (b.shared.not_reached)(); // Safe due to IsDepotTile()
+            crate::services_assert::not_reached_through(b.shared.not_reached); // Safe due to IsDepotTile()
             std::process::abort()
         }
     };

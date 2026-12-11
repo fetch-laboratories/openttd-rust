@@ -32,6 +32,7 @@ use crate::industry_type::IndustryID;
 use crate::industrytype::NativeVec;
 use crate::map_func::Map;
 use crate::services::Services;
+use crate::services_assert::native_check;
 use crate::station_service::Service;
 use crate::station_type::StationID;
 use crate::station_type::{
@@ -103,7 +104,7 @@ impl StationRect {
             if mode != RectMode::ADD_FORCE
                 && (w > i32::from((c.c.spread)()) || h > i32::from((c.c.spread)()))
             {
-                c.check(mode != RectMode::ADD_TRY);
+                native_check!(mode != RectMode::ADD_TRY);
                 return false;
             }
             // spread-out ok, return true
@@ -196,8 +197,8 @@ impl StationRect {
     pub fn after_remove_rect(&mut self, id: StationID, ta: TileArea, c: &Ctx<'_>) -> bool {
         let x = c.map.tile_x(ta.tile);
         let y = c.map.tile_y(ta.tile);
-        c.check(self.pt_in_extended_rect(x as i32, y as i32, 0));
-        c.check(self.pt_in_extended_rect(
+        native_check!(self.pt_in_extended_rect(x as i32, y as i32, 0));
+        native_check!(self.pt_in_extended_rect(
             (x + u32::from(ta.w)).wrapping_sub(1) as i32,
             (y + u32::from(ta.h)).wrapping_sub(1) as i32,
             0,
@@ -232,7 +233,6 @@ fn scan_for_station_tiles(
         c.map.size_x() * c.size_y,
         c.map.tile_xy(left as u32, top as u32),
         c.map.tile_xy(right as u32, bottom as u32),
-        |ok| c.check(ok),
     );
     let world = crate::map_func::World::new(c.s);
     ta.tiles(c.map).any(|tile| {
@@ -389,11 +389,7 @@ pub(crate) unsafe fn tile_is_in_catchment(
     tile: TileIndex,
     c: &Ctx<'_>,
 ) -> bool {
-    unsafe {
-        (*catchment(state))
-            .tiles
-            .has_tile(tile, c.map, |ok| c.check(ok))
-    }
+    unsafe { (*catchment(state)).tiles.has_tile(tile, c.map) }
 }
 /// `rect.IsEmpty()` of a live station owner.
 /// # Safety
@@ -483,10 +479,6 @@ impl<'a> Ctx<'a> {
         // SAFETY: The shared table returns the live immutable catchment table.
         unsafe { Self::new((s.station_catchment)()) }
     }
-    /// A native assertion.
-    pub fn check(&self, ok: bool) {
-        crate::movement::native_assert(self.s, ok);
-    }
     /// `Town::GetByTile` (`ClosestTownFromTile`'s town index form).
     fn town_by_tile(&self, tile: TileIndex) -> *mut crate::town::State {
         (self.s.town_owner_by_id)(u32::from(self.town_index(tile).base()))
@@ -495,20 +487,13 @@ impl<'a> Ctx<'a> {
     fn town_index(&self, tile: TileIndex) -> TownID {
         TownID::from_base((self.s.town_index)(tile.base()))
     }
-    /// `Industry::GetByTile(tile)`, on the caller's map view `world` with the native
-    /// assertion `native_assert` the caller bound for its walk.
+    /// `Industry::GetByTile(tile)`, on the caller's map view `world`.
     fn industry_by_tile(
         &self,
         world: &crate::map_func::World<'_>,
         tile: TileIndex,
-        native_assert: extern "C" fn(bool),
     ) -> *mut ShellHandle {
-        crate::industry_map::get_industry_by_tile(
-            &world.types,
-            tile,
-            self.c.industry_by_id,
-            native_assert,
-        )
+        crate::industry_map::get_industry_by_tile(&world.types, tile, self.c.industry_by_id)
     }
     fn industry_stations(&self, industry: *mut ShellHandle) -> *mut StationList {
         crate::industry::stations_near((self.c.industry_owner)(industry))
@@ -523,7 +508,7 @@ fn tile_catchment_radius(
     st: *mut BaseStation,
     c: &Ctx<'_>,
 ) -> u32 {
-    c.check(world.is_tile_type(tile, TileType::MP_STATION));
+    native_check!(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
     if (c.c.modified_catchment)() {
         match kind {
@@ -588,7 +573,7 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
 fn catchment_rect(st: *mut BaseStation, state: *mut Service, c: &Ctx<'_>) -> StationRect {
     // SAFETY: Live owner; immediate copy.
     let r = unsafe { *rect(state) };
-    c.check(!r.is_empty());
+    native_check!(!r.is_empty());
     let radius = catchment_radius(st, c) as i32;
     /* Compute acceptance rectangle */
     StationRect {
@@ -706,15 +691,14 @@ pub(crate) fn remove_from_all_nearby_lists(st: *mut BaseStation, state: *mut Ser
 /// `state` is a live station owner.
 pub(crate) unsafe fn catchment_covers_town(state: *mut Service, t: TownID, c: &Ctx<'_>) -> bool {
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
-    let check = |ok| c.check(ok);
-    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
+    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
     let world = crate::map_func::World::new(c.s);
     while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
         if world.is_tile_type(tile, TileType::MP_HOUSE) && c.town_index(tile) == t {
             return true;
         }
-        unsafe { it.advance(bitmap, c.map, check) };
+        unsafe { it.advance(bitmap, c.map) };
     }
     false
 }
@@ -745,9 +729,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             {
                 // SAFETY: Live owner; immediate mutation.
                 unsafe {
-                    (*catchment(state))
-                        .tiles
-                        .set_tile(tile, c.map, |ok| c.check(ok));
+                    (*catchment(state)).tiles.set_tile(tile, c.map);
                 };
             }
         }
@@ -786,7 +768,6 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         c.map.size_x() * c.size_y,
         c.map.tile_xy(bounds.left as u32, bounds.top as u32),
         c.map.tile_xy(bounds.right as u32, bounds.bottom as u32),
-        |ok| c.check(ok),
     );
     let id = (c.c.id)(st);
     let world = crate::map_func::World::new(c.s);
@@ -806,18 +787,14 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
         for tile2 in ta2.tiles(c.map) {
             // SAFETY: Live owner; immediate mutation.
             unsafe {
-                (*catchment(state))
-                    .tiles
-                    .set_tile(tile2, c.map, |ok| c.check(ok));
+                (*catchment(state)).tiles.set_tile(tile2, c.map);
             };
         }
     }
     // Search catchment tiles for towns and industries.
-    let native_assert = crate::movement::table(c.s).native_assert;
     // SAFETY: Live owner; the cursor re-reads the bitmap at each step.
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
-    let check = |ok| c.check(ok);
-    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
+    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
     while it.tile() != TileIndex::INVALID {
         let tile = it.tile();
         let kind = world.kind(tile);
@@ -826,7 +803,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
             unsafe { (*crate::town::stations_near(c.town_by_tile(tile))).insert(st, id) };
         }
         if kind == TileType::MP_INDUSTRY {
-            let i = c.industry_by_tile(&world, tile, native_assert);
+            let i = c.industry_by_tile(&world, tile);
             // An industry with a neutral station cannot be served by this station.
             if (c.s.station_serve_neutral)() || (c.c.industry_neutral)(i).is_null() {
                 // SAFETY: Live industry owner; immediate mutation.
@@ -835,7 +812,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
                 add_industry_to_deliver(st, state, i, tile, c);
             }
         }
-        unsafe { it.advance(bitmap, c.map, check) };
+        unsafe { it.advance(bitmap, c.map) };
     }
 }
 /// `Station::RecomputeCatchmentForAll`: towns, then industries, then stations in pool order.
@@ -933,7 +910,7 @@ impl StationFinder {
             if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE) {
                 // Only one tile is supported: town nearby stations are
                 // filtered per tile.
-                c.check(self.area.w == 1 && self.area.h == 1);
+                native_check!(self.area.w == 1 && self.area.h == 1);
                 let nearby = crate::town::stations_near(c.town_by_tile(tile));
                 add_nearby_stations_by_catchment(tile, &mut self.stations, nearby, c);
             } else {
@@ -1033,12 +1010,11 @@ pub(crate) fn acceptance_around_tiles(
     };
     ta.expand(rad, c.map, c.size_y);
     let world = crate::map_func::World::new(c.s);
-    let native_assert = crate::movement::table(c.s).native_assert;
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)(c.industry_by_tile(&world, tile, native_assert)).is_null()
+            && !(c.c.industry_neutral)(c.industry_by_tile(&world, tile)).is_null()
         {
             continue;
         }
@@ -1060,12 +1036,11 @@ pub(crate) unsafe fn get_acceptance_around_station(
         *always = CargoTypes::from_base(0);
     }
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
-    let check = |ok| c.check(ok);
-    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
+    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
     let world = crate::map_func::World::new(c.s);
     while it.tile() != TileIndex::INVALID {
         crate::tile_cmd::add_accepted_cargo(&world, it.tile(), &mut acceptance, always_accepted, c);
-        unsafe { it.advance(bitmap, c.map, check) };
+        unsafe { it.advance(bitmap, c.map) };
     }
     acceptance
 }
@@ -1078,11 +1053,10 @@ pub(crate) unsafe fn for_each_catchment_tile(
     mut visit: impl FnMut(TileIndex),
 ) {
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
-    let check = |ok| c.check(ok);
-    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map, check) };
+    let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
     while it.tile() != TileIndex::INVALID {
         visit(it.tile());
-        unsafe { it.advance(bitmap, c.map, check) };
+        unsafe { it.advance(bitmap, c.map) };
     }
 }
 
@@ -1330,14 +1304,12 @@ pub(crate) fn get_platform_length_in_direction(
 ) -> u32 {
     let start_tile = tile;
     let mut length: u32 = 0;
-    w.check(w.is_rail_station_tile(tile));
-    w.check(dir < crate::direction_type::DiagDirection::DIAGDIR_END);
+    native_check!(w.is_rail_station_tile(tile));
+    native_check!(dir < crate::direction_type::DiagDirection::DIAGDIR_END);
 
     loop {
         length = length.wrapping_add(1);
-        tile += w
-            .dimensions
-            .tile_offs_by_diag_dir(dir, crate::map_func::native_check);
+        tile += w.dimensions.tile_offs_by_diag_dir(dir);
         if !w.is_compatible_train_station_tile(tile, start_tile) {
             return length;
         }
@@ -1355,7 +1327,7 @@ pub(crate) fn get_platform_length(
     if w.types.assertions() {
         // SAFETY: The immutable table and resolved station outlive this scan.
         let stations = unsafe { &*(w.shared.station_catchment)() };
-        w.check(crate::station_base::tile_belongs_to_rail_station(
+        native_check!(crate::station_base::tile_belongs_to_rail_station(
             w.shared,
             false,
             (stations.id)(station),
@@ -1363,11 +1335,7 @@ pub(crate) fn get_platform_length(
         ));
     }
 
-    let delta = w
-        .dimensions
-        .offs_by_axis(w.get_rail_station_axis(tile), |ok| {
-            crate::services_assert::check(ok);
-        });
+    let delta = w.dimensions.offs_by_axis(w.get_rail_station_axis(tile));
 
     let mut t = tile;
     let mut len: u32 = 0;

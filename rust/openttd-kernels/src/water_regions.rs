@@ -24,6 +24,7 @@ use crate::map_func::{Map, World, tile_index_diff_c_by_diag_dir};
 use crate::movement::CachedTable;
 use crate::rail_type::RailTypes;
 use crate::services::Services;
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
 use crate::track_func::{
@@ -259,8 +260,7 @@ impl Regions {
     /// keeps its debug line.
     fn allocate(world: &World<'_>, size_x: u32, size_y: u32) -> Self {
         let regions = Self::new(size_x, size_y);
-        world
-            .assert_with(|| regions.is_water_region_valid.len() == regions.water_region_data.len());
+        native_assert!(world.assertions() => regions.is_water_region_valid.len() == regions.water_region_data.len());
         regions
     }
     fn data(&self, index: WaterRegionIndex) -> &WaterRegionData {
@@ -309,14 +309,14 @@ impl WaterRegion {
         self.tile_area.tile
     }
 
-    fn contains(self, world: &World<'_>, map: Map, tile: TileIndex) -> bool {
-        self.tile_area.contains(tile, map, |ok| world.check(ok))
+    fn contains(self, map: Map, tile: TileIndex) -> bool {
+        self.tile_area.contains(tile, map)
     }
 
     /// Returns the local index of the tile within the region. The N corner represents 0,
     /// the x direction is positive in the SW direction, and Y is positive in the SE direction.
     fn get_local_index(self, world: &World<'_>, map: Map, tile: TileIndex) -> usize {
-        world.assert_with(|| self.contains(world, map, tile));
+        native_assert!(world.assertions() => self.contains(map, tile));
         let x = map.tile_x(tile).wrapping_sub(map.tile_x(self.tile()));
         let y = map.tile_y(tile).wrapping_sub(map.tile_y(self.tile()));
         x.wrapping_add(WATER_REGION_EDGE_LENGTH.cast_unsigned().wrapping_mul(y)) as usize
@@ -353,7 +353,7 @@ impl WaterRegion {
         tile: TileIndex,
     ) -> WaterRegionPatchLabel {
         let map = regions.map;
-        world.assert_with(|| self.contains(world, map, tile));
+        native_assert!(world.assertions() => self.contains(map, tile));
         match &regions.data(self.index).tile_patch_labels {
             None => {
                 if self.number_of_patches(regions) == 0 {
@@ -424,24 +424,22 @@ impl WaterRegion {
                     // By using a TrackFollower we "play by the same rules" as the actual ship pathfinder
                     crate::witness::hit(crate::witness::WATER_FOLLOWS);
                     let mut ft = CFollowTrackT::vehicle(
-                        s,
                         TransportType::TRANSPORT_WATER,
                         None,
                         RailTypes::INVALID_RAILTYPES,
                         true,
                     );
                     if ft.follow(s, tile, dir) {
-                        if self.contains(world, map, ft.new_tile) {
+                        if self.contains(map, ft.new_tile) {
                             tiles_to_check.push(ft.new_tile);
                         } else if !ft.is_bridge {
-                            world.assert_with(|| map.distance_manhattan(ft.new_tile, tile) == 1);
+                            native_assert!(world.assertions() => map.distance_manhattan(ft.new_tile, tile) == 1);
                             let side = map.diagdir_between_tiles(tile, ft.new_tile);
-                            let local_x_or_y =
-                                if diag_dir_to_axis(side, |ok| world.check(ok)) == Axis::AXIS_X {
-                                    map.tile_y(tile).wrapping_sub(map.tile_y(self.tile()))
-                                } else {
-                                    map.tile_x(tile).wrapping_sub(map.tile_x(self.tile()))
-                                };
+                            let local_x_or_y = if diag_dir_to_axis(side) == Axis::AXIS_X {
+                                map.tile_y(tile).wrapping_sub(map.tile_y(self.tile()))
+                            } else {
+                                map.tile_x(tile).wrapping_sub(map.tile_x(self.tile()))
+                            };
                             // SetBit
                             data.edge_traversability_bits[usize::from(side.to_underlying())] |=
                                 1 << local_x_or_y;
@@ -556,8 +554,8 @@ fn get_tile_index_from_local_coordinate(
     local_x: i32,
     local_y: i32,
 ) -> TileIndex {
-    world.assert_with(|| (0..WATER_REGION_EDGE_LENGTH).contains(&local_x));
-    world.assert_with(|| (0..WATER_REGION_EDGE_LENGTH).contains(&local_y));
+    native_assert!(world.assertions() => (0..WATER_REGION_EDGE_LENGTH).contains(&local_x));
+    native_assert!(world.assertions() => (0..WATER_REGION_EDGE_LENGTH).contains(&local_y));
     map.tile_xy(
         (WATER_REGION_EDGE_LENGTH * region_x + local_x).cast_unsigned(),
         (WATER_REGION_EDGE_LENGTH * region_y + local_y).cast_unsigned(),
@@ -573,7 +571,7 @@ fn get_edge_tile_coordinate(
     side: DiagDirection,
     x_or_y: i32,
 ) -> TileIndex {
-    world.assert_with(|| (0..WATER_REGION_EDGE_LENGTH).contains(&x_or_y));
+    native_assert!(world.assertions() => (0..WATER_REGION_EDGE_LENGTH).contains(&x_or_y));
     let (local_x, local_y) = match side {
         DiagDirection::DIAGDIR_NE => (0, x_or_y),
         DiagDirection::DIAGDIR_SW => (WATER_REGION_EDGE_LENGTH - 1, x_or_y),
@@ -665,7 +663,7 @@ pub(crate) fn invalidate_water_region(regions: &mut Regions, s: &Services, tile:
     for side in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
         let adjacent_tile = map.add_tile_index_diff_c_wrap(
             tile,
-            tile_index_diff_c_by_diag_dir(side, |ok| world.check(ok)),
+            tile_index_diff_c_by_diag_dir(side),
             regions.size_y,
         );
         if adjacent_tile == TileIndex::INVALID {
@@ -758,7 +756,7 @@ fn visit_adjacent_water_region_patch_neighbours(
     );
 
     let map = regions.map;
-    let offset = tile_index_diff_c_by_diag_dir(side, |ok| world.check(ok));
+    let offset = tile_index_diff_c_by_diag_dir(side);
     let nx = water_region_patch.x + i32::from(offset.x);
     let ny = water_region_patch.y + i32::from(offset.y);
 
@@ -777,7 +775,7 @@ fn visit_adjacent_water_region_patch_neighbours(
         to_region_coordinate(nx),
         to_region_coordinate(ny),
     );
-    let opposite_side = reverse_diag_dir(side, |ok| world.check(ok));
+    let opposite_side = reverse_diag_dir(side);
 
     // Indicates via which local x or y coordinates (depends on the "side" parameter) we can cross over into the adjacent region.
     let traversability_bits = current_region.get_edge_traversability_bits(regions, side)
@@ -821,7 +819,7 @@ fn visit_adjacent_water_region_patch_neighbours(
         let neighbour_edge_tile =
             get_edge_tile_coordinate(world, map, nx, ny, opposite_side, x_or_y);
         let neighbour_label = neighbouring_region.get_label(regions, world, neighbour_edge_tile);
-        world.assert_with(|| neighbour_label != INVALID_WATER_REGION_PATCH);
+        native_assert!(world.assertions() => neighbour_label != INVALID_WATER_REGION_PATCH);
         let found = &visit.labels[..usize::from(visit.count)];
         if !found.contains(&neighbour_label) {
             visit.labels[usize::from(visit.count)] = neighbour_label;
@@ -1065,9 +1063,6 @@ mod tests {
         static EXTENDED: RefCell<Vec<ExtendedTileLayout>> = const { RefCell::new(Vec::new()) };
     }
 
-    extern "C" fn native_assert(condition: bool) {
-        assert!(condition, "native assertion");
-    }
     extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
         unreachable!("no draw")
     }
@@ -1120,7 +1115,6 @@ mod tests {
         )));
         s.map = crate::map_func::fixture::statics();
         let mut movement = crate::test_tables::MOVEMENT;
-        movement.native_assert = native_assert;
         movement.shared = std::ptr::from_ref(s);
         s.movement = Box::leak(Box::new(movement));
         s

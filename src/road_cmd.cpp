@@ -47,7 +47,6 @@
 #include "table/roadtypes.h"
 
 #include "rust/ground_ffi.h"
-#include "rust/services_assert.h"
 #include "rust/road_command_services.h"
 #include "rust/services_road.h"
 #include "rust/town_ffi.h"
@@ -228,7 +227,7 @@ struct DrawRoadTileStruct {
  */
 static Foundation GetRoadFoundation(Slope tileh, RoadBits bits)
 {
-	return openttd_rust_road_foundation(tileh, bits, RustAssertCondition);
+	return openttd_rust_road_foundation(tileh, bits);
 }
 
 const uint8_t _road_sloped_sprites[14] = {
