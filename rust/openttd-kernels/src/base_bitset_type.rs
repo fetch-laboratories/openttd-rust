@@ -112,8 +112,20 @@ macro_rules! impl_bitset_ops {
             pub const fn union(self, other: Self) -> Self {
                 Self(self.0 | other.0)
             }
+            /// `operator &` in a constant expression, where the operator traits are not usable.
+            #[must_use]
+            pub const fn intersection(self, other: Self) -> Self {
+                Self(self.0 & other.0)
+            }
+            /// `operator ~` in a constant expression, where the operator traits are not usable.
+            #[must_use]
+            pub const fn complement(self) -> Self {
+                Self(!self.0)
+            }
         }
         const _: fn($name, $name) -> $name = <$name>::union;
+        const _: fn($name, $name) -> $name = <$name>::intersection;
+        const _: fn($name) -> $name = <$name>::complement;
         impl std::ops::BitOr for $name {
             type Output = Self;
             fn bitor(self, other: Self) -> Self {
@@ -123,7 +135,7 @@ macro_rules! impl_bitset_ops {
         impl std::ops::BitAnd for $name {
             type Output = Self;
             fn bitand(self, other: Self) -> Self {
-                Self(self.0 & other.0)
+                self.intersection(other)
             }
         }
         impl std::ops::BitXor for $name {
@@ -135,7 +147,7 @@ macro_rules! impl_bitset_ops {
         impl std::ops::Not for $name {
             type Output = Self;
             fn not(self) -> Self {
-                Self(!self.0)
+                self.complement()
             }
         }
         impl std::ops::BitOrAssign for $name {

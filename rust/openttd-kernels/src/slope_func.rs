@@ -16,7 +16,11 @@ use crate::direction_type::{Axis, DiagDirection};
 /// `IsValidCorner`: rangecheck for `Corner` enumeration.
 #[must_use]
 pub const fn is_valid_corner(corner: Corner) -> bool {
-    corner.lt(Corner::CORNER_END)
+    crate::math::is_inside_mm(
+        corner.to_underlying() as usize,
+        0,
+        Corner::CORNER_END.to_underlying() as usize,
+    )
 }
 /// `IsSteepSlope`: checks if a slope is steep.
 #[must_use]
