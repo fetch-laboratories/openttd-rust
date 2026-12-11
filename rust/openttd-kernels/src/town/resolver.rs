@@ -767,7 +767,7 @@ pub(crate) unsafe fn house_get_variable(
             }
         }
         // Cargo acceptance history of nearby stations
-        0x64 => unsafe { acceptance_history(s, scope, ro, parameter, map()) },
+        0x64 => unsafe { acceptance_history(s, scope, tile, ro, parameter, map()) },
         // Distance test for some house types.
         0x65 => unsafe {
             get_distance_from_nearby_house(s, parameter as u8, tile, scope.house_id, map())
@@ -842,6 +842,7 @@ pub(crate) unsafe fn house_get_variable(
 unsafe fn acceptance_history(
     s: &ResolverServices,
     scope: HouseScope,
+    tile: TileIndex,
     ro: *const ResolverObject,
     parameter: u32,
     map: Map,
@@ -862,10 +863,7 @@ unsafe fn acceptance_history(
     let y_offs = gb(register, 8, 8) as i8;
     let offset = map.diff(i32::from(x_offs), i32::from(y_offs));
     let shared = unsafe { &*s.shared };
-    let tile = map.wrap_to_map(
-        TileIndex::from_base(scope.tile) + offset,
-        crate::map_func::World::new(shared).size_y(),
-    );
+    let tile = map.wrap_to_map(tile + offset, crate::map_func::World::new(shared).size_y());
     let c = crate::station::Ctx::from_shared(shared);
     let mut stations =
         crate::station::StationFinder::new(crate::tilearea::TileArea { tile, w: 1, h: 1 });
