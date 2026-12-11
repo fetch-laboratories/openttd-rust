@@ -10,15 +10,16 @@ Read this brief; your work order's implementation plan, in the body of the issue
 
 The plan holds the decisions; carry them out, in a PR that closes the plan's issue. Do the work yourself: start no agent but your PR's reviewers, since a helper that edits or builds is one more implementer than the [slots](team.md#slots) allow. Where the tree contradicts the plan or a decision proves wrong, take the better course and record the departure and its reason in the PR body. Ask root first only when the departure changes what the work order delivers.
 
-## Finishing a file pass
+## Finishing a pass or port
 
-A pass is ready for review when a reviewer would have nothing left on the [porting review's list](review-brief.md#a-porting-review). Before the first checkpoint, look for the [design faults](porting.md#design-faults) in your files and count their repair in the pass's size. Before marking the PR ready, for each file:
+A change to Rust game code is ready for review when a reviewer would have nothing left on the [porting review's list](review-brief.md#a-porting-review). Before the first checkpoint, look for the [design faults](porting.md#design-faults) in your files and count their repair in the PR's size. Before marking the PR ready, for each new or finished Rust file:
 
 - Read `python3 tools/code-standards-inventory.py FILE...` and settle each line it reports.
-- Run `python3 tools/code-standards-inventory.py --compare origin/rust-migration` and put its table in the status comment. Settle each row it lists as new or grown at the head, or name in the PR body the rule that allows it, and scope each module `unsafe_code` allow it lists ([code standards](porting.md#code-standards)).
-- Run the fixtures that call the pass's functions: the comparison probes and the ABI probe fixtures under `tools/migration/windows-abi/`. Preflight only compiles them, so only a run shows a fixture that relied on a service read the pass replaced. Your plan names them.
-- Write each test the plan's Evidence names. One you cannot build from the fixtures the pass's files have is a departure: record it in the PR body and put its gap on #156's list.
-- Add each file the pass finishes to `migration/finished-files.txt`.
+- Run `python3 tools/code-standards-inventory.py --compare origin/rust-migration` (passing your changed or new Rust files if not yet listed) and put its table in the status comment. Settle each row it lists as new or grown at the head, or name in the PR body the rule that allows it, and scope each module `unsafe_code` allow it lists ([code standards](porting.md#code-standards)).
+- Run the fixtures that call the changed functions: the comparison probes and the ABI probe fixtures under `tools/migration/windows-abi/`. Preflight only compiles them, so only a run shows a fixture that relied on a service read the change replaced. Your plan names them.
+- Write each test and scenario observation the plan's Evidence names. One you cannot build from the fixtures in scope is a departure: record it in the PR body and put its gap on #156's list.
+- Add each new or finished Rust file under `rust/openttd-kernels/src/` to `migration/finished-files.txt` until the residue gate covers the whole crate automatically (#1221).
+- For an ownership port, also run `python3 tools/port-metrics.py` for the PR body's Metrics section and update the owning component entry in [`docs/components/README.md`](components/README.md).
 
 ### Speed check
 
@@ -34,7 +35,7 @@ Message root, at the thread your spawn message names, with `t3_thread_send`, onl
 
 ## Starting reviewers
 
-This brief authorizes you to start your PR's reviewers with `delegate_task`, as [review](workflow.md#review) says: one for behaviour and one for porting, both for the whole PR, or the behaviour reviewer alone for a PR with no game code. When the pass is [ready for review](#finishing-a-file-pass), request `native` and mark the PR ready in one step, both as background jobs (`ci.py request PR --profile native --wait`, `ci.py ready PR --wait`), and start the reviewers then. Neither run's result holds them or the ready mark: put the `native` result in the PR when it arrives, and fix a failure while they review.
+This brief authorizes you to start your PR's reviewers with `delegate_task`, as [review](workflow.md#review) says: one for behaviour and one for porting, both for the whole PR, or the behaviour reviewer alone for a PR with no game code. When the change is [ready for review](#finishing-a-pass-or-port), request `native` and mark the PR ready in one step, both as background jobs (`ci.py request PR --profile native --wait`, `ci.py ready PR --wait`), and start the reviewers then. Neither run's result holds them or the ready mark: put the `native` result in the PR when it arrives, and fix a failure while they review.
 
 Start each reviewer with the call `python3 tools/ci.py reviewer PR KIND` prints, passed to `delegate_task` as written: it names the review row of the [role table](team.md#roles-and-models), never your own model, and the reviewer's fixed message. KIND is `behaviour` or `porting` for the first stage, `recheck --commits <SHAs>` for the re-check when [review](workflow.md#review) calls for one, and `base`, `simulation` or `records` with `--commits <SHAs>` for the scoped reviews it allows. A call you write yourself starts the reviewer on your model unless it names another, and `ci.py report` refuses that reviewer's report.
 
