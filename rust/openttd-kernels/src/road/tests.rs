@@ -152,7 +152,6 @@ mod controller {
         _guard: std::sync::MutexGuard<'static, ()>,
     }
     impl DefaultRoadTypes {
-        #[allow(unsafe_code, reason = "replaces the process-wide road and tram masks")]
         fn new() -> Self {
             let guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
             // Process-wide masks, serialized by the lock and restored on drop.
@@ -171,7 +170,6 @@ mod controller {
         }
     }
     impl Drop for DefaultRoadTypes {
-        #[allow(unsafe_code, reason = "restores the process-wide road and tram masks")]
         fn drop(&mut self) {
             // The lock is still held.
             crate::type_registry::exchange_roadtypes_road(self.saved.0);

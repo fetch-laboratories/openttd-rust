@@ -792,7 +792,7 @@ pub unsafe extern "C" fn openttd_test_engine_override(
 #[repr(C)]
 pub struct ShipYapfProbe {
     pub input: crate::ship_yapf::Input,
-    pub order_type: u8,
+    pub order_type: crate::order_type::OrderType,
     pub order_destination: u16,
     pub state: u8,
     pub trackdir: u8,
@@ -823,7 +823,7 @@ impl ProbeShip {
     fn new(probe: &ShipYapfProbe) -> Self {
         let mut orders = Box::new(crate::orders::VehicleOrders {
             current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                r#type: probe.order_type,
+                r#type: probe.order_type.0,
                 dest: probe.order_destination,
                 ..crate::orders::Order::default()
             }),
