@@ -692,6 +692,13 @@ def source_refusal(entry: LedgerEntry, earlier: list[Review]) -> Refusal | None:
                 "review (ADR 0056). Queue (docs/workflow.md, Review)",
                 True,
             )
+        if source.stage not in ("recheck", *FIRST_STAGE):
+            return Refusal(
+                f"a re-check whose source report {url} is now a {source.stage} "
+                "review, which a re-check does not follow: start one anew, or "
+                f"--release {entry['name']}",
+                True,
+            )
     return None
 
 

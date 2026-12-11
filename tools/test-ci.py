@@ -9758,6 +9758,19 @@ class ReviewerTests(unittest.TestCase):
             )
             self.assertEqual((code, out), (1, ""))
             self.assertIn("#issuecomment-1002 no longer records a disposition", err)
+            # Or edits it into an accepted scoped review at the same URL.
+            scoped = ReviewerFixture(
+                extra=[
+                    self.report(
+                        1002, "review-170-records-porting", disposition="accepted"
+                    )
+                ]
+            )
+            code, out, err = self.run_reviewer(
+                agents[:2], "recheck", "--again", ledger=ledger, pr=scoped
+            )
+            self.assertEqual((code, out), (1, ""))
+            self.assertIn("is now a scoped review", err)
             # Still with findings, the same start prints again.
             code, out, err = self.run_reviewer(
                 agents, "recheck", "--again", ledger=ledger
