@@ -384,6 +384,14 @@ def commit_msg(message: Path) -> int:
     if code:
         for line in message_remedies(checker, text):
             print(f"commit-msg: {line}", file=sys.stderr)
+    elif ci.found_by_form(text) == ci.FOUND_BY_OUTSIDE:
+        # A `Found-by:` line Git does not read is never what its author meant.
+        print(
+            f"commit-msg: this message's `Found-by:` line is outside its trailer "
+            f"block. {ci.FOUND_BY_REMEDY}.",
+            file=sys.stderr,
+        )
+        return 1
     elif notice := found_by_notice(text):
         print(f"commit-msg: {notice}", file=sys.stderr)
     return code

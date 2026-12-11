@@ -2358,15 +2358,34 @@ CHECKOUT = Path(__file__).resolve().parents[1]
 BASE_REF = f"origin/{PROTECTED_REF}"
 
 
-def has_found_by(message: str) -> bool:
-    """Whether a commit message's trailers, as `git interpret-trailers --parse`
-    reads them, hold `Found-by:`. A `Found-by:` line in the body with prose
-    after it is no trailer. Comment lines and a `--verbose` diff below the
-    scissors line are dropped first, as `git commit` drops them."""
+# found_by_form's answers: Git reads the line as a trailer, a line starts
+# with `Found-by:` outside the trailer block, or no line does.
+FOUND_BY_TRAILER, FOUND_BY_OUTSIDE, FOUND_BY_NONE = "trailer", "outside", "none"
+FOUND_BY_REMEDY = (
+    "Git reads only the message's last paragraph as trailers; put `Found-by:` "
+    "in one paragraph with `Co-Authored-By:`, with no blank line between them "
+    "(docs/workflow.md#commits-and-pushes)"
+)
+
+
+def cleaned_message(message: str) -> str:
+    """The message `git commit` keeps: no comment lines and no `--verbose`
+    diff below the scissors line."""
     message = message.split("# ------------------------ >8 ------------------------")[0]
-    text = "".join(
+    return "".join(
         line for line in message.splitlines(keepends=True) if not line.startswith("#")
     )
+
+
+def found_by_lines_of(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.lower().startswith("found-by:")]
+
+
+def found_by_form(message: str) -> str:
+    """Whether a commit message's trailers, as `git interpret-trailers --parse`
+    reads them, hold `Found-by:`; else whether a line of the message starts
+    with it, which Git does not read (#1213); else none."""
+    text = cleaned_message(message)
     parsed = subprocess.run(
         ["git", "interpret-trailers", "--parse", "--no-divider"],
         input=text,
@@ -2374,9 +2393,15 @@ def has_found_by(message: str) -> bool:
         text=True,
         check=False,
     )
-    return any(
-        line.lower().startswith("found-by:") for line in parsed.stdout.splitlines()
-    )
+    if found_by_lines_of(parsed.stdout):
+        return FOUND_BY_TRAILER
+    return FOUND_BY_OUTSIDE if found_by_lines_of(text) else FOUND_BY_NONE
+
+
+def has_found_by(message: str) -> bool:
+    """Whether the message's trailer block holds `Found-by:`. A `Found-by:`
+    line in the body with prose after it is no trailer."""
+    return found_by_form(message) == FOUND_BY_TRAILER
 
 
 SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
@@ -2419,9 +2444,10 @@ def found_by_lines(
     comparison: Comparison | None, reports: list[PostedReport]
 ) -> list[str]:
     """The non-merge commits after the earliest report's commit whose message
-    has no `Found-by:` trailer, or one line saying there are none. It lists and
-    never refuses: those commits are pushed and reviewed, and rewording one
-    moves the reviewed head and the `native` run's commit."""
+    has no `Found-by:`, and apart those whose `Found-by:` is outside the trailer
+    block, or one line saying there are none. It lists and never refuses: those
+    commits are pushed and reviewed, and rewording one moves the reviewed head
+    and the `native` run's commit."""
     if not reports:
         return ["Found-by: no review report yet, so no commit to list."]
     first = reports[0].sha
@@ -2434,25 +2460,43 @@ def found_by_lines(
             else "GitHub's comparison omits some of the PR's commits"
         )
         return [f"Found-by: trailers not checked: {why}."]
-    missing = [
-        row
-        for row in rows[at + 1 :]
-        if len(row.get("parents", [])) < 2
-        and not has_found_by(row["commit"]["message"])
-    ]
-    if not missing:
+    forms: dict[str, list[CommitRow]] = {FOUND_BY_NONE: [], FOUND_BY_OUTSIDE: []}
+    for row in rows[at + 1 :]:
+        if len(row.get("parents", [])) < 2:
+            form = found_by_form(row["commit"]["message"])
+            forms.get(form, []).append(row)
+    missing, outside = forms[FOUND_BY_NONE], forms[FOUND_BY_OUTSIDE]
+    if not missing and not outside:
         return [
             f"Found-by: no commit after the first review report ({first[:10]}) lacks the trailer."
         ]
-    return [
-        f"Found-by: {len(missing)} commit(s) after the first review report "
-        f"({first[:10]}) have no `Found-by:` trailer; a review fix ends with "
-        "`Found-by: review` (docs/workflow.md#commits-and-pushes):",
-        *(
-            f"  {row['sha'][:10]} {(row['commit']['message'].splitlines() or ['(no message)'])[0]}"
-            for row in missing
-        ),
-    ]
+    lines = []
+    if missing:
+        lines += [
+            f"Found-by: {len(missing)} commit(s) after the first review report "
+            f"({first[:10]}) have no `Found-by:` trailer; a review fix ends with "
+            "`Found-by: review` (docs/workflow.md#commits-and-pushes):",
+            *(f"  {commit_title(row)}" for row in missing),
+        ]
+    if outside:
+        lines += [
+            f"Found-by: {len(outside)} commit(s) after the first review report "
+            f"({first[:10]}) have `Found-by:` outside the trailer block, which "
+            f"Git does not read: {FOUND_BY_REMEDY}:",
+            *(
+                f"  {commit_title(row)}: "
+                + "; ".join(
+                    found_by_lines_of(cleaned_message(row["commit"]["message"]))
+                )
+                for row in outside
+            ),
+        ]
+    return lines
+
+
+def commit_title(row: Mapping[str, Any]) -> str:
+    title = (row["commit"]["message"].splitlines() or ["(no message)"])[0]
+    return f"{row['sha'][:10]} {title}"
 
 
 def base_updates_needing_review(
