@@ -43,6 +43,7 @@ pub type TElapsed = u32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Trigger(pub u8);
+crate::enum_type::impl_underlying!(Trigger, u8);
 impl Trigger {
     /// `DAY`.
     pub const DAY: Self = Self(0);
@@ -60,6 +61,7 @@ impl Trigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Priority(pub u8);
+crate::enum_type::impl_underlying!(Priority, u8);
 #[allow(
     dead_code,
     reason = "TimerGame<T>::Priority's whole set: the native registrations name the priorities"
@@ -110,11 +112,8 @@ macro_rules! strong_integer {
         #[repr(transparent)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $name(pub i32);
+        $crate::strong_typedef_type::impl_base!($name, i32);
         impl $name {
-            /// `base()`.
-            pub const fn base(self) -> i32 {
-                self.0
-            }
             /// `+` with the base integer, in a constant.
             #[must_use]
             pub const fn plus(self, other: i32) -> Self {

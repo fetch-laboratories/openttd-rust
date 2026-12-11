@@ -88,6 +88,7 @@ impl Source {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceType(pub u8);
+crate::enum_type::impl_underlying!(SourceType, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -107,3 +108,4 @@ impl SourceType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SourceID(pub u16);
+crate::strong_typedef_type::impl_base!(SourceID, u16);

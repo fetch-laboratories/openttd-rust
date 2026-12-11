@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct StringControlCode(pub u16);
+crate::enum_type::impl_underlying!(StringControlCode, u16);
 
 // All SCC_ENCODED* control codes must have stable ids as they are stored in
 // strings that are saved in savegames.

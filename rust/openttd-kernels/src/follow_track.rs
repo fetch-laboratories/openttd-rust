@@ -35,6 +35,7 @@ const WATER: TransportType = TransportType::TRANSPORT_WATER;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ErrorCode(pub u8);
+crate::enum_type::impl_underlying!(ErrorCode, u8);
 
 impl ErrorCode {
     /// No error.

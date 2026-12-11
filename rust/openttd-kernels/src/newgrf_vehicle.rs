@@ -331,7 +331,7 @@ pub(crate) fn get_random_bits(s: &Services, scope: *const VehicleScopeResolver) 
 pub(crate) fn get_random_triggers(s: &Services, scope: *const VehicleScopeResolver) -> u32 {
     match scope_vehicle(scope) {
         None => 0,
-        Some(v) => v.waiting_random_triggers(s).base(),
+        Some(v) => u32::from(v.waiting_random_triggers(s).base()),
     }
 }
 
@@ -1328,7 +1328,7 @@ unsafe fn vehicle_get_variable(
                 if parameter == 0x5F {
                     /* This seems to be the only variable that makes sense to access via var 61, but is not handled by VehicleGetVariable */
                     return (u32::from(u.random_bits(s)) << 8)
-                        | u.waiting_random_triggers(s).base();
+                        | u32::from(u.waiting_random_triggers(s).base());
                 }
                 // SAFETY: The caller's contract.
                 return unsafe {
@@ -1839,7 +1839,7 @@ unsafe fn vehicle_get_variable(
         0x78 => {} // not implemented
         0x79 => {} // not implemented
         0x7A => return u32::from(v.random_bits(s)),
-        0x7B => return v.waiting_random_triggers(s).base(),
+        0x7B => return u32::from(v.waiting_random_triggers(s).base()),
         0x7C => {} // vehicle specific, see below
         0x7D => {} // vehicle specific, see below
         0x7E => {} // not implemented
@@ -2039,6 +2039,7 @@ impl RandomTriggersBase for VehicleRandomTriggers {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WagonOverride(pub u8);
+crate::enum_type::impl_underlying!(WagonOverride, u8);
 
 impl WagonOverride {
     /// Resolve no wagon overrides.
@@ -2726,6 +2727,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_property(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct BuildProbabilityType(pub u8);
+crate::enum_type::impl_underlying!(BuildProbabilityType, u8);
 
 #[allow(non_upper_case_globals)]
 impl BuildProbabilityType {

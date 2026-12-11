@@ -18,6 +18,7 @@ use crate::table::strings::STR_NULL;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientStatus(pub u8);
+crate::enum_type::impl_underlying!(ClientStatus, u8);
 
 impl ClientStatus {
     /// The client is not connected nor active.

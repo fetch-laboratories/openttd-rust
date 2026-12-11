@@ -12,6 +12,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Axis(pub u8);
+crate::enum_type::impl_underlying!(Axis, u8);
 
 /// Native byte enums use transparent carriers: every bit pattern remains valid
 /// across FFI, including source sentinels and values outside named variants.
@@ -19,11 +20,13 @@ pub struct Axis(pub u8);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirection(pub u8);
+crate::enum_type::impl_underlying!(DiagDirection, u8);
 
 /// Native `Direction`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Direction(pub u8);
+crate::enum_type::impl_underlying!(Direction, u8);
 
 impl Direction {
     /// Used to iterate
@@ -54,6 +57,7 @@ impl Direction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DirDiff(pub u8);
+crate::enum_type::impl_underlying!(DirDiff, u8);
 
 impl DirDiff {
     /// Both directions faces to the same direction
@@ -91,6 +95,7 @@ impl DiagDirection {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirDiff(pub u8);
+crate::enum_type::impl_underlying!(DiagDirDiff, u8);
 
 impl DiagDirDiff {
     /// Used for iterations
@@ -122,6 +127,7 @@ impl Axis {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Directions(pub u8);
+crate::strong_typedef_type::impl_base!(Directions, u8);
 
 impl Directions {
     /// Empty native bit set.
@@ -137,6 +143,7 @@ impl Directions {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiagDirections(pub u8);
+crate::strong_typedef_type::impl_base!(DiagDirections, u8);
 
 impl DiagDirections {
     /// Empty native bit set.

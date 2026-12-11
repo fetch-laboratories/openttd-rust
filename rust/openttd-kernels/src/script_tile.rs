@@ -37,6 +37,7 @@ use crate::tree_map::TreeGround;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Slope(pub(crate) u32);
+crate::enum_type::impl_underlying!(Slope, u32);
 impl Slope {
     /// Indicates the slope is steep (The corner opposite of the not-raised corner is raised
     /// two times).
@@ -52,6 +53,7 @@ impl Slope {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corner(pub(crate) u32);
+crate::enum_type::impl_underlying!(Corner, u32);
 
 /// `ScriptTile::TransportType`: the types of transport, over the enum's signed `int` (it
 /// holds `TRANSPORT_INVALID = -1`); the C++ facade passes its bits as `uint32_t`. The field
@@ -59,6 +61,7 @@ pub struct Corner(pub(crate) u32);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TransportType(pub(crate) i32);
+crate::enum_type::impl_underlying!(TransportType, i32);
 impl TransportType {
     /// Tile with rail.
     pub const TRANSPORT_RAIL: Self =
@@ -72,6 +75,7 @@ impl TransportType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuildType(pub(crate) u32);
+crate::enum_type::impl_underlying!(BuildType, u32);
 impl BuildType {
     /// Build a foundation under something.
     pub const BT_FOUNDATION: Self = Self(0);
@@ -97,6 +101,7 @@ impl BuildType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerrainType(pub(crate) u32);
+crate::enum_type::impl_underlying!(TerrainType, u32);
 impl TerrainType {
     /// A normal tile (default); not desert, rainforest or snow.
     pub const TERRAIN_NORMAL: Self = Self(0);

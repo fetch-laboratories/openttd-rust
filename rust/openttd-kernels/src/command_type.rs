@@ -12,6 +12,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DoCommandFlag(pub u8);
+crate::enum_type::impl_underlying!(DoCommandFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -46,6 +47,7 @@ impl DoCommandFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlag(pub u8);
+crate::enum_type::impl_underlying!(CommandFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -82,6 +84,7 @@ impl CommandFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandType(pub u8);
+crate::enum_type::impl_underlying!(CommandType, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -114,6 +117,7 @@ impl CommandType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DoCommandFlags(pub u16);
+crate::strong_typedef_type::impl_base!(DoCommandFlags, u16);
 
 impl DoCommandFlags {
     /// Empty native bit set.
@@ -129,6 +133,7 @@ impl DoCommandFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandFlags(pub u16);
+crate::strong_typedef_type::impl_base!(CommandFlags, u16);
 
 impl CommandFlags {
     /// Empty native bit set.
@@ -190,6 +195,7 @@ impl CommandFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Commands(pub u8);
+crate::enum_type::impl_underlying!(Commands, u8);
 
 impl Commands {
     /// build a rail track
@@ -490,6 +496,7 @@ impl Commands {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommandPauseLevel(pub u8);
+crate::enum_type::impl_underlying!(CommandPauseLevel, u8);
 
 #[allow(
     non_upper_case_globals,

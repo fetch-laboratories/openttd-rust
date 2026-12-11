@@ -7,6 +7,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuestionButton(pub u32);
+crate::enum_type::impl_underlying!(QuestionButton, u32);
 impl QuestionButton {
     /// Cancel button.
     pub const BUTTON_CANCEL: Self = Self(1 << 0);

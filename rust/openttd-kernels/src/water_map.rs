@@ -45,6 +45,7 @@ const WBL_DEPOT_AXIS: u8 = 1;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WaterTileType(pub u8);
+crate::enum_type::impl_underlying!(WaterTileType, u8);
 #[allow(non_upper_case_globals, reason = "WaterTileType enumerator spelling")]
 impl WaterTileType {
     /// Plain water.
@@ -61,6 +62,7 @@ impl WaterTileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WaterClass(pub u8);
+crate::enum_type::impl_underlying!(WaterClass, u8);
 #[allow(non_upper_case_globals, reason = "WaterClass enumerator spelling")]
 impl WaterClass {
     /// Sea.
@@ -83,6 +85,7 @@ pub fn is_valid_water_class(wc: WaterClass) -> bool {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotPart(pub u8);
+crate::enum_type::impl_underlying!(DepotPart, u8);
 #[allow(non_upper_case_globals, reason = "DepotPart enumerator spelling")]
 impl DepotPart {
     /// Northern part of a depot.
@@ -97,6 +100,7 @@ impl DepotPart {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LockPart(pub u8);
+crate::enum_type::impl_underlying!(LockPart, u8);
 #[allow(non_upper_case_globals, reason = "LockPart enumerator spelling")]
 impl LockPart {
     /// Middle part of a lock.

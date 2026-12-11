@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageElementID(pub u16);
+crate::strong_typedef_type::impl_base!(StoryPageElementID, u16);
 impl StoryPageElementID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);
@@ -17,6 +18,7 @@ impl StoryPageElementID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageID(pub u16);
+crate::strong_typedef_type::impl_base!(StoryPageID, u16);
 impl StoryPageID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);

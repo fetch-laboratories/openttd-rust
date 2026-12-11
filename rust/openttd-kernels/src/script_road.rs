@@ -36,17 +36,20 @@ use crate::tile_type::{TileIndex, TileType};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadType(pub(crate) i32);
+crate::enum_type::impl_underlying!(RoadType, i32);
 
 /// `ScriptRoad::RoadTramTypes`: road/tram types, over the enum's fixed `uint8_t`. The field is
 /// crate-visible only, as for [`RoadType`].
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadTramTypes(pub(crate) u8);
+crate::enum_type::impl_underlying!(RoadTramTypes, u8);
 
 /// `ScriptRoad::RoadVehicleType`: type of road station.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadVehicleType(pub(crate) u32);
+crate::enum_type::impl_underlying!(RoadVehicleType, u32);
 impl RoadVehicleType {
     /// Build objects usable for busses and passenger trams.
     pub const ROADVEHTYPE_BUS: Self = Self(0);
@@ -58,6 +61,7 @@ impl RoadVehicleType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BuildType(pub(crate) u32);
+crate::enum_type::impl_underlying!(BuildType, u32);
 impl BuildType {
     /// Build a piece of road.
     pub const BT_ROAD: Self = Self(0);

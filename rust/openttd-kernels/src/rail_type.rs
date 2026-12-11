@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailType(pub u8);
+crate::enum_type::impl_underlying!(RailType, u8);
 
 impl RailType {
     /// Used for iterations
@@ -27,6 +28,7 @@ impl RailType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypes(pub u64);
+crate::strong_typedef_type::impl_base!(RailTypes, u64);
 
 impl RailTypes {
     /// Empty native bit set.
@@ -84,6 +86,7 @@ impl RailTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RailTypeLabel(pub u32);
+crate::strong_typedef_type::impl_base!(RailTypeLabel, u32);
 
 impl RailTypes {
     /// All-types sentinel.

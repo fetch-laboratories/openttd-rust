@@ -25,6 +25,7 @@ pub const LOCK_DEPOT_TILE_FACTOR: u32 = 2;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EconomyType(pub u8);
+crate::enum_type::impl_underlying!(EconomyType, u8);
 
 impl EconomyType {
     /// Native `ET_BEGIN`.
@@ -43,11 +44,13 @@ impl EconomyType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ExpensesType(pub u8);
+crate::enum_type::impl_underlying!(ExpensesType, u8);
 
 /// Native `Price`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Price(pub u8);
+crate::enum_type::impl_underlying!(Price, u8);
 
 impl Price {
     /// Native `PR_BEGIN`.
@@ -237,6 +240,7 @@ impl ExpensesType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoPaymentID(pub u32);
+crate::strong_typedef_type::impl_base!(CargoPaymentID, u32);
 
 impl CargoPaymentID {
     /// Native `PoolID::Begin()`.
@@ -259,6 +263,7 @@ impl Price {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ScoreID(pub u8);
+crate::enum_type::impl_underlying!(ScoreID, u8);
 impl ScoreID {
     /// Native `SCORE_BEGIN`.
     pub const SCORE_BEGIN: Self = Self(0);
@@ -303,6 +308,7 @@ pub struct ScoreInfo {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PriceCategory(pub u8);
+crate::enum_type::impl_underlying!(PriceCategory, u8);
 impl PriceCategory {
     /// Not affected by difficulty settings.
     pub const PCAT_NONE: Self = Self(0);

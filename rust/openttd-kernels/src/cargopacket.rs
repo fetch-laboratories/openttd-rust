@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoPacketID(pub u32);
+crate::strong_typedef_type::impl_base!(CargoPacketID, u32);
 
 impl CargoPacketID {
     /// Native `PoolID::Begin()`.
@@ -25,6 +26,7 @@ impl CargoPacketID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MoveToAction(pub u8);
+crate::enum_type::impl_underlying!(MoveToAction, u8);
 impl MoveToAction {
     /// First movement action.
     pub const MTA_BEGIN: Self = Self(0);

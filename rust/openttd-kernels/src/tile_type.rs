@@ -22,6 +22,7 @@ pub const TILE_UNIT_MASK: u32 = TILE_SIZE - 1;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TileIndex(pub u32);
+crate::strong_typedef_type::impl_base!(TileIndex, u32);
 impl TileIndex {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(u32::MAX);
@@ -55,6 +56,7 @@ impl std::ops::AddAssign<crate::map_type::TileIndexDiff> for TileIndex {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TileType(pub u8);
+crate::enum_type::impl_underlying!(TileType, u8);
 impl TileType {
     /// Native `MP_CLEAR`.
     pub const MP_CLEAR: Self = Self(0);
@@ -90,6 +92,7 @@ pub const DEF_SNOWLINE_HEIGHT: u8 = 10;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TropicZone(pub u8);
+crate::enum_type::impl_underlying!(TropicZone, u8);
 
 impl TropicZone {
     /// Normal tropiczone

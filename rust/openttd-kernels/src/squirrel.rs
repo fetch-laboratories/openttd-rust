@@ -21,6 +21,7 @@ pub struct SqVm {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SQObjectType(pub u32);
+crate::enum_type::impl_underlying!(SQObjectType, u32);
 
 impl SQObjectType {
     /// `_RT_NULL | SQOBJECT_CANBEFALSE`.

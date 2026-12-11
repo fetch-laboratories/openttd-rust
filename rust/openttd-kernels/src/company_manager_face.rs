@@ -13,6 +13,7 @@ use crate::services_assert::assert_with;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FaceVarType(pub u8);
+crate::enum_type::impl_underlying!(FaceVarType, u8);
 
 #[allow(
     non_upper_case_globals,

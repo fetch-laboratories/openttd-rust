@@ -16,6 +16,7 @@ pub const VEHICLE_LENGTH: u32 = 8;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AccelerationModel(pub u8);
+crate::enum_type::impl_underlying!(AccelerationModel, u8);
 
 impl AccelerationModel {
     /// Native `AM_ORIGINAL`.
@@ -28,11 +29,13 @@ impl AccelerationModel {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleType(pub u8);
+crate::enum_type::impl_underlying!(VehicleType, u8);
 
 /// Native `VehicleID` with its full original integer domain.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleID(pub u32);
+crate::strong_typedef_type::impl_base!(VehicleID, u32);
 impl VehicleID {
     /// Native invalid sentinel.
     pub const INVALID: Self = Self(0xFFFFF);
@@ -65,6 +68,7 @@ impl VehicleType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotCommandFlag(pub u8);
+crate::enum_type::impl_underlying!(DepotCommandFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -83,6 +87,7 @@ impl DepotCommandFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleRandomTrigger(pub u8);
+crate::enum_type::impl_underlying!(VehicleRandomTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -105,6 +110,7 @@ impl VehicleRandomTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DepotCommandFlags(pub u8);
+crate::strong_typedef_type::impl_base!(DepotCommandFlags, u8);
 
 impl DepotCommandFlags {
     /// Empty native bit set.
@@ -120,6 +126,7 @@ impl DepotCommandFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleRandomTriggers(pub u8);
+crate::strong_typedef_type::impl_base!(VehicleRandomTriggers, u8);
 
 impl VehicleRandomTriggers {
     /// Empty native bit set.

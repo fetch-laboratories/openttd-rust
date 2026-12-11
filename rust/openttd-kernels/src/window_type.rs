@@ -21,6 +21,7 @@ use crate::vehicle_type::{VehicleID, VehicleType};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowNumberEnum(pub u8);
+crate::enum_type::impl_underlying!(WindowNumberEnum, u8);
 
 impl WindowNumberEnum {
     /// Network join status.
@@ -33,6 +34,7 @@ impl WindowNumberEnum {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowClass(pub u16);
+crate::enum_type::impl_underlying!(WindowClass, u16);
 
 impl WindowClass {
     /// Main toolbar (the long bar at the top).
@@ -150,6 +152,7 @@ impl WindowClass {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WindowNumber(pub i32);
+crate::strong_typedef_type::impl_base!(WindowNumber, i32);
 
 impl From<CompanyID> for WindowNumber {
     fn from(value: CompanyID) -> Self {

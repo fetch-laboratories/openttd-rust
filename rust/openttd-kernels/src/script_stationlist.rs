@@ -12,6 +12,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CargoSelector(pub u32);
+crate::enum_type::impl_underlying!(CargoSelector, u32);
 impl CargoSelector {
     /// Group by origin station.
     pub const CS_BY_FROM: Self = Self(0);

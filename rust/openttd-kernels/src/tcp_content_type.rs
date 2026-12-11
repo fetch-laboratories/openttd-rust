@@ -8,6 +8,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ContentInfoState(pub u8);
+crate::enum_type::impl_underlying!(ContentInfoState, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -107,6 +108,7 @@ pub unsafe extern "C" fn openttd_rust_content_is_valid(info: *const ContentInfo)
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContentType(pub u8);
+crate::enum_type::impl_underlying!(ContentType, u8);
 
 impl ContentType {
     /// Helper to mark the begin of the types
@@ -141,6 +143,7 @@ impl ContentType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PacketContentType(pub u8);
+crate::enum_type::impl_underlying!(PacketContentType, u8);
 
 impl PacketContentType {
     /// Queries the content server for a list of info of a given content type
@@ -165,6 +168,7 @@ impl PacketContentType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContentID(pub u32);
+crate::strong_typedef_type::impl_base!(ContentID, u32);
 
 impl ContentID {
     /// Invalid content identifier.

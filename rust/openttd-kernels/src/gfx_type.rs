@@ -14,6 +14,7 @@ pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Colours(pub u8);
+crate::enum_type::impl_underlying!(Colours, u8);
 
 impl Colours {
     /// Beginning of the native colour range.
@@ -61,6 +62,7 @@ impl Colours {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextColour(pub u16);
+crate::enum_type::impl_underlying!(TextColour, u16);
 
 impl TextColour {
     /// `TC_SILVER`.

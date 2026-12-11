@@ -13,6 +13,7 @@ use crate::base_bitset_type;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CallbackID(pub u16);
+crate::enum_type::impl_underlying!(CallbackID, u16);
 
 impl CallbackID {
     /// Set when using the callback resolve system, but not to resolve a callback.
@@ -361,6 +362,7 @@ crate::abi::layouts! {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(VehicleCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl VehicleCallbackMask {
@@ -390,6 +392,7 @@ impl VehicleCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(StationCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl StationCallbackMask {
@@ -409,6 +412,7 @@ impl StationCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RoadStopCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(RoadStopCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl RoadStopCallbackMask {
@@ -424,6 +428,7 @@ impl RoadStopCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HouseCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(HouseCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl HouseCallbackMask {
@@ -459,6 +464,7 @@ impl HouseCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CanalCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(CanalCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl CanalCallbackMask {
@@ -470,6 +476,7 @@ impl CanalCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(CargoCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl CargoCallbackMask {
@@ -483,6 +490,7 @@ impl CargoCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(IndustryCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryCallbackMask {
@@ -522,6 +530,7 @@ impl IndustryCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryTileCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(IndustryTileCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryTileCallbackMask {
@@ -545,6 +554,7 @@ impl IndustryTileCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(ObjectCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl ObjectCallbackMask {
@@ -566,6 +576,7 @@ impl ObjectCallbackMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportTileCallbackMask(pub u8);
+crate::enum_type::impl_underlying!(AirportTileCallbackMask, u8);
 
 #[allow(non_upper_case_globals)]
 impl AirportTileCallbackMask {
@@ -589,6 +600,7 @@ macro_rules! callback_mask_set {
         #[repr(transparent)]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $set(pub $storage);
+        crate::strong_typedef_type::impl_base!($set, $storage);
 
         impl $set {
             /// Empty bit set.

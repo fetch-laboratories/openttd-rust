@@ -648,6 +648,7 @@ mod tests {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeType(pub u8);
+crate::enum_type::impl_underlying!(IndustryLifeType, u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryLifeType {
@@ -663,6 +664,7 @@ impl IndustryLifeType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryLifeTypes(pub u8);
+crate::strong_typedef_type::impl_base!(IndustryLifeTypes, u8);
 impl IndustryLifeTypes {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);
@@ -693,6 +695,7 @@ impl IndustryLifeTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CheckProc(pub u8);
+crate::enum_type::impl_underlying!(CheckProc, u8);
 impl CheckProc {
     /// Always succeeds.
     pub const CHECK_NOTHING: Self = Self(0);
@@ -720,6 +723,7 @@ impl CheckProc {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryConstructionType(pub u8);
+crate::enum_type::impl_underlying!(IndustryConstructionType, u8);
 impl IndustryConstructionType {
     /// in previous game version or without newindustries activated
     pub const ICT_UNKNOWN: Self = Self(0);
@@ -735,6 +739,7 @@ impl IndustryConstructionType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviour(pub u8);
+crate::enum_type::impl_underlying!(IndustryBehaviour, u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryBehaviour {
@@ -785,6 +790,7 @@ impl IndustryBehaviour {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryBehaviours(pub u32);
+crate::strong_typedef_type::impl_base!(IndustryBehaviours, u32);
 impl IndustryBehaviours {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);
@@ -815,6 +821,7 @@ impl IndustryBehaviours {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryTileSpecialFlag(pub u8);
+crate::enum_type::impl_underlying!(IndustryTileSpecialFlag, u8);
 
 #[allow(non_upper_case_globals)]
 impl IndustryTileSpecialFlag {
@@ -828,6 +835,7 @@ impl IndustryTileSpecialFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryTileSpecialFlags(pub u8);
+crate::strong_typedef_type::impl_base!(IndustryTileSpecialFlags, u8);
 impl IndustryTileSpecialFlags {
     /// Empty native bit set.
     pub const EMPTY: Self = Self(0);

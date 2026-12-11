@@ -36,11 +36,13 @@ use crate::transport_type::TransportType;
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WaterRegionIndex(pub u32);
+crate::strong_typedef_type::impl_base!(WaterRegionIndex, u32);
 
 /// `WaterRegionPatchLabel`.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WaterRegionPatchLabel(pub u8);
+crate::strong_typedef_type::impl_base!(WaterRegionPatchLabel, u8);
 impl WaterRegionPatchLabel {
     /// `operator++`, wrapping as `uint8_t` does.
     fn increment(&mut self) {

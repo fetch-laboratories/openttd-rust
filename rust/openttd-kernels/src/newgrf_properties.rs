@@ -14,6 +14,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PropertyID(pub u8);
+crate::enum_type::impl_underlying!(PropertyID, u8);
 
 impl PropertyID {
     /// Loading speed.

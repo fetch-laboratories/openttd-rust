@@ -7,6 +7,7 @@ use crate::gfx_type::Colours;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LiveryScheme(pub u8);
+crate::enum_type::impl_underlying!(LiveryScheme, u8);
 
 impl LiveryScheme {
     /// Native `LS_BEGIN`.
@@ -75,6 +76,7 @@ impl LiveryScheme {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LiveryFlag(pub u8);
+crate::enum_type::impl_underlying!(LiveryFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -91,6 +93,7 @@ impl LiveryFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LiveryFlags(pub u8);
+crate::strong_typedef_type::impl_base!(LiveryFlags, u8);
 
 impl LiveryFlags {
     /// Empty native bit set.

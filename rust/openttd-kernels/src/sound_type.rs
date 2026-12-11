@@ -13,6 +13,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SoundFx(pub u8);
+crate::enum_type::impl_underlying!(SoundFx, u8);
 impl SoundFx {
     /// Native `SND_BEGIN`.
     pub const SND_BEGIN: Self = Self(0);
@@ -172,6 +173,7 @@ pub const ORIGINAL_SAMPLE_COUNT: u32 = 73;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SoundID(pub u16);
+crate::strong_typedef_type::impl_base!(SoundID, u16);
 impl SoundID {
     /// Native invalid sound.
     pub const INVALID_SOUND: Self = Self(0xffff);

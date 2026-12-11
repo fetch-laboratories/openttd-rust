@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoanCommand(pub u8);
+crate::enum_type::impl_underlying!(LoanCommand, u8);
 impl LoanCommand {
     /// One `LOAN_INTERVAL`.
     pub const INTERVAL: Self = Self(0);

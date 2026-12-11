@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StationRectMode(pub u8);
+crate::enum_type::impl_underlying!(StationRectMode, u8);
 impl StationRectMode {
     /// Test the spread without changing the rectangle.
     pub const ADD_TEST: Self = Self(0);

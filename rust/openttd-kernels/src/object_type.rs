@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectID(pub u32);
+crate::strong_typedef_type::impl_base!(ObjectID, u32);
 
 impl ObjectID {
     /// Native `PoolID::Begin()`.
@@ -19,6 +20,7 @@ impl ObjectID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAnimationTrigger(pub u8);
+crate::enum_type::impl_underlying!(ObjectAnimationTrigger, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -37,6 +39,7 @@ impl ObjectAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAnimationTriggers(pub u16);
+crate::strong_typedef_type::impl_base!(ObjectAnimationTriggers, u16);
 
 impl ObjectAnimationTriggers {
     /// Empty native bit set.
@@ -64,6 +67,7 @@ crate::base_bitset_type::impl_bitset_ops!(ObjectAnimationTriggers);
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectType(pub u16);
+crate::strong_typedef_type::impl_base!(ObjectType, u16);
 
 impl ObjectType {
     /// The large antenna.

@@ -14,6 +14,7 @@ pub(crate) struct NetworkAuthenticationHandler {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NetworkAuthenticationMethod(pub u8);
+crate::enum_type::impl_underlying!(NetworkAuthenticationMethod, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -34,6 +35,7 @@ impl NetworkAuthenticationMethod {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NetworkAuthenticationMethodMask(pub u16);
+crate::strong_typedef_type::impl_base!(NetworkAuthenticationMethodMask, u16);
 
 impl NetworkAuthenticationMethodMask {
     /// `EnumBitSet::Test` for an authentication method.
@@ -46,6 +48,7 @@ impl NetworkAuthenticationMethodMask {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RequestResult(pub u8);
+crate::enum_type::impl_underlying!(RequestResult, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -64,6 +67,7 @@ impl RequestResult {
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ResponseResult(pub u8);
+crate::enum_type::impl_underlying!(ResponseResult, u8);
 
 #[allow(
     non_upper_case_globals,

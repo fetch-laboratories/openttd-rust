@@ -36,6 +36,7 @@ pub(crate) unsafe fn cargo_array_count(data: *const u32) -> u32 {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MixedCargoType(pub u8);
+crate::enum_type::impl_underlying!(MixedCargoType, u8);
 impl MixedCargoType {
     /// Cargo can be livestock or fruit.
     pub const MCT_LIVESTOCK_FRUIT: Self = Self(0);
@@ -49,16 +50,19 @@ impl MixedCargoType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoType(pub u8);
+crate::strong_typedef_type::impl_base!(CargoType, u8);
 
 /// Native `CargoTypes`, retaining every underlying `u64` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoTypes(pub u64);
+crate::strong_typedef_type::impl_base!(CargoTypes, u64);
 
 /// Native `CargoLabel`, retaining every underlying `u32` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoLabel(pub u32);
+crate::strong_typedef_type::impl_base!(CargoLabel, u32);
 
 impl CargoType {
     /// Original number of cargo types.
@@ -174,10 +178,4 @@ impl CargoLabel {
     /// Dummy label for engines with no cargo (zero passengers); the pin defines it as
     /// `CT_PASSENGERS` (`cargo_type.h:68`).
     pub const CT_NONE: Self = Self::CT_PASSENGERS;
-
-    /// `StrongType::Typedef::base()`: the label's underlying value.
-    #[must_use]
-    pub const fn base(self) -> u32 {
-        self.0
-    }
 }

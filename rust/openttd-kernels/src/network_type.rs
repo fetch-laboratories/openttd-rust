@@ -8,6 +8,7 @@ pub const NETWORK_PUBLIC_KEY_LENGTH: usize = 65;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkRecvStatus(pub u8);
+crate::enum_type::impl_underlying!(NetworkRecvStatus, u8);
 
 impl NetworkRecvStatus {
     /// Everything is okay.
@@ -38,6 +39,7 @@ impl NetworkRecvStatus {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientPoolID(pub u16);
+crate::strong_typedef_type::impl_base!(ClientPoolID, u16);
 
 impl ClientPoolID {
     /// Native `PoolID::Begin()`.
@@ -52,6 +54,7 @@ impl ClientPoolID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AdminID(pub u8);
+crate::strong_typedef_type::impl_base!(AdminID, u8);
 
 impl AdminID {
     /// Native `PoolID::Begin()`.
@@ -66,6 +69,7 @@ impl AdminID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkVehicleType(pub u8);
+crate::enum_type::impl_underlying!(NetworkVehicleType, u8);
 
 impl NetworkVehicleType {
     /// Native `NETWORK_VEH_TRAIN`.
@@ -86,6 +90,7 @@ impl NetworkVehicleType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ServerGameType(pub u8);
+crate::enum_type::impl_underlying!(ServerGameType, u8);
 
 impl ServerGameType {
     /// Native `SERVER_GAME_TYPE_LOCAL`.
@@ -100,6 +105,7 @@ impl ServerGameType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientID(pub u32);
+crate::enum_type::impl_underlying!(ClientID, u32);
 
 impl ClientID {
     /// Client is not part of anything
@@ -114,6 +120,7 @@ impl ClientID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DestType(pub u8);
+crate::enum_type::impl_underlying!(DestType, u8);
 
 impl DestType {
     /// Send message/notice to all clients (All)
@@ -128,6 +135,7 @@ impl DestType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkAction(pub u8);
+crate::enum_type::impl_underlying!(NetworkAction, u8);
 
 impl NetworkAction {
     /// Native `NETWORK_ACTION_JOIN`.
@@ -162,6 +170,7 @@ impl NetworkAction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NetworkErrorCode(pub u8);
+crate::enum_type::impl_underlying!(NetworkErrorCode, u8);
 
 impl NetworkErrorCode {
     /// Try to use this one like never

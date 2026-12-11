@@ -7,6 +7,7 @@ use crate::group_type::GroupID;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupFlag(pub u8);
+crate::enum_type::impl_underlying!(GroupFlag, u8);
 
 impl GroupFlag {
     /// If set, the global autoreplace has no effect on the group
@@ -27,6 +28,7 @@ impl GroupFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct GroupFlags(pub u8);
+crate::strong_typedef_type::impl_base!(GroupFlags, u8);
 
 impl GroupFlags {
     /// Native `BaseBitSet::Test`, with an element rather than a set mask.

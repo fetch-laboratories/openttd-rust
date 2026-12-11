@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderType(pub u8);
+crate::enum_type::impl_underlying!(OrderType, u8);
 
 impl OrderType {
     /// Native `OT_BEGIN`.
@@ -41,6 +42,7 @@ impl OrderType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderLoadType(pub u8);
+crate::enum_type::impl_underlying!(OrderLoadType, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -61,6 +63,7 @@ impl OrderLoadType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderUnloadType(pub u8);
+crate::enum_type::impl_underlying!(OrderUnloadType, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -81,6 +84,7 @@ impl OrderUnloadType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlag(pub u8);
+crate::enum_type::impl_underlying!(OrderNonStopFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -97,6 +101,7 @@ impl OrderNonStopFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CloneOptions(pub u8);
+crate::enum_type::impl_underlying!(CloneOptions, u8);
 
 impl CloneOptions {
     /// Share the source's order list.
@@ -111,6 +116,7 @@ impl CloneOptions {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderStopLocation(pub u8);
+crate::enum_type::impl_underlying!(OrderStopLocation, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -131,6 +137,7 @@ impl OrderStopLocation {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlag(pub u8);
+crate::enum_type::impl_underlying!(OrderDepotTypeFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -147,6 +154,7 @@ impl OrderDepotTypeFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlag(pub u8);
+crate::enum_type::impl_underlying!(OrderDepotActionFlag, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -165,6 +173,7 @@ impl OrderDepotActionFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderNonStopFlags(pub u8);
+crate::strong_typedef_type::impl_base!(OrderNonStopFlags, u8);
 
 impl OrderNonStopFlags {
     /// Empty native bit set.
@@ -185,6 +194,7 @@ impl OrderNonStopFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotTypeFlags(pub u8);
+crate::strong_typedef_type::impl_base!(OrderDepotTypeFlags, u8);
 
 impl OrderDepotTypeFlags {
     /// Empty native bit set.
@@ -200,6 +210,7 @@ impl OrderDepotTypeFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotActionFlags(pub u8);
+crate::strong_typedef_type::impl_base!(OrderDepotActionFlags, u8);
 
 impl OrderDepotActionFlags {
     /// Empty native bit set.
@@ -215,6 +226,7 @@ impl OrderDepotActionFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderListID(pub u16);
+crate::strong_typedef_type::impl_base!(OrderListID, u16);
 
 impl OrderListID {
     /// Native `PoolID::Begin()`.
@@ -230,6 +242,7 @@ impl OrderListID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DestinationID(pub u16);
+crate::strong_typedef_type::impl_base!(DestinationID, u16);
 
 impl DestinationID {
     /// `DestinationID::ToDepotID`.
@@ -255,6 +268,7 @@ impl PartialEq<crate::station_type::StationID> for DestinationID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleOrderID(pub u8);
+crate::strong_typedef_type::impl_base!(VehicleOrderID, u8);
 
 impl VehicleOrderID {
     /// Invalid order index within a vehicle.
@@ -363,6 +377,7 @@ pub const IMPLICIT_ORDER_ONLY_CAP: u32 = 32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderConditionVariable(pub u8);
+crate::enum_type::impl_underlying!(OrderConditionVariable, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -393,6 +408,7 @@ impl OrderConditionVariable {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderConditionComparator(pub u8);
+crate::enum_type::impl_underlying!(OrderConditionComparator, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -423,6 +439,7 @@ impl OrderConditionComparator {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifyOrderFlags(pub u8);
+crate::enum_type::impl_underlying!(ModifyOrderFlags, u8);
 
 impl ModifyOrderFlags {
     /// Passes an `OrderNonStopFlags`.
@@ -451,6 +468,7 @@ impl ModifyOrderFlags {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrderDepotAction(pub u8);
+crate::enum_type::impl_underlying!(OrderDepotAction, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -473,6 +491,7 @@ impl OrderDepotAction {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ModifyTimetableFlags(pub u8);
+crate::enum_type::impl_underlying!(ModifyTimetableFlags, u8);
 
 impl ModifyTimetableFlags {
     /// Set wait time.

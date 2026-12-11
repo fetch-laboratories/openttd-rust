@@ -17,6 +17,7 @@ use crate::strings_type::EncodedString;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WarningLevel(pub u8);
+crate::enum_type::impl_underlying!(WarningLevel, u8);
 impl WarningLevel {
     /// Used for DoCommand-like (and some non-fatal AI GUI) errors/information.
     pub const WL_INFO: Self = Self(0);

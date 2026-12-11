@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignID(pub u16);
+crate::strong_typedef_type::impl_base!(SignID, u16);
 impl SignID {
     /// Native `PoolID::Begin()`.
     pub const BEGIN: Self = Self(0);

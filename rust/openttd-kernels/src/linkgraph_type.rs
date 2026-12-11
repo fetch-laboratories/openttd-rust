@@ -11,6 +11,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkGraphID(pub u16);
+crate::strong_typedef_type::impl_base!(LinkGraphID, u16);
 impl crate::pool::PoolId for LinkGraphID {
     fn index(self) -> usize {
         usize::from(self.0)
@@ -21,6 +22,7 @@ impl crate::pool::PoolId for LinkGraphID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LinkGraphJobID(pub u16);
+crate::strong_typedef_type::impl_base!(LinkGraphJobID, u16);
 impl crate::pool::PoolId for LinkGraphJobID {
     fn index(self) -> usize {
         usize::from(self.0)
@@ -31,6 +33,7 @@ impl crate::pool::PoolId for LinkGraphJobID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateModes(pub u8);
+crate::strong_typedef_type::impl_base!(EdgeUpdateModes, u8);
 impl EdgeUpdateModes {
     /// `EnumBitSet::Test`: whether the set holds the update mode `element`.
     #[must_use]
@@ -72,6 +75,7 @@ impl LinkGraphJobID {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeUpdateMode(pub u8);
+crate::enum_type::impl_underlying!(EdgeUpdateMode, u8);
 
 #[allow(
     non_upper_case_globals,
@@ -92,6 +96,7 @@ impl EdgeUpdateMode {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DistributionType(pub u8);
+crate::enum_type::impl_underlying!(DistributionType, u8);
 impl DistributionType {
     /// Manual distribution. No link graph calculations are run.
     pub const DT_MANUAL: Self = Self(0);
@@ -106,6 +111,7 @@ impl DistributionType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeID(pub u16);
+crate::strong_typedef_type::impl_base!(NodeID, u16);
 
 impl EdgeUpdateModes {
     /// Empty native bit set.

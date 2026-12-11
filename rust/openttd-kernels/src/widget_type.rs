@@ -5,6 +5,7 @@
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct WidgetType(pub u8);
+crate::enum_type::impl_underlying!(WidgetType, u8);
 impl WidgetType {
     /// Simple depressed panel
     pub const WWT_PANEL: Self = Self(1);
