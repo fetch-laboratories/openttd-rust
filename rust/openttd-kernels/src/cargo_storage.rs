@@ -2706,8 +2706,8 @@ pub unsafe extern "C" fn openttd_rust_vehicle_cargo_list_append(
             &*s,
             cp,
             MoveToAction::from_underlying(action),
-        )
-    };
+        );
+    }
 }
 /// `StationCargoList::Append`.
 ///
@@ -2723,8 +2723,8 @@ pub unsafe extern "C" fn openttd_rust_station_cargo_list_append(
 ) {
     // SAFETY: The caller's live list, table and packet.
     unsafe {
-        StationCargoList::append(StationCargoList::of(l), &*s, cp, StationID::from_base(next))
-    };
+        StationCargoList::append(StationCargoList::of(l), &*s, cp, StationID::from_base(next));
+    }
 }
 /// `VehicleCargoList::Truncate`.
 ///
@@ -2936,7 +2936,7 @@ pub(crate) mod tests {
     )]
     pub(crate) unsafe fn append_to(list: *mut CargoList, shell: *mut NativeCargoPacket, key: u16) {
         unsafe {
-            StationCargoList::append(station(list), &services(), shell, StationID::from_base(key))
+            StationCargoList::append(station(list), &services(), shell, StationID::from_base(key));
         }
     }
     /// `VehicleCargoList::Append` of `shell` to keep.

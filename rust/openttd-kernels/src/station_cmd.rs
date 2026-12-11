@@ -6070,8 +6070,8 @@ pub unsafe extern "C" fn openttd_rust_station_clear(
             error,
             TileIndex::from_base(tile),
             DoCommandFlags::from_base(flags),
-        )
-    };
+        );
+    }
 }
 /// `TerraformTile_Station`.
 /// # Safety

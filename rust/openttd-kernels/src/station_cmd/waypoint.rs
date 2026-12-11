@@ -172,8 +172,8 @@ impl Ctx<'_> {
         if owner != CompanyID::NONE {
             unsafe {
                 self.command
-                    .ownership(out.0, owner, TileIndex::from_base(0))
-            };
+                    .ownership(out.0, owner, TileIndex::from_base(0));
+            }
             if !out.ok() {
                 return;
             }
@@ -219,8 +219,8 @@ impl Ctx<'_> {
         if owner != CompanyID::NONE {
             unsafe {
                 self.command
-                    .ownership(out.0, owner, TileIndex::from_base(0))
-            };
+                    .ownership(out.0, owner, TileIndex::from_base(0));
+            }
             if !out.ok() {
                 return StationID::INVALID;
             }
@@ -400,8 +400,8 @@ impl Ctx<'_> {
         let owner = world.owner(tile);
         unsafe {
             self.command
-                .ownership(out.0, owner, TileIndex::from_base(0))
-        };
+                .ownership(out.0, owner, TileIndex::from_base(0));
+        }
         if out.ok() {
             self.command.no_vehicle(out.0, tile);
         }

@@ -2021,13 +2021,10 @@ fn handle_station_refit(
              * are equal refit to the cargo of which most is available. This is important for
              * consists of only a single vehicle as those will generally have a consist_capleft
              * of 0 for all cargoes. */
-            let (candidate, current) = (
-                usize::from(cargo_type.base()),
-                usize::from(new_cargo_type.base()),
-            );
+            let capleft = |cargo: CargoType| consist_capleft[usize::from(cargo.base())];
             if refit_capacity > 0
-                && (consist_capleft[candidate] < consist_capleft[current]
-                    || (consist_capleft[candidate] == consist_capleft[current]
+                && (capleft(cargo_type) < capleft(new_cargo_type)
+                    || (capleft(cargo_type) == capleft(new_cargo_type)
                         && (w.available)(st.base, cargo_type.base())
                             > (w.available)(st.base, new_cargo_type.base())))
             {
