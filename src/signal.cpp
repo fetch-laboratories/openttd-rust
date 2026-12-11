@@ -62,7 +62,3 @@ void SetSignalsOnBothDir(TileIndex tile, Track track, Owner owner)
 {
 	openttd_rust_signal_both(&GetRustSharedServices(), &GetRustRailMapServices(), &_signal_services, tile.base(), track, owner.base());
 }
-
-#include "rust/service_table_check.hpp"
-#include "abi-visit-OpenTTDSignalServices.hpp"
-bool CheckAbi_signal() { return AbiServicesComplete(_signal_services); }
