@@ -81,8 +81,7 @@ fn is_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
 
 /// `IsNormalRoad`'s bits of `m5`, for a tile whose caller has shown it below the allocation's
 /// count and of type `MP_ROAD`, where `GetRoadTileType`'s assertions cannot fail.
-#[allow(clippy::inline_always)]
-#[inline(always)]
+#[inline]
 pub(crate) fn is_normal_road_from_fields(fields: &crate::map_func::TileFields<'_>) -> bool {
     RoadTileType(gb_u8(fields.m5(), 6, 2)) == RoadTileType::Normal
 }
@@ -90,8 +89,7 @@ pub(crate) fn is_normal_road_from_fields(fields: &crate::map_func::TileFields<'_
 /// `GetAllRoadBits`' loads (`GetRoadBits` of `RTT_ROAD` from `m5`, then of `RTT_TRAM` from
 /// `m3`), for a tile whose caller has shown it below the allocation's count and a normal road,
 /// where `GetRoadBits`' `assert(IsNormalRoad(t))` cannot fail.
-#[allow(clippy::inline_always)]
-#[inline(always)]
+#[inline]
 pub(crate) fn get_all_road_bits_from_fields(fields: &crate::map_func::TileFields<'_>) -> RoadBits {
     RoadBits(gb_u8(fields.m5(), 0, 4)) | RoadBits(gb_u8(fields.m3(), 0, 4))
 }
