@@ -381,7 +381,6 @@ pub(crate) fn town_house_change_info(
                     i32::from(reader.read_byte()?),
                     2,
                     16,
-                    crate::services_assert::native_check,
                 ) as u8,
             ),
             // Class of the building type.

@@ -49,6 +49,7 @@ use crate::vehicle_base::VehicleRecord;
 use crate::yapf_common::octile_distance_cost;
 use crate::yapf_node::CYapfNodeKeyExitDir;
 use std::cell::OnceCell;
+use crate::services_assert::{native_assert, native_check};
 
 /// What the search reads from the vehicle and `_settings_game.pf.yapf`, filled
 /// by [`road_input`] or by a native test.
@@ -209,10 +210,6 @@ impl<'a> CYapfRoad<'a> {
         Self::new(s, vehicle, settings, depot, nodes, true)
     }
 
-    #[inline]
-    fn check(&self, condition: bool) {
-        crate::movement::native_assert(self.s, condition);
-    }
     /// `GetRoadTramType(v->roadtype)`.
     #[inline]
     fn road_tram_type(&self) -> RoadTramType {
@@ -225,7 +222,6 @@ impl<'a> CYapfRoad<'a> {
     fn track_follower(&self) -> CFollowTrackT {
         *self.follower.get_or_init(|| {
             CFollowTrackT::vehicle(
-                self.s,
                 TransportType::TRANSPORT_ROAD,
                 Some(self.vehicle),
                 RailTypes::INVALID_RAILTYPES,
@@ -250,8 +246,7 @@ impl<'a> CYapfRoad<'a> {
     #[inline]
     fn insert_open_node(&mut self, item: usize) {
         let key = self.nodes.items[item].key;
-        self.world
-            .assert_with(|| !self.nodes.closed_nodes.contains_key(&key));
+        native_assert!(self.world.assertions() => !self.nodes.closed_nodes.contains_key(&key));
         self.nodes.open_nodes.insert(key, item);
         let items = &self.nodes.items;
         self.nodes
@@ -262,7 +257,7 @@ impl<'a> CYapfRoad<'a> {
     #[inline]
     fn pop_open_node(&mut self, key: CYapfNodeKeyExitDir) -> usize {
         let item = self.nodes.open_nodes.remove(&key);
-        self.check(item.is_some());
+        native_check!(item.is_some());
         let Some(item) = item else {
             crate::services_assert::not_reached()
         };
@@ -276,8 +271,7 @@ impl<'a> CYapfRoad<'a> {
     #[inline]
     fn insert_closed_node(&mut self, item: usize) {
         let key = self.nodes.items[item].key;
-        self.world
-            .assert_with(|| !self.nodes.open_nodes.contains_key(&key));
+        native_assert!(self.world.assertions() => !self.nodes.open_nodes.contains_key(&key));
         self.nodes.closed_nodes.insert(key, item);
     }
     /// `NodeList::OpenCount`.
@@ -320,8 +314,8 @@ impl<'a> CYapfRoad<'a> {
     /// `AddStartupNode`: add new node (created by `CreateNewNode` and filled
     /// with data) into open list.
     fn add_startup_node(&mut self, n: CYapfRoadNode) {
-        self.check(n.parent.is_none());
-        self.check(self.num_steps == 0);
+        native_check!(n.parent.is_none());
+        native_check!(self.num_steps == 0);
 
         /* insert the new node only if it is not there */
         if !self.nodes.open_nodes.contains_key(&n.key) {
@@ -347,7 +341,7 @@ impl<'a> CYapfRoad<'a> {
     /// `AddNewNode`: called by `PfFollowNode` for each child node. Nodes are
     /// evaluated here and added into open list.
     fn add_new_node(&mut self, mut n: CYapfRoadNode) {
-        self.check(n.parent.is_some());
+        native_check!(n.parent.is_some());
 
         /* evaluate the node; the road search has no segment cost cache */
         self.stats_cost_calcs = self.stats_cost_calcs.wrapping_add(1);
@@ -513,7 +507,7 @@ impl<'a> CYapfRoad<'a> {
     fn one_tile_cost(&self, tile: TileIndex, trackdir: Trackdir) -> i32 {
         let mut cost: i32 = 0;
         /* set base cost */
-        if is_diagonal_trackdir(trackdir, |ok| self.check(ok)) {
+        if is_diagonal_trackdir(trackdir) {
             cost = cost.wrapping_add(YAPF_TILE_LENGTH);
             match self.world.kind(tile) {
                 TileType::MP_ROAD => {
@@ -532,11 +526,11 @@ impl<'a> CYapfRoad<'a> {
                     if self.world.is_drive_through_stop_tile(tile) {
                         /* Increase the cost for drive-through road stops */
                         cost = cost.wrapping_add(self.settings.stop);
-                        let dir = trackdir_to_exitdir(trackdir, |ok| self.check(ok));
+                        let dir = trackdir_to_exitdir(trackdir);
                         let offset = self
                             .world
                             .dimensions
-                            .tile_offs_by_diag_dir(dir, |ok| self.check(ok));
+                            .tile_offs_by_diag_dir(dir);
                         if !crate::road_stop::is_drive_through_road_stop_continuation(
                             self.s,
                             tile,
@@ -604,10 +598,7 @@ impl<'a> CYapfRoad<'a> {
             if self.world.is_road_depot_tile(tile)
                 && trackdir
                     == diag_dir_to_diag_trackdir(
-                        reverse_diag_dir(self.world.get_road_depot_direction(tile), |ok| {
-                            self.check(ok);
-                        }),
-                        |ok| self.check(ok),
+                        reverse_diag_dir(self.world.get_road_depot_direction(tile)),
                     )
             {
                 /* next time we will reverse and leave the depot */
@@ -776,7 +767,7 @@ impl<'a> CYapfRoad<'a> {
                 && (self.non_artic || self.world.is_drive_through_stop_tile(tile));
         }
 
-        tile == self.dest_tile && has_trackdir(self.dest_trackdirs, trackdir, |ok| self.check(ok))
+        tile == self.dest_tile && has_trackdir(self.dest_trackdirs, trackdir)
     }
     /// `PfCalcEstimate`: called by YAPF to calculate cost estimate. Calculates
     /// distance to the destination adds it to the actual cost from origin and
@@ -794,10 +785,8 @@ impl<'a> CYapfRoad<'a> {
             n.segment_last_td,
             self.dest_tile,
         ));
-        self.world.assert_with(|| {
-            n.parent
-                .is_some_and(|parent| n.estimate >= self.nodes.items[parent].estimate)
-        });
+        native_assert!(self.world.assertions() => n.parent
+                .is_some_and(|parent| n.estimate >= self.nodes.items[parent].estimate));
         true
     }
 
@@ -841,7 +830,7 @@ impl<'a> CYapfRoad<'a> {
                 .is_type(OrderType::OT_GOTO_STATION)
         {
             /* choose diagonal trackdir reachable from enterdir */
-            return diag_dir_to_diag_trackdir(enterdir, |ok| self.check(ok));
+            return diag_dir_to_diag_trackdir(enterdir);
         }
         /* our source tile will be the next vehicle tile (should be the given one) */
         let src_tile = tile;
@@ -849,7 +838,7 @@ impl<'a> CYapfRoad<'a> {
         let mut src_trackdirs =
             get_trackdir_bits_for_road(crate::movement::table(self.s), tile, self.road_tram_type());
         /* select reachable trackdirs only */
-        src_trackdirs &= diagdir_reaches_trackdirs(enterdir, |ok| self.check(ok));
+        src_trackdirs &= diagdir_reaches_trackdirs(enterdir);
 
         /* set origin and destination nodes */
         self.set_origin(src_tile, src_trackdirs);
@@ -886,7 +875,7 @@ impl<'a> CYapfRoad<'a> {
             }
             /* return trackdir from the best origin node (one of start nodes) */
             let best_next_node = self.nodes.items[node];
-            self.check(best_next_node.key.tile == tile);
+            native_check!(best_next_node.key.tile == tile);
             next_trackdir = best_next_node.key.td;
 
             /* Check if target is a station, and cached path leads to within YAPF_ROADVEH_PATH_CACHE_DESTINATION_LIMIT
@@ -927,7 +916,6 @@ impl<'a> CYapfRoad<'a> {
                             !non_cached_area.contains(
                                 TileIndex::from_base(pc.tile),
                                 self.world.dimensions,
-                                |ok| self.check(ok),
                             )
                         })
                         .unwrap_or(path.len());
@@ -945,7 +933,7 @@ impl<'a> CYapfRoad<'a> {
         max_distance: i32,
     ) -> FindDepotData {
         /* Set origin. */
-        self.set_origin(tile, trackdir_to_trackdir_bits(td, |ok| self.check(ok)));
+        self.set_origin(tile, trackdir_to_trackdir_bits(td));
         self.max_cost = max_distance;
 
         /* Find the best path and return if no depot is found. */
@@ -1100,7 +1088,6 @@ fn find_nearest_depot(pf: &mut CYapfRoad<'_>, max_distance: i32) -> (FindDepotDa
     if !has_trackdir(
         get_trackdir_bits_for_road(crate::movement::table(pf.s), tile, pf.road_tram_type()),
         trackdir,
-        |ok| pf.check(ok),
     ) {
         return (
             FindDepotData::default(),
@@ -1279,7 +1266,6 @@ mod tests {
         FAILED_ASSERTIONS.set(0);
         crate::base_station_base::testing::set_xy(station_sign);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            native_assert: record_assertion,
             road_kind,
             ..crate::test_tables::MOVEMENT
         }));
@@ -1640,10 +1626,10 @@ mod tests {
     }
 
     const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached() {
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         std::process::exit(NOT_REACHED_EXIT);
     }
-    extern "C" fn no_assertion(_: bool) {}
+    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     #[test]
     fn closed_node_bettered_by_a_new_node_takes_the_native_unreachable_path() {

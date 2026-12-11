@@ -58,6 +58,7 @@ use crate::water_regions::{
 use crate::yapf_common::octile_distance_cost;
 use crate::yapf_node::{CYapfNodeKeyExitDir, Node};
 use std::hash::{Hash, Hasher};
+use crate::services_assert::{native_assert, native_check};
 
 const NUMBER_OR_WATER_REGIONS_LOOKAHEAD: i32 = 4;
 /// 4 possible exit dirs per tile.
@@ -182,10 +183,6 @@ impl<'a> Vehicle<'a> {
             trackdir,
         }
     }
-    #[inline]
-    fn check(&self, condition: bool) {
-        crate::movement::native_assert(self.s, condition);
-    }
     /// `GetWaterRegionPatchInfo`.
     #[inline]
     #[allow(
@@ -273,9 +270,9 @@ impl<K: NodeKey> NodeList<K> {
     #[inline]
     fn insert_open_node(&mut self, world: &World<'_>, item: usize) {
         let key = self.items[item].key;
-        world.assert_with(|| !self.closed_nodes.contains_key(&key));
+        native_assert!(world.assertions() => !self.closed_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        world.assert_with(|| !self.open_nodes.contains_key(&key));
+        native_assert!(world.assertions() => !self.open_nodes.contains_key(&key));
         self.open_nodes.insert(key, item);
         let items = &self.items;
         self.open_queue
@@ -293,9 +290,9 @@ impl<K: NodeKey> NodeList<K> {
     }
     /// `PopOpenNode`: remove and return the open node specified by a key.
     #[inline]
-    fn pop_open_node(&mut self, world: &World<'_>, key: &K) -> usize {
+    fn pop_open_node(&mut self, key: &K) -> usize {
         let item = self.open_nodes.remove(key);
-        world.check(item.is_some());
+        native_check!(item.is_some());
         let Some(item) = item else {
             crate::services_assert::not_reached()
         };
@@ -308,9 +305,9 @@ impl<K: NodeKey> NodeList<K> {
     #[inline]
     fn insert_closed_node(&mut self, world: &World<'_>, item: usize) {
         let key = self.items[item].key;
-        world.assert_with(|| !self.open_nodes.contains_key(&key));
+        native_assert!(world.assertions() => !self.open_nodes.contains_key(&key));
         // `HashTable::Push`'s `assert(slot.Find(new_item.GetKey()) == nullptr)`.
-        world.assert_with(|| !self.closed_nodes.contains_key(&key));
+        native_assert!(world.assertions() => !self.closed_nodes.contains_key(&key));
         self.closed_nodes.insert(key, item);
     }
     /// `FindClosedNode`: return the closed node specified by a key or `None` if
@@ -405,7 +402,7 @@ trait Yapf<'v> {
             }
 
             let key = base.nodes.items[best_open_node].key;
-            base.nodes.pop_open_node(&base.vehicle.world, &key);
+            base.nodes.pop_open_node(&key);
             base.nodes
                 .insert_closed_node(&base.vehicle.world, best_open_node);
         }
@@ -444,8 +441,8 @@ trait Yapf<'v> {
     /// with data) into open list.
     fn add_startup_node(&mut self, n: Node<Self::Key>) {
         let base = self.base_mut();
-        base.vehicle.check(n.parent.is_none());
-        base.vehicle.check(base.num_steps == 0);
+        native_check!(n.parent.is_none());
+        native_check!(base.num_steps == 0);
 
         /* insert the new node only if it is not there */
         if base.nodes.find_open_node(&n.key).is_none() {
@@ -458,7 +455,7 @@ trait Yapf<'v> {
     /// evaluated here and added into open list. The original's choice of
     /// `best_intermediate_node` goes with that field.
     fn add_new_node(&mut self, mut n: Node<Self::Key>, follower: &Self::TrackFollower) {
-        self.base().vehicle.check(n.parent.is_some());
+        native_check!(n.parent.is_some());
 
         /* evaluate the node */
         let mut valid = self.pf_calc_cost(&mut n, follower);
@@ -478,7 +475,7 @@ trait Yapf<'v> {
              * is it better than new one? */
             if n.estimate < base.nodes.items[open_node].estimate {
                 /* update the old node by value from new one */
-                base.nodes.pop_open_node(&base.vehicle.world, &n.key);
+                base.nodes.pop_open_node(&n.key);
                 base.nodes.items[open_node] = n;
                 /* add the updated old node back to open list */
                 base.nodes.insert_open_node(&base.vehicle.world, open_node);
@@ -647,7 +644,7 @@ impl<'v> CYapfShip<'v> {
         }
 
         tile == self.dest_tile
-            && (self.dest_trackdirs & trackdir_to_trackdir_bits(trackdir, |ok| self.v().check(ok)))
+            && (self.dest_trackdirs & trackdir_to_trackdir_bits(trackdir))
                 != TrackdirBits::TRACKDIR_BIT_NONE
     }
 
@@ -666,14 +663,13 @@ impl<'v> CYapfShip<'v> {
     #[inline]
     fn curve_cost(&self, td1: Trackdir, td2: Trackdir) -> i32 {
         let v = self.v();
-        v.check(is_valid_trackdir(td1));
-        v.check(is_valid_trackdir(td2));
+        native_check!(is_valid_trackdir(td1));
+        native_check!(is_valid_trackdir(td2));
 
-        let check = |ok| v.check(ok);
-        if has_trackdir(trackdir_crosses_trackdirs(td1, check), td2, check) {
+        if has_trackdir(trackdir_crosses_trackdirs(td1), td2) {
             /* 90-deg curve penalty. */
             return v.input.ship_curve90_penalty.cast_signed();
-        } else if td2 != next_trackdir(td1, check) {
+        } else if td2 != next_trackdir(td1) {
             /* 45-deg curve penalty. */
             return v.input.ship_curve45_penalty.cast_signed();
         }
@@ -738,7 +734,6 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
         let old = self.base.nodes.items[old_node];
         // `CFollowTrackWater` reads nothing from its vehicle, so it follows without one.
         let mut follower = CFollowTrackT::vehicle(
-            v.s,
             TransportType::TRANSPORT_WATER,
             None,
             RailTypes::INVALID_RAILTYPES,
@@ -769,7 +764,7 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
         let td = n.key.td;
 
         /* Base tile cost depending on distance. */
-        let mut c = if is_diagonal_trackdir(td, |ok| v.check(ok)) {
+        let mut c = if is_diagonal_trackdir(td) {
             YAPF_TILE_LENGTH
         } else {
             YAPF_TILE_CORNER_LENGTH
@@ -868,10 +863,8 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
             n.key.td,
             destination_tile,
         ));
-        v.world.assert_with(|| {
-            n.parent
-                .is_some_and(|parent| n.estimate >= self.base.nodes.items[parent].estimate)
-        });
+        native_assert!(v.world.assertions() => n.parent
+                .is_some_and(|parent| n.estimate >= self.base.nodes.items[parent].estimate));
         true
     }
     /// `TransportTypeChar`: return debug report character to identify the
@@ -888,9 +881,9 @@ fn get_random_trackdir(v: &Vehicle<'_>, mut trackdirs: TrackdirBits) -> Trackdir
     // RandomRange consumes one complete shared word, including for a zero maximum.
     let strip_amount = v.s.random_range(trackdirs.to_underlying().count_ones());
     for _ in 0..strip_amount {
-        remove_first_trackdir(&mut trackdirs, |ok| v.check(ok));
+        remove_first_trackdir(&mut trackdirs);
     }
-    find_first_trackdir(trackdirs, |ok| v.check(ok))
+    find_first_trackdir(trackdirs)
 }
 
 /// `GetRandomFollowUpTileTrackdir`: returns a random tile/trackdir that can be
@@ -903,7 +896,6 @@ fn get_random_follow_up_tile_trackdir(
 ) -> (TileIndex, Trackdir) {
     // `CFollowTrackWater` reads nothing from its vehicle, so it follows without one.
     let mut follower = CFollowTrackT::vehicle(
-        v.s,
         TransportType::TRANSPORT_WATER,
         None,
         RailTypes::INVALID_RAILTYPES,
@@ -911,7 +903,7 @@ fn get_random_follow_up_tile_trackdir(
     );
     if follower.follow(v.s, tile, dir) {
         let mut dirs = follower.new_td_bits;
-        let dirs_without_90_degree = dirs & !trackdir_crosses_trackdirs(dir, |ok| v.check(ok));
+        let dirs_without_90_degree = dirs & !trackdir_crosses_trackdirs(dir);
         if dirs_without_90_degree != TrackdirBits::TRACKDIR_BIT_NONE {
             dirs = dirs_without_90_degree;
         }
@@ -1020,8 +1012,7 @@ pub(crate) fn choose_ship_track(
          * to the final destination tile. The low-level pathfinder might actually prefer a different docking tile in a nearby region. Without
          * caching the full path the ship can get stuck in a loop. */
         let end_water_patch = v.get_water_region_patch_info(items[node].key.tile);
-        v.world
-            .assert_with(|| v.get_water_region_patch_info(tile) == high_level_path[0]);
+        native_assert!(v.world.assertions() => v.get_water_region_patch_info(tile) == high_level_path[0]);
         let start_water_patch = high_level_path[0];
         while let Some(parent) = items[node].parent {
             let node_water_patch = v.get_water_region_patch_info(items[node].key.tile);
@@ -1042,11 +1033,11 @@ pub(crate) fn choose_ship_track(
             }
             node = parent;
         }
-        v.check(items[node].key.tile == TileIndex::from_base(v.input.tile));
+        native_check!(items[node].key.tile == TileIndex::from_base(v.input.tile));
 
         /* Return INVALID_TRACKDIR to trigger a ship reversal if that is the best option. */
         *best_origin_dir = items[node].key.td;
-        if (trackdir_to_trackdir_bits(*best_origin_dir, |ok| v.check(ok)) & forward_dirs)
+        if (trackdir_to_trackdir_bits(*best_origin_dir) & forward_dirs)
             == TrackdirBits::TRACKDIR_BIT_NONE
         {
             crate::witness::hit(crate::witness::SHIP_YAPF_REVERSE_ORIGINS);
@@ -1087,10 +1078,9 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
     let Some(trackdir) = trackdir else {
         crate::witness::hit(crate::witness::SHIP_YAPF_REVERSE_CALLS);
         /* The normal case, typically called when ships leave a dock. */
-        let check = |ok| v.check(ok);
-        let reverse_dir = reverse_trackdir(v.trackdir, check);
-        let forward_dirs = trackdir_to_trackdir_bits(v.trackdir, check);
-        let reverse_dirs = trackdir_to_trackdir_bits(reverse_dir, check);
+        let reverse_dir = reverse_trackdir(v.trackdir);
+        let forward_dirs = trackdir_to_trackdir_bits(v.trackdir);
+        let reverse_dirs = trackdir_to_trackdir_bits(reverse_dir);
         choose_ship_track(
             v,
             TileIndex::from_base(v.input.tile),
@@ -1109,16 +1099,13 @@ pub(crate) fn check_ship_reverse(v: &Vehicle<'_>, trackdir: Option<&mut Trackdir
 
     crate::witness::hit(crate::witness::SHIP_YAPF_BLOCKED_CALLS);
     /* This gets called when a ship suddenly can't move forward, e.g. due to terraforming. */
-    let check = |ok| v.check(ok);
     let entry = reverse_diag_dir(
         vehicle_exit_dir(
             Direction::from_underlying(v.input.direction),
             v.state,
-            check,
         ),
-        check,
     );
-    let reverse_dirs = diagdir_reaches_trackdirs(entry, check)
+    let reverse_dirs = diagdir_reaches_trackdirs(entry)
         & track_status_to_trackdir_bits(
             crate::movement::table(v.s).get_tile_track_status_in_world(
                 &v.world,
@@ -1157,7 +1144,7 @@ pub(crate) fn yapf_ship_choose_track(
     crate::witness::hit(crate::witness::SHIP_YAPF_CHOOSE_CALLS);
     let v = search_vehicle(s, v);
     let mut best_origin_dir = Trackdir::INVALID_TRACKDIR;
-    let origin_dirs = trackdir_to_trackdir_bits(v.trackdir, |ok| v.check(ok));
+    let origin_dirs = trackdir_to_trackdir_bits(v.trackdir);
     let td_ret = choose_ship_track(
         &v,
         tile,
@@ -1171,7 +1158,7 @@ pub(crate) fn yapf_ship_choose_track(
     if td_ret == Trackdir::INVALID_TRACKDIR {
         Track::INVALID_TRACK
     } else {
-        trackdir_to_track(td_ret, |ok| v.check(ok))
+        trackdir_to_track(td_ret)
     }
 }
 
@@ -1367,11 +1354,9 @@ impl<'v> Yapf<'v> for YapfShipRegions<'v> {
 
         /* Incentivise zigzagging by adding a slight penalty when the search continues in the same direction. */
         if parent.parent.is_some() {
-            let v = self.base.vehicle;
             let dir_diff = diag_dir_difference(
                 self.get_diag_dir_from_parent(parent),
                 self.get_diag_dir_from_parent(n),
-                |ok| v.check(ok),
             );
             if dir_diff != DiagDirDiff::DIAGDIRDIFF_90LEFT
                 && dir_diff != DiagDirDiff::DIAGDIRDIFF_90RIGHT
@@ -1467,7 +1452,7 @@ pub(crate) fn find_water_region_path(
         }
     }
 
-    v.check(!path.is_empty());
+    native_check!(!path.is_empty());
     path
 }
 
@@ -1603,7 +1588,6 @@ mod tests {
         );
         FAILED_ASSERTIONS.set(0);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            native_assert: record_assertion,
             vehicle: vehicles,
             ..crate::test_tables::MOVEMENT
         }));
@@ -1800,10 +1784,10 @@ mod tests {
     }
 
     const NOT_REACHED_EXIT: i32 = 87;
-    extern "C" fn not_reached() {
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         std::process::exit(NOT_REACHED_EXIT);
     }
-    extern "C" fn no_assertion(_: bool) {}
+    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     #[test]
     #[allow(
@@ -1846,7 +1830,6 @@ mod tests {
         pf.base.nodes.insert_closed_node(&v.world, 0);
         // A node with the same key, whose estimate betters the closed node's.
         let follower = crate::follow_track::CFollowTrackT::vehicle(
-            s,
             crate::transport_type::TransportType::TRANSPORT_WATER,
             None,
             crate::rail_type::RailTypes::INVALID_RAILTYPES,
@@ -1879,7 +1862,7 @@ mod tests {
             nodes.insert_open_node(world, item);
         }
         let first = nodes.items[0].key;
-        nodes.pop_open_node(world, &first);
+        nodes.pop_open_node(&first);
         nodes.insert_closed_node(world, 0);
     }
     fn capacities(nodes: &NodeList<CYapfNodeKeyExitDir>) -> (usize, usize, usize, usize) {

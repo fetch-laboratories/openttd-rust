@@ -345,7 +345,6 @@ fn receive_packet(s: &Network, game: *mut GameSocket, work: Actions) -> *mut Pac
                 services: s.tcp,
                 socket: socket::tcp(game),
             },
-            crate::network_frame::packet_check(s),
         )
     } {
         tcp::Receive::None => return std::ptr::null_mut(),

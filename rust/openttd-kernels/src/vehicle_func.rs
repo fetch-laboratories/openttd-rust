@@ -13,6 +13,7 @@ use crate::tile_type::TileIndex;
 use crate::vehicle::occupancy::{Near, OnTile};
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_type::VehicleType;
+use crate::services_assert::native_assert;
 
 /// `VEHICLE_PROFIT_MIN_AGE`: only vehicles older than this have a meaningful profit.
 pub const VEHICLE_PROFIT_MIN_AGE: crate::timer_game_economy::EconomyDate =
@@ -47,7 +48,7 @@ pub(crate) fn can_engine_use_station(
     s: &crate::newgrf_airport::Services,
 ) -> bool {
     let e = crate::engine_capabilities::get_if_valid(s.capabilities(), engine_type);
-    crate::services_assert::assert_with(|| e.is_some());
+    native_assert!(e.is_some());
     // The original dereferences the engine past its assertion.
     let e = e.map_or(std::ptr::null(), |e| e.0.as_ptr().cast_const());
 

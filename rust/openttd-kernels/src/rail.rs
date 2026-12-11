@@ -19,6 +19,7 @@ use crate::transport_type::TransportType;
 use crate::type_availability::{Services, company_available, services};
 use crate::type_registry::railtypes_hidden_mask;
 use crate::vehicle_type::VehicleType;
+use crate::services_assert::native_assert;
 
 /// Native `RailTypeInfo`, opaque: Rust holds a `GetRailTypeInfo` result only through a
 /// [`RailTypeInfoRef`].
@@ -279,7 +280,7 @@ pub(crate) fn rail_no_level_crossings(shared: &Shared, rt: RailType) -> bool {
 
 /// `RailBuildCost`: returns the cost of building the specified railtype.
 pub(crate) fn rail_build_cost(shared: &Shared, railtype: RailType) -> i64 {
-    crate::services_assert::assert_with(|| railtype < RailType::RAILTYPE_END);
+    native_assert!(railtype < RailType::RAILTYPE_END);
     crate::company::price(Price::PR_BUILD_RAIL).saturating_mul(i64::from(
         get_rail_type_info(shared, railtype).cost_multiplier(),
     )) >> 3
@@ -292,7 +293,7 @@ pub(crate) fn rail_clear_cost(shared: &Shared, railtype: RailType) -> i64 {
      * In this case we limit the removal earnings to 3/4s of the build
      * cost.
      */
-    crate::services_assert::assert_with(|| railtype < RailType::RAILTYPE_END);
+    native_assert!(railtype < RailType::RAILTYPE_END);
     std::cmp::max(
         crate::company::price(Price::PR_CLEAR_RAIL),
         rail_build_cost(shared, railtype)
@@ -432,7 +433,7 @@ pub(crate) fn add_date_introduced_rail_types(
 /// The `RailVehicleInfo::railtypes` of a train engine the caller's gates admitted, or its
 /// introduced rail types, after the original's `assert(rvi->railtypes.Any())`.
 fn engine_rail_types(s: &Services, railtypes: RailTypes, introduces: bool) -> RailTypes {
-    crate::services_assert::assert_with(|| railtypes.any());
+    native_assert!(railtypes.any());
     if introduces {
         get_all_introduces_rail_types(shared_of(s), railtypes)
     } else {
@@ -557,7 +558,7 @@ pub(crate) fn rail_maintenance_cost(
     num: u32,
     total_num: u32,
 ) -> i64 {
-    crate::services_assert::assert_with(|| railtype < RailType::RAILTYPE_END);
+    native_assert!(railtype < RailType::RAILTYPE_END);
     // 4 bits fraction for the multiplier and 7 bits scaling.
     crate::company::price(Price::PR_INFRASTRUCTURE_RAIL)
         .saturating_mul(i64::from(

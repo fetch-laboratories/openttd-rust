@@ -74,7 +74,6 @@ struct OpenTTDTownLeaves {
 	uint32_t (*house_count)() noexcept OPENTTD_SERVICE_DEFAULT(house_count);
 	bool (*build_bridge)(uint32_t tile, uint32_t end, uint32_t bridge, uint32_t road_type, uint32_t execute) noexcept OPENTTD_SERVICE_DEFAULT(build_bridge);
 	bool (*build_tunnel)(uint32_t tile, uint32_t road_type, uint32_t execute) noexcept OPENTTD_SERVICE_DEFAULT(build_tunnel);
-	void (*assert_clear_house)(bool) noexcept OPENTTD_SERVICE_DEFAULT(assert_clear_house);
 	const OpenTTDHouseServices *houses;
 };
 /* Services are synchronous noexcept calls. No owner reference spans one. Commands

@@ -7,7 +7,7 @@
 use crate::bitmath_func::{SetBitIterator, gb, has_bit, sb};
 use crate::company_type::CompanyManagerFace;
 use crate::random_func::Randomizer;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 
 /// `FaceVarType`, retaining every underlying byte.
 #[repr(transparent)]
@@ -162,7 +162,7 @@ fn is_valid(s: &Services, var: *const FaceVar, bits: u32) -> bool {
 /// variable)-1. Returns the scaled value.
 fn scale_bits(s: &Services, var: *const FaceVar, val: u32) -> u32 {
     let length = u32::from((s.length)(var));
-    assert_with(|| val < 1u32.wrapping_shl(length));
+    native_assert!(val < 1u32.wrapping_shl(length));
     val.wrapping_mul(u32::from((s.valid_values)(var)))
         .wrapping_shr(length)
 }
@@ -243,7 +243,7 @@ pub(crate) fn set_company_manager_face_style(
     style: u32,
 ) {
     let spec = (s.spec)(style);
-    assert_with(|| !spec.is_null());
+    native_assert!(!spec.is_null());
 
     (s.set_style)(cmf, style);
     (s.set_style_label)(cmf, spec);
@@ -410,8 +410,7 @@ mod tests {
         std::mem::take(&mut *ORDER.lock().unwrap())
     }
     /// The bound native check, which `assert_with` calls only on a failure.
-    extern "C" fn record_failed_check(condition: bool) {
-        assert!(!condition);
+    extern "C" fn record_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         order("assert fails");
     }
     extern "C" fn length(_: *const FaceVar) -> u8 {

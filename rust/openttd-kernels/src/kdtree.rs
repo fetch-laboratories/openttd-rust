@@ -9,7 +9,7 @@
 //! Coordinates resolve canonical records; queries allocate nothing. Coordinate readers
 //! must not mutate the tree or its records. Rectangle visitors follow node/left/right order.
 
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 
 /// Index value indicating no-such-node
 const INVALID_NODE: usize = usize::MAX;
@@ -93,7 +93,7 @@ impl<T: Copy + Ord> Kdtree<T> {
     }
     /// Get number of elements stored in tree
     pub(crate) fn count(&self) -> usize {
-        assert_with(|| self.free.len() <= self.nodes.len());
+        native_assert!(self.free.len() <= self.nodes.len());
         self.nodes.len() - self.free.len()
     }
     /// `AddNode`: create one new node in the tree, return its index in the pool
@@ -221,7 +221,7 @@ impl<T: Copy + Ord> Kdtree<T> {
         }
         self.build_keys(&mut keys, xy, split);
         self.keys = keys;
-        assert_with(|| initial_count == self.count());
+        native_assert!(initial_count == self.count());
         true
     }
     /// Insert one element in the tree somewhere below `node_idx`
@@ -295,7 +295,7 @@ impl<T: Copy + Ord> Kdtree<T> {
             let side = usize::from(xy(element, dim) >= xy(self.nodes[node].element, dim));
             let next = self.nodes[node].children[side];
             // Node must exist somewhere and must be found before a leaf is reached.
-            assert_with(|| next != INVALID_NODE);
+            native_assert!(next != INVALID_NODE);
             // Descend
             let branch = self.remove_recursive(element, next, level + 1, xy, split);
             if branch != next {
@@ -373,7 +373,7 @@ impl<T: Copy + Ord> Kdtree<T> {
     /// For multiple elements with the same distance, the one comparing smaller with a
     /// less-than comparison is chosen.
     pub(crate) fn nearest(&self, target: [u16; 2], xy: &impl Fn(T, usize) -> u16) -> T {
-        assert_with(|| self.count() > 0);
+        native_assert!(self.count() > 0);
         self.nearest_recursive(target, self.root, 0, i32::MAX, xy).1
     }
     /// `FindContainedRecursive`: visit the elements of a sub-tree inside the rectangle
@@ -417,8 +417,8 @@ impl<T: Copy + Ord> Kdtree<T> {
         xy: &impl Fn(T, usize) -> u16,
         mut visit: impl FnMut(T),
     ) {
-        assert_with(|| p1[0] < p2[0]);
-        assert_with(|| p1[1] < p2[1]);
+        native_assert!(p1[0] < p2[0]);
+        native_assert!(p1[1] < p2[1]);
         if self.count() != 0 {
             self.contained_recursive(p1, p2, self.root, 0, xy, &mut visit);
         }
@@ -544,7 +544,7 @@ mod tests {
         }
         tree
     }
-    extern "C" fn fails(_: bool) {
+    extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         panic!("an assertion was evaluated and failed");
     }
 
@@ -617,12 +617,12 @@ mod tests {
     fn nearest_over_an_element_inserted_twice_is_not_reached() {
         const EXIT: i32 = 87;
         const MARKER: &str = "kdtree test: not reached";
-        extern "C" fn not_reached() {
+        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
             eprintln!("{MARKER}");
             std::process::exit(EXIT);
         }
-        extern "C" fn holds(condition: bool) {
-            assert!(condition);
+        extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("a native assertion failed");
         }
         if crate::services_assert::isolate_test_ends(
             "kdtree::tests::nearest_over_an_element_inserted_twice_is_not_reached",

@@ -125,7 +125,6 @@ static bool HeightmapBmpBitmap(void *ctx, OpenTTDHeightmapBmp *out) noexcept
 }
 static void HeightmapFinish(void *ctx) noexcept { static_cast<RustHeightmapInput *>(ctx)->codec.reset(); }
 #include "rust/presentation_services.h"
-#include "rust/services_assert.h"
 RustHeightmapInput::RustHeightmapInput() : view{
 	.context = this,
 	.png = HeightmapPng,

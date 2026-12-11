@@ -49,6 +49,7 @@ use crate::table::strings::{
     STR_NEWGRF_ERROR_INDPROD_CALLBACK, STR_NEWGRF_ERROR_INVALID_SPRITE_LAYOUT,
 };
 use std::ptr;
+use crate::services_assert::native_assert;
 
 /// `&grf_sprite->sprite` and `&grf_sprite->pal` of a `PalSpriteID`, which `StationChangeInfo`
 /// and the recolour export share with the layout readers.
@@ -684,12 +685,10 @@ pub(crate) fn read_sprite_layout<R: Read>(
 
         // When the Action1 sets are unknown, everything should be 0 (no spriteset usage) or
         // UINT16_MAX (some spriteset usage)
-        services_assert::assert_with(|| {
-            use_cur_spritesets
+        native_assert!(use_cur_spritesets
                 || (is_consistent
                     && (*layout.consistent_max_offset == 0
-                        || *layout.consistent_max_offset == u32::from(u16::MAX)))
-        });
+                        || *layout.consistent_max_offset == u32::from(u16::MAX))));
 
         if !is_consistent || !(a2.registers_empty)(dts) {
             *layout.consistent_max_offset = 0;
@@ -833,9 +832,7 @@ fn create_group_from_group_id(
 
     // Ensure that the sprites are loeded
     // SAFETY: The module's contract; the read ends with the expression.
-    services_assert::assert_with(|| {
-        spriteset_start.wrapping_add(num_sprites) <= unsafe { (*cur_gps()).spriteid }
-    });
+    native_assert!(spriteset_start.wrapping_add(num_sprites) <= unsafe { (*cur_gps()).spriteid });
 
     // SAFETY: The module's contract; the leaf asserts that the pool can allocate.
     unsafe { (s.action2().result_sprite_group_new)(spriteset_start, num_sprites as u8) }
@@ -1052,7 +1049,7 @@ pub(crate) fn new_sprite_group(
                     }
                     target.push(t);
                 }
-                services_assert::assert_with(|| target.len() == bounds.len());
+                native_assert!(target.len() == bounds.len());
 
                 let mut j = 0;
                 while j < bounds.len() {

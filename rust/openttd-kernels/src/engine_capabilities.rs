@@ -18,7 +18,7 @@ use crate::engine_type::{EngineID, EngineMiscFlag, RailVehicleTypes};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_properties::PropertyID;
 use crate::newgrf_vehicle::{get_engine_property, get_vehicle_callback};
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle::{EngineRef, VehicleRef};
 use crate::vehicle_base::VehicleRecord;
@@ -178,7 +178,7 @@ pub(crate) fn determine_capacity(
     v: Option<VehicleRef>,
     mail_capacity: Option<NonNull<u16>>,
 ) -> u32 {
-    assert_with(|| v.is_none_or(|v| index(s, e) == v.engine_type()));
+    native_assert!(v.is_none_or(|v| index(s, e) == v.engine_type()));
     if let Some(mail_capacity) = mail_capacity {
         // SAFETY: The caller's writable output place.
         unsafe { mail_capacity.write(0) };
@@ -564,7 +564,7 @@ pub(crate) fn get_next_articulated_part(
     front: Option<VehicleRef>,
     mirrored: Option<&mut bool>,
 ) -> EngineID {
-    assert_with(|| front.is_none_or(|front| front.engine_type() == front_type));
+    native_assert!(front.is_none_or(|front| front.engine_type() == front_type));
 
     let front_engine = get(s, front_type);
 

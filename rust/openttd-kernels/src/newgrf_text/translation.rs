@@ -26,6 +26,7 @@ use crate::string_type::CharSetFilter;
 use crate::table::strings::LANGUAGE_MAX_PLURAL_FORMS;
 use crate::utf8;
 use std::collections::BTreeMap;
+use crate::services_assert::native_assert;
 
 /// `StringBuilder::PutUtf8`: append UTF-8 char.
 fn put_utf8(builder: &mut Vec<u8>, c: u32) {
@@ -363,7 +364,7 @@ pub(crate) fn translate_ttdpatch_codes(
         } else {
             c = u32::from(consumer.read_uint8()); // read as unsigned, otherwise integer promotion breaks it
         }
-        crate::services_assert::assert_with(|| c <= 0xFF);
+        native_assert!(c <= 0xFF);
         if c == 0 {
             break;
         }

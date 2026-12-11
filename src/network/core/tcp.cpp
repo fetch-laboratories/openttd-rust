@@ -13,7 +13,6 @@
 #include "../../debug.h"
 
 #include "tcp.h"
-#include "../../rust/services_assert.h"
 
 #include "../../safeguards.h"
 
@@ -76,7 +75,7 @@ void NetworkTCPSocketHandler::SendPacket(std::unique_ptr<Packet> &&packet)
  */
 SendPacketsState NetworkTCPSocketHandler::SendPackets(bool closing_down)
 {
-	auto result = openttd_rust_tcp_send(&GetRustNetworkTcpServices(), this, closing_down, RustAssertCondition);
+	auto result = openttd_rust_tcp_send(&GetRustNetworkTcpServices(), this, closing_down);
 	if (result == OpenTTDTcpSend::Close) {
 		this->CloseConnection();
 		return SPS_CLOSED;
@@ -90,7 +89,7 @@ SendPacketsState NetworkTCPSocketHandler::SendPackets(bool closing_down)
  */
 std::unique_ptr<Packet> NetworkTCPSocketHandler::ReceivePacket()
 {
-	auto result = openttd_rust_tcp_receive(&GetRustNetworkTcpServices(), this, RustAssertCondition);
+	auto result = openttd_rust_tcp_receive(&GetRustNetworkTcpServices(), this);
 	if (result == OpenTTDTcpReceive::Close) {
 		this->CloseConnection();
 		return nullptr;

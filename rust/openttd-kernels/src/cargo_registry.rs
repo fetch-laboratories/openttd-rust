@@ -23,7 +23,7 @@ use crate::newgrf_callbacks::CallbackID;
 use crate::newgrf_spritegroup::{
     RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, SpriteGroup,
 };
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::table::strings::{
     STR_NEWGRF_INVALID_CARGO, STR_NEWGRF_INVALID_CARGO_ABBREV, STR_NEWGRF_INVALID_CARGO_QUANTITY,
 };
@@ -381,7 +381,7 @@ pub extern "C" fn openttd_rust_cargo_reverse() -> *mut u8 {
 
 /// `SetupCargoForClimate`: set up the default cargo types for the given landscape type.
 pub(crate) fn setup_cargo_for_climate(s: &'static Services, l: LandscapeType) {
-    assert_with(|| l.to_underlying() < NUM_LANDSCAPE);
+    native_assert!(l.to_underlying() < NUM_LANDSCAPE);
 
     with_registry(|r| r.services = s);
     global!(cargo_mask: CargoTypes).store(CargoTypes::from_base(0));
@@ -619,7 +619,7 @@ pub(crate) fn initialize_sorted_cargo_specs(s: &'static Services) {
     for it in 0..count {
         let cargo = sorted(it);
         let town_production_effect = cargo.town_production_effect();
-        assert_with(|| town_production_effect != TownProductionEffect::INVALID_TPE);
+        native_assert!(town_production_effect != TownProductionEffect::INVALID_TPE);
         let (town_data, town_count) = with_registry(|r| {
             let tpc =
                 &mut r.town_production_cargoes[usize::from(town_production_effect.to_underlying())];

@@ -721,12 +721,11 @@ pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_receive_response(
 pub(crate) unsafe fn send_request(
     owner: *mut Handler,
     packet: *mut packet::State,
-    check: extern "C" fn(bool),
 ) {
     if matches!(unsafe { &(*owner).kind }, Kind::Combined(_)) {
         unsafe {
             debug!(net, 9, "Sending {} authentication request", (*owner).name());
-            (*packet).send_uint8((*owner).method().to_underlying(), check);
+            (*packet).send_uint8((*owner).method().to_underlying());
         }
     }
     unsafe {
@@ -741,9 +740,8 @@ pub(crate) unsafe fn send_request(
 pub(crate) unsafe extern "C" fn openttd_rust_auth_handler_send_request(
     owner: *mut Handler,
     packet: *mut packet::State,
-    check: extern "C" fn(bool),
 ) {
-    unsafe { send_request(owner, packet, check) }
+    unsafe { send_request(owner, packet) }
 }
 /// Send the active session nonce to enable encryption.
 /// # Safety
@@ -916,8 +914,8 @@ mod tests {
             *byte = i.to_le_bytes()[0].wrapping_mul(37).wrapping_add(11);
         }
     }
-    extern "C" fn check(condition: bool) {
-        assert!(condition);
+    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("a native assertion failed");
     }
 
     /// Upstream `Authentication_PAKE` sections on the single PAKE handlers, including the
@@ -954,7 +952,7 @@ mod tests {
         let mut request = packet::State::new(COMPAT_MTU, ptr::null_mut());
         let mut response = packet::State::new(COMPAT_MTU, ptr::null_mut());
         unsafe {
-            send_request(&raw mut server, &raw mut request, check);
+            send_request(&raw mut server, &raw mut request);
             assert!(
                 receive_request(&raw mut client, &raw mut request) == RequestResult::AwaitUserInput
             );

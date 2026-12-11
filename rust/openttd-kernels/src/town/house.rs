@@ -55,6 +55,7 @@ use crate::town_type::{
 };
 use crate::witness;
 use std::cell::{OnceCell, RefCell};
+use crate::services_assert::native_assert;
 
 // Branch witnesses, in `witness::NAMES` order from `witness::HOUSE`.
 const W_STAGE: usize = witness::HOUSE;
@@ -549,7 +550,7 @@ impl<'a> House<'a> {
         first: bool,
     ) {
         // We can't trigger a non-existent building...
-        crate::services_assert::assert_with(|| self.is_house_tile(tile));
+        native_assert!(self.is_house_tile(tile));
 
         let hid = self.get_house_type(tile);
         let hs = crate::house::HouseSpec::get(self.s, hid);
@@ -934,13 +935,11 @@ impl<'a> House<'a> {
                         i32::from(grid_pos.x),
                         0,
                         1,
-                        crate::services_assert::native_check,
                     );
                     let y = crate::math::clamp(
                         i32::from(grid_pos.y),
                         0,
                         1,
-                        crate::services_assert::native_check,
                     );
                     if flags.test(BuildingFlag::Size2x2) {
                         tile = self.tile_add_xy(tile, x, y);
@@ -1218,17 +1217,13 @@ impl<'a> House<'a> {
         }
         if building_flags.test(BuildingFlag::Size2x1) {
             ta.add(
-                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SW, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                }),
+                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SW),
                 map,
             );
         }
         if building_flags.test(BuildingFlag::Size1x2) {
             ta.add(
-                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SE, |ok| {
-                    crate::movement::native_assert(self.s, ok);
-                }),
+                map.tile_add_by_diag_dir(tile, DiagDirection::DIAGDIR_SE),
                 map,
             );
         }

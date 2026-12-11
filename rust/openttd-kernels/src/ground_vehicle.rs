@@ -37,6 +37,7 @@ use crate::vehicle_type::GROUND_ACCELERATION;
 use crate::vehicle_type::VehicleType;
 use crate::witness::{self, hit};
 use std::marker::PhantomData;
+use crate::services_assert::native_assert;
 
 /// `SetFrontEngine`: set front engine state.
 pub(crate) fn set_front_engine(mut subtype: u8) -> u8 {
@@ -281,11 +282,9 @@ impl Services {
     fn shared(&self) -> &'static crate::services::Services {
         self.capabilities.shared
     }
-    /// `assert(condition)`: evaluated only where the native build asserts.
-    fn assert(&self, condition: impl FnOnce() -> bool) {
-        if self.assertions {
-            crate::movement::native_assert(self.shared(), condition());
-        }
+    /// Whether the native build asserts: the policy of `native_assert!(s.assertions() => …)`.
+    fn assertions(&self) -> bool {
+        self.assertions
     }
     fn newgrf(&self) -> &crate::newgrf_vehicle::Services {
         // SAFETY: the vehicle table names the immutable process-lifetime NewGRF table.
@@ -781,9 +780,6 @@ impl GroundVehicleType for RoadVehicle {
         if rv_state <= crate::roadveh::RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
             && crate::track_func::is_reversing_road_trackdir(
                 Trackdir::from_underlying(rv_state),
-                |ok| {
-                    crate::services_assert::check(ok);
-                },
             )
         {
             /* If the first vehicle is reversing, this vehicle may be reversing too
@@ -822,7 +818,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         reason = "`uint16_t max_speed = v->GetDisplayMaxSpeed()` and the uint8_t air_drag"
     )]
     fn power_changed(s: &Services, v: VehicleRef, o: Owner) {
-        s.assert(|| v.first() == v);
+        native_assert!(s.assertions() => v.first() == v);
         let w = World::new(s.shared());
         hit(if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
             witness::GROUND_RAIL_POWER
@@ -930,7 +926,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
         reason = "the uint16_t `cached_axle_resistance = 10 * weight`"
     )]
     fn cargo_changed(s: &Services, v: VehicleRef, o: Owner) {
-        s.assert(|| v.first() == v);
+        native_assert!(s.assertions() => v.first() == v);
         hit(if T::TRANSPORT == TransportType::TRANSPORT_RAIL {
             witness::GROUND_RAIL_WEIGHT
         } else {
@@ -1189,14 +1185,13 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
                 v.set_z_pos(movement.get().get_slope_pixel_z(v.x_pos(), v.y_pos(), true));
                 return;
             }
-            let check = |ok| crate::movement::native_assert(s.shared(), ok);
             /* DirToDiagDir() is a simple right shift */
-            let dir = dir_to_diag_dir(v.direction(), check);
+            let dir = dir_to_diag_dir(v.direction());
             /* Read variables, so the compiler knows the access doesn't trap */
             let x_pos = v.x_pos() as i8;
             let y_pos = v.y_pos() as i8;
             /* DiagDirToAxis() is a simple mask */
-            let mut d = if diag_dir_to_axis(dir, check) == Axis::AXIS_X {
+            let mut d = if diag_dir_to_axis(dir) == Axis::AXIS_X {
                 x_pos
             } else {
                 y_pos
@@ -1215,7 +1210,7 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             v.set_z_pos(v.z_pos().wrapping_add(i32::from(delta)));
         }
 
-        s.assert(|| v.z_pos() == movement.get().get_slope_pixel_z(v.x_pos(), v.y_pos(), true));
+        native_assert!(s.assertions() => v.z_pos() == movement.get().get_slope_pixel_z(v.x_pos(), v.y_pos(), true));
     }
 
     /// Checks if the vehicle is in a slope and sets the required flags in that case. Returns
@@ -1508,7 +1503,6 @@ mod tests {
         let shared: &'static mut crate::services::Services = Box::leak(shared);
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
-            native_assert: record_assertion,
             ..crate::test_tables::MOVEMENT
         }));
         shared.movement = std::ptr::from_ref(movement);

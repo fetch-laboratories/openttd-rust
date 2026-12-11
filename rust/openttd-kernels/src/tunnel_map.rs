@@ -16,12 +16,13 @@ use crate::direction_func::reverse_diag_dir;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{Map, World};
 use crate::tile_type::{TileIndex, TileType};
+use crate::services_assert::native_assert;
 
 impl World<'_> {
     /// `IsTunnel`: is this a tunnel (entrance)?
     #[inline]
     pub(crate) fn is_tunnel(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         !has_bit(Self::byte(self.types.m5(t)), 7)
     }
 
@@ -34,12 +35,11 @@ impl World<'_> {
     /// `GetOtherTunnelEnd`: gets the other end of the tunnel. Where a vehicle would reappear
     /// when it enters at the given tile.
     pub(crate) fn get_other_tunnel_end(&self, mut tile: TileIndex) -> TileIndex {
-        let check = |ok| self.check(ok);
         let mut dir = self.get_tunnel_bridge_direction(tile);
-        let delta = self.dimensions.tile_offs_by_diag_dir(dir, check);
+        let delta = self.dimensions.tile_offs_by_diag_dir(dir);
         let z = self.tile_z(tile);
 
-        dir = reverse_diag_dir(dir, check);
+        dir = reverse_diag_dir(dir);
         loop {
             tile += delta;
             if self.is_tunnel_tile(tile)
@@ -62,7 +62,7 @@ impl World<'_> {
     ) -> bool {
         let delta = self
             .dimensions
-            .tile_offs_by_diag_dir(dir, |ok| self.check(ok));
+            .tile_offs_by_diag_dir(dir);
         let mut height;
 
         loop {

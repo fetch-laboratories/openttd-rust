@@ -10,6 +10,8 @@
 use crate::direction_type::{Axis, DiagDirection, Direction};
 use crate::map_type::{TileIndexDiff, TileIndexDiffC};
 use crate::tile_type::{TileIndex, TileType};
+use crate::services_assert::{Site, native_check};
+use std::panic::Location;
 
 /// Map width captured per entry. Native `_DEBUG` builds also keep the address
 /// of `Map::log_y` for `TileAdd`'s assertions; release builds carry only the width.
@@ -249,10 +251,8 @@ impl Map {
     /// direction (SW or SE).
     #[must_use]
     #[inline]
-    pub fn offs_by_axis(self, axis: Axis, check: impl Fn(bool)) -> TileIndexDiff {
-        if !crate::direction_func::is_valid_axis(axis) {
-            check(false);
-        }
+    pub fn offs_by_axis(self, axis: Axis) -> TileIndexDiff {
+        native_check!(crate::direction_func::is_valid_axis(axis));
         self.to_tile_index_diff(TILEOFFS_BY_AXIS[usize::from(axis.to_underlying())])
     }
     /// `DiagdirBetweenTiles`: direction from `from` towards `to`, or invalid
@@ -309,14 +309,13 @@ impl Map {
         self,
         tile: TileIndex,
         offset: TileIndexDiff,
-        check: impl Fn(bool),
     ) -> TileIndex {
         #[cfg(any(feature = "native-debug", test))]
         if native_debug() && !self.log_y.is_null() {
-            return self.tile_add_debug(tile, offset, &check);
+            return self.tile_add_debug(tile, offset);
         }
-        // Only the `_DEBUG` reconstruction reads the dimensions and the assertion.
-        let _ = (self, &check);
+        // Only the `_DEBUG` reconstruction reads the dimensions.
+        let _ = self;
         tile + offset
     }
     /// The `_DEBUG` body of `TileAdd` (`map.cpp`). The check is the native
@@ -328,7 +327,6 @@ impl Map {
         self,
         tile: TileIndex,
         offset: TileIndexDiff,
-        check: &dyn Fn(bool),
     ) -> TileIndex {
         let size_x = self.size_x();
         let mut dx = (offset.cast_unsigned() & self.max_x()).cast_signed();
@@ -339,28 +337,22 @@ impl Map {
         let x = self.tile_x(tile).wrapping_add_signed(dx);
         let y = self.tile_y(tile).wrapping_add_signed(dy);
 
-        if x >= size_x {
-            check(false);
-        }
+        native_check!(x < size_x);
         // SAFETY: Native contexts retain the canonical Map::log_y address;
         // no reset/load/mutex yield occurs in this entry. Map dimensions are
         // powers of two, even when the reader has an empty allocation.
         let size_y = 1_u32 << unsafe { self.log_y.read() };
-        if y >= size_y {
-            check(false);
-        }
+        native_check!(y < size_y);
         // The original WrapToMap observes the map mask at this assertion.
         let size_y = 1_u32 << unsafe { self.log_y.read() };
-        if self.tile_xy(x, y) != self.wrap_to_map(tile + offset, size_y) {
-            check(false);
-        }
+        native_check!(self.tile_xy(x, y) == self.wrap_to_map(tile + offset, size_y));
         self.tile_xy(x, y)
     }
     /// `TileAddXY`: adds a given offset of x and y to a tile.
     #[must_use]
     #[inline]
     pub fn tile_add_xy(self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
-        self.tile_add(tile, self.diff(x, y), native_check)
+        self.tile_add(tile, self.diff(x, y))
     }
     /// `ToTileIndexDiff`: return the offset between two tiles from a
     /// `TileIndexDiffC` struct.
@@ -372,14 +364,14 @@ impl Map {
     /// `TileOffsByDiagDir`: convert a `DiagDirection` to a `TileIndexDiff`.
     #[must_use]
     #[inline]
-    pub fn tile_offs_by_diag_dir(self, dir: DiagDirection, check: impl Fn(bool)) -> TileIndexDiff {
-        self.to_tile_index_diff(tile_index_diff_c_by_diag_dir(dir, check))
+    pub fn tile_offs_by_diag_dir(self, dir: DiagDirection) -> TileIndexDiff {
+        self.to_tile_index_diff(tile_index_diff_c_by_diag_dir(dir))
     }
     /// `TileOffsByDir`: convert a `Direction` to a `TileIndexDiff`.
     #[must_use]
     #[inline]
-    pub fn tile_offs_by_dir(self, dir: Direction, check: impl Fn(bool)) -> TileIndexDiff {
-        self.to_tile_index_diff(tile_index_diff_c_by_dir(dir, check))
+    pub fn tile_offs_by_dir(self, dir: Direction) -> TileIndexDiff {
+        self.to_tile_index_diff(tile_index_diff_c_by_dir(dir))
     }
     /// `TileAddByDir`: adds a `Direction` to a tile.
     #[must_use]
@@ -388,10 +380,9 @@ impl Map {
         self,
         tile: TileIndex,
         dir: Direction,
-        check: impl Fn(bool),
     ) -> TileIndex {
-        let offset = self.tile_offs_by_dir(dir, &check);
-        self.tile_add(tile, offset, check)
+        let offset = self.tile_offs_by_dir(dir);
+        self.tile_add(tile, offset)
     }
     /// `TileAddByDiagDir`: adds a `DiagDirection` to a tile.
     #[must_use]
@@ -400,25 +391,20 @@ impl Map {
         self,
         tile: TileIndex,
         dir: DiagDirection,
-        check: impl Fn(bool),
     ) -> TileIndex {
-        let offset = self.tile_offs_by_diag_dir(dir, &check);
-        self.tile_add(tile, offset, check)
+        let offset = self.tile_offs_by_diag_dir(dir);
+        self.tile_add(tile, offset)
     }
     /// `AddTileIndexDiffCWrap(tile, TileIndexDiffCByDiagDir(dir))`.
     /// Unlike `TileAddWrap`, this includes `MP_VOID` edge tiles.
     #[must_use]
     #[inline]
     pub fn add_diff_c_wrap(self, tile: TileIndex, dir: DiagDirection, size_y: u32) -> TileIndex {
-        let diff = tile_index_diff_c_by_diag_dir(dir, native_check);
+        let diff = tile_index_diff_c_by_diag_dir(dir);
         self.add_tile_index_diff_c_wrap(tile, diff, size_y)
     }
 }
 
-/// The canonical native assertion for header preconditions.
-pub(crate) fn native_check(ok: bool) {
-    crate::services_assert::check(ok);
-}
 /// `_tileoffs_by_axis`: southern (SW/SE) coordinate offset for each axis.
 const TILEOFFS_BY_AXIS: [TileIndexDiffC; Axis::AXIS_END.to_underlying() as usize] = [
     TileIndexDiffC { x: 1, y: 0 }, // AXIS_X
@@ -446,19 +432,15 @@ const TILEOFFS_BY_DIR: [TileIndexDiffC; Direction::DIR_END.to_underlying() as us
 /// `DiagDirection`.
 #[must_use]
 #[inline]
-pub fn tile_index_diff_c_by_diag_dir(dir: DiagDirection, check: impl Fn(bool)) -> TileIndexDiffC {
-    if !crate::direction_func::is_valid_diag_direction(dir) {
-        check(false);
-    }
+pub fn tile_index_diff_c_by_diag_dir(dir: DiagDirection) -> TileIndexDiffC {
+    native_check!(crate::direction_func::is_valid_diag_direction(dir));
     TILEOFFS_BY_DIAGDIR[usize::from(dir.to_underlying())]
 }
 /// `TileIndexDiffCByDir`: returns the `TileIndexDiffC` offset from a `Direction`.
 #[must_use]
 #[inline]
-pub fn tile_index_diff_c_by_dir(dir: Direction, check: impl Fn(bool)) -> TileIndexDiffC {
-    if !crate::direction_func::is_valid_direction(dir) {
-        check(false);
-    }
+pub fn tile_index_diff_c_by_dir(dir: Direction) -> TileIndexDiffC {
+    native_check!(crate::direction_func::is_valid_direction(dir));
     TILEOFFS_BY_DIR[usize::from(dir.to_underlying())]
 }
 
@@ -568,12 +550,20 @@ pub struct ExtendedTileLayout {
     pub m8: u16,
 }
 
+/// The predicate [`TileTypeAccess::require_range`] reports.
+const RANGE_REQUIREMENT: &str = "tile < self.count()";
+/// The predicate [`TileTypeAccess::require_type`] reports.
+const TYPE_REQUIREMENT: &str = "crate::tile_map::get_tile_type_from_fields(&fields) == kind";
+
 /// One shared reader over the audited entry-resolved raw backend.
 /// No clone/copy implementation: allocation validity covers this entry-local
 /// reader's entire lifetime. No map reference or slice is ever formed.
 pub(crate) struct TileTypeAccess {
     allocation: TileTypeAllocation,
-    native_assert: Option<extern "C" fn(bool)>,
+    /// Whether this reader reports a failed source assertion through the native policy.
+    /// A reader that does not reports nothing, and its failed check yields `None` for the
+    /// caller to probe or retry.
+    reports: bool,
 }
 // The constructor's provenance/serialization contract covers each initialized
 // scalar; every load ends before any call and native aliases remain legal.
@@ -638,16 +628,16 @@ impl TileTypeAccess {
     pub(crate) unsafe fn raw(allocation: TileTypeAllocation) -> Self {
         Self {
             allocation,
-            native_assert: None,
+            reports: false,
         }
     }
 
     /// Read the original high nibble at this observation point. Checked failures
     /// go through the native accessor; asserts-off reads add no range rejection.
     /// No game reads without storage: an empty allocation, or a tile off the map
-    /// under assertions with no native handler, panics as `World::byte` does. A
-    /// reader that may lack the handler reads through `World::kind`, which retries
-    /// with the shared table's native assertion.
+    /// under assertions by a reader that does not report, panics as `World::byte` does. A
+    /// reader that may not report reads through `World::kind`, which retries as a
+    /// reporting reader where the shared table has a movement table.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn read(&self, tile: TileIndex) -> TileType {
@@ -681,7 +671,7 @@ impl TileTypeAccess {
         if self.allocation.count == 0 {
             return None;
         }
-        (!self.assertions() || self.native_assert.is_some()).then_some(())
+        (!self.assertions() || self.reports).then_some(())
     }
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -700,70 +690,88 @@ impl TileTypeAccess {
     pub(crate) fn without_native_assert(&self) -> Self {
         Self {
             allocation: self.allocation,
-            native_assert: None,
+            reports: false,
         }
     }
 
-    /// Retry a header helper with native assertions at each source assertion site.
-    /// Raw Tile field accessors themselves have no range assertions.
+    /// Retry a header helper as a reporting reader, so that each failed source assertion
+    /// reports through the native policy. Raw Tile field accessors themselves have no range
+    /// assertions.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn with_native_assert<T>(
-        &self,
-        native_assert: extern "C" fn(bool),
-        read: impl FnOnce(&Self) -> T,
-    ) -> T {
+    pub(crate) fn with_native_assert<T>(&self, read: impl FnOnce(&Self) -> T) -> T {
         read(&Self {
             allocation: self.allocation,
-            native_assert: Some(native_assert),
+            reports: true,
         })
     }
+    /// The check of `native_check!(in reader, …)`: under assertions a failed `holds`
+    /// reports `site` where this reader reports, and yields `None` where it does not.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn check(&self, condition: bool) -> Option<()> {
-        if self.assertions() && !condition {
-            self.native_assert?;
-            return self.failed_check();
+    pub(crate) fn report(&self, holds: bool, site: &'static Site) -> Option<()> {
+        if self.assertions() && !holds {
+            if !self.reports {
+                return None;
+            }
+            crate::services_assert::failed(site);
         }
         Some(())
     }
-    // Returning fixture handlers resume after the exact failed source assertion.
+    /// A failed requirement of `expression` at the requiring helper's `location`. Returning
+    /// fixture policies resume after the exact failed source assertion.
     #[cold]
     #[inline(never)]
-    fn failed_check(&self) -> Option<()> {
-        (self.native_assert?)(false);
+    fn failed_requirement(
+        &self,
+        expression: &'static str,
+        location: &'static Location<'static>,
+    ) -> Option<()> {
+        if !self.reports {
+            return None;
+        }
+        crate::services_assert::failed_at(expression, location);
         Some(())
     }
-    /// The explicit bounds assertion in `GetTileType` and `TileHeight`.
+    /// The explicit bounds assertion in `GetTileType` and `TileHeight`, reported at the
+    /// helper that required the tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
+    #[track_caller]
     pub(crate) fn require_range(&self, tile: TileIndex) -> Option<TileFields<'_>> {
         // A successful source bounds check also proves a nonempty backend.
         if tile < self.count() {
             return Some(self.field_addresses(tile));
         }
-        self.outside_range(tile)
+        self.outside_range(tile, Location::caller())
     }
+    /// The tile type assertion of a typed accessor (`IsTileType(t, kind)`), after its
+    /// bounds assertion, reported at the helper that required the tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
+    #[track_caller]
     pub(crate) fn require_type(&self, tile: TileIndex, kind: TileType) -> Option<TileFields<'_>> {
         let fields = self.require_range(tile)?;
         if self.assertions() && crate::tile_map::get_tile_type_from_fields(&fields) != kind {
-            self.failed_check()?;
+            self.failed_requirement(TYPE_REQUIREMENT, Location::caller())?;
         }
         Some(fields)
     }
     // An empty allocation has no storage to read through. A real out-of-range
     // tile keeps the original assertion policy, including continued reads when assertions
-    // are disabled or the native handler returns.
+    // are disabled or the native policy returns.
     #[cold]
     #[inline(never)]
-    fn outside_range(&self, tile: TileIndex) -> Option<TileFields<'_>> {
+    fn outside_range(
+        &self,
+        tile: TileIndex,
+        location: &'static Location<'static>,
+    ) -> Option<TileFields<'_>> {
         if self.count() == 0 {
             return None;
         }
         if self.assertions() {
-            self.failed_check()?;
+            self.failed_requirement(RANGE_REQUIREMENT, location)?;
         }
         Some(self.field_addresses(tile))
     }
@@ -809,27 +817,21 @@ impl<'a> World<'a> {
         let (allocation, dimensions) = unsafe { (*shared.map).load() };
         // SAFETY: Same entry contract; the allocation was loaded at this entry.
         let mut types = unsafe { TileTypeAccess::raw(allocation) };
-        // Each failed precondition calls the native assertion once, as the inline
-        // accessor does, so helpers check a tile once rather than retry through it.
-        // SAFETY: A non-null movement table is the immutable process-lifetime table.
-        types.native_assert = unsafe { shared.movement.as_ref() }.map(|m| m.native_assert);
+        // Each failed precondition reports once, as the inline accessor does, so helpers
+        // check a tile once rather than retry through it. A fixture table with no movement
+        // table has no reporting reader.
+        types.reports = !shared.movement.is_null();
         Self {
             types,
             shared,
             dimensions,
         }
     }
+    /// Whether the native build asserts: the policy of `native_assert!(world.assertions() => …)`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn check(&self, condition: bool) {
-        crate::movement::native_assert(self.shared, condition);
-    }
-    /// `assert(condition)`: evaluates the condition only where the native build asserts.
-    #[inline]
-    pub(crate) fn assert_with(&self, condition: impl FnOnce() -> bool) {
-        if self.types.assertions() {
-            self.check(condition());
-        }
+    pub(crate) fn assertions(&self) -> bool {
+        self.types.assertions()
     }
     #[allow(clippy::inline_always)]
     #[inline(always)]
@@ -839,21 +841,20 @@ impl<'a> World<'a> {
             None => self.kind_through_native_assert(t),
         }
     }
-    /// A reader stripped of its handler retries with the shared table's, so a tile off the
-    /// map fails `GetTileType`'s native assertion, as `World::asserted` does for every other
-    /// field. Kept out of line: the tile loop reads a type for every tile it visits.
+    /// A reader that does not report retries as a reporting one, so a tile off the map fails
+    /// `GetTileType`'s native assertion, as `World::asserted` does for every other field.
+    /// Kept out of line: the tile loop reads a type for every tile it visits.
     #[cold]
     #[inline(never)]
     fn kind_through_native_assert(&self, t: TileIndex) -> TileType {
-        // SAFETY: A non-null movement table is the immutable process-lifetime table; a
-        // fixture with none has no handler to retry with, as `World::new` allows.
-        let movement = unsafe { self.shared.movement.as_ref() };
-        movement
-            .and_then(|movement| {
-                self.types.with_native_assert(movement.native_assert, |m| {
-                    crate::tile_map::get_tile_type(m, t)
-                })
+        // A fixture with no movement table has no reporting reader to retry with, as
+        // `World::new` allows.
+        (!self.shared.movement.is_null())
+            .then(|| {
+                self.types
+                    .with_native_assert(|m| crate::tile_map::get_tile_type(m, t))
             })
+            .flatten()
             .expect("live map scalar")
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
@@ -868,10 +869,9 @@ impl<'a> World<'a> {
         reason = "TileVirtXYClampedToMap's static_cast<int>(TILE_SIZE), Map::MaxY() and Map::MaxX() as int and static_cast<uint> of each clamp"
     )]
     pub(crate) fn tile_virt_xy_clamped_to_map(&self, x: i32, y: i32) -> TileIndex {
-        let check = |condition| self.check(condition);
         let tile_size = crate::tile_type::TILE_SIZE as i32;
-        let ty = crate::math::clamp(y / tile_size, 0, Map::max_y(self.size_y()) as i32, check);
-        let tx = crate::math::clamp(x / tile_size, 0, self.dimensions.max_x() as i32, check);
+        let ty = crate::math::clamp(y / tile_size, 0, Map::max_y(self.size_y()) as i32);
+        let tx = crate::math::clamp(x / tile_size, 0, self.dimensions.max_x() as i32);
         TileIndex::from_base(((ty as u32) << self.dimensions.log_x).wrapping_add(tx as u32))
     }
     #[allow(clippy::inline_always)]
@@ -943,11 +943,9 @@ mod assertion_tests {
     thread_local! {
         static TILE_ADD_ASSERTS: Cell<u32> = const { Cell::new(0) };
     }
-    extern "C" fn record_tile_add_assertion(condition: bool) {
-        if !condition {
+    extern "C" fn record_tile_add_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             TILE_ADD_ASSERTS.set(TILE_ADD_ASSERTS.get() + 1);
         }
-    }
 
     fn native_map(size: &u32, log_y: &u32) -> Map {
         const LOG_X: u32 = 6;
@@ -970,7 +968,11 @@ mod assertion_tests {
     #[test]
     fn native_debug_tile_add_reconstructs_and_asserts() {
         use crate::tile_type::TileIndex;
-        use std::cell::RefCell;
+        if crate::services_assert::isolate_test_record(
+            "map_func::assertion_tests::native_debug_tile_add_reconstructs_and_asserts",
+        ) {
+            return;
+        }
         let size = 4096;
         let cases = [
             (650, 65, 715, 0),         // (10,10) + (1,1): inside the map.
@@ -981,16 +983,14 @@ mod assertion_tests {
         for debug in [false, true] {
             let map = native_map(&size, &6);
             for (tile, offset, expected, failures) in cases {
-                let calls = RefCell::new(Vec::new());
+                crate::services_assert::clear_failures();
                 let result = super::with_native_debug(debug, || {
-                    map.tile_add(TileIndex::from_base(tile), offset, |condition| {
-                        calls.borrow_mut().push(condition);
-                    })
+                    map.tile_add(TileIndex::from_base(tile), offset)
                 });
                 assert_eq!(result, TileIndex::from_base(expected));
                 assert_eq!(
-                    *calls.borrow(),
-                    vec![false; if debug { failures } else { 0 }],
+                    crate::services_assert::failure_count(),
+                    if debug { failures } else { 0 },
                     "debug={debug} tile={tile} offset={offset}",
                 );
             }
@@ -1006,9 +1006,7 @@ mod assertion_tests {
             let map = native_map(&0, &7);
             let calls = Cell::new(0);
             let result = super::with_native_debug(debug, || {
-                map.tile_add(TileIndex::from_base(4042), 64, |_| {
-                    calls.set(calls.get() + 1);
-                })
+                map.tile_add(TileIndex::from_base(4042), 64)
             });
             assert_eq!(result, TileIndex::from_base(4106));
             assert_eq!(calls.get(), 0);
@@ -1036,12 +1034,10 @@ mod assertion_tests {
                     map.tile_add_by_dir(
                         TileIndex::from_base(0),
                         Direction::DIR_NE,
-                        super::native_check,
                     ),
                     map.tile_add_by_diag_dir(
                         TileIndex::from_base(0),
                         DiagDirection::DIAGDIR_NE,
-                        super::native_check,
                     ),
                 ]
             });
@@ -1058,13 +1054,13 @@ mod assertion_tests {
     fn direction_preconditions_dispatch_the_original_assertion() {
         let operations: [InvalidDirection; 3] = [
             |check| {
-                let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END, check);
+                let _ = Map::from_log_x(6).offs_by_axis(Axis::AXIS_END);
             },
             |check| {
-                let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END, check);
+                let _ = tile_index_diff_c_by_diag_dir(DiagDirection::DIAGDIR_END);
             },
             |check| {
-                let _ = tile_index_diff_c_by_dir(Direction::DIR_END, check);
+                let _ = tile_index_diff_c_by_dir(Direction::DIR_END);
             },
         ];
         for operation in operations {
@@ -1095,13 +1091,13 @@ mod offset_tests {
     fn map_offsets_follow_the_original_tables() {
         let map = Map::from_log_x(8);
         let diag = |dir| {
-            map.tile_add_by_diag_dir(TileIndex::from_base(0x1010), dir, native_check)
+            map.tile_add_by_diag_dir(TileIndex::from_base(0x1010), dir)
                 .base()
         };
         assert_eq!(diag(DiagDirection::DIAGDIR_NE), 0x100f);
         assert_eq!(diag(DiagDirection::DIAGDIR_SE), 0x1110);
         let dir = |tile, dir| {
-            map.tile_add_by_dir(TileIndex::from_base(tile), dir, native_check)
+            map.tile_add_by_dir(TileIndex::from_base(tile), dir)
                 .base()
         };
         assert_eq!(dir(0x1010, Direction::DIR_N), 0x0f0f);

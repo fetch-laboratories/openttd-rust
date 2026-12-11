@@ -10,6 +10,7 @@
 //! company.
 
 use crate::services::Services;
+use crate::services_assert::native_check;
 
 /// `ScriptCompany::CompanyID`: different constants related to `CompanyID`.
 #[repr(transparent)]
@@ -34,9 +35,7 @@ impl CompanyID {
 )]
 pub(crate) fn from_script_company_id(company: CompanyID) -> crate::company_type::CompanyID {
     /* If this assert gets triggered, then ScriptCompany::ResolveCompanyID needed to be called before. */
-    crate::services_assert::native_check(
-        company != CompanyID::COMPANY_SELF && company != CompanyID::COMPANY_SPECTATOR,
-    );
+    native_check!(company != CompanyID::COMPANY_SELF && company != CompanyID::COMPANY_SPECTATOR);
 
     if company == CompanyID::COMPANY_INVALID {
         return crate::company_type::CompanyID::INVALID;

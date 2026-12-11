@@ -488,15 +488,13 @@ mod tests {
         const NAME: &str = "newgrf_bytereader::tests::read_var_size_three_is_not_reached";
         const EXIT: i32 = 87;
         const MARKER: &str = "newgrf_bytereader test: ReadVarSize reached NOT_REACHED";
-        extern "C" fn not_reached() {
+        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
             eprintln!("{MARKER}");
             std::process::exit(EXIT);
         }
-        extern "C" fn abort_on_failure(condition: bool) {
-            if !condition {
+        extern "C" fn abort_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
                 std::process::abort();
             }
-        }
         if crate::services_assert::isolate_test_ends(NAME, EXIT, MARKER) {
             return;
         }

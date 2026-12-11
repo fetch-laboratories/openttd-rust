@@ -8,8 +8,9 @@
 //! Complete scalar spiral traversal; map storage stays in C++.
 
 use crate::direction_type::{DiagDirection, Direction};
-use crate::map_func::{native_check, tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
+use crate::map_func::{tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
 use crate::map_type::TileIndexDiffC;
+use crate::services_assert::native_check;
 
 /// Copyable traversal state, with all original unsigned arithmetic at 32 bits.
 #[repr(C)]
@@ -59,14 +60,14 @@ impl SpiralState {
     }
     /// One step by `TileIndexDiffCByDir(DIR_W)`.
     fn west(&mut self) {
-        self.step(tile_index_diff_c_by_dir(Direction::DIR_W, native_check));
+        self.step(tile_index_diff_c_by_dir(Direction::DIR_W));
     }
 
     /// `SpiralTileIterator::Increment`: advance the internal state to the next
     /// potential tile. The tile may be outside the map though.
     fn increment(&mut self) {
         if self.is_end() {
-            crate::services_assert::check(false);
+            native_check!(false);
         }
         /* Special value for first tile in areas with odd diameter */
         if DiagDirection::from_underlying(self.direction) == DiagDirection::INVALID_DIAGDIR {
@@ -78,7 +79,6 @@ impl SpiralState {
         /* Step to the next 'neighbour' in the circular line */
         self.step(tile_index_diff_c_by_diag_dir(
             DiagDirection::from_underlying(self.direction),
-            native_check,
         ));
         self.position = self.position.wrapping_sub(1);
         if self.position > 0 {
@@ -119,7 +119,7 @@ impl SpiralState {
 /// live map dimensions.
 pub fn square(x: u32, y: u32, diameter: u32, size_x: u32, size_y: u32) -> SpiralState {
     if diameter == 0 {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     let odd = diameter % 2 == 1;
     let mut state = SpiralState {
@@ -156,7 +156,7 @@ pub fn hole(
     size_y: u32,
 ) -> SpiralState {
     if radius == 0 {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     let mut state = SpiralState {
         max_radius: radius,

@@ -53,6 +53,7 @@ use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
+use crate::services_assert::native_assert;
 
 /// Maximum number of parts per station.
 pub(crate) const NUM_ROADSTOPSPECS_PER_STATION: u32 = 63;
@@ -1146,7 +1147,7 @@ pub(crate) fn trigger_road_stop_animation(
     trigger: StationAnimationTrigger,
     cargo_type: CargoType,
 ) {
-    crate::services_assert::assert_with(|| !st.is_null());
+    native_assert!(!st.is_null());
 
     let s = services();
 
@@ -1223,7 +1224,7 @@ pub(crate) fn trigger_road_stop_randomisation(
     trigger: StationRandomTrigger,
     cargo_type: CargoType,
 ) {
-    crate::services_assert::assert_with(|| !st.is_null());
+    native_assert!(!st.is_null());
 
     let s = services();
 

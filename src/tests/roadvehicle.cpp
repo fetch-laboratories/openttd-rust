@@ -127,7 +127,6 @@ TEST_CASE("Road max speed - front reversal, later curve assignment and hidden br
 	map.base[0].type = MP_TUNNELBRIDGE << 4; map.base[0].m5 = 1 << 7; map.extended[0].m6 = 9 << 2;
 	OpenTTDTunnelBridgeServices tunnel_bridge{}; tunnel_bridge.speed = BridgeSpeed;
 	OpenTTDMovementServices movement{}; movement.tunnel_bridge = &tunnel_bridge;
-	movement.native_assert = [](bool okay) noexcept { if (!okay) std::abort(); };
 	OpenTTDSharedServices shared{}; shared.map = &map.statics; shared.movement = &movement; shared.settings = &settings;
 	OpenTTDRoadLeaves leaves{}; leaves.shared = &shared;
 	for (model = 0; model < 2; ++model) for (uint16_t state = 0; state < 256; ++state) for (uint16_t tail_state = 0; tail_state < 256; ++tail_state) {

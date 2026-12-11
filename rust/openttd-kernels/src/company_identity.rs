@@ -21,7 +21,7 @@ use crate::news_type::{CompanyNewsInformation, NewsFlags, NewsReference, NewsSty
 use crate::raw_field::{read_field, write_field};
 use crate::script_event::ScriptTextEvent;
 use crate::services::{ByteSpan, CommandCost, CommandServices, Cost, Services as Shared};
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringParameterData::{self, Integer};
 use crate::strings_type::{
@@ -847,7 +847,7 @@ pub(crate) fn get_engine_livery_scheme(
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type));
+            native_assert!(is_valid_cargo_type(cargo_type));
             if EngineRef::of(e).rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 if (s.is_freight)(cargo_type) {
                     LiveryScheme::LS_FREIGHT_WAGON
@@ -922,7 +922,7 @@ pub(crate) fn get_engine_livery_scheme(
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type));
+            native_assert!(is_valid_cargo_type(cargo_type));
 
             // Important: Use Tram Flag of front part. Luckily engine_type refers to the front part here.
             if EngineRef::of(e)
@@ -954,7 +954,7 @@ pub(crate) fn get_engine_livery_scheme(
                 // The vehicle does not carry anything, let's pick some freight cargo
                 cargo_type = get_cargo_type_by_label(CargoLabel::CT_GOODS);
             }
-            assert_with(|| is_valid_cargo_type(cargo_type));
+            native_assert!(is_valid_cargo_type(cargo_type));
             if is_passengers(cargo_type) {
                 LiveryScheme::LS_PASSENGER_SHIP
             } else {

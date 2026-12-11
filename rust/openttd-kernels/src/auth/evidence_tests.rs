@@ -250,8 +250,8 @@ fn format_hex(bytes: &[u8]) -> String {
     String::from_utf8(text).unwrap()
 }
 
-extern "C" fn check(condition: bool) {
-    assert!(condition);
+extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+    panic!("a native assertion failed");
 }
 
 /// One endpoint process: the probe's globals, handlers and stream.
@@ -392,18 +392,17 @@ extern "C" fn client_password(
 #[allow(unsafe_code, reason = "builds a packet over the test packet table")]
 fn outgoing() -> packet::State {
     // SAFETY: A fresh packet over the process-lifetime test table.
-    unsafe { packet::new_outgoing(null_mut(), packet::test_services(), check, 0, COMPAT_MTU) }
+    unsafe { packet::new_outgoing(null_mut(), packet::test_services(), 0, COMPAT_MTU) }
 }
 /// The probe's `Wire`: prepare the packet and transfer it out.
 #[allow(unsafe_code, reason = "sends a live packet's bytes")]
 fn send(packet: &mut packet::State) -> String {
     // SAFETY: `packet` is live, and its data holds the `amount` bytes from `position`.
     unsafe {
-        packet::prepare_to_send(packet, packet::test_services(), check);
+        packet::prepare_to_send(packet, packet::test_services());
         let mut out = Vec::new();
         let _ = packet::transfer_out_with_limit(
             packet,
-            check,
             |data, amount| {
                 out = bytes(data, amount).to_vec();
                 Ok::<_, std::convert::Infallible>(amount.cast_signed())
@@ -418,10 +417,10 @@ fn send(packet: &mut packet::State) -> String {
 fn receive(text: &str) -> packet::State {
     let wire = unhex(text);
     let socket = NonNull::dangling().as_ptr();
-    let mut packet = packet::State::new_receive(COMPAT_MTU, wire.len(), socket, check);
+    let mut packet = packet::State::new_receive(COMPAT_MTU, wire.len(), socket);
     // SAFETY: The packet's buffer holds the wire's bytes; the test table lives for the process.
     unsafe {
-        let _ = packet::transfer_in(&raw mut packet, check, |data, amount| {
+        let _ = packet::transfer_in(&raw mut packet, |data, amount| {
             std::ptr::copy_nonoverlapping(wire.as_ptr(), data, amount);
             Ok::<_, std::convert::Infallible>(wire.len().cast_signed())
         });
@@ -635,7 +634,6 @@ impl Endpoint {
                             openttd_rust_auth_handler_send_request(
                                 (*this).server,
                                 &raw mut packet,
-                                check,
                             );
                         }
                         "response" => {

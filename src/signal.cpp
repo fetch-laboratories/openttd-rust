@@ -25,7 +25,6 @@
 #include "rust/signal_ffi.h"
 #include "rust/command_services_ffi.h"
 #include "rust/command_cost_services.h"
-#include "rust/services_assert.h"
 #include "rust/services_rail.h"
 #include "rust/company_services.h"
 #include "rust/environment_services.h"
@@ -36,7 +35,6 @@ static const OpenTTDSignalServices _signal_services{
 #else
 	.assertions = false,
 #endif
-	.assert_condition = RustAssertCondition,
 };
 
 const OpenTTDSignalServices &GetRustSignalServices() noexcept

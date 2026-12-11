@@ -48,6 +48,7 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::{fleet, newgrf_vehicle, services};
+use crate::services_assert::native_assert;
 
 /// The maintenance services: the tables the bodies reach, `Vehicle::MarkDirty`, and the
 /// accessor slots of members still stored in the C++ shell. Each slot passes the member's base
@@ -162,7 +163,7 @@ fn needs_autorenewing<const C: bool>(
     // However this takes time and since the Company pointer is often present
     // when this function is called then it's faster to pass the pointer as an
     // argument rather than finding it again.
-    crate::services_assert::assert_with(|| std::ptr::eq(c, svc!(C, companies.company, v.owner())));
+    native_assert!(std::ptr::eq(c, svc!(C, companies.company, v.owner())));
     branch!(C, VEHICLE_MAINT_RENEW);
 
     if use_renew_setting && !svc!(C, companies.engine_renew, c) {
@@ -1653,11 +1654,9 @@ mod tests {
 
     /// The failed assertions the recording policy saw in this test process.
     static FAILED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_failure(condition: bool) {
-        if !condition {
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
-    }
 
     /// `NeedsAutorenewing` asserts that it was given the owner's company, looking it up only
     /// for the assertion; under this test's recording policy it then goes on.

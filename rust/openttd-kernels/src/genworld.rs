@@ -979,7 +979,6 @@ fn generate_clear_tile(world: &GenWorld<'_>) -> Result<(), Failure> {
                     let tile_new = tile
                         + map.tile_offs_by_diag_dir(
                             DiagDirection::from_underlying(gb(shared.random(), 0, 2) as u8),
-                            crate::map_func::native_check,
                         );
                     if view.is_tile_type(tile_new, TileType::MP_CLEAR)
                         && !ClearTile::new(&view, tile_new)

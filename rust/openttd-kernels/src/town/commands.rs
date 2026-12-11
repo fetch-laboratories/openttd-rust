@@ -7,7 +7,6 @@ use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, CompanyMask, Owner};
 use crate::error::{WarningLevel, show_error_message};
 use crate::map_func::Map;
-use crate::movement::native_assert;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::news_func::{AddNewsItemArgs, add_news_item};
@@ -37,6 +36,7 @@ use crate::window_func::{close_window_by_id, invalidate_window_data, set_window_
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
 use std::cell::OnceCell;
+use crate::services_assert::native_check;
 #[repr(C)]
 pub struct Relation {
     pub next: u32,
@@ -532,9 +532,7 @@ impl<'a> Commands<'a> {
             + self.map().tile_offs_by_diag_dir(
                 crate::direction_func::reverse_diag_dir(
                     crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(tile),
-                    |ok| crate::movement::native_assert(self.shared, ok),
                 ),
-                |ok| crate::movement::native_assert(self.shared, ok),
             );
         let owns = |at: TileIndex| {
             self.tile_type(at) == TileType::MP_ROAD
@@ -551,9 +549,7 @@ impl<'a> Commands<'a> {
             tile + self.map().tile_offs_by_diag_dir(
                 crate::direction_func::reverse_diag_dir(
                     crate::map_func::World::new(self.shared).get_tunnel_bridge_direction(end),
-                    |ok| crate::movement::native_assert(self.shared, ok),
                 ),
-                |ok| crate::movement::native_assert(self.shared, ok),
             ),
         )
     }
@@ -925,7 +921,6 @@ pub(crate) unsafe fn cmd_town_rating(
         i32::from(rating),
         RATING_MINIMUM,
         RATING_MAXIMUM,
-        crate::services_assert::native_check,
     ) as i16;
     if flags.test(DoCommandFlag::Execute) {
         unsafe {
@@ -1234,31 +1229,25 @@ unsafe fn town_destruct(s: &CommandServices, t: TownRef) {
                 break;
             }
             from = i.next;
-            native_assert(c.shared, i.town != t.shell);
+            native_check!(i.town != t.shell);
         }
         // ... and no object is related to us.
         let objects = c.objects();
         crate::company::pool_items(objects.next, |o| {
             let town = (objects.town)(o.item.cast());
             // SAFETY: The member address of a live object.
-            native_assert(c.shared, unsafe { town.read() } != t.shell);
+            native_check!(unsafe { town.read() } != t.shell);
         });
         // Check no tile is related to us.
         for tile in crate::map_func::Map::iterate(c.map_size()) {
             match c.tile_type(tile) {
                 TileType::MP_HOUSE => {
-                    native_assert(
-                        c.shared,
-                        TownID::from_base((c.shared.town_index)(tile.base())) != t.id,
-                    );
+                    native_check!(TownID::from_base((c.shared.town_index)(tile.base())) != t.id);
                 }
-                TileType::MP_ROAD => native_assert(
-                    c.shared,
-                    !c.town_owned_road(tile)
-                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id,
-                ),
+                TileType::MP_ROAD => native_check!(!c.town_owned_road(tile)
+                        || TownID::from_base((c.shared.town_index)(tile.base())) != t.id),
                 TileType::MP_TUNNELBRIDGE => {
-                    native_assert(c.shared, !c.test_town_owns_bridge(tile, t));
+                    native_check!(!c.test_town_owns_bridge(tile, t));
                 }
                 _ => {}
             }

@@ -11,6 +11,7 @@ use crate::timer_game_calendar::CalendarTime;
 use crate::type_availability::{Services, company_available, services};
 use crate::type_registry::{roadtypes_hidden_mask, roadtypes_road, roadtypes_tram};
 use crate::vehicle_type::VehicleType;
+use crate::services_assert::native_check;
 
 /// `GetMaskForRoadTramType`.
 #[must_use]
@@ -175,7 +176,7 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
             continue;
         }
         let roadtype = engine.road_veh_info().roadtype();
-        crate::movement::native_assert(shared, roadtype < RoadType::ROADTYPE_END);
+        native_check!(roadtype < RoadType::ROADTYPE_END);
         rts = rts.with(if introduces {
             get_road_type_info(s, roadtype).introduces_roadtypes()
         } else {

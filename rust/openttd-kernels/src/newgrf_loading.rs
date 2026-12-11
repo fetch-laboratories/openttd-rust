@@ -43,7 +43,7 @@ use crate::newgrf_text_type::GRFTextWrapper;
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel};
 use crate::services::ByteSpan;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::sprite_file_type::SpriteFile;
 use crate::sprites::{SPR_2CCMAP_BASE, SPR_SHORE_BASE, SPR_SLOPES_BASE};
 use crate::string_type::{StdString, StringValidationSetting, StringValidationSettings};
@@ -189,7 +189,7 @@ impl GrfProcessingState {
         numsets: u32,
         numents: u32,
     ) {
-        assert_with(|| feature < GrfSpecFeature::GSF_END);
+        native_assert!(feature < GrfSpecFeature::GSF_END);
         for i in 0..numsets {
             // SAFETY: The module's contract; the borrow ends with the statement.
             let spritesets = unsafe { &mut *SPRITESETS.get() };
@@ -207,7 +207,7 @@ impl GrfProcessingState {
     /// `HasValidSpriteSets`: check whether there are any valid spritesets for a feature.
     /// Spritesets with zero sprites are valid to allow callback-failures.
     pub(crate) fn has_valid_sprite_sets(feature: GrfSpecFeature) -> bool {
-        assert_with(|| feature < GrfSpecFeature::GSF_END);
+        native_assert!(feature < GrfSpecFeature::GSF_END);
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
         !spritesets[usize::from(feature.to_underlying())].is_empty()
@@ -216,7 +216,7 @@ impl GrfProcessingState {
     /// `IsValidSpriteSet`: check whether a specific set is defined. Spritesets with zero
     /// sprites are valid to allow callback-failures.
     pub(crate) fn is_valid_sprite_set(feature: GrfSpecFeature, set: u32) -> bool {
-        assert_with(|| feature < GrfSpecFeature::GSF_END);
+        native_assert!(feature < GrfSpecFeature::GSF_END);
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
         spritesets[usize::from(feature.to_underlying())].contains_key(&set)
@@ -224,7 +224,7 @@ impl GrfProcessingState {
 
     /// `GetSprite`: returns the first sprite of a spriteset.
     pub(crate) fn get_sprite(feature: GrfSpecFeature, set: u32) -> SpriteID {
-        assert_with(|| Self::is_valid_sprite_set(feature, set));
+        native_assert!(Self::is_valid_sprite_set(feature, set));
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
         spritesets[usize::from(feature.to_underlying())][&set].sprite
@@ -232,7 +232,7 @@ impl GrfProcessingState {
 
     /// `GetNumEnts`: returns the number of sprites in a spriteset.
     pub(crate) fn get_num_ents(feature: GrfSpecFeature, set: u32) -> u32 {
-        assert_with(|| Self::is_valid_sprite_set(feature, set));
+        native_assert!(Self::is_valid_sprite_set(feature, set));
         // SAFETY: The module's contract; the borrow ends with the statement.
         let spritesets = unsafe { &*SPRITESETS.get() };
         spritesets[usize::from(feature.to_underlying())][&set].num_sprites
@@ -2584,7 +2584,7 @@ fn decode_special_sprite(s: &Services, allocator: &mut Vec<u8>, num: u32, stage:
         .map(|it| (it.as_ptr(), it.len()));
     let buf = if let Some((data, size)) = preloaded {
         // Use the preloaded sprite data.
-        assert_with(|| size == num as usize);
+        native_assert!(size == num as usize);
         grf_msg!(7, "DecodeSpecialSprite: Using preloaded pseudo sprite data");
 
         // Skip the real (original) content of this action.
@@ -3190,9 +3190,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 (s.set_flag)(c, GRFConfigFlag::Reserved, true);
             } else if stage == GrfLoadingStage::GLS_ACTIVATION {
                 (s.set_flag)(c, GRFConfigFlag::Reserved, false);
-                assert_with(|| {
-                    (s.engine().get_file_by_grfid)((s.grfid)(c)) == unsafe { (*gps).grffile }
-                });
+                native_assert!((s.engine().get_file_by_grfid)((s.grfid)(c)) == unsafe { (*gps).grffile });
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
                 crate::cargo_registry::build_cargo_translation_map(cur_grffile(s));
                 debug!(

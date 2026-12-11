@@ -6,7 +6,6 @@
  */
 /** @file aircraft_adapter.hpp Canonical pool observations and direct shared leaves. */
 #include "aircraft_ffi.h"
-#include "services_assert.h"
 #include "vehicle_services.h"
 #include "engine_services.h"
 #include "services_map.h"

@@ -40,6 +40,7 @@ use super::townname_data::{
     NAME_TURKISH_SUFFIX,
 };
 use crate::services::Services;
+use crate::services_assert::native_assert;
 
 /// Generates a number from given seed.
 /// `shift` is the number of bits seed is shifted to the right; the generated
@@ -673,14 +674,14 @@ fn czech(builder: &mut String, seed: u32, shared: &Services) {
             }
         }
         let world = crate::map_func::World::new(shared);
-        world.assert_with(|| count > 0);
+        native_assert!(world.assertions() => count > 0);
 
         // Load the ending
         ending = map[seed_mod_chance(16, count, seed)];
         // Override possible CZG_*FREE; this must be a real gender,
         // otherwise we get overflow when modifying the adjectivum.
         gender = NAME_CZECH_SUBST_ENDING[ending].gender;
-        world.assert_with(|| gender != CZG_FREE && gender != CZG_NFREE);
+        native_assert!(world.assertions() => gender != CZG_FREE && gender != CZG_NFREE);
     }
     if do_prefix && !NAME_CZECH_ADJ[prefix].choose.all(choose) {
         // Throw away a non-matching prefix.
@@ -757,7 +758,7 @@ pub unsafe extern "C" fn openttd_rust_townname_generate(
     let shared = unsafe { &*shared };
     let mut output = Box::new(String::new());
     let world = crate::map_func::World::new(shared);
-    world.assert_with(|| lang < GENERATORS.len());
+    native_assert!(world.assertions() => lang < GENERATORS.len());
     GENERATORS[lang](&mut output, seed, shared);
     Box::into_raw(output)
 }

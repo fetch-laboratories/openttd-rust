@@ -1,5 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `core/random_func.hpp` shared arithmetic.
+use crate::services_assert::native_assert;
 /// `ScaleToLimit`: scale a `uint32_t` number to be within the range `[0, limit)`, without
 /// changing the caller's RNG observation point.
 pub fn scale_to_limit(value: u32, limit: u32) -> u32 {
@@ -19,7 +20,7 @@ pub fn scale_to_limit(value: u32, limit: u32) -> u32 {
 /// multiplication and addition after the uint16 truncation.
 #[must_use]
 pub fn chance16_i(a: u32, b: u32, r: u32) -> bool {
-    crate::services_assert::assert_with(|| b != 0);
+    native_assert!(b != 0);
     (((r & 65535).wrapping_mul(b).wrapping_add(b / 2)) >> 16) < a
 }
 
@@ -102,7 +103,7 @@ mod tests {
     /// arithmetic: `(r16 * 0 + 0) >> 16` is zero, below any nonzero numerator.
     #[test]
     fn chance_with_the_policy_off_keeps_the_arithmetic() {
-        extern "C" fn fails(_: bool) {
+        extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             panic!("an assertion was evaluated and failed");
         }
         if crate::services_assert::isolate_test_check(

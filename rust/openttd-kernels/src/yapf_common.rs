@@ -25,7 +25,7 @@ pub(crate) fn octile_distance_cost(
     const DG_DIR_TO_Y_OFFS: [i32; 4] = [0, 1, 0, -1];
 
     let exitdir = usize::from(
-        trackdir_to_exitdir(start_td, crate::services_assert::native_check).to_underlying(),
+        trackdir_to_exitdir(start_td).to_underlying(),
     );
 
     // `2 * TileX(..)` is unsigned; the sum converts back to `int`.

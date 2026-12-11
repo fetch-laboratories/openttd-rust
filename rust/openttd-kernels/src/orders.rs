@@ -40,7 +40,7 @@ use crate::order_type::{
 };
 use crate::raw_field::{read_field, write_field};
 use crate::services::{CommandCost, Cost};
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::station_type::StationID;
 use crate::strings_type::StringID;
 use crate::table::strings::{
@@ -1785,7 +1785,7 @@ impl OrderListRef {
                  * As the given "next" is already valid and a station in the list, we
                  * don't have to check for INVALID_VEH_ORDER_ID here. */
                 next = self.get_next(next);
-                assert_with(|| next != VehicleOrderID::INVALID_VEH_ORDER_ID);
+                native_assert!(next != VehicleOrderID::INVALID_VEH_ORDER_ID);
             }
         }
 
@@ -2127,9 +2127,7 @@ pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
         skip_to_next_real_order_index(v, list, s);
     }
 
-    assert_with(|| {
-        c.cur_real_order_index().base() == 0 || c.cur_real_order_index() < num_orders(list)
-    });
+    native_assert!(c.cur_real_order_index().base() == 0 || c.cur_real_order_index() < num_orders(list));
 
     /* Advance to next implicit order */
     loop {
@@ -2391,7 +2389,6 @@ pub(crate) fn measure_unbunching(v: VehicleRef, s: &Leaves) {
                 measured_round_trip,
                 c.round_trip_time() / 2,
                 c.round_trip_time().wrapping_mul(2),
-                |condition| assert_with(|| condition),
             ));
         }
     }
@@ -2403,16 +2400,14 @@ pub(crate) fn measure_unbunching(v: VehicleRef, s: &Leaves) {
 pub(crate) fn add_to_shared(v: VehicleRef, shared_chain: VehicleRef, s: &Leaves) {
     let orders = vehicle_orders(v);
     let chain = vehicle_orders(shared_chain);
-    assert_with(|| {
-        read_field!(orders, previous_shared).is_null() && read_field!(orders, next_shared).is_null()
-    });
+    native_assert!(read_field!(orders, previous_shared).is_null() && read_field!(orders, next_shared).is_null());
 
     // `shared_chain->orders`, created here where the chain has none.
     let list = if let Some(list) = order_list(shared_chain, s) {
         list
     } else {
-        assert_with(|| read_field!(chain, previous_shared).is_null());
-        assert_with(|| read_field!(chain, next_shared).is_null());
+        native_assert!(read_field!(chain, previous_shared).is_null());
+        native_assert!(read_field!(chain, next_shared).is_null());
         let list = new_order_list(shared_chain, |_| {}, s);
         set_order_list(v, Some(list));
         set_order_list(shared_chain, Some(list));
@@ -2686,9 +2681,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                                 next.view()
                             } else {
                                 c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
-                                assert_with(|| {
-                                    list.get_order_at(c.cur_implicit_order_index()).is_some()
-                                });
+                                native_assert!(list.get_order_at(c.cur_implicit_order_index()).is_some());
                                 list.order(usize::from(c.cur_implicit_order_index().base()))
                                     .view()
                             };
@@ -2822,7 +2815,7 @@ pub(crate) fn get_order_distance(
     mut conditional_depth: i32,
     s: &Leaves,
 ) -> u32 {
-    assert_with(|| list.is_some());
+    native_assert!(list.is_some());
     let orderlist = deref_list(list, v, s);
     // `orderlist.GetOrders()` indexes the full stored span, not `GetOrderAt`'s narrowed count.
     let orders = |index: VehicleOrderID| orderlist.order(usize::from(index.base())).view();
@@ -2896,10 +2889,8 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
     let mut u = Some(first);
     delete_order_warnings(first, s);
     while let Some(shared) = u {
-        assert_with(|| {
-            crate::vehicle_base::order_list(v.0.as_ptr())
-                == crate::vehicle_base::order_list(shared.0.as_ptr())
-        });
+        native_assert!(crate::vehicle_base::order_list(v.0.as_ptr())
+                == crate::vehicle_base::order_list(shared.0.as_ptr()));
         let c = consist(shared);
 
         /* If there is added an order before the current one, we need
@@ -2993,7 +2984,7 @@ fn declone_order(dst: VehicleRef, flags: DoCommandFlags, s: &Leaves) {
 /// `CancelLoadingDueToDeletedOrder`: cancel the current loading order of the vehicle as the
 /// order was deleted.
 fn cancel_loading_due_to_deleted_order(v: VehicleRef) {
-    assert_with(|| v.current_order().is_type(OrderType::OT_LOADING));
+    native_assert!(v.current_order().is_type(OrderType::OT_LOADING));
     /* NON-stop flag is misused to see if a train is in a station that is
      * on its order list or not */
     current_order(v).set_non_stop_type(OrderNonStopFlags::EMPTY);
@@ -3020,10 +3011,8 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
     let mut u = Some(first);
     delete_order_warnings(first, s);
     while let Some(shared) = u {
-        assert_with(|| {
-            crate::vehicle_base::order_list(v.0.as_ptr())
-                == crate::vehicle_base::order_list(shared.0.as_ptr())
-        });
+        native_assert!(crate::vehicle_base::order_list(v.0.as_ptr())
+                == crate::vehicle_base::order_list(shared.0.as_ptr()));
         let c = consist(shared);
 
         if sel_ord == c.cur_real_order_index()
@@ -3540,7 +3529,7 @@ pub(crate) fn update_order_dest(
             if order.depot_type().test(OrderDepotTypeFlag::Service)
                 && !crate::vehicle::maintenance::needs_servicing(v, s.base)
             {
-                assert_with(|| !pbs_look_ahead);
+                native_assert!(!pbs_look_ahead);
                 update_vehicle_timetable(v, true, s);
                 increment_real_order_index(v, s);
             } else if v
@@ -3625,7 +3614,7 @@ pub(crate) fn update_order_dest(
         }
 
         OrderType::OT_CONDITIONAL => {
-            assert_with(|| !pbs_look_ahead);
+            native_assert!(!pbs_look_ahead);
             let next_order = process_conditional_order(order, v, s);
             if next_order == VehicleOrderID::INVALID_VEH_ORDER_ID {
                 update_vehicle_timetable(v, true, s);
@@ -3662,13 +3651,13 @@ pub(crate) fn update_order_dest(
     }
 
     let con = consist(v);
-    assert_with(|| con.cur_implicit_order_index() < num_orders(list));
-    assert_with(|| con.cur_real_order_index() < num_orders(list));
+    native_assert!(con.cur_implicit_order_index() < num_orders(list));
+    native_assert!(con.cur_real_order_index() < num_orders(list));
 
     /* Get the current order */
     let mut order = order_in(list, con.cur_real_order_index()).map(OrderRef::view);
     if order.is_some_and(|order| order.is_type(OrderType::OT_IMPLICIT)) {
-        assert_with(|| num_manual_orders(list).base() == 0);
+        native_assert!(num_manual_orders(list).base() == 0);
         order = None;
     }
 
@@ -3786,18 +3775,16 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     let c = consist(v);
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v, s);
-    assert_with(|| {
-        c.cur_implicit_order_index().base() == 0
+    native_assert!(c.cur_implicit_order_index().base() == 0
             || c.cur_implicit_order_index()
-                < list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders)
-    });
+                < list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders));
     update_real_order_index_in(v, list);
 
     let mut order = list
         .and_then(|list| list.get_order_at(c.cur_real_order_index()))
         .map(OrderRef::view);
     if order.is_some_and(|order| order.is_type(OrderType::OT_IMPLICIT)) {
-        assert_with(|| list.map_or(0, |list| list.get_num_manual_orders().base()) == 0);
+        native_assert!(list.map_or(0, |list| list.get_num_manual_orders().base()) == 0);
         order = None;
     }
 
@@ -4459,10 +4446,8 @@ pub(crate) fn cmd_move_order(
             /* Unbunching data is no longer valid. */
             c.reset_depot_unbunching();
 
-            assert_with(|| {
-                crate::vehicle_base::order_list(v.0.as_ptr())
-                    == crate::vehicle_base::order_list(shared.0.as_ptr())
-            });
+            native_assert!(crate::vehicle_base::order_list(v.0.as_ptr())
+                    == crate::vehicle_base::order_list(shared.0.as_ptr()));
             /* Update any possible open window of the vehicle */
             invalidate_vehicle_order(
                 shared,
@@ -4548,7 +4533,7 @@ pub(crate) fn cmd_modify_order(
         return crate::command_func::cmd_error(cost);
     }
 
-    assert_with(|| order_in(list, sel_ord).is_some());
+    native_assert!(order_in(list, sel_ord).is_some());
     let order = deref_list(list, v, s).order(usize::from(sel_ord.base()));
     match order.view().kind() {
         OrderType::OT_GOTO_STATION => {
@@ -5149,15 +5134,15 @@ pub(crate) fn cmd_clone_order(
                 }
 
                 if let Some(list) = order_list(dst, s) {
-                    assert_with(|| list.get_num_orders().base() == 0);
-                    assert_with(|| !list.is_shared());
+                    native_assert!(list.get_num_orders().base() == 0);
+                    native_assert!(!list.is_shared());
                     // SAFETY: The emptied, unshared list's live shell, deleted once.
                     unsafe {
                         (s.delete_list)(list.shell());
                     }
                 }
 
-                assert_with(|| (s.list_can_allocate_item)() != 0);
+                native_assert!((s.list_can_allocate_item)() != 0);
                 let list = new_order_list(
                     dst,
                     // SAFETY: The new list's live vector and the local copies outside it.
@@ -5345,7 +5330,7 @@ fn change_timetable(
 ) {
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v, s);
-    assert_with(|| order_in(list, order_number).is_some());
+    native_assert!(order_in(list, order_number).is_some());
     let order = deref_list(list, v, s).order(usize::from(order_number.base()));
     let mut total_delta = 0i32;
     let mut timetable_delta = 0i32;
@@ -6005,7 +5990,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
     if c.cur_real_order_index() >= num_orders(list) {
         return;
     }
-    assert_with(|| order_in(list, c.cur_real_order_index()).is_some());
+    native_assert!(order_in(list, c.cur_real_order_index()).is_some());
     let real_current_order =
         deref_list(list, v, s).order(usize::from(c.cur_real_order_index().base()));
 
@@ -6376,7 +6361,7 @@ pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
     let p = (s.shared().command_post)();
     // SAFETY: The command table returns the process-lifetime company table.
     let company = unsafe { &*((p.command)().company)() };
-    assert_with(|| (company.network_server)());
+    native_assert!((company.network_server)());
 
     let mut cursor = 0;
     while let Some(ob) = next_backup(s, &mut cursor) {

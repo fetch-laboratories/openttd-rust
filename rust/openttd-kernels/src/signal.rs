@@ -16,7 +16,6 @@ use crate::direction_func::{diag_dir_to_axis, is_valid_diag_direction, reverse_d
 use crate::direction_type::DiagDirection;
 use crate::game_state::GameState;
 use crate::map_type::TileIndexDiff;
-use crate::movement::native_assert;
 use crate::rail_map::is_pbs_signal;
 use crate::services::{RailMapServices, Services};
 use crate::signal_func::SigSegState;
@@ -31,6 +30,7 @@ use crate::transport_type::TransportType;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleType;
 use std::{cell::OnceCell, ffi::c_uint};
+use crate::services_assert::native_assert;
 
 /* These are the maximums used for updating signal blocks. */
 const SIG_TBU_SIZE: usize = 64; // number of signals entering to block
@@ -322,8 +322,6 @@ crate::base_bitset_type::impl_bitset_ops!(SigFlags);
 pub struct SignalServices {
     /// Native assertion build policy, independent of Cargo optimization.
     pub assertions: bool,
-    /// Native `assert`, for the assertions of `signal.cpp`.
-    pub assert_condition: extern "C" fn(bool),
 }
 
 /// One entry's service tables and its map view.
@@ -345,21 +343,11 @@ impl<'a> Signals<'a> {
         self.map
             .get_or_init(|| crate::map_func::World::new(self.shared))
     }
-    /// The native assertion of a header helper's precondition.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        move |ok| native_assert(self.shared, ok)
-    }
-    /// `assert(condition)` of `signal.cpp`: evaluated only where the native build asserts.
-    fn source_assert(&self, condition: impl FnOnce() -> bool) {
-        if self.native.assertions {
-            read!(self, native, assert_condition, condition());
-        }
-    }
     /// `TileOffsByDiagDir`.
     fn tile_offs_by_diag_dir(&self, dir: DiagDirection) -> TileIndexDiff {
         self.map()
             .dimensions
-            .tile_offs_by_diag_dir(dir, self.check())
+            .tile_offs_by_diag_dir(dir)
     }
     /// `if (!flags.Test(SigFlag::Train) && HasVehicleOnTile(tile, IsTrainAndNotInDepot)) flags.Set(SigFlag::Train);`
     fn train_on_tile(&self, tile: TileIndex, flags: &mut SigFlags) {
@@ -395,7 +383,7 @@ impl<'a> Signals<'a> {
             s.globset.remove(t2, d2); // remove in all cases
         });
 
-        self.source_assert(|| access(|s| !s.tbdset.is_in(t1, d1))); // it really shouldn't be there already
+        native_assert!(self.native.assertions => access(|s| !s.tbdset.is_in(t1, d1))); // it really shouldn't be there already
 
         access(|s| !s.tbdset.remove(t2, d2))
     }
@@ -425,7 +413,6 @@ impl<'a> Signals<'a> {
     /// Search signal block of the `owner` whose signals we are updating.
     #[allow(clippy::too_many_lines)]
     fn explore_segment(&self, owner: Owner) -> SigFlags {
-        let check = self.check();
         let mut flags = SigFlags::NONE;
 
         while let Some(SSdata {
@@ -438,7 +425,7 @@ impl<'a> Signals<'a> {
             let mut exitdir = if enterdir == DiagDirection::INVALID_DIAGDIR {
                 DiagDirection::INVALID_DIAGDIR
             } else {
-                reverse_diag_dir(enterdir, check)
+                reverse_diag_dir(enterdir)
             }; // expected new exit direction (for straight line)
 
             let map = self.map();
@@ -456,7 +443,7 @@ impl<'a> Signals<'a> {
                             self.train_on_tile(tile, &mut flags);
                             exitdir = map.get_rail_depot_direction(tile);
                             tile += self.tile_offs_by_diag_dir(exitdir);
-                            enterdir = reverse_diag_dir(exitdir, check);
+                            enterdir = reverse_diag_dir(exitdir);
                         } else if enterdir == map.get_rail_depot_direction(tile) {
                             // entered a depot
                             self.train_on_tile(tile, &mut flags);
@@ -465,7 +452,7 @@ impl<'a> Signals<'a> {
                             continue;
                         }
                     } else {
-                        self.source_assert(|| is_valid_diag_direction(enterdir));
+                        native_assert!(self.native.assertions => is_valid_diag_direction(enterdir));
                         let mut tracks = map.get_track_bits(tile); // trackbits of tile
                         let tracks_masked =
                             tracks & ENTERDIR_TO_TRACKBITS[usize::from(enterdir.to_underlying())]; // only incidating trackbits
@@ -502,7 +489,7 @@ impl<'a> Signals<'a> {
 
                         if map.has_signals(tile) {
                             // there is exactly one track - not zero, because there is exit from this tile
-                            let track = track_bits_to_track(tracks_masked, check); // mask TRACK_BIT_X and Y too
+                            let track = track_bits_to_track(tracks_masked); // mask TRACK_BIT_X and Y too
                             if map.has_signal_on_track(tile, track) {
                                 // now check whole track, not trackdir
                                 let sig = map.get_signal_type(tile, track);
@@ -515,7 +502,7 @@ impl<'a> Signals<'a> {
                                                 .to_underlying(),
                                             ),
                                     )));
-                                let reversedir = reverse_trackdir(trackdir, check);
+                                let reversedir = reverse_trackdir(trackdir);
                                 // add (tile, reversetrackdir) to 'to-be-updated' set when there is
                                 // ANY conventional signal in REVERSE direction
                                 // (if it is a presignal EXIT and it changes, it will be added to 'to-be-done' set later)
@@ -581,7 +568,7 @@ impl<'a> Signals<'a> {
                             {
                                 // any track incidating?
                                 let newtile = tile + self.tile_offs_by_diag_dir(dir); // new tile to check
-                                let newdir = reverse_diag_dir(dir, check); // direction we are entering from
+                                let newdir = reverse_diag_dir(dir); // direction we are entering from
                                 if !self.maybe_add_to_todo_set(newtile, newdir, tile, dir) {
                                     return flags | SigFlags::FULL;
                                 }
@@ -599,7 +586,7 @@ impl<'a> Signals<'a> {
                     if map.owner(tile) != owner {
                         continue;
                     }
-                    if diag_dir_to_axis(enterdir, check) != map.get_rail_station_axis(tile) {
+                    if diag_dir_to_axis(enterdir) != map.get_rail_station_axis(tile) {
                         continue; // different axis
                     }
                     if map.is_station_tile_blocked(tile) {
@@ -618,7 +605,7 @@ impl<'a> Signals<'a> {
                     if map.owner(tile) != owner {
                         continue;
                     }
-                    if diag_dir_to_axis(enterdir, check) == map.get_crossing_road_axis(tile) {
+                    if diag_dir_to_axis(enterdir) == map.get_crossing_road_axis(tile) {
                         continue; // different axis
                     }
 
@@ -641,11 +628,11 @@ impl<'a> Signals<'a> {
                         // incoming from the wormhole
                         self.train_on_tile(tile, &mut flags);
                         enterdir = dir;
-                        exitdir = reverse_diag_dir(dir, check);
+                        exitdir = reverse_diag_dir(dir);
                         tile += self.tile_offs_by_diag_dir(exitdir); // just skip to next tile
                     } else {
                         // NOT incoming from the wormhole!
-                        if reverse_diag_dir(enterdir, check) != dir {
+                        if reverse_diag_dir(enterdir) != dir {
                             continue;
                         }
                         self.train_on_tile(tile, &mut flags);
@@ -668,23 +655,22 @@ impl<'a> Signals<'a> {
 
     /// Update signals around segment in _tbuset, with the `flags` info about the segment.
     fn update_signals_around_segment(&self, flags: SigFlags) {
-        let check = self.check();
         while let Some(SSdata {
             tile,
             dir: trackdir,
         }) = access(|s| s.tbuset.get())
         {
             let map = self.map();
-            self.source_assert(|| map.has_signal_on_trackdir(tile, trackdir));
+            native_assert!(self.native.assertions => map.has_signal_on_trackdir(tile, trackdir));
 
-            let track = trackdir_to_track(trackdir, check);
+            let track = trackdir_to_track(trackdir);
             let sig = map.get_signal_type(tile, track);
             let mut newstate = SignalState::SIGNAL_STATE_GREEN;
 
             // Signal state of reserved path signals is handled by the reserve/unreserve process.
             if is_pbs_signal(sig)
                 && (read!(self, rail, rail_reservation, tile.base())
-                    & track_to_track_bits(track, check))
+                    & track_to_track_bits(track))
                     != TrackBits::TRACK_BIT_NONE
             {
                 crate::witness::hit(crate::witness::SIGNAL_RESERVED_SKIP);
@@ -699,7 +685,7 @@ impl<'a> Signals<'a> {
                 // Turn path signals red if the segment has a junction or more than one way in.
                 newstate = SignalState::SIGNAL_STATE_RED;
             } else if sig == SignalType::SIGTYPE_COMBO
-                && map.has_signal_on_trackdir(tile, reverse_trackdir(trackdir, check))
+                && map.has_signal_on_trackdir(tile, reverse_trackdir(trackdir))
             {
                 // is it a bidir combo? - then do not count its other signal direction as exit
                 crate::witness::hit(crate::witness::SIGNAL_COMBO);
@@ -709,12 +695,12 @@ impl<'a> Signals<'a> {
                     && (!flags.test(SigFlag::GREEN)
                         // only one green exit, and it is this one - so all other exits are red
                         || (!flags.test(SigFlag::MULTI_GREEN)
-                            && map.get_signal_state_by_trackdir(tile, reverse_trackdir(trackdir, check)) == SignalState::SIGNAL_STATE_GREEN))
+                            && map.get_signal_state_by_trackdir(tile, reverse_trackdir(trackdir)) == SignalState::SIGNAL_STATE_GREEN))
                 {
                     newstate = SignalState::SIGNAL_STATE_RED;
                     crate::witness::hit(crate::witness::SIGNAL_COMBO_RED);
                 }
-            } else if map.is_presignal_entry(tile, trackdir_to_track(trackdir, check))
+            } else if map.is_presignal_entry(tile, trackdir_to_track(trackdir))
                 && flags.test(SigFlag::EXIT)
                 && !flags.test(SigFlag::GREEN)
             {
@@ -724,9 +710,9 @@ impl<'a> Signals<'a> {
 
             // only when the state changes
             if newstate != map.get_signal_state_by_trackdir(tile, trackdir) {
-                if map.is_presignal_exit(tile, trackdir_to_track(trackdir, check)) {
+                if map.is_presignal_exit(tile, trackdir_to_track(trackdir)) {
                     // for pre-signal exits, add block to the global set
-                    let exitdir = trackdir_to_exitdir(reverse_trackdir(trackdir, check), check);
+                    let exitdir = trackdir_to_exitdir(reverse_trackdir(trackdir));
                     add_to_set(|s| &mut s.globset, tile, exitdir); // do not check for full global set, first update all signals
                     crate::witness::hit(crate::witness::SIGNAL_PROPAGATE);
                 }
@@ -762,16 +748,15 @@ impl<'a> Signals<'a> {
     /// (`UpdateSignalsInBuffer(Owner)`). Returns the state of the first block from _globset.
     /// Precondition: `Company::IsValidID(owner)`.
     fn update_signals_in_buffer_owner(&self, owner: Owner) -> SigSegState {
-        let check = self.check();
-        self.source_assert(|| (self.shared.company_valid)(owner.base()));
+        native_assert!(self.native.assertions => (self.shared.company_valid)(owner.base()));
         crate::witness::hit(crate::witness::SIGNAL_UPDATES);
 
         let mut first = true; // first block?
         let mut state = SigSegState::SIGSEG_FREE; // value to return
 
         while let Some(SSdata { mut tile, mut dir }) = access(|s| s.globset.get()) {
-            self.source_assert(|| access(|s| s.tbuset.is_empty()));
-            self.source_assert(|| access(|s| s.tbdset.is_empty()));
+            native_assert!(self.native.assertions => access(|s| s.tbuset.is_empty()));
+            native_assert!(self.native.assertions => access(|s| s.tbdset.is_empty()));
 
             // After updating signal, data stored are always MP_RAILWAY with signals.
             // Other situations happen when data are from outside functions -
@@ -781,22 +766,16 @@ impl<'a> Signals<'a> {
             let kind = map.kind(tile);
             if kind == TileType::MP_TUNNELBRIDGE {
                 // 'optimization assert' - do not try to update signals when it is not needed
-                self.source_assert(|| {
-                    map.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
-                });
-                self.source_assert(|| {
-                    dir == DiagDirection::INVALID_DIAGDIR
-                        || dir == reverse_diag_dir(map.get_tunnel_bridge_direction(tile), check)
-                });
+                native_assert!(self.native.assertions => map.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL);
+                native_assert!(self.native.assertions => dir == DiagDirection::INVALID_DIAGDIR
+                        || dir == reverse_diag_dir(map.get_tunnel_bridge_direction(tile)));
                 add_to_set(|s| &mut s.tbdset, tile, DiagDirection::INVALID_DIAGDIR); // we can safely start from wormhole centre
                 let other = self.map().get_other_tunnel_bridge_end(tile);
                 add_to_set(|s| &mut s.tbdset, other, DiagDirection::INVALID_DIAGDIR);
             } else if kind == TileType::MP_RAILWAY && map.is_rail_depot(tile) {
                 // 'optimization assert' do not try to update signals in other cases
-                self.source_assert(|| {
-                    dir == DiagDirection::INVALID_DIAGDIR
-                        || dir == map.get_rail_depot_direction(tile)
-                });
+                native_assert!(self.native.assertions => dir == DiagDirection::INVALID_DIAGDIR
+                        || dir == map.get_rail_depot_direction(tile));
                 add_to_set(|s| &mut s.tbdset, tile, DiagDirection::INVALID_DIAGDIR); // start from depot inside
             } else if (kind == TileType::MP_RAILWAY
                 || kind == TileType::MP_STATION
@@ -806,11 +785,11 @@ impl<'a> Signals<'a> {
                 // only add to set when there is some 'interesting' track
                 add_to_set(|s| &mut s.tbdset, tile, dir);
                 let next = tile + self.tile_offs_by_diag_dir(dir);
-                add_to_set(|s| &mut s.tbdset, next, reverse_diag_dir(dir, check));
+                add_to_set(|s| &mut s.tbdset, next, reverse_diag_dir(dir));
             } else {
                 // jump to next tile
                 tile += self.tile_offs_by_diag_dir(dir);
-                dir = reverse_diag_dir(dir, check);
+                dir = reverse_diag_dir(dir);
                 if !self.has_incidating_track(tile, dir) {
                     // happens when removing a rail that wasn't connected at one or both sides
                     crate::witness::hit(crate::witness::SIGNAL_NEIGHBOUR_CONTINUE);
@@ -819,8 +798,8 @@ impl<'a> Signals<'a> {
                 add_to_set(|s| &mut s.tbdset, tile, dir);
             }
 
-            self.source_assert(|| access(|s| !s.tbdset.overflowed())); // it really shouldn't overflow by these one or two items
-            self.source_assert(|| access(|s| !s.tbdset.is_empty())); // it wouldn't hurt anyone, but shouldn't happen too
+            native_assert!(self.native.assertions => access(|s| !s.tbdset.overflowed())); // it really shouldn't overflow by these one or two items
+            native_assert!(self.native.assertions => access(|s| !s.tbdset.is_empty())); // it wouldn't hurt anyone, but shouldn't happen too
 
             let flags = self.explore_segment(owner);
 
@@ -878,7 +857,7 @@ impl<'a> Signals<'a> {
         ];
 
         // do not allow signal updates for two companies in one run
-        self.source_assert(|| access(|s| s.globset.is_empty() || owner == s.last_owner));
+        native_assert!(self.native.assertions => access(|s| s.globset.is_empty() || owner == s.last_owner));
 
         access(|s| s.last_owner = owner);
 
@@ -904,7 +883,7 @@ impl<'a> Signals<'a> {
     /// Add `side` of `tile` to signal update buffer, to update signals of `owner`.
     fn add_side_to_signal_buffer(&self, tile: TileIndex, side: DiagDirection, owner: Owner) {
         // do not allow signal updates for two companies in one run
-        self.source_assert(|| access(|s| s.globset.is_empty() || owner == s.last_owner));
+        native_assert!(self.native.assertions => access(|s| s.globset.is_empty() || owner == s.last_owner));
 
         access(|s| s.last_owner = owner);
 
@@ -927,7 +906,7 @@ impl<'a> Signals<'a> {
         side: DiagDirection,
         owner: Owner,
     ) -> SigSegState {
-        self.source_assert(|| access(|s| s.globset.is_empty()));
+        native_assert!(self.native.assertions => access(|s| s.globset.is_empty()));
         add_to_set(|s| &mut s.globset, tile, side);
 
         self.update_signals_in_buffer_owner(owner)
@@ -936,7 +915,7 @@ impl<'a> Signals<'a> {
     /// Update signals of `owner` at segments that are at both ends of
     /// given (existent or non-existent) `track` of `tile`.
     fn set_signals_on_both_dir(&self, tile: TileIndex, track: Track, owner: Owner) {
-        self.source_assert(|| access(|s| s.globset.is_empty()));
+        native_assert!(self.native.assertions => access(|s| s.globset.is_empty()));
 
         self.add_track_to_signal_buffer(tile, track, owner);
         self.update_signals_in_buffer_owner(owner);
@@ -1183,7 +1162,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSignalServices" ["probe"] => SignalServices {
         assertions,
-        assert_condition,
     };
     "OpenTTDSignalContext" ["probe"] => Context {
         shared,
@@ -1454,7 +1432,6 @@ mod tests {
         shared.map = std::ptr::null();
         let mut native = crate::test_tables::SIGNALS;
         native.assertions = true;
-        native.assert_condition = check;
         let context = Context {
             shared: &raw const shared,
             rail: &crate::test_tables::RAIL_MAP,
@@ -1600,7 +1577,6 @@ mod tests {
         shared.map = std::ptr::null();
         shared.company_valid = invalid_company;
         let mut native = crate::test_tables::SIGNALS;
-        native.assert_condition = record_assertion;
         reset_sets();
         for assertions in [true, false] {
             native.assertions = assertions;

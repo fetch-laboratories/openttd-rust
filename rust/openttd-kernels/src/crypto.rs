@@ -32,6 +32,7 @@ use poly1305::{
 use sha2::Sha512;
 use subtle::ConstantTimeEq;
 use zeroize::{Zeroize, Zeroizing};
+use crate::services_assert::native_check;
 
 /// `crypto_blake2b_ctx`, for the digest sizes `OpenTTD` uses.
 pub(crate) enum Hash {
@@ -49,7 +50,7 @@ impl Hash {
             64 => Self::Long(Blake2b512::new()),
             // OpenTTD hashes only 16-, 32- and 64-byte digests.
             _ => {
-                crate::services_assert::check(false);
+                native_check!(false);
                 std::process::abort()
             }
         }

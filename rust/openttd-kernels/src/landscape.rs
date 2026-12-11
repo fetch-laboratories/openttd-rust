@@ -8,7 +8,7 @@
 //! Slope heights, the map's water borders and the tile-loop frequency of `landscape.cpp`
 //! and `landscape.h`.
 
-use crate::services_assert::{assert_with, native_check};
+use crate::services_assert::native_assert;
 use crate::slope_func::{
     get_halftile_slope_corner, get_slope_max_pixel_z, is_halftile_slope, remove_halftile_slope,
     slope_with_one_corner_raised, steep_slope,
@@ -20,9 +20,9 @@ use crate::tile_type::{TILE_HEIGHT, TILE_SIZE};
 ///
 /// The slope must not be a halftile slope.
 pub(crate) fn get_slope_z_in_corner(tileh: Slope, corner: Corner) -> i32 {
-    assert_with(|| !is_halftile_slope(tileh));
-    i32::from((tileh & slope_with_one_corner_raised(corner, native_check)) != Slope::SLOPE_FLAT)
-        + i32::from(tileh == steep_slope(corner, native_check))
+    native_assert!(!is_halftile_slope(tileh));
+    i32::from((tileh & slope_with_one_corner_raised(corner)) != Slope::SLOPE_FLAT)
+        + i32::from(tileh == steep_slope(corner))
 }
 
 /// `GetPartialPixelZ`'s body, which returns `None` where either of the original's
@@ -367,11 +367,9 @@ mod slope_z_in_corner_tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static FAILED_CHECKS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn count_failed_check(condition: bool) {
-        if !condition {
+    extern "C" fn count_failed_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED_CHECKS.fetch_add(1, Ordering::Relaxed);
         }
-    }
 
     /// `GetSlopeZInCorner` is `(tileh & SlopeWithOneCornerRaised(corner)) != 0` plus
     /// `tileh == SteepSlope(corner)`: here the corner's bit and its steep slope, written

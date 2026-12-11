@@ -29,6 +29,7 @@ use crate::vehicle_base::VehicleRecord;
 use crate::vehicle_func::GetNewVehiclePosResult;
 use crate::vehicle_type::VehicleType;
 use std::ptr::NonNull;
+use crate::services_assert::native_assert;
 
 /// Non-null live vehicle handle; `Option<VehicleRef>` crosses as a nullable pointer.
 #[repr(transparent)]
@@ -241,7 +242,6 @@ pub(crate) fn get_direction_towards(
     v: VehicleRef,
     x: i32,
     y: i32,
-    check: impl Fn(bool) + Copy,
 ) -> Direction {
     let mut i = 0;
 
@@ -261,7 +261,7 @@ pub(crate) fn get_direction_towards(
 
     let dir = v.direction();
 
-    let dirdiff = dir_difference(NEW_DIRECTION_TABLE[i], dir, check);
+    let dirdiff = dir_difference(NEW_DIRECTION_TABLE[i], dir);
     if dirdiff == DirDiff::DIRDIFF_SAME {
         return dir;
     }
@@ -272,7 +272,6 @@ pub(crate) fn get_direction_towards(
         } else {
             DirDiff::DIRDIFF_45RIGHT
         },
-        check,
     )
 }
 
@@ -284,7 +283,7 @@ pub(crate) fn is_waiting_for_unbunching(
     orders: &'static crate::orders::Leaves,
     is_in_depot: impl FnOnce() -> bool,
 ) -> bool {
-    crate::services_assert::assert_with(is_in_depot);
+    native_assert!(is_in_depot());
     crate::orders::is_waiting_for_unbunching(v, orders)
 }
 
@@ -385,7 +384,7 @@ mod tests {
                     _ => Direction::from_underlying((facing + 7) & 7),
                 };
                 assert_eq!(
-                    get_direction_towards(v, 100 + dx, 100 + dy, check),
+                    get_direction_towards(v, 100 + dx, 100 + dy),
                     expected,
                     "target ({dx}, {dy}) facing {facing}"
                 );

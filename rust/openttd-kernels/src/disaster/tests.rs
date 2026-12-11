@@ -24,11 +24,9 @@ thread_local! {
     static DRAWS: Cell<u32> = const { Cell::new(0) };
     static AGE: Cell<i32> = const { Cell::new(0) };
 }
-extern "C" fn record_assertion(condition: bool) {
-    if !condition {
+extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
         FAILED_ASSERTIONS.set(FAILED_ASSERTIONS.get() + 1);
     }
-}
 extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
     DRAWS.set(DRAWS.get() + 1);
     RANDOM.get()
@@ -173,7 +171,6 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
         let _ = t.world().dimensions.tile_add_by_diag_dir(
             TileIndex::from_base(10),
             DiagDirection::DIAGDIR_NW,
-            crate::map_func::native_check,
         );
     });
     assert_eq!(FAILED_ASSERTIONS.get(), 2);
@@ -375,7 +372,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     });
     let signals = leak(crate::signal::SignalServices {
         assertions: true,
-        assert_condition: record_assertion,
     });
     let mut shared = crate::services::fixture(ptr::null_mut(), random);
     shared.map = fixture::statics();
@@ -388,7 +384,6 @@ fn clear_fixture() -> (&'static Services, &'static Shared) {
     movement_world.map = fixture::statics();
     shared.movement = leak(crate::movement::MovementServices {
         shared: leak(movement_world),
-        native_assert: record_assertion,
         ..crate::test_tables::MOVEMENT
     });
     let shared: &'static mut Shared = Box::leak(Box::new(shared));

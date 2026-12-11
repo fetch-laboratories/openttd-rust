@@ -23,6 +23,7 @@ use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadTyp
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{axis_to_track, axis_to_track_bits};
 use crate::track_type::{Track, TrackBits};
+use crate::services_assert::{native_assert, native_check};
 
 /// `GetRoadTileType`'s bits of `m5`, shared by the asserting readers and the proofs.
 #[inline]
@@ -127,7 +128,7 @@ pub(crate) fn get_all_road_bits_from_fields(fields: &crate::map_func::TileFields
 fn require_normal_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
     m.available(t)?;
     if m.assertions() {
-        m.check(is_normal_road(m, t)?)?;
+        native_check!(in m, is_normal_road(m, t)?)?;
     }
     Some(())
 }
@@ -185,7 +186,7 @@ pub(crate) fn may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
 fn require_may_have_road(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
     m.available(t)?;
     if m.assertions() {
-        m.check(may_have_road(m, t)?)?;
+        native_check!(in m, may_have_road(m, t)?)?;
     }
     Some(())
 }
@@ -380,7 +381,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_road_owner(&self, t: TileIndex, rtt: RoadTramType) -> Owner {
-        self.assert_with(|| self.may_have_road(t));
+        native_assert!(self.assertions() => self.may_have_road(t));
         if rtt == RoadTramType::RTT_ROAD {
             let field = if self.is_normal_road_tile(t) {
                 Self::byte(self.types.m1(t))
@@ -401,7 +402,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn is_road_owner(&self, t: TileIndex, rtt: RoadTramType, o: Owner) -> bool {
-        self.assert_with(|| self.has_tile_road_type(t, rtt));
+        native_assert!(self.assertions() => self.has_tile_road_type(t, rtt));
         self.get_road_owner(t, rtt) == o
     }
 
@@ -447,7 +448,7 @@ impl World<'_> {
     /// `IsLevelCrossing(t)`.
     #[inline]
     pub(crate) fn get_crossing_road_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.is_level_crossing(t));
+        native_assert!(self.assertions() => self.is_level_crossing(t));
         Axis::from_underlying(gb_u8(Self::byte(self.types.m5(t)), 0, 1))
     }
 
@@ -455,8 +456,8 @@ impl World<'_> {
     /// `IsLevelCrossing(t)`.
     #[inline]
     pub(crate) fn get_crossing_rail_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.is_level_crossing(t));
-        other_axis(self.get_crossing_road_axis(t), |ok| self.check(ok))
+        native_assert!(self.assertions() => self.is_level_crossing(t));
+        other_axis(self.get_crossing_road_axis(t))
     }
 
     /// `GetCrossingRoadBits`: get the road bits of a level crossing.
@@ -472,20 +473,20 @@ impl World<'_> {
     /// `GetCrossingRailTrack`: get the rail track of a level crossing.
     #[inline]
     pub(crate) fn get_crossing_rail_track(&self, tile: TileIndex) -> Track {
-        axis_to_track(self.get_crossing_rail_axis(tile), |ok| self.check(ok))
+        axis_to_track(self.get_crossing_rail_axis(tile))
     }
 
     /// `GetCrossingRailBits`: get the rail track bits of a level crossing.
     #[inline]
     pub(crate) fn get_crossing_rail_bits(&self, tile: TileIndex) -> TrackBits {
-        axis_to_track_bits(self.get_crossing_rail_axis(tile), |ok| self.check(ok))
+        axis_to_track_bits(self.get_crossing_rail_axis(tile))
     }
 
     /// `HasCrossingReservation`: get the reservation state of the rail crossing. Requires
     /// `IsLevelCrossingTile(t)`.
     #[inline]
     pub(crate) fn has_crossing_reservation(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_level_crossing_tile(t));
+        native_assert!(self.assertions() => self.is_level_crossing_tile(t));
         has_bit(Self::byte(self.types.m5(t)), 4)
     }
 
@@ -504,7 +505,7 @@ impl World<'_> {
     /// `IsLevelCrossing(t)`.
     #[inline]
     pub(crate) fn is_crossing_barred(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_level_crossing(t));
+        native_assert!(self.assertions() => self.is_level_crossing(t));
         has_bit(Self::byte(self.types.m5(t)), 5)
     }
 
@@ -512,7 +513,7 @@ impl World<'_> {
     /// `IsLevelCrossing(t)`.
     #[inline]
     pub(crate) fn set_crossing_barred(&self, t: TileIndex, barred: bool) {
-        self.assert_with(|| self.is_level_crossing(t));
+        native_assert!(self.assertions() => self.is_level_crossing(t));
         let mut m5 = Self::byte(self.types.m5(t));
         crate::bitmath_func::assign_bit8(&mut m5, 5, barred);
         let _ = self.types.set_m5(t, m5);
@@ -536,7 +537,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_road_depot_direction(&self, t: TileIndex) -> DiagDirection {
-        self.assert_with(|| self.is_road_depot(t));
+        native_assert!(self.assertions() => self.is_road_depot(t));
         DiagDirection::from_underlying(gb_u8(self.asserted(|m| m.m5(t)), 0, 2))
     }
 }
@@ -641,7 +642,7 @@ fn has_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<bool> {
 /// `StartRoadWorks`: start road works on a tile. Requires `!HasRoadWorks(t)`.
 pub(crate) fn start_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
     if m.assertions() {
-        m.check(!has_road_works(m, t)?)?;
+        native_check!(in m, !has_road_works(m, t)?)?;
     }
     /* Remove any trees or lamps in case or roadwork */
     match get_roadside(m, t)? {
@@ -653,7 +654,7 @@ pub(crate) fn start_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
 /// `TerminateRoadWorks`: terminate road works on a tile. Requires `HasRoadWorks(t)`.
 pub(crate) fn terminate_road_works(m: &TileTypeAccess, t: TileIndex) -> Option<()> {
     if m.assertions() {
-        m.check(has_road_works(m, t)?)?;
+        native_check!(in m, has_road_works(m, t)?)?;
     }
     set_roadside(
         m,
@@ -719,7 +720,6 @@ mod crossing_tests {
         Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED
@@ -870,7 +870,6 @@ mod crossing_tests {
         let world = World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED

@@ -20,6 +20,7 @@ use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::diag_dir_to_diag_track_bits;
 use crate::track_type::TrackBits;
 use crate::transport_type::TransportType;
+use crate::services_assert::native_assert;
 
 /// `GetTunnelBridgeTransportType`: tunnel: get the transport type of the tunnel (road or rail);
 /// bridge: get the transport type of the bridge's ramp.
@@ -39,7 +40,7 @@ impl World<'_> {
     /// Bridge: get the direction pointing onto the bridge.
     #[inline]
     pub(crate) fn get_tunnel_bridge_direction(&self, t: TileIndex) -> DiagDirection {
-        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         DiagDirection::from_underlying(gb_u8(Self::byte(self.types.m5(t)), 0, 2))
     }
 
@@ -52,7 +53,7 @@ impl World<'_> {
 
     /// `GetOtherTunnelBridgeEnd`: determines type of the wormhole and returns its other end.
     pub(crate) fn get_other_tunnel_bridge_end(&self, t: TileIndex) -> TileIndex {
-        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         if self.is_tunnel(t) {
             self.get_other_tunnel_end(t)
         } else {
@@ -63,10 +64,8 @@ impl World<'_> {
     /// `HasTunnelBridgeReservation`: get the reservation state of the rail tunnel/bridge.
     #[inline]
     pub(crate) fn has_tunnel_bridge_reservation(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
-        self.assert_with(|| {
-            self.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL
-        });
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL);
         has_bit(Self::byte(self.types.m5(t)), 4)
     }
 
@@ -75,7 +74,7 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_tunnel_bridge_reservation_track_bits(&self, t: TileIndex) -> TrackBits {
         if self.has_tunnel_bridge_reservation(t) {
-            diag_dir_to_diag_track_bits(self.get_tunnel_bridge_direction(t), |ok| self.check(ok))
+            diag_dir_to_diag_track_bits(self.get_tunnel_bridge_direction(t))
         } else {
             TrackBits::TRACK_BIT_NONE
         }

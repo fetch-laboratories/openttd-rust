@@ -124,7 +124,6 @@ impl Fixture {
             set_index,
             destroy,
             post_destructor: post,
-            assertion,
         };
         let mut pool = PoolCore::new(
             PoolConfig {

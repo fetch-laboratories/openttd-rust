@@ -47,6 +47,7 @@ use crate::{
     timer_game_calendar::CalendarTime,
 };
 use std::{ffi::c_void, ptr};
+use crate::services_assert::native_assert;
 /// `Subsidy`'s fields, shared in place with the native pool shell.
 #[repr(C)]
 pub struct State {
@@ -464,7 +465,7 @@ impl Services {
         let cargo_num = self.shared().random_range(num_cargos);
         let slot = unsafe { industry::subsidy_produced_slot(state, cargo_num) };
         let world = crate::map_func::World::new(self.shared());
-        world.assert_with(|| slot.is_some()); // indicates loop didn't end as intended
+        native_assert!(world.assertions() => slot.is_some()); // indicates loop didn't end as intended
 
         // Past a returning assertion the original reads past the end; stop natively.
         let Some(slot) = slot else {

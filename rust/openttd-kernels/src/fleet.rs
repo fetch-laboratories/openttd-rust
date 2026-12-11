@@ -44,6 +44,7 @@ use crate::window_func::{
 use crate::window_type::{WindowClass, WindowNumber};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ptr::NonNull;
+use crate::services_assert::native_assert;
 
 pub(crate) mod pending;
 #[cfg(test)]
@@ -768,7 +769,7 @@ pub(crate) fn update_after_load(w: &GroupServices) {
     reason = "`uint16_t += int` converts the sum to `uint16_t`, as the original's counts"
 )]
 pub(crate) fn count_vehicle(w: &GroupServices, v: VehicleRef, delta: i32) {
-    crate::services_assert::assert_with(|| delta == 1 || delta == -1);
+    native_assert!(delta == 1 || delta == -1);
 
     let stats_all = group_statistics_get_all_group(w, v);
     let stats = group_statistics_get_vehicle(w, v);
@@ -796,7 +797,7 @@ pub(crate) fn count_vehicle(w: &GroupServices, v: VehicleRef, delta: i32) {
 /// `GroupStatistics::CountEngine`: update `num_engines` when adding/removing an engine.
 /// `delta` is +1 to add, -1 to remove.
 pub(crate) fn count_engine(w: &GroupServices, v: VehicleRef, delta: i32) {
-    crate::services_assert::assert_with(|| delta == 1 || delta == -1);
+    native_assert!(delta == 1 || delta == -1);
     group_statistics_get_all_group(w, v).add_num_engines(v.engine_type(), delta);
     group_statistics_get_vehicle(w, v).add_num_engines(v.engine_type(), delta);
 }
@@ -1751,9 +1752,7 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
         return;
     }
 
-    crate::services_assert::assert_with(|| {
-        v.is_front_engine() || crate::group::is_default_group_id(new_g)
-    });
+    native_assert!(v.is_front_engine() || crate::group::is_default_group_id(new_g));
 
     let mut u = Some(v);
     while let Some(part) = u {
@@ -1783,9 +1782,7 @@ pub(crate) fn set_train_group_id(w: &GroupServices, v: VehicleRef, new_g: GroupI
 /// `CmdSellRailWagon`
 #[allow(unsafe_code, reason = "the vehicle's live `NewGRF` cache")]
 pub(crate) fn update_train_group_id(w: &GroupServices, v: VehicleRef) {
-    crate::services_assert::assert_with(|| {
-        v.is_front_engine() || crate::ground_vehicle::is_free_wagon(v.subtype())
-    });
+    native_assert!(v.is_front_engine() || crate::ground_vehicle::is_free_wagon(v.subtype()));
 
     let new_g = if v.is_front_engine() {
         v.group_id(w)

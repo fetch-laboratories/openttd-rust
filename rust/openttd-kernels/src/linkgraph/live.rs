@@ -17,7 +17,7 @@
 use crate::cargo_type::CargoType;
 use crate::debug::debug;
 use crate::linkgraph_type::{EdgeUpdateMode, EdgeUpdateModes, LinkGraphID, NodeID};
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::station::BaseStation;
 use crate::station_type::StationID;
 use crate::tile_type::TileIndex;
@@ -119,8 +119,8 @@ impl BaseEdge {
         travel_time: u32,
         modes: EdgeUpdateModes,
     ) {
-        assert_with(|| self.capacity > 0);
-        assert_with(|| capacity >= usage);
+        native_assert!(self.capacity > 0);
+        native_assert!(capacity >= usage);
 
         if modes.test(EdgeUpdateMode::Increase) {
             if self.travel_time_sum == 0 {
@@ -242,7 +242,7 @@ impl BaseNode {
         travel_time: u32,
         modes: EdgeUpdateModes,
     ) {
-        assert_with(|| !self.has_edge_to(to));
+        native_assert!(!self.has_edge_to(to));
 
         let index = self
             .edges
@@ -270,8 +270,8 @@ impl BaseNode {
         travel_time: u32,
         modes: EdgeUpdateModes,
     ) {
-        assert_with(|| capacity > 0);
-        assert_with(|| usage <= capacity);
+        native_assert!(capacity > 0);
+        native_assert!(usage <= capacity);
         let index = self.get_edge(to);
         if self
             .edges
@@ -312,7 +312,7 @@ impl BaseNode {
             .filter(|edge| edge.dest_node == dest);
         let found = edge.is_some();
         if found {
-            assert_with(|| found);
+            native_assert!(found);
         }
         edge
     }
@@ -386,7 +386,7 @@ impl LinkGraph {
     /// `LinkGraph::Init`: resize the component and fill it with empty nodes and edges. Used when
     /// loading from save games. The component is expected to be empty before.
     pub(crate) fn init(&mut self, size: u32) {
-        assert_with(|| self.size() == NodeID::from_base(0));
+        native_assert!(self.size() == NodeID::from_base(0));
         self.nodes.resize_with(size as usize, || {
             BaseNode::new(TileIndex::INVALID, StationID::INVALID, 0)
         });
@@ -507,7 +507,7 @@ impl LinkGraph {
         // SAFETY: The module's contract; the borrow ends before the station call.
         let (last_node, last_station, cargo) = unsafe {
             let g = &*graph;
-            assert_with(|| id < g.size());
+            native_assert!(id < g.size());
             let last_node = NodeID::from_base(g.size().base().wrapping_sub(1));
             (
                 last_node,

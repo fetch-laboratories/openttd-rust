@@ -15,6 +15,7 @@ use crate::game_state::GameState;
 use crate::services_assert;
 use std::collections::BTreeMap;
 use std::ptr::NonNull;
+use crate::services_assert::native_assert;
 
 /// Mode switches to the behaviour of persistent storage array.
 #[repr(transparent)]
@@ -162,7 +163,7 @@ impl<const SIZE: usize> PersistentStorageArray<SIZE> {
         /* We do not have made a backup; lets do so */
         if are_changes_persistent() {
             // SAFETY: the caller's contract.
-            services_assert::assert_with(|| unsafe { (*this).prev_storage.is_none() });
+            native_assert!(unsafe { (*this).prev_storage.is_none() });
         } else if unsafe { (*this).prev_storage.is_none() } {
             // SAFETY: the caller's contract; the copy ends before the store.
             unsafe { (*this).prev_storage = Some(Box::new((*this).storage)) };
@@ -245,34 +246,34 @@ pub fn switch_mode(mode: PersistentStorageMode, ignore_prev_mode: bool) {
     let testmode = || unsafe { *TESTMODE.get() };
     match mode {
         PersistentStorageMode::PSM_ENTER_GAMELOOP => {
-            services_assert::assert_with(|| ignore_prev_mode || !gameloop());
-            services_assert::assert_with(|| !command() && !testmode());
+            native_assert!(ignore_prev_mode || !gameloop());
+            native_assert!(!command() && !testmode());
             unsafe { *GAMELOOP.get() = true };
         }
 
         PersistentStorageMode::PSM_LEAVE_GAMELOOP => {
-            services_assert::assert_with(|| ignore_prev_mode || gameloop());
-            services_assert::assert_with(|| !command() && !testmode());
+            native_assert!(ignore_prev_mode || gameloop());
+            native_assert!(!command() && !testmode());
             unsafe { *GAMELOOP.get() = false };
         }
 
         PersistentStorageMode::PSM_ENTER_COMMAND => {
-            services_assert::assert_with(|| (ignore_prev_mode || !command()) && !testmode());
+            native_assert!((ignore_prev_mode || !command()) && !testmode());
             unsafe { *COMMAND.get() = true };
         }
 
         PersistentStorageMode::PSM_LEAVE_COMMAND => {
-            services_assert::assert_with(|| ignore_prev_mode || command());
+            native_assert!(ignore_prev_mode || command());
             unsafe { *COMMAND.get() = false };
         }
 
         PersistentStorageMode::PSM_ENTER_TESTMODE => {
-            services_assert::assert_with(|| !command() && (ignore_prev_mode || !testmode()));
+            native_assert!(!command() && (ignore_prev_mode || !testmode()));
             unsafe { *TESTMODE.get() = true };
         }
 
         PersistentStorageMode::PSM_LEAVE_TESTMODE => {
-            services_assert::assert_with(|| ignore_prev_mode || testmode());
+            native_assert!(ignore_prev_mode || testmode());
             unsafe { *TESTMODE.get() = false };
         }
 

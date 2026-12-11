@@ -99,6 +99,7 @@ use crate::station_service::World;
 use crate::station_type::{RoadStopType, StationFacility};
 use crate::town::AuthorityServices;
 use waypoint::WaypointLayout;
+use crate::services_assert::{native_assert, native_check};
 
 /// Native station naming classes local to `station_cmd.cpp`.
 #[repr(transparent)]
@@ -913,20 +914,16 @@ impl Ctx<'_> {
         let xy = base_station_base::xy(st);
         // SAFETY: Field-sized reads of the live rectangle at the clamp; no callback
         // runs between them.
-        let world = crate::map_func::World::new(self.shared);
-        let check = |ok| world.check(ok);
         let new_xy = self.map().tile_xy(
             clamp_u(
                 self.map().tile_x(xy),
                 unsafe { (*r).left } as u32,
                 unsafe { (*r).right } as u32,
-                check,
             ),
             clamp_u(
                 self.map().tile_y(xy),
                 unsafe { (*r).top } as u32,
                 unsafe { (*r).bottom } as u32,
-                check,
             ),
         );
         crate::station::spatial::station_move_sign(self.shared, st, new_xy);
@@ -1606,15 +1603,13 @@ impl Ctx<'_> {
             let td =
                 crate::train::get_vehicle_trackdir(unsafe { &*self.s.train }, self.shared, handle);
             let td = if reverse {
-                reverse_trackdir(td, |ok| crate::movement::native_assert(self.shared, ok))
+                reverse_trackdir(td)
             } else {
                 td
             };
             crate::pbs::Pbs::acquire(self.shared).set_rail_station_platform_reservation(
                 tile,
-                crate::track_func::trackdir_to_exitdir(td, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                }),
+                crate::track_func::trackdir_to_exitdir(td),
                 b,
             );
         }
@@ -1641,9 +1636,7 @@ impl Ctx<'_> {
             /* The current rail type must have power on the to-be-built type (e.g. convert normal rail to electrified rail). */
             if crate::rail::has_power_on_rail(self.shared, world.get_rail_type(tile_cur), rt) {
                 let mut tracks = world.get_track_bits(tile_cur);
-                let track = crate::track_func::remove_first_track(&mut tracks, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                });
+                let track = crate::track_func::remove_first_track(&mut tracks);
                 let expected_track = if invalid_dirs.test(DiagDirection::DIAGDIR_NE) {
                     Track::TRACK_X
                 } else {
@@ -1721,9 +1714,7 @@ impl Ctx<'_> {
             plat_len,
             numtracks,
         } = context;
-        let invalid_dirs = crate::direction_func::axis_to_diag_dirs(axis, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        });
+        let invalid_dirs = crate::direction_func::axis_to_diag_dirs(axis);
         let statspec = StationClass::get(spec_class).get_spec(u32::from(spec_index));
         let slope_cb = !statspec.is_null() && (self.s.rail_spec_info)(statspec).slope_callback;
         self.check_buildable(ret, tile_cur, invalid_dirs, allowed_z, false, false);
@@ -1958,12 +1949,10 @@ impl Ctx<'_> {
             if self.is_station_tile_blocked(tile) {
                 continue;
             }
-            let dir = axis_to_diag_dir(axis, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let dir = axis_to_diag_dir(axis);
             let tile_offset = self
                 .map()
-                .tile_offs_by_diag_dir(dir, |ok| crate::movement::native_assert(self.shared, ok))
+                .tile_offs_by_diag_dir(dir)
                 .cast_unsigned();
             let mut platform_begin = tile;
             let mut platform_end = tile;
@@ -2119,15 +2108,12 @@ impl Ctx<'_> {
         let statspec = StationClass::get(spec_class).get_spec(u32::from(spec_index));
         let tile_delta = self
             .map()
-            .offs_by_axis(axis, |ok| crate::services_assert::check(ok))
+            .offs_by_axis(axis)
             .cast_unsigned(); // offset to go to the next platform tile
         let track_delta = self
             .map()
             .offs_by_axis(
-                other_axis(axis, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                }),
-                |ok| crate::services_assert::check(ok),
+                other_axis(axis),
             )
             .cast_unsigned(); // offset to go to the next track
         let layout = (self.s.rail_layout)(
@@ -2243,9 +2229,7 @@ impl Ctx<'_> {
              * in the station's cached copy. */
             (unsafe { &*self.s.rail_association }.rail_triggers)(st, statspec);
         }
-        let track = crate::track_func::axis_to_track(axis, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        });
+        let track = crate::track_func::axis_to_track(axis);
         let owner = CompanyID::from_base((self.world().station_owner)(st));
         let infrastructure = CompanyInfrastructure::get(self.shared, owner);
         let index = (self.links().graphs.station_id)(st);
@@ -2263,7 +2247,6 @@ impl Ctx<'_> {
                                 crate::direction_type::Axis::from_underlying(
                                     self.get_rail_station_axis(tile).to_underlying(),
                                 ),
-                                |ok| crate::movement::native_assert(self.shared, ok),
                             ),
                         )
                         .shell()
@@ -2525,9 +2508,7 @@ impl Ctx<'_> {
             (self.rail_map().make_rail_normal)(
                 tile.base(),
                 owner.base(),
-                crate::track_func::track_to_track_bits(track, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                })
+                crate::track_func::track_to_track_bits(track)
                 .to_underlying(),
                 rt.to_underlying(),
             );
@@ -2692,9 +2673,7 @@ impl Ctx<'_> {
             total_cost: cost,
             ret,
             error,
-            ta: TileArea::from_corners(self.map(), map_size, start, end, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            }),
+            ta: TileArea::from_corners(self.map(), map_size, start, end),
             flags,
             removal_cost: Self::rail_removal_cost(waypoint),
             keep_rail,
@@ -2740,7 +2719,7 @@ impl Ctx<'_> {
         /* determine width and height of platforms */
         let ta = self.s.rail_area(st);
 
-        crate::map_func::World::new(self.shared).assert_with(|| ta.w != 0 && ta.h != 0);
+        native_assert!(crate::map_func::World::new(self.shared).assertions() => ta.w != 0 && ta.h != 0);
 
         cost.set(0);
         /* clear all areas of the station */
@@ -3166,13 +3145,9 @@ impl Ctx<'_> {
             unit_cost,
         } = context;
         let invalid_dirs = if is_drive_through {
-            let dir = axis_to_diag_dir(axis, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let dir = axis_to_diag_dir(axis);
             DiagDirections::from_element(dir)
-                | DiagDirections::from_element(reverse_diag_dir(dir, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                }))
+                | DiagDirections::from_element(reverse_diag_dir(dir))
         } else {
             DiagDirections::from_element(ddir)
         };
@@ -3393,9 +3368,7 @@ impl Ctx<'_> {
         if !is_drive_through && road_type_is_tram(rt) {
             return crate::command_func::cmd_error(cost);
         }
-        let axis = diag_dir_to_axis(ddir, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        });
+        let axis = diag_dir_to_axis(ddir);
         self.check_if_authority_allows_new_station(cost, tile, flags);
         if !cost.ok() {
             return;
@@ -3927,7 +3900,6 @@ impl Ctx<'_> {
                 }
                 road_bits = crate::road_func::axis_to_road_bits(
                     world.get_drive_through_stop_axis(cur_tile),
-                    |ok| crate::movement::native_assert(self.shared, ok),
                 );
             }
             if road_waypoint {
@@ -4042,9 +4014,7 @@ impl Ctx<'_> {
         if start >= map_size || end >= map_size {
             return crate::command_func::cmd_error(cost);
         }
-        let roadstop_area = TileArea::from_corners(self.map(), map_size, start, end, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        });
+        let roadstop_area = TileArea::from_corners(self.map(), map_size, start, end);
         self.remove_generic_road_stop(RoadStopRemoval {
             cost,
             ret,
@@ -4217,7 +4187,7 @@ impl Ctx<'_> {
         it: impl Iterator<Item = TileIndex>,
     ) -> (*const crate::town_type::TownHandle, u32) {
         let world = crate::map_func::World::new(self.shared);
-        world.assert_with(|| (self.shared.town_count)() > 0);
+        native_assert!(world.assertions() => (self.shared.town_count)() > 0);
 
         let map = self.map();
         let mut nearest = std::ptr::null();
@@ -4234,20 +4204,16 @@ impl Ctx<'_> {
         let mut mindist = u32::MAX - 1; // prevent overflow
         let authority = unsafe { &*self.s.authority };
         for cur_tile in it {
-            world.assert_with(|| {
-                crate::math::is_inside_bs(
+            native_assert!(world.assertions() => crate::math::is_inside_bs(
                     map.tile_x(cur_tile) as usize,
                     perimeter_min_x as usize,
                     usize::from(width),
-                )
-            });
-            world.assert_with(|| {
-                crate::math::is_inside_bs(
+                ));
+            native_assert!(world.assertions() => crate::math::is_inside_bs(
                     map.tile_y(cur_tile) as usize,
                     perimeter_min_y as usize,
                     usize::from(height),
-                )
-            });
+                ));
             let (x, y) = (map.tile_x(cur_tile), map.tile_y(cur_tile));
             if x != perimeter_min_x
                 && x != perimeter_max_x
@@ -4868,9 +4834,7 @@ impl Ctx<'_> {
     /// `CheckForDockingTile`.
     /// `t + TileOffsByDiagDir(d)`, the neighbour `CheckForDockingTile` tests in direction `d`.
     fn docking_neighbour(&self, t: TileIndex, d: DiagDirection) -> TileIndex {
-        t + self.map().tile_offs_by_diag_dir(d, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        })
+        t + self.map().tile_offs_by_diag_dir(d)
     }
     fn check_for_docking_tile(&self, t: TileIndex) {
         crate::witness::hit(crate::witness::STATION_CMD_CHECK_DOCKING);
@@ -4926,7 +4890,6 @@ impl Ctx<'_> {
             self.shared.map_size(),
             map.tile_xy(x1, y1),
             map.tile_xy(x2 - 1, y2 - 1),
-            |ok| crate::movement::native_assert(self.shared, ok),
         );
         for tile in ta.tiles(map) {
             if crate::map_func::World::new(self.shared).is_valid_tile(tile)
@@ -4939,9 +4902,7 @@ impl Ctx<'_> {
     /// `RemoveDockingTile`.
     fn remove_docking_tile(&self, t: TileIndex) {
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-            let tile = t + self.map().tile_offs_by_diag_dir(d, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let tile = t + self.map().tile_offs_by_diag_dir(d);
             let world = crate::map_func::World::new(self.shared);
             if !world.is_valid_tile(tile) {
                 continue;
@@ -4970,9 +4931,7 @@ impl Ctx<'_> {
         /* Clear and maybe re-set docking tile */
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
             let docking_tile = tile
-                + self.map().tile_offs_by_diag_dir(d, |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                });
+                + self.map().tile_offs_by_diag_dir(d);
             if !crate::map_func::World::new(self.shared).is_valid_tile(docking_tile) {
                 continue;
             }
@@ -4998,9 +4957,7 @@ impl Ctx<'_> {
         let world = crate::map_func::World::new(self.shared);
         self.area_add((self.s.ship_station_area)(st), tile);
         let flat_tile = tile
-            + self.map().tile_offs_by_diag_dir(direction, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            + self.map().tile_offs_by_diag_dir(direction);
         self.area_add((self.s.ship_station_area)(st), flat_tile);
         crate::station_lifecycle::add_facility(st, StationFacility::Dock, tile, unsafe {
             &*self.s.lifecycle
@@ -5081,9 +5038,7 @@ impl Ctx<'_> {
         if direction == DiagDirection::INVALID_DIAGDIR {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
-        let direction = reverse_diag_dir(direction, |ok| {
-            crate::movement::native_assert(self.shared, ok);
-        });
+        let direction = reverse_diag_dir(direction);
         /* Docks cannot be placed on rapids */
         if world.has_tile_water_ground(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
@@ -5109,9 +5064,7 @@ impl Ctx<'_> {
         }
         cost.add_money(ret.money());
         let tile_cur = tile
-            + self.map().tile_offs_by_diag_dir(direction, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            + self.map().tile_offs_by_diag_dir(direction);
         if !world.has_tile_water_ground(tile_cur) || !world.tile_flat(tile_cur) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
@@ -5121,9 +5074,7 @@ impl Ctx<'_> {
             StationType::Dock,
             StationGfx::from_base(
                 GFX_DOCK_BASE_WATER_PART
-                    + diag_dir_to_axis(direction, |ok| {
-                        crate::movement::native_assert(self.shared, ok);
-                    })
+                    + diag_dir_to_axis(direction)
                     .to_underlying(),
             ),
         );
@@ -5141,9 +5092,7 @@ impl Ctx<'_> {
             cost.add_money(ret.money());
         }
         let tile_cur = tile_cur
-            + self.map().tile_offs_by_diag_dir(direction, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            + self.map().tile_offs_by_diag_dir(direction);
         if !world.is_tile_type(tile_cur, TileType::MP_WATER) || !world.tile_flat(tile_cur) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
@@ -5190,15 +5139,13 @@ impl Ctx<'_> {
     /// `FindDockLandPart`: find the part of a dock that is land-based.
     fn find_dock_land_part(&self, t: TileIndex) -> TileIndex {
         let world = crate::map_func::World::new(self.shared);
-        world.check(world.is_dock_tile(t));
+        native_check!(world.is_dock_tile(t));
         let gfx = world.get_station_gfx(t);
         if gfx.base() < GFX_DOCK_BASE_WATER_PART {
             return t;
         }
         for d in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
-            let tile = t + self.map().tile_offs_by_diag_dir(d, |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            });
+            let tile = t + self.map().tile_offs_by_diag_dir(d);
             if !world.is_valid_tile(tile) {
                 continue;
             }
@@ -5209,9 +5156,7 @@ impl Ctx<'_> {
                 && tile
                     + self
                         .map()
-                        .tile_offs_by_diag_dir(world.get_dock_direction(tile), |ok| {
-                            crate::movement::native_assert(self.shared, ok);
-                        })
+                        .tile_offs_by_diag_dir(world.get_dock_direction(tile))
                     == t
             {
                 return tile;
@@ -5290,7 +5235,6 @@ impl Ctx<'_> {
         let tile2 = tile1
             + self.map().tile_offs_by_diag_dir(
                 crate::map_func::World::new(self.shared).get_dock_direction(tile1),
-                |ok| crate::movement::native_assert(self.shared, ok),
             );
         self.command.no_vehicle(cost.0, tile1);
         if cost.ok() {
@@ -5448,10 +5392,8 @@ impl Ctx<'_> {
         /* The oil rig station is not supposed to be shared with anything else */
         let expected_facility = StationFacilities::from_element(StationFacility::Airport)
             | StationFacilities::from_element(StationFacility::Dock);
-        crate::map_func::World::new(self.shared).assert_with(|| {
-            StationFacilities::from_base((self.world().facilities)(st)) == expected_facility
-                && (self.s.airport_type)(st) == AirportTypes::AT_OILRIG.to_underlying()
-        });
+        native_assert!(crate::map_func::World::new(self.shared).assertions() => StationFacilities::from_base((self.world().facilities)(st)) == expected_facility
+                && (self.s.airport_type)(st) == AirportTypes::AT_OILRIG.to_underlying());
         let industry = (self.s.associated_industry)(st);
         if !industry.is_null() && (self.s.industry_neutral)(industry) == st {
             /* Don't leave dangling neutral station pointer */
@@ -5482,7 +5424,7 @@ impl Ctx<'_> {
             }
             let orderlist = crate::orders::OrderListRef::of(shell.cast(), orders);
             let v = orderlist.get_first_shared_vehicle(orders);
-            crate::movement::native_assert(self.shared, v.is_some());
+            native_check!(v.is_some());
             // Past a returning assertion the original dereferences null; stop natively.
             let Some(v) = v else {
                 crate::services_assert::not_reached()
@@ -5991,7 +5933,7 @@ impl Ctx<'_> {
         } else if world.is_drive_through_stop_tile(tile) {
             /* Remove the drive-through road stop */
             self.remove_drive_through_stop_for_bankrupt(cost, ret, error, tile);
-            world.assert_with(|| world.is_tile_type(tile, TileType::MP_ROAD));
+            native_assert!(world.assertions() => world.is_tile_type(tile, TileType::MP_ROAD));
             /* Change owner of tile and all roadtypes */
             // SAFETY: Nested removal has returned; the native slots can be reused.
             unsafe {
@@ -6397,7 +6339,6 @@ mod docking_tests {
             6,
         );
         let mut movement = crate::test_tables::MOVEMENT;
-        movement.native_assert = record_assertion;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
         shared.movement = Box::leak(Box::new(movement));
@@ -6437,9 +6378,6 @@ mod docking_tests {
             let _ = ctx.map().tile_add_by_diag_dir(
                 TileIndex::from_base(320),
                 DiagDirection::DIAGDIR_NE,
-                |ok| {
-                    crate::movement::native_assert(ctx.shared, ok);
-                },
             );
         });
         assert_eq!(FAILED_ASSERTIONS.get(), 1);
@@ -6472,7 +6410,6 @@ mod docking_tests {
     #[test]
     fn nearest_town_of_an_airport_asserts_a_town_exists_under_the_policy_only() {
         let mut movement = crate::test_tables::MOVEMENT;
-        movement.native_assert = record_assertion;
         let mut shared = crate::test_tables::SHARED;
         shared.map = fixture::statics();
         shared.movement = Box::leak(Box::new(movement));

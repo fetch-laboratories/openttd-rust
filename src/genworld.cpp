@@ -65,7 +65,6 @@
 #include "rust/services_map.h"
 #include "rust/service_table_check.hpp"
 #include "rust/town_data_ffi.h"
-#include "rust/services_assert.h"
 #include "abi-visit-OpenTTDTownDataServices.hpp"
 #include "abi-visit-OpenTTDWorldServices.hpp"
 

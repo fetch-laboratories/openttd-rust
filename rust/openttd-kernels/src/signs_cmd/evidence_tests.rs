@@ -230,7 +230,6 @@ fn shared() -> &'static crate::services::Services {
     }));
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
         shared: shared.cast_const(),
-        native_assert,
         ..crate::test_tables::MOVEMENT
     }));
     // SAFETY: The leaked table, written once before its only reference is formed.

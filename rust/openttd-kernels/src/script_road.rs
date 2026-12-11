@@ -426,7 +426,6 @@ fn lookup_with_build_on_slopes(
             crate::slope_func::get_highest_slope_corner(slope, || {
                 crate::services_assert::not_reached()
             }),
-            crate::services_assert::native_check,
         );
     }
 
@@ -681,7 +680,7 @@ fn neighbour_has_reachable_road(
 ) -> bool {
     let neighbour_tile =
         w.dimensions
-            .tile_add_by_diag_dir(start_tile, neighbour, crate::map_func::native_check);
+            .tile_add_by_diag_dir(start_tile, neighbour);
     if !w.get_present_road_types(neighbour_tile).test(rt) {
         return false;
     }
@@ -691,7 +690,7 @@ fn neighbour_has_reachable_road(
 
         TileType::MP_STATION => {
             if w.is_drive_through_stop_tile(neighbour_tile) {
-                return crate::direction_func::diag_dir_to_axis(neighbour, |ok| w.check(ok))
+                return crate::direction_func::diag_dir_to_axis(neighbour)
                     == w.get_drive_through_stop_axis(neighbour_tile);
             }
             false
@@ -742,7 +741,6 @@ pub(crate) fn get_road_depot_front_tile(w: &World<'_>, depot: TileIndex) -> Tile
     depot
         + w.dimensions.tile_offs_by_diag_dir(
             w.get_road_depot_direction(depot),
-            crate::map_func::native_check,
         )
 }
 
@@ -756,14 +754,12 @@ pub(crate) fn get_road_station_front_tile(w: &World<'_>, station: TileIndex) -> 
         return station
             + w.dimensions.tile_offs_by_diag_dir(
                 w.get_bay_road_stop_dir(station),
-                crate::map_func::native_check,
             );
     }
 
     station
         - w.dimensions.offs_by_axis(
             w.get_drive_through_stop_axis(station),
-            crate::services_assert::native_check,
         )
 }
 
@@ -777,7 +773,6 @@ pub(crate) fn get_drive_through_back_tile(w: &World<'_>, station: TileIndex) -> 
     station
         + w.dimensions.offs_by_axis(
             w.get_drive_through_stop_axis(station),
-            crate::services_assert::native_check,
         )
 }
 

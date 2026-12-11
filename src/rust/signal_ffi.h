@@ -17,7 +17,6 @@
  * map, occupancy and dirtying cannot unwind ordinary-play exceptions. */
 struct OpenTTDSignalServices {
 	bool assertions;
-	void (*assert_condition)(bool) noexcept OPENTTD_SERVICE_DEFAULT(assert_condition);
 };
 
 struct OpenTTDSignalItem { uint32_t tile; uint8_t dir; };

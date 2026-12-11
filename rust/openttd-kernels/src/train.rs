@@ -73,6 +73,7 @@ use crate::window_func::{
 };
 use crate::window_type::{WindowClass, WindowNumber};
 use std::mem::MaybeUninit;
+use crate::services_assert::native_assert;
 
 /// `VehicleRailFlag`: rail vehicle flags, as bit positions of `VehicleRailFlags`.
 #[repr(transparent)]
@@ -294,7 +295,7 @@ impl Handle {
     /// `Train::From`'s type assertion, `assert(v->type == VEH_TRAIN)`, over the type
     /// `kind` reads.
     pub(crate) fn assert_from(kind: impl FnOnce() -> VehicleType) {
-        crate::services_assert::assert_with(|| kind() == VehicleType::VEH_TRAIN);
+        native_assert!(kind() == VehicleType::VEH_TRAIN);
     }
     /// `Train::From(v)`: the handle of a vehicle that is a train, with `Train::From`'s type
     /// assertion.
@@ -594,10 +595,6 @@ impl<'a> Game<'a> {
     fn map(&self) -> Map {
         self.world().dimensions
     }
-    /// The native assertion handler, as a header helper's precondition check.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        |ok| crate::movement::native_assert(self.services, ok)
-    }
     /// The PBS routines.
     fn pbs(&self) -> Pbs<'a> {
         self.reservation.pbs()
@@ -739,11 +736,11 @@ impl<'a> Game<'a> {
     }
     /// `TileAddByDiagDir(tile, dir)`.
     fn tile_add_by_diag_dir(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
-        self.map().tile_add_by_diag_dir(tile, dir, self.check())
+        self.map().tile_add_by_diag_dir(tile, dir)
     }
     /// `TileOffsByDiagDir(dir)`.
     fn tile_offs_by_diag_dir(&self, dir: DiagDirection) -> crate::map_type::TileIndexDiff {
-        self.map().tile_offs_by_diag_dir(dir, self.check())
+        self.map().tile_offs_by_diag_dir(dir)
     }
     /// `TileVirtXY(x, y)`.
     fn tile_virt_xy(&self, x: i32, y: i32) -> TileIndex {
@@ -875,7 +872,7 @@ impl Game<'_> {
     fn consist_changed(&self, this: Handle, allowed_changes: ConsistChangeFlags) {
         let mut max_speed = u16::MAX;
 
-        crate::services_assert::assert_with(|| this.is_front_engine() || this.is_free_wagon());
+        native_assert!(this.is_front_engine() || this.is_free_wagon());
 
         let rvi_v = self.engine(this);
         let mut first_engine = if this.is_front_engine() {
@@ -894,7 +891,7 @@ impl Game<'_> {
             let rvi_u = self.engine(u);
 
             /* Check the this->first cache. */
-            crate::services_assert::assert_with(|| u.first() == this);
+            native_assert!(u.first() == this);
 
             /* update the 'first engine' */
             write_field!(
@@ -1076,7 +1073,6 @@ impl Game<'_> {
                     i32::from(veh_len),
                     0,
                     VEHICLE_LENGTH as i32 - 1,
-                    self.check(),
                 )) as u8;
 
             if allowed_changes.test(ConsistChangeFlag::Length) {
@@ -1184,7 +1180,7 @@ impl Game<'_> {
         let station_ahead = (crate::station::get_platform_length_in_direction(
             world,
             tile,
-            dir_to_diag_dir(v.vehicle().direction(), self.check()),
+            dir_to_diag_dir(v.vehicle().direction()),
         ) as i32)
             .wrapping_mul(TILE_SIZE as i32);
         let station_length = (crate::station::get_platform_length(world, st, tile) as i32)
@@ -1233,7 +1229,7 @@ impl Game<'_> {
     fn get_curve_speed_limit(&self, this: Handle) -> u16 {
         const ABSOLUTE_MAX_SPEED: i32 = u16::MAX as i32;
 
-        crate::services_assert::assert_with(|| this.first() == this);
+        native_assert!(this.first() == this);
 
         let mut max_speed = ABSOLUTE_MAX_SPEED;
 
@@ -1255,7 +1251,7 @@ impl Game<'_> {
                 let this_dir = u.vehicle().direction();
                 let next_dir = next.vehicle().direction();
 
-                let dirdiff = dir_difference(this_dir, next_dir, self.check());
+                let dirdiff = dir_difference(this_dir, next_dir);
                 if dirdiff == DirDiff::DIRDIFF_SAME {
                     break 'part;
                 }
@@ -1293,10 +1289,9 @@ impl Game<'_> {
             } else {
                 sum = crate::math::ceil_div(sum as u32, VEHICLE_LENGTH) as i32;
                 sum /= numcurve;
-                let check = self.check();
                 max_speed = 232
-                    - (13 - crate::math::clamp(sum, 1, 12, check))
-                        * (13 - crate::math::clamp(sum, 1, 12, check));
+                    - (13 - crate::math::clamp(sum, 1, 12))
+                        * (13 - crate::math::clamp(sum, 1, 12));
             }
         }
 
@@ -1320,7 +1315,7 @@ impl Game<'_> {
             max_speed = max_speed.wrapping_add(
                 max_speed.wrapping_mul(i32::from(this.cached_curve_speed_mod())) / 256,
             );
-            max_speed = crate::math::clamp(max_speed, 2, ABSOLUTE_MAX_SPEED, self.check());
+            max_speed = crate::math::clamp(max_speed, 2, ABSOLUTE_MAX_SPEED);
         }
 
         max_speed as u16
@@ -1416,7 +1411,7 @@ impl Game<'_> {
         /* Reverse the direction. */
         if v.track() != TrackBits::TRACK_BIT_DEPOT {
             v.vehicle()
-                .set_direction(reverse_dir(v.vehicle().direction(), self.check()));
+                .set_direction(reverse_dir(v.vehicle().direction()));
         }
 
         /* Call the proper EnterTile function unless we are in a wormhole. */
@@ -1512,7 +1507,7 @@ impl Game<'_> {
     /// `TrainOnCrossing`: check if a level crossing tile has a train on it.
     /// Precondition: `tile` is a level crossing.
     fn train_on_crossing(&self, tile: TileIndex) -> bool {
-        crate::services_assert::assert_with(|| self.is_level_crossing_tile(tile));
+        native_assert!(self.is_level_crossing_tile(tile));
 
         crate::vehicle_func::has_vehicle_on_tile(self.map(), tile, is_train)
     }
@@ -1537,9 +1532,9 @@ impl Game<'_> {
     /// Precondition: `tile` is a rail-road crossing.
     #[inline]
     fn train_approaching_crossing(&self, tile: TileIndex) -> bool {
-        crate::services_assert::assert_with(|| self.is_level_crossing_tile(tile));
+        native_assert!(self.is_level_crossing_tile(tile));
 
-        let mut dir = axis_to_diag_dir(self.world().get_crossing_rail_axis(tile), self.check());
+        let mut dir = axis_to_diag_dir(self.world().get_crossing_rail_axis(tile));
         let mut tile_from = tile + self.tile_offs_by_diag_dir(dir);
 
         if crate::vehicle_func::has_vehicle_on_tile(self.map(), tile_from, |v| {
@@ -1548,7 +1543,7 @@ impl Game<'_> {
             return true;
         }
 
-        dir = reverse_diag_dir(dir, self.check());
+        dir = reverse_diag_dir(dir);
         tile_from = tile + self.tile_offs_by_diag_dir(dir);
 
         crate::vehicle_func::has_vehicle_on_tile(self.map(), tile_from, |v| {
@@ -1569,7 +1564,7 @@ impl Game<'_> {
     /// whether to play sound and `force_barred` whether to set the crossing to barred.
     /// Precondition: `tile` is a rail-road crossing.
     fn update_level_crossing_tile(&self, tile: TileIndex, sound: bool, force_barred: bool) {
-        crate::services_assert::assert_with(|| self.is_level_crossing_tile(tile));
+        native_assert!(self.is_level_crossing_tile(tile));
 
         /* We force the crossing to be barred when an adjacent crossing is barred, otherwise let it decide for itself. */
         let set_barred = force_barred || self.check_level_crossing(tile);
@@ -1600,8 +1595,8 @@ impl Game<'_> {
         let mut forced_state = force_bar;
 
         let axis = self.get_crossing_road_axis(tile);
-        let dir1 = axis_to_diag_dir(axis, self.check());
-        let dir2 = reverse_diag_dir(dir1, self.check());
+        let dir1 = axis_to_diag_dir(axis);
+        let dir2 = reverse_diag_dir(dir1);
 
         /* Check if an adjacent crossing is barred. */
         for dir in [dir1, dir2] {
@@ -1634,8 +1629,8 @@ impl Game<'_> {
     /// `MarkDirtyAdjacentLevelCrossingTiles`: find adjacent level crossing tiles in this
     /// multi-track crossing and mark them dirty. `tile` causes the update.
     fn mark_dirty_adjacent_level_crossing_tiles(&self, tile: TileIndex, road_axis: Axis) {
-        let dir1 = axis_to_diag_dir(road_axis, self.check());
-        let dir2 = reverse_diag_dir(dir1, self.check());
+        let dir1 = axis_to_diag_dir(road_axis);
+        let dir2 = reverse_diag_dir(dir1);
         for dir in [dir1, dir2] {
             let t = self.tile_add_by_diag_dir(tile, dir);
             if t < self.services.map_size()
@@ -1656,8 +1651,8 @@ impl Game<'_> {
         tile: TileIndex,
         road_axis: Axis,
     ) {
-        let dir1 = axis_to_diag_dir(road_axis, self.check());
-        let dir2 = reverse_diag_dir(dir1, self.check());
+        let dir1 = axis_to_diag_dir(road_axis);
+        let dir2 = reverse_diag_dir(dir1);
         for dir in [dir1, dir2] {
             let diff = self.tile_offs_by_diag_dir(dir);
             let mut occupied = false;
@@ -1762,7 +1757,6 @@ impl Game<'_> {
                 leave.vehicle().set_hidden(false); // move it out of the depot
                 leave.set_track(crate::track_func::track_to_track_bits(
                     self.world().get_rail_depot_track(leave.vehicle().tile()),
-                    self.check(),
                 ));
                 let mut i = 0;
                 while i >= d {
@@ -1898,7 +1892,7 @@ impl Game<'_> {
         /* VehicleExitDir does not always produce the desired dir for depots and
          * tunnels/bridges that is needed for UpdateSignalsOnSegment. */
         let mut dir =
-            crate::track_func::vehicle_exit_dir(v.vehicle().direction(), v.track(), self.check());
+            crate::track_func::vehicle_exit_dir(v.vehicle().direction(), v.track());
         if self.is_rail_depot_tile(v.vehicle().tile())
             || self.is_tile_type(v.vehicle().tile(), TileType::MP_TUNNELBRIDGE)
         {
@@ -1922,7 +1916,6 @@ impl Game<'_> {
             if self.is_rail_depot_tile(tile)
                 && crate::track_func::trackdir_to_exitdir(
                     self.get_vehicle_trackdir(v),
-                    self.check(),
                 ) == self.get_rail_depot_direction(tile)
             {
                 first_tile_okay = false;
@@ -1933,7 +1926,6 @@ impl Game<'_> {
                     tile,
                     crate::track_func::trackdir_to_exitdir(
                         self.get_vehicle_trackdir(v),
-                        self.check(),
                     ),
                     true,
                 );
@@ -2019,17 +2011,16 @@ fn is_train(v: VehicleRef) -> bool {
 /// `Train::UpdateAcceleration`: update acceleration of the train from the cached power and
 /// weight.
 pub(crate) fn update_acceleration(this: Handle) {
-    crate::services_assert::assert_with(|| this.is_front_engine() || this.is_free_wagon());
+    native_assert!(this.is_front_engine() || this.is_free_wagon());
 
     let power: u32 = read_field!(this.vehicle().ground_cache(), cached_power);
     let weight: u32 = read_field!(this.vehicle().ground_cache(), cached_weight);
-    crate::services_assert::assert_with(|| weight != 0);
+    native_assert!(weight != 0);
     // Clamp(int, int, int): the uint product converts to int first.
     let acceleration = crate::math::clamp(
         (power / weight).wrapping_mul(4) as i32,
         1,
         255,
-        crate::map_func::native_check,
     );
     write_field!(this.record, acceleration, acceleration as u8);
 }
@@ -2214,7 +2205,7 @@ impl Game<'_> {
 
         let next_tile = self.tile_add_by_diag_dir(
             t.vehicle().tile(),
-            crate::track_func::trackdir_to_exitdir(self.get_vehicle_trackdir(t), self.check()),
+            crate::track_func::trackdir_to_exitdir(self.get_vehicle_trackdir(t)),
         );
         if next_tile == TileIndex::INVALID
             || !self.is_tile_type(next_tile, TileType::MP_RAILWAY)
@@ -2223,8 +2214,7 @@ impl Game<'_> {
             return TrainForceProceeding::TFP_STUCK;
         }
         let new_tracks = crate::track_func::diagdir_reaches_tracks(
-            crate::track_func::trackdir_to_exitdir(self.get_vehicle_trackdir(t), self.check()),
-            self.check(),
+            crate::track_func::trackdir_to_exitdir(self.get_vehicle_trackdir(t)),
         ) & self.world().get_track_bits(next_tile);
         if new_tracks != TrackBits::TRACK_BIT_NONE
             && self
@@ -2266,7 +2256,7 @@ impl Game<'_> {
     /// Precondition: the given vehicle must not be crashed!
     #[inline]
     fn find_closest_train_depot(&self, v: Handle, max_distance: i32) -> FindDepotData {
-        crate::services_assert::assert_with(|| !v.vehicle().vehstatus().test(VehState::Crashed));
+        native_assert!(!v.vehicle().vehstatus().test(VehState::Crashed));
 
         crate::rail_yapf::yapf_train_find_nearest_depot(self.services, v, max_distance)
     }
@@ -2563,11 +2553,11 @@ impl Game<'_> {
         {
             let tracks =
                 crate::track_func::track_bits_to_trackdir_bits(self.world().get_track_bits(tile))
-                    & crate::track_func::diagdir_reaches_trackdirs(dir, self.check());
-            let trackdir = crate::track_func::find_first_trackdir(tracks, self.check());
+                    & crate::track_func::diagdir_reaches_trackdirs(dir);
+            let trackdir = crate::track_func::find_first_trackdir(tracks);
             if self.update_signals_on_segment(
                 tile,
-                crate::track_func::trackdir_to_exitdir(trackdir, self.check()),
+                crate::track_func::trackdir_to_exitdir(trackdir),
                 self.world().owner(tile),
             ) == SigSegState::SIGSEG_PBS
                 && self.has_signal_on_trackdir(tile, trackdir)
@@ -2575,7 +2565,7 @@ impl Game<'_> {
                 /* A PBS block with a non-PBS signal facing us? */
                 if !crate::rail_map::is_pbs_signal(self.get_signal_type(
                     tile,
-                    crate::track_func::trackdir_to_track(trackdir, self.check()),
+                    crate::track_func::trackdir_to_track(trackdir),
                 )) {
                     return true;
                 }
@@ -2739,10 +2729,8 @@ impl Game<'_> {
             return false;
         }
 
-        crate::services_assert::assert_with(|| {
-            v.track() == TrackBits::TRACK_BIT_WORMHOLE
-                || self.tile_virt_xy(v.vehicle().x_pos(), v.vehicle().y_pos()) == v.vehicle().tile()
-        });
+        native_assert!(v.track() == TrackBits::TRACK_BIT_WORMHOLE
+                || self.tile_virt_xy(v.vehicle().x_pos(), v.vehicle().y_pos()) == v.vehicle().tile());
 
         let mut num_victims = 0_u32;
 
@@ -2854,19 +2842,16 @@ impl Game<'_> {
 
                             /* Determine what direction we're entering the new tile from */
                             enterdir = self.map().diagdir_between_tiles(gp.old_tile, gp.new_tile);
-                            crate::services_assert::assert_with(|| {
-                                is_valid_diag_direction(enterdir)
-                            });
+                            native_assert!(is_valid_diag_direction(enterdir));
 
                             /* Get the status of the tracks in the new tile and mask
                              * away the bits that aren't reachable. */
                             let ts = self.get_tile_track_status(
                                 gp.new_tile,
-                                reverse_diag_dir(enterdir, self.check()),
+                                reverse_diag_dir(enterdir),
                             );
                             let reachable_trackdirs = crate::track_func::diagdir_reaches_trackdirs(
                                 enterdir,
-                                self.check(),
                             );
 
                             let trackdirbits = crate::track_func::track_status_to_trackdir_bits(ts)
@@ -2887,7 +2872,6 @@ impl Game<'_> {
                                  * can be switched on halfway a turn */
                                 bits &= !crate::track_func::track_crosses_tracks(
                                     crate::track_func::find_first_track(v.track()),
-                                    self.check(),
                                 );
                             }
 
@@ -2915,12 +2899,10 @@ impl Game<'_> {
                                     true,
                                 );
                                 chosen_track =
-                                    crate::track_func::track_to_track_bits(track, self.check());
-                                crate::services_assert::assert_with(|| {
-                                    chosen_track
+                                    crate::track_func::track_to_track_bits(track);
+                                native_assert!(chosen_track
                                         & (bits | self.pbs().get_reserved_trackbits(gp.new_tile))
-                                        != TrackBits::TRACK_BIT_NONE
-                                });
+                                        != TrackBits::TRACK_BIT_NONE);
 
                                 if v.force_proceed() != TrainForceProceeding::TFP_NONE
                                     && self.world().is_plain_rail_tile(gp.new_tile)
@@ -2932,15 +2914,14 @@ impl Game<'_> {
                                      * decreased to zero and we won't pass that new signal. */
                                     let dir = crate::track_func::find_first_trackdir(
                                         trackdirbits,
-                                        self.check(),
                                     );
                                     if self.has_signal_on_trackdir(gp.new_tile, dir)
                                         || (self.has_signal_on_trackdir(
                                             gp.new_tile,
-                                            crate::track_func::reverse_trackdir(dir, self.check()),
+                                            crate::track_func::reverse_trackdir(dir),
                                         ) && self.get_signal_type(
                                             gp.new_tile,
-                                            crate::track_func::trackdir_to_track(dir, self.check()),
+                                            crate::track_func::trackdir_to_track(dir),
                                         ) != SignalType::SIGTYPE_PBS)
                                     {
                                         /* However, we do not want to be stopped by PBS signals
@@ -2965,7 +2946,6 @@ impl Game<'_> {
                                     /* In front of a red signal */
                                     let i = crate::track_func::find_first_trackdir(
                                         trackdirbits,
-                                        self.check(),
                                     );
 
                                     /* Don't handle stuck trains here. */
@@ -2975,7 +2955,7 @@ impl Game<'_> {
 
                                     if !self.has_signal_on_trackdir(
                                         gp.new_tile,
-                                        crate::track_func::reverse_trackdir(i, self.check()),
+                                        crate::track_func::reverse_trackdir(i),
                                     ) {
                                         v.vehicle().set_cur_speed(0);
                                         v.vehicle().set_subspeed(0);
@@ -3005,12 +2985,11 @@ impl Game<'_> {
                                             let mut exitdir =
                                                 crate::track_func::trackdir_to_exitdir(
                                                     i,
-                                                    self.check(),
                                                 );
                                             let o_tile =
                                                 self.tile_add_by_diag_dir(gp.new_tile, exitdir);
 
-                                            exitdir = reverse_diag_dir(exitdir, self.check());
+                                            exitdir = reverse_diag_dir(exitdir);
 
                                             /* check if a train is waiting on the other side */
                                             if !crate::vehicle_func::has_vehicle_on_tile(
@@ -3038,7 +3017,6 @@ impl Game<'_> {
                                                         || crate::track_func::vehicle_exit_dir(
                                                             t.vehicle().direction(),
                                                             t.track(),
-                                                            self.check(),
                                                         ) != exitdir
                                                     {
                                                         return false;
@@ -3076,7 +3054,6 @@ impl Game<'_> {
                                     gp.new_tile,
                                     crate::track_func::track_bits_to_track(
                                         chosen_track,
-                                        self.check(),
                                     ),
                                     false,
                                 );
@@ -3087,9 +3064,7 @@ impl Game<'_> {
                                     if prev.track() == TrackBits::TRACK_BIT_WORMHOLE {
                                         /* Vehicles entering tunnels enter the wormhole earlier than for bridges.
                                          * However, just choose the track into the wormhole. */
-                                        crate::services_assert::assert_with(|| {
-                                            self.world().is_tunnel(prev.vehicle().tile())
-                                        });
+                                        native_assert!(self.world().is_tunnel(prev.vehicle().tile()));
                                         chosen_track = bits;
                                     } else {
                                         chosen_track = prev.track();
@@ -3133,9 +3108,7 @@ impl Game<'_> {
                                     let exitdir = self
                                         .map()
                                         .diagdir_between_tiles(gp.new_tile, prev.vehicle().tile());
-                                    crate::services_assert::assert_with(|| {
-                                        is_valid_diag_direction(exitdir)
-                                    });
+                                    native_assert!(is_valid_diag_direction(exitdir));
                                     chosen_track = CONNECTING_TRACK
                                         [usize::from(enterdir.to_underlying())]
                                         [usize::from(exitdir.to_underlying())];
@@ -3144,8 +3117,7 @@ impl Game<'_> {
                             }
 
                             /* Make sure chosen track is a valid track */
-                            crate::services_assert::assert_with(|| {
-                                matches!(
+                            native_assert!(matches!(
                                     chosen_track,
                                     TrackBits::TRACK_BIT_X
                                         | TrackBits::TRACK_BIT_Y
@@ -3153,8 +3125,7 @@ impl Game<'_> {
                                         | TrackBits::TRACK_BIT_LOWER
                                         | TrackBits::TRACK_BIT_LEFT
                                         | TrackBits::TRACK_BIT_RIGHT
-                                )
-                            });
+                                ));
 
                             /* Update XY to reflect the entrance to the new tile, and select the direction to use */
                             let b = INITIAL_TILE_SUBCOORD[usize::from(
@@ -3180,7 +3151,6 @@ impl Game<'_> {
                                 let tdir = crate::track_func::track_direction_to_trackdir(
                                     track,
                                     chosen_dir,
-                                    self.check(),
                                 );
                                 if v.is_front_engine()
                                     && (self.pbs().0.has_pbs)(
@@ -3217,9 +3187,7 @@ impl Game<'_> {
                                 }
 
                                 v.set_track(chosen_track);
-                                crate::services_assert::assert_with(|| {
-                                    v.track() != TrackBits::TRACK_BIT_NONE
-                                });
+                                native_assert!(v.track() != TrackBits::TRACK_BIT_NONE);
                             }
 
                             /* We need to update signal status, but after the vehicle position hash
@@ -3237,7 +3205,6 @@ impl Game<'_> {
                                     let diff = dir_difference(
                                         v.vehicle().direction(),
                                         chosen_dir,
-                                        self.check(),
                                     );
                                     let fraction = if diff == DirDiff::DIRDIFF_45RIGHT
                                         || diff == DirDiff::DIRDIFF_45LEFT
@@ -3288,7 +3255,6 @@ impl Game<'_> {
                                 gp.new_tile,
                                 crate::track_func::diag_dir_to_diag_track(
                                     self.world().get_tunnel_bridge_direction(gp.new_tile),
-                                    self.check(),
                                 ),
                                 true,
                             );
@@ -3358,7 +3324,7 @@ impl Game<'_> {
                         if v.next() == Handle::NONE {
                             self.train_moved_change_signals(
                                 gp.old_tile,
-                                reverse_diag_dir(enterdir, self.check()),
+                                reverse_diag_dir(enterdir),
                             );
                             if self.is_level_crossing_tile(gp.old_tile) {
                                 self.update_level_crossing(gp.old_tile, true, false);
@@ -3411,7 +3377,7 @@ impl Game<'_> {
         let world = self.world();
         let delta = self
             .map()
-            .offs_by_axis(world.get_rail_station_axis(tile), self.check());
+            .offs_by_axis(world.get_rail_station_axis(tile));
 
         let mut t = tile;
         while world.is_compatible_train_station_tile(t, tile) {
@@ -3477,11 +3443,10 @@ impl Game<'_> {
             /* Vehicle is inside a wormhole, v->track contains no useful value then. */
             trackbits = crate::track_func::diag_dir_to_diag_track_bits(
                 self.world().get_tunnel_bridge_direction(tile),
-                self.check(),
             );
         }
 
-        let track = crate::track_func::track_bits_to_track(trackbits, self.check());
+        let track = crate::track_func::track_bits_to_track(trackbits);
         if self.pbs().has_reserved_tracks(tile, trackbits) {
             self.pbs().unreserve_rail_track(tile, track);
 
@@ -3498,7 +3463,6 @@ impl Game<'_> {
                     /* Vehicle is inside a wormhole, u->track contains no useful value then. */
                     remaining_trackbits |= crate::track_func::diag_dir_to_diag_track_bits(
                         self.world().get_tunnel_bridge_direction(u.tile()),
-                        self.check(),
                     );
                 } else if train_tbits != TrackBits::TRACK_BIT_DEPOT {
                     remaining_trackbits |= train_tbits;
@@ -3506,10 +3470,8 @@ impl Game<'_> {
             });
 
             /* It is important that these two are the first in the loop, as reservation cannot deal with every trackbit combination */
-            crate::services_assert::assert_with(|| {
-                Track::TRACK_BEGIN == Track::TRACK_X
-                    && Track::TRACK_Y.to_underlying() == Track::TRACK_BEGIN.to_underlying() + 1
-            });
+            native_assert!(Track::TRACK_BEGIN == Track::TRACK_X
+                    && Track::TRACK_Y.to_underlying() == Track::TRACK_BEGIN.to_underlying() + 1);
             for t in crate::track_func::set_track_bit_iterator(remaining_trackbits) {
                 self.try_reserve_rail_track(tile, t, true);
             }
@@ -3522,12 +3484,12 @@ impl Game<'_> {
 
         if self.is_rail_station_tile(tile) {
             let occupied = self.is_rail_station_platform_occupied(tile);
-            let dir = axis_to_diag_dir(self.world().get_rail_station_axis(tile), self.check());
+            let dir = axis_to_diag_dir(self.world().get_rail_station_axis(tile));
             self.pbs()
                 .set_rail_station_platform_reservation(tile, dir, occupied);
             self.pbs().set_rail_station_platform_reservation(
                 tile,
-                reverse_diag_dir(dir, self.check()),
+                reverse_diag_dir(dir),
                 occupied,
             );
         }
@@ -3556,7 +3518,6 @@ impl Game<'_> {
                 v.vehicle().set_direction(change_dir(
                     v.vehicle().direction(),
                     DELTA[crate::bitmath_func::gb(self.services.random(), 0, 2) as usize],
-                    self.check(),
                 ));
                 /* Refrain from updating the z position of the vehicle when on
                  * a bridge, because UpdateInclination() will put the vehicle under
@@ -3667,7 +3628,6 @@ impl Game<'_> {
                 u32::from(v.cached_veh_length()).div_ceil(2)
                     * if crate::direction_func::is_diagonal_direction(
                         v.vehicle().direction(),
-                        self.check(),
                     ) {
                         1
                     } else {
@@ -3707,15 +3667,15 @@ impl Game<'_> {
         /* entering a tunnel/bridge? */
         if self.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
             let dir = self.world().get_tunnel_bridge_direction(tile);
-            if diag_dir_to_dir(dir, self.check()) == v.vehicle().direction() {
+            if diag_dir_to_dir(dir) == v.vehicle().direction() {
                 return false;
             }
         }
 
         /* entering a depot? */
         if self.is_rail_depot_tile(tile) {
-            let dir = reverse_diag_dir(self.get_rail_depot_direction(tile), self.check());
-            if diag_dir_to_dir(dir, self.check()) == v.vehicle().direction() {
+            let dir = reverse_diag_dir(self.get_rail_depot_direction(tile));
+            if diag_dir_to_dir(dir) == v.vehicle().direction() {
                 return false;
             }
         }
@@ -3728,20 +3688,20 @@ impl Game<'_> {
     /// `TileIndex` of crossing the train is approaching, else `INVALID_TILE`.
     /// Precondition: `v` is a non-crashed front engine.
     fn train_approaching_crossing_tile(&self, v: Handle) -> TileIndex {
-        crate::services_assert::assert_with(|| v.is_front_engine());
-        crate::services_assert::assert_with(|| !v.vehicle().vehstatus().test(VehState::Crashed));
+        native_assert!(v.is_front_engine());
+        native_assert!(!v.vehicle().vehstatus().test(VehState::Crashed));
 
         if !self.train_can_leave_tile(v) {
             return TileIndex::INVALID;
         }
 
         let dir =
-            crate::track_func::vehicle_exit_dir(v.vehicle().direction(), v.track(), self.check());
+            crate::track_func::vehicle_exit_dir(v.vehicle().direction(), v.track());
         let tile = v.vehicle().tile() + self.tile_offs_by_diag_dir(dir);
 
         /* not a crossing || wrong axis || unusable rail (wrong type or owner) */
         if !self.is_level_crossing_tile(tile)
-            || diag_dir_to_axis(dir, self.check()) == self.get_crossing_road_axis(tile)
+            || diag_dir_to_axis(dir) == self.get_crossing_road_axis(tile)
             || !self.check_compatible_rail(v, tile)
         {
             return TileIndex::INVALID;
@@ -3776,13 +3736,13 @@ impl Game<'_> {
 
         /* Determine the non-diagonal direction in which we will exit this tile */
         let dir =
-            crate::track_func::vehicle_exit_dir(v.vehicle().direction(), v.track(), self.check());
+            crate::track_func::vehicle_exit_dir(v.vehicle().direction(), v.track());
         /* Calculate next tile */
         let tile = v.vehicle().tile() + self.tile_offs_by_diag_dir(dir);
 
         /* Determine the track status on the next tile */
-        let ts = self.get_tile_track_status(tile, reverse_diag_dir(dir, self.check()));
-        let reachable_trackdirs = crate::track_func::diagdir_reaches_trackdirs(dir, self.check());
+        let ts = self.get_tile_track_status(tile, reverse_diag_dir(dir));
+        let reachable_trackdirs = crate::track_func::diagdir_reaches_trackdirs(dir);
 
         let trackdirbits =
             crate::track_func::track_status_to_trackdir_bits(ts) & reachable_trackdirs;
@@ -3798,7 +3758,6 @@ impl Game<'_> {
         ) {
             bits &= !crate::track_func::track_crosses_tracks(
                 crate::track_func::find_first_track(v.track()),
-                self.check(),
             );
         }
 
@@ -3873,7 +3832,6 @@ impl Game<'_> {
             let mut dir = crate::track_func::vehicle_exit_dir(
                 v.vehicle().direction(),
                 v.track(),
-                self.check(),
             );
             if self.is_rail_depot_tile(v.vehicle().tile())
                 || self.is_tile_type(v.vehicle().tile(), TileType::MP_TUNNELBRIDGE)
@@ -4278,22 +4236,19 @@ impl Game<'_> {
             /* We'll assume the train is facing outwards */
             return crate::track_func::diag_dir_to_diag_trackdir(
                 self.get_rail_depot_direction(this.vehicle().tile()),
-                self.check(),
             ); // Train in depot
         }
 
         if this.track() == TrackBits::TRACK_BIT_WORMHOLE {
             /* train in tunnel or on bridge, so just use its direction and assume a diagonal track */
             return crate::track_func::diag_dir_to_diag_trackdir(
-                dir_to_diag_dir(this.vehicle().direction(), self.check()),
-                self.check(),
+                dir_to_diag_dir(this.vehicle().direction()),
             );
         }
 
         crate::track_func::track_direction_to_trackdir(
             crate::track_func::find_first_track(this.track()),
             this.vehicle().direction(),
-            self.check(),
         )
     }
 }

@@ -22,6 +22,7 @@ use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileTypeAccess, World};
 use crate::services::Services;
 use crate::tile_type::{TILE_HEIGHT, TileIndex, TileType};
+use crate::services_assert::native_assert;
 
 /// `IsBridgeTile` for a tile no proof covers: `IsTileType`, then the asserting `IsBridge`,
 /// kept out of line so the proof's caller stays a compare and two loads.
@@ -46,7 +47,7 @@ impl World<'_> {
     /// `IsBridge`: checks if this is a bridge, instead of a tunnel.
     #[inline]
     pub(crate) fn is_bridge(&self, t: TileIndex) -> bool {
-        self.assert_with(|| self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         is_bridge_of(Self::byte(self.types.m5(t)))
     }
 
@@ -79,7 +80,7 @@ impl World<'_> {
     /// `GetBridgeType`: determines the type of bridge on a tile.
     #[inline]
     pub(crate) fn get_bridge_type(&self, t: TileIndex) -> BridgeType {
-        self.assert_with(|| self.is_bridge_tile(t));
+        native_assert!(self.assertions() => self.is_bridge_tile(t));
         gb(u32::from(Self::byte(self.types.m6(t))), 2, 4)
     }
 
@@ -87,16 +88,15 @@ impl World<'_> {
     /// ramp.
     #[inline]
     pub(crate) fn get_bridge_axis(&self, t: TileIndex) -> Axis {
-        self.assert_with(|| self.is_bridge_above(t));
+        native_assert!(self.assertions() => self.is_bridge_above(t));
         Axis::from_underlying(gb_u8(Self::byte(self.types.kind(t)), 2, 2).wrapping_sub(1))
     }
 
     /// `GetBridgeEnd`: finds the end of a bridge in the specified direction starting at a
     /// middle tile.
     fn get_bridge_end(&self, mut tile: TileIndex, mut dir: DiagDirection) -> TileIndex {
-        let check = |ok| self.check(ok);
-        let delta = self.dimensions.tile_offs_by_diag_dir(dir, check);
-        dir = reverse_diag_dir(dir, check);
+        let delta = self.dimensions.tile_offs_by_diag_dir(dir);
+        dir = reverse_diag_dir(dir);
         loop {
             tile += delta;
             if self.is_bridge_tile(tile) && self.get_tunnel_bridge_direction(tile) == dir {
@@ -107,10 +107,9 @@ impl World<'_> {
 
     /// `GetNorthernBridgeEnd`: finds the northern end of a bridge starting at a middle tile.
     pub(crate) fn get_northern_bridge_end(&self, t: TileIndex) -> TileIndex {
-        let check = |ok| self.check(ok);
         self.get_bridge_end(
             t,
-            reverse_diag_dir(axis_to_diag_dir(self.get_bridge_axis(t), check), check),
+            reverse_diag_dir(axis_to_diag_dir(self.get_bridge_axis(t))),
         )
     }
 
@@ -118,13 +117,13 @@ impl World<'_> {
     pub(crate) fn get_southern_bridge_end(&self, t: TileIndex) -> TileIndex {
         self.get_bridge_end(
             t,
-            axis_to_diag_dir(self.get_bridge_axis(t), |ok| self.check(ok)),
+            axis_to_diag_dir(self.get_bridge_axis(t)),
         )
     }
 
     /// `GetOtherBridgeEnd`: starting at one bridge end finds the other bridge end.
     pub(crate) fn get_other_bridge_end(&self, tile: TileIndex) -> TileIndex {
-        self.assert_with(|| self.is_bridge_tile(tile));
+        native_assert!(self.assertions() => self.is_bridge_tile(tile));
         self.get_bridge_end(tile, self.get_tunnel_bridge_direction(tile))
     }
 
@@ -133,7 +132,7 @@ impl World<'_> {
         let (tileh, h) = self.tile_slope_z(t);
         let f = get_bridge_foundation(
             tileh,
-            diag_dir_to_axis(self.get_tunnel_bridge_direction(t), |ok| self.check(ok)),
+            diag_dir_to_axis(self.get_tunnel_bridge_direction(t)),
         );
 
         /* one height level extra for the ramp */
@@ -257,7 +256,6 @@ mod tests {
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: record_check,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED

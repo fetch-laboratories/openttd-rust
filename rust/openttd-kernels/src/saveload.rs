@@ -29,6 +29,7 @@ use crate::debug::debug;
 use crate::game_state::GameState;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use std::ffi::c_void;
+use crate::services_assert::native_check;
 
 /// `SaveOrLoadResult` in `saveload.h`.
 #[repr(transparent)]
@@ -283,10 +284,19 @@ pub struct OpenTTDRustSaveLoadCodec {
     pub expect_table_header: bool,
 }
 
-/// Native `NOT_REACHED`: prints the native fatal-error message and exits.
+/// Native `NOT_REACHED`: prints the native fatal-error message, naming the caller's site,
+/// and exits.
+#[track_caller]
 fn not_reached(services: &OpenTTDSaveLoadServices) -> ! {
+    let location = std::panic::Location::caller();
     // SAFETY: `shared` is the process-wide shared table, live for the whole program.
-    unsafe { ((*services.shared).not_reached)() };
+    unsafe {
+        ((*services.shared).not_reached)(
+            location.file().as_ptr(),
+            location.file().len(),
+            location.line(),
+        );
+    };
     std::process::abort()
 }
 
@@ -295,8 +305,6 @@ fn not_reached(services: &OpenTTDSaveLoadServices) -> ! {
 pub struct OpenTTDSaveLoadServices {
     /// Shared native services; `not_reached` is the native `NOT_REACHED`.
     pub shared: *const crate::services::Services,
-    /// Native `assert`, keeping the native assertion policy.
-    pub native_assert: extern "C" fn(bool),
     /// `LoadFilter::Read` on the reader's filter; false when it threw.
     pub read:
         extern "C" fn(filter: *mut c_void, buf: *mut u8, len: usize, read: *mut usize) -> bool,
@@ -647,13 +655,13 @@ fn read_simple_gamma(services: &OpenTTDSaveLoadServices) -> Result<u32, OpenTTDR
 /// We could extend the scheme ad infinum to support arbitrarily large chunks, but as
 /// `sizeof(size_t) == 4` is still very common we don't support anything above 32 bits.
 /// That's why in the last case the 3 most significant bits are unused.
-fn write_simple_gamma(services: &OpenTTDSaveLoadServices, i: usize) {
+fn write_simple_gamma(i: usize) {
     if i >= 1 << 7 {
         if i >= 1 << 14 {
             if i >= 1 << 21 {
                 if i >= 1 << 28 {
                     // We can only support 32 bits for now.
-                    (services.native_assert)(u32::try_from(i).is_ok());
+                    native_check!(u32::try_from(i).is_ok());
                     write_byte(0xF0);
                     write_byte((i >> 24) as u8);
                 } else {
@@ -696,7 +704,7 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
     loop {
         let mut length = read_simple_gamma(services)?;
         if length == 0 {
-            (services.native_assert)(!shared(|s| s.expect_table_header));
+            native_check!(!shared(|s| s.expect_table_header));
             shared(|s| s.next_offs = 0);
             return Ok(-1);
         }
@@ -762,7 +770,7 @@ fn skip_array(services: &OpenTTDSaveLoadServices) -> Status {
 /// array. This lets us load an object or an array of arbitrary size.
 fn set_length(services: &OpenTTDSaveLoadServices, length: usize) {
     let (action, need_length) = shared(|s| (s.action, s.need_length));
-    (services.native_assert)(SaveLoadAction(action) == SaveLoadAction::SLA_SAVE);
+    native_check!(SaveLoadAction(action) == SaveLoadAction::SLA_SAVE);
 
     match NeedLength(need_length) {
         NeedLength::NL_WANTLENGTH => {
@@ -774,7 +782,7 @@ fn set_length(services: &OpenTTDSaveLoadServices, length: usize) {
                 && header
             {
                 shared(|s| s.expect_table_header = false);
-                write_simple_gamma(services, length.wrapping_add(1));
+                write_simple_gamma(length.wrapping_add(1));
                 return;
             }
 
@@ -783,12 +791,12 @@ fn set_length(services: &OpenTTDSaveLoadServices, length: usize) {
                     // Ugly encoding of >16M RIFF chunks.
                     // The lower 24 bits are normal.
                     // The uppermost 4 bits are bits 24:27.
-                    (services.native_assert)(length < 1 << 28);
+                    native_check!(length < 1 << 28);
                     write_uint32(((length & 0xFF_FFFF) | ((length >> 24) << 28)) as u32);
                 }
                 ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {
                     let (last, index) = shared(|s| (s.last_array_index, s.array_index));
-                    (services.native_assert)(last <= index);
+                    native_check!(last <= index);
                     loop {
                         let last = shared(|s| {
                             s.last_array_index = s.last_array_index.wrapping_add(1);
@@ -797,17 +805,17 @@ fn set_length(services: &OpenTTDSaveLoadServices, length: usize) {
                         if last > index {
                             break;
                         }
-                        write_simple_gamma(services, 1);
+                        write_simple_gamma(1);
                     }
-                    write_simple_gamma(services, length.wrapping_add(1));
+                    write_simple_gamma(length.wrapping_add(1));
                 }
                 ChunkType::CH_SPARSE_TABLE | ChunkType::CH_SPARSE_ARRAY => {
                     let index = shared(|s| s.array_index);
                     // Also include length of sparse index. `SlGetArrayLength` takes `size_t`
                     // from `int`; `SlWriteSparseIndex` takes `uint`.
                     let sparse = gamma_length(index as isize as usize) as usize;
-                    write_simple_gamma(services, length.wrapping_add(1).wrapping_add(sparse));
-                    write_simple_gamma(services, index as u32 as usize);
+                    write_simple_gamma(length.wrapping_add(1).wrapping_add(sparse));
+                    write_simple_gamma(index as u32 as usize);
                 }
                 _ => not_reached(services),
             }
@@ -954,7 +962,6 @@ unsafe fn save_load_conv(
     ptr: *mut c_void,
     conv: VarType,
 ) -> Status {
-    let check = services.native_assert;
     match action() {
         SaveLoadAction::SLA_SAVE => {
             // SAFETY: The caller's contract.
@@ -962,19 +969,19 @@ unsafe fn save_load_conv(
             // Write the value to the file and check if its value is in the desired range.
             match file_type(conv) {
                 VarTypes::SLE_FILE_I8 => {
-                    check((-128..=127).contains(&x));
+                    native_check!((-128..=127).contains(&x));
                     write_byte(x as u8);
                 }
                 VarTypes::SLE_FILE_U8 => {
-                    check((0..=255).contains(&x));
+                    native_check!((0..=255).contains(&x));
                     write_byte(x as u8);
                 }
                 VarTypes::SLE_FILE_I16 => {
-                    check((-32768..=32767).contains(&x));
+                    native_check!((-32768..=32767).contains(&x));
                     write_uint16(x as u16);
                 }
                 VarTypes::SLE_FILE_STRINGID | VarTypes::SLE_FILE_U16 => {
-                    check((0..=65535).contains(&x));
+                    native_check!((0..=65535).contains(&x));
                     write_uint16(x as u16);
                 }
                 VarTypes::SLE_FILE_I32 | VarTypes::SLE_FILE_U32 => write_uint32(x as u32),
@@ -1055,7 +1062,7 @@ unsafe fn copy_internal(
     let action = action();
     if mem_type(conv) == VarTypes::SLE_VAR_NULL {
         // Use SL_NULL if you want to write null-bytes.
-        (services.native_assert)(action != SaveLoadAction::SLA_SAVE);
+        native_check!(action != SaveLoadAction::SLA_SAVE);
         let size = length.wrapping_mul(usize::from(calc_conv_file_len(services, conv)?));
         return skip_bytes(services, size);
     }
@@ -1158,7 +1165,7 @@ unsafe fn array(
 ) -> Status {
     match action() {
         SaveLoadAction::SLA_SAVE => {
-            write_simple_gamma(services, length);
+            write_simple_gamma(length);
             // SAFETY: The caller's contract.
             unsafe { copy_internal(services, object, length, conv) }
         }
@@ -1189,7 +1196,7 @@ fn reference_to_int(
     obj: *const c_void,
     rt: SLRefType,
 ) -> usize {
-    (services.native_assert)(action() == SaveLoadAction::SLA_SAVE);
+    native_check!(action() == SaveLoadAction::SLA_SAVE);
 
     if obj.is_null() {
         return 0;
@@ -1226,7 +1233,7 @@ fn int_to_reference(
     mut index: usize,
     mut rt: SLRefType,
 ) -> Result<*mut c_void, OpenTTDRustSaveLoadStatus> {
-    (services.native_assert)(action() == SaveLoadAction::SLA_PTRS);
+    native_check!(action() == SaveLoadAction::SLA_PTRS);
 
     // Record references follow the vehicle encoding, then resolve to the shell's record.
     let record = matches!(
@@ -1436,7 +1443,7 @@ fn std_string(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarTyp
         SaveLoadAction::SLA_SAVE => {
             let mut len = 0;
             let data = (unsafe { &*services.shared }.string_data)(ptr, &raw mut len);
-            write_simple_gamma(services, len);
+            write_simple_gamma(len);
             copy_bytes(services, data.cast_mut(), len)?;
         }
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
@@ -1475,7 +1482,7 @@ fn set_struct_list_length(services: &OpenTTDSaveLoadServices, length: usize) {
             return;
         }
     }
-    write_simple_gamma(services, length);
+    write_simple_gamma(length);
 }
 
 /// `SlGetStructListLength`: get the length of this list; if it exceeds the limit, error out.
@@ -1492,7 +1499,7 @@ fn get_struct_list_length(
 
 /// `SlAutolength`.
 fn autolength(services: &OpenTTDSaveLoadServices, proc_: *const c_void, arg: i32) -> Status {
-    (services.native_assert)(action() == SaveLoadAction::SLA_SAVE);
+    native_check!(action() == SaveLoadAction::SLA_SAVE);
 
     // Tell it to calculate the length.
     shared(|s| {
@@ -1623,8 +1630,8 @@ pub unsafe extern "C" fn openttd_rust_saveload_read_gamma(
 
 /// `SlWriteSimpleGamma`, also `SlWriteSparseIndex` and `SlWriteArrayLength`.
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_write_gamma(services: &OpenTTDSaveLoadServices, i: usize) {
-    write_simple_gamma(services, i);
+pub extern "C" fn openttd_rust_saveload_write_gamma(i: usize) {
+    write_simple_gamma(i);
 }
 
 /// `SlGetGammaLength`, also `SlGetArrayLength`.
@@ -1926,7 +1933,6 @@ crate::abi::layouts! {
     };
     "OpenTTDSaveLoadServices" ["probe"] => OpenTTDSaveLoadServices {
         shared,
-        native_assert,
         read,
         write,
         finish,
@@ -2005,7 +2011,6 @@ mod tests {
 
     const SERVICES: OpenTTDSaveLoadServices = OpenTTDSaveLoadServices {
         shared: std::ptr::null(),
-        native_assert: assert_ok,
         read: unused_read,
         write: unused_write,
         finish: unused_filter,
@@ -2085,7 +2090,7 @@ mod tests {
                 // SAFETY: One past the end of `out`.
                 s.write_end = unsafe { start.add(out.len()) };
             });
-            write_simple_gamma(&SERVICES, value);
+            write_simple_gamma(value);
             let written = shared(|s| s.write_cursor as usize - start as usize);
             shared(|s| {
                 (s.write_cursor, s.write_end) = (std::ptr::null_mut(), std::ptr::null_mut());

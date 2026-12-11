@@ -23,6 +23,7 @@ use crate::{
     town::Leaves,
 };
 use std::mem::MaybeUninit;
+use crate::services_assert::native_check;
 
 /// The native tables `AnimateTile` hands to the tile types' animation procs.
 #[repr(C)]
@@ -258,7 +259,7 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
         },
         TileType::MP_OBJECT => crate::objects::animate_tile_object(tile),
         TileType::MP_STATION => crate::station_lifecycle::animate_tile_station(map, tile),
-        _ => map.check(false),
+        _ => native_check!(false),
     }
 }
 

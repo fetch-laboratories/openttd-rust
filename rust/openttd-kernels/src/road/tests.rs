@@ -523,10 +523,10 @@ mod controller {
         f.game().road_veh_crash(part);
     }
 
-    extern "C" fn not_reached() {
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         std::process::exit(NOT_REACHED_EXIT);
     }
-    extern "C" fn no_assertion(_: bool) {}
+    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
     const NOT_REACHED_EXIT: i32 = 41;
 
     /// `RoadVehicle::UpdateSpeed`: an acceleration model other than `AM_ORIGINAL` and
@@ -586,7 +586,6 @@ mod controller {
             return;
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            native_assert,
             ..crate::test_tables::MOVEMENT
         }));
         // The entry's assertions follow the map descriptor's native policy.
@@ -631,7 +630,6 @@ mod controller {
             Box::leak(Box::new(table))
         }
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            native_assert,
             ..crate::test_tables::MOVEMENT
         }));
         // The entry's assertions follow the map descriptor's native policy.
@@ -667,17 +665,12 @@ mod controller {
             let failed = Cell::new(false);
             let straight = crate::track_func::is_straight_road_trackdir(
                 Trackdir::from_underlying(dir),
-                |ok| {
-                    failed.set(failed.get() || !ok);
-                },
             );
             assert!(!failed.get());
             assert_eq!(straight, matches!(dir, 0 | 1 | 8 | 9), "trackdir {dir}");
         }
         let failed = Cell::new(false);
-        crate::track_func::is_straight_road_trackdir(Trackdir::INVALID_TRACKDIR, |ok| {
-            failed.set(failed.get() || !ok);
-        });
+        crate::track_func::is_straight_road_trackdir(Trackdir::INVALID_TRACKDIR);
         assert!(failed.get());
     }
 
@@ -816,11 +809,9 @@ mod controller {
     extern "C" fn mark_dirty(_: VehicleRef) {}
     /// Failed native assertions in the isolated child.
     static FAILED_CHECKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    extern "C" fn record_check(condition: bool) {
-        if !condition {
+    extern "C" fn record_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED_CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-    }
     extern "C" fn no_cargo(_: *mut crate::station::BaseStation) -> u64 {
         0
     }
@@ -1309,7 +1300,6 @@ mod controller {
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
-            native_assert: record_check,
             road_kind: service_road_kind,
             road_compatible: service_road_compatible,
             road_type_speed: service_road_type_speed,

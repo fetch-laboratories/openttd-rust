@@ -68,7 +68,7 @@ impl CYapfNodeKeyExitDir {
             exitdir: if td == Trackdir::INVALID_TRACKDIR {
                 DiagDirection::INVALID_DIAGDIR
             } else {
-                trackdir_to_exitdir(td, crate::services_assert::native_check)
+                trackdir_to_exitdir(td)
             },
         }
     }

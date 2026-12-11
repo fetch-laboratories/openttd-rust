@@ -97,7 +97,7 @@ pub(crate) fn parse(src: &[u8], base: u8, width: u8, signed: bool, clamp: bool) 
     }
 
     // We only support these bases when skipping.
-    crate::services_assert::assert_with(|| base == 8 || base == 10 || base == 16);
+    native_assert!(base == 8 || base == 10 || base == 16);
     let negative = signed && src.starts_with(b"-");
     let start = usize::from(negative);
     let limit = if signed {
@@ -159,7 +159,7 @@ pub(crate) fn skip(src: &[u8], mut base: u8) -> usize {
                 pos += 1;
             }
         }
-        _ => crate::services_assert::assert_with(|| false),
+        _ => native_assert!(false),
     }
     pos
 }
@@ -363,3 +363,4 @@ pub(crate) mod tests {
         assert_eq!(crate::oracle::check(&oracle, "api", cases), 5312);
     }
 }
+use crate::services_assert::native_assert;

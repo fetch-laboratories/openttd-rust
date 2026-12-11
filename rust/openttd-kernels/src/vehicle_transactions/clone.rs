@@ -14,6 +14,7 @@ use crate::vehicle::VehicleRef;
 use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use std::ffi::c_long;
+use crate::services_assert::native_assert;
 #[repr(C)]
 pub struct Services {
     pub build: &'static build::Services,
@@ -357,7 +358,7 @@ unsafe fn cmd_clone_vehicle(
     loop {
         loop {
             if flags.test(DoCommandFlag::Execute) {
-                crate::services_assert::assert_with(|| w.is_some());
+                native_assert!(w.is_some());
                 // The assertion above, or the original's dereference, guards `w`.
                 let cw = w.unwrap_or_else(|| crate::services_assert::not_reached());
                 /* Find out what's the best sub type */

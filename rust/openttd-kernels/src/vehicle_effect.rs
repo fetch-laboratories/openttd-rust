@@ -35,7 +35,7 @@ use crate::newgrf_spritegroup::RegisterSpan;
 use crate::newgrf_vehicle::get_vehicle_callback;
 use crate::random_func::chance16;
 use crate::services::Services;
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::table::strings::{STR_NEWGRF_BROKEN, STR_NEWGRF_BROKEN_POWERED_WAGON};
 use crate::train::{Handle as Train, VehicleRailFlag};
 use crate::vehicle::{VehicleRef, VehicleServices};
@@ -105,7 +105,7 @@ pub(crate) fn update_visual_effect(
             /* Avoid accidentally setting 'visual_effect' to the default value
              * Since bit 6 (disable effects) is set anyways, we can safely erase some bits. */
             if callback == u32::from(VisualEffect::VE_DEFAULT.to_underlying()) {
-                assert_with(|| has_bit(callback, VisualEffect::VE_DISABLE_EFFECT.to_underlying()));
+                native_assert!(has_bit(callback, VisualEffect::VE_DISABLE_EFFECT.to_underlying()));
                 sb(
                     &mut callback,
                     VisualEffect::VE_TYPE_START.to_underlying(),
@@ -220,7 +220,7 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
     }
 
     let count = gb(u32::from(callback), 0, 2) as usize;
-    assert_with(|| count <= regs100.len());
+    native_assert!(count <= regs100.len());
     let auto_center = has_bit(callback, 13);
     let auto_rotate = !has_bit(callback, 14);
 
@@ -229,7 +229,7 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
         /* For road vehicles: Compute offset from vehicle position to vehicle center */
         if v.vehicle_type() == VehicleType::VEH_ROAD {
             // `RoadVehicle::From(v)` asserts the type.
-            assert_with(|| v.vehicle_type() == VehicleType::VEH_ROAD);
+            native_assert!(v.vehicle_type() == VehicleType::VEH_ROAD);
             let cached_veh_length = v.cached_veh_length();
             l_center =
                 (-(VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) as i32) / 2) as i8;
@@ -248,9 +248,9 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
             .flags()
             .test(VehicleRailFlag::Flipped)
     {
-        l_dir = reverse_dir(l_dir, |ok| assert_with(|| ok));
+        l_dir = reverse_dir(l_dir);
     }
-    let t_dir = change_dir(l_dir, DirDiff::DIRDIFF_90RIGHT, |ok| assert_with(|| ok));
+    let t_dir = change_dir(l_dir, DirDiff::DIRDIFF_90RIGHT);
 
     let l_pos = VEHICLE_SMOKE_POS[usize::from(l_dir.to_underlying())];
     let t_pos = VEHICLE_SMOKE_POS[usize::from(t_dir.to_underlying())];
@@ -437,7 +437,7 @@ pub(crate) fn show_visual_effect(
     this: VehicleRef,
     get_current_max_speed: impl FnOnce() -> i32,
 ) {
-    assert_with(|| this.is_primary_vehicle());
+    native_assert!(this.is_primary_vehicle());
     let mut sound = false;
 
     /* Do not show any smoke when:
@@ -509,12 +509,10 @@ pub(crate) fn show_visual_effect(
                     VisualEffect::VE_TYPE_START.to_underlying(),
                     VisualEffect::VE_TYPE_COUNT.to_underlying(),
                 ) as u8);
-                assert_with(|| {
-                    effect_model
+                native_assert!(effect_model
                         != VisualEffectSpawnModel::from_underlying(
                             VisualEffect::VE_TYPE_DEFAULT.to_underlying(),
-                        )
-                }); // should have been resolved by UpdateVisualEffect
+                        )); // should have been resolved by UpdateVisualEffect
             }
 
             /* Show no smoke when:

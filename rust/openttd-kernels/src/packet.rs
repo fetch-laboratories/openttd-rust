@@ -28,6 +28,7 @@ use crate::string_type::StringValidationSettings;
 use std::convert::Infallible;
 use std::mem::ManuallyDrop;
 use std::ptr;
+use crate::services_assert::native_check;
 
 /// Size of the whole packet (`packet.h`).
 pub type PacketSize = u16;
@@ -136,9 +137,8 @@ impl State {
         limit: usize,
         initial: usize,
         socket: *mut NetworkSocketHandler,
-        check: extern "C" fn(bool),
     ) -> Self {
-        check(!socket.is_null());
+        native_check!(!socket.is_null());
         let mut result = Self::new(limit, socket);
         result.resize(initial);
         result
@@ -154,15 +154,14 @@ impl State {
         packet_type: PacketType,
         mac: usize,
         socket: *mut NetworkSocketHandler,
-        check: extern "C" fn(bool),
     ) -> Self {
         let mut result = Self::new(limit, socket);
         /* Allocate space for the size so we can write it just before sending,
          * and space for the message authentication code of the encryption. */
         let initial = encoded_length_of_packet_size().wrapping_add(mac);
-        check(result.can_write(initial));
+        native_check!(result.can_write(initial));
         result.resize(initial);
-        result.send_uint8(packet_type, check);
+        result.send_uint8(packet_type);
         result
     }
 
@@ -216,8 +215,8 @@ impl State {
         self.edit_buffer(|bytes| bytes.extend_from_slice(input));
     }
 
-    fn send_integer<const N: usize>(&mut self, data: [u8; N], check: extern "C" fn(bool)) {
-        check(self.can_write(N));
+    fn send_integer<const N: usize>(&mut self, data: [u8; N]) {
+        native_check!(self.can_write(N));
         self.append(&data);
     }
 
@@ -226,25 +225,24 @@ impl State {
      * A bool is sent as uint8_t: zero means false and nonzero means true. */
 
     /// Package a boolean in the packet as its canonical zero or one byte.
-    pub fn send_bool(&mut self, value: bool, check: extern "C" fn(bool)) {
-        self.send_uint8(u8::from(value), check);
+    pub fn send_bool(&mut self, value: bool) {
+        self.send_uint8(u8::from(value));
     }
     /// Send an unsigned byte.
-    pub fn send_uint8(&mut self, value: u8, check: extern "C" fn(bool)) {
-        self.send_integer(value.to_le_bytes(), check);
+    pub fn send_uint8(&mut self, value: u8) {
+        self.send_integer(value.to_le_bytes());
     }
     /// Send a little-endian 16-bit integer.
-    pub fn send_uint16(&mut self, value: u16, check: extern "C" fn(bool)) {
+    pub fn send_uint16(&mut self, value: u16) {
         self.send_integer(
             [
                 gb(u32::from(value), 0, 8).to_le_bytes()[0],
                 gb(u32::from(value), 8, 8).to_le_bytes()[0],
             ],
-            check,
         );
     }
     /// Send a little-endian 32-bit integer.
-    pub fn send_uint32(&mut self, value: u32, check: extern "C" fn(bool)) {
+    pub fn send_uint32(&mut self, value: u32) {
         self.send_integer(
             [
                 gb(value, 0, 8).to_le_bytes()[0],
@@ -252,11 +250,10 @@ impl State {
                 gb(value, 16, 8).to_le_bytes()[0],
                 gb(value, 24, 8).to_le_bytes()[0],
             ],
-            check,
         );
     }
     /// Send a little-endian 64-bit integer.
-    pub fn send_uint64(&mut self, value: u64, check: extern "C" fn(bool)) {
+    pub fn send_uint64(&mut self, value: u64) {
         self.send_integer(
             [
                 gb_u64(value, 0, 8).to_le_bytes()[0],
@@ -268,21 +265,20 @@ impl State {
                 gb_u64(value, 48, 8).to_le_bytes()[0],
                 gb_u64(value, 56, 8).to_le_bytes()[0],
             ],
-            check,
         );
     }
 
     /// Send the original string bytes plus a NUL terminator; no size byte is sent.
-    pub fn send_string(&mut self, value: &[u8], check: extern "C" fn(bool)) {
-        check(self.can_write(value.len().wrapping_add(1)));
+    pub fn send_string(&mut self, value: &[u8]) {
+        native_check!(self.can_write(value.len().wrapping_add(1)));
         self.append(value);
         self.append(&[0]);
     }
 
     /// Send a narrowed 16-bit size prefix followed by all input bytes.
-    pub fn send_buffer(&mut self, value: &[u8], check: extern "C" fn(bool)) {
-        check(self.can_write(value.len().wrapping_add(size_of::<u16>())));
-        self.send_uint16(prefix(value.len()), check);
+    pub fn send_buffer(&mut self, value: &[u8]) {
+        native_check!(self.can_write(value.len().wrapping_add(size_of::<u16>())));
+        self.send_uint16(prefix(value.len()));
         self.append(value);
     }
 
@@ -317,11 +313,11 @@ impl State {
     }
 
     /// Write the packet's size into its reserved raw header before encryption.
-    pub fn begin_send(&mut self, check: extern "C" fn(bool)) {
+    pub fn begin_send(&mut self) {
         // SAFETY: Sending requires the original two reserved header bytes.
         unsafe {
             /* Prevent this being called twice or for packets that have been received. */
-            check(*self.data == 0 && *self.data.add(1) == 0);
+            native_check!(*self.data == 0 && *self.data.add(1) == 0);
             *self.data = gb_usize(self.size, 0, 8).to_le_bytes()[0];
             *self.data.add(1) = gb_usize(self.size, 8, 8).to_le_bytes()[0];
         }
@@ -385,7 +381,6 @@ impl State {
         let Ok(bytes) = unsafe {
             transfer_out_with_limit(
                 self,
-                crate::services_assert::check,
                 |source, _| {
                     ptr::copy_nonoverlapping(source, destination.as_mut_ptr(), amount);
                     Ok::<_, Infallible>(amount.cast_signed())
@@ -408,7 +403,6 @@ impl State {
 /// packet; a positive result is added to the position as it stands after the call.
 pub unsafe fn transfer_out_with_limit<E>(
     packet: *mut State,
-    check: extern "C" fn(bool),
     transfer_function: impl FnOnce(*const u8, usize) -> Result<isize, E>,
     limit: usize,
 ) -> Result<isize, E> {
@@ -418,8 +412,8 @@ pub unsafe fn transfer_out_with_limit<E>(
             return Ok(0);
         }
         let (position, size) = (usize::from((*packet).position), (*packet).size);
-        check(position < size);
-        check(position.wrapping_add(amount) <= size);
+        native_check!(position < size);
+        native_check!(position.wrapping_add(amount) <= size);
         let bytes = transfer_function((*packet).data.add(position), amount)?;
         (*packet).transfer_commit(bytes);
         Ok(bytes)
@@ -434,7 +428,6 @@ pub unsafe fn transfer_out_with_limit<E>(
 /// The contract of `transfer_out_with_limit`.
 pub unsafe fn transfer_in<E>(
     packet: *mut State,
-    check: extern "C" fn(bool),
     transfer_function: impl FnOnce(*mut u8, usize) -> Result<isize, E>,
 ) -> Result<isize, E> {
     unsafe {
@@ -443,8 +436,8 @@ pub unsafe fn transfer_in<E>(
             return Ok(0);
         }
         let (position, size) = (usize::from((*packet).position), (*packet).size);
-        check(position < size);
-        check(position.wrapping_add(amount) <= size);
+        native_check!(position < size);
+        native_check!(position.wrapping_add(amount) <= size);
         let bytes = transfer_function((*packet).data.add(position), amount)?;
         (*packet).transfer_commit(bytes);
         Ok(bytes)
@@ -584,12 +577,11 @@ pub unsafe fn recv_buffer_size(state: *mut State, services: &Services) -> usize 
 /// Same contract as `recv_uint8`. The output callback is nonthrowing and retains no byte pointer.
 pub unsafe fn recv_string_into(
     context: ReceiveContext<'_>,
-    check: extern "C" fn(bool),
     mut length: usize,
     settings: StringValidationSettings,
     append: impl FnMut(&[u8]),
 ) {
-    check(length > 1);
+    native_check!(length > 1);
     // Packet::Recv_string uses native small-string storage for short input.
     let mut inline = [0; 64];
     let mut inline_size = 0;
@@ -634,7 +626,6 @@ pub unsafe fn recv_string_into(
 pub unsafe fn new_outgoing(
     socket: *mut NetworkSocketHandler,
     services: &Services,
-    check: extern "C" fn(bool),
     packet_type: PacketType,
     limit: usize,
 ) -> State {
@@ -648,7 +639,7 @@ pub unsafe fn new_outgoing(
     } else {
         unsafe { (services.mac_size)(handler) }
     };
-    State::new_send(limit, packet_type, mac, socket, check)
+    State::new_send(limit, packet_type, mac, socket)
 }
 
 /// Read the packet type after the original size assertion and send-handler query.
@@ -657,10 +648,9 @@ pub unsafe fn new_outgoing(
 pub unsafe fn get_type(
     state: *const State,
     services: &Services,
-    check: extern "C" fn(bool),
 ) -> PacketType {
     unsafe {
-        check((*state).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type());
+        native_check!((*state).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type());
         let socket = (*state).socket;
         let handler = if socket.is_null() {
             ptr::null_mut()
@@ -680,9 +670,9 @@ pub unsafe fn get_type(
 /// # Safety
 /// State, socket and nonthrowing services are live. Handlers expose a live Rust stream.
 /// No state borrow spans a service call.
-pub unsafe fn prepare_to_send(state: *mut State, services: &Services, check: extern "C" fn(bool)) {
+pub unsafe fn prepare_to_send(state: *mut State, services: &Services) {
     unsafe {
-        (&mut *state).begin_send(check);
+        (&mut *state).begin_send();
         let socket = (*state).socket;
         let handler = if socket.is_null() {
             ptr::null_mut()
@@ -756,9 +746,8 @@ pub unsafe fn assign(destination: *mut State, source: *const State) {
 pub unsafe extern "C" fn openttd_rust_packet_get_type(
     state: *const State,
     services: *const Services,
-    check: extern "C" fn(bool),
 ) -> u8 {
-    unsafe { get_type(state, &*services, check) }
+    unsafe { get_type(state, &*services) }
 }
 
 /// Native constructor using the same direct Rust entry as network callers.
@@ -769,12 +758,11 @@ pub unsafe extern "C" fn openttd_rust_packet_init_outgoing(
     state: *mut State,
     socket: *mut NetworkSocketHandler,
     services: *const Services,
-    check: extern "C" fn(bool),
     packet_type: u8,
     limit: usize,
 ) {
     unsafe {
-        state.write(new_outgoing(socket, &*services, check, packet_type, limit));
+        state.write(new_outgoing(socket, &*services, packet_type, limit));
     }
 }
 
@@ -784,13 +772,12 @@ pub unsafe extern "C" fn openttd_rust_packet_init_outgoing(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_init_receive(
     state: *mut State,
-    check: extern "C" fn(bool),
     socket: *mut NetworkSocketHandler,
     limit: usize,
     initial: usize,
 ) {
     unsafe {
-        state.write(State::new_receive(limit, initial, socket, check));
+        state.write(State::new_receive(limit, initial, socket));
     }
 }
 
@@ -800,14 +787,13 @@ pub unsafe extern "C" fn openttd_rust_packet_init_receive(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_init_send(
     state: *mut State,
-    check: extern "C" fn(bool),
     socket: *mut NetworkSocketHandler,
     packet_type: u8,
     limit: usize,
     mac: usize,
 ) {
     unsafe {
-        state.write(State::new_send(limit, packet_type, mac, socket, check));
+        state.write(State::new_send(limit, packet_type, mac, socket));
     }
 }
 
@@ -877,10 +863,9 @@ pub unsafe extern "C" fn openttd_rust_packet_parse_size_abi(state: *mut State) -
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_begin_send(
     state: *mut State,
-    check: extern "C" fn(bool),
 ) {
     unsafe {
-        (&mut *state).begin_send(check);
+        (&mut *state).begin_send();
     }
 }
 
@@ -968,10 +953,9 @@ pub unsafe extern "C" fn openttd_rust_packet_frame_abi(
 pub unsafe extern "C" fn openttd_rust_packet_prepare_to_send(
     state: *mut State,
     services: *const Services,
-    check: extern "C" fn(bool),
 ) {
     unsafe {
-        prepare_to_send(state, &*services, check);
+        prepare_to_send(state, &*services);
     }
 }
 
@@ -1013,12 +997,11 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_bytes(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_string(
     state: *mut State,
-    check: extern "C" fn(bool),
     input: *const u8,
     length: usize,
 ) {
     unsafe {
-        (&mut *state).send_string(crate::utf8::borrow(input, length), check);
+        (&mut *state).send_string(crate::utf8::borrow(input, length));
     }
 }
 
@@ -1028,12 +1011,11 @@ pub unsafe extern "C" fn openttd_rust_packet_send_string(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_buffer(
     state: *mut State,
-    check: extern "C" fn(bool),
     input: *const u8,
     length: usize,
 ) {
     unsafe {
-        (&mut *state).send_buffer(crate::utf8::borrow(input, length), check);
+        (&mut *state).send_buffer(crate::utf8::borrow(input, length));
     }
 }
 
@@ -1061,7 +1043,6 @@ pub unsafe extern "C" fn openttd_rust_packet_send_bytes(
 pub unsafe extern "C" fn openttd_rust_packet_recv_string(
     state: *mut State,
     services: *const Services,
-    check: extern "C" fn(bool),
     length: usize,
     settings: u8,
     output: *mut std::ffi::c_void,
@@ -1073,7 +1054,6 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_string(
                 state,
                 services: &*services,
             },
-            check,
             length,
             StringValidationSettings::from_base(settings),
             |bytes| {
@@ -1089,11 +1069,10 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_string(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_bool(
     state: *mut State,
-    check: extern "C" fn(bool),
     value: bool,
 ) {
     unsafe {
-        (&mut *state).send_bool(value, check);
+        (&mut *state).send_bool(value);
     }
 }
 
@@ -1103,11 +1082,10 @@ pub unsafe extern "C" fn openttd_rust_packet_send_bool(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_uint8(
     state: *mut State,
-    check: extern "C" fn(bool),
     value: u8,
 ) {
     unsafe {
-        (&mut *state).send_uint8(value, check);
+        (&mut *state).send_uint8(value);
     }
 }
 
@@ -1117,11 +1095,10 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint8(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_uint16(
     state: *mut State,
-    check: extern "C" fn(bool),
     value: u16,
 ) {
     unsafe {
-        (&mut *state).send_uint16(value, check);
+        (&mut *state).send_uint16(value);
     }
 }
 
@@ -1131,11 +1108,10 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint16(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_uint32(
     state: *mut State,
-    check: extern "C" fn(bool),
     value: u32,
 ) {
     unsafe {
-        (&mut *state).send_uint32(value, check);
+        (&mut *state).send_uint32(value);
     }
 }
 
@@ -1145,11 +1121,10 @@ pub unsafe extern "C" fn openttd_rust_packet_send_uint32(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_packet_send_uint64(
     state: *mut State,
-    check: extern "C" fn(bool),
     value: u64,
 ) {
     unsafe {
-        (&mut *state).send_uint64(value, check);
+        (&mut *state).send_uint64(value);
     }
 }
 
@@ -1303,17 +1278,6 @@ mod comparison_tests {
         &raw const SERVICES
     }
 
-    thread_local! {
-        static FAILED_ASSERTIONS: Cell<u32> = const { Cell::new(0) };
-    }
-    /// Assertions enabled (the O0 stream): no common probe case fails one.
-    extern "C" fn asserts(condition: bool) {
-        if !condition {
-            FAILED_ASSERTIONS.with(|failed| failed.set(failed.get() + 1));
-        }
-    }
-    /// NDEBUG (the O2 stream's asserts-off cases): the original evaluates no assertion.
-    extern "C" fn ndebug(_: bool) {}
 
     /// A C++ exception leaving a native callback or handler.
     #[derive(Clone, Copy)]
@@ -1338,7 +1302,6 @@ mod comparison_tests {
         socket: &Socket,
         packet_type: PacketType,
         limit: usize,
-        check: extern "C" fn(bool),
     ) -> State {
         let mut state = MaybeUninit::uninit();
         unsafe {
@@ -1346,7 +1309,6 @@ mod comparison_tests {
                 state.as_mut_ptr(),
                 socket.handle(),
                 services(),
-                check,
                 packet_type,
                 limit,
             );
@@ -1358,11 +1320,10 @@ mod comparison_tests {
         socket: *mut NetworkSocketHandler,
         limit: usize,
         initial: usize,
-        check: extern "C" fn(bool),
     ) -> State {
         let mut state = MaybeUninit::uninit();
         unsafe {
-            openttd_rust_packet_init_receive(state.as_mut_ptr(), check, socket, limit, initial);
+            openttd_rust_packet_init_receive(state.as_mut_ptr(), socket, limit, initial);
             state.assume_init()
         }
     }
@@ -1383,7 +1344,6 @@ mod comparison_tests {
             let mut copy = copy.assume_init();
             let _ = transfer_out_with_limit(
                 &raw mut copy,
-                asserts,
                 |data, length| {
                     text.push(' ');
                     text += &hex(span(data, length));
@@ -1397,11 +1357,11 @@ mod comparison_tests {
     }
 
     /// The probe's `Read`: storage sized to the wire bytes, one `TransferIn`, then `PrepareToRead`.
-    fn read(socket: &Socket, wire: &[u8], check: extern "C" fn(bool)) -> State {
-        let mut packet = receive(socket.handle(), 70000, wire.len(), check);
+    fn read(socket: &Socket, wire: &[u8]) -> State {
+        let mut packet = receive(socket.handle(), 70000, wire.len());
         unsafe {
             let p = &raw mut packet;
-            let _ = transfer_in(p, check, |data, _| {
+            let _ = transfer_in(p, |data, _| {
                 ptr::copy_nonoverlapping(wire.as_ptr(), data, wire.len());
                 Ok::<_, Thrown>(wire.len().cast_signed())
             });
@@ -1426,7 +1386,6 @@ mod comparison_tests {
 
     unsafe fn recv_string(
         packet: *mut State,
-        check: extern "C" fn(bool),
         length: usize,
         settings: u8,
     ) -> Vec<u8> {
@@ -1435,7 +1394,6 @@ mod comparison_tests {
             openttd_rust_packet_recv_string(
                 packet,
                 services(),
-                check,
                 length,
                 settings,
                 (&raw mut result).cast(),
@@ -1457,19 +1415,19 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for value in [0, 1, 0xFEDC_BA98_7654_3210, u64::MAX] {
             let socket = Socket::default();
-            let mut packet = outgoing(&socket, 7, 100, asserts);
-            let mut assigned = outgoing(&socket, 0, 100, asserts);
+            let mut packet = outgoing(&socket, 7, 100);
+            let mut assigned = outgoing(&socket, 0, 100);
             let mut copy = MaybeUninit::uninit();
             let (p, a) = (&raw mut packet, &raw mut assigned);
             let output = unsafe {
-                openttd_rust_packet_send_bool(p, asserts, false);
-                openttd_rust_packet_send_bool(p, asserts, true);
-                openttd_rust_packet_send_uint8(p, asserts, 128);
-                openttd_rust_packet_send_uint8(p, asserts, value as u8);
-                openttd_rust_packet_send_uint16(p, asserts, value as u16);
-                openttd_rust_packet_send_uint32(p, asserts, value as u32);
-                openttd_rust_packet_send_uint64(p, asserts, value);
-                openttd_rust_packet_prepare_to_send(p, services(), asserts);
+                openttd_rust_packet_send_bool(p, false);
+                openttd_rust_packet_send_bool(p, true);
+                openttd_rust_packet_send_uint8(p, 128);
+                openttd_rust_packet_send_uint8(p, value as u8);
+                openttd_rust_packet_send_uint16(p, value as u16);
+                openttd_rust_packet_send_uint32(p, value as u32);
+                openttd_rust_packet_send_uint64(p, value);
+                openttd_rust_packet_prepare_to_send(p, services());
                 let wire = observe(p, &socket);
                 openttd_rust_packet_clone(copy.as_mut_ptr(), p);
                 let mut copy = copy.assume_init();
@@ -1507,11 +1465,11 @@ mod comparison_tests {
         for length in [0, 1, 8, 257] {
             let socket = Socket::default();
             let bytes = vec![0xA5; length];
-            let mut packet = outgoing(&socket, 3, 1000, asserts);
+            let mut packet = outgoing(&socket, 3, 1000);
             let p = &raw mut packet;
             let output = unsafe {
-                openttd_rust_packet_send_buffer(p, asserts, bytes.as_ptr(), bytes.len());
-                openttd_rust_packet_prepare_to_send(p, services(), asserts);
+                openttd_rust_packet_send_buffer(p, bytes.as_ptr(), bytes.len());
+                openttd_rust_packet_prepare_to_send(p, services());
                 openttd_rust_packet_prepare_to_read_abi(p, services());
                 openttd_rust_packet_recv_uint8(p, services());
                 let result = recv_buffer(p);
@@ -1527,7 +1485,7 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for size in [3, 4, 5, 6] {
             let socket = Socket::default();
-            let mut packet = read(&socket, &bytes[..size], asserts);
+            let mut packet = read(&socket, &bytes[..size]);
             let p = &raw mut packet;
             let output = unsafe {
                 openttd_rust_packet_recv_uint8(p, services());
@@ -1544,7 +1502,7 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for limit in [3, 4, 8] {
             let socket = Socket::default();
-            let mut packet = outgoing(&socket, 0, limit, asserts);
+            let mut packet = outgoing(&socket, 0, limit);
             let p = &raw mut packet;
             let output = unsafe {
                 let written = openttd_rust_packet_send_bytes(p, bytes.as_ptr(), bytes.len());
@@ -1569,15 +1527,15 @@ mod comparison_tests {
             for length in [2, 3, 4, 20, 65, 66, 100] {
                 for element in settings {
                     let socket = Socket::default();
-                    let mut packet = outgoing(&socket, 1, 100, asserts);
+                    let mut packet = outgoing(&socket, 1, 100);
                     let p = &raw mut packet;
                     let output = unsafe {
-                        openttd_rust_packet_send_string(p, asserts, input.as_ptr(), input.len());
-                        openttd_rust_packet_send_uint8(p, asserts, 0xED);
-                        openttd_rust_packet_prepare_to_send(p, services(), asserts);
+                        openttd_rust_packet_send_string(p, input.as_ptr(), input.len());
+                        openttd_rust_packet_send_uint8(p, 0xED);
+                        openttd_rust_packet_prepare_to_send(p, services());
                         openttd_rust_packet_prepare_to_read_abi(p, services());
                         openttd_rust_packet_recv_uint8(p, services());
-                        let text = recv_string(p, asserts, length, setting(element));
+                        let text = recv_string(p, length, setting(element));
                         let next = openttd_rust_packet_recv_uint8(p, services());
                         format!(
                             "{}/{next} {} {}",
@@ -1597,12 +1555,11 @@ mod comparison_tests {
             }
         }
         let socket = Socket::default();
-        let mut packet = read(&socket, &[4, 0, b'x', b'y'], asserts);
+        let mut packet = read(&socket, &[4, 0, b'x', b'y']);
         let p = &raw mut packet;
         let unterminated = unsafe {
             let text = recv_string(
                 p,
-                asserts,
                 20,
                 setting(StringValidationSetting::ReplaceWithQuestionMark),
             );
@@ -1622,17 +1579,17 @@ mod comparison_tests {
         for initial in [2, 8] {
             for size in [0_u16, 2, 3, 8, 9] {
                 let socket = Socket::default();
-                let mut packet = receive(socket.handle(), 8, initial, asserts);
+                let mut packet = receive(socket.handle(), 8, initial);
                 let p = &raw mut packet;
                 let output = unsafe {
-                    let _ = transfer_in(p, asserts, |data, length| {
+                    let _ = transfer_in(p, |data, length| {
                         ptr::write_bytes(data, 0xAB, length);
                         ptr::copy_nonoverlapping(size.to_le_bytes().as_ptr(), data, 2);
                         Ok::<_, Thrown>(2)
                     });
                     let parsed = openttd_rust_packet_parse_size_abi(p);
                     if parsed != 0 {
-                        let _ = transfer_in(p, asserts, |data, length| {
+                        let _ = transfer_in(p, |data, length| {
                             ptr::write_bytes(data, 0xCC, length);
                             Ok::<_, Thrown>(length.cast_signed())
                         });
@@ -1653,10 +1610,10 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for width in [1, 2, 4, 8] {
             let socket = Socket::default();
-            let mut packet = receive(socket.handle(), 70000, 65543, asserts);
+            let mut packet = receive(socket.handle(), 70000, 65543);
             let p = &raw mut packet;
             let output = unsafe {
-                let _ = transfer_in(p, asserts, |data, length| {
+                let _ = transfer_in(p, |data, length| {
                     for index in 0..length {
                         *data.add(index) = index as u8;
                     }
@@ -1677,7 +1634,7 @@ mod comparison_tests {
 
     fn bounds_cases() -> Vec<(String, String)> {
         let socket = Socket::default();
-        let mut packet = receive(socket.handle(), 10, 3, asserts);
+        let mut packet = receive(socket.handle(), 10, 3);
         let p = &raw mut packet;
         let output = unsafe {
             openttd_rust_packet_prepare_to_read_abi(p, services());
@@ -1698,7 +1655,7 @@ mod comparison_tests {
         let mut cases = Vec::new();
         for length in [0, 1, 3] {
             let socket = Socket::default();
-            let mut packet = read(&socket, &wire, asserts);
+            let mut packet = read(&socket, &wire);
             let p = &raw mut packet;
             let mut result = [0; 3];
             let output = unsafe {
@@ -1713,16 +1670,16 @@ mod comparison_tests {
     fn narrow_cases() -> Vec<(String, String)> {
         let socket = Socket::default();
         let bytes = vec![0xA5; 65537];
-        let mut packet = outgoing(&socket, 1, 70000, asserts);
+        let mut packet = outgoing(&socket, 1, 70000);
         let p = &raw mut packet;
         let prefix = unsafe {
-            openttd_rust_packet_send_buffer(p, asserts, bytes.as_ptr(), bytes.len());
+            openttd_rust_packet_send_buffer(p, bytes.as_ptr(), bytes.len());
             openttd_rust_packet_prepare_to_read_abi(p, services());
             openttd_rust_packet_recv_uint8(p, services());
             let result = recv_buffer(p);
             format!("{} {} {}", (*p).size, result.len(), (*p).remaining())
         };
-        let mut empty = receive(socket.handle(), 10, 0, asserts);
+        let mut empty = receive(socket.handle(), 10, 0);
         let mut destination = [0; 1];
         let count = unsafe {
             openttd_rust_packet_recv_bytes(
@@ -1742,31 +1699,31 @@ mod comparison_tests {
 
     /// The asserts-off cases, compiled only under NDEBUG in the probe.
     fn asserts_off_cases() -> Vec<(String, String)> {
-        let null = receive(ptr::null_mut(), 10, 2, ndebug);
+        let null = receive(ptr::null_mut(), 10, 2);
         let mut cases = vec![(String::from("null-socket"), null.size.to_string())];
         let socket = Socket::default();
-        let mut packet = outgoing(&socket, 7, 1, ndebug);
+        let mut packet = outgoing(&socket, 7, 1);
         let p = &raw mut packet;
         let writes = unsafe {
-            openttd_rust_packet_send_bool(p, ndebug, true);
-            openttd_rust_packet_send_uint8(p, ndebug, 0xAB);
-            openttd_rust_packet_send_uint16(p, ndebug, 0x1234);
-            openttd_rust_packet_send_uint32(p, ndebug, 0x5678_9ABC);
-            openttd_rust_packet_send_uint64(p, ndebug, 0xFEDC_BA98_7654_3210);
-            openttd_rust_packet_send_string(p, ndebug, b"release".as_ptr(), 7);
-            openttd_rust_packet_send_buffer(p, ndebug, [1, 2, 3].as_ptr(), 3);
-            openttd_rust_packet_prepare_to_send(p, services(), ndebug);
-            openttd_rust_packet_prepare_to_send(p, services(), ndebug);
+            openttd_rust_packet_send_bool(p, true);
+            openttd_rust_packet_send_uint8(p, 0xAB);
+            openttd_rust_packet_send_uint16(p, 0x1234);
+            openttd_rust_packet_send_uint32(p, 0x5678_9ABC);
+            openttd_rust_packet_send_uint64(p, 0xFEDC_BA98_7654_3210);
+            openttd_rust_packet_send_string(p, b"release".as_ptr(), 7);
+            openttd_rust_packet_send_buffer(p, [1, 2, 3].as_ptr(), 3);
+            openttd_rust_packet_prepare_to_send(p, services());
+            openttd_rust_packet_prepare_to_send(p, services());
             observe(p, &socket)
         };
         cases.push((String::from("writes"), writes));
         for length in [0, 1] {
             let socket = Socket::default();
-            let mut packet = read(&socket, &[6, 0, b'a', b'b', 0, b'c'], ndebug);
+            let mut packet = read(&socket, &[6, 0, b'a', b'b', 0, b'c']);
             let p = &raw mut packet;
             let output = unsafe {
                 let settings = setting(StringValidationSetting::ReplaceWithQuestionMark);
-                let text = recv_string(p, ndebug, length, settings);
+                let text = recv_string(p, length, settings);
                 format!(
                     "{} | {}",
                     String::from_utf8_lossy(&text),
@@ -1852,7 +1809,6 @@ mod comparison_tests {
         unsafe {
             openttd_rust_packet_init_send(
                 state.as_mut_ptr(),
-                asserts,
                 socket.handle(),
                 packet_type,
                 100,
@@ -1868,7 +1824,7 @@ mod comparison_tests {
         handler: &mut Handler,
     ) -> Result<(), Thrown> {
         unsafe {
-            openttd_rust_packet_begin_send(packet, asserts);
+            openttd_rust_packet_begin_send(packet);
             let mac = handler.mac_size()?;
             let mut frame = MaybeUninit::uninit();
             openttd_rust_packet_frame_abi(
@@ -1928,7 +1884,7 @@ mod comparison_tests {
         handler: &mut Handler,
     ) -> Result<PacketType, Thrown> {
         unsafe {
-            asserts(
+            crate::services_assert::native_check!(
                 (*packet).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type(),
             );
             let mac = handler.mac_size()?;
@@ -1948,7 +1904,7 @@ mod comparison_tests {
         for mode in 0..7 {
             for incoming in [false, true] {
                 let socket = Socket::default();
-                let mut packet = receive(socket.handle(), 20, 10, asserts);
+                let mut packet = receive(socket.handle(), 20, 10);
                 let p = &raw mut packet;
                 let mut events = Vec::new();
                 let mut calls = 0;
@@ -1966,8 +1922,8 @@ mod comparison_tests {
                         openttd_rust_packet_recv_uint8(p, services());
                     }
                     if mode == 5 {
-                        let mut other = receive(socket.handle(), 20, 4, asserts);
-                        let _ = transfer_in(&raw mut other, asserts, |_, _| Ok::<_, Thrown>(1));
+                        let mut other = receive(socket.handle(), 20, 4);
+                        let _ = transfer_in(&raw mut other, |_, _| Ok::<_, Thrown>(1));
                     }
                     Ok(match mode {
                         0 => 0,
@@ -1984,11 +1940,10 @@ mod comparison_tests {
                 };
                 let transferred = unsafe {
                     if incoming {
-                        transfer_in(p, asserts, callback)
+                        transfer_in(p, callback)
                     } else {
                         transfer_out_with_limit(
                             p,
-                            asserts,
                             |data, length| callback(data.cast_mut(), length),
                             limit,
                         )
@@ -2018,12 +1973,12 @@ mod comparison_tests {
                 let mut packet = if sending {
                     unsafe { native_outgoing(&socket, &mut handler, 7) }
                 } else {
-                    outgoing(&socket, 7, 100, asserts)
+                    outgoing(&socket, 7, 100)
                 };
                 let p = &raw mut packet;
                 let result = unsafe {
                     for byte in [9, 10, 11] {
-                        openttd_rust_packet_send_uint8(p, asserts, byte);
+                        openttd_rust_packet_send_uint8(p, byte);
                     }
                     handler.packet = p;
                     handler.mode = mode;
@@ -2044,11 +1999,11 @@ mod comparison_tests {
         for mac in [0, 3, 4] {
             let socket = Socket::default();
             let mut handler = Handler::new(mac);
-            let mut packet = outgoing(&socket, 1, 100, asserts);
+            let mut packet = outgoing(&socket, 1, 100);
             let p = &raw mut packet;
             let result = unsafe {
-                openttd_rust_packet_send_uint8(p, asserts, 2);
-                openttd_rust_packet_send_uint8(p, asserts, 3);
+                openttd_rust_packet_send_uint8(p, 2);
+                openttd_rust_packet_send_uint8(p, 3);
                 handler.packet = p;
                 native_prepare_to_read(p, &mut handler)
             };
@@ -2064,7 +2019,7 @@ mod comparison_tests {
 
     fn type_cases() -> Vec<(String, String)> {
         let socket = Socket::default();
-        let mut packet = read(&socket, &[6, 0, 0xAA, 0xBB, 0xCC, 0xDD], asserts);
+        let mut packet = read(&socket, &[6, 0, 0xAA, 0xBB, 0xCC, 0xDD]);
         let mut handler = Handler::new(1);
         handler.packet = &raw mut packet;
         let packet_type = unsafe { native_packet_type(handler.packet, &mut handler) };
@@ -2080,14 +2035,12 @@ mod comparison_tests {
 
     #[test]
     fn packet_bytes_cursors_and_strings_match_original() {
-        if crate::services_assert::isolate_test_check(
+        if crate::services_assert::isolate_test_record(
             "packet::comparison_tests::packet_bytes_cursors_and_strings_match_original",
-            asserts,
         ) {
             return;
         }
         let oracle = oracle::parse(ORACLE);
-        FAILED_ASSERTIONS.with(|failed| failed.set(0));
         assert_eq!(oracle::check(&oracle, "binary", binary_cases()), 4);
         assert_eq!(oracle::check(&oracle, "buffer", buffer_cases()), 4);
         assert_eq!(oracle::check(&oracle, "truncated", truncated_cases()), 4);
@@ -2102,7 +2055,7 @@ mod comparison_tests {
         assert_eq!(oracle::check(&oracle, "recv-bytes", recv_bytes_cases()), 3);
         assert_eq!(oracle::check(&oracle, "narrow", narrow_cases()), 2);
         assert_eq!(
-            FAILED_ASSERTIONS.with(Cell::get),
+            crate::services_assert::failure_count(),
             0,
             "the original O0 stream fails no assertion"
         );
@@ -2110,8 +2063,12 @@ mod comparison_tests {
 
     #[test]
     fn packet_transfer_and_native_handler_glue_match_original() {
+        if crate::services_assert::isolate_test_record(
+            "packet::comparison_tests::packet_transfer_and_native_handler_glue_match_original",
+        ) {
+            return;
+        }
         let oracle = oracle::parse(ORACLE);
-        FAILED_ASSERTIONS.with(|failed| failed.set(0));
         assert_eq!(oracle::check(&oracle, "transfer", transfer_cases()), 14);
         let mut crypto = crypto_cases();
         let strict = crypto.split_off(12);
@@ -2119,7 +2076,7 @@ mod comparison_tests {
         assert_eq!(oracle::check(&oracle, "strict-mac", strict), 3);
         assert_eq!(oracle::check(&oracle, "type", type_cases()), 1);
         assert_eq!(
-            FAILED_ASSERTIONS.with(Cell::get),
+            crate::services_assert::failure_count(),
             0,
             "the original O0 stream fails no assertion"
         );
@@ -2127,6 +2084,13 @@ mod comparison_tests {
 
     #[test]
     fn packet_release_assertion_paths_match_original() {
+        // NDEBUG (the O2 stream's asserts-off cases): a failed check crosses to an entry that
+        // returns, as the native one does with the assertion compiled out.
+        if crate::services_assert::isolate_test_record(
+            "packet::comparison_tests::packet_release_assertion_paths_match_original",
+        ) {
+            return;
+        }
         let oracle = oracle::parse(ORACLE);
         assert_eq!(
             oracle::check(&oracle, "asserts-off", asserts_off_cases()),

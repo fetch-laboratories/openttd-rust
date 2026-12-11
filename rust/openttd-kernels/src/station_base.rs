@@ -258,7 +258,6 @@ mod tests {
         }));
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
-            native_assert: record_assertion,
             ..crate::test_tables::MOVEMENT
         }));
         shared.movement = std::ptr::from_ref(movement);

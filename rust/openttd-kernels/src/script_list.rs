@@ -29,6 +29,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::ptr;
+use crate::services_assert::native_check;
 
 /// `MAX_VALUATE_OPS`: the number of ops a valuate or list filter function may consume.
 pub(crate) const MAX_VALUATE_OPS: SQInteger = 1_000_000;
@@ -557,7 +558,7 @@ impl List {
         let (sorter, list) = self.sorter();
         sorter.remove(list, item);
         let found = self.values.contains((value, item));
-        services_assert::native_check(found);
+        native_check!(found);
         self.values.remove((value, item));
         self.items.remove(&item);
     }
@@ -624,7 +625,7 @@ impl List {
         let (sorter, list) = self.sorter();
         sorter.remove(list, item);
         let found = self.values.contains((value_old, item));
-        services_assert::native_check(found);
+        native_check!(found);
         self.items.insert(item, value);
         self.values.set_value((value_old, item), value);
 

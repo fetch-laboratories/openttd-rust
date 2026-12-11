@@ -60,7 +60,7 @@ void openttd_rust_calendar_register(const OpenTTDNativeClockTimer *, const OpenT
 void openttd_rust_economy_register(const OpenTTDNativeClockTimer *, const OpenTTDEconomyClockPeriod *, const RustClockBinding *) noexcept;
 void openttd_rust_calendar_unregister(const OpenTTDNativeClockTimer *, OpenTTDClockPeriod) noexcept;
 void openttd_rust_economy_unregister(const OpenTTDNativeClockTimer *, OpenTTDEconomyClockPeriod) noexcept;
-void openttd_rust_calendar_change(const OpenTTDNativeClockTimer *, OpenTTDClockPeriod *, const RustClockBinding *, OpenTTDClockPeriod, void (*)(bool) noexcept) noexcept;
-void openttd_rust_economy_change(const OpenTTDNativeClockTimer *, OpenTTDEconomyClockPeriod *, const RustClockBinding *, OpenTTDEconomyClockPeriod, void (*)(bool) noexcept) noexcept;
+void openttd_rust_calendar_change(const OpenTTDNativeClockTimer *, OpenTTDClockPeriod *, const RustClockBinding *, OpenTTDClockPeriod) noexcept;
+void openttd_rust_economy_change(const OpenTTDNativeClockTimer *, OpenTTDEconomyClockPeriod *, const RustClockBinding *, OpenTTDEconomyClockPeriod) noexcept;
 }
 #endif

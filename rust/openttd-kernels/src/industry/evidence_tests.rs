@@ -358,7 +358,6 @@ fn tables() -> Tables {
     shared.map = crate::map_func::fixture::statics();
     shared.station_catchment = catchment;
     shared.movement = leak(crate::movement::MovementServices {
-        native_assert,
         ..crate::test_tables::MOVEMENT
     });
     let shared = leak(shared);

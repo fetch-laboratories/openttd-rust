@@ -65,6 +65,7 @@ use crate::transport_type::TransportType;
 use crate::tunnelbridge::get_tunnel_bridge_length;
 use crate::witness as w;
 use std::sync::atomic::{AtomicU32, Ordering};
+use crate::services_assert::native_assert;
 
 /// `TUNNEL_SOUND_FRAME`: frame when the 'enter tunnel' sound should be played. This is the
 /// second frame on a tile, so the sound is played shortly after entering the tunnel tile, while
@@ -360,10 +361,6 @@ impl<'a> Ctx<'a> {
 
 /// Shared readers and the native callees, each in the original's vocabulary.
 impl<'a> Ctx<'a> {
-    /// The native assertion of the shared header helpers.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        move |ok| self.world.check(ok)
-    }
     fn map(&self) -> Map {
         self.world.dimensions
     }
@@ -554,10 +551,8 @@ impl<'a> Ctx<'a> {
         tileh: &mut Slope,
         z: &mut i32,
     ) {
-        self.world.assert_with(|| {
-            bridge_piece == BridgePieces::BRIDGE_PIECE_NORTH
-                || bridge_piece == BridgePieces::BRIDGE_PIECE_SOUTH
-        });
+        native_assert!(self.world.assertions() => bridge_piece == BridgePieces::BRIDGE_PIECE_NORTH
+                || bridge_piece == BridgePieces::BRIDGE_PIECE_SOUTH);
 
         let f = get_bridge_foundation(*tileh, axis);
         *z = z.wrapping_add(self.apply_foundation_to_slope(f, tileh));
@@ -996,7 +991,7 @@ impl<'a> Ctx<'a> {
                 }
             }
 
-            let delta = self.map().offs_by_axis(direction, self.check());
+            let delta = self.map().offs_by_axis(direction);
             let mut tile = tile_start + delta;
             while tile != tile_end {
                 if self.world.tile_max_z(tile) > z_start {
@@ -1055,7 +1050,7 @@ impl<'a> Ctx<'a> {
 
         /* do the drill? */
         if flags.test(DoCommandFlag::Execute) {
-            let dir = axis_to_diag_dir(direction, self.check());
+            let dir = axis_to_diag_dir(direction);
 
             let c = self.company_get_if_valid(company);
             // `c->infrastructure`, resolved at its first access.
@@ -1083,7 +1078,7 @@ impl<'a> Ctx<'a> {
                         tile_end.base(),
                         owner.base(),
                         bridge_type,
-                        reverse_diag_dir(dir, self.check()),
+                        reverse_diag_dir(dir),
                         railtype,
                     );
                     self.set_tunnel_bridge_reservation(tile_start, pbs_reservation);
@@ -1161,7 +1156,7 @@ impl<'a> Ctx<'a> {
                         owner_road.base(),
                         owner_tram.base(),
                         bridge_type,
-                        reverse_diag_dir(dir, self.check()),
+                        reverse_diag_dir(dir),
                         road_rt,
                         tram_rt,
                     );
@@ -1178,7 +1173,7 @@ impl<'a> Ctx<'a> {
                     (self.s.make_aqueduct)(
                         tile_end.base(),
                         owner.base(),
-                        reverse_diag_dir(dir, self.check()),
+                        reverse_diag_dir(dir),
                     );
                     self.check_for_docking_tile(tile_start);
                     self.check_for_docking_tile(tile_end);
@@ -1192,14 +1187,14 @@ impl<'a> Ctx<'a> {
                 self.shared,
                 tile_start,
                 tile_end,
-                axis_to_diag_dir(direction, self.check()),
+                axis_to_diag_dir(direction),
                 z_start.cast_unsigned(),
             );
             self.dirty_company_infrastructure_windows(company);
         }
 
         if flags.test(DoCommandFlag::Execute) && transport_type == TransportType::TRANSPORT_RAIL {
-            let track = axis_to_track(direction, self.check());
+            let track = axis_to_track(direction);
             self.add_side_to_signal_buffer(tile_start, DiagDirection::INVALID_DIAGDIR, company);
             yapf_notify_track_layout_change(tile_start, track);
         }
@@ -1335,8 +1330,8 @@ impl<'a> Ctx<'a> {
          * cost before the loop will yield different costs depending on start-
          * position, because of increased-cost-by-length: 'cost += cost >> 3' */
 
-        let delta = self.map().tile_offs_by_diag_dir(direction, self.check());
-        let tunnel_in_way_dir = if diag_dir_to_axis(direction, self.check()) == Axis::AXIS_Y {
+        let delta = self.map().tile_offs_by_diag_dir(direction);
+        let tunnel_in_way_dir = if diag_dir_to_axis(direction) == Axis::AXIS_Y {
             if self.map().tile_x(start_tile) < self.map().max_x() / 2 {
                 DiagDirection::DIAGDIR_SW
             } else {
@@ -1412,7 +1407,7 @@ impl<'a> Ctx<'a> {
         cost.add_money(ret.money());
 
         /* slope of end tile must be complementary to the slope of the start tile */
-        if end_tileh != complement_slope(start_tileh, self.check()) {
+        if end_tileh != complement_slope(start_tileh) {
             w::hit(w::TB_TUNNEL_TERRAFORM);
             /* Mark the tile as already cleared for the terraform command.
              * Do this for all tiles (like trees), not only objects.
@@ -1428,11 +1423,10 @@ impl<'a> Ctx<'a> {
              * The entry is held by its index alone, so no dangling pointer to it is left
              * which could inadvertently be dereferenced.
              */
-            self.world
-                .assert_with(|| coa.index < crate::objects::cleared_object_areas_len());
+            native_assert!(self.world.assertions() => coa.index < crate::objects::cleared_object_areas_len());
             let coa_index = coa.index;
             // more than 2**32 cleared areas would be a bug in itself
-            self.world.assert_with(|| coa_index < u32::MAX as usize);
+            native_assert!(self.world.assertions() => coa_index < u32::MAX as usize);
 
             self.terraform_land(ret, flags, end_tile, end_tileh & start_tileh, false);
             crate::objects::restore_after_tunnel(coa);
@@ -1471,13 +1465,13 @@ impl<'a> Ctx<'a> {
                 (self.s.make_rail_tunnel)(
                     end_tile.base(),
                     company.base(),
-                    reverse_diag_dir(direction, self.check()),
+                    reverse_diag_dir(direction),
                     railtype,
                 );
                 self.add_side_to_signal_buffer(start_tile, DiagDirection::INVALID_DIAGDIR, company);
                 yapf_notify_track_layout_change(
                     start_tile,
-                    diag_dir_to_diag_track(direction, self.check()),
+                    diag_dir_to_diag_track(direction),
                 );
             } else {
                 if let Some(c) = &c {
@@ -1508,7 +1502,7 @@ impl<'a> Ctx<'a> {
                 (self.s.make_road_tunnel)(
                     end_tile.base(),
                     company.base(),
-                    reverse_diag_dir(direction, self.check()),
+                    reverse_diag_dir(direction),
                     road_rt,
                     tram_rt,
                 );
@@ -1652,7 +1646,7 @@ impl<'a> Ctx<'a> {
             if self.world.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL {
                 /* We first need to request values before calling DoClearSquare */
                 let dir = self.world.get_tunnel_bridge_direction(tile);
-                let track = diag_dir_to_diag_track(dir, self.check());
+                let track = diag_dir_to_diag_track(dir);
                 let owner = self.world.owner(tile);
 
                 let mut v = Handle::NONE;
@@ -1679,7 +1673,7 @@ impl<'a> Ctx<'a> {
                 self.do_clear_square(endtile);
 
                 /* cannot use INVALID_DIAGDIR for signal update because the tunnel doesn't exist anymore */
-                self.add_side_to_signal_buffer(tile, reverse_diag_dir(dir, self.check()), owner);
+                self.add_side_to_signal_buffer(tile, reverse_diag_dir(dir), owner);
                 self.add_side_to_signal_buffer(endtile, dir, owner);
 
                 yapf_notify_track_layout_change(tile, track);
@@ -1742,7 +1736,7 @@ impl<'a> Ctx<'a> {
         }
 
         let direction = self.world.get_tunnel_bridge_direction(tile);
-        let delta = self.map().tile_offs_by_diag_dir(direction, self.check());
+        let delta = self.map().tile_offs_by_diag_dir(direction);
 
         let mut t = std::ptr::null();
         let town_owner = TownOwner::new();
@@ -1794,7 +1788,7 @@ impl<'a> Ctx<'a> {
                 w::hit(w::TB_RESERVATION);
                 v = self.get_train_for_reservation(
                     tile,
-                    diag_dir_to_diag_track(direction, self.check()),
+                    diag_dir_to_diag_track(direction),
                 );
                 if v != Handle::NONE {
                     self.free_train_track_reservation(v);
@@ -1876,12 +1870,12 @@ impl<'a> Ctx<'a> {
                 /* cannot use INVALID_DIAGDIR for signal update because the bridge doesn't exist anymore */
                 self.add_side_to_signal_buffer(
                     tile,
-                    reverse_diag_dir(direction, self.check()),
+                    reverse_diag_dir(direction),
                     owner,
                 );
                 self.add_side_to_signal_buffer(endtile, direction, owner);
 
-                let track = diag_dir_to_diag_track(direction, self.check());
+                let track = diag_dir_to_diag_track(direction);
                 yapf_notify_track_layout_change(tile, track);
                 yapf_notify_track_layout_change(endtile, track);
 
@@ -2014,7 +2008,7 @@ impl<'a> Ctx<'a> {
                 DoCommandFlags::from_element(DoCommandFlag::Execute).set(DoCommandFlag::Bankrupt),
                 tile,
             );
-            self.world.assert_with(|| ret.ok());
+            native_assert!(self.world.assertions() => ret.ok());
         } else {
             /* In any other case, we can safely reassign the ownership to OWNER_NONE. */
             self.set_tile_owner(tile, Owner::NONE);
@@ -2037,7 +2031,7 @@ impl<'a> Ctx<'a> {
             && self.world.get_tunnel_bridge_transport_type(tile) != TransportType::TRANSPORT_WATER
         {
             let direction = self.world.get_tunnel_bridge_direction(tile);
-            let axis = diag_dir_to_axis(direction, self.check());
+            let axis = diag_dir_to_axis(direction);
             let (mut tileh_old, mut z_old) = self.world.tile_slope_z(tile);
 
             /* Check if new slope is valid for bridges in general (so we can safely call GetBridgeFoundation()) */
@@ -2075,7 +2069,7 @@ impl<'a> Ctx<'a> {
             return cost.zero();
         }
 
-        if axis != diag_dir_to_axis(self.world.get_tunnel_bridge_direction(tile), self.check())
+        if axis != diag_dir_to_axis(self.world.get_tunnel_bridge_direction(tile))
             && height > self.world.get_bridge_height(tile)
         {
             return cost.zero();

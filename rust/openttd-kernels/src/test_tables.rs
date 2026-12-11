@@ -374,7 +374,7 @@ pub(crate) const SHARED: crate::services::Services = crate::services::Services {
     // Fatal and diagnostic paths.
     bad_variant_access: unreachable0,
     fatal_error: unreachable2,
-    not_reached: unreachable0,
+    not_reached: unreachable3,
     yapf_rail_dump_state: unreachable2,
 };
 
@@ -446,7 +446,6 @@ pub(crate) const TOWN_LEAVES: crate::town::Leaves = crate::town::Leaves {
     house_count: unreachable0,
     build_bridge: unreachable5,
     build_tunnel: unreachable3,
-    assert_clear_house: unreachable1,
     houses: ptr::null(),
 };
 
@@ -577,7 +576,6 @@ pub(crate) const RAIL_MAP: crate::services::RailMapServices = crate::services::R
 /// `crate::signal::SignalServices` with every callback unreachable.
 pub(crate) const SIGNALS: crate::signal::SignalServices = crate::signal::SignalServices {
     assertions: false,
-    assert_condition: unreachable1,
 };
 
 /// `crate::landscape_cmd::LandscapeServices` with every callback unreachable.
@@ -789,7 +787,6 @@ pub(crate) const MOVEMENT: crate::movement::MovementServices = crate::movement::
     road_type_speed: unreachable1,
     road_kind: unreachable1,
     resolve: unreachable1,
-    native_assert: unreachable1,
     objects: ptr::null(),
     town: ptr::null(),
     industry_tiles: ptr::null(),

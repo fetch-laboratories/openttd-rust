@@ -15,6 +15,7 @@ use crate::strings_type::StringID;
 use crate::table::strings::STR_EMPTY;
 use std::marker::PhantomData;
 use std::ptr;
+use crate::services_assert::native_assert;
 
 /// Struct containing information relating to `NewGRF` classes for stations and airports.
 /// Its three members are shared with the C++ `NewGRFClass`, which reads them in place.
@@ -348,9 +349,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
     pub(crate) unsafe fn assign(spec: *mut T) {
         // SAFETY: The caller's contracts.
         let class_index = T::Index::from_index(unsafe { (T::services().class_index)(spec) });
-        crate::services_assert::assert_with(|| {
-            usize::from(class_index.index()) < Self::get_class_count() as usize
-        });
+        native_assert!(usize::from(class_index.index()) < Self::get_class_count() as usize);
         // SAFETY: The caller's contracts.
         unsafe { Self::get(class_index).insert(spec) };
     }
@@ -368,7 +367,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
                 (*registry).classes.len(),
             )
         };
-        crate::services_assert::assert_with(|| class_index < count);
+        native_assert!(class_index < count);
         // A build without assertions indexes past the end, as the original's
         // `classes[class_index]`.
         ClassRef {
@@ -843,11 +842,9 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
+    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
         }
-    }
 
     /// The indices `set_index` stores, in order.
     static SET_INDEX: Mutex<Vec<u16>> = Mutex::new(Vec::new());
@@ -903,8 +900,8 @@ mod tests {
     /// assertion.
     const SECOND_FAILURE_CODE: i32 = 87;
     const SECOND_FAILURE_MARKER: &str = "newgrf_class test: second failed assertion";
-    extern "C" fn two_failures(condition: bool) {
-        if !condition && FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed) == 1 {
+    extern "C" fn two_failures(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        if !false && FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed) == 1 {
             eprintln!("{SECOND_FAILURE_MARKER}");
             std::process::exit(SECOND_FAILURE_CODE);
         }

@@ -611,8 +611,8 @@ mod control_tests {
     extern "C" fn error_owner(_: *mut crate::services::CommandCost, owner: Owner) {
         log(format!("owner {}", owner.base()));
     }
-    extern "C" fn native_assert(condition: bool) {
-        FAILED.lock().unwrap().push(condition);
+    extern "C" fn native_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        FAILED.lock().unwrap().push(false);
     }
 
     fn leak<T>(value: T) -> &'static T {
@@ -1208,8 +1208,8 @@ mod startup_tests {
     extern "C" fn company_valid(id: u8) -> bool {
         id == ID && !FINANCES.get().is_null()
     }
-    extern "C" fn holds(condition: bool) {
-        assert!(condition);
+    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("a native assertion failed");
     }
     extern "C" fn command_post() -> &'static crate::command_post::Services {
         // SAFETY: Leaked by `services` for the test process.
@@ -1343,7 +1343,6 @@ mod startup_tests {
             rail_type_info: no_rail_type_info,
             rail_type_label: no_rail_label,
             movement: leak(crate::movement::MovementServices {
-                native_assert: holds,
                 ..MOVEMENT
             }),
             ..SHARED
@@ -2701,12 +2700,12 @@ mod evidence_tests {
     #[test]
     fn recompute_prices_of_an_unknown_difficulty_is_not_reached() {
         static COSTS: u8 = 3;
-        extern "C" fn not_reached() {
+        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
             eprintln!("{ENDED_MARKER}");
             std::process::exit(ENDED);
         }
-        extern "C" fn holds(condition: bool) {
-            assert!(condition);
+        extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("a native assertion failed");
         }
         if crate::services_assert::isolate_test_ends(
             "company::tests::evidence_tests::recompute_prices_of_an_unknown_difficulty_is_not_reached",
@@ -2827,8 +2826,8 @@ mod evidence_tests {
         zero,
         ..crate::test_tables::COMMAND_COSTS
     };
-    extern "C" fn holds(condition: bool) {
-        assert!(condition);
+    extern "C" fn holds(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("a native assertion failed");
     }
     extern "C" fn count() -> usize {
         (0..COUNT).filter(|&id| !finances_of(id).is_null()).count()
@@ -2946,7 +2945,6 @@ mod evidence_tests {
             shared,
             cost: &POST_COSTS,
             signals: leak(crate::signal::SignalServices {
-                assert_condition: holds,
                 ..crate::test_tables::SIGNALS
             }),
             shift_pressed: no,
@@ -3189,7 +3187,6 @@ mod evidence_tests {
             company: takeover_company,
             cost: &POST_COSTS,
             signals: leak(crate::signal::SignalServices {
-                assert_condition: holds,
                 ..crate::test_tables::SIGNALS
             }),
             ..COMMANDS

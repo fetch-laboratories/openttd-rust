@@ -266,10 +266,10 @@ mod tests {
     use super::{HouseZone, HouseZones};
 
     const NOT_REACHED_EXIT: i32 = 86;
-    extern "C" fn not_reached() {
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         std::process::exit(NOT_REACHED_EXIT);
     }
-    extern "C" fn no_assertion(_: bool) {}
+    extern "C" fn no_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
     extern "C" fn no_random(_: *mut std::ffi::c_void) -> u32 {
         unreachable!("no draw")
     }

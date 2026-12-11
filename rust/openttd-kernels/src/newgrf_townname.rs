@@ -20,6 +20,7 @@ use crate::strings_type::{SPECSTR_TOWNNAME_START, StringID};
 use crate::table::strings::{STR_NEWGRF_ERROR_INVALID_ID, STR_UNDEFINED};
 use std::ffi::c_void;
 use std::ptr;
+use crate::services_assert::native_assert;
 
 #[cfg(test)]
 mod evidence_tests;
@@ -167,7 +168,7 @@ pub(crate) unsafe fn grf_town_name_generate(
     if !t.is_null() {
         // SAFETY: The list does not change while the name is generated.
         let t = unsafe { &*t };
-        crate::services_assert::assert_with(|| usize::from(gen_) < t.styles.len());
+        native_assert!(usize::from(gen_) < t.styles.len());
         // C++ operator[] is unchecked when its native assertion is disabled.
         let id = unsafe { (*t.styles.as_ptr().add(usize::from(gen_))).id };
         random_part(builder, t, seed, id);

@@ -84,6 +84,7 @@ use crate::vehicle::{VehicleRef, VehicleServices, get_direction_towards, get_new
 use crate::vehicle_base::{VehState, VehStates, is_ground_vehicle};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use std::ptr::NonNull;
+use crate::services_assert::native_assert;
 
 /// Delay counter for considering the next disaster.
 // Process-wide, initialized without runtime construction. The game-state mutex serializes
@@ -268,10 +269,6 @@ impl<'a> Tables<'a> {
     /// game-state mutex, so the descriptor holds for the entry.
     fn world(&self) -> World<'a> {
         World::new(self.shared)
-    }
-    /// The native assertion.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        |ok| crate::movement::native_assert(self.shared, ok)
     }
     /// The vehicle resolver table.
     fn newgrf(&self) -> &'static crate::newgrf_vehicle::Services {
@@ -575,7 +572,6 @@ fn disaster_vehicle_new(
 )]
 fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32) {
     let world = t.world();
-    let check = t.check();
     let v = this.v;
     v.set_x_pos(x);
     v.set_y_pos(y);
@@ -588,15 +584,15 @@ fn update_position(t: &Tables<'_>, this: DisasterVehicle, x: i32, y: i32, z: i32
     if let Some(u) = this.next() {
         let max_x = (world.dimensions.max_x() * TILE_SIZE) as i32;
         let max_y = (Map::max_y(world.size_y()) * TILE_SIZE) as i32;
-        let safe_x = clamp(x, 0, max_x, check);
-        let mut safe_y = clamp(y.wrapping_sub(1), 0, max_y, check);
+        let safe_x = clamp(x, 0, max_x);
+        let mut safe_y = clamp(y.wrapping_sub(1), 0, max_y);
 
         u.v.set_x_pos(x);
         u.v.set_y_pos(
             y.wrapping_sub(1)
                 .wrapping_sub(z.wrapping_sub(t.get_slope_pixel_z(safe_x, safe_y)).max(0) >> 3),
         );
-        safe_y = clamp(u.v.y_pos(), 0, max_y, check);
+        safe_y = clamp(u.v.y_pos(), 0, max_y);
         u.v.set_z_pos(t.get_slope_pixel_z(safe_x, safe_y));
         u.v.set_direction(v.direction());
 
@@ -811,7 +807,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         let y = (map.tile_y(ufo.v.dest_tile()) * TILE_SIZE) as i32;
         if delta_sum(x, ufo.v.x_pos(), y, ufo.v.y_pos()) >= TILE_SIZE as i32 {
             ufo.v
-                .set_direction(get_direction_towards(ufo.v, x, y, t.check()));
+                .set_direction(get_direction_towards(ufo.v, x, y));
             fly(t, ufo);
             return true;
         }
@@ -871,11 +867,9 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         &t.scheduler().pool(),
         VehicleID::from_base(ufo.v.dest_tile().base()),
     );
-    crate::services_assert::assert_with(|| {
-        target.is_some_and(|target| {
+    native_assert!(target.is_some_and(|target| {
             target.vehicle_type() == VehicleType::VEH_ROAD && target.is_front_engine()
-        })
-    });
+        }));
     let target = target.expect("RoadVehicle::Get of the targeted road vehicle");
     let road = target.road();
 
@@ -891,7 +885,6 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         ufo.v,
         target.x_pos(),
         target.y_pos(),
-        t.check(),
     ));
     let gp = get_new_vehicle_pos(ufo.v, map);
 
@@ -1151,7 +1144,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         let x = (map.tile_x(v.v.dest_tile()) * TILE_SIZE + TILE_SIZE / 2) as i32;
         let y = (map.tile_y(v.v.dest_tile()) * TILE_SIZE + TILE_SIZE / 2) as i32;
         if delta_sum(v.v.x_pos(), x, v.v.y_pos(), y) >= 8 {
-            v.v.set_direction(get_direction_towards(v.v, x, y, t.check()));
+            v.v.set_direction(get_direction_towards(v.v, x, y));
 
             fly(t, v);
             return true;
@@ -1218,7 +1211,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         let x = (map.tile_x(v.v.dest_tile()) * TILE_SIZE) as i32;
         let y = (map.tile_y(v.v.dest_tile()) * TILE_SIZE) as i32;
         if delta_sum(x, v.v.x_pos(), y, v.v.y_pos()) >= TILE_SIZE as i32 {
-            v.v.set_direction(get_direction_towards(v.v, x, y, t.check()));
+            v.v.set_direction(get_direction_towards(v.v, x, y));
             fly(t, v);
             return true;
         }
@@ -1356,11 +1349,10 @@ fn disaster_tick_submarine(t: &Tables<'_>, v: DisasterVehicle) -> bool {
     }
 
     let world = t.world();
-    let check = t.check();
     let tile = v.v.tile()
         + world
             .dimensions
-            .tile_offs_by_diag_dir(dir_to_diag_dir(v.v.direction(), check), check);
+            .tile_offs_by_diag_dir(dir_to_diag_dir(v.v.direction()));
     if world.is_valid_tile(tile) {
         let trackbits =
             track_status_to_track_bits(crate::movement::table(t.shared).get_tile_track_status(
@@ -1383,7 +1375,6 @@ fn disaster_tick_submarine(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         } else {
             DirDiff::DIRDIFF_90LEFT
         },
-        check,
     ));
 
     true
@@ -1750,7 +1741,6 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                     let mut tile = unsafe { crate::industry::location_tile(i.owner) };
                     let step = map.tile_offs_by_diag_dir(
                         DiagDirection::from_underlying(gb(t.shared.random(), 0, 2) as u8),
-                        t.check(),
                     );
 
                     for _n in 0..30 {
@@ -1906,10 +1896,8 @@ pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryI
 /// target is about to be deleted, so make it head elsewhere.
 pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
     /* primary disaster vehicles that have chosen target */
-    crate::services_assert::assert_with(|| {
-        DisasterSubType::from_underlying(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO
-    });
-    crate::services_assert::assert_with(|| v.state() != 0);
+    native_assert!(DisasterSubType::from_underlying(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO);
+    native_assert!(v.state() != 0);
 
     /* Revert to target-searching */
     v.set_state(0);

@@ -34,7 +34,7 @@ use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
 use crate::rail_type::RailTypeLabel;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::sound_type::SoundID;
 use crate::timer_game_calendar::CalendarDate;
 use crate::vehicle_func::CustomVehicleSpriteNum;
@@ -361,12 +361,10 @@ pub(crate) fn rail_vehicle_change_info(
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
                 if rvi.visual_effect() == VisualEffect::VE_DEFAULT.to_underlying() {
-                    assert_with(|| {
-                        has_bit(
+                    native_assert!(has_bit(
                             rvi.visual_effect(),
                             VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
-                        )
-                    });
+                        ));
                     let mut visual_effect = rvi.visual_effect();
                     sb_u8(
                         &mut visual_effect,
@@ -769,12 +767,10 @@ pub(crate) fn road_vehicle_change_info(
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
                 if rvi.visual_effect() == VisualEffect::VE_DEFAULT.to_underlying() {
-                    assert_with(|| {
-                        has_bit(
+                    native_assert!(has_bit(
                             rvi.visual_effect(),
                             VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
-                        )
-                    });
+                        ));
                     let mut visual_effect = rvi.visual_effect();
                     sb_u8(
                         &mut visual_effect,
@@ -1056,12 +1052,10 @@ pub(crate) fn ship_vehicle_change_info(
                 // Avoid accidentally setting visual_effect to the default value
                 // Since bit 6 (disable effects) is set anyways, we can safely erase some bits.
                 if svi.visual_effect() == VisualEffect::VE_DEFAULT.to_underlying() {
-                    assert_with(|| {
-                        has_bit(
+                    native_assert!(has_bit(
                             svi.visual_effect(),
                             VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
-                        )
-                    });
+                        ));
                     let mut visual_effect = svi.visual_effect();
                     sb_u8(
                         &mut visual_effect,

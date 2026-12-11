@@ -16,6 +16,7 @@ use crate::newgrf_commons::StandardSpriteGroup;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use crate::services_assert::native_check;
 
 /// `NUM_LANDSCAPE`.
 pub const NUM_LANDSCAPE: usize = crate::landscape_type::NUM_LANDSCAPE as usize;
@@ -427,16 +428,10 @@ static FILES: GameState<BTreeMap<usize, FileSpecs>> = GameState::new(BTreeMap::n
 /// The native assertion policy used by the original spec accessors, installed at reset.
 static SHARED: GameState<*const crate::services::Services> = GameState::new(std::ptr::null());
 
-fn spec_index<T>(base: *mut T, id: u16, count: u16, assert: impl FnOnce(bool)) -> *mut T {
-    if id >= count {
-        assert(false);
-    }
+fn spec_index<T>(base: *mut T, id: u16, count: u16) -> *mut T {
+    native_check!(id < count);
     // With native assertions disabled, the original accessor adds no bounds rejection.
     base.wrapping_add(usize::from(id))
-}
-fn spec_assert(ok: bool) {
-    // SAFETY: production resets the specs with the process-lifetime shared table before use.
-    crate::movement::native_assert(unsafe { SHARED.table() }, ok);
 }
 /// `GetIndustrySpec`: accessor for array `_industry_specs`, including its native assertion
 /// policy.
@@ -445,7 +440,6 @@ pub(crate) fn get_industry_spec(thistype: IndustryType) -> *mut IndustrySpec {
         SPECS.get().cast(),
         u16::from(thistype.base()),
         u16::from(IndustryType::NUM_INDUSTRYTYPES.base()),
-        spec_assert,
     )
 }
 /// `GetIndustryTileSpec`: accessor for array `_industry_tile_specs`, including its native
@@ -455,7 +449,6 @@ pub(crate) fn get_industry_tile_spec(gfx: IndustryGfx) -> *mut IndustryTileSpec 
         TILES.get().cast(),
         gfx.base(),
         IndustryGfx::NUM_INDUSTRYTILES.base(),
-        spec_assert,
     )
 }
 /// `IndustrySpec::behaviour`, as its `IndustryBehaviours` wrapper.
@@ -628,21 +621,18 @@ mod tests {
         let base = values.as_mut_ptr();
         let mut assertions = 0;
         assert_eq!(
-            super::spec_index(base, 1, 2, |_| assertions += 1),
+            super::spec_index(base, 1, 2),
             base.wrapping_add(1)
         );
         assert_eq!(assertions, 0);
         // A returning native handler models WITH_ASSERT off; do not dereference the invalid pointer.
         assert_eq!(
-            super::spec_index(base, 2, 2, |ok| {
-                assert!(!ok);
-                assertions += 1;
-            }),
+            super::spec_index(base, 2, 2),
             base.wrapping_add(2)
         );
         assert_eq!(assertions, 1);
         assert_eq!(
-            super::spec_index(base, u16::MAX, 2, |_| {}),
+            super::spec_index(base, u16::MAX, 2),
             base.wrapping_add(usize::from(u16::MAX))
         );
     }

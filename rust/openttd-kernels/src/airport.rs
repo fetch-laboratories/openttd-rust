@@ -9,6 +9,7 @@
 
 use crate::direction_type::{DirDiff, Direction};
 use crate::tile_type::{TILE_SIZE, TileIndex};
+use crate::services_assert::native_assert;
 
 /* Some airport-related constants */
 
@@ -271,7 +272,6 @@ pub(crate) fn rotate_airport_moving_data(
     rotation: Direction,
     num_tiles_x: u32,
     num_tiles_y: u32,
-    check: impl Fn(bool),
 ) -> AirportMovingData {
     let mut amd = AirportMovingData {
         x: 0,
@@ -280,7 +280,6 @@ pub(crate) fn rotate_airport_moving_data(
         direction: crate::direction_func::change_dir(
             orig.direction,
             DirDiff::from_underlying(rotation.to_underlying()),
-            check,
         ),
     };
     let size_x = num_tiles_x.wrapping_mul(TILE_SIZE);
@@ -371,9 +370,7 @@ pub(crate) fn get_vehicle_pos_on_build(
     let mut i = 0_u32;
     loop {
         if TileIndex::from_base((s.hangar_tile)(st, i, spec)) == hangar_tile {
-            crate::services_assert::assert_with(|| {
-                (s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying()
-            });
+            native_assert!((s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying());
             return (s.fta_position)(apc, i);
         }
         i = i.wrapping_add(1);

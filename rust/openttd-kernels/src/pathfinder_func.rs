@@ -51,11 +51,11 @@ pub(crate) fn calc_closest_station_tile(
     /* we are going the aim for the x coordinate of the closest corner
      * but if we are between those coordinates, we will aim for our own x coordinate */
     let (min, max) = corner(map.dimensions.tile_x(ta.tile), ta.w);
-    let x = clamp_u(map.dimensions.tile_x(tile), min, max, |ok| map.check(ok));
+    let x = clamp_u(map.dimensions.tile_x(tile), min, max);
 
     /* same for y coordinate, see above comment */
     let (min, max) = corner(map.dimensions.tile_y(ta.tile), ta.h);
-    let y = clamp_u(map.dimensions.tile_y(tile), min, max, |ok| map.check(ok));
+    let y = clamp_u(map.dimensions.tile_y(tile), min, max);
 
     /* return the tile of our target coordinates */
     map.dimensions.tile_xy(x, y)

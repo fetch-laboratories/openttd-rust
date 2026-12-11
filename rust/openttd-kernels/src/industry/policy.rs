@@ -21,6 +21,7 @@ use crate::table::strings::{STR_LAST_STRINGID, STR_TOWN_NAME};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle_type::VehicleType;
 use std::ffi::c_void;
+use crate::services_assert::native_check;
 
 /// The result of `WhoCanServiceIndustry`: 0 if nobody can service the industry, 2 if the
 /// local company can service the industry, and 1 otherwise (only competitors can service the
@@ -131,7 +132,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
                 let st =
                     crate::station_base::station_get(o.destination().to_station_id(), airports)
                         .cast::<crate::station::BaseStation>();
-                crate::movement::native_assert(shared, !st.is_null());
+                native_check!(!st.is_null());
                 // Same cargo produced by industry is dropped here => not serviced by vehicle v
                 if o.unload_type() == OrderUnloadType::Unload && !c_accepts {
                     break;
@@ -208,7 +209,6 @@ pub(crate) fn is_tile_forest_industry(tile: TileIndex, s: &Services) -> bool {
         &world.types,
         tile,
         catchment.industry_by_id,
-        crate::movement::table(shared).native_assert,
     );
     let ind = (catchment.industry_owner)(shell);
     let spec = crate::industrytype::get_industry_spec(

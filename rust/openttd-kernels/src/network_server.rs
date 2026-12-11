@@ -13,6 +13,7 @@ use crate::network_socket::{self as socket, GameSocket};
 use crate::network_type::{ClientID, DestType, NetworkAction};
 use crate::services::ByteSpan;
 use crate::table::strings::STR_NULL;
+use crate::services_assert::native_assert;
 
 /// Status of a client, retaining every underlying byte.
 #[repr(transparent)]
@@ -122,7 +123,7 @@ pub(crate) unsafe fn new_company(
     c: *mut OpenTTDCompany,
     ci: ClientInfo,
 ) {
-    crate::services_assert::assert_with(|| !c.is_null());
+    native_assert!(!c.is_null());
 
     if !(f.command.company.network_server)() {
         return;

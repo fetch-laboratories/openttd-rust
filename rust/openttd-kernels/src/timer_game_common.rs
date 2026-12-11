@@ -28,6 +28,7 @@
 use crate::game_state::GameState;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
+use crate::services_assert::native_check;
 
 /// `TimerGame<T>::Month`: note, 0 based, i.e. 0 = January, 11 = December.
 pub type Month = u8;
@@ -681,7 +682,6 @@ fn change_registered_timer_period(
     period: *mut TPeriod,
     binding: *const Binding,
     new_period: TPeriod,
-    assert_valid: extern "C" fn(bool),
 ) {
     // Unregistration and re-registration is necessary because the period is used as the sort key
     // in base_timer_sorter
@@ -689,7 +689,7 @@ fn change_registered_timer_period(
     unregister_timer(registry, timer, unsafe { period.read() });
     // SAFETY: As above.
     unsafe { period.write(new_period) };
-    assert_valid(validate(registry, new_period));
+    native_check!(validate(registry, new_period));
     register_timer(registry, timer, period, binding, new_period);
 }
 
@@ -731,7 +731,6 @@ pub unsafe extern "C" fn openttd_rust_calendar_change(
     period: *mut TPeriod,
     binding: *const Binding,
     new_period: TPeriod,
-    assert_valid: extern "C" fn(bool),
 ) {
     change_registered_timer_period(
         // SAFETY: The module's contract: the timer set is serialised.
@@ -740,7 +739,6 @@ pub unsafe extern "C" fn openttd_rust_calendar_change(
         period,
         binding,
         new_period,
-        assert_valid,
     );
 }
 
@@ -782,7 +780,6 @@ pub unsafe extern "C" fn openttd_rust_economy_change(
     period: *mut TPeriod,
     binding: *const Binding,
     new_period: TPeriod,
-    assert_valid: extern "C" fn(bool),
 ) {
     change_registered_timer_period(
         // SAFETY: The module's contract: the timer set is serialised.
@@ -791,7 +788,6 @@ pub unsafe extern "C" fn openttd_rust_economy_change(
         period,
         binding,
         new_period,
-        assert_valid,
     );
 }
 

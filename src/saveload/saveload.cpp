@@ -145,7 +145,6 @@ static bool SlNativeFrame(F &&operation) noexcept
 
 static const OpenTTDSaveLoadServices _sl_services = {
 	.shared = &GetRustSharedServices(),
-	.native_assert = []([[maybe_unused]] bool ok) noexcept { assert(ok); },
 	.read = [](void *filter, uint8_t *buf, size_t len, size_t *read) noexcept { return SlNativeFrame([&] { *read = static_cast<LoadFilter *>(filter)->Read(buf, len); }); },
 	.write = [](void *filter, const uint8_t *buf, size_t len) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Write(const_cast<uint8_t *>(buf), len); }); },
 	.finish = [](void *filter) noexcept { return SlNativeFrame([&] { static_cast<SaveFilter *>(filter)->Finish(); }); },
@@ -443,7 +442,7 @@ static uint SlReadSimpleGamma()
 /** Write a gamma-encoded index or length. */
 static void SlWriteSimpleGamma(size_t i)
 {
-	openttd_rust_saveload_write_gamma(&_sl_services, i);
+	openttd_rust_saveload_write_gamma(i);
 }
 
 /** Return how many bytes used to encode a gamma value */

@@ -12,6 +12,7 @@ use crate::slope_type::Slope;
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 use crate::tile_type::TropicZone;
+use crate::services_assert::{native_assert, native_check};
 
 #[allow(clippy::inline_always)]
 #[inline(always)]
@@ -251,17 +252,12 @@ pub(crate) fn tile_height_outside_map(
         tiles,
         TileIndex::from_base(
             map.tile_xy(
-                crate::math::clamp(x, 0, map.max_x().cast_signed(), |ok| {
-                    let _ = tiles.check(ok);
-                })
+                crate::math::clamp(x, 0, map.max_x().cast_signed())
                 .cast_unsigned(),
                 crate::math::clamp(
                     y,
                     0,
                     crate::map_func::Map::max_y(height).cast_signed(),
-                    |ok| {
-                        let _ = tiles.check(ok);
-                    },
                 )
                 .cast_unsigned(),
             )
@@ -295,16 +291,13 @@ pub(crate) fn get_tile_pixel_slope_outside_map(
 
 impl TileTypeAccess {
     /// Run a header helper whose `None` is a failed precondition. The failure
-    /// retries with each source assertion dispatched to the native handler.
+    /// retries as a reporting reader, each source assertion reported through the native
+    /// policy.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn asserted<T>(
-        &self,
-        shared: &crate::services::Services,
-        read: impl Fn(&TileTypeAccess) -> Option<T>,
-    ) -> T {
+    pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
         read(self).unwrap_or_else(|| {
-            self.with_native_assert(crate::movement::table(shared).native_assert, read)
+            self.with_native_assert(read)
                 .expect("live map scalar")
         })
     }
@@ -315,9 +308,9 @@ impl crate::map_func::World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn owner(&self, t: TileIndex) -> crate::company_type::Owner {
-        self.assert_with(|| self.is_valid_tile(t));
-        self.assert_with(|| self.kind(t) != TileType::MP_HOUSE);
-        self.assert_with(|| self.kind(t) != TileType::MP_INDUSTRY);
+        native_assert!(self.assertions() => self.is_valid_tile(t));
+        native_assert!(self.assertions() => self.kind(t) != TileType::MP_HOUSE);
+        native_assert!(self.assertions() => self.kind(t) != TileType::MP_INDUSTRY);
         crate::company_type::CompanyID::from_base(crate::bitmath_func::gb(
             u32::from(Self::byte(self.types.m1(t))),
             0,
@@ -328,14 +321,14 @@ impl crate::map_func::World<'_> {
     /// industry or station tile.
     #[inline]
     pub(crate) fn get_animation_frame(&self, t: TileIndex) -> u8 {
-        self.assert_with(|| self.is_animation_tile_type(t));
+        native_assert!(self.assertions() => self.is_animation_tile_type(t));
         Self::byte(self.types.m7(t))
     }
     /// `SetAnimationFrame`: set a new animation frame. Requires a house, object, industry or
     /// station tile.
     #[inline]
     pub(crate) fn set_animation_frame(&self, t: TileIndex, frame: u8) {
-        self.assert_with(|| self.is_animation_tile_type(t));
+        native_assert!(self.assertions() => self.is_animation_tile_type(t));
         let _ = self.types.set_m7(t, frame);
     }
     /// The precondition `GetAnimationFrame` and `SetAnimationFrame` assert.
@@ -360,7 +353,7 @@ impl crate::map_func::World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
-        self.types.asserted(self.shared, read)
+        self.types.asserted(read)
     }
     /// `GetTilePixelSlope`.
     #[allow(clippy::inline_always)]
@@ -458,7 +451,7 @@ impl crate::map_func::World<'_> {
 pub(crate) fn tile_height_in(w: &crate::map_func::World<'_>, t: TileIndex) -> u32 {
     tile_height(&w.types, t).map_or_else(
         || {
-            w.check(false);
+            native_check!(false);
             0
         },
         |height| height as u32,
@@ -471,7 +464,7 @@ pub(crate) fn is_inner_tile(
     t: TileIndex,
     freeform_edges: impl FnOnce() -> bool,
 ) -> bool {
-    w.check(t < w.types.count());
+    native_check!(t < w.types.count());
     let map = w.dimensions;
     let x = map.tile_x(t);
     let y = map.tile_y(t);
@@ -482,8 +475,8 @@ pub(crate) fn is_inner_tile(
 /// `SetTileHeight`.
 #[allow(clippy::cast_possible_truncation)] // `tile.height() = height` stores the low byte.
 pub(crate) fn set_tile_height(w: &crate::map_func::World<'_>, t: TileIndex, height: u32) {
-    w.check(t < w.types.count());
-    w.check(height <= crate::tile_type::MAX_TILE_HEIGHT);
+    native_check!(t < w.types.count());
+    native_check!(height <= crate::tile_type::MAX_TILE_HEIGHT);
     let _ = w.types.set_height(t, height as u8);
 }
 /// `SetTileType`; the inner-tile assertion reads `freeform_edges` only in assertion builds.
@@ -494,12 +487,12 @@ pub(crate) fn set_tile_type(
     kind: TileType,
     freeform_edges: impl FnOnce() -> bool,
 ) {
-    w.check(t < w.types.count());
+    native_check!(t < w.types.count());
     /* VOID tiles (and no others) are exactly allowed at the lower left and right
      * edges of the map. If _settings_game.construction.freeform_edges is true,
      * the upper edges of the map are also VOID tiles. */
     if w.types.assertions() {
-        w.check(is_inner_tile(w, t, freeform_edges) == (kind != TileType::MP_VOID));
+        native_check!(is_inner_tile(w, t, freeform_edges) == (kind != TileType::MP_VOID));
     }
     let mut value = u32::from(crate::map_func::World::byte(w.types.kind(t)));
     crate::bitmath_func::sb(&mut value, 4, 4, u32::from(kind.to_underlying()));
@@ -517,7 +510,6 @@ mod tests {
         static ASSERTS: Cell<u32> = const { Cell::new(0) };
         static MOVEMENT: crate::movement::MovementServices = {
             let mut movement = crate::test_tables::MOVEMENT;
-            movement.native_assert = native_assert;
             movement
         };
     }
@@ -806,7 +798,6 @@ mod tests {
         static RELABELLED: Cell<Option<&'static crate::services::Services>> = const { Cell::new(None) };
         static RELABEL: crate::movement::MovementServices = {
             let mut movement = crate::test_tables::MOVEMENT;
-            movement.native_assert = relabel_padded_tile;
             movement
         };
     }

@@ -50,7 +50,7 @@ use crate::road::get_road_type_info;
 use crate::road_type::RoadType;
 use crate::script_event_types::ScriptEvent;
 use crate::services::{ByteSpan, CalendarYmd, CommandCost, Cost, RandomServices};
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::StringParameterData::Integer;
 use crate::strings_type::{EncodedString, StringID};
@@ -1024,7 +1024,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
 
     if e.r#type() == VehicleType::VEH_TRAIN {
         /* maybe make another rail type available */
-        assert_with(|| e.rail_veh_info().railtypes() != RailTypes::EMPTY);
+        native_assert!(e.rail_veh_info().railtypes() != RailTypes::EMPTY);
         let introduced = get_all_introduces_rail_types(s.shared(), e.rail_veh_info().railtypes());
         companies(s, |c| {
             (s.company.set_avail_railtypes)(
@@ -1038,7 +1038,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
         });
     } else if e.r#type() == VehicleType::VEH_ROAD {
         /* maybe make another road type available */
-        assert_with(|| e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
+        native_assert!(e.road_veh_info().roadtype() < RoadType::ROADTYPE_END);
         companies(s, |c| {
             (s.company.set_avail_roadtypes)(
                 c.company,

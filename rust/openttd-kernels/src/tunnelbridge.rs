@@ -26,7 +26,7 @@ pub(crate) fn mark_bridge_dirty_between(
     let world = World::new(s);
     let delta = world
         .dimensions
-        .tile_offs_by_diag_dir(direction, |ok| world.check(ok));
+        .tile_offs_by_diag_dir(direction);
     let mut t = begin;
     while t != end {
         (s.mark_dirty_height)(

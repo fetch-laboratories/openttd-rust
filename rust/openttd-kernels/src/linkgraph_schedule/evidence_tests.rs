@@ -168,7 +168,6 @@ fn new_job_pool() -> *mut PoolCore {
             set_index: unused_set_index,
             destroy: unused_destroy,
             post_destructor: unused_post_destructor,
-            assertion: unused_assertion,
         },
     ));
     // SAFETY: The fresh owner's descriptor, which nothing else borrows.
@@ -690,7 +689,7 @@ fn install() -> &'static Services {
     unsafe_code,
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
 )]
-fn install_with(not_reached: extern "C" fn()) -> &'static Services {
+fn install_with(not_reached: crate::services_assert::NotReached) -> &'static Services {
     // `_settings_game.linkgraph.recalc_interval`: two days.
     let settings: &'static _ = Box::leak(Box::new(crate::settings_type::SettingAddresses {
         recalc_interval: &4,
@@ -752,7 +751,6 @@ fn install_session(shared: &'static crate::services::Services, schedule: &'stati
         ..crate::test_tables::COMMAND_COSTS
     }));
     let signals: &'static _ = Box::leak(Box::new(crate::signal::SignalServices {
-        assert_condition: condition,
         ..crate::test_tables::SIGNALS
     }));
     let commands: &'static CommandServices = Box::leak(Box::new(CommandServices {
@@ -1036,11 +1034,9 @@ fn end_with_queues(expected: (usize, usize)) -> ! {
 /// does not hold ends on the native assertion with the schedule still empty.
 #[test]
 fn queue_asserts_the_graph_is_its_pool_slot() {
-    extern "C" fn check(condition: bool) {
-        if !condition {
+    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             end_with_queues((0, 0));
         }
-    }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::queue_asserts_the_graph_is_its_pool_slot",
         ENDED,
@@ -1075,12 +1071,10 @@ fn queue_asserts_the_graph_is_its_pool_slot() {
     reason = "sets a fixture pool's live extent and calls `Pool::Get` over it in place"
 )]
 fn pool_get_asserts_the_extent() {
-    extern "C" fn check(condition: bool) {
-        if !condition {
+    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             eprintln!("{ENDED_MARKER}");
             std::process::exit(ENDED);
         }
-    }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::pool_get_asserts_the_extent",
         ENDED,
@@ -1105,11 +1099,9 @@ fn pool_get_asserts_the_extent() {
 /// whose slot was emptied after it was queued ends on the native assertion, still queued.
 #[test]
 fn spawn_next_asserts_the_graph_is_its_pool_slot() {
-    extern "C" fn check(condition: bool) {
-        if !condition {
+    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             end_with_queues((1, 0));
         }
-    }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::spawn_next_asserts_the_graph_is_its_pool_slot",
         ENDED,
@@ -1145,15 +1137,15 @@ fn spawn_next_asserts_the_graph_is_its_pool_slot() {
     reason = "reads or writes the fixture's native shells, records, pools or statics in place"
 )]
 fn spawn_next_without_a_free_job_is_not_reached() {
-    extern "C" fn not_reached() {
+    extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
         if with(|f| f.trace.iter().any(|entry| entry[0] == 2)) {
             eprintln!("a job was made before NOT_REACHED");
             std::process::exit(1);
         }
         end_with_queues((0, 0));
     }
-    extern "C" fn check(condition: bool) {
-        assert!(condition, "no assertion fails before NOT_REACHED");
+    extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("no assertion fails before NOT_REACHED");
     }
     if crate::services_assert::isolate_test_ends(
         "linkgraph_schedule::evidence_tests::spawn_next_without_a_free_job_is_not_reached",

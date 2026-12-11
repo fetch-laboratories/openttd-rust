@@ -40,6 +40,7 @@ use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
 use crate::industrytype::{self, IndustrySpec};
+use crate::services_assert::native_check;
 #[repr(C)]
 pub struct Services {
     pub shared: &'static Shared,
@@ -57,9 +58,6 @@ impl Services {
     }
     fn vehicle_resolver(&self) -> &crate::newgrf_vehicle::Services {
         unsafe { &*((*self.commands().vehicle).newgrf)() }
-    }
-    fn check(&self) -> extern "C" fn(bool) {
-        crate::movement::table(self.shared).native_assert
     }
     fn map_access(&self) -> TileTypeAccess {
         crate::map_func::World::new(self.shared).types
@@ -79,16 +77,16 @@ struct NameInformation {
     indtypes: [bool; IndustryType::NUM_INDUSTRYTYPES.base() as usize],
 }
 impl NameInformation {
-    fn is_available(&self, str: StringID, s: &Services) -> bool {
-        (s.check())(is_inside_mm(
+    fn is_available(&self, str: StringID) -> bool {
+        native_check!(is_inside_mm(
             str.base() as usize,
             STR_SV_STNAME.base() as usize,
             STR_SV_STNAME_FALLBACK.base() as usize,
         ));
         !self.used_names[(str.base() - STR_SV_STNAME.base()) as usize]
     }
-    fn set_used(&mut self, str: StringID, s: &Services) {
-        (s.check())(is_inside_mm(
+    fn set_used(&mut self, str: StringID) {
+        native_check!(is_inside_mm(
             str.base() as usize,
             STR_SV_STNAME.base() as usize,
             STR_SV_STNAME_FALLBACK.base() as usize,
@@ -122,7 +120,7 @@ fn cmsa_mine(tile: TileIndex, m: &TileTypeAccess, s: &Services) -> bool {
     if m.read(tile) != TileType::MP_INDUSTRY {
         return false;
     }
-    let shell = get_industry_by_tile(m, tile, s.catchment.industry_by_id, s.check());
+    let shell = get_industry_by_tile(m, tile, s.catchment.industry_by_id);
     let owner = (s.catchment.industry_owner)(shell);
     let kind = crate::industry::industry_type(owner);
     /* No extractive industry */
@@ -204,7 +202,7 @@ fn station_name_information(
             if str == STR_SV_STNAME_FOREST {
                 str = STR_SV_STNAME_WOODS;
             }
-            sni.set_used(str, s);
+            sni.set_used(str);
         }
     }
     sni
@@ -236,7 +234,6 @@ pub(crate) fn generate_station_name(
             indtile,
             s.catchment.industry_by_id,
             s.catchment.industry_owner,
-            s.check(),
         );
         let indsp = Services::spec(indtype);
         if unsafe { (*indsp).station_name } == STR_UNDEFINED.base() {
@@ -244,8 +241,8 @@ pub(crate) fn generate_station_name(
         }
         /* In all cases if an industry that provides a name is found two of
          * the standard names will be disabled. */
-        sni.set_used(STR_SV_STNAME_OILFIELD, s);
-        sni.set_used(STR_SV_STNAME_MINES, s);
+        sni.set_used(STR_SV_STNAME_OILFIELD);
+        sni.set_used(STR_SV_STNAME_MINES);
         if sni.indtypes[usize::from(indtype.base())] {
             continue;
         }
@@ -266,12 +263,12 @@ pub(crate) fn generate_station_name(
         _ => None,
     };
     if let Some(name) = class_name
-        && sni.is_available(name, s)
+        && sni.is_available(name)
     {
         return name;
     }
     /* check mine? */
-    if sni.is_available(STR_SV_STNAME_MINES, s)
+    if sni.is_available(STR_SV_STNAME_MINES)
         && count_map_square_around(tile, map, size_y, freeform, |at| cmsa_mine(at, &m, s)) >= 2
     {
         return STR_SV_STNAME_MINES;
@@ -279,22 +276,22 @@ pub(crate) fn generate_station_name(
     /* check close enough to town to get central as name? */
     let town_xy = unsafe { crate::town::position((s.shared.town_owner)(town)) };
     if map.distance_max(tile, town_xy) < 8 {
-        if sni.is_available(STR_SV_STNAME, s) {
+        if sni.is_available(STR_SV_STNAME) {
             return STR_SV_STNAME;
         }
-        if sni.is_available(STR_SV_STNAME_CENTRAL, s) {
+        if sni.is_available(STR_SV_STNAME_CENTRAL) {
             return STR_SV_STNAME_CENTRAL;
         }
     }
     /* Check lakeside */
-    if sni.is_available(STR_SV_STNAME_LAKESIDE, s)
+    if sni.is_available(STR_SV_STNAME_LAKESIDE)
         && map.distance_from_edge(tile, size_y) < 20
         && count_map_square_around(tile, map, size_y, freeform, |at| cmsa_water(at, &m)) >= 5
     {
         return STR_SV_STNAME_LAKESIDE;
     }
     /* Check woods */
-    if sni.is_available(STR_SV_STNAME_WOODS, s)
+    if sni.is_available(STR_SV_STNAME_WOODS)
         && (count_map_square_around(tile, map, size_y, freeform, |at| cmsa_tree(at, &m)) >= 8
             || count_map_square_around(tile, map, size_y, freeform, |at| {
                 crate::industry::policy::is_tile_forest_industry(at, unsafe {
@@ -311,10 +308,10 @@ pub(crate) fn generate_station_name(
     /* check elevation compared to town */
     let z = crate::tile_map::get_tile_z(&m, tile, map.size_x(), size_y).unwrap();
     let z2 = crate::tile_map::get_tile_z(&m, town_xy, map.size_x(), size_y).unwrap();
-    if z < z2 && sni.is_available(STR_SV_STNAME_VALLEY, s) {
+    if z < z2 && sni.is_available(STR_SV_STNAME_VALLEY) {
         return STR_SV_STNAME_VALLEY;
     }
-    if z > z2 && sni.is_available(STR_SV_STNAME_HEIGHTS, s) {
+    if z > z2 && sni.is_available(STR_SV_STNAME_HEIGHTS) {
         return STR_SV_STNAME_HEIGHTS;
     }
     /* check direction compared to town */
@@ -323,14 +320,14 @@ pub(crate) fn generate_station_name(
     } else {
         [STR_SV_STNAME_NORTH, STR_SV_STNAME_EAST]
     } {
-        sni.set_used(name, s);
+        sni.set_used(name);
     }
     for name in if map.tile_y(tile) < map.tile_y(town_xy) {
         [STR_SV_STNAME_SOUTH, STR_SV_STNAME_EAST]
     } else {
         [STR_SV_STNAME_NORTH, STR_SV_STNAME_WEST]
     } {
-        sni.set_used(name, s);
+        sni.set_used(name);
     }
     /* Remaining station names that can be used when a more specific name has not been used. */
     let fallback_names = [
@@ -348,7 +345,7 @@ pub(crate) fn generate_station_name(
         STR_SV_STNAME_LOWER,
     ];
     for str in fallback_names {
-        if sni.is_available(str, s) {
+        if sni.is_available(str) {
             return str;
         }
     }
@@ -413,7 +410,7 @@ pub(crate) unsafe fn tile_loop_station(
             CargoType::INVALID_CARGO,
         );
     };
-    match m.asserted(s.shared, |m| crate::station_map::get_station_type(m, tile)) {
+    match m.asserted(|m| crate::station_map::get_station_type(m, tile)) {
         StationType::Airport => {
             crate::newgrf_airport::trigger_airport_tile_animation(
                 (crate::newgrf_station::stations(s.shared).as_station)(st),
@@ -450,7 +447,7 @@ pub(crate) unsafe fn tile_loop_station(
         StationType::Truck | StationType::Bus => trigger_road_stop_animation(),
         StationType::RoadWaypoint => {
             let on_snow_or_desert = || {
-                m.asserted(s.shared, |m| {
+                m.asserted(|m| {
                     crate::station_map::is_road_waypoint_on_snow_or_desert(m, tile)
                 })
             };
@@ -468,7 +465,7 @@ pub(crate) unsafe fn tile_loop_station(
                 _ => false,
             };
             if change {
-                m.asserted(s.shared, |m| {
+                m.asserted(|m| {
                     crate::station_map::toggle_road_waypoint_on_snow_or_desert(m, tile)
                 });
                 (s.shared.mark_dirty)(tile.base());
@@ -485,11 +482,11 @@ pub(crate) unsafe fn tile_loop_station(
             } else {
                 Roadside::Paved
             };
-            let cur_rs = m.asserted(s.shared, |m| {
+            let cur_rs = m.asserted(|m| {
                 crate::station_map::get_road_waypoint_roadside(m, tile)
             });
             if new_rs != cur_rs {
-                m.asserted(s.shared, |m| {
+                m.asserted(|m| {
                     crate::station_map::set_road_waypoint_roadside(
                         m,
                         tile,

@@ -658,12 +658,12 @@ mod comparison_tests {
         reason = "binds the native policy and calls the export as C++ does"
     )]
     fn industry_query_past_the_range_is_not_reached() {
-        extern "C" fn not_reached() {
+        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
             eprintln!("{ENDED_MARKER}");
             std::process::exit(ENDED);
         }
-        extern "C" fn check(condition: bool) {
-            assert!(condition, "no assertion fails before NOT_REACHED");
+        extern "C" fn check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("no assertion fails before NOT_REACHED");
         }
         if crate::services_assert::isolate_test_ends(
             "history::comparison_tests::industry_query_past_the_range_is_not_reached",

@@ -57,6 +57,7 @@ use crate::timer_game_common::calendar_date;
 use crate::town::resolver::{NativeTownHolder, TownHolder, TownScope};
 use crate::town_type::TownHandle;
 use std::{ffi::c_void, ptr};
+use crate::services_assert::native_assert;
 
 /// Maximum number of parts per station.
 pub(crate) const NUM_STATIONSSPECS_PER_STATION: usize = 255;
@@ -95,7 +96,7 @@ pub(crate) fn get_rail_tile_area(
             let axis = world.get_rail_station_axis(tile);
             let delta = world
                 .dimensions
-                .offs_by_axis(axis, |ok| crate::services_assert::check(ok));
+                .offs_by_axis(axis);
 
             let mut end = tile;
             while world.is_rail_station_tile(end + delta)
@@ -164,8 +165,8 @@ pub(crate) fn get_platform_info(
     if centred {
         x = x.wrapping_sub(platforms / 2);
         y = y.wrapping_sub(length / 2);
-        x = clamp(x, -8, 7, |ok| crate::services_assert::check(ok));
-        y = clamp(y, -8, 7, |ok| crate::services_assert::check(ok));
+        x = clamp(x, -8, 7);
+        y = clamp(y, -8, 7);
         sb(&mut retval, 0, 4, (y & 0xF) as u32);
         sb(&mut retval, 4, 4, (x & 0xF) as u32);
     } else {
@@ -230,7 +231,7 @@ fn find_rail_station_end(
     loop {
         let new_tile = world
             .dimensions
-            .tile_add(tile, delta, crate::map_func::native_check);
+            .tile_add(tile, delta);
 
         if !world.is_tile_type(new_tile, TileType::MP_STATION)
             || world.get_station_index(new_tile) != sid
@@ -356,7 +357,7 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
         let neighbour_tile = tile
             + world
                 .dimensions
-                .tile_offs_by_dir(dir[i], crate::map_func::native_check);
+                .tile_offs_by_dir(dir[i]);
         let trackbits = crate::track_func::track_status_to_track_bits(
             crate::movement::table(world.shared).get_tile_track_status_in_world(
                 world,
@@ -382,7 +383,6 @@ fn get_rail_continuation_info(world: &World<'_>, tile: TileIndex) -> u32 {
             if (trackbits
                 & crate::track_func::diagdir_reaches_tracks(
                     diagdir[i],
-                    crate::map_func::native_check,
                 ))
                 != crate::track_type::TrackBits::TRACK_BIT_NONE
             {
@@ -2022,7 +2022,7 @@ pub(crate) fn trigger_station_animation(
         TriggerArea::TA_PLATFORM, // PathReservation
     ];
 
-    crate::services_assert::assert_with(|| !st.is_null());
+    native_assert!(!st.is_null());
 
     let s = services();
     let shared = s.shared();
@@ -2111,7 +2111,7 @@ pub(crate) fn trigger_station_randomisation(
         TriggerArea::TA_PLATFORM,
     ];
 
-    crate::services_assert::assert_with(|| !st.is_null());
+    native_assert!(!st.is_null());
 
     let s = services();
     let shared = s.shared();

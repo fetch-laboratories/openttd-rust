@@ -50,6 +50,7 @@ use crate::witness;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::ptr;
+use crate::services_assert::native_assert;
 
 /// `ResolverObject::temp_store`.
 static TEMP_STORE: GameState<TemporaryStorageArray<0x110>> =
@@ -2103,7 +2104,7 @@ unsafe fn resolve_deterministic(
                 let lower = ranges.data.add(lower);
                 let low = (*lower).low;
                 if low <= value {
-                    services_assert::assert_with(|| low <= value && value <= (*lower).high);
+                    native_assert!(low <= value && value <= (*lower).high);
                     result = (*lower).result;
                 }
             }

@@ -15,7 +15,7 @@ pub(crate) mod refresh;
 use crate::cargotype::{CargoClass, CargoClasses};
 use crate::linkgraph_type::{DistributionType, NodeID};
 use crate::map_func::Map;
-use crate::services_assert::assert_with;
+use crate::services_assert::native_assert;
 use crate::station_type::StationID;
 use crate::timer_game_calendar::CalendarTime;
 use crate::timer_game_tick::DAY_TICKS;
@@ -195,7 +195,7 @@ impl DemandCalculator {
 
             let mut i = 0;
             while i < num_demands {
-                assert_with(|| !demands.is_empty());
+                native_assert!(!demands.is_empty());
                 let to_id = demands.pop_front().unwrap();
                 if from_id == to_id {
                     /* Only one node with supply and demand left */
@@ -214,7 +214,7 @@ impl DemandCalculator {
                         &job.nodes[usize::from(to_id.base())],
                     )
                     .cast_signed();
-                assert_with(|| supply > 0);
+                native_assert!(supply > 0);
 
                 let mut scaled_distance = self.base_distance;
                 if self.mod_dist > 0 {
@@ -243,7 +243,7 @@ impl DemandCalculator {
                         .wrapping_mul(DIVISOR_SCALE)
                         / self.base_distance.wrapping_mul(2),
                 );
-                assert_with(|| divisor >= DIVISOR_SCALE);
+                native_assert!(divisor >= DIVISOR_SCALE);
 
                 let mut demand_forw = 0_u32;
                 if divisor <= supply.wrapping_mul(DIVISOR_SCALE) {
@@ -695,12 +695,11 @@ impl MultiCommodityFlow {
         accuracy: u32,
         max_saturation: u32,
     ) -> u32 {
-        assert_with(|| job.node(node).unsatisfied_demand_to(to) > 0);
+        native_assert!(job.node(node).unsatisfied_demand_to(to) > 0);
         let mut flow = crate::math::clamp(
             (job.node(node).demand_to(to) / accuracy).cast_signed(),
             1,
             job.node(node).unsatisfied_demand_to(to).cast_signed(),
-            |ok| assert_with(|| ok),
         )
         .cast_unsigned();
         flow = Path::add_flow(path, flow, job, max_saturation);
@@ -890,7 +889,7 @@ impl MCF1stPass {
                 for dest in (0..size).map(NodeID::from_base) {
                     if job.node(source).unsatisfied_demand_to(dest) > 0 {
                         let path = paths[usize::from(dest.base())];
-                        assert_with(|| path.is_some());
+                        native_assert!(path.is_some());
                         let path = path.unwrap();
                         /* Generally only allow paths that don't exceed the
                          * available capacity. But if no demand has been assigned
@@ -1021,7 +1020,7 @@ impl FlowMapper {
                 }
                 let via = job.node(path.get_node()).base.station;
                 let origin = job.node(path.get_origin()).base.station;
-                assert_with(|| prev != via && via != origin);
+                native_assert!(prev != via && via != origin);
                 /* Mark all of the flow for local consumption at "first". */
                 job.node(path.get_node()).flows.add_flow(origin, via, flow);
                 if prev == origin {

@@ -95,7 +95,6 @@ private:
 			.set_index = [](void *, void *shell, size_t index) noexcept { static_cast<Titem *>(shell)->index = Tindex{static_cast<typename Tindex::BaseType>(index)}; },
 			.destroy = [](void *, void *shell) noexcept { delete static_cast<Titem *>(shell); },
 			.post_destructor = [](void *, size_t index) noexcept { Titem::PostDestructor(index); },
-			.assertion = [](void *, [[maybe_unused]] bool condition) noexcept { assert(condition); },
 		};
 		return openttd_rust_pool_new(&config, &ops);
 	}

@@ -1,21 +1,42 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Canonical native invariant check, following the native build assertion policy.
 //!
+//! A Rust site asserts with [`native_assert!`] or [`native_check!`], the forms of the
+//! original's `assert`. Only a failure crosses to C++, as the site's own predicate text,
+//! file and line, and the bound native entry applies the build's policy to it: the
+//! `AssertFailedError` report, the C library's assertion failure or nothing.
+//!
 //! `SHARED` holds null or a process-lifetime shared table whose `map` points to valid map
 //! statics with an initialized `assertions` flag at every read; a fixture that rebinds or
 //! writes those statics does so on the thread that reads them, or before any reader runs.
-//! `CHECK` holds only functions of the one `extern "C" fn(bool)` signature.
+//! `FAILED` holds only functions of the one [`Failed`] signature.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-extern "C" fn unbound(_: bool) {
+/// The native entry of a failed assertion: the predicate's text and the file, each as
+/// pointer and length, and the line. It returns where the build's policy continues.
+pub type Failed = extern "C" fn(*const u8, usize, *const u8, usize, u32);
+/// The native `NOT_REACHED` at a Rust site: the file as pointer and length, and the line.
+pub type NotReached = extern "C" fn(*const u8, usize, u32);
+
+/// The site of one assertion: its predicate as the compiler renders it, its file and line.
+pub(crate) struct Site {
+    /// `stringify!` of the predicate.
+    pub(crate) expression: &'static str,
+    /// `file!()` of the site.
+    pub(crate) file: &'static str,
+    /// `line!()` of the site.
+    pub(crate) line: u32,
+}
+
+extern "C" fn unbound(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
     std::process::abort();
 }
 static SHARED: AtomicPtr<crate::services::Services> = AtomicPtr::new(std::ptr::null_mut());
-static CHECK: AtomicPtr<()> = AtomicPtr::new(unbound as *mut ());
+static FAILED: AtomicPtr<()> = AtomicPtr::new(unbound as *mut ());
 
 /// Bind the native invariant policy before game/tool entries. A null shared
-/// pointer replaces only the assertion callback, preserving the fatal binding.
+/// pointer replaces only the failure entry, preserving the fatal binding.
 ///
 /// # Safety
 /// A non-null `shared` points to a process-lifetime shared table whose `map` points to
@@ -28,19 +49,19 @@ static CHECK: AtomicPtr<()> = AtomicPtr::new(unbound as *mut ());
 )]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_assert_bind(
-    check: extern "C" fn(bool),
+    failed: Failed,
     shared: *const crate::services::Services,
 ) {
     // SAFETY: this function's contract: a non-null `shared` is a process-lifetime shared
     // table meeting the module contract on its map statics.
     match unsafe { shared.as_ref() } {
         // SAFETY: as above.
-        Some(shared) => unsafe { bind(check, shared) },
-        None => bind_check(check),
+        Some(shared) => unsafe { bind(failed, shared) },
+        None => bind_failed(failed),
     }
 }
 
-/// Bind the native invariant policy: `shared`, then `check`.
+/// Bind the native invariant policy: `shared`, then `failed`.
 ///
 /// # Safety
 /// `shared.map` points to valid map statics whose `assertions` flag is initialized at
@@ -48,63 +69,142 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
 /// module contract requires of `SHARED`.
 #[allow(
     unsafe_code,
-    reason = "Publishes a table whose raw map pointer every later assert_with reads"
+    reason = "Publishes a table whose raw map pointer every later asserting() reads"
 )]
-unsafe fn bind(check: extern "C" fn(bool), shared: &'static crate::services::Services) {
+unsafe fn bind(failed: Failed, shared: &'static crate::services::Services) {
     SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
-    bind_check(check);
+    bind_failed(failed);
 }
 
-/// Replace only the assertion callback, preserving the fatal binding.
-fn bind_check(check: extern "C" fn(bool)) {
-    CHECK.store(check as *mut (), Ordering::Release);
+/// Replace only the failure entry, preserving the fatal binding.
+fn bind_failed(failed: Failed) {
+    FAILED.store(failed as *mut (), Ordering::Release);
 }
 
-/// `RustAssertCondition`; this leaf does not mutate Rust state.
+/// Cross one failure to the bound native entry; this leaf does not mutate Rust state.
 #[allow(
     unsafe_code,
-    reason = "Calls the bound function, stored type-erased in CHECK"
+    reason = "Calls the bound function, stored type-erased in FAILED"
 )]
-pub extern "C" fn check(condition: bool) {
-    // SAFETY: the module contract: `CHECK` holds only functions of this signature.
-    let check: extern "C" fn(bool) = unsafe { std::mem::transmute(CHECK.load(Ordering::Acquire)) };
-    check(condition);
+fn report(expression: &str, file: &str, line: u32) {
+    // SAFETY: the module contract: `FAILED` holds only functions of this signature.
+    let failed: Failed = unsafe { std::mem::transmute(FAILED.load(Ordering::Acquire)) };
+    failed(expression.as_ptr(), expression.len(), file.as_ptr(), file.len(), line);
 }
 
-/// `assert(condition)` on the process-wide native policy, for a header helper's `check`
-/// where the caller holds no table: only a failed condition crosses to the policy.
-#[inline]
-pub(crate) fn native_check(condition: bool) {
-    if !condition {
-        check(false);
-    }
+/// The failure of the assertion at `site`, handed to the native policy.
+#[cold]
+#[inline(never)]
+pub(crate) fn failed(site: &'static Site) {
+    report(site.expression, site.file, site.line);
 }
 
-/// `assert(condition)`: evaluate `condition` only where the native build asserts,
-/// and report a failure through `check`. Before the shared table is bound (tests
-/// and tools that bind only the callback) the condition is evaluated.
+/// The failure of `expression` at a caller's `location`, for a `#[track_caller]` helper
+/// whose site is the code that required it.
+#[cold]
+#[inline(never)]
+pub(crate) fn failed_at(expression: &'static str, location: &'static std::panic::Location<'static>) {
+    report(expression, location.file(), location.line());
+}
+
+/// Whether the process-wide policy evaluates an `assert`'s predicate: the bound map
+/// statics' flag, or true before the shared table is bound (tests and tools that bind
+/// only the failure entry).
 #[allow(
     unsafe_code,
     reason = "Reads the assertion policy from the map statics of the bound shared table"
 )]
-pub(crate) fn assert_with(condition: impl FnOnce() -> bool) {
+#[inline]
+pub(crate) fn asserting() -> bool {
     let shared = SHARED.load(Ordering::Acquire);
     // SAFETY: the module contract: a non-null `SHARED` is a process-lifetime shared
     // table whose map statics are valid, initialized and not written concurrently.
-    if (shared.is_null() || unsafe { (*(*shared).map).assertions }) && !condition() {
-        check(false);
-    }
+    shared.is_null() || unsafe { (*(*shared).map).assertions }
 }
 
-/// The canonical native `NOT_REACHED` operation, independent of assertion policy.
+/// The `static` [`Site`] of an assertion of `$predicate` at the macro's call.
+macro_rules! assertion_site {
+    ($predicate:expr $(,)?) => {{
+        static SITE: $crate::services_assert::Site = $crate::services_assert::Site {
+            expression: stringify!($predicate),
+            file: file!(),
+            line: line!(),
+        };
+        &SITE
+    }};
+}
+pub(crate) use assertion_site;
+
+/// The original's `assert(EXPR)`: `EXPR` is evaluated only where the native build
+/// asserts, and a failure crosses with this site.
+/// - `native_assert!(EXPR)` reads the process-wide policy;
+/// - `native_assert!(POLICY => EXPR)` reads a policy the body already holds, such as a
+///   map reader's or a table's `assertions` flag.
+macro_rules! native_assert {
+    ($policy:expr => $predicate:expr $(,)?) => {
+        if $policy && !($predicate) {
+            $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
+        }
+    };
+    ($predicate:expr $(,)?) => {
+        if $crate::services_assert::asserting() && !($predicate) {
+            $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
+        }
+    };
+}
+pub(crate) use native_assert;
+
+/// An `assert(EXPR)` whose predicate the Rust evaluates in every build: only a failure
+/// crosses, with this site, and the native entry applies the build's policy to it.
+/// - `native_check!(EXPR)` crosses on every failure;
+/// - `native_check!(POLICY => EXPR)` evaluates `EXPR`, then crosses only under `POLICY`;
+/// - `native_check!(in READER, EXPR)` is a map reader's check: it yields `None` where the
+///   reader does not report, so that the caller probes or retries.
+macro_rules! native_check {
+    (in $reader:expr, $predicate:expr $(,)?) => {
+        $reader.report(
+            $predicate,
+            $crate::services_assert::assertion_site!($predicate),
+        )
+    };
+    ($policy:expr => $predicate:expr $(,)?) => {{
+        let holds = $predicate;
+        if $policy && !holds {
+            $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
+        }
+    }};
+    ($predicate:expr $(,)?) => {
+        if !($predicate) {
+            $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
+        }
+    };
+}
+pub(crate) use native_check;
+
+/// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting
+/// its caller's file and line.
 #[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
+#[track_caller]
 pub(crate) fn not_reached() -> ! {
+    let location = std::panic::Location::caller();
     let shared = SHARED.load(Ordering::Acquire);
     if !shared.is_null() {
         // SAFETY: the module contract: a non-null `SHARED` is the process-lifetime shared table.
-        (unsafe { &*shared }.not_reached)();
+        (unsafe { &*shared }.not_reached)(
+            location.file().as_ptr(),
+            location.file().len(),
+            location.line(),
+        );
     }
     std::process::abort()
+}
+
+/// Call a table's own `NOT_REACHED` slot with its caller's file and line, for a body that
+/// reaches the slot of the table it was given rather than the process-wide one.
+#[track_caller]
+pub(crate) fn not_reached_through(slot: NotReached) {
+    let location = std::panic::Location::caller();
+    slot(location.file().as_ptr(), location.file().len(), location.line());
 }
 
 /// The native `std::bad_variant_access` that `std::get` throws on a variant holding
@@ -135,11 +235,73 @@ fn require_isolated_child() {
     );
 }
 
-/// Replace only the assertion callback for a Rust test; retain fatal dispatch.
+/// Replace only the failure entry for a Rust test; retain fatal dispatch.
 #[cfg(test)]
-pub(crate) fn bind_test_check(check: extern "C" fn(bool)) {
+pub(crate) fn bind_test_check(failed: Failed) {
     require_isolated_child();
-    bind_check(check);
+    bind_failed(failed);
+}
+
+/// One failed assertion as the native entry received it.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Failure {
+    /// The predicate's text.
+    pub(crate) expression: String,
+    /// The site's file.
+    pub(crate) file: String,
+    /// The site's line.
+    pub(crate) line: u32,
+}
+
+/// The failures [`record`] has received in this process, in order.
+#[cfg(test)]
+static FAILURES: std::sync::Mutex<Vec<Failure>> = std::sync::Mutex::new(Vec::new());
+
+/// A failure entry that records each failure and returns, as a build whose policy
+/// continues. Bound in an isolated child, where the test is the only one running.
+#[cfg(test)]
+#[allow(unsafe_code, reason = "Reads the text the failing site passes by pointer")]
+pub(crate) extern "C" fn record(
+    expression: *const u8,
+    expression_length: usize,
+    file: *const u8,
+    file_length: usize,
+    line: u32,
+) {
+    // SAFETY: a site passes its `static` text by pointer and length.
+    let text = |data, length| unsafe {
+        String::from_utf8_lossy(std::slice::from_raw_parts(data, length)).into_owned()
+    };
+    FAILURES.lock().unwrap().push(Failure {
+        expression: text(expression, expression_length),
+        file: text(file, file_length),
+        line,
+    });
+}
+
+/// The failures [`record`] has received so far, in order.
+#[cfg(test)]
+pub(crate) fn failures() -> Vec<Failure> {
+    FAILURES.lock().unwrap().clone()
+}
+
+/// The number of failures [`record`] has received so far.
+#[cfg(test)]
+pub(crate) fn failure_count() -> usize {
+    FAILURES.lock().unwrap().len()
+}
+
+/// Forget the failures [`record`] has received.
+#[cfg(test)]
+pub(crate) fn clear_failures() {
+    FAILURES.lock().unwrap().clear();
+}
+
+/// Run a test in an isolated child that binds [`record`]; see [`isolate_test_check`].
+#[cfg(test)]
+pub(crate) fn isolate_test_record(name: &str) -> bool {
+    isolate_test_check(name, record)
 }
 
 /// Bind the assertion callback and the shared table for a Rust test. The binding
@@ -156,7 +318,7 @@ pub(crate) fn bind_test_check(check: extern "C" fn(bool)) {
     reason = "The caller keeps the table's map statics live through every assertion"
 )]
 pub(crate) unsafe fn bind_test_policy(
-    check: extern "C" fn(bool),
+    failed: Failed,
     shared: &'static crate::services::Services,
 ) {
     require_isolated_child();
@@ -165,10 +327,10 @@ pub(crate) unsafe fn bind_test_policy(
         "a test binds a shared table with no map statics"
     );
     // SAFETY: this function's contract is `bind`'s.
-    unsafe { bind(check, shared) };
+    unsafe { bind(failed, shared) };
 }
 
-/// Bind `check` and a test shared table whose `NOT_REACHED` service is `not_reached` and whose
+/// Bind `failed` and a test shared table whose `NOT_REACHED` service is `not_reached` and whose
 /// map statics hold `assertions`: with it false, `assert_with` evaluates nothing, a Rust test's
 /// view of a build without assertions. The table and its statics are leaked for the rest of
 /// the process.
@@ -178,8 +340,8 @@ pub(crate) unsafe fn bind_test_policy(
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
 pub(crate) fn bind_test_table(
-    check: extern "C" fn(bool),
-    not_reached: extern "C" fn(),
+    failed: Failed,
+    not_reached: NotReached,
     assertions: bool,
 ) {
     let on = crate::map_func::fixture::statics();
@@ -200,20 +362,20 @@ pub(crate) fn bind_test_table(
         ..crate::test_tables::SHARED
     }));
     // SAFETY: The leaked statics are never written, so every read sees `assertions` set.
-    unsafe { bind_test_policy(check, shared) };
+    unsafe { bind_test_policy(failed, shared) };
 }
 
 /// Run a test with its native assertion policy in a separate process, so binding
 /// cannot race with parallel tests that deliberately replace the process-wide policy.
 /// Return true in the parent after the child has run and passed exactly one test;
-/// the child binds `check` and returns false to execute the existing test body.
+/// the child binds `failed` and returns false to execute the existing test body.
 /// libtest exits successfully when `name` matches no test, so the parent also
 /// reads the child's summary: a renamed test must fail, not pass having run nothing.
 #[cfg(test)]
-pub(crate) fn isolate_test_check(name: &str, check: extern "C" fn(bool)) -> bool {
+pub(crate) fn isolate_test_check(name: &str, failed: Failed) -> bool {
     const CHILD: &str = "OPENTTD_ASSERT_TEST_CHILD";
     if std::env::var(CHILD).ok().as_deref() == Some(name) {
-        bind_test_check(check);
+        bind_test_check(failed);
         return false;
     }
     let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -240,11 +402,9 @@ const ASSERT_EXIT_CODE: i32 = 86;
 const ASSERT_EXIT_MARKER: &str = "openttd-rust test: native assertion failed";
 
 #[cfg(test)]
-extern "C" fn exit_on_failure(condition: bool) {
-    if !condition {
-        eprintln!("{ASSERT_EXIT_MARKER}");
-        std::process::exit(ASSERT_EXIT_CODE);
-    }
+extern "C" fn exit_on_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+    eprintln!("{ASSERT_EXIT_MARKER}");
+    std::process::exit(ASSERT_EXIT_CODE);
 }
 
 /// Run a test in a separate process whose native assertion policy ends the
@@ -342,7 +502,7 @@ fn run_isolated_child(variable: &str, name: &str) -> (std::process::ExitStatus, 
 
 #[cfg(test)]
 mod tests {
-    extern "C" fn unused_check(_: bool) {}
+    extern "C" fn unused_check(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
 
     /// The parent test process has no marker, so the binder panics before binding.
     #[test]

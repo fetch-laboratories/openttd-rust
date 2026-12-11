@@ -97,7 +97,6 @@ pub enum Receive {
 pub unsafe fn send_packets(
     context: Context<'_>,
     closing: bool,
-    check: extern "C" fn(bool),
 ) -> Send {
     let Context {
         services: s,
@@ -118,7 +117,6 @@ pub unsafe fn send_packets(
         let Ok(result) = unsafe {
             packet::transfer_out_with_limit(
                 p,
-                check,
                 |data, amount| Ok::<_, Infallible>((s.send_bytes)(socket, data, amount)),
                 usize::MAX,
             )
@@ -170,7 +168,6 @@ pub unsafe extern "C" fn openttd_rust_tcp_send(
     s: &Services,
     socket: *mut NetworkTCPSocketHandler,
     closing: bool,
-    check: extern "C" fn(bool),
 ) -> Send {
     unsafe {
         send_packets(
@@ -179,7 +176,6 @@ pub unsafe extern "C" fn openttd_rust_tcp_send(
                 socket,
             },
             closing,
-            check,
         )
     }
 }
@@ -188,11 +184,10 @@ unsafe fn read_bytes(
     s: &Services,
     socket: *mut NetworkTCPSocketHandler,
     p: *mut State,
-    check: extern "C" fn(bool),
 ) -> Receive {
     while unsafe { (*p).remaining() } != 0 {
         let Ok(result) = unsafe {
-            packet::transfer_in(p, check, |data, amount| {
+            packet::transfer_in(p, |data, amount| {
                 Ok::<_, Infallible>((s.receive_bytes)(socket, data, amount))
             })
         };
@@ -228,7 +223,7 @@ unsafe fn read_bytes(
 /// `ReceivePacket` through completion of the bytes, before decryption/virtual close.
 /// # Safety
 /// Same live socket/record contract as `openttd_rust_tcp_send`.
-pub unsafe fn receive_packet(context: Context<'_>, check: extern "C" fn(bool)) -> Receive {
+pub unsafe fn receive_packet(context: Context<'_>) -> Receive {
     let Context {
         services: s,
         socket,
@@ -242,13 +237,12 @@ pub unsafe fn receive_packet(context: Context<'_>, check: extern "C" fn(bool)) -
             crate::network_config::TCP_MTU,
             packet::encoded_length_of_packet_size(),
             (s.base_socket)(socket),
-            check,
         );
         p = (s.receive_create)(socket, &raw mut value);
     }
     /* Read packet size */
     if !unsafe { (*p).has_packet_size_data() } {
-        let result = unsafe { read_bytes(s, socket, p, check) };
+        let result = unsafe { read_bytes(s, socket, p) };
         if result != Receive::Ready {
             return result;
         }
@@ -258,7 +252,7 @@ pub unsafe fn receive_packet(context: Context<'_>, check: extern "C" fn(bool)) -
         }
     }
     /* Read rest of packet */
-    unsafe { read_bytes(s, socket, p, check) }
+    unsafe { read_bytes(s, socket, p) }
 }
 
 /// Native positional shim; the module lifetime contract applies.
@@ -268,7 +262,6 @@ pub unsafe fn receive_packet(context: Context<'_>, check: extern "C" fn(bool)) -
 pub unsafe extern "C" fn openttd_rust_tcp_receive(
     s: &Services,
     socket: *mut NetworkTCPSocketHandler,
-    check: extern "C" fn(bool),
 ) -> Receive {
     unsafe {
         receive_packet(
@@ -276,7 +269,6 @@ pub unsafe extern "C" fn openttd_rust_tcp_receive(
                 services: s,
                 socket,
             },
-            check,
         )
     }
 }
@@ -476,7 +468,7 @@ mod tests {
                 writable,
                 ..Fixture::default()
             });
-            let sent = unsafe { openttd_rust_tcp_send(&services(), null_mut(), closing, check) };
+            let sent = unsafe { openttd_rust_tcp_send(&services(), null_mut(), closing) };
             assert_eq!(sent as u8, expected as u8);
             with(|f| {
                 assert_eq!((f.calls, f.logs, f.pops), (calls, logs, pops));
@@ -502,7 +494,7 @@ mod tests {
         let socket = std::ptr::dangling_mut::<NetworkTCPSocketHandler>();
         let s = services();
         assert_eq!(
-            unsafe { openttd_rust_tcp_receive(&s, socket, check) } as u8,
+            unsafe { openttd_rust_tcp_receive(&s, socket) } as u8,
             Receive::None as u8
         );
         with(|f| {
@@ -510,7 +502,7 @@ mod tests {
             f.read_limit = f.input.len();
         });
         assert_eq!(
-            unsafe { openttd_rust_tcp_receive(&s, socket, check) } as u8,
+            unsafe { openttd_rust_tcp_receive(&s, socket) } as u8,
             Receive::Ready as u8
         );
         with(|f| {
@@ -529,7 +521,7 @@ mod tests {
                 ..Fixture::default()
             });
             assert_eq!(
-                unsafe { openttd_rust_tcp_receive(&s, socket, check) } as u8,
+                unsafe { openttd_rust_tcp_receive(&s, socket) } as u8,
                 Receive::Close as u8
             );
         }

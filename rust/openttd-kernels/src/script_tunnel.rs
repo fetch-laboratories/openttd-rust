@@ -46,7 +46,7 @@ pub(crate) fn get_other_tunnel_end(w: &World<'_>, mut tile: TileIndex) -> TileIn
 
     let delta = w
         .dimensions
-        .tile_offs_by_diag_dir(direction, crate::map_func::native_check);
+        .tile_offs_by_diag_dir(direction);
     loop {
         tile += delta;
         if !w.is_valid_tile(tile) {
@@ -104,14 +104,13 @@ pub(crate) fn _build_tunnel_road1(
     road_bits: &mut RoadBits,
 ) -> TileIndex {
     /* Build the piece of road on the 'start' side of the tunnel */
-    let check = |ok| w.check(ok);
     let start = get_other_tunnel_end(w, end);
 
     let dir_1 = w.dimensions.diagdir_between_tiles(end, start);
-    let dir_2 = reverse_diag_dir(dir_1, check);
+    let dir_2 = reverse_diag_dir(dir_1);
 
-    *road_bits = crate::road_func::diag_dir_to_road_bits(dir_2, check);
-    start + w.dimensions.tile_offs_by_diag_dir(dir_1, check)
+    *road_bits = crate::road_func::diag_dir_to_road_bits(dir_2);
+    start + w.dimensions.tile_offs_by_diag_dir(dir_1)
 }
 
 /// `ScriptTunnel::_BuildTunnelRoad2`'s arguments after the native mode check: build the piece
@@ -123,14 +122,13 @@ pub(crate) fn _build_tunnel_road2(
     road_bits: &mut RoadBits,
 ) -> TileIndex {
     /* Build the piece of road on the 'end' side of the tunnel */
-    let check = |ok| w.check(ok);
     let start = get_other_tunnel_end(w, end);
 
     let dir_1 = w.dimensions.diagdir_between_tiles(end, start);
-    let dir_2 = reverse_diag_dir(dir_1, check);
+    let dir_2 = reverse_diag_dir(dir_1);
 
-    *road_bits = crate::road_func::diag_dir_to_road_bits(dir_1, check);
-    end + w.dimensions.tile_offs_by_diag_dir(dir_2, check)
+    *road_bits = crate::road_func::diag_dir_to_road_bits(dir_1);
+    end + w.dimensions.tile_offs_by_diag_dir(dir_2)
 }
 
 // The exports below are the native `ScriptTunnel` facade's shims: each builds the entry's

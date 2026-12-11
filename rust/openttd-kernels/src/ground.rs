@@ -39,6 +39,7 @@ use crate::slope_type::Slope;
 use crate::tile_type::{TileIndex, TileType, TropicZone};
 use crate::track_type::TrackBits;
 use crate::water_map::WaterClass;
+use crate::services_assert::native_assert;
 
 /// `CheckBuildAbove_Clear`: can always build above clear tiles.
 pub(crate) fn check_build_above_clear(out: crate::services::Cost<'_>) {
@@ -285,15 +286,12 @@ impl<'a> TileLoop<'a> {
         // SAFETY: the batch's table is immutable and lives for the process.
         unsafe { &*self.ground.clear }
     }
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        |ok| self.world.check(ok)
-    }
     /// `TileIndex + TileOffsByDiagDir(dir)`.
     fn neighbour(&self, tile: TileIndex, dir: DiagDirection) -> TileIndex {
         tile + self
             .world
             .dimensions
-            .tile_offs_by_diag_dir(dir, self.check())
+            .tile_offs_by_diag_dir(dir)
     }
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.s().mark_dirty)(tile.base());
@@ -319,10 +317,8 @@ fn update_fences(c: &TileLoop<'_>, clear: ClearTile<'_>) {
     let field = clear.field();
     // A present field proof is this assertion holding.
     if !field.is_proven() {
-        w.assert_with(|| {
-            w.is_tile_type(tile, TileType::MP_CLEAR)
-                && w.asserted(|m| is_clear_ground(m, tile, ClearGround::CLEAR_FIELDS))
-        });
+        native_assert!(w.assertions() => w.is_tile_type(tile, TileType::MP_CLEAR)
+                && w.asserted(|m| is_clear_ground(m, tile, ClearGround::CLEAR_FIELDS)));
     }
     let mut dirty = false;
 
@@ -629,7 +625,7 @@ pub(crate) fn tile_loop_track(c: &TileLoop<'_>, tile: TileIndex) {
                  * in other cases, use the highest part with track */
                 if w.is_plain_rail(tile) {
                     let track = w.get_track_bits(tile);
-                    let f = crate::movement::get_rail_foundation(slope, track, c.check());
+                    let f = crate::movement::get_rail_foundation(slope, track);
 
                     match f {
                         Foundation::FOUNDATION_NONE => {
@@ -1091,7 +1087,6 @@ mod tests {
         shared.map = crate::map_func::fixture::statics();
         let movement = Box::leak(Box::new(crate::movement::MovementServices {
             shared: std::ptr::from_ref(shared),
-            native_assert: record_assertion,
             ..crate::test_tables::MOVEMENT
         }));
         shared.movement = std::ptr::from_ref(movement);

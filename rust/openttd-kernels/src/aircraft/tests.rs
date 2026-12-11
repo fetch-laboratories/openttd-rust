@@ -35,7 +35,6 @@ fn shared() -> &'static Services {
     let mut shared = crate::test_tables::SHARED;
     shared.map = crate::map_func::fixture::statics();
     shared.movement = Box::leak(Box::new(crate::movement::MovementServices {
-        native_assert: record_check,
         ..crate::test_tables::MOVEMENT
     }));
     Box::leak(Box::new(shared))
@@ -96,9 +95,7 @@ fn rotate_airport_moving_data_follows_the_original_rotations() {
         (Direction::DIR_W, 32 - 5 - 1, 3, Direction::DIR_NW),
     ];
     for (rotation, x, y, direction) in cases {
-        let amd = crate::airport::rotate_airport_moving_data(orig, rotation, 2, 3, |ok| {
-            assert!(ok, "ChangeDir precondition");
-        });
+        let amd = crate::airport::rotate_airport_moving_data(orig, rotation, 2, 3);
         assert_eq!(
             amd,
             AirportMovingData {
@@ -124,7 +121,7 @@ fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
             flags: AirportMovingDataFlags::from_base(0),
             direction: Direction::DIR_N,
         };
-        let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1, |_| {});
+        let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1);
         // Reaching this line would mean the unreachable path returned.
         std::process::exit(0);
     }

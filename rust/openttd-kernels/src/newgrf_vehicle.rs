@@ -47,6 +47,7 @@ use crate::vehicle_base::{NewGRFCacheValidValues, VehState};
 use crate::vehicle_type::{VehicleID, VehicleRandomTrigger, VehicleRandomTriggers, VehicleType};
 use std::ffi::c_void;
 use std::ptr;
+use crate::services_assert::{native_assert, native_check};
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -879,7 +880,6 @@ fn years_since_original_base_year(year: crate::timer_game_calendar::CalendarYear
         year.base(),
         CalendarTime::ORIGINAL_BASE_YEAR.base(),
         CalendarTime::ORIGINAL_MAX_YEAR.base(),
-        services_assert::native_check,
     )
     .wrapping_sub(CalendarTime::ORIGINAL_BASE_YEAR.base()) as u32
 }
@@ -1105,7 +1105,7 @@ unsafe fn vehicle_get_variable(
             }
 
             let w = v.next();
-            services_assert::assert_with(|| w.is_some());
+            native_assert!(w.is_some());
             // SAFETY: An aircraft has its shadow.
             let w = unsafe { v.next_unchecked() };
             let altitude = clamp_to_u16(i64::from(v.z_pos().wrapping_sub(w.z_pos()))); // Aircraft height - shadow height
@@ -1139,14 +1139,13 @@ unsafe fn vehicle_get_variable(
 
             let u_p = v.previous();
             let u_n = v.next();
-            let check = services_assert::native_check;
             let f = match u_p {
                 None => DirDiff::DIRDIFF_SAME,
-                Some(u_p) => dir_difference(u_p.direction(), v.direction(), check),
+                Some(u_p) => dir_difference(u_p.direction(), v.direction()),
             };
             let b = match u_n {
                 None => DirDiff::DIRDIFF_SAME,
-                Some(u_n) => dir_difference(v.direction(), u_n.direction(), check),
+                Some(u_n) => dir_difference(v.direction(), u_n.direction()),
             };
             let t = change_dir_diff(f, b);
 
@@ -1369,12 +1368,11 @@ unsafe fn vehicle_get_variable(
 
             /* Get direction difference. */
             let prev = (parameter as i8).is_negative();
-            let check = services_assert::native_check;
             let mut ret = u32::from(
                 if prev {
-                    dir_difference(u.direction(), v.direction(), check)
+                    dir_difference(u.direction(), v.direction())
                 } else {
-                    dir_difference(v.direction(), u.direction(), check)
+                    dir_difference(v.direction(), u.direction())
                 }
                 .to_underlying(),
             );
@@ -2311,7 +2309,7 @@ unsafe fn vehicle_resolver_object_body(
             && let Some(v) = v
             && v.is_ground_vehicle()
         {
-            services_assert::assert_with(|| v.engine_type() == engine_type); // overrides make little sense with fake scopes
+            native_assert!(v.engine_type() == engine_type); // overrides make little sense with fake scopes
 
             /* For trains we always use cached value, except for callbacks because the override spriteset
              * to use may be different than the one cached. It happens for callback 0x15 (refit engine),
@@ -2523,7 +2521,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut NewGR
 
 /// `UsesWagonOverride`: check if a wagon is currently using a wagon override.
 pub(crate) fn uses_wagon_override(s: &Services, v: VehicleRef) -> bool {
-    services_assert::assert_with(|| v.vehicle_type() == VehicleType::VEH_TRAIN);
+    native_assert!(v.vehicle_type() == VehicleType::VEH_TRAIN);
     !crate::train::Handle::from_vehicle(v)
         .cached_override(s)
         .is_null()
@@ -2853,7 +2851,7 @@ fn do_trigger_vehicle_randomisation(
              * all the random-cargo wagons carry the same cargo,
              * i.e.), so we give them all the NEW_CARGO triggered
              * vehicle's portion of random bits. */
-            services_assert::native_check(first);
+            native_check!(first);
             do_trigger_vehicle_randomisation(
                 s,
                 v.first(),
@@ -2895,7 +2893,7 @@ fn do_trigger_vehicle_randomisation(
         VehicleRandomTrigger::AnyNewCargo => {
             /* Now pass the trigger recursively to the next vehicle
              * in chain. */
-            services_assert::native_check(!first);
+            native_check!(!first);
             if let Some(next) = v.next() {
                 do_trigger_vehicle_randomisation(s, next, trigger, base_random_bits, false);
             }
@@ -2929,7 +2927,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_randomise(
     v: *mut VehicleRecord,
     trigger: u8,
 ) {
-    services_assert::native_check(!v.is_null());
+    native_check!(!v.is_null());
     trigger_vehicle_randomisation(
         s,
         VehicleRef::of(v),
@@ -2990,9 +2988,7 @@ pub(crate) fn fill_newgrf_vehicle_cache(s: &Services, v: VehicleRef) {
     /* Make sure really all bits are set. */
     // SAFETY: The module's contract; a field-sized load.
     let cache_valid = unsafe { (*grf_cache).cache_valid };
-    services_assert::assert_with(|| {
-        u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1
-    });
+    native_assert!(u32::from(cache_valid) == (1 << NewGRFCacheValidValues::NCVV_END.to_underlying()) - 1);
 }
 
 /// `FillNewGRFVehicleCache`, for the C++ facade.

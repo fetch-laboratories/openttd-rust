@@ -28,6 +28,7 @@ use crate::station_type::{Station, StationID};
 use crate::tile_type::TileIndex;
 use crate::vehicle::VehicleRef;
 use crate::vehicle_base::VehicleRecord;
+use crate::services_assert::native_assert;
 
 /// Opaque live native `CargoPayment`; never dereferenced by Rust.
 #[repr(C)]
@@ -342,7 +343,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
         company,
         src,
     } = args;
-    crate::services_assert::assert_with(|| num_pieces > 0);
+    native_assert!(num_pieces > 0);
 
     let s = ctx.services;
     // SAFETY: The table names the immutable process-lifetime tables.

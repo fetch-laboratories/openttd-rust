@@ -55,7 +55,7 @@ pub fn initialize(position: usize, before_at_first: bool) -> AlternatingState {
 /// `AlternatingIterator::operator++` up to `Next()`'s iterator movement.
 pub fn advance(mut state: AlternatingState, size: usize) -> AlternatingStep {
     if state.position >= size {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     state.position += 1;
     let movement = if state.position < size {
@@ -146,3 +146,4 @@ pub extern "C" fn openttd_rust_alternating_compare(
 ) -> i8 {
     compare(left, right)
 }
+use crate::services_assert::native_check;

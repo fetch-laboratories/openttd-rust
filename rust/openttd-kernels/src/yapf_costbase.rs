@@ -17,19 +17,17 @@ use crate::track_type::Trackdir;
 /// tile yield an uphill penalty?
 #[inline]
 pub(crate) fn st_slope_cost(world: &World<'_>, tile: TileIndex, td: Trackdir) -> bool {
-    if is_diagonal_trackdir(td, |ok| world.check(ok)) {
+    if is_diagonal_trackdir(td) {
         if world.is_bridge_tile(tile) {
             /* it is bridge ramp, check if we are entering the bridge */
             if world.get_tunnel_bridge_direction(tile)
-                != trackdir_to_exitdir(td, |ok| world.check(ok))
+                != trackdir_to_exitdir(td)
             {
                 return false; // no, we are leaving it, no penalty
             }
             /* we are entering the bridge */
             let tile_slope = world.tile_slope(tile);
-            let axis = diag_dir_to_axis(world.get_tunnel_bridge_direction(tile), |ok| {
-                world.check(ok);
-            });
+            let axis = diag_dir_to_axis(world.get_tunnel_bridge_direction(tile));
             return !crate::bridge::has_bridge_flat_ramp(world.shared, tile_slope, axis);
         }
         /* not bridge ramp */
@@ -37,7 +35,7 @@ pub(crate) fn st_slope_cost(world: &World<'_>, tile: TileIndex, td: Trackdir) ->
             return false; // tunnel entry/exit doesn't slope
         }
         let tile_slope = world.tile_slope(tile);
-        return is_uphill_trackdir(tile_slope, td, |ok| world.check(ok)); // slopes uphill => apply penalty
+        return is_uphill_trackdir(tile_slope, td); // slopes uphill => apply penalty
     }
     false
 }

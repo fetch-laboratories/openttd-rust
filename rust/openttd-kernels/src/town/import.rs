@@ -128,7 +128,7 @@ impl ImportServices {
                 map.tile_xy(tile_x, (x_proportion * max_y) as u32)
             }
             _ => {
-                (s.not_reached)();
+                crate::services_assert::not_reached_through(s.not_reached);
                 TileIndex::from_base(0)
             }
         }

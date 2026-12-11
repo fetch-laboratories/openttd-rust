@@ -53,6 +53,7 @@ use crate::vehicle_transactions::{TransactionServices, build, rail, refit};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::services_assert::native_assert;
 
 /// The tables of the autoreplace bodies and the native bodies they call that are not ported.
 #[repr(C)]
@@ -213,9 +214,7 @@ pub(crate) fn check_autoreplace_validity(
     company: CompanyID,
 ) -> bool {
     let capabilities = w.capabilities;
-    crate::services_assert::assert_with(|| {
-        is_valid_id(capabilities, from) && is_valid_id(capabilities, to)
-    });
+    native_assert!(is_valid_id(capabilities, from) && is_valid_id(capabilities, to));
 
     let e_from = get(capabilities, from);
     let e_to = get(capabilities, to);
@@ -459,9 +458,7 @@ fn get_new_engine_type(
     c: *const OpenTTDCompany,
     always_replace: bool,
 ) -> EngineID {
-    crate::services_assert::assert_with(|| {
-        v.vehicle_type() != VehicleType::VEH_TRAIN || !v.is_articulated_part()
-    });
+    native_assert!(v.vehicle_type() != VehicleType::VEH_TRAIN || !v.is_articulated_part());
 
     let mut e = EngineID::INVALID;
 
@@ -691,7 +688,7 @@ fn build_replacement_vehicle(
                 cost.add(ret);
             });
         };
-        crate::services_assert::assert_with(|| cost.ok()); // This should be ensured by GetNewCargoTypeForReplace()
+        native_assert!(cost.ok()); // This should be ensured by GetNewCargoTypeForReplace()
     }
 
     /* Try to reverse the vehicle, but do not care if it fails as the new type might not be reversible */
@@ -913,7 +910,7 @@ fn copy_head_specific_things(
     /* Perform start/stop check whether the new vehicle suits newgrf restrictions etc. */
     if cost.ok() {
         /* Start the vehicle, might be denied by certain things */
-        crate::services_assert::assert_with(|| new_head.vehstatus().test(VehState::Stopped));
+        native_assert!(new_head.vehstatus().test(VehState::Stopped));
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
         // synchronous command bodies, as `with_cost` requires.
         unsafe {
@@ -963,9 +960,7 @@ fn replace_free_unit(
     nothing_to_do: &mut bool,
 ) {
     let old_v = train_from(*single_unit);
-    crate::services_assert::assert_with(|| {
-        !old_v.is_articulated_part() && !is_rear_dualheaded(old_v)
-    });
+    native_assert!(!old_v.is_articulated_part() && !is_rear_dualheaded(old_v));
     let base = w.build().refit.common.base;
     let newgrf = w.newgrf();
 
@@ -1088,7 +1083,7 @@ fn replace_chain(
     nothing_to_do: &mut bool,
 ) {
     let old_head = *chain;
-    crate::services_assert::assert_with(|| old_head.is_primary_vehicle());
+    native_assert!(old_head.is_primary_vehicle());
     let base = w.build().refit.common.base;
     let newgrf = w.newgrf();
     let execute = DoCommandFlags::from_element(DoCommandFlag::Execute);
@@ -1158,7 +1153,7 @@ fn replace_chain(
                 };
             }
 
-            crate::services_assert::assert_with(|| train_from(new_head).next_unit().is_none());
+            native_assert!(train_from(new_head).next_unit().is_none());
 
             /* Append engines to the new chain
              * We do this from back to front, so that the head of the temporary vehicle chain does not change all the time.
@@ -1223,7 +1218,7 @@ fn replace_chain(
              */
             if cost.ok() {
                 for it in replacements.iter().rev() {
-                    crate::services_assert::assert_with(|| last_engine.is_some());
+                    native_assert!(last_engine.is_some());
                     let append = it.get_vehicle();
 
                     if is_wagon(w, append.engine_type()) {
@@ -1266,7 +1261,7 @@ fn replace_chain(
                         }
                     } else {
                         /* We have reached 'last_engine', continue with the next engine towards the front */
-                        crate::services_assert::assert_with(|| last_engine == Some(append));
+                        native_assert!(last_engine == Some(append));
                         last_engine = last_engine.and_then(|v| train_from(v).previous_unit());
                     }
                 }
@@ -1274,10 +1269,8 @@ fn replace_chain(
 
             /* Sell superfluous new vehicles that could not be inserted. */
             if cost.ok() && wagon_removal {
-                crate::services_assert::assert_with(|| {
-                    u32::from(cached_total_length(new_head))
-                        <= u32::from(w.max_train_length()) * TILE_SIZE
-                });
+                native_assert!(u32::from(cached_total_length(new_head))
+                        <= u32::from(w.max_train_length()) * TILE_SIZE);
                 for it in replacements.iter_mut().skip(1) {
                     let Some(wagon) = it.new_veh else {
                         continue;
@@ -1286,7 +1279,7 @@ fn replace_chain(
                         break;
                     }
 
-                    crate::services_assert::assert_with(|| is_wagon(w, wagon.engine_type()));
+                    native_assert!(is_wagon(w, wagon.engine_type()));
 
                     /* Sell wagon */
                     // SAFETY: The body uses the temporary only within its call and hands its pointer only to
@@ -1294,7 +1287,7 @@ fn replace_chain(
                     unsafe {
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, execute, wagon);
-                            crate::services_assert::assert_with(|| ret.ok());
+                            native_assert!(ret.ok());
                         });
                     };
                     it.new_veh = None;
@@ -1379,7 +1372,7 @@ fn replace_chain(
                     };
                 }
 
-                crate::services_assert::assert_with(|| train_from(old_head).next_unit().is_none());
+                native_assert!(train_from(old_head).next_unit().is_none());
 
                 for it in replacements.iter().rev() {
                     // SAFETY: The body uses the temporary only within its call and hands its pointer only to
@@ -1394,7 +1387,7 @@ fn replace_chain(
                                 execute_autoreplace,
                                 false,
                             );
-                            crate::services_assert::assert_with(|| ret.ok());
+                            native_assert!(ret.ok());
                         });
                     };
                 }
@@ -1588,9 +1581,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
             return;
         }
 
-        crate::services_assert::assert_with(|| {
-            free_wagon || crate::vehicle_base::is_stopped_in_depot(v, physics)
-        });
+        native_assert!(free_wagon || crate::vehicle_base::is_stopped_in_depot(v, physics));
 
         /* We have to construct the new vehicle chain to test whether it is valid.
          * Vehicle construction needs random bits, so we have to save the random seeds
@@ -1637,7 +1628,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                     } else {
                         replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
                     }
-                    crate::services_assert::assert_with(|| ret.ok() && ret.money() == cost.money());
+                    native_assert!(ret.ok() && ret.money() == cost.money());
                 });
             };
         }

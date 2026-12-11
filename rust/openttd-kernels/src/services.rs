@@ -650,7 +650,7 @@ pub struct Services {
     /// Native `FatalErrorI` of a formatted message; it does not return.
     pub fatal_error: extern "C" fn(*const u8, usize),
     /// Native `NOT_REACHED`.
-    pub not_reached: extern "C" fn(),
+    pub not_reached: crate::services_assert::NotReached,
     /// The rail search's `DumpState`, from the words `rail_yapf.rs` encodes:
     /// the native `DumpTarget` and node and segment `Dump` templates, which
     /// #725 retires.
@@ -1335,7 +1335,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Fatal and diagnostic paths.
         bad_variant_access: crate::test_tables::unreachable0,
         fatal_error: crate::test_tables::unreachable2,
-        not_reached: crate::test_tables::unreachable0,
+        not_reached: crate::test_tables::unreachable3,
         yapf_rail_dump_state: crate::test_tables::unreachable2,
     }
 }

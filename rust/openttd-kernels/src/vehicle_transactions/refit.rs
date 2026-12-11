@@ -21,6 +21,7 @@ use crate::vehicle_type::VehicleID;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::{invalidate_window_classes_data, invalidate_window_data};
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::services_assert::native_assert;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -54,7 +55,7 @@ pub struct Services {
 impl Services {
     /// `NOT_REACHED()`: the native fatal error; it does not return.
     fn not_reached(&self) -> ! {
-        (self.common.base.shared.not_reached)();
+        crate::services_assert::not_reached_through(self.common.base.shared.not_reached);
         std::process::abort()
     }
     /// `v->GetEngine()`.
@@ -389,7 +390,7 @@ unsafe fn refit_vehicle(
             u.set_cargo_subtype(c.vehicles, result.subtype);
             if u.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                 let w = u.next();
-                crate::services_assert::assert_with(|| w.is_some());
+                native_assert!(w.is_some());
                 // The assertion above, or the original's dereference, guards the shadow.
                 let w = w.unwrap();
                 w.set_refit_cap(w.refit_cap().min(result.mail_capacity as u16));

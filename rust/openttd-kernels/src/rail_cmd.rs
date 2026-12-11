@@ -84,6 +84,7 @@ use crate::vehicle_type::VehicleType;
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
 use crate::witness as w;
+use crate::services_assert::native_assert;
 
 /// `MakeRoadNormal`'s arguments when a level crossing is removed. `MakeRoadNormal` stays a
 /// native map writer; class types cross as their base integers.
@@ -385,10 +386,6 @@ impl<'a> Ctx<'a> {
             pbs: Pbs::acquire(shared),
         }
     }
-    /// The native assertion of the shared header helpers.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        move |ok| self.world.check(ok)
-    }
     /// A native `CommandCost` local to the call of `body`.
     fn with_cost<T>(&self, body: impl for<'c> FnOnce(Cost<'c>) -> T) -> T {
         // SAFETY: the result lives only for the synchronous body.
@@ -535,7 +532,7 @@ impl<'a> Ctx<'a> {
     /// All track bits interact except parallel `TRACK_BIT_HORZ` or `TRACK_BIT_VERT`.
     /// Writes a succeeded command (no train found), or a failed command (a train was found).
     fn ensure_no_train_on_track(&self, out: Cost<'_>, tile: TileIndex, track: Track) {
-        let rail_bits = track_to_track_bits(track, self.check());
+        let rail_bits = track_to_track_bits(track);
         self.command.no_train(out.0, tile, rail_bits);
     }
 
@@ -581,7 +578,7 @@ impl<'a> Ctx<'a> {
             return out.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
         }
 
-        let f_new = get_rail_foundation(tileh, rail_bits | existing, self.check());
+        let f_new = get_rail_foundation(tileh, rail_bits | existing);
 
         /* check track/slope combination */
         if f_new == Foundation::FOUNDATION_INVALID
@@ -590,7 +587,7 @@ impl<'a> Ctx<'a> {
             return out.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
         }
 
-        let f_old = get_rail_foundation(tileh, existing, self.check());
+        let f_old = get_rail_foundation(tileh, existing);
         out.set(if f_new == f_old {
             0
         } else {
@@ -620,7 +617,7 @@ impl<'a> Ctx<'a> {
         }
 
         let tileh = self.world.tile_slope(tile);
-        let trackbit = track_to_track_bits(track, self.check());
+        let trackbit = track_to_track_bits(track);
 
         'switch: {
             match self.world.kind(tile) {
@@ -662,7 +659,7 @@ impl<'a> Ctx<'a> {
                     if self.world.has_signals(tile)
                         && tracks_overlap(
                             self.world.get_track_bits(tile)
-                                | track_to_track_bits(track, self.check()),
+                                | track_to_track_bits(track),
                         )
                     {
                         /* If adding the new track causes any overlap, all signals must be removed first */
@@ -1006,7 +1003,7 @@ impl<'a> Ctx<'a> {
         if !is_valid_track(track) {
             return cost.error(StringID::INVALID_STRING_ID);
         }
-        let trackbit = track_to_track_bits(track, self.check());
+        let trackbit = track_to_track_bits(track);
 
         /* Need to read tile owner now because it may change when the rail is removed
          * Also, in case of floods, _current_company != owner
@@ -1191,7 +1188,7 @@ impl<'a> Ctx<'a> {
 
         if flags.test(DoCommandFlag::Execute) {
             /* if we got that far, 'owner' variable is set correctly */
-            crate::services_assert::assert_with(|| (self.shared.company_valid)(owner.base()));
+            native_assert!((self.shared.company_valid)(owner.base()));
 
             self.mark_tile_dirty_by_tile(tile);
             if crossing {
@@ -1230,7 +1227,7 @@ impl<'a> Ctx<'a> {
         let ex = self.map().tile_x(end).cast_signed();
         let ey = self.map().tile_y(end).cast_signed();
 
-        if !is_valid_track(trackdir_to_track(*trackdir, self.check())) {
+        if !is_valid_track(trackdir_to_track(*trackdir)) {
             return false;
         }
 
@@ -1243,7 +1240,7 @@ impl<'a> Ctx<'a> {
         let mut delta_x = i32::from(TRACKDELTA[usize::from(trackdir.to_underlying())].x);
         let mut delta_y = i32::from(TRACKDELTA[usize::from(trackdir.to_underlying())].y);
 
-        if !is_diagonal_trackdir(*trackdir, self.check()) {
+        if !is_diagonal_trackdir(*trackdir) {
             delta_x += i32::from(TRACKDELTA[usize::from(trackdir.to_underlying() ^ 1)].x);
             delta_y += i32::from(TRACKDELTA[usize::from(trackdir.to_underlying() ^ 1)].y);
         }
@@ -1266,7 +1263,7 @@ impl<'a> Ctx<'a> {
 
         /* (for diagonal tracks, this is already made sure of by above test), but:
          * for non-diagonal tracks, check if the start and end tile are on 1 line */
-        if !is_diagonal_trackdir(*trackdir, self.check()) {
+        if !is_diagonal_trackdir(*trackdir) {
             delta_x = i32::from(TRACKDELTA[usize::from(trackdir.to_underlying())].x);
             delta_y = i32::from(TRACKDELTA[usize::from(trackdir.to_underlying())].y);
             if dx.abs() != dy.abs() && dx.abs() + delta_y.abs() != dy.abs() + delta_x.abs() {
@@ -1304,7 +1301,7 @@ impl<'a> Ctx<'a> {
             return total_cost.error(StringID::INVALID_STRING_ID);
         }
 
-        let mut trackdir = track_to_trackdir(track, self.check());
+        let mut trackdir = track_to_trackdir(track);
 
         if !self.validate_auto_drag(&mut trackdir, tile, end_tile) {
             return total_cost.error(StringID::INVALID_STRING_ID);
@@ -1324,7 +1321,7 @@ impl<'a> Ctx<'a> {
                     flags,
                     CmdRemoveSingleRail {
                         tile,
-                        track: trackdir_to_track(trackdir, self.check()),
+                        track: trackdir_to_track(trackdir),
                     },
                 );
             } else {
@@ -1334,7 +1331,7 @@ impl<'a> Ctx<'a> {
                     CmdBuildSingleRail {
                         tile,
                         railtype,
-                        track: trackdir_to_track(trackdir, self.check()),
+                        track: trackdir_to_track(trackdir),
                         auto_remove_signals,
                     },
                 );
@@ -1373,7 +1370,7 @@ impl<'a> Ctx<'a> {
                 .to_tile_index_diff(TRACKDELTA[usize::from(trackdir.to_underlying())]);
 
             /* toggle railbit for the non-diagonal tracks */
-            if !is_diagonal_trackdir(trackdir, self.check()) {
+            if !is_diagonal_trackdir(trackdir) {
                 trackdir = Trackdir::from_underlying(toggle_bit8(&mut trackdir.to_underlying(), 0));
             }
         }
@@ -1493,7 +1490,7 @@ impl<'a> Ctx<'a> {
                 DiagDirection::INVALID_DIAGDIR,
                 self.current_company(),
             );
-            yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir, self.check()));
+            yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir));
         }
 
         cost.add_money(crate::company::price(Price::PR_BUILD_DEPOT_TRAIN));
@@ -1612,7 +1609,7 @@ impl<'a> Ctx<'a> {
          * to redo it later on. */
         if self
             .pbs
-            .has_reserved_tracks(tile, track_to_track_bits(track, self.check()))
+            .has_reserved_tracks(tile, track_to_track_bits(track))
         {
             v = self.pbs.get_train_for_reservation(tile, track);
             if v != Handle::NONE {
@@ -1861,7 +1858,7 @@ impl<'a> Ctx<'a> {
         if tracks_overlap(trackdir_bits_to_track_bits(trackdirbits)) {
             return false;
         }
-        trackdirbits &= trackdir_reaches_trackdirs(*trackdir, self.check());
+        trackdirbits &= trackdir_reaches_trackdirs(*trackdir);
 
         /* No track bits, must stop */
         if trackdirbits == TrackdirBits::TRACKDIR_BIT_NONE {
@@ -1869,7 +1866,7 @@ impl<'a> Ctx<'a> {
         }
 
         /* Get the first track dir */
-        *trackdir = remove_first_trackdir(&mut trackdirbits, self.check());
+        *trackdir = remove_first_trackdir(&mut trackdirbits);
 
         /* Any left? It's a junction so we stop */
         if trackdirbits != TrackdirBits::TRACKDIR_BIT_NONE {
@@ -1884,7 +1881,7 @@ impl<'a> Ctx<'a> {
                 if !remove
                     && self
                         .world
-                        .has_signal_on_track(*tile, trackdir_to_track(*trackdir, self.check()))
+                        .has_signal_on_track(*tile, trackdir_to_track(*trackdir))
                 {
                     return false;
                 }
@@ -1903,7 +1900,7 @@ impl<'a> Ctx<'a> {
                     return false;
                 }
                 if self.world.get_tunnel_bridge_direction(*tile)
-                    != trackdir_to_exitdir(*trackdir, self.check())
+                    != trackdir_to_exitdir(*trackdir)
                 {
                     return false;
                 }
@@ -1956,12 +1953,12 @@ impl<'a> Ctx<'a> {
         /* Interpret signal_density as the logical length of said amount of tiles in X/Y direction. */
         signal_density = signal_density.wrapping_mul(TILE_AXIAL_DISTANCE.cast_signed());
 
-        let mut trackdir = track_to_trackdir(track, self.check());
+        let mut trackdir = track_to_trackdir(track);
         if !self.validate_auto_drag(&mut trackdir, tile, end_tile) {
             return total_cost.error(StringID::INVALID_STRING_ID);
         }
 
-        track = trackdir_to_track(trackdir, self.check()); // trackdir might have changed, keep track in sync
+        track = trackdir_to_track(trackdir); // trackdir might have changed, keep track in sync
         let start_trackdir = trackdir;
 
         /* Must start on a valid track to be able to avoid loops */
@@ -1973,7 +1970,7 @@ impl<'a> Ctx<'a> {
         /* copy the signal-style of the first rail-piece if existing */
         if self.world.has_signal_on_track(tile, track) {
             signals = self.world.get_present_signals(tile) & u32::from(signal_on_track(track));
-            crate::services_assert::assert_with(|| signals != 0);
+            native_assert!(signals != 0);
 
             /* copy signal/semaphores style (independent of CTRL) */
             sigvar = (self.rail.signal_variant)(tile.base(), track.to_underlying());
@@ -2047,7 +2044,7 @@ impl<'a> Ctx<'a> {
                         do_flags,
                         CmdRemoveSingleSignal {
                             tile,
-                            track: trackdir_to_track(trackdir, self.check()),
+                            track: trackdir_to_track(trackdir),
                         },
                     );
                 } else {
@@ -2056,7 +2053,7 @@ impl<'a> Ctx<'a> {
                         do_flags,
                         CmdBuildSingleSignal {
                             tile,
-                            track: trackdir_to_track(trackdir, self.check()),
+                            track: trackdir_to_track(trackdir),
                             sigtype,
                             sigvar,
                             convert_signal: false,
@@ -2137,7 +2134,7 @@ impl<'a> Ctx<'a> {
                 match self.world.kind(tile) {
                     TileType::MP_RAILWAY => {
                         signal_ctr = signal_ctr.wrapping_add(
-                            if is_diagonal_trackdir(trackdir, self.check()) {
+                            if is_diagonal_trackdir(trackdir) {
                                 TILE_AXIAL_DISTANCE
                             } else {
                                 TILE_CORNER_DISTANCE
@@ -2194,7 +2191,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 signal_ctr = signal_ctr.wrapping_add(
-                    if is_diagonal_trackdir(trackdir, self.check()) {
+                    if is_diagonal_trackdir(trackdir) {
                         TILE_AXIAL_DISTANCE
                     } else {
                         TILE_CORNER_DISTANCE
@@ -2206,7 +2203,7 @@ impl<'a> Ctx<'a> {
                 tile += self
                     .map()
                     .to_tile_index_diff(TRACKDELTA[usize::from(trackdir.to_underlying())]);
-                if !is_diagonal_trackdir(trackdir, self.check()) {
+                if !is_diagonal_trackdir(trackdir) {
                     trackdir =
                         Trackdir::from_underlying(toggle_bit8(&mut trackdir.to_underlying(), 0));
                 }
@@ -2268,27 +2265,25 @@ impl<'a> Ctx<'a> {
             let mut v = Handle::NONE;
             if self
                 .pbs
-                .has_reserved_tracks(tile, track_to_track_bits(track, self.check()))
+                .has_reserved_tracks(tile, track_to_track_bits(track))
             {
                 v = self.pbs.get_train_for_reservation(tile, track);
             } else if is_pbs_signal(self.world.get_signal_type(tile, track)) {
                 /* PBS signal, might be the end of a path reservation. */
-                let mut td = track_to_trackdir(track, self.check());
+                let mut td = track_to_trackdir(track);
                 let mut i = 0;
                 while v == Handle::NONE && i < 2 {
                     /* Only test the active signal side. */
                     if self
                         .world
-                        .has_signal_on_trackdir(tile, reverse_trackdir(td, self.check()))
+                        .has_signal_on_trackdir(tile, reverse_trackdir(td))
                     {
                         let next = self.map().tile_add_by_diag_dir(
                             tile,
-                            trackdir_to_exitdir(td, self.check()),
-                            self.check(),
+                            trackdir_to_exitdir(td),
                         );
                         let tracks = trackdir_bits_to_track_bits(trackdir_reaches_trackdirs(
                             td,
-                            self.check(),
                         ));
                         if self.pbs.has_reserved_tracks(next, tracks) {
                             w::hit(w::RAIL_CMD_SIGNAL_REMOVE_PATH_END);
@@ -2296,13 +2291,12 @@ impl<'a> Ctx<'a> {
                                 next,
                                 track_bits_to_track(
                                     self.pbs.get_reserved_trackbits(next) & tracks,
-                                    self.check(),
                                 ),
                             );
                         }
                     }
                     i += 1;
-                    td = reverse_trackdir(td, self.check());
+                    td = reverse_trackdir(td);
                 }
             }
             // SAFETY: the company is live and serialized.
@@ -2388,7 +2382,6 @@ impl<'a> Ctx<'a> {
             area_start,
             area_end,
             diagonal,
-            self.check(),
         );
         loop {
             let tile = iter.tile();
@@ -2466,7 +2459,7 @@ impl<'a> Ctx<'a> {
                         // we can safely convert, too
                         let mut reserved = self.pbs.get_reserved_trackbits(tile);
                         loop {
-                            let track = remove_first_track(&mut reserved, self.check());
+                            let track = remove_first_track(&mut reserved);
                             if track == Track::INVALID_TRACK {
                                 break;
                             }
@@ -2555,7 +2548,7 @@ impl<'a> Ctx<'a> {
                                 while tracks != TrackBits::TRACK_BIT_NONE {
                                     yapf_notify_track_layout_change(
                                         tile,
-                                        remove_first_track(&mut tracks, self.check()),
+                                        remove_first_track(&mut tracks),
                                     );
                                 }
                             }
@@ -2585,7 +2578,6 @@ impl<'a> Ctx<'a> {
                                     self.shared.map_size(),
                                     area_start,
                                     area_end,
-                                    self.check(),
                                 )
                                 .contains(endtile, self.map())
                                 {
@@ -2596,12 +2588,10 @@ impl<'a> Ctx<'a> {
                                 self.shared.map_size(),
                                 area_start,
                                 area_end,
-                                self.check(),
                             )
                             .contains(
                                 endtile,
                                 self.map(),
-                                self.check(),
                             ) {
                                 break 'tile;
                             }
@@ -2621,7 +2611,6 @@ impl<'a> Ctx<'a> {
                             w::hit(w::RAIL_CMD_CONVERT_WORMHOLE);
                             let track = diag_dir_to_diag_track(
                                 self.world.get_tunnel_bridge_direction(tile),
-                                self.check(),
                             );
                             if self.world.has_tunnel_bridge_reservation(tile) {
                                 let v = self.pbs.get_train_for_reservation(tile, track);
@@ -2718,7 +2707,7 @@ impl<'a> Ctx<'a> {
                     self.try_path_reserve(v, true);
                 }
             }
-            iter.advance(self.map(), self.shared.map_size(), self.check());
+            iter.advance(self.map(), self.shared.map_size());
         }
 
         if flags.test(DoCommandFlag::Execute) {
@@ -2757,7 +2746,7 @@ impl<'a> Ctx<'a> {
             if (self.rail.depot_reserved)(tile.base()) {
                 v = self
                     .pbs
-                    .get_train_for_reservation(tile, diag_dir_to_diag_track(dir, self.check()));
+                    .get_train_for_reservation(tile, diag_dir_to_diag_track(dir));
                 if v != Handle::NONE {
                     self.free_train_track_reservation(v);
                 }
@@ -2777,7 +2766,7 @@ impl<'a> Ctx<'a> {
             (self.s.delete_depot)(tile.base());
             crate::ground::do_clear_square(tile, self.shared);
             self.signals().add_side_to_signal_buffer(tile, dir, owner);
-            yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir, self.check()));
+            yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir));
             if v != Handle::NONE {
                 self.try_path_reserve(v, true);
             }
@@ -2818,7 +2807,7 @@ impl<'a> Ctx<'a> {
 
                 let mut tracks = self.world.get_track_bits(tile);
                 while tracks != TrackBits::TRACK_BIT_NONE {
-                    let track = remove_first_track(&mut tracks, self.check());
+                    let track = remove_first_track(&mut tracks);
                     self.remove_single_rail_command(
                         ret,
                         flags,
@@ -2929,13 +2918,13 @@ impl<'a> Ctx<'a> {
 
         /* Get the slopes on top of the foundations */
         let top = (self.shared.apply_foundation)(
-            get_rail_foundation(tileh_old, rail_bits, self.check()),
+            get_rail_foundation(tileh_old, rail_bits),
             tileh_old,
         );
         z_old += top.z;
         tileh_old = top.slope;
         let top = (self.shared.apply_foundation)(
-            get_rail_foundation(tileh_new, rail_bits, self.check()),
+            get_rail_foundation(tileh_new, rail_bits),
             tileh_new,
         );
         z_new += top.z;
@@ -3028,7 +3017,7 @@ impl<'a> Ctx<'a> {
                 _ => return, // the autoslope result
             };
 
-            let f_old = get_rail_foundation(tileh_old, rail_bits, self.check());
+            let f_old = get_rail_foundation(tileh_old, rail_bits);
 
             /* Do not allow terraforming if allowed_corner is part of anti-zig-zag foundations */
             if tileh_old != Slope::SLOPE_NS
@@ -3092,7 +3081,7 @@ impl<'a> Ctx<'a> {
     /// should be converted to shore. The function floods the lower halftile, if the tile has
     /// a halftile foundation. Returns true if something was flooded.
     fn flood_halftile(&self, t: TileIndex) -> bool {
-        self.world.assert_with(|| self.world.is_plain_rail_tile(t));
+        native_assert!(self.world.assertions() => self.world.is_plain_rail_tile(t));
 
         let mut flooded = false;
         if self.world.get_rail_ground_type(t) == RailGroundType::HalfTileWater {
@@ -3107,7 +3096,6 @@ impl<'a> Ctx<'a> {
                 opposite_corner(get_highest_slope_corner(tileh, || {
                     crate::services_assert::not_reached()
                 })),
-                self.check(),
             );
 
             let to_remove = lower_track & rail_bits;
@@ -3139,7 +3127,7 @@ impl<'a> Ctx<'a> {
                 }
             }
 
-            if is_non_continuous_foundation(get_rail_foundation(tileh, rail_bits, self.check())) {
+            if is_non_continuous_foundation(get_rail_foundation(tileh, rail_bits)) {
                 flooded = true;
                 (self.ground.set_ground)(t.base(), RailGroundType::HalfTileWater);
                 self.mark_tile_dirty_by_tile(t);
@@ -3148,7 +3136,7 @@ impl<'a> Ctx<'a> {
         } else {
             /* Make shore on steep slopes and 'three-corners-raised'-slopes. */
             let applied = (self.shared.apply_foundation)(
-                get_rail_foundation(tileh, rail_bits, self.check()),
+                get_rail_foundation(tileh, rail_bits),
                 tileh,
             );
             if applied.z == 0 {

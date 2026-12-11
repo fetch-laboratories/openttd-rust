@@ -59,6 +59,7 @@ use crate::table::strings::{
     STR_ERROR_TRAIN_TOO_LONG, STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT, STR_NULL,
 };
 use crate::train::CCF_ARRANGE;
+use crate::services_assert::native_assert;
 
 /// Resolved immutable service tables; holds no world or owner borrow.
 #[derive(Clone, Copy)]
@@ -350,7 +351,7 @@ pub(crate) unsafe fn normalize_train_veh_in_depot(
 ) {
     let x = Ctx::new(b);
     let u = x.rec(u);
-    crate::services_assert::assert_with(|| x.is_engine(u));
+    native_assert!(x.is_engine(u));
     for vehicle in get_free_wagons_in_depot(x, x.tile(u)) {
         if !unsafe {
             nested_move_rail_vehicle(
@@ -536,12 +537,10 @@ fn remove_from_consist(x: Ctx, part: R, chain: bool) {
 /// `InsertInConsist`: inserts a chain into the train at dst.
 fn insert_in_consist(x: Ctx, dst: R, chain: R) {
     /* We do not want to add something in the middle of an articulated part. */
-    crate::services_assert::assert_with(|| {
-        !dst.is_null() && {
+    native_assert!(!dst.is_null() && {
             let next = x.next(dst);
             next.is_null() || !x.is_articulated(next)
-        }
-    });
+        });
     x.set_next(x.last(chain), x.next(dst));
     x.set_next(dst, chain);
 }
@@ -578,12 +577,12 @@ fn normalise_subtypes(x: Ctx, chain: R) {
         return;
     }
     /* We must be the first in the chain. */
-    crate::services_assert::assert_with(|| x.previous(chain).is_null());
+    native_assert!(x.previous(chain).is_null());
     /* Set the appropriate bits for the first in the chain. */
     if gv::is_wagon(x.subtype(chain)) {
         x.set_subtype(chain, gv::set_free_wagon);
     } else {
-        crate::services_assert::assert_with(|| x.is_engine(chain));
+        native_assert!(x.is_engine(chain));
         x.set_subtype(chain, gv::set_front_engine);
     }
     /* Now clear the bits for the rest of the chain */

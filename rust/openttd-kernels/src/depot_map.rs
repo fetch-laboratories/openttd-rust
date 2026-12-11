@@ -118,7 +118,6 @@ mod tests {
         World::new(Box::leak(Box::new(crate::services::Services {
             map: crate::map_func::fixture::statics(),
             movement: Box::leak(Box::new(crate::movement::MovementServices {
-                native_assert: assert_holds,
                 ..crate::test_tables::MOVEMENT
             })),
             ..crate::test_tables::SHARED

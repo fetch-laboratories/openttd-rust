@@ -21,6 +21,7 @@ use crate::table::strings::{
     STR_ERROR_NO_SUITABLE_PLACES_FOR_INDUSTRIES,
     STR_ERROR_NO_SUITABLE_PLACES_FOR_INDUSTRIES_EXPLANATION,
 };
+use crate::services_assert::native_assert;
 
 pub use crate::industrytype::IndustrySpec as SpecHandle;
 #[repr(C)]
@@ -245,7 +246,7 @@ pub(crate) unsafe fn generate_industries(
         // Try to build one industry per type independent of any probabilities
         for it in 0..IndustryType::NUM_INDUSTRYTYPES.base() {
             if p.force_one[usize::from(it)] {
-                s.assert_with(|| total_amount > 0);
+                native_assert!(s.assertions() => total_amount > 0);
                 total_amount = total_amount.wrapping_sub(1);
                 if !place_initial_industry(IndustryType::from_base(it), water, true, context, s, g)
                 {
@@ -260,9 +261,9 @@ pub(crate) unsafe fn generate_industries(
             while r >= p.probs[usize::from(it.base())] {
                 r = r.wrapping_sub(p.probs[usize::from(it.base())]);
                 it = IndustryType::from_base(it.base() + 1);
-                s.assert_with(|| it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
+                native_assert!(s.assertions() => it.base() < IndustryType::NUM_INDUSTRYTYPES.base());
             }
-            s.assert_with(|| p.probs[usize::from(it.base())] > 0);
+            native_assert!(s.assertions() => p.probs[usize::from(it.base())] > 0);
             if !place_initial_industry(it, water, false, context, s, g) {
                 return false;
             }

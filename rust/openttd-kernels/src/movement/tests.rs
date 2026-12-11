@@ -66,8 +66,7 @@ fn foundations_match_original() {
                 i32::from(
                     super::get_rail_foundation(
                         Slope::from_underlying(slope),
-                        TrackBits::from_underlying(bits),
-                        |ok| assert!(ok)
+                        TrackBits::from_underlying(bits)
                     )
                     .to_underlying()
                 ),
@@ -78,8 +77,7 @@ fn foundations_match_original() {
                 i32::from(
                     super::get_road_foundation(
                         Slope::from_underlying(slope),
-                        RoadBits::from_underlying(bits),
-                        |ok| assert!(ok)
+                        RoadBits::from_underlying(bits)
                     )
                     .to_underlying()
                 ),
@@ -134,7 +132,6 @@ fn services(shared: &Services) -> MovementServices {
         road_type_speed: speed,
         road_kind: kind,
         resolve,
-        native_assert: check,
         objects: ptr::null(),
         town: ptr::null(),
         industry_tiles: ptr::null(),
@@ -279,7 +276,6 @@ fn road_slope_pixel_z_reads_under_its_proof_inside_the_map_and_asserts_past_it()
     }
     // SAFETY: The temporary reference ends here; `shared` is reset below to the owning pointer.
     let movement = Box::into_raw(Box::new(MovementServices {
-        native_assert: record,
         ..services(unsafe { &*shared })
     }));
     // SAFETY: Both pointers own live leaked tables; no reference to either exists yet.

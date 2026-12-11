@@ -60,6 +60,7 @@ use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use crate::services_assert::native_check;
 /// `GoodsEntry::ConvertState`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_goods_convert_state(status: u8) -> u8 {
@@ -916,7 +917,7 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             let or_ = i32::from(unsafe { (*ge).rating });
             /* only modify rating in steps of -2, -1, 0, 1 or 2 */
             let new_rating = clamp_to_u8(i64::from(
-                or_ + crate::math::clamp(rating - or_, -2, 2, crate::services_assert::native_check),
+                or_ + crate::math::clamp(rating - or_, -2, 2),
             ));
             unsafe {
                 (&raw mut (*ge).rating).write(new_rating);
@@ -1197,7 +1198,7 @@ pub(crate) unsafe fn move_goods_to_station(
 
         let map = crate::map_func::World::new(unsafe { &*w.shared });
         if map.types.assertions() {
-            map.check((amount - moving) as usize <= used_stations.len());
+            native_check!((amount - moving) as usize <= used_stations.len());
         }
         for i in 0..amount - moving {
             used_stations[i as usize].3 = used_stations[i as usize].3.wrapping_add(1);
@@ -1321,8 +1322,8 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
             let to = (map.shared.base_station)(destination.base());
             let date = crate::timer_game_common::economy_date();
             if map.types.assertions() {
-                map.check((l.graphs.node)(to, cargo.base()) == dest_node.base());
-                map.check(date >= last_update);
+                native_check!((l.graphs.node)(to, cargo.base()) == dest_node.base());
+                native_check!(date >= last_update);
             }
             let timeout = EconomyDate::from_base(
                 LinkGraph::MIN_TIMEOUT_DISTANCE
@@ -1477,7 +1478,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
         }
         let date = crate::timer_game_common::economy_date();
         if map.types.assertions() {
-            map.check(date >= unsafe { &*lg }.last_compression());
+            native_check!(date >= unsafe { &*lg }.last_compression());
         }
         if date - unsafe { &*lg }.last_compression() > LinkGraph::COMPRESSION_INTERVAL {
             unsafe { &mut *lg }.compress();
@@ -1755,7 +1756,7 @@ fn reserve_consist(
     let mut current = Some(u);
     while let Some(v) = current {
         if map.types.assertions() {
-            map.check(u32::from(v.cargo_cap()) >= l.cargo_list(v).remaining_count());
+            native_check!(u32::from(v.cargo_cap()) >= l.cargo_list(v).remaining_count());
         }
 
         /* Exclude various ways in which the vehicle might not be the head of an equivalent of
@@ -2212,7 +2213,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let (w, l) = (c.w, c.l);
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     if map.types.assertions() {
-        map.check(front.current_order().kind() == crate::order_type::OrderType::OT_LOADING);
+        native_check!(front.current_order().kind() == crate::order_type::OrderType::OT_LOADING);
     }
 
     // SAFETY: The immutable shared vehicle table outlives this entry.
@@ -2369,7 +2370,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             }
             crate::witness::hit(crate::witness::STATION_UNLOAD_CARGO);
             if map.types.assertions() {
-                map.check(!payment.is_null());
+                native_check!(!payment.is_null());
             }
             let list = c.station_cargo(st, cargo);
             // SAFETY: The vehicle's and the station's live lists and the vehicle's payment.
@@ -2445,7 +2446,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             (&raw mut (*ge).last_age).write(clamp_to_u8(i64::from(age)));
         }
         if map.types.assertions() {
-            map.check(u32::from(v.cargo_cap()) >= v_cargo.stored_count());
+            native_check!(u32::from(v.cargo_cap()) >= v_cargo.stored_count());
         }
         /* Capacity available for loading more cargo. */
         let mut cap_left = u32::from(v.cargo_cap()).wrapping_sub(v_cargo.stored_count());
@@ -2762,7 +2763,7 @@ unsafe fn load_unload_station_queue(
         ) {
             let newgrf = unsafe { &*l.vehicle }.newgrf();
             if map.types.assertions() {
-                map.check(v.load_unload_ticks(newgrf) != 0);
+                native_check!(v.load_unload_ticks(newgrf) != 0);
             }
             let ticks = v.load_unload_ticks(newgrf).wrapping_sub(1);
             (l.set_load_ticks)(v, ticks);

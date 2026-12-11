@@ -52,6 +52,7 @@ use crate::town::TownDirectoryInvalidateWindowData;
 pub use crate::town_type::{TownFounding, TownLayout, TownSize};
 use crate::window_func::invalidate_window_data;
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::services_assert::native_assert;
 #[repr(C)]
 pub struct Frame {
     _private: [u8; 0],
@@ -776,7 +777,7 @@ pub(crate) unsafe fn cmd_found_town(
         if !observed!((f.leaves.environment.editor)()) {
             // 't' can't be nullptr since 'random' is false outside scenedit
             let world = crate::map_func::World::new(f.shared);
-            world.assert_with(|| !random_location);
+            native_assert!(world.assertions() => !random_location);
 
             let current = CompanyID::from_base(observed!((f.shared.current_company)()));
             found_town_news(current, town.id, tile);
@@ -874,7 +875,6 @@ pub(crate) unsafe fn generate_towns(
         total,
         1,
         u32::from(TownID::END.base()),
-        crate::services_assert::native_check,
     );
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();

@@ -38,7 +38,6 @@ struct OpenTTDMovementServices {
 	uint16_t (*road_type_speed)(RoadType) noexcept OPENTTD_SERVICE_DEFAULT(road_type_speed);
 	RoadTramType (*road_kind)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(road_kind);
 	OpenTTDMovementVehicle (*resolve)(OpenTTDVehicle *) noexcept OPENTTD_SERVICE_DEFAULT(resolve);
-	void (*native_assert)(bool) noexcept OPENTTD_SERVICE_DEFAULT(native_assert);
 	const OpenTTDObjectServices *objects;
 	const OpenTTDTownLeaves *town;
 	const OpenTTDIndustryTileServices *industry_tiles;
@@ -55,7 +54,7 @@ int32_t openttd_rust_movement_pixel_z(const OpenTTDMovementServices *, int32_t, 
 int32_t openttd_rust_movement_outside_z(const OpenTTDMovementServices *, int32_t, int32_t);
 OpenTTDFoundationSlope openttd_rust_movement_foundation_slope(const OpenTTDMovementServices *, uint32_t);
 Foundation openttd_rust_movement_foundation(const OpenTTDMovementServices *, uint32_t, Slope);
-Foundation openttd_rust_rail_foundation(Slope, TrackBits, void (*)(bool) noexcept);
-Foundation openttd_rust_road_foundation(Slope, RoadBits, void (*)(bool) noexcept);
+Foundation openttd_rust_rail_foundation(Slope, TrackBits);
+Foundation openttd_rust_road_foundation(Slope, RoadBits);
 }
 #endif

@@ -181,7 +181,7 @@ int main(int argc, char **argv)
 {
 #ifdef WITH_RUST
 	/* The game binds the native assertion policy at startup; so does the probe. */
-	openttd_rust_assert_bind(RustAssertCondition, GetRustClockServices().shared);
+	openttd_rust_assert_bind(RustAssertFailed, GetRustClockServices().shared);
 #endif
 	_game_mode = GM_NORMAL;
 	_settings_game.economy.minutes_per_calendar_year = CalendarTime::DEF_MINUTES_PER_YEAR;

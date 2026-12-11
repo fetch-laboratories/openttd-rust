@@ -20,6 +20,7 @@ use crate::station_type::StationID;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::ops::Bound::{Excluded, Unbounded};
+use crate::services_assert::native_assert;
 
 /// `FlowStat::SharesMap`.
 pub(crate) type SharesMap = BTreeMap<u32, StationID>;
@@ -39,7 +40,7 @@ pub struct FlowStat {
 impl FlowStat {
     /// Create a `FlowStat` with an initial entry.
     pub(crate) fn new(st: StationID, flow: u32, restricted: bool) -> Self {
-        crate::services_assert::assert_with(|| flow > 0);
+        native_assert!(flow > 0);
         let mut shares = SharesMap::new();
         shares.insert(flow, st);
         Self {
@@ -51,7 +52,7 @@ impl FlowStat {
     /// `FlowStat::AppendShare`: add some flow to the end of the shares map. Only do that if you
     /// know that the station isn't in the map yet. Anything else may lead to inconsistencies.
     pub(crate) fn append_share(&mut self, st: StationID, flow: u32, restricted: bool) {
-        crate::services_assert::assert_with(|| flow > 0);
+        native_assert!(flow > 0);
         let last = *self.shares.last_key_value().unwrap().0;
         self.shares.insert(last.wrapping_add(flow), st);
         if !restricted {
@@ -98,7 +99,7 @@ impl FlowStat {
     pub(crate) fn change_share(&mut self, st: StationID, mut flow: i32) {
         // We assert only before changing as afterwards the shares can actually be empty. In
         // that case the whole flow stat must be deleted then.
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
 
         let mut removed_shares = 0_u32;
         let mut added_shares = 0_u32;
@@ -152,7 +153,7 @@ impl FlowStat {
     /// `FlowStat::RestrictShare`: restrict a flow by moving it to the end of the map and
     /// decreasing the amount of unrestricted flow.
     pub(crate) fn restrict_share(&mut self, st: StationID) {
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
         let mut flow = 0_u32;
         let mut last_share = 0_u32;
         let mut new_shares = SharesMap::new();
@@ -177,14 +178,14 @@ impl FlowStat {
         }
         new_shares.insert(last_share.wrapping_add(flow), st);
         self.shares = new_shares;
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
     }
 
     /// `FlowStat::ReleaseShare`: release ("unrestrict") a flow by moving it to the begin of the
     /// map and increasing the amount of unrestricted flow.
     #[allow(clippy::if_not_else, reason = "the original's branch order")]
     pub(crate) fn release_share(&mut self, st: StationID) {
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
         let mut flow = 0_u32;
         let mut next_share = 0_u32;
         let mut found = false;
@@ -218,13 +219,13 @@ impl FlowStat {
             }
         }
         self.shares = new_shares;
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
     }
 
     /// `FlowStat::ScaleToMonthly`: scale all shares from link graph's runtime to monthly
     /// values. `runtime` must be greater than 0 as we don't want infinite flow values.
     pub(crate) fn scale_to_monthly(&mut self, runtime: u32) {
-        crate::services_assert::assert_with(|| runtime > 0);
+        native_assert!(runtime > 0);
         let mut new_shares = SharesMap::new();
         let mut share = 0_u32;
         for (&key, &station) in &self.shares {
@@ -263,7 +264,7 @@ impl FlowStat {
         is_restricted: &mut bool,
         mut random_range: impl FnMut(u32) -> u32,
     ) -> StationID {
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
         let rand = random_range(*self.shares.last_key_value().unwrap().0);
         *is_restricted = rand >= self.unrestricted;
         self.upper_bound(rand).unwrap().1
@@ -273,7 +274,7 @@ impl FlowStat {
     /// [`get_via_with_restricted`](Self::get_via_with_restricted) does. Don't include
     /// restricted flows.
     pub(crate) fn get_via(&self, mut random_range: impl FnMut(u32) -> u32) -> StationID {
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
         if self.unrestricted > 0 {
             self.upper_bound(random_range(self.unrestricted)).unwrap().1
         } else {
@@ -292,9 +293,9 @@ impl FlowStat {
         if self.unrestricted == 0 {
             return StationID::INVALID;
         }
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
         let it = self.upper_bound(random_range(self.unrestricted));
-        crate::services_assert::assert_with(|| it.is_some_and(|(key, _)| key <= self.unrestricted));
+        native_assert!(it.is_some_and(|(key, _)| key <= self.unrestricted));
         let (mut end, station) = it.unwrap();
         if station != excluded && station != excluded2 {
             return station;
@@ -315,9 +316,7 @@ impl FlowStat {
         } else {
             self.upper_bound(rand.wrapping_add(interval))
         };
-        crate::services_assert::assert_with(|| {
-            it2.is_some_and(|(key, _)| key <= self.unrestricted)
-        });
+        native_assert!(it2.is_some_and(|(key, _)| key <= self.unrestricted));
         let (mut end2, station2) = it2.unwrap();
         if station2 != excluded && station2 != excluded2 {
             return station2;
@@ -347,9 +346,7 @@ impl FlowStat {
         } else {
             self.upper_bound(rand.wrapping_add(interval).wrapping_add(interval2))
         };
-        crate::services_assert::assert_with(|| {
-            it3.is_some_and(|(key, _)| key <= self.unrestricted)
-        });
+        native_assert!(it3.is_some_and(|(key, _)| key <= self.unrestricted));
         it3.unwrap().1
     }
 
@@ -357,7 +354,7 @@ impl FlowStat {
     /// the way of link usage statistics too much. Keep them around, though, to continue routing
     /// any remaining cargo.
     pub(crate) fn invalidate(&mut self) {
-        crate::services_assert::assert_with(|| !self.shares.is_empty());
+        native_assert!(!self.shares.is_empty());
         let mut new_shares = SharesMap::new();
         let mut i = 0_u32;
         for (&key, &station) in &self.shares {
@@ -368,11 +365,9 @@ impl FlowStat {
             }
         }
         self.shares = new_shares;
-        crate::services_assert::assert_with(|| {
-            self.shares
+        native_assert!(self.shares
                 .last_key_value()
-                .is_some_and(|(&last, _)| self.unrestricted <= last)
-        });
+                .is_some_and(|(&last, _)| self.unrestricted <= last));
     }
 }
 
@@ -533,7 +528,7 @@ impl FlowStatMap {
     pub(crate) fn add_flow(&mut self, origin: StationID, via: StationID, flow: u32) {
         if let Some(origin_flow) = self.find_mut(origin) {
             origin_flow.change_share(via, flow.cast_signed());
-            crate::services_assert::assert_with(|| !origin_flow.get_shares().is_empty());
+            native_assert!(!origin_flow.get_shares().is_empty());
         } else {
             self.emplace(origin, FlowStat::new(via, flow, false));
         }
@@ -546,7 +541,7 @@ impl FlowStatMap {
         if let Some(prev) = self.find_mut(origin) {
             prev.change_share(via, flow.cast_signed());
             prev.change_share(StationID::INVALID, flow.cast_signed());
-            crate::services_assert::assert_with(|| !prev.get_shares().is_empty());
+            native_assert!(!prev.get_shares().is_empty());
         } else {
             let mut fs = FlowStat::new(via, flow, false);
             fs.append_share(StationID::INVALID, flow, false);
@@ -573,7 +568,7 @@ impl FlowStatMap {
             fs.change_share(StationID::INVALID, (local as i32).wrapping_neg());
 
             // If the local share is used up there must be a share for some remote station.
-            crate::services_assert::assert_with(|| !fs.get_shares().is_empty());
+            native_assert!(!fs.get_shares().is_empty());
         }
     }
 

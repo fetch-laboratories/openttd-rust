@@ -95,9 +95,8 @@ extern "C" fn random(_: *mut std::ffi::c_void) -> u32 {
 }
 /// The shared table of the map [`install_map`] installs, with `native_assert` as its
 /// movement table's assertion handler.
-fn shared(native_assert: extern "C" fn(bool)) -> Services {
+fn shared() -> Services {
     let movement = Box::leak(Box::new(crate::movement::MovementServices {
-        native_assert,
         ..crate::test_tables::MOVEMENT
     }));
     Services {
@@ -140,7 +139,7 @@ fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
         }
     }
     let _map = install_map();
-    let s = shared(record_assertion);
+    let s = shared();
     let world = World::new(&s);
     let class = |tile| get_effective_water_class(&world, TileIndex::from_base(tile));
     assert!(
@@ -173,7 +172,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
         assert!(okay, "no arm fails an assertion");
     }
     let _map = install_map();
-    let s = shared(no_failure);
+    let s = shared();
     let world = World::new(&s);
     let v = ship(TileIndex::from_base(5));
 
@@ -220,11 +219,9 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     const NAME: &str =
         "ship_control::tests::reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops";
     static FAILED: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_failure(okay: bool) {
-        if !okay {
+    extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED.fetch_add(1, Ordering::Relaxed);
         }
-    }
     if crate::services_assert::isolate_test_check(NAME, record_failure) {
         return;
     }
@@ -258,7 +255,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         VIEWPORTS.set(VIEWPORTS.get() + 1);
     }
     let _map = install_map();
-    let s = shared(record_failure);
+    let s = shared();
     let leaves = Leaves {
         update_viewport,
         ..crate::test_tables::SHIP_LEAVES
@@ -326,7 +323,7 @@ fn tick_times_the_controller() {
     extern "C" fn holds(okay: bool) {
         assert!(okay);
     }
-    let s = shared(holds);
+    let s = shared();
     let leaves = crate::test_tables::SHIP_LEAVES;
     let v = ship(TileIndex::from_base(0));
     v.v.set_vehstatus(VehStates::from_element(VehState::Stopped));

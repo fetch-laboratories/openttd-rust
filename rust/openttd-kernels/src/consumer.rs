@@ -85,7 +85,7 @@ pub fn bound(size: usize, position: usize, requested: usize) -> BoundResult {
 /// (a zero length) if not enough data.
 pub fn little_endian(bytes: &[u8], width: u8) -> ByteResult {
     if !matches!(width, 1 | 2 | 4 | 8) {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     let width = usize::from(width);
     if bytes.len() < width {
@@ -129,7 +129,7 @@ pub fn read_utf8_if(bytes: &[u8], c: u32) -> usize {
 /// not found.
 pub fn find(bytes: &[u8], str: &[u8]) -> usize {
     if str.is_empty() {
-        crate::services_assert::check(false);
+        native_check!(false);
         /* An empty string is found at the start. */
         return 0;
     }
@@ -143,7 +143,7 @@ pub fn find(bytes: &[u8], str: &[u8]) -> usize {
 /// `npos` (`usize::MAX`) if not found.
 pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
     if chars.is_empty() {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     bytes
         .iter()
@@ -155,7 +155,7 @@ pub fn find_char_in(bytes: &[u8], chars: &[u8]) -> usize {
 /// `chars`; `npos` (`usize::MAX`) if not found.
 pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
     if chars.is_empty() {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     bytes
         .iter()
@@ -166,7 +166,7 @@ pub fn find_char_not_in(bytes: &[u8], chars: &[u8]) -> usize {
 /// `StringConsumer::PeekCharIfIn`: check whether the next 8-bit char is in `chars`.
 pub fn peek_char_if_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
     if chars.is_empty() {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     let c = little_endian(bytes, 1);
     if c.length != 0 && chars.iter().any(|char| u64::from(*char) == c.value_bits) {
@@ -182,7 +182,7 @@ pub fn peek_char_if_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
 /// `chars`.
 pub fn peek_char_if_not_in(bytes: &[u8], chars: &[u8]) -> ByteResult {
     if chars.is_empty() {
-        crate::services_assert::check(false);
+        native_check!(false);
     }
     let c = little_endian(bytes, 1);
     if c.length != 0 && !chars.iter().any(|char| u64::from(*char) == c.value_bits) {
@@ -821,7 +821,7 @@ pub(crate) mod tests {
 mod release_search_tests {
     #[test]
     fn empty_pattern_after_disabled_native_assertion() {
-        extern "C" fn assertions_disabled(_: bool) {}
+        extern "C" fn assertions_disabled(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {}
         if crate::services_assert::isolate_test_check(
             "consumer::release_search_tests::empty_pattern_after_disabled_native_assertion",
             assertions_disabled,
@@ -840,3 +840,4 @@ mod release_search_tests {
         }
     }
 }
+use crate::services_assert::native_check;

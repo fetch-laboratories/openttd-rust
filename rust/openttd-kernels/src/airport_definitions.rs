@@ -295,7 +295,6 @@ pub(crate) unsafe fn airport_change_info(
                         i32::from(buf.read_byte()?),
                         1,
                         i32::from(crate::station_type::MAX_CATCHMENT),
-                        crate::services_assert::native_check,
                     ) as u8,
                 ),
 

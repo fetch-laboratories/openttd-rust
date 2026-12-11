@@ -23,6 +23,7 @@ use crate::tcp_game::PacketGameType;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::ptr::null_mut;
+use crate::services_assert::native_assert;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -295,7 +296,7 @@ pub(crate) unsafe fn sync_command_queue(outgoing: *mut CommandQueue) {
 /// `NetworkExecuteLocalCommandQueue`: execute all commands on the local command queue that ought
 /// to be executed this frame.
 pub(crate) fn execute_local_command_queue(session: &crate::session::Services, s: &Services) {
-    crate::services_assert::assert_with(|| crate::company::is_local_company(session.shared()));
+    native_assert!(crate::company::is_local_company(session.shared()));
 
     let company = s.company;
     let queue = if (company.network_server)() {
@@ -493,11 +494,10 @@ fn send_command_packet(
     cp: &CommandPacket,
 ) {
     let s = f.command;
-    let check = crate::network_frame::packet_check(f);
-    p.send_uint8(cp.company.base(), check);
-    p.send_uint16(u16::from(cp.cmd.to_underlying()), check);
-    p.send_uint16(cp.err_msg.base() as u16, check);
-    p.send_buffer(cp.data.as_slice(), check);
+    p.send_uint8(cp.company.base());
+    p.send_uint16(u16::from(cp.cmd.to_underlying()));
+    p.send_uint16(cp.err_msg.base() as u16);
+    p.send_buffer(cp.data.as_slice());
 
     let mut callback = find_callback_index(s, cp.callback);
     if callback > usize::from(u8::MAX) || !(s.has_unpack)(cp.cmd.to_underlying(), callback) {
@@ -509,7 +509,7 @@ fn send_command_packet(
         );
         callback = 0; // _callback_table[0] == nullptr
     }
-    p.send_uint8(callback as u8, check);
+    p.send_uint8(callback as u8);
 }
 
 /// `ServerNetworkGameSocketHandler::SendCommand`: send a command to the client to execute.
@@ -518,7 +518,7 @@ fn server_send_command(
     cs: *mut socket::GameSocket,
     cp: &CommandPacket,
 ) -> NetworkRecvStatus {
-    use crate::network_frame::{packet_check, packet_new, packet_send};
+    use crate::network_frame::{packet_new, packet_send};
     debug!(
         net,
         9,
@@ -530,8 +530,8 @@ fn server_send_command(
     let mut p = packet_new(f, cs, PacketGameType::PACKET_SERVER_COMMAND);
 
     send_command_packet(f, &mut p, cp);
-    p.send_uint32(cp.frame, packet_check(f));
-    p.send_bool(cp.my_cmd, packet_check(f));
+    p.send_uint32(cp.frame);
+    p.send_bool(cp.my_cmd);
 
     packet_send(f, cs, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY

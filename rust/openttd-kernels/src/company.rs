@@ -40,7 +40,7 @@ use crate::openttd::GameMode;
 use crate::raw_field::{read_field, write_field};
 use crate::script_event_types::ScriptEvent;
 use crate::services::{ByteSpan, CommandCost, CommandCostServices, Cost};
-use crate::services_assert::{assert_with, not_reached};
+use crate::services_assert::{native_assert, not_reached};
 use crate::sound_type::SoundFx;
 use crate::strings_func::{get_encoded_string, get_string};
 use crate::strings_type::StringID;
@@ -584,11 +584,9 @@ pub unsafe extern "C" fn openttd_rust_company_max_loan(p: *const Finances) -> i6
 /// company, `COMPANY_SPECTATOR` or `OWNER_NONE`.
 pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     // company could also be COMPANY_SPECTATOR or OWNER_NONE
-    assert_with(|| {
-        (s.shared.company_valid)(new_company.base())
+    native_assert!((s.shared.company_valid)(new_company.base())
             || new_company == CompanyID::SPECTATOR
-            || new_company == CompanyID::NONE
-    });
+            || new_company == CompanyID::NONE);
 
     // If actually changing to another company, several windows need closing
     let switching_company = CompanyID::from_base((s.shared.local_company)()) != new_company;
@@ -603,7 +601,7 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
         );
     }
 
-    assert_with(|| is_local_company(s.shared));
+    native_assert!(is_local_company(s.shared));
 
     // `_current_company = _local_company = new_company`.
     (s.shared.set_local_company_id)(new_company.base());
@@ -686,7 +684,7 @@ pub(crate) unsafe fn subtract_money_from_any_company(
     if cost == 0 {
         return;
     }
-    assert_with(|| expenses_type != ExpensesType::INVALID_EXPENSES);
+    native_assert!(expenses_type != ExpensesType::INVALID_EXPENSES);
 
     write_field!(c, money, read_field!(c, money).saturating_sub(cost));
     let expenses = usize::from(expenses_type.to_underlying());
@@ -902,8 +900,8 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
 /// is 0 then the owner can't be `OWNER_TOWN`. A succeeded command iff it's owned by the
 /// current company, else a failed command.
 pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: TileIndex) {
-    assert_with(|| owner < Owner::OWNER_END);
-    assert_with(|| owner != Owner::TOWN || tile != 0);
+    native_assert!(owner < Owner::OWNER_END);
+    native_assert!(owner != Owner::TOWN || tile != 0);
 
     if owner == CompanyID::from_base((s.shared.current_company)()) {
         out.zero();
@@ -1218,7 +1216,7 @@ fn handle_bankruptcy_takeover(s: &Services, c: CompanyRef) {
     const TAKE_OVER_TIMEOUT: i32 = 3 * 30 * DAY_TICKS / (MAX_COMPANIES as i32 - 1);
 
     let f = c.finances;
-    assert_with(|| read_field!(f, bankrupt_asked).any());
+    native_assert!(read_field!(f, bankrupt_asked).any());
 
     // We're currently asking some company to buy 'us'
     if read_field!(f, bankrupt_timeout) != 0 {
@@ -1608,9 +1606,7 @@ pub(crate) fn cmd_company_ctrl(
 
                     // This is the client (or non-dedicated server) who wants a new company
                     if client_id == crate::network_client::own_client_id(f.client) {
-                        assert_with(|| {
-                            CompanyID::from_base((s.shared.local_company)()) == CompanyID::SPECTATOR
-                        });
+                        native_assert!(CompanyID::from_base((s.shared.local_company)()) == CompanyID::SPECTATOR);
                         set_local_company(s, index);
 
                         // If a favourite company manager face is selected, choose it.
@@ -1651,9 +1647,7 @@ pub(crate) fn cmd_company_ctrl(
                 }
 
                 // For network game, just assume deletion happened.
-                assert_with(|| {
-                    company_id == CompanyID::INVALID || !(s.shared.company_valid)(company_id.base())
-                });
+                native_assert!(company_id == CompanyID::INVALID || !(s.shared.company_valid)(company_id.base()));
 
                 frame.startup = Startup::new(true, company_id);
                 frame.stage = CONTROL_STARTUP;
@@ -2329,7 +2323,6 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
                 score_part(owner, i),
                 0,
                 i64::from(info.needed),
-                crate::services_assert::native_check,
             ) * i64::from(info.score)
                 / i64::from(info.needed)) as i32;
             score += s_i;
@@ -2402,7 +2395,7 @@ pub(crate) fn change_ownership_of_company_items(
     if old_owner == CompanyID::from_base((s.shared.local_company)()) {
         // Single player cheated to AI company.
         // There are no spectators in singleplayer mode, so we must pick some other company.
-        assert_with(|| !(s.finance.networking)());
+        native_assert!(!(s.finance.networking)());
         let cur_company2 = (s.shared.current_company)();
         let mut from = 0_u32;
         loop {
@@ -2418,10 +2411,10 @@ pub(crate) fn change_ownership_of_company_items(
             from = u32::from(index.base()) + 1;
         }
         (s.finance.set_current_company)(cur_company2);
-        assert_with(|| old_owner != CompanyID::from_base((s.shared.local_company)()));
+        native_assert!(old_owner != CompanyID::from_base((s.shared.local_company)()));
     }
 
-    assert_with(|| old_owner != new_owner);
+    native_assert!(old_owner != new_owner);
 
     // Temporarily increase the company's money, to be sure that removing their property
     // doesn't fail because of lack of money. Not too drastically though, because it could
@@ -2575,7 +2568,7 @@ pub(crate) fn change_ownership_of_company_items(
         let r = vehicle.newgrf();
         vehicles(s, |v| {
             if v.owner() == old_owner && is_company_buildable_vehicle_type(v.vehicle_type()) {
-                assert_with(|| new_owner != Owner::INVALID);
+                native_assert!(new_owner != Owner::INVALID);
                 let Some(new_company) = new_company else {
                     return;
                 };
@@ -2687,9 +2680,7 @@ pub(crate) fn change_ownership_of_company_items(
                     let mut tracks = world.get_track_bits(index);
                     // there may be two tracks with signals for TRACK_BIT_HORZ and TRACK_BIT_VERT
                     loop {
-                        let track = crate::track_func::remove_first_track(&mut tracks, |ok| {
-                            crate::services_assert::check(ok);
-                        });
+                        let track = crate::track_func::remove_first_track(&mut tracks);
                         if world.has_signal_on_track(index, track) {
                             signals.add_track_to_signal_buffer(index, track, new_owner);
                         }
@@ -2870,7 +2861,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
             write_field!(f, bankrupt_timeout, 0);
 
             // The company assets should always have some value
-            assert_with(|| read_field!(f, bankrupt_value) > 0);
+            native_assert!(read_field!(f, bankrupt_value) > 0);
         }
 
         // Bankrupt company after 6 months (if the company has no value) or latest after 9
@@ -3185,10 +3176,9 @@ pub(crate) fn recompute_prices(s: &Services) {
                 (s.price_base_start_price)(i),
                 -1,
                 1,
-                crate::services_assert::native_check,
             );
             // No base price should be zero, but be sure.
-            assert_with(|| price != 0);
+            native_assert!(price != 0);
         }
         // Store value
         set_price(i, price);
@@ -3344,7 +3334,7 @@ pub extern "C" fn openttd_rust_economy_reset_price_multipliers() {
 )]
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
-    assert_with(|| price < Price::PR_END);
+    native_assert!(price < Price::PR_END);
     // SAFETY: Process-lifetime storage the game-state mutex serializes.
     unsafe {
         (&raw mut PRICE_BASE_MULTIPLIER)
@@ -3354,7 +3344,6 @@ pub(crate) fn set_price_base_multiplier(price: Price, factor: i32) {
                 factor,
                 MIN_PRICE_MODIFIER,
                 MAX_PRICE_MODIFIER,
-                crate::services_assert::native_check,
             ) as i8);
     }
 }

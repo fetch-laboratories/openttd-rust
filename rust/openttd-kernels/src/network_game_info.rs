@@ -9,9 +9,8 @@ use crate::packet::State as Packet;
 pub(crate) fn serialize_grf_identifier(
     p: &mut Packet,
     grf: &GRFIdentifier,
-    check: extern "C" fn(bool),
 ) {
-    p.send_uint32(grf.grfid, check);
+    p.send_uint32(grf.grfid);
     p.send_bytes(&grf.md5sum);
 }
 

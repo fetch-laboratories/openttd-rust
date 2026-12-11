@@ -385,7 +385,6 @@ pub(crate) unsafe fn industrytiles_change_info(
                         gb(acctp, 8, 8) as i32,
                         0,
                         16,
-                        crate::services_assert::native_check,
                     ) as i8;
                     (*tsp).accepts_cargo_label[slot] = INVALID_LABEL;
                 }

@@ -46,6 +46,7 @@ use crate::vehicle_func::vehicles_on_tile;
 use crate::vehicle_type::VehicleType;
 use crate::water_map::{WaterClass, is_non_flooding_water_tile};
 use crate::witness as w;
+use crate::services_assert::native_assert;
 
 /// `RIVER_OFFSET_DESERT_DISTANCE`: diameter of the non-desert search around a river tile.
 pub const RIVER_OFFSET_DESERT_DISTANCE: u32 = 5;
@@ -387,10 +388,6 @@ impl<'a> Flood<'a> {
     fn shared(&self) -> &'a Services {
         self.world.shared
     }
-    /// The native assertion of the shared header helpers.
-    fn check(&self) -> impl Fn(bool) + Copy + '_ {
-        move |ok| self.world.check(ok)
-    }
     /// `MarkTileDirtyByTile`.
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.shared().mark_dirty)(tile.base());
@@ -422,7 +419,7 @@ impl<'a> Flood<'a> {
     pub(crate) fn mark_canals_and_rivers_around_dirty(&self, tile: TileIndex) {
         for dir in all_directions() {
             self.mark_tile_dirty_if_canal_or_river(
-                tile + self.world.dimensions.tile_offs_by_dir(dir, self.check()),
+                tile + self.world.dimensions.tile_offs_by_dir(dir),
             );
         }
     }
@@ -431,7 +428,7 @@ impl<'a> Flood<'a> {
     /// tile.
     pub(crate) fn clear_neighbour_non_flooding_states(&self, tile: TileIndex) {
         for dir in all_directions() {
-            let dest = tile + self.world.dimensions.tile_offs_by_dir(dir, self.check());
+            let dest = tile + self.world.dimensions.tile_offs_by_dir(dir);
             if self.world.is_valid_tile(dest) && self.world.is_tile_type(dest, TileType::MP_WATER) {
                 (self.water.set_non_flooding)(dest.base(), false);
                 hit(Witness::Wakeup);
@@ -582,8 +579,7 @@ impl<'a> Flood<'a> {
 
     /// `DoFloodTile`: floods a tile.
     fn do_flood_tile(&self, target: TileIndex) {
-        self.world
-            .assert_with(|| !self.world.is_tile_type(target, TileType::MP_WATER));
+        native_assert!(self.world.assertions() => !self.world.is_tile_type(target, TileType::MP_WATER));
 
         let mut flooded = false; // Will be set to true if something is changed.
 
@@ -652,10 +648,8 @@ impl<'a> Flood<'a> {
 
         match self.world.kind(tile) {
             TileType::MP_RAILWAY => {
-                self.world.assert_with(|| self.world.is_plain_rail(tile));
-                self.world.assert_with(|| {
-                    self.world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater
-                });
+                native_assert!(self.world.assertions() => self.world.is_plain_rail(tile));
+                native_assert!(self.world.assertions() => self.world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater);
 
                 let new_ground = match self.world.get_track_bits(tile) {
                     TrackBits::TRACK_BIT_UPPER => RailGroundType::FenceHoriz1,
@@ -676,7 +670,7 @@ impl<'a> Flood<'a> {
             }
 
             TileType::MP_WATER => {
-                self.world.assert_with(|| self.world.is_coast(tile));
+                native_assert!(self.world.assertions() => self.world.is_coast(tile));
 
                 if self.water.landscape_clear_succeeded(tile) {
                     (self.water.clear().make_clear)(
@@ -720,7 +714,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
             for dir in all_directions() {
                 let dest = map.add_tile_index_diff_c_wrap(
                     tile,
-                    tile_index_diff_c_by_dir(dir, c.check()),
+                    tile_index_diff_c_by_dir(dir),
                     size_y,
                 );
                 /* Contrary to drying up, flooding does not consider MP_VOID tiles. */
@@ -759,7 +753,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                     (slope_dest & !Slope::SLOPE_HALFTILE_MASK & !Slope::SLOPE_STEEP)
                         .to_underlying(),
                 )]
-                .test(reverse_dir(dir, c.check()))
+                .test(reverse_dir(dir))
                 {
                     continue;
                 }
@@ -779,7 +773,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
             for dir in from.iter() {
                 let dest = map.add_tile_index_diff_c_wrap(
                     tile,
-                    tile_index_diff_c_by_dir(dir, c.check()),
+                    tile_index_diff_c_by_dir(dir),
                     size_y,
                 );
                 /* Contrary to flooding, drying up does consider MP_VOID tiles. */

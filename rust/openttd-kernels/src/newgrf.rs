@@ -15,7 +15,7 @@ use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
 use crate::rail::get_rail_type_info;
 use crate::rail_type::RailType;
 use crate::services::Services as Shared;
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
@@ -700,7 +700,6 @@ pub(crate) fn get_global_variable(
                 calendar_year().base(),
                 CalendarTime::ORIGINAL_BASE_YEAR.base(),
                 CalendarTime::ORIGINAL_MAX_YEAR.base(),
-                native_check,
             ) - CalendarTime::ORIGINAL_BASE_YEAR.base()) as u32
         }
 
@@ -796,7 +795,7 @@ pub(crate) fn get_global_variable(
             let mut bits = GrfMiscBits((s.misc_grf_features)());
 
             // Add the local flags
-            crate::services_assert::assert_with(|| !bits.test(GrfMiscBit::TrainWidth32Pixels));
+            native_assert!(!bits.test(GrfMiscBit::TrainWidth32Pixels));
             if file().traininfo_vehicle_width() == VEHICLEINFO_FULL_VEHICLE_WIDTH {
                 bits.set(GrfMiscBit::TrainWidth32Pixels);
             }
@@ -819,7 +818,7 @@ pub(crate) fn get_global_variable(
                         TILE_HEIGHT
                     };
                 // `Clamp`'s `int` overload takes the `uint` product.
-                clamp(height as i32, 0, 0xFE, native_check) as u32
+                clamp(height as i32, 0, 0xFE) as u32
             } else {
                 // No snow
                 0xFF
@@ -946,11 +945,9 @@ mod tests {
     extern "C" fn traininfo_vehicle_width(_: *const c_void) -> u32 {
         TRAININFO_VEHICLE_WIDTH.load(Ordering::Relaxed)
     }
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
+    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
         }
-    }
 
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.

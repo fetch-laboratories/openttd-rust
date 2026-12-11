@@ -47,9 +47,9 @@ TEST_CASE("Train reservation - native front-engine assertion precedes depot retu
 		_reservation_assert_failures = 0;
 		_reservation_assert_map.assertions = assertions;
 		_reservation_assert_shared.map = &_reservation_assert_map;
-		openttd_rust_assert_bind([](bool okay) noexcept { if (!okay) ++_reservation_assert_failures; }, &_reservation_assert_shared);
+		openttd_rust_assert_bind([](const char *, size_t, const char *, size_t, uint32_t) noexcept { ++_reservation_assert_failures; }, &_reservation_assert_shared);
 		openttd_rust_train_reservation_free({map.Vehicle(), map.state.get()}, &map.train, &map.shared);
-		openttd_rust_assert_bind(RustAssertCondition, &GetRustSharedServices());
+		openttd_rust_assert_bind(RustAssertFailed, &GetRustSharedServices());
 		CHECK(_reservation_assert_failures == unsigned(assertions && !front));
 	}
 }

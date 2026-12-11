@@ -5,6 +5,7 @@ use super::TownRef;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{game_state::GameState, kdtree::Kdtree, services::Services, town_type::TownID};
 use std::ptr;
+use crate::services_assert::native_assert;
 static TREE: GameState<Kdtree<TownID>> = GameState::new(Kdtree::new());
 
 /// Kd-tree coordinate of a town: `TileX` or `TileY` of its `xy`.
@@ -108,12 +109,10 @@ pub(crate) fn closest_town_from_tile(
                     if crate::genworld::generating() {
                         return calc_closest_town_from_tile(s, tile, threshold);
                     }
-                    world.assert_with(|| (s.town_count)() == 0);
+                    native_assert!(world.assertions() => (s.town_count)() == 0);
                     return ptr::null();
                 }
-                world.assert_with(|| {
-                    (s.town_next_id)(u32::from(tid.base())) == u32::from(tid.base())
-                });
+                native_assert!(world.assertions() => (s.town_next_id)(u32::from(tid.base())) == u32::from(tid.base()));
                 let town = (s.town_by_id)(u32::from(tid.base()));
                 let xy = unsafe { super::position((s.town_owner)(town)) };
                 if world.dimensions.distance_manhattan(tile, xy) >= threshold {

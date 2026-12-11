@@ -10,6 +10,7 @@
 //! every other entry ends its references before it returns.
 use crate::game_state::GameState;
 use std::ffi::c_void;
+use crate::services_assert::native_assert;
 
 /// Maps an entity id stored on the map to a GRF file.
 /// Entities are objects used ingame (houses, industries, industry tiles) for which we need to
@@ -123,7 +124,7 @@ impl OverrideManagerBase {
     /// grf file, `grfid` the ID of the grf file and `entity_type` the original entity type.
     #[allow(unsafe_code)]
     pub(crate) fn add(&mut self, local_id: u16, grfid: u32, entity_type: u32) {
-        crate::services_assert::assert_with(|| entity_type < u32::from(self.max_offset));
+        native_assert!(entity_type < u32::from(self.max_offset));
         let entity_type = entity_type as usize;
         let (entities, grfids) = (
             self.entity_overrides.as_mut_ptr(),
@@ -653,11 +654,9 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static FAILED_ASSERTIONS: AtomicU32 = AtomicU32::new(0);
-    extern "C" fn record_assertion(condition: bool) {
-        if !condition {
+    extern "C" fn record_assertion(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED_ASSERTIONS.fetch_add(1, Ordering::Relaxed);
         }
-    }
 
     /// `OverrideManagerBase::Add` asserts `entity_type < max_offset` before its first read;
     /// an entity type of `max_offset` ends there, with no store.

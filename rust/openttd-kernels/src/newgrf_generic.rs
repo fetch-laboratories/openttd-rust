@@ -24,7 +24,7 @@ use crate::newgrf_spritegroup::{
 };
 use crate::random_func::chance16r;
 use crate::services::Services as Shared;
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
 use std::ffi::c_void;
 use std::ptr;
@@ -319,7 +319,7 @@ unsafe fn get_generic_callback_result(
     param1_grfv8: u32,
     regs100: RegisterSpan,
 ) -> (Option<GRFFileRef<'static>>, u16) {
-    crate::services_assert::assert_with(|| feature < GrfSpecFeature::GSF_END);
+    native_assert!(feature < GrfSpecFeature::GSF_END);
     let s = services();
 
     // Test each feature callback sprite group.
@@ -492,11 +492,9 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
     let s = services();
     let shared = s.shared();
     let map = World::new(shared);
-    crate::services_assert::assert_with(|| {
-        map.is_tile_type(tile, TileType::MP_CLEAR)
+    native_assert!(map.is_tile_type(tile, TileType::MP_CLEAR)
             || map.is_tile_type(tile, TileType::MP_TREES)
-            || map.is_tile_type(tile, TileType::MP_WATER)
-    });
+            || map.is_tile_type(tile, TileType::MP_WATER));
 
     // Only run every 1/200-th time.
     let mut r = 0; // Save for later
@@ -519,7 +517,6 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
             crate::tile_map::tile_height_in(&map, tile) as i32,
             0,
             15,
-            native_check,
         ) as u32)
             << 24
         | gb(r, 16, 8) << 16

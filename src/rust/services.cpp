@@ -785,7 +785,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 };
 
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
-[[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertCondition, &_rust_shared_services), true);
+[[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);
 
 const OpenTTDSharedServices &GetRustSharedServices() noexcept
 {

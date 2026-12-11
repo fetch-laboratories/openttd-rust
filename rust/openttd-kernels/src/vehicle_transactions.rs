@@ -46,6 +46,7 @@ use crate::window_func::{
     set_window_dirty, set_window_widget_dirty,
 };
 use crate::window_type::{WindowClass, WindowNumber};
+use crate::services_assert::native_assert;
 
 #[repr(C)]
 pub struct TransactionServices {
@@ -707,9 +708,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         VehicleType::VEH_AIRCRAFT => {
             /* cannot stop airplane when in flight, or when taking off / landing */
             // `Aircraft::From(v)`'s type assertion comes before either condition.
-            crate::services_assert::assert_with(|| {
-                handle.vehicle_type() == VehicleType::VEH_AIRCRAFT
-            });
+            native_assert!(handle.vehicle_type() == VehicleType::VEH_AIRCRAFT);
             let a = crate::aircraft::Vehicle::of(handle, veh_id);
             let state = a.state();
             if (AirportMovementStates::STARTTAKEOFF.to_underlying()
