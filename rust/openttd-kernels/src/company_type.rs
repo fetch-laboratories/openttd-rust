@@ -31,6 +31,7 @@ pub struct CompanyManagerFace {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CompanyID(pub u8);
 crate::strong_typedef_type::impl_base!(CompanyID, u8);
+crate::enum_type::impl_increment!(CompanyID, u8);
 crate::strong_typedef_type::impl_base_compare!(CompanyID, u8);
 impl CompanyID {
     /// Native first company ID.

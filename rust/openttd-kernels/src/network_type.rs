@@ -106,6 +106,7 @@ impl ServerGameType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientID(pub u32);
 crate::enum_type::impl_underlying!(ClientID, u32);
+crate::enum_type::impl_increment!(ClientID, u32);
 
 impl ClientID {
     /// Client is not part of anything

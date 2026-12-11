@@ -22,7 +22,6 @@ crate::enum_type::impl_underlying!(Axis, u8);
 pub struct DiagDirection(pub u8);
 crate::enum_type::impl_underlying!(DiagDirection, u8);
 crate::enum_type::impl_increment!(DiagDirection, u8);
-crate::enum_type::impl_addable!(DiagDirection, u8);
 
 /// Native `Direction`, retaining every underlying `u8` value.
 #[repr(transparent)]

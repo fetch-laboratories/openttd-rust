@@ -36,7 +36,7 @@ macro_rules! impl_underlying {
 }
 pub(crate) use impl_underlying;
 
-/// `DECLARE_INCREMENT_DECREMENT_OPERATORS`' `++e`, and the loop
+/// `DECLARE_INCREMENT_DECREMENT_OPERATORS`' `++e` (and `PoolID::operator++`), and the loop
 /// `for (E e = begin; e < end; e++)` it serves.
 macro_rules! impl_increment {
     ($name:ident, $underlying:ty) => {
@@ -61,16 +61,3 @@ macro_rules! impl_increment {
     };
 }
 pub(crate) use impl_increment;
-
-/// `DECLARE_ENUM_AS_ADDABLE`'s `e + int`: `static_cast<E>(to_underlying(e) + m2)`.
-macro_rules! impl_addable {
-    ($name:ident, $underlying:ty) => {
-        impl std::ops::Add<$underlying> for $name {
-            type Output = Self;
-            fn add(self, m2: $underlying) -> Self {
-                Self(self.0.wrapping_add(m2))
-            }
-        }
-    };
-}
-pub(crate) use impl_addable;

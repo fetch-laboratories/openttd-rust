@@ -525,8 +525,10 @@ pub extern "C" fn openttd_rust_session_pause_abi(
 
 /// `MakeNewgameSettingsLive`.
 pub(crate) fn make_newgame_settings_live(s: &Services) {
-    for c in CompanyID::BEGIN.base()..MAX_COMPANIES {
-        (s.reset_ai_config)(c);
+    let mut c = CompanyID::BEGIN;
+    while c < MAX_COMPANIES {
+        (s.reset_ai_config)(c.base());
+        c.increment();
     }
     (s.reset_game_config)();
 

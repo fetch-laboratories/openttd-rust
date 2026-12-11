@@ -352,7 +352,7 @@ pub(crate) fn send_welcome(
     /* Also send the info of the server */
     NetworkRecvStatus::from_underlying((s.send_client_info)(
         socket::server(socket),
-        (f.command.company.shared.network_client_info)(ClientID::CLIENT_ID_SERVER.to_underlying()),
+        ClientInfo::get_by_client_id(f.command.company.shared, ClientID::CLIENT_ID_SERVER).0,
     ))
 }
 
@@ -887,9 +887,9 @@ pub(crate) fn next_client_id() -> ClientID {
     // The native ClientID increment wraps without resetting when the server restarts.
     unsafe {
         let id = NETWORK_CLIENT_ID.get().read();
-        NETWORK_CLIENT_ID.get().write(ClientID::from_underlying(
-            id.to_underlying().wrapping_add(1),
-        ));
+        let mut next = id;
+        next.increment();
+        NETWORK_CLIENT_ID.get().write(next);
         id
     }
 }
