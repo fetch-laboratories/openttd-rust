@@ -282,11 +282,13 @@ jobs:
           fi
         done
         $sudo apt-get "${options[@]}" "${install[@]}" "${packages[@]}"
-    - name: Python formatting, lint and maintenance regression checks
+    - name: Python formatting and lint
       run: |
         uvx --from ruff==0.16.8 ruff check tools/
         uvx --from ruff==0.16.8 ruff format --check tools/
         uvx ty@0.0.92 check
+    - name: Python maintenance regression checks
+      run: |
         python3 - <<'PY'
         from pathlib import Path
         import subprocess

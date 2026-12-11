@@ -2,6 +2,7 @@
 """Check preflight's reading of Quick and the pinned commit checker checkout."""
 
 import argparse
+import atexit
 import contextlib
 import importlib.util
 import io
@@ -71,7 +72,9 @@ class WorkflowTests(unittest.TestCase):
         }
         ran = [step.name for step in preflight.workflow_steps(quick, "base")]
         self.assertEqual(len(ran), len(set(ran)), "a step runs twice")
-        self.assertEqual(set(ran) | set(preflight.SKIPPED), names, "unlisted step")
+        # The tool tests' step runs as one step a file, named after its step.
+        whole = {name.split(": test-")[0] for name in ran}
+        self.assertEqual(whole | set(preflight.SKIPPED), names, "unlisted step")
         self.assertFalse(set(ran) & set(preflight.SKIPPED))
         self.assertIn("Python complexity debt and lint policy", ran)
 
@@ -100,8 +103,70 @@ class WorkflowTests(unittest.TestCase):
         ran = [step.name for step in preflight.workflow_steps(real, "base")]
         self.assertLess(
             ran.index("Rust formatting, check, warnings and tests"),
-            ran.index("Python formatting, lint and maintenance regression checks"),
+            ran.index("Python formatting and lint"),
         )
+
+    def test_the_tool_tests_step_runs_one_step_a_file(self) -> None:
+        """Each tools/test-*.py is a step of its own, with its step's env, so
+        preflight's jobs share the files instead of one job running them all
+        one after another (#1170); any other step stays whole."""
+        quick = workflow(
+            {"name": "Lint", "run": "true"},
+            {
+                "name": "Tests",
+                "run": f"{quick_workflow.TOOL_TESTS}\n",
+                "env": {"A": "1"},
+            },
+        )
+        steps = preflight.workflow_steps(quick, "base")
+        tests = quick_workflow.tool_tests()
+        self.assertGreater(len(tests), 1)
+        self.assertEqual(
+            [step.name for step in steps],
+            ["Lint", *(f"Tests: {test.name}" for test in tests)],
+        )
+        self.assertEqual(
+            [step.command for step in steps[1:]],
+            [["python3", str(test)] for test in tests],
+        )
+        self.assertTrue(all(step.env == {"A": "1"} for step in steps[1:]))
+        self.assertEqual(
+            preflight.selected([s.name for s in steps], ["tests"]),
+            [step.name for step in steps[1:]],
+        )
+
+    def test_quicks_tool_tests_step_runs_every_test_file_in_order(self) -> None:
+        """Quick's own step, run as CI runs it on a scratch suite, runs every
+        tools/test-*.py by name and nothing else, and fails at the first
+        failure without running the rest: the files preflight splits (#1170)."""
+        quick = yaml.safe_load(preflight.WORKFLOW.read_text())
+        (run,) = [
+            step["run"]
+            for step in quick_workflow.steps(quick)
+            if step.get("run", "").strip() == quick_workflow.TOOL_TESTS.strip()
+        ]
+        names = [test.name for test in quick_workflow.tool_tests()]
+        self.assertEqual(
+            names, sorted(path.name for path in (REPO / "tools").glob("test-*.py"))
+        )
+        self.assertIn("test-preflight.py", names)
+        for failing, ran, code in ((None, "abc", 0), ("b", "ab", 1)):
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                (root / "tools").mkdir()
+                for name in ("c", "a", "b", "x"):
+                    exit = 1 if name == failing else 0
+                    path = "tools/" + (
+                        "helper.py" if name == "x" else f"test-{name}.py"
+                    )
+                    (root / path).write_text(
+                        f"open('ran', 'a').write({name!r})\nraise SystemExit({exit})\n"
+                    )
+                result = subprocess.run(
+                    [*preflight.SHELL, run], cwd=root, capture_output=True, text=True
+                )
+                self.assertEqual(result.returncode != 0, bool(code), result.stderr)
+                self.assertEqual((root / "ran").read_text(), ran)
 
     def test_a_pending_suppression_passes_quicks_lint_policy_step(self) -> None:
         """Preflight runs Quick's lint-policy line with no event set, so a
@@ -914,14 +979,23 @@ class RunTests(unittest.TestCase):
                         preflight.hooks_checkout(root)
 
 
+# A loaded compile check's scratch tree and lock, apart from the worktree's:
+# a test that reached the real lock waited out preflight's own probe step, which
+# holds it, and so held the Python tests step for that step's length (#1170).
+SCRATCH = Path(tempfile.mkdtemp(prefix="test-preflight-"))
+atexit.register(shutil.rmtree, SCRATCH, ignore_errors=True)
+
+
 def tool(name: str) -> ModuleType:
-    """Import a hyphenated tool script."""
+    """Import a hyphenated tool script; a compile check's tree is scratch."""
     spec = importlib.util.spec_from_file_location(
         name.replace("-", "_"), REPO / f"tools/{name}.py"
     )
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if name == "compile-check":
+        vars(module)["OUT"] = Path(tempfile.mkdtemp(dir=SCRATCH)) / "compile-check"
     return module
 
 
@@ -2351,6 +2425,15 @@ class CompileCheckTests(unittest.TestCase):
             self.assertEqual(check.check("base"), 0)
             changed.assert_not_called()
         self.assertIn("no configured build-rust", printed.call_args.args[0])
+
+    def test_a_loaded_check_never_takes_the_worktrees_lock(self) -> None:
+        """A test's check locks a scratch tree, so it does not wait while
+        preflight's probe step holds this worktree's lock (#1170)."""
+        check = tool("compile-check")
+        real = REPO / ".local/preflight/compile-check"
+        self.assertNotEqual(check.OUT, real)
+        self.assertTrue(check.OUT.is_relative_to(SCRATCH))
+        self.assertNotEqual(tool("compile-check").OUT, check.OUT)
 
     def test_seeded_removed_member_fails_the_probe_by_name(self) -> None:
         probe = tool("probe")
