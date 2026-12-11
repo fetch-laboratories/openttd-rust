@@ -83,8 +83,8 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
         crate::road::set_state(
             v.road(),
             crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
-        )
-    };
+        );
+    }
     let engine = e;
     (r.common.vehicles.write_spritenum)(v, engine.road_veh_info().image_index());
     v.set_cargo_type(r.common.vehicles, engine.get_default_cargo_type());

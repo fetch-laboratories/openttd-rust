@@ -110,8 +110,8 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                     crate::road::set_state(
                         v.road(),
                         crate::roadveh::RoadVehicleStates::RVSB_IN_DEPOT.to_underlying(),
-                    )
-                };
+                    );
+                }
                 (s.copy_roadtype)(v.shell().cast(), first.shell().cast());
                 (c.vehicles.write_spritenum)(v, e_artic.road_veh_info().image_index());
                 if crate::engine_capabilities::can_carry_cargo(e_artic) {
