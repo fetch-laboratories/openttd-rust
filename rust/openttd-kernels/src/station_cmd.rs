@@ -4653,6 +4653,8 @@ impl Ctx<'_> {
             }
         }
         if flags.test(DoCommandFlag::Execute) {
+            // SAFETY: The table binds `airport_runtime` to the process-lifetime airport table
+            // (`station_command_services.hpp`).
             let runtime = unsafe { &*self.s.airport_runtime };
             let spec = || crate::station_base::station_airport_get_spec(st, runtime);
             for i in 0..(self.s.hangar_count)(st, spec()) {

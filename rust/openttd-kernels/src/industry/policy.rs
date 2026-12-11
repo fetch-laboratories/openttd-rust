@@ -71,6 +71,8 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
     let vehicles = unsafe { &*commands.vehicle };
     let grf = unsafe { &*(vehicles.newgrf)() };
     let orders: &crate::orders::Leaves = unsafe { &*(vehicles.orders)() };
+    // SAFETY: The station-command table binds `airport_runtime` to the process-lifetime
+    // airport table (`station_command_services.hpp`).
     let airports = unsafe { &*commands.airport_runtime };
     let local_company = || CompanyID((shared.local_company)());
     let mut result = Servicing::Nobody;
