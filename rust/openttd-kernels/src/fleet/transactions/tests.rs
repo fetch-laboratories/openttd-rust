@@ -23,16 +23,16 @@ use std::ptr;
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     /// `_local_company`.
-    static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID(0)) };
+    static LOCAL: Cell<CompanyID> = const { Cell::new(CompanyID::from_base(0)) };
     /// `_settings_game.game_creation.landscape`.
-    static CLIMATE: u8 = const { LandscapeType::Temperate.0 };
+    static CLIMATE: u8 = const { LandscapeType::Temperate.to_underlying() };
 }
 
 // The company table: the company pool, which holds company 0 only, its renewal list and its
 // group pool.
 extern "C" fn company_if_valid(index: CompanyID) -> *mut OpenTTDCompany {
-    call(format!("company_if_valid {}", index.0));
-    if index == CompanyID(0) {
+    call(format!("company_if_valid {}", index.base()));
+    if index == CompanyID::from_base(0) {
         ptr::NonNull::dangling().as_ptr()
     } else {
         ptr::null_mut()
@@ -43,7 +43,7 @@ extern "C" fn renewal_head(_: *const OpenTTDCompany) -> *mut EngineRenewList {
     RENEWALS.with(Cell::as_ptr).cast()
 }
 extern "C" fn local_company() -> u8 {
-    LOCAL.get().0
+    LOCAL.get().base()
 }
 /// A renewal's shell is its owner.
 extern "C" fn renew_state(shell: *mut OpenTTDEngineRenew) -> *mut Renew {
@@ -69,7 +69,7 @@ fn seed_rule() {
         from: 1,
         to: 2,
         next: ptr::null_mut(),
-        group_id: GroupID::ALL_GROUP.0,
+        group_id: GroupID::ALL_GROUP.base(),
         replace_when_old: false,
     }));
     RENEWALS.set(ptr::from_mut(rule).cast());
@@ -141,27 +141,27 @@ fn engine_record(id: EngineID) -> *const crate::engine::Lifecycle {
                 e.r#type = VehicleType::VEH_AIRCRAFT;
                 e.vehicle_info_type = VehicleType::VEH_AIRCRAFT;
                 // The aircraft member of the fresh record's union.
-                e.vehicle_info.aircraft.subtype = if id == 1 { AircraftSubTypeBits::AIR_CTOL.0 } else { AircraftSubTypeBits::AIR_HELI.0 };
+                e.vehicle_info.aircraft.subtype = if id == 1 { AircraftSubTypeBits::AIR_CTOL.to_underlying() } else { AircraftSubTypeBits::AIR_HELI.to_underlying() };
                 // Available to company 0 and introduced in the fixture's climate.
-                e.company_avail = CompanyMask::default().set(CompanyID(0)).0;
-                e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).0;
+                e.company_avail = CompanyMask::default().set(CompanyID::from_base(0)).base();
+                e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).base();
                 e.info.string_id = 0;
             }
             &*e
         });
     }
-    match id.0 {
-        1..=3 => ENGINES.with(|e| ptr::from_ref(e[usize::from(id.0 - 1)])),
+    match id.base() {
+        1..=3 => ENGINES.with(|e| ptr::from_ref(e[usize::from(id.base() - 1)])),
         _ => ptr::null(),
     }
 }
 extern "C" fn engine_if_valid(id: u16) -> *const crate::engine::Lifecycle {
     call(format!("engine_if_valid {id}"));
-    engine_record(EngineID(id))
+    engine_record(EngineID::from_base(id))
 }
 extern "C" fn engine(id: u16) -> *const crate::engine::Lifecycle {
     call(format!("engine {id}"));
-    engine_record(EngineID(id))
+    engine_record(EngineID::from_base(id))
 }
 extern "C" fn invalidate_autoreplace_window(e: u16, id_g: u16) {
     call(format!("invalidate_autoreplace_window {e} {id_g}"));
@@ -237,13 +237,19 @@ fn cmd_set_auto_replace_guards_and_windows() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let _world = World::new();
     let w = services();
-    let error = Some(crate::strings_type::StringID::INVALID_STRING_ID.0);
-    let all = format!("get_if_valid {}", GroupID::ALL_GROUP.0);
+    let error = Some(crate::strings_type::StringID::INVALID_STRING_ID.base());
+    let all = format!("get_if_valid {}", GroupID::ALL_GROUP.base());
 
     // An invalid current company: no group lookup.
     CURRENT.set(9);
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, EngineID(1), EngineID(2)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::ALL_GROUP,
+            EngineID::from_base(1),
+            EngineID::from_base(2)
+        ),
         error
     );
     assert_eq!(calls(), ["company_if_valid 9"]);
@@ -251,21 +257,39 @@ fn cmd_set_auto_replace_guards_and_windows() {
 
     // A valid group of another company: no engine lookup.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID(2), EngineID(1), EngineID(2)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::from_base(2),
+            EngineID::from_base(1),
+            EngineID::from_base(2)
+        ),
         error
     );
     assert_eq!(calls(), ["company_if_valid 0", "get_if_valid 2"]);
 
     // An invalid group that is neither `ALL_GROUP` nor `DEFAULT_GROUP`: no engine lookup.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID(9), EngineID(1), EngineID(2)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::from_base(9),
+            EngineID::from_base(1),
+            EngineID::from_base(2)
+        ),
         error
     );
     assert_eq!(calls(), ["company_if_valid 0", "get_if_valid 9"]);
 
     // An invalid old engine.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, EngineID(7), EngineID(2)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::ALL_GROUP,
+            EngineID::from_base(7),
+            EngineID::from_base(2)
+        ),
         error
     );
     assert_eq!(
@@ -275,7 +299,13 @@ fn cmd_set_auto_replace_guards_and_windows() {
 
     // A train group for an aircraft engine.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID(3), EngineID(1), EngineID(2)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::from_base(3),
+            EngineID::from_base(1),
+            EngineID::from_base(2)
+        ),
         error
     );
     assert_eq!(
@@ -290,7 +320,13 @@ fn cmd_set_auto_replace_guards_and_windows() {
 
     // A new engine that names no engine: no validity check.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, EngineID(1), EngineID(50)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::ALL_GROUP,
+            EngineID::from_base(1),
+            EngineID::from_base(50)
+        ),
         error
     );
     assert_eq!(
@@ -308,7 +344,13 @@ fn cmd_set_auto_replace_guards_and_windows() {
     // plane. The buildability read precedes the rejection, and the renewal list is not
     // reached.
     assert_eq!(
-        set_auto_replace(&w, execute(), GroupID::ALL_GROUP, EngineID(1), EngineID(2)),
+        set_auto_replace(
+            &w,
+            execute(),
+            GroupID::ALL_GROUP,
+            EngineID::from_base(1),
+            EngineID::from_base(2)
+        ),
         error
     );
     assert_eq!(
@@ -331,20 +373,23 @@ fn cmd_set_auto_replace_guards_and_windows() {
     // The rejection is the plane and helicopter's, not the buildability's.
     assert!(crate::engine::is_engine_buildable(
         engine_table(),
-        EngineID(2),
+        EngineID::from_base(2),
         VehicleType::VEH_AIRCRAFT,
-        CompanyID(0)
+        CompanyID::from_base(0)
     ));
     assert_eq!(calls(), ["engine_if_valid 2"]);
 
     // `EngineID::INVALID` removes the rule through the company's renewal list.
-    let aircraft = WindowNumber(i32::from(VehicleType::VEH_AIRCRAFT.0));
+    let aircraft = WindowNumber::from_base(i32::from(VehicleType::VEH_AIRCRAFT.to_underlying()));
     // `VehicleListIdentifier(VL_GROUP_LIST, AIRCRAFT, 0).ToWindowNumber()`.
     let group_list = Effect::SetWindowDirty(
         WindowClass::WC_AIRCRAFT_LIST,
-        WindowNumber((4 << 23) | (3 << 26)),
+        WindowNumber::from_base((4 << 23) | (3 << 26)),
     );
-    let invalidate = format!("invalidate_autoreplace_window 1 {}", GroupID::ALL_GROUP.0);
+    let invalidate = format!(
+        "invalidate_autoreplace_window 1 {}",
+        GroupID::ALL_GROUP.base()
+    );
     let remove = |flags| {
         seed_rule();
         let rule = RENEWALS.get();
@@ -352,7 +397,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             &w,
             flags,
             GroupID::ALL_GROUP,
-            EngineID(1),
+            EngineID::from_base(1),
             EngineID::INVALID,
         );
         let effects = calls()
@@ -380,7 +425,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             ]
         )
     );
-    LOCAL.set(CompanyID(5));
+    LOCAL.set(CompanyID::from_base(5));
     assert_eq!(
         remove(execute()),
         (
@@ -391,7 +436,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             vec![group_list]
         )
     );
-    LOCAL.set(CompanyID(0));
+    LOCAL.set(CompanyID::from_base(0));
     assert_eq!(
         remove(DoCommandFlags::EMPTY),
         (
@@ -415,10 +460,10 @@ fn get_new_engine_type_rear_head() {
         VehicleType::VEH_TRAIN,
         crate::ground_vehicle::set_multiheaded(0),
     );
-    let mut e = EngineID(5);
+    let mut e = EngineID::from_base(5);
     assert_eq!(
         run(|cost| {
-            cost.error(crate::strings_type::StringID(1));
+            cost.error(crate::strings_type::StringID::from_base(1));
             e = get_new_engine_type(&w, cost, rear, ptr::null(), true);
         }),
         None
@@ -441,7 +486,7 @@ fn get_new_engine_type_assertion() {
         VehicleType::VEH_TRAIN,
         crate::bitmath_func::set_bit8(
             &mut subtype,
-            crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.0,
+            crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ARTICULATED_PART.to_underlying(),
         ),
     );
     run(|cost| {

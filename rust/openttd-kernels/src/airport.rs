@@ -53,14 +53,10 @@ impl AirportTypes {
 pub const AT_OILRIG: u8 = AirportTypes::AT_OILRIG.0;
 /// `NEW_AIRPORT_OFFSET`.
 pub const NEW_AIRPORT_OFFSET: u8 = AirportTypes::NEW_AIRPORT_OFFSET.0;
-/// `NUM_AIRPORTS_PER_GRF`, at the width of the `uint` IDs it bounds.
-pub const NUM_AIRPORTS_PER_GRF: u32 = AirportTypes::NUM_AIRPORTS_PER_GRF.0 as u32;
 /// `NUM_AIRPORTS`, at the width of the airport spec indices it bounds.
 pub const NUM_AIRPORTS: u16 = AirportTypes::NUM_AIRPORTS.0 as u16;
 /// `AT_INVALID`, at the width of the override manager IDs it is compared with.
 pub const AT_INVALID: u16 = AirportTypes::AT_INVALID.0 as u16;
-/// `AT_DUMMY`: the dummy airport type with its separate finite-state machine.
-pub const AT_DUMMY: u8 = AirportTypes::AT_DUMMY.0;
 
 /// Native `AirportMovingDataFlag`: Flags for airport movement data. The values Rust names.
 #[repr(transparent)]
@@ -335,7 +331,11 @@ pub(crate) fn rotate_airport_moving_data(
         x: 0,
         y: 0,
         flags: orig.flags,
-        direction: crate::direction_func::change_dir(orig.direction, DirDiff(rotation.0), check),
+        direction: crate::direction_func::change_dir(
+            orig.direction,
+            DirDiff::from_underlying(rotation.to_underlying()),
+            check,
+        ),
     };
     let size_x = num_tiles_x.wrapping_mul(TILE_SIZE);
     let size_y = num_tiles_y.wrapping_mul(TILE_SIZE);
@@ -402,7 +402,7 @@ pub(crate) fn get_airport(
     airport_type: u8,
     s: &crate::newgrf_airport::Services,
 ) -> *const std::ffi::c_void {
-    if airport_type == AT_DUMMY {
+    if airport_type == AirportTypes::AT_DUMMY.to_underlying() {
         s.dummy_fta
     } else {
         (s.fta)(crate::newgrf_airport::airport_spec_get(airport_type, s))
@@ -425,8 +425,10 @@ pub(crate) fn get_vehicle_pos_on_build(
      * of all depots, it is simple */
     let mut i = 0_u32;
     loop {
-        if TileIndex((s.hangar_tile)(st, i, spec)) == hangar_tile {
-            crate::services_assert::assert_with(|| (s.fta_heading)(apc, i) == HANGAR);
+        if TileIndex::from_base((s.hangar_tile)(st, i, spec)) == hangar_tile {
+            crate::services_assert::assert_with(|| {
+                (s.fta_heading)(apc, i) == AirportMovementStates::HANGAR.to_underlying()
+            });
             return (s.fta_position)(apc, i);
         }
         i = i.wrapping_add(1);

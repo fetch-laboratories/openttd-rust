@@ -177,8 +177,8 @@ fn vehicle(index: usize, kind: VehicleType) -> VehicleRef {
         };
     }
     let v = VehicleRef::of(record.cast());
-    v.set_subtype(1 << GroundVehicleSubtypeFlags::GVSF_FRONT.0);
-    v.set_owner(CompanyID(0));
+    v.set_subtype(1 << GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying());
+    v.set_owner(CompanyID::from_base(0));
     v
 }
 fn consist(v: VehicleRef) -> *mut Consist {
@@ -280,14 +280,16 @@ fn is_waiting_for_unbunching_follows_the_shared_list_and_departure_time() {
     share(&[v, other]);
     push(order_with(|o| {
         o.make_go_to_depot(
-            DestinationID(0),
-            OrderDepotTypeFlags(0),
-            OrderNonStopFlags(0),
+            DestinationID::from_base(0),
+            OrderDepotTypeFlags::from_base(0),
+            OrderNonStopFlags::from_base(0),
             OrderDepotActionFlags::from_element(OrderDepotActionFlag::Unbunch),
             CargoType::CARGO_NO_REFIT,
         );
     }));
-    push(order_with(|o| o.make_go_to_station(StationID(1))));
+    push(order_with(|o| {
+        o.make_go_to_station(StationID::from_base(1));
+    }));
     TICK.set(100);
     let c = consist(v);
     // SAFETY: Each write is to the fixture's leaked owners, with no other access live.
@@ -346,23 +348,25 @@ fn assign_order_copies_every_member() {
 fn move_order_rotates_the_order_into_place_both_ways() {
     let s = leaves();
     for i in 0..6 {
-        push(order_with(|o| o.make_go_to_station(StationID(i))));
+        push(order_with(|o| {
+            o.make_go_to_station(StationID::from_base(i));
+        }));
     }
     let list = super::OrderListRef::of(ptr::without_provenance_mut(1), s);
     let destinations = || -> Vec<u16> {
         (0..list.len())
-            .map(|i| list.order(i).view().destination().0)
+            .map(|i| list.order(i).view().destination().base())
             .collect()
     };
-    list.move_order(VehicleOrderID(1), VehicleOrderID(4));
+    list.move_order(VehicleOrderID::from_base(1), VehicleOrderID::from_base(4));
     assert_eq!(destinations(), [0, 2, 3, 4, 1, 5]);
-    list.move_order(VehicleOrderID(4), VehicleOrderID(1));
+    list.move_order(VehicleOrderID::from_base(4), VehicleOrderID::from_base(1));
     assert_eq!(destinations(), [0, 1, 2, 3, 4, 5]);
-    list.move_order(VehicleOrderID(5), VehicleOrderID(0));
+    list.move_order(VehicleOrderID::from_base(5), VehicleOrderID::from_base(0));
     assert_eq!(destinations(), [5, 0, 1, 2, 3, 4]);
-    list.move_order(VehicleOrderID(2), VehicleOrderID(2));
-    list.move_order(VehicleOrderID(6), VehicleOrderID(0));
-    list.move_order(VehicleOrderID(0), VehicleOrderID(6));
+    list.move_order(VehicleOrderID::from_base(2), VehicleOrderID::from_base(2));
+    list.move_order(VehicleOrderID::from_base(6), VehicleOrderID::from_base(0));
+    list.move_order(VehicleOrderID::from_base(0), VehicleOrderID::from_base(6));
     assert_eq!(destinations(), [5, 0, 1, 2, 3, 4]);
 }
 
@@ -391,12 +395,12 @@ mod order_view_getter_tests {
         // unload (1); refit to cargo 5.
         let o = order(0x41, 0x29, 5, 777);
         let v = view(&o);
-        assert_eq!(v.unload_type(), OrderUnloadType(1));
-        assert_eq!(v.load_type(), OrderLoadType(2));
+        assert_eq!(v.unload_type(), OrderUnloadType::from_underlying(1));
+        assert_eq!(v.load_type(), OrderLoadType::from_underlying(2));
         assert!(v.is_refit());
         assert!(!v.is_auto_refit());
-        assert_eq!(v.refit_cargo(), CargoType(5));
-        assert_eq!(v.condition_skip_to_order(), VehicleOrderID(0x29));
+        assert_eq!(v.refit_cargo(), CargoType::from_base(5));
+        assert_eq!(v.condition_skip_to_order(), VehicleOrderID::from_base(0x29));
         assert!(v.is_wait_timetabled());
         assert_eq!(v.timetabled_wait(), 777);
         assert!(v.can_leave_with_cargo(false));
@@ -410,7 +414,7 @@ mod order_view_getter_tests {
         assert_eq!(view(&timetabled).timetabled_wait(), 300);
         assert_eq!(
             view(&timetabled).condition_skip_to_order(),
-            VehicleOrderID(0x0A)
+            VehicleOrderID::from_base(0x0A)
         );
         let untimed = order(7, 0x0A, 0xFD, 0);
         assert!(!view(&untimed).is_wait_timetabled());
@@ -432,7 +436,7 @@ mod order_view_getter_tests {
             let o = order(1, 0, refit, 0);
             assert_eq!(view(&o).is_refit(), is_refit, "refit cargo {refit}");
             assert_eq!(view(&o).is_auto_refit(), auto, "refit cargo {refit}");
-            assert_eq!(view(&o).refit_cargo(), CargoType(refit));
+            assert_eq!(view(&o).refit_cargo(), CargoType::from_base(refit));
         }
     }
 
@@ -490,7 +494,7 @@ fn free_and_make_dummy_write_only_the_original_fields() {
     assert_eq!(
         fields(current_order(v).view().copied()),
         [
-            OrderType::OT_NOTHING.0.into(),
+            OrderType::OT_NOTHING.to_underlying().into(),
             0,
             0,
             0x9a,
@@ -504,7 +508,7 @@ fn free_and_make_dummy_write_only_the_original_fields() {
     assert_eq!(
         fields(current_order(v).view().copied()),
         [
-            OrderType::OT_DUMMY.0.into(),
+            OrderType::OT_DUMMY.to_underlying().into(),
             0,
             0x5678,
             0x9a,
@@ -531,12 +535,15 @@ fn view_getters_decode_the_original_bit_layout() {
         max_speed: 0x4567,
     };
     let view = view(&order);
-    assert_eq!(view.kind(), OrderType(6));
-    assert_eq!(view.non_stop(), OrderNonStopFlags(2));
-    assert_eq!(view.depot_type(), OrderDepotTypeFlags(2));
-    assert_eq!(view.depot_action_flags(), OrderDepotActionFlags(11));
-    assert_eq!(view.destination(), DestinationID(0x1234));
-    assert_eq!(view.destination().0, 0x1234);
+    assert_eq!(view.kind(), OrderType::from_underlying(6));
+    assert_eq!(view.non_stop(), OrderNonStopFlags::from_base(2));
+    assert_eq!(view.depot_type(), OrderDepotTypeFlags::from_base(2));
+    assert_eq!(
+        view.depot_action_flags(),
+        OrderDepotActionFlags::from_base(11)
+    );
+    assert_eq!(view.destination(), DestinationID::from_base(0x1234));
+    assert_eq!(view.destination().base(), 0x1234);
     assert_eq!(view.max_speed(), 0x4567);
     // Load type 5 is neither `FullLoad` (2) nor `FullLoadAny` (3).
     assert!(!view.is_full_load());
@@ -659,7 +666,7 @@ fn order_errors_construct_the_original_command_costs() {
         cost,
         flags,
         CmdBulkChangeTimetable {
-            veh: VehicleID(u32::try_from(SLOTS).unwrap()),
+            veh: VehicleID::from_base(u32::try_from(SLOTS).unwrap()),
             mtf: ModifyTimetableFlags::MTF_WAIT_TIME,
             data: 0,
         },
@@ -669,19 +676,19 @@ fn order_errors_construct_the_original_command_costs() {
         cost,
         flags,
         CmdSetVehicleOnTime {
-            veh: VehicleID(0),
+            veh: VehicleID::from_base(0),
             apply_to_group: false,
         },
     );
-    let order = order_with(|o| o.make_go_to_waypoint(StationID(0)));
+    let order = order_with(|o| o.make_go_to_waypoint(StationID::from_base(0)));
     for veh in 0..3 {
         cmd_insert_order(
             s,
             cost,
             flags,
             CmdInsertOrder {
-                veh: VehicleID(veh),
-                sel_ord: VehicleOrderID(0),
+                veh: VehicleID::from_base(veh),
+                sel_ord: VehicleOrderID::from_base(0),
                 new_order: view(&order),
             },
         );
@@ -689,11 +696,17 @@ fn order_errors_construct_the_original_command_costs() {
     assert_eq!(
         CONSTRUCTED.with(RefCell::take),
         [
-            Constructed::Error(StringID::INVALID_STRING_ID.0),
-            Constructed::Error(STR_ERROR_TIMETABLE_NOT_STARTED.0),
-            Constructed::ErrorExtra(STR_ERROR_CAN_T_ADD_ORDER.0, STR_ERROR_NO_RAIL_WAYPOINT.0),
-            Constructed::ErrorExtra(STR_ERROR_CAN_T_ADD_ORDER.0, STR_ERROR_NO_ROAD_WAYPOINT.0),
-            Constructed::ErrorExtra(STR_ERROR_CAN_T_ADD_ORDER.0, STR_ERROR_NO_BUOY.0),
+            Constructed::Error(StringID::INVALID_STRING_ID.base()),
+            Constructed::Error(STR_ERROR_TIMETABLE_NOT_STARTED.base()),
+            Constructed::ErrorExtra(
+                STR_ERROR_CAN_T_ADD_ORDER.base(),
+                STR_ERROR_NO_RAIL_WAYPOINT.base()
+            ),
+            Constructed::ErrorExtra(
+                STR_ERROR_CAN_T_ADD_ORDER.base(),
+                STR_ERROR_NO_ROAD_WAYPOINT.base()
+            ),
+            Constructed::ErrorExtra(STR_ERROR_CAN_T_ADD_ORDER.base(), STR_ERROR_NO_BUOY.base()),
         ]
     );
 }
@@ -736,7 +749,7 @@ fn order_condition_compare_past_is_false_is_not_reached() {
 
 fn conditional(variable: OrderConditionVariable, skip_to: u8) -> Order {
     order_with(|o| {
-        o.make_conditional(VehicleOrderID(skip_to));
+        o.make_conditional(VehicleOrderID::from_base(skip_to));
         o.set_condition_variable(variable);
         o.set_condition_comparator(OrderConditionComparator::Equal);
     })
@@ -753,10 +766,10 @@ fn process_conditional_order_returns_the_skip_to_order_or_none() {
     let unconditional = conditional(OrderConditionVariable::Unconditionally, 3);
     assert_eq!(
         process_conditional_order(view(&unconditional), v, s),
-        VehicleOrderID(3)
+        VehicleOrderID::from_base(3)
     );
     for order in [
-        order_with(|o| o.make_go_to_station(StationID(4))),
+        order_with(|o| o.make_go_to_station(StationID::from_base(4))),
         order_with(super::OrderRef::make_dummy),
         Order::default(),
     ] {
@@ -792,18 +805,20 @@ fn change_timetable_updates_only_matching_current_orders() {
     let other_index = vehicle(2, VehicleType::VEH_TRAIN);
     share(&[matching, other_order, other_index]);
     let target = order_with(|o| {
-        o.make_go_to_station(StationID(5));
+        o.make_go_to_station(StationID::from_base(5));
         o.set_wait_time(20);
         o.set_wait_timetabled(true);
     });
-    push(order_with(|o| o.make_go_to_station(StationID(4))));
+    push(order_with(|o| {
+        o.make_go_to_station(StationID::from_base(4));
+    }));
     push(target);
     for (v, index, current) in [
         (matching, 1, target),
         (
             other_order,
             1,
-            order_with(|o| o.make_go_to_station(StationID(6))),
+            order_with(|o| o.make_go_to_station(StationID::from_base(6))),
         ),
         (other_index, 0, target),
     ] {
@@ -814,7 +829,7 @@ fn change_timetable_updates_only_matching_current_orders() {
     crate::window_func::testing::take();
     change_timetable(
         matching,
-        VehicleOrderID(1),
+        VehicleOrderID::from_base(1),
         50,
         ModifyTimetableFlags::MTF_WAIT_TIME,
         true,
@@ -842,7 +857,7 @@ fn change_timetable_updates_only_matching_current_orders() {
         (0..3)
             .map(|i| crate::window_func::testing::Effect::SetWindowDirty(
                 WindowClass::WC_VEHICLE_TIMETABLE,
-                WindowNumber(i)
+                WindowNumber::from_base(i)
             ))
             .collect::<Vec<_>>()
     );
@@ -857,10 +872,12 @@ fn change_timetable_past_the_last_flag_is_not_reached() {
             let s = leaves();
             let v = vehicle(0, VehicleType::VEH_TRAIN);
             share(&[v]);
-            push(order_with(|o| o.make_go_to_station(StationID(4))));
+            push(order_with(|o| {
+                o.make_go_to_station(StationID::from_base(4));
+            }));
             change_timetable(
                 v,
-                VehicleOrderID(0),
+                VehicleOrderID::from_base(0),
                 1,
                 ModifyTimetableFlags::MTF_END,
                 true,
@@ -875,7 +892,7 @@ fn shared_window(first: u32) -> WindowNumber {
     VehicleListIdentifier {
         r#type: VehicleListType::VL_SHARED_ORDERS,
         vtype: VehicleType::VEH_TRAIN,
-        company: CompanyID(0),
+        company: CompanyID::from_base(0),
         index: first,
     }
     .to_window_number()
@@ -906,7 +923,10 @@ fn remove_from_shared_closes_or_renumbers_the_shared_orders_window() {
     );
     assert_eq!(
         INVALIDATED.with_borrow_mut(std::mem::take),
-        [(0, VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0)]
+        [(
+            0,
+            VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying()
+        )]
     );
     // SAFETY: The fixture's owners.
     unsafe {
@@ -958,7 +978,7 @@ fn to_window_number_packs_the_original_fields() {
             index,
         }
         .to_window_number()
-        .0
+        .base()
     };
     let expected =
         |c: u32, t: u32, vt: u32, index: u32| (c << 28 | t << 23 | vt << 26 | index) as i32;
@@ -966,7 +986,7 @@ fn to_window_number_packs_the_original_fields() {
         number(
             VehicleListType::VL_SHARED_ORDERS,
             VehicleType::VEH_ROAD,
-            CompanyID(3),
+            CompanyID::from_base(3),
             77
         ),
         expected(3, 1, 1, 77)
@@ -978,17 +998,22 @@ fn to_window_number_packs_the_original_fields() {
             crate::company_type::Owner::NONE,
             5
         ),
-        expected(0xF, u32::from(VehicleListType::VL_STATION_LIST.0), 0, 5)
+        expected(
+            0xF,
+            u32::from(VehicleListType::VL_STATION_LIST.to_underlying()),
+            0,
+            5
+        )
     );
-    let last = VehicleListType(VehicleListType::VLT_END.0 - 1);
+    let last = VehicleListType::from_underlying(VehicleListType::VLT_END.to_underlying() - 1);
     assert_eq!(
         number(
             last,
             VehicleType::VEH_AIRCRAFT,
-            CompanyID(14),
+            CompanyID::from_base(14),
             (1 << 20) - 1
         ),
-        expected(14, u32::from(last.0), 3, (1 << 20) - 1)
+        expected(14, u32::from(last.to_underlying()), 3, (1 << 20) - 1)
     );
 }
 
@@ -1003,7 +1028,7 @@ fn to_window_number_asserts_an_index_past_twenty_bits() {
     let _ = VehicleListIdentifier {
         r#type: VehicleListType::VL_SHARED_ORDERS,
         vtype: VehicleType::VEH_TRAIN,
-        company: CompanyID(0),
+        company: CompanyID::from_base(0),
         index: 1 << 20,
     }
     .to_window_number();
@@ -1017,16 +1042,16 @@ fn check_orders_posts_the_original_advice() {
     use crate::news_func::testing::{Effect, Param, encoded, take};
     use crate::news_type::{AdviceType, NewsFlag, NewsFlags, NewsReference, NewsStyle, NewsType};
     let news = |message: StringID, index: u32| Effect::News {
-        headline: encoded(message.0, &[Param::N(u64::from(index))]),
+        headline: encoded(message.base(), &[Param::N(u64::from(index))]),
         r#type: NewsType::Advice,
         style: NewsStyle::Small,
         flags: NewsFlags::new(&[NewsFlag::InColour, NewsFlag::VehicleParam0]),
-        ref1: NewsReference::Vehicle(VehicleID(index)),
+        ref1: NewsReference::Vehicle(VehicleID::from_base(index)),
         ref2: NewsReference::None,
         data: None,
         advice_type: AdviceType::Order,
     };
-    let waypoint = |id| order_with(|o| o.make_go_to_waypoint(StationID(id)));
+    let waypoint = |id| order_with(|o| o.make_go_to_waypoint(StationID::from_base(id)));
     for (index, orders, message) in [
         (
             0,

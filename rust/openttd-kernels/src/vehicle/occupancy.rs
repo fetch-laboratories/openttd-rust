@@ -230,7 +230,7 @@ pub extern "C" fn openttd_rust_occupancy_on_tile(
     shared: &crate::services::Services,
     tile: u32,
 ) -> OnTile {
-    OnTile::new(shared.map(), TileIndex(tile))
+    OnTile::new(shared.map(), TileIndex::from_base(tile))
 }
 /// `VehiclesOnTile::Iterator::operator++` for the native iterator class.
 ///
@@ -403,7 +403,7 @@ pub(crate) fn ensure_no_vehicle_on_ground(world: &World, tile: TileIndex) -> Opt
     while let Some(v) = it.get() {
         if v.vehicle_type() == VehicleType::VEH_DISASTER
             || (v.vehicle_type() == VehicleType::VEH_AIRCRAFT
-                && AircraftSubType(v.subtype()) == AircraftSubType::AIR_SHADOW)
+                && AircraftSubType::from_underlying(v.subtype()) == AircraftSubType::AIR_SHADOW)
         {
             it.step();
             continue;
@@ -482,8 +482,8 @@ pub(crate) fn ensure_no_train_on_track_bits(
 /// `CommandCost(STR_ERROR_TRAIN_IN_THE_WAY + type)` for `Some(type)`.
 fn command_cost(cost: Cost<'_>, blocker: Option<VehicleType>) {
     match blocker {
-        Some(vehicle_type) => cost.error(StringID(
-            STR_ERROR_TRAIN_IN_THE_WAY.0 + u32::from(vehicle_type.0),
+        Some(vehicle_type) => cost.error(StringID::from_base(
+            STR_ERROR_TRAIN_IN_THE_WAY.base() + u32::from(vehicle_type.to_underlying()),
         )),
         None => cost.zero(),
     }
@@ -496,7 +496,7 @@ pub extern "C" fn openttd_rust_occupancy_ground(
     out: *mut CommandCost,
     tile: u32,
 ) {
-    command.no_vehicle(out, TileIndex(tile));
+    command.no_vehicle(out, TileIndex::from_base(tile));
 }
 /// `TunnelBridgeIsFree(tile, endtile, ignore)` for the native function, into `out`.
 #[allow(unsafe_code)]
@@ -508,7 +508,12 @@ pub extern "C" fn openttd_rust_occupancy_wormhole(
     endtile: u32,
     ignore: Option<VehicleRef>,
 ) {
-    command.wormhole_free(out, TileIndex(tile), TileIndex(endtile), ignore);
+    command.wormhole_free(
+        out,
+        TileIndex::from_base(tile),
+        TileIndex::from_base(endtile),
+        ignore,
+    );
 }
 
 /// The command layer's checks, each writing its check's result into the command's cost.
@@ -556,9 +561,9 @@ mod index_tests {
 
     /// Tile (1, 1) of the fixture's 64x64 map. Its four corners are at height 1, so its
     /// highest pixel is 8.
-    const TILE: TileIndex = TileIndex(1 + 64);
+    const TILE: TileIndex = TileIndex::from_base(1 + 64);
     /// Tile (3, 1), at height 0.
-    const ENDTILE: TileIndex = TileIndex(3 + 64);
+    const ENDTILE: TileIndex = TileIndex::from_base(3 + 64);
     const MAX_PIXEL_Z: i32 = 8;
 
     /// The hash held for one test, and the records the test made.
@@ -579,7 +584,13 @@ mod index_tests {
                     .map(|tile| BaseTileLayout {
                         kind: 0,
                         height: u8::from(
-                            [TILE.0, TILE.0 + 1, TILE.0 + 64, TILE.0 + 65].contains(&tile),
+                            [
+                                TILE.base(),
+                                TILE.base() + 1,
+                                TILE.base() + 64,
+                                TILE.base() + 65,
+                            ]
+                            .contains(&tile),
                         ),
                         m2: 0,
                         m1: 0,
@@ -741,13 +752,13 @@ mod index_tests {
         let mut f = Fixture::new();
         let disaster = f.vehicle(VehicleType::VEH_DISASTER, TILE, 0);
         let shadow = f.vehicle(VehicleType::VEH_AIRCRAFT, TILE, 0);
-        shadow.set_subtype(AircraftSubType::AIR_SHADOW.0);
+        shadow.set_subtype(AircraftSubType::AIR_SHADOW.to_underlying());
         f.insert(disaster);
         f.insert(shadow);
         assert_eq!(f.ground(), None);
 
         let aircraft = f.vehicle(VehicleType::VEH_AIRCRAFT, TILE, MAX_PIXEL_Z + 1);
-        aircraft.set_subtype(AircraftSubType::AIR_AIRCRAFT.0);
+        aircraft.set_subtype(AircraftSubType::AIR_AIRCRAFT.to_underlying());
         f.insert(aircraft);
         assert_eq!(f.ground(), None);
         aircraft.set_z_pos(MAX_PIXEL_Z);
@@ -827,6 +838,6 @@ mod index_tests {
         let ship = f.vehicle(VehicleType::VEH_SHIP, TILE, 0);
         f.insert(ship);
         command.no_vehicle(ptr::null_mut(), TILE);
-        assert_eq!(RESULT.get(), Some(STR_ERROR_TRAIN_IN_THE_WAY.0 + 2));
+        assert_eq!(RESULT.get(), Some(STR_ERROR_TRAIN_IN_THE_WAY.base() + 2));
     }
 }

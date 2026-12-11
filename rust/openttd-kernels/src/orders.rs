@@ -415,8 +415,8 @@ pub unsafe extern "C" fn openttd_rust_orderlist_delete(p: *mut List) {
 pub extern "C" fn openttd_rust_orderbackup_new() -> *mut Backup {
     Box::into_raw(Box::new(Backup {
         user: 0,
-        tile: TileIndex::INVALID.0,
-        group: GroupID::INVALID.0,
+        tile: TileIndex::INVALID.base(),
+        group: GroupID::INVALID.base(),
         clone: ptr::null(),
     }))
 }
@@ -715,24 +715,24 @@ impl ConsistRef {
     }
     /// `cur_real_order_index`.
     pub(crate) fn cur_real_order_index(self) -> VehicleOrderID {
-        VehicleOrderID(read_field!(self.0, cur_real_order_index))
+        VehicleOrderID::from_base(read_field!(self.0, cur_real_order_index))
     }
     pub(crate) fn set_cur_real_order_index(self, value: VehicleOrderID) {
-        write_field!(self.0, cur_real_order_index, value.0);
+        write_field!(self.0, cur_real_order_index, value.base());
     }
     /// `cur_implicit_order_index`.
     pub(crate) fn cur_implicit_order_index(self) -> VehicleOrderID {
-        VehicleOrderID(read_field!(self.0, cur_implicit_order_index))
+        VehicleOrderID::from_base(read_field!(self.0, cur_implicit_order_index))
     }
     pub(crate) fn set_cur_implicit_order_index(self, value: VehicleOrderID) {
-        write_field!(self.0, cur_implicit_order_index, value.0);
+        write_field!(self.0, cur_implicit_order_index, value.base());
     }
     /// `vehicle_flags`.
     pub(crate) fn vehicle_flags(self) -> VehicleFlags {
-        VehicleFlags(read_field!(self.0, vehicle_flags))
+        VehicleFlags::from_base(read_field!(self.0, vehicle_flags))
     }
     pub(crate) fn set_vehicle_flags(self, value: VehicleFlags) {
-        write_field!(self.0, vehicle_flags, value.0);
+        write_field!(self.0, vehicle_flags, value.base());
     }
 
     /// `BaseConsist::ResetDepotUnbunching`: resets all the data used for depot unbunching.
@@ -816,7 +816,7 @@ impl Default for Order {
             r#type: 0,
             flags: 0,
             dest: 0,
-            refit_cargo: CargoType::CARGO_NO_REFIT.0,
+            refit_cargo: CargoType::CARGO_NO_REFIT.base(),
             wait_time: 0,
             travel_time: 0,
             max_speed: u16::MAX,
@@ -859,7 +859,7 @@ impl OrderView<'_> {
     /// `Order::GetType`: get the type of order of this order.
     #[inline]
     pub(crate) fn kind(self) -> OrderType {
-        OrderType(gb_u8(read_field!(self.0, r#type), 0, 4))
+        OrderType::from_underlying(gb_u8(read_field!(self.0, r#type), 0, 4))
     }
     /// `Order::IsGotoOrder`: is this a 'goto' order with a real destination? True if the type
     /// is either `OT_GOTO_WAYPOINT`, `OT_GOTO_DEPOT` or `OT_GOTO_STATION`.
@@ -875,24 +875,24 @@ impl OrderView<'_> {
     /// IsType(OT_GOTO_STATION)`.
     #[inline]
     pub(crate) fn destination(self) -> DestinationID {
-        DestinationID(read_field!(self.0, dest))
+        DestinationID::from_base(read_field!(self.0, dest))
     }
     /// `Order::IsRefit`: is this order a refit order.
     #[inline]
     pub(crate) fn is_refit(self) -> bool {
         let refit_cargo = read_field!(self.0, refit_cargo);
-        CargoType(refit_cargo) < CargoType::NUM_CARGO
-            || CargoType(refit_cargo) == CargoType::CARGO_AUTO_REFIT
+        CargoType::from_base(refit_cargo) < CargoType::NUM_CARGO
+            || CargoType::from_base(refit_cargo) == CargoType::CARGO_AUTO_REFIT
     }
     /// `Order::IsAutoRefit`: is this order a auto-refit order.
     #[inline]
     pub(crate) fn is_auto_refit(self) -> bool {
-        CargoType(read_field!(self.0, refit_cargo)) == CargoType::CARGO_AUTO_REFIT
+        CargoType::from_base(read_field!(self.0, refit_cargo)) == CargoType::CARGO_AUTO_REFIT
     }
     /// `Order::GetRefitCargo`: get the cargo to to refit to.
     #[inline]
     pub(crate) fn refit_cargo(self) -> CargoType {
-        CargoType(read_field!(self.0, refit_cargo))
+        CargoType::from_base(read_field!(self.0, refit_cargo))
     }
     /// `Order::IsFullLoadOrder`: is this order a `OrderLoadType::FullLoad` or
     /// `OrderLoadType::FullLoadAny`?
@@ -904,32 +904,32 @@ impl OrderView<'_> {
     /// `Order::GetLoadType`: how must the consist be loaded?
     #[inline]
     pub(crate) fn load_type(self) -> OrderLoadType {
-        OrderLoadType(gb_u8(read_field!(self.0, flags), 4, 3))
+        OrderLoadType::from_underlying(gb_u8(read_field!(self.0, flags), 4, 3))
     }
     /// `Order::GetUnloadType`: how must the consist be unloaded?
     #[inline]
     pub(crate) fn unload_type(self) -> OrderUnloadType {
-        OrderUnloadType(gb_u8(read_field!(self.0, flags), 0, 3))
+        OrderUnloadType::from_underlying(gb_u8(read_field!(self.0, flags), 0, 3))
     }
     /// `Order::GetNonStopType`: at which stations must we stop?
     #[inline]
     pub(crate) fn non_stop(self) -> OrderNonStopFlags {
-        OrderNonStopFlags(gb_u8(read_field!(self.0, r#type), 6, 2))
+        OrderNonStopFlags::from_base(gb_u8(read_field!(self.0, r#type), 6, 2))
     }
     /// `Order::GetStopLocation`: where must we stop at the platform?
     #[inline]
     pub(crate) fn stop_location(self) -> OrderStopLocation {
-        OrderStopLocation(gb_u8(read_field!(self.0, r#type), 4, 2))
+        OrderStopLocation::from_underlying(gb_u8(read_field!(self.0, r#type), 4, 2))
     }
     /// `Order::GetDepotOrderType`: what caused us going to the depot?
     #[inline]
     pub(crate) fn depot_type(self) -> OrderDepotTypeFlags {
-        OrderDepotTypeFlags(gb_u8(read_field!(self.0, flags), 0, 3))
+        OrderDepotTypeFlags::from_base(gb_u8(read_field!(self.0, flags), 0, 3))
     }
     /// `Order::GetDepotActionType`: what are we going to do when in the depot.
     #[inline]
     pub(crate) fn depot_action_flags(self) -> OrderDepotActionFlags {
-        OrderDepotActionFlags(gb_u8(read_field!(self.0, flags), 3, 4))
+        OrderDepotActionFlags::from_base(gb_u8(read_field!(self.0, flags), 3, 4))
     }
     /// `Order::GetConditionVariable`: what variable do we have to compare?
     #[inline]
@@ -939,17 +939,17 @@ impl OrderView<'_> {
     )]
     pub(crate) fn condition_variable(self) -> OrderConditionVariable {
         // `GB` of the 16-bit destination's top five bits always fits the `uint8_t` enum.
-        OrderConditionVariable(gb_u16(read_field!(self.0, dest), 11, 5) as u8)
+        OrderConditionVariable::from_underlying(gb_u16(read_field!(self.0, dest), 11, 5) as u8)
     }
     /// `Order::GetConditionComparator`: what is the comparator to use?
     #[inline]
     pub(crate) fn condition_comparator(self) -> OrderConditionComparator {
-        OrderConditionComparator(gb_u8(read_field!(self.0, r#type), 5, 3))
+        OrderConditionComparator::from_underlying(gb_u8(read_field!(self.0, r#type), 5, 3))
     }
     /// `Order::GetConditionSkipToOrder`: get the order to skip to.
     #[inline]
     pub(crate) fn condition_skip_to_order(self) -> VehicleOrderID {
-        VehicleOrderID(read_field!(self.0, flags))
+        VehicleOrderID::from_base(read_field!(self.0, flags))
     }
     /// `Order::GetConditionValue`: get the value to base the skip on.
     #[inline]
@@ -1058,7 +1058,7 @@ impl OrderView<'_> {
     /// `Order::MapOldOrder`: pack this order into a 16 bits integer as close to the TTD
     /// representation as possible.
     pub(crate) fn map_old_order(self) -> u16 {
-        let mut order = u16::from(self.kind().0);
+        let mut order = u16::from(self.kind().to_underlying());
         match self.kind() {
             OrderType::OT_GOTO_STATION => {
                 if self.unload_type() == OrderUnloadType::Unload {
@@ -1070,14 +1070,14 @@ impl OrderView<'_> {
                 if self.non_stop().test(OrderNonStopFlag::NoIntermediate) {
                     crate::bitmath_func::set_bit16(&mut order, 7);
                 }
-                order |= gb_u16(self.destination().0, 0, 8) << 8;
+                order |= gb_u16(self.destination().base(), 0, 8) << 8;
             }
             OrderType::OT_GOTO_DEPOT => {
                 if !self.depot_type().test(OrderDepotTypeFlag::PartOfOrders) {
                     crate::bitmath_func::set_bit16(&mut order, 6);
                 }
                 crate::bitmath_func::set_bit16(&mut order, 7);
-                order |= gb_u16(self.destination().0, 0, 8) << 8;
+                order |= gb_u16(self.destination().base(), 0, 8) << 8;
             }
             OrderType::OT_LOADING => {
                 if self.is_full_load() {
@@ -1087,7 +1087,7 @@ impl OrderView<'_> {
                 if self.load_type() == OrderLoadType::NoLoad
                     && self.unload_type() == OrderUnloadType::NoUnload
                 {
-                    order = u16::from(OrderType::OT_NOTHING.0);
+                    order = u16::from(OrderType::OT_NOTHING.to_underlying());
                 }
             }
             _ => {}
@@ -1103,7 +1103,7 @@ impl OrderView<'_> {
         station: StationID,
     ) -> bool {
         let is_dest_station =
-            self.is_type(OrderType::OT_GOTO_STATION) && read_field!(self.0, dest) == station.0;
+            self.is_type(OrderType::OT_GOTO_STATION) && self.destination() == station;
 
         (!self.is_type(OrderType::OT_GOTO_DEPOT)
             || self.depot_type().test(OrderDepotTypeFlag::PartOfOrders))
@@ -1161,15 +1161,15 @@ impl OrderRef {
     }
     /// `Order::Free`: 'Free' the order. Only use on `current_order` vehicle orders!
     pub(crate) fn free(self) {
-        write_field!(self.0, r#type, OrderType::OT_NOTHING.0);
+        write_field!(self.0, r#type, OrderType::OT_NOTHING.to_underlying());
         write_field!(self.0, flags, 0);
         write_field!(self.0, dest, 0);
     }
     /// `Order::MakeGoToStation`: makes this order a Go To Station order.
     pub(crate) fn make_go_to_station(self, destination: StationID) {
-        write_field!(self.0, r#type, OrderType::OT_GOTO_STATION.0);
+        write_field!(self.0, r#type, OrderType::OT_GOTO_STATION.to_underlying());
         write_field!(self.0, flags, 0);
-        write_field!(self.0, dest, destination.0);
+        write_field!(self.0, dest, destination.base());
     }
     /// `Order::MakeGoToDepot`: makes this order a Go To Depot order. `order` says whether it
     /// is a 'default' order or an overridden vehicle order, `non_stop_type` how to get to the
@@ -1182,108 +1182,113 @@ impl OrderRef {
         action: OrderDepotActionFlags,
         cargo: CargoType,
     ) {
-        write_field!(self.0, r#type, OrderType::OT_GOTO_DEPOT.0);
+        write_field!(self.0, r#type, OrderType::OT_GOTO_DEPOT.to_underlying());
         self.set_depot_order_type(order);
         self.set_depot_action_type(action);
         self.set_non_stop_type(non_stop_type);
-        write_field!(self.0, dest, destination.0);
+        write_field!(self.0, dest, destination.base());
         self.set_refit(cargo);
     }
     /// `Order::MakeGoToWaypoint`: makes this order a Go To Waypoint order.
     pub(crate) fn make_go_to_waypoint(self, destination: StationID) {
-        write_field!(self.0, r#type, OrderType::OT_GOTO_WAYPOINT.0);
+        write_field!(self.0, r#type, OrderType::OT_GOTO_WAYPOINT.to_underlying());
         write_field!(self.0, flags, 0);
-        write_field!(self.0, dest, destination.0);
+        write_field!(self.0, dest, destination.base());
     }
     /// `Order::MakeLoading`: makes this order a Loading order. `ordered` says whether this is
     /// an ordered stop.
     pub(crate) fn make_loading(self, ordered: bool) {
-        write_field!(self.0, r#type, OrderType::OT_LOADING.0);
+        write_field!(self.0, r#type, OrderType::OT_LOADING.to_underlying());
         if !ordered {
             write_field!(self.0, flags, 0);
         }
     }
     /// `Order::MakeLeaveStation`: makes this order a Leave Station order.
     pub(crate) fn make_leave_station(self) {
-        write_field!(self.0, r#type, OrderType::OT_LEAVESTATION.0);
+        write_field!(self.0, r#type, OrderType::OT_LEAVESTATION.to_underlying());
         write_field!(self.0, flags, 0);
     }
     /// `Order::MakeDummy`: makes this order a Dummy order.
     pub(crate) fn make_dummy(self) {
-        write_field!(self.0, r#type, OrderType::OT_DUMMY.0);
+        write_field!(self.0, r#type, OrderType::OT_DUMMY.to_underlying());
         write_field!(self.0, flags, 0);
     }
     /// `Order::MakeConditional`: makes this order an conditional order. `order` is the order
     /// to jump to.
     pub(crate) fn make_conditional(self, order: VehicleOrderID) {
-        write_field!(self.0, r#type, OrderType::OT_CONDITIONAL.0);
-        write_field!(self.0, flags, order.0);
+        write_field!(self.0, r#type, OrderType::OT_CONDITIONAL.to_underlying());
+        write_field!(self.0, flags, order.base());
         write_field!(self.0, dest, 0);
     }
     /// `Order::MakeImplicit`: makes this order an implicit order.
     pub(crate) fn make_implicit(self, destination: StationID) {
-        write_field!(self.0, r#type, OrderType::OT_IMPLICIT.0);
-        write_field!(self.0, dest, destination.0);
+        write_field!(self.0, r#type, OrderType::OT_IMPLICIT.to_underlying());
+        write_field!(self.0, dest, destination.base());
     }
     /// `Order::SetDestination`: sets the destination of this order.
     pub(crate) fn set_destination(self, destination: DestinationID) {
-        write_field!(self.0, dest, destination.0);
+        write_field!(self.0, dest, destination.base());
     }
     /// `Order::SetRefit`: make this depot/station order also a refit order.
     pub(crate) fn set_refit(self, cargo: CargoType) {
-        write_field!(self.0, refit_cargo, cargo.0);
+        write_field!(self.0, refit_cargo, cargo.base());
     }
     /// `Order::SetLoadType`: set how the consist must be loaded.
     pub(crate) fn set_load_type(self, load_type: OrderLoadType) {
         let mut flags = read_field!(self.0, flags);
-        sb_u8(&mut flags, 4, 3, load_type.0);
+        sb_u8(&mut flags, 4, 3, load_type.to_underlying());
         write_field!(self.0, flags, flags);
     }
     /// `Order::SetUnloadType`: set how the consist must be unloaded.
     pub(crate) fn set_unload_type(self, unload_type: OrderUnloadType) {
         let mut flags = read_field!(self.0, flags);
-        sb_u8(&mut flags, 0, 3, unload_type.0);
+        sb_u8(&mut flags, 0, 3, unload_type.to_underlying());
         write_field!(self.0, flags, flags);
     }
     /// `Order::SetNonStopType`: set whether we must stop at stations or not.
     pub(crate) fn set_non_stop_type(self, non_stop_type: OrderNonStopFlags) {
         let mut r#type = read_field!(self.0, r#type);
-        sb_u8(&mut r#type, 6, 2, non_stop_type.0);
+        sb_u8(&mut r#type, 6, 2, non_stop_type.base());
         write_field!(self.0, r#type, r#type);
     }
     /// `Order::SetStopLocation`: set where we must stop at the platform.
     pub(crate) fn set_stop_location(self, stop_location: OrderStopLocation) {
         let mut r#type = read_field!(self.0, r#type);
-        sb_u8(&mut r#type, 4, 2, stop_location.0);
+        sb_u8(&mut r#type, 4, 2, stop_location.to_underlying());
         write_field!(self.0, r#type, r#type);
     }
     /// `Order::SetDepotOrderType`: set the cause to go to the depot.
     pub(crate) fn set_depot_order_type(self, depot_order_type: OrderDepotTypeFlags) {
         let mut flags = read_field!(self.0, flags);
-        sb_u8(&mut flags, 0, 3, depot_order_type.0);
+        sb_u8(&mut flags, 0, 3, depot_order_type.base());
         write_field!(self.0, flags, flags);
     }
     /// `Order::SetDepotActionType`: set what we are going to do in the depot.
     pub(crate) fn set_depot_action_type(self, depot_service_type: OrderDepotActionFlags) {
         let mut flags = read_field!(self.0, flags);
-        sb_u8(&mut flags, 3, 4, depot_service_type.0);
+        sb_u8(&mut flags, 3, 4, depot_service_type.base());
         write_field!(self.0, flags, flags);
     }
     /// `Order::SetConditionVariable`: set variable we have to compare.
     pub(crate) fn set_condition_variable(self, condition_variable: OrderConditionVariable) {
         let mut dest = read_field!(self.0, dest);
-        sb_u16(&mut dest, 11, 5, u16::from(condition_variable.0));
+        sb_u16(
+            &mut dest,
+            11,
+            5,
+            u16::from(condition_variable.to_underlying()),
+        );
         write_field!(self.0, dest, dest);
     }
     /// `Order::SetConditionComparator`: set the comparator to use.
     pub(crate) fn set_condition_comparator(self, condition_comparator: OrderConditionComparator) {
         let mut r#type = read_field!(self.0, r#type);
-        sb_u8(&mut r#type, 5, 3, condition_comparator.0);
+        sb_u8(&mut r#type, 5, 3, condition_comparator.to_underlying());
         write_field!(self.0, r#type, r#type);
     }
     /// `Order::SetConditionSkipToOrder`: get the order to skip to.
     pub(crate) fn set_condition_skip_to_order(self, order_id: VehicleOrderID) {
-        write_field!(self.0, flags, order_id.0);
+        write_field!(self.0, flags, order_id.base());
     }
     /// `Order::SetConditionValue`: set the value to base the skip on.
     pub(crate) fn set_condition_value(self, value: u16) {
@@ -1408,7 +1413,7 @@ impl OrderListRef {
         if self.len() == 0 {
             VehicleOrderID::INVALID_VEH_ORDER_ID
         } else {
-            VehicleOrderID(0)
+            VehicleOrderID::from_base(0)
         }
     }
     /// `OrderList::GetOrderAt`: get a certain order of the order chain, `None` beyond its
@@ -1417,14 +1422,14 @@ impl OrderListRef {
         if index >= self.get_num_orders() {
             return None;
         }
-        Some(self.order(usize::from(index.0)))
+        Some(self.order(usize::from(index.base())))
     }
     /// `OrderList::GetLastOrder`: get the last order of the order chain.
     pub(crate) fn get_last_order(self) -> VehicleOrderID {
         if self.len() == 0 {
             VehicleOrderID::INVALID_VEH_ORDER_ID
         } else {
-            VehicleOrderID(self.get_num_orders().0.wrapping_sub(1))
+            VehicleOrderID::from_base(self.get_num_orders().base().wrapping_sub(1))
         }
     }
     /// `OrderList::GetNext`: get the order after the given one or the first one, if the given
@@ -1439,7 +1444,9 @@ impl OrderListRef {
             return VehicleOrderID::INVALID_VEH_ORDER_ID;
         }
         // `(cur + 1) % GetNumOrders()` in `int`, narrowed to `VehicleOrderID`.
-        VehicleOrderID(((i32::from(cur.0) + 1) % i32::from(self.get_num_orders().0)) as u8)
+        VehicleOrderID::from_base(
+            ((i32::from(cur.base()) + 1) % i32::from(self.get_num_orders().base())) as u8,
+        )
     }
     /// `OrderList::GetNumOrders`: get number of orders in the order list.
     #[allow(
@@ -1448,14 +1455,14 @@ impl OrderListRef {
     )]
     pub(crate) fn get_num_orders(self) -> VehicleOrderID {
         // The original's static_cast of `std::size(orders)` to `VehicleOrderID`.
-        VehicleOrderID(self.len() as u8)
+        VehicleOrderID::from_base(self.len() as u8)
     }
     /// `OrderList::GetNumManualOrders`: get number of manually added orders in the order list.
     pub(crate) fn get_num_manual_orders(self) -> VehicleOrderID {
-        VehicleOrderID(read_field!(self.list, num_manual_orders))
+        VehicleOrderID::from_base(read_field!(self.list, num_manual_orders))
     }
     fn set_num_manual_orders(self, value: VehicleOrderID) {
-        write_field!(self.list, num_manual_orders, value.0);
+        write_field!(self.list, num_manual_orders, value.base());
     }
     /// `OrderList::IsShared`: is this a shared order list?
     pub(crate) fn is_shared(self) -> bool {
@@ -1562,17 +1569,17 @@ impl OrderBackupRef {
     }
     /// `tile`.
     fn tile(self) -> TileIndex {
-        TileIndex(read_field!(self.backup, tile))
+        TileIndex::from_base(read_field!(self.backup, tile))
     }
     fn set_tile(self, value: TileIndex) {
-        write_field!(self.backup, tile, value.0);
+        write_field!(self.backup, tile, value.base());
     }
     /// `group`.
     fn group(self) -> GroupID {
-        GroupID(read_field!(self.backup, group))
+        GroupID::from_base(read_field!(self.backup, group))
     }
     fn set_group(self, value: GroupID) {
-        write_field!(self.backup, group, value.0);
+        write_field!(self.backup, group, value.base());
     }
     /// `clone`, a native `Vehicle` shell or null.
     fn clone_shell(self) -> *mut c_void {
@@ -1619,7 +1626,7 @@ fn for_each_backup(s: &Leaves, mut body: impl FnMut(OrderBackupRef)) {
 fn base_station_owner(st: *mut crate::station::BaseStation, s: &Leaves) -> Owner {
     // SAFETY: The station command table names the process-lifetime station table.
     let station = unsafe { &*s.station_commands().station };
-    CompanyID((station.station_owner)(st))
+    CompanyID::from_base((station.station_owner)(st))
 }
 
 /// `new OrderList()` followed by the constructor's body: `orders` in place and
@@ -1638,15 +1645,15 @@ impl OrderListRef {
     pub(crate) fn initialize(self, v: VehicleRef, s: &Leaves) {
         self.set_first_shared(v.shell());
 
-        self.set_num_manual_orders(VehicleOrderID(0));
+        self.set_num_manual_orders(VehicleOrderID::from_base(0));
         self.set_num_vehicles(1);
         write_field!(self.list, timetable_duration, 0);
 
         for index in 0..self.len() {
             let o = self.order(index).view();
             if !o.is_type(OrderType::OT_IMPLICIT) {
-                self.set_num_manual_orders(VehicleOrderID(
-                    self.get_num_manual_orders().0.wrapping_add(1),
+                self.set_num_manual_orders(VehicleOrderID::from_base(
+                    self.get_num_manual_orders().base().wrapping_add(1),
                 ));
             }
             self.update_total_duration(i32::from(o.wait_time()) + i32::from(o.travel_time()));
@@ -1691,7 +1698,7 @@ impl OrderListRef {
             if order.is_type(OrderType::OT_GOTO_STATION)
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT)
             {
-                let bs = (s.base_station_get_if_valid)(order.destination().to_station_id().0);
+                let bs = (s.base_station_get_if_valid)(order.destination().to_station_id().base());
                 if !bs.is_null() && base_station_owner(bs, s) == Owner::NONE {
                     invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
                     break;
@@ -1702,7 +1709,7 @@ impl OrderListRef {
         if keep_orderlist {
             // SAFETY: The live vector; no order handle is used across the clear.
             unsafe { (*self.vector).resize(0) };
-            self.set_num_manual_orders(VehicleOrderID(0));
+            self.set_num_manual_orders(VehicleOrderID::from_base(0));
             write_field!(self.list, timetable_duration, 0);
         } else {
             // SAFETY: The live shell, whose owners no handle uses after this call.
@@ -1716,11 +1723,11 @@ impl OrderListRef {
     /// Returns either of a station order, a refitting depot order, a non-trivial conditional
     /// order or `INVALID_VEH_ORDER_ID` if the vehicle won't stop anymore.
     pub(crate) fn get_next_decision_node(self, next: VehicleOrderID, hops: u32) -> VehicleOrderID {
-        if hops > u32::from(self.get_num_orders().0) || next >= self.get_num_orders() {
+        if hops > u32::from(self.get_num_orders().base()) || next >= self.get_num_orders() {
             return VehicleOrderID::INVALID_VEH_ORDER_ID;
         }
 
-        let order_next = self.order(usize::from(next.0)).view();
+        let order_next = self.order(usize::from(next.base())).view();
         if order_next.is_type(OrderType::OT_CONDITIONAL) {
             if order_next.condition_variable() != OrderConditionVariable::Unconditionally {
                 return next;
@@ -1782,7 +1789,7 @@ impl OrderListRef {
             }
         }
 
-        let orders = |index: VehicleOrderID| self.order(usize::from(index.0)).view();
+        let orders = |index: VehicleOrderID| self.order(usize::from(index.base())).view();
         loop {
             hops = hops.wrapping_add(1);
             next = self.get_next_decision_node(next, hops);
@@ -1841,14 +1848,14 @@ impl OrderListRef {
     /// `OrderList::InsertOrderAt`: insert a new order into the order chain. `index` is the
     /// position where the order is supposed to be inserted.
     pub(crate) fn insert_order_at(self, order: Order, index: VehicleOrderID, s: &Leaves) {
-        let index = usize::from(index.0).min(self.len());
+        let index = usize::from(index.base()).min(self.len());
         // SAFETY: The live vector; no order handle is used across the insertion.
         unsafe { (*self.vector).insert(index, order) };
         let new_order = self.order(index).view();
 
         if !new_order.is_type(OrderType::OT_IMPLICIT) {
-            self.set_num_manual_orders(VehicleOrderID(
-                self.get_num_manual_orders().0.wrapping_add(1),
+            self.set_num_manual_orders(VehicleOrderID::from_base(
+                self.get_num_manual_orders().base().wrapping_add(1),
             ));
         }
         self.update_timetable_duration(
@@ -1863,7 +1870,7 @@ impl OrderListRef {
         if new_order.is_type(OrderType::OT_GOTO_STATION)
             || new_order.is_type(OrderType::OT_GOTO_WAYPOINT)
         {
-            let bs = (s.shared().base_station)(new_order.destination().to_station_id().0);
+            let bs = (s.shared().base_station)(new_order.destination().to_station_id().base());
             if base_station_owner(bs, s) == Owner::NONE {
                 invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
             }
@@ -1873,15 +1880,15 @@ impl OrderListRef {
     /// `OrderList::DeleteOrderAt`: remove an order from the order list and delete it. `index`
     /// is the position of the order which is to be deleted.
     pub(crate) fn delete_order_at(self, index: VehicleOrderID) {
-        let index = usize::from(index.0);
+        let index = usize::from(index.base());
         if index >= self.len() {
             return;
         }
         let to_remove = self.order(index).view();
 
         if !to_remove.is_type(OrderType::OT_IMPLICIT) {
-            self.set_num_manual_orders(VehicleOrderID(
-                self.get_num_manual_orders().0.wrapping_sub(1),
+            self.set_num_manual_orders(VehicleOrderID::from_base(
+                self.get_num_manual_orders().base().wrapping_sub(1),
             ));
         }
 
@@ -1911,7 +1918,7 @@ impl OrderListRef {
         }
 
         // SAFETY: The live vector; both positions are below its length.
-        unsafe { (*self.vector).rotate(usize::from(from.0), usize::from(to.0)) };
+        unsafe { (*self.vector).rotate(usize::from(from.base()), usize::from(to.base())) };
     }
 
     /// `OrderList::IsCompleteTimetable`: checks whether all orders of the list have a filled
@@ -1939,12 +1946,15 @@ pub(crate) fn order_list(v: VehicleRef, s: &Leaves) -> Option<OrderListRef> {
 
 /// `GetNumOrders()` of a vehicle whose resolved list is `list`: 0 without one.
 fn num_orders(list: Option<OrderListRef>) -> VehicleOrderID {
-    list.map_or(VehicleOrderID(0), OrderListRef::get_num_orders)
+    list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders)
 }
 
 /// `GetNumManualOrders()` of a vehicle whose resolved list is `list`: 0 without one.
 fn num_manual_orders(list: Option<OrderListRef>) -> VehicleOrderID {
-    list.map_or(VehicleOrderID(0), OrderListRef::get_num_manual_orders)
+    list.map_or(
+        VehicleOrderID::from_base(0),
+        OrderListRef::get_num_manual_orders,
+    )
 }
 
 /// `GetOrder(index)` of a vehicle whose resolved list is `list`.
@@ -1982,7 +1992,7 @@ fn deref_list(list: Option<OrderListRef>, v: VehicleRef, s: &Leaves) -> OrderLis
 /// `v->GetOrder(index)`, dereferenced unchecked where the original reads the order without a
 /// test: the stored order `index` of the vehicle's list.
 pub(crate) fn get_order_unchecked(v: VehicleRef, index: VehicleOrderID, s: &Leaves) -> OrderRef {
-    list_of(v, s).order(usize::from(index.0))
+    list_of(v, s).order(usize::from(index.base()))
 }
 
 /// `v->orders`, dereferenced unchecked where the original reads it without a test.
@@ -2071,7 +2081,7 @@ fn assign_suppress_implicit_orders(v: VehicleRef, suppress: bool) {
     let mut gv_flags = v.ground_vehicle_flags();
     assign_bit16(
         &mut gv_flags,
-        GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+        GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
         suppress,
     );
     v.set_ground_vehicle_flags(gv_flags);
@@ -2082,16 +2092,18 @@ fn assign_suppress_implicit_orders(v: VehicleRef, suppress: bool) {
 /// `list` is the vehicle's `orders`, resolved by the caller.
 fn skip_to_next_real_order_index(v: VehicleRef, list: Option<OrderListRef>, s: &Leaves) {
     let c = consist(v);
-    if num_manual_orders(list).0 > 0 {
+    if num_manual_orders(list).base() > 0 {
         let list = deref_list(list, v, s);
         /* Advance to next real order */
         loop {
-            c.set_cur_real_order_index(VehicleOrderID(c.cur_real_order_index().0.wrapping_add(1)));
+            c.set_cur_real_order_index(VehicleOrderID::from_base(
+                c.cur_real_order_index().base().wrapping_add(1),
+            ));
             if c.cur_real_order_index() >= list.get_num_orders() {
-                c.set_cur_real_order_index(VehicleOrderID(0));
+                c.set_cur_real_order_index(VehicleOrderID::from_base(0));
             }
             if !list
-                .order(usize::from(c.cur_real_order_index().0))
+                .order(usize::from(c.cur_real_order_index().base()))
                 .view()
                 .is_type(OrderType::OT_IMPLICIT)
             {
@@ -2099,7 +2111,7 @@ fn skip_to_next_real_order_index(v: VehicleRef, list: Option<OrderListRef>, s: &
             }
         }
     } else {
-        c.set_cur_real_order_index(VehicleOrderID(0));
+        c.set_cur_real_order_index(VehicleOrderID::from_base(0));
     }
 }
 
@@ -2115,19 +2127,21 @@ pub(crate) fn increment_implicit_order_index(v: VehicleRef, s: &Leaves) {
         skip_to_next_real_order_index(v, list, s);
     }
 
-    assert_with(|| c.cur_real_order_index().0 == 0 || c.cur_real_order_index() < num_orders(list));
+    assert_with(|| {
+        c.cur_real_order_index().base() == 0 || c.cur_real_order_index() < num_orders(list)
+    });
 
     /* Advance to next implicit order */
     loop {
-        c.set_cur_implicit_order_index(VehicleOrderID(
-            c.cur_implicit_order_index().0.wrapping_add(1),
+        c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+            c.cur_implicit_order_index().base().wrapping_add(1),
         ));
         if c.cur_implicit_order_index() >= num_orders(list) {
-            c.set_cur_implicit_order_index(VehicleOrderID(0));
+            c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
         }
         if c.cur_implicit_order_index() == c.cur_real_order_index()
             || deref_list(list, v, s)
-                .order(usize::from(c.cur_implicit_order_index().0))
+                .order(usize::from(c.cur_implicit_order_index().base()))
                 .view()
                 .is_type(OrderType::OT_IMPLICIT)
         {
@@ -2165,26 +2179,28 @@ pub(crate) fn update_real_order_index(v: VehicleRef, s: &Leaves) {
 /// nothing below replaces it.
 fn update_real_order_index_in(v: VehicleRef, list: Option<OrderListRef>) {
     let c = consist(v);
-    let num_orders = list.map_or(VehicleOrderID(0), OrderListRef::get_num_orders);
+    let num_orders = list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders);
     /* Make sure the index is valid */
     if c.cur_real_order_index() >= num_orders {
-        c.set_cur_real_order_index(VehicleOrderID(0));
+        c.set_cur_real_order_index(VehicleOrderID::from_base(0));
     }
 
-    if let Some(list) = list.filter(|list| list.get_num_manual_orders().0 > 0) {
+    if let Some(list) = list.filter(|list| list.get_num_manual_orders().base() > 0) {
         /* Advance to next real order */
         while list
-            .order(usize::from(c.cur_real_order_index().0))
+            .order(usize::from(c.cur_real_order_index().base()))
             .view()
             .is_type(OrderType::OT_IMPLICIT)
         {
-            c.set_cur_real_order_index(VehicleOrderID(c.cur_real_order_index().0.wrapping_add(1)));
+            c.set_cur_real_order_index(VehicleOrderID::from_base(
+                c.cur_real_order_index().base().wrapping_add(1),
+            ));
             if c.cur_real_order_index() >= num_orders {
-                c.set_cur_real_order_index(VehicleOrderID(0));
+                c.set_cur_real_order_index(VehicleOrderID::from_base(0));
             }
         }
     } else {
-        c.set_cur_real_order_index(VehicleOrderID(0));
+        c.set_cur_real_order_index(VehicleOrderID::from_base(0));
     }
 }
 
@@ -2237,7 +2253,7 @@ fn previous_order_is_unbunching(v: VehicleRef, list: Option<OrderListRef>) -> bo
     } else {
         order_in(
             list,
-            VehicleOrderID(c.cur_implicit_order_index().0.wrapping_sub(1)),
+            VehicleOrderID::from_base(c.cur_implicit_order_index().base().wrapping_sub(1)),
         )
     };
 
@@ -2338,7 +2354,7 @@ pub(crate) fn is_waiting_for_unbunching(v: VehicleRef, s: &Leaves) -> bool {
     }
 
     /* Don't do anything if there aren't enough orders. */
-    if num_orders(list).0 <= 1 {
+    if num_orders(list).base() <= 1 {
         return false;
     }
 
@@ -2435,7 +2451,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
         r#type: VehicleListType::VL_SHARED_ORDERS,
         vtype: v.vehicle_type(),
         company: v.owner(),
-        index: first_before.index(s.newgrf()).0,
+        index: first_before.index(s.newgrf()).base(),
     };
 
     list.remove_vehicle(v);
@@ -2467,7 +2483,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
         );
         invalidate_vehicle_order(
             first(),
-            VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0,
+            VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
             s,
         );
     } else if were_first {
@@ -2477,7 +2493,7 @@ pub(crate) fn remove_from_shared(v: VehicleRef, s: &Leaves) {
         invalidate_window_data(
             get_window_class_for_vehicle_type(v.vehicle_type()),
             vli.to_window_number(),
-            (first().index(s.newgrf()).0 | (1u32 << 31)) as i32,
+            (first().index(s.newgrf()).base() | (1u32 << 31)) as i32,
             false,
         );
     }
@@ -2492,11 +2508,14 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
     let c = consist(v);
     if is_ground_vehicle(v) {
         let mut gv_flags = v.ground_vehicle_flags();
-        if has_bit(gv_flags, GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0) {
+        if has_bit(
+            gv_flags,
+            GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
+        ) {
             /* Do not delete orders, only skip them */
             crate::bitmath_func::clr_bit16(
                 &mut gv_flags,
-                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
             );
             v.set_ground_vehicle_flags(gv_flags);
             c.set_cur_implicit_order_index(c.cur_real_order_index());
@@ -2508,7 +2527,7 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
     // `this->Orders()`: the span holds the list's storage, which DeleteOrder's erasure keeps
     // in place, so its slots stay live, including the retained former last order.
     let list = order_list(v, s);
-    let order = |cur: VehicleOrderID| deref_list(list, v, s).order(usize::from(cur.0)).view();
+    let order = |cur: VehicleOrderID| deref_list(list, v, s).order(usize::from(cur.base())).view();
     let mut cur = c.cur_implicit_order_index();
     while cur != VehicleOrderID::INVALID_VEH_ORDER_ID {
         if c.cur_implicit_order_index() == c.cur_real_order_index() {
@@ -2522,12 +2541,12 @@ pub(crate) fn delete_unreached_implicit_orders(v: VehicleRef, s: &Leaves) {
             let list = deref_list(list, v, s);
             /* Skip non-implicit orders, e.g. service-orders */
             if cur < list.get_next(cur) {
-                c.set_cur_implicit_order_index(VehicleOrderID(
-                    c.cur_implicit_order_index().0.wrapping_add(1),
+                c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+                    c.cur_implicit_order_index().base().wrapping_add(1),
                 ));
             } else {
                 /* Wrapped around. */
-                c.set_cur_implicit_order_index(VehicleOrderID(0));
+                c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
             }
             cur = list.get_next(cur);
         }
@@ -2580,12 +2599,15 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
         {
             let suppress_implicit_orders = has_bit(
                 v.ground_vehicle_flags(),
-                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.0,
+                GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying(),
             );
             /* Do not create consecutive duplicates of implicit orders */
-            let prev_order = if c.cur_implicit_order_index().0 > 0 {
-                order_in(list, VehicleOrderID(c.cur_implicit_order_index().0 - 1))
-            } else if num_orders(list).0 > 1 {
+            let prev_order = if c.cur_implicit_order_index().base() > 0 {
+                order_in(
+                    list,
+                    VehicleOrderID::from_base(c.cur_implicit_order_index().base() - 1),
+                )
+            } else if num_orders(list).base() > 1 {
                 last_order_in(list)
             } else {
                 None
@@ -2601,14 +2623,14 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                  * implicit orders treat the last order in the list like an
                  * explicit one, except if the overall number of orders surpasses
                  * IMPLICIT_ORDER_ONLY_CAP. */
-                let mut target_index = i32::from(c.cur_implicit_order_index().0);
+                let mut target_index = i32::from(c.cur_implicit_order_index().base());
                 let mut found = false;
-                while target_index != i32::from(c.cur_real_order_index().0)
-                    || num_manual_orders(list).0 == 0
+                while target_index != i32::from(c.cur_real_order_index().base())
+                    || num_manual_orders(list).base() == 0
                 {
                     // `GetOrder(int)` narrows the index to `VehicleOrderID`.
-                    let Some(order) =
-                        order_in(list, VehicleOrderID(target_index as u8)).map(OrderRef::view)
+                    let Some(order) = order_in(list, VehicleOrderID::from_base(target_index as u8))
+                        .map(OrderRef::view)
                     else {
                         break; // No orders.
                     };
@@ -2619,15 +2641,15 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                         break;
                     }
                     target_index = target_index.wrapping_add(1);
-                    if target_index >= i32::from(deref_list(list, v, s).get_num_orders().0) {
-                        if num_manual_orders(list).0 == 0
-                            && u32::from(num_orders(list).0) < IMPLICIT_ORDER_ONLY_CAP
+                    if target_index >= i32::from(deref_list(list, v, s).get_num_orders().base()) {
+                        if num_manual_orders(list).base() == 0
+                            && u32::from(num_orders(list).base()) < IMPLICIT_ORDER_ONLY_CAP
                         {
                             break;
                         }
                         target_index = 0;
                     }
-                    if target_index == i32::from(c.cur_implicit_order_index().0) {
+                    if target_index == i32::from(c.cur_implicit_order_index().base()) {
                         break; // Avoid infinite loop.
                     }
                 }
@@ -2636,13 +2658,15 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                     if suppress_implicit_orders {
                         /* Skip to the found order */
                         // `int` stored in `VehicleOrderID`.
-                        c.set_cur_implicit_order_index(VehicleOrderID(target_index as u8));
+                        c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+                            target_index as u8,
+                        ));
                         invalidate_vehicle_order(v, 0, s);
                     } else {
                         /* Delete all implicit orders up to the station we just reached */
                         let list = deref_list(list, v, s);
                         let mut order = list
-                            .order(usize::from(c.cur_implicit_order_index().0))
+                            .order(usize::from(c.cur_implicit_order_index().base()))
                             .view();
                         while !order.is_type(OrderType::OT_IMPLICIT)
                             || order.destination().to_station_id() != v.last_station_visited()
@@ -2651,8 +2675,8 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                                 delete_order(v, c.cur_implicit_order_index(), s);
                             } else {
                                 /* Skip non-implicit orders, e.g. service-orders */
-                                c.set_cur_implicit_order_index(VehicleOrderID(
-                                    c.cur_implicit_order_index().0.wrapping_add(1),
+                                c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+                                    c.cur_implicit_order_index().base().wrapping_add(1),
                                 ));
                             }
                             let next = list.get_order_at(c.cur_implicit_order_index());
@@ -2661,11 +2685,11 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                             order = if let Some(next) = next {
                                 next.view()
                             } else {
-                                c.set_cur_implicit_order_index(VehicleOrderID(0));
+                                c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
                                 assert_with(|| {
                                     list.get_order_at(c.cur_implicit_order_index()).is_some()
                                 });
-                                list.order(usize::from(c.cur_implicit_order_index().0))
+                                list.order(usize::from(c.cur_implicit_order_index().base()))
                                     .view()
                             };
                         }
@@ -2682,9 +2706,9 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Leaves) {
                         .edit()
                         .make_implicit(v.last_station_visited());
                     insert_order(v, implicit_order, c.cur_implicit_order_index(), s);
-                    if c.cur_implicit_order_index().0 > 0 {
-                        c.set_cur_implicit_order_index(VehicleOrderID(
-                            c.cur_implicit_order_index().0 - 1,
+                    if c.cur_implicit_order_index().base() > 0 {
+                        c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+                            c.cur_implicit_order_index().base() - 1,
                         ));
                     }
 
@@ -2709,7 +2733,7 @@ fn get_vehicle_cannot_use_station_reason(
 ) -> StringID {
     // SAFETY: The live vehicle shell and the station the caller resolved for
     // `CanVehicleUseStation`, which the original passes on unchanged.
-    StringID(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.shell(), st) })
+    StringID::from_base(unsafe { (s.get_vehicle_cannot_use_station_reason)(v.shell(), st) })
 }
 
 /// `OrderGoesToStation`: checks whether the order goes to a station or not, i.e. whether the
@@ -2748,7 +2772,7 @@ pub(crate) fn get_location(
     match order.kind() {
         OrderType::OT_GOTO_WAYPOINT | OrderType::OT_GOTO_STATION | OrderType::OT_IMPLICIT => {
             if airport && v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                return TileIndex((s.station_commands().airport_tile)(
+                return TileIndex::from_base((s.station_commands().airport_tile)(
                     crate::station_base::station_get(
                         order.destination().to_station_id(),
                         crate::newgrf_airport::runtime(),
@@ -2756,10 +2780,12 @@ pub(crate) fn get_location(
                     .cast(),
                 ));
             }
-            crate::base_station_base::xy((s.shared().base_station)(order.destination().0))
+            crate::base_station_base::xy((s.shared().base_station)(order.destination().base()))
         }
         OrderType::OT_GOTO_DEPOT => {
-            if order.destination() == DestinationID(crate::depot_type::DepotID::INVALID.0) {
+            if order.destination()
+                == DestinationID::from_base(crate::depot_type::DepotID::INVALID.base())
+            {
                 return TileIndex::INVALID;
             }
             if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
@@ -2799,10 +2825,10 @@ pub(crate) fn get_order_distance(
     assert_with(|| list.is_some());
     let orderlist = deref_list(list, v, s);
     // `orderlist.GetOrders()` indexes the full stored span, not `GetOrderAt`'s narrowed count.
-    let orders = |index: VehicleOrderID| orderlist.order(usize::from(index.0)).view();
+    let orders = |index: VehicleOrderID| orderlist.order(usize::from(index.base())).view();
 
     if orders(cur).is_type(OrderType::OT_CONDITIONAL) {
-        if conditional_depth > i32::from(num_orders(list).0) {
+        if conditional_depth > i32::from(num_orders(list).base()) {
             return 0;
         }
 
@@ -2881,11 +2907,11 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
          * If the new order is between the current implicit order and real order, the implicit order will
          * later skip the inserted order. */
         if sel_ord <= c.cur_real_order_index() {
-            let cur = u32::from(c.cur_real_order_index().0) + 1;
+            let cur = u32::from(c.cur_real_order_index().base()) + 1;
             /* Check if we don't go out of bound */
-            if cur < u32::from(list.get_num_orders().0) {
+            if cur < u32::from(list.get_num_orders().base()) {
                 // `uint` stored in `VehicleOrderID`; it is below the order count.
-                c.set_cur_real_order_index(VehicleOrderID(cur as u8));
+                c.set_cur_real_order_index(VehicleOrderID::from_base(cur as u8));
             }
         }
         if sel_ord == c.cur_implicit_order_index() && is_ground_vehicle(shared) {
@@ -2895,11 +2921,11 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
             assign_suppress_implicit_orders(shared, true);
         }
         if sel_ord <= c.cur_implicit_order_index() {
-            let cur = u32::from(c.cur_implicit_order_index().0) + 1;
+            let cur = u32::from(c.cur_implicit_order_index().base()) + 1;
             /* Check if we don't go out of bound */
-            if cur < u32::from(list.get_num_orders().0) {
+            if cur < u32::from(list.get_num_orders().base()) {
                 // `uint` stored in `VehicleOrderID`; it is below the order count.
-                c.set_cur_implicit_order_index(VehicleOrderID(cur as u8));
+                c.set_cur_implicit_order_index(VehicleOrderID::from_base(cur as u8));
             }
         }
         /* Unbunching data is no longer valid. */
@@ -2908,30 +2934,34 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
         /* Update any possible open window of the vehicle */
         invalidate_vehicle_order(
             shared,
-            i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.0) | (i32::from(sel_ord.0) << 8),
+            i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base())
+                | (i32::from(sel_ord.base()) << 8),
             s,
         );
         u = next_shared(shared, s);
     }
 
     /* As we insert an order, the order to skip to will be 'wrong'. */
-    let mut cur_order_id = VehicleOrderID(0);
+    let mut cur_order_id = VehicleOrderID::from_base(0);
     {
         for index in 0..list.len() {
             let order = list.order(index);
             if order.view().is_type(OrderType::OT_CONDITIONAL) {
                 let order_id = order.view().condition_skip_to_order();
                 if order_id >= sel_ord {
-                    order.set_condition_skip_to_order(VehicleOrderID(order_id.0.wrapping_add(1)));
+                    order.set_condition_skip_to_order(VehicleOrderID::from_base(
+                        order_id.base().wrapping_add(1),
+                    ));
                 }
                 if order_id == cur_order_id {
                     // `(order_id + 1) % GetNumOrders()` in `int`, narrowed.
-                    order.set_condition_skip_to_order(VehicleOrderID(
-                        ((i32::from(order_id.0) + 1) % i32::from(list.get_num_orders().0)) as u8,
+                    order.set_condition_skip_to_order(VehicleOrderID::from_base(
+                        ((i32::from(order_id.base()) + 1) % i32::from(list.get_num_orders().base()))
+                            as u8,
                     ));
                 }
             }
-            cur_order_id = VehicleOrderID(cur_order_id.0.wrapping_add(1));
+            cur_order_id = VehicleOrderID::from_base(cur_order_id.base().wrapping_add(1));
         }
     }
 
@@ -2949,7 +2979,7 @@ fn declone_order(dst: VehicleRef, flags: DoCommandFlags, s: &Leaves) {
         delete_vehicle_orders(dst, false, true, s);
         invalidate_vehicle_order(
             dst,
-            VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.0,
+            VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
             s,
         );
         invalidate_window_classes_data(
@@ -3003,33 +3033,35 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
         }
 
         if sel_ord < c.cur_real_order_index() {
-            c.set_cur_real_order_index(VehicleOrderID(c.cur_real_order_index().0.wrapping_sub(1)));
+            c.set_cur_real_order_index(VehicleOrderID::from_base(
+                c.cur_real_order_index().base().wrapping_sub(1),
+            ));
         } else if sel_ord == c.cur_real_order_index() {
             update_real_order_index_in(shared, Some(list));
         }
 
         if sel_ord < c.cur_implicit_order_index() {
-            c.set_cur_implicit_order_index(VehicleOrderID(
-                c.cur_implicit_order_index().0.wrapping_sub(1),
+            c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+                c.cur_implicit_order_index().base().wrapping_sub(1),
             ));
         } else if sel_ord == c.cur_implicit_order_index() {
             /* Make sure the index is valid */
             if c.cur_implicit_order_index() >= list.get_num_orders() {
-                c.set_cur_implicit_order_index(VehicleOrderID(0));
+                c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
             }
 
             /* Skip non-implicit orders for the implicit-order-index (e.g. if the current implicit order was deleted */
             while c.cur_implicit_order_index() != c.cur_real_order_index()
                 && !list
-                    .order(usize::from(c.cur_implicit_order_index().0))
+                    .order(usize::from(c.cur_implicit_order_index().base()))
                     .view()
                     .is_type(OrderType::OT_IMPLICIT)
             {
-                c.set_cur_implicit_order_index(VehicleOrderID(
-                    c.cur_implicit_order_index().0.wrapping_add(1),
+                c.set_cur_implicit_order_index(VehicleOrderID::from_base(
+                    c.cur_implicit_order_index().base().wrapping_add(1),
                 ));
                 if c.cur_implicit_order_index() >= list.get_num_orders() {
-                    c.set_cur_implicit_order_index(VehicleOrderID(0));
+                    c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
                 }
             }
         }
@@ -3039,29 +3071,30 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
         /* Update any possible open window of the vehicle */
         invalidate_vehicle_order(
             shared,
-            i32::from(sel_ord.0) | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.0) << 8),
+            i32::from(sel_ord.base())
+                | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8),
             s,
         );
         u = next_shared(shared, s);
     }
 
     /* As we delete an order, the order to skip to will be 'wrong'. */
-    let mut cur_order_id = VehicleOrderID(0);
+    let mut cur_order_id = VehicleOrderID::from_base(0);
     {
         for index in 0..list.len() {
             let order = list.order(index);
             if order.view().is_type(OrderType::OT_CONDITIONAL) {
-                let mut order_id = i32::from(order.view().condition_skip_to_order().0);
-                if order_id >= i32::from(sel_ord.0) {
+                let mut order_id = i32::from(order.view().condition_skip_to_order().base());
+                if order_id >= i32::from(sel_ord.base()) {
                     order_id = (order_id - 1).max(0);
                 }
-                if order_id == i32::from(cur_order_id.0) {
-                    order_id = (order_id + 1) % i32::from(list.get_num_orders().0);
+                if order_id == i32::from(cur_order_id.base()) {
+                    order_id = (order_id + 1) % i32::from(list.get_num_orders().base());
                 }
                 // The `int` result stored in `VehicleOrderID`.
-                order.set_condition_skip_to_order(VehicleOrderID(order_id as u8));
+                order.set_condition_skip_to_order(VehicleOrderID::from_base(order_id as u8));
             }
-            cur_order_id = VehicleOrderID(cur_order_id.0.wrapping_add(1));
+            cur_order_id = VehicleOrderID::from_base(cur_order_id.base().wrapping_add(1));
         }
     }
 
@@ -3103,8 +3136,8 @@ pub(crate) fn delete_vehicle_orders(
     c.reset_depot_unbunching();
 
     if reset_order_indices {
-        c.set_cur_real_order_index(VehicleOrderID(0));
-        c.set_cur_implicit_order_index(VehicleOrderID(0));
+        c.set_cur_real_order_index(VehicleOrderID::from_base(0));
+        c.set_cur_implicit_order_index(VehicleOrderID::from_base(0));
         if v.current_order().is_type(OrderType::OT_LOADING) {
             cancel_loading_due_to_deleted_order(v);
         }
@@ -3122,7 +3155,7 @@ fn check_aircraft_order_distance(v_new: VehicleRef, v_order: VehicleRef, s: &Lea
     }
     // `v_order->orders` is resolved once: nothing below replaces it.
     let list = order_list(v_order, s);
-    if num_orders(list).0 == 0 {
+    if num_orders(list).base() == 0 {
         return true;
     }
 
@@ -3130,9 +3163,9 @@ fn check_aircraft_order_distance(v_new: VehicleRef, v_order: VehicleRef, s: &Lea
 
     /* Iterate over all orders to check the distance between all
      * 'goto' orders and their respective next order (of any type). */
-    let mut cur = VehicleOrderID(0);
+    let mut cur = VehicleOrderID::from_base(0);
     while cur < orderlist.get_num_orders() {
-        match orderlist.order(usize::from(cur.0)).view().kind() {
+        match orderlist.order(usize::from(cur.base())).view().kind() {
             /* If we don't have a next order, we've reached the end and must check the first order instead. */
             OrderType::OT_GOTO_STATION | OrderType::OT_GOTO_DEPOT | OrderType::OT_GOTO_WAYPOINT
                 if get_order_distance(cur, orderlist.get_next(cur), v_order, list, 0, s)
@@ -3142,7 +3175,7 @@ fn check_aircraft_order_distance(v_new: VehicleRef, v_order: VehicleRef, s: &Lea
             }
             _ => {}
         }
-        cur = VehicleOrderID(cur.0.wrapping_add(1));
+        cur = VehicleOrderID::from_base(cur.base().wrapping_add(1));
     }
 
     true
@@ -3178,7 +3211,9 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
     }
 
     /* Only check every 20 days, so that we don't flood the message log */
-    if v.owner() == CompanyID((s.shared().local_company)()) && v.day_counter().is_multiple_of(20) {
+    if v.owner() == CompanyID::from_base((s.shared().local_company)())
+        && v.day_counter().is_multiple_of(20)
+    {
         let mut message = StringID::INVALID_STRING_ID;
 
         /* Check the order list */
@@ -3206,7 +3241,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                         message = STR_NEWS_VEHICLE_HAS_INVALID_ENTRY;
                     } else if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
                         && ((s.base.engine)(v).aircraft_veh_info().subtype()
-                            & crate::engine_type::AircraftSubTypeBits::AIR_FAST.0)
+                            & crate::engine_type::AircraftSubTypeBits::AIR_FAST.to_underlying())
                             != 0
                         && airports
                             .aircraft()
@@ -3224,7 +3259,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
         }
 
         /* Check if the last and the first order are the same */
-        if num_orders(list).0 > 1 {
+        if num_orders(list).base() > 1 {
             let list = deref_list(list, v, s);
 
             if list
@@ -3257,7 +3292,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
             &crate::strings_func::get_encoded_string(
                 message,
                 &[crate::strings_type::StringParameterData::Integer(
-                    u64::from(index.0),
+                    u64::from(index.base()),
                 )],
             ),
             index,
@@ -3283,7 +3318,7 @@ pub(crate) fn remove_order_from_all_vehicles(
     /* Go through all vehicles */
     let mut from = 0;
     while let Some(v) = (s.shared().vehicle_next)(from) {
-        from = v.index(s.newgrf()).0.wrapping_add(1);
+        from = v.index(s.newgrf()).base().wrapping_add(1);
         let is_aircraft = v.vehicle_type() == VehicleType::VEH_AIRCRAFT;
         if (if is_aircraft && v.current_order().is_type(OrderType::OT_GOTO_DEPOT) && !hangar {
             OrderType::OT_GOTO_STATION
@@ -3306,11 +3341,11 @@ pub(crate) fn remove_order_from_all_vehicles(
 
         /* Clear the order from the order-list */
         // `v->orders` is resolved once: deleting an order keeps the list.
-        let mut next_id = VehicleOrderID(0);
+        let mut next_id = VehicleOrderID::from_base(0);
         while next_id < list.get_num_orders() {
             let id = next_id;
-            next_id = VehicleOrderID(id.0.wrapping_add(1));
-            let order = list.order(usize::from(id.0));
+            next_id = VehicleOrderID::from_base(id.base().wrapping_add(1));
+            let order = list.order(usize::from(id.base()));
             let mut ot = order.view().kind();
             if ot == OrderType::OT_GOTO_DEPOT
                 && order
@@ -3356,12 +3391,14 @@ pub(crate) fn remove_order_from_all_vehicles(
                     /* In GUI, simulate by removing the order and adding it back */
                     invalidate_vehicle_order(
                         shared,
-                        i32::from(id.0) | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.0) << 8),
+                        i32::from(id.base())
+                            | (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8),
                         s,
                     );
                     invalidate_vehicle_order(
                         shared,
-                        (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.0) << 8) | i32::from(id.0),
+                        (i32::from(VehicleOrderID::INVALID_VEH_ORDER_ID.base()) << 8)
+                            | i32::from(id.base()),
                         s,
                     );
                     w = next_shared(shared, s);
@@ -3453,7 +3490,7 @@ pub(crate) fn process_conditional_order(
                 crate::timer_game_calendar::date_to_year(
                     v.max_age(s.newgrf()) - v.age(s.newgrf()) + CalendarTime::DAYS_IN_LEAP_YEAR - 1,
                 ),
-                CalendarYear(0),
+                CalendarYear::from_base(0),
             )
             .base(),
             value,
@@ -3486,9 +3523,9 @@ pub(crate) fn update_order_dest(
     pbs_look_ahead: bool,
     s: &Leaves,
 ) -> bool {
-    if conditional_depth > i32::from(num_orders(list).0) {
+    if conditional_depth > i32::from(num_orders(list).base()) {
         current_order(v).free();
-        crate::vehicle_base::set_dest_tile(v, TileIndex(0));
+        crate::vehicle_base::set_dest_tile(v, TileIndex::from_base(0));
         return false;
     }
 
@@ -3514,8 +3551,8 @@ pub(crate) fn update_order_dest(
                 /* If the vehicle can't find its destination, delay its next search.
                  * In case many vehicles are in this state, use the vehicle index to spread out pathfinder calls. */
                 // `v->index % Ticks::DAY_TICKS` compares with the `uint16_t` fraction in `uint`.
-                let spread = v.index(s.newgrf()).0 % (DAY_TICKS as u32);
-                if !(v.dest_tile() == TileIndex(0)
+                let spread = v.index(s.newgrf()).base() % (DAY_TICKS as u32);
+                if !(v.dest_tile() == TileIndex::from_base(0)
                     && u32::from(crate::timer_game_common::economy_date_fract()) != spread)
                 {
                     /* We need to search for the nearest depot (hangar). */
@@ -3538,8 +3575,9 @@ pub(crate) fn update_order_dest(
 
                         if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                             let a = crate::aircraft::Vehicle::of(v, v.index(s.newgrf()));
-                            if a.state() == crate::airport::FLYING
-                                && DestinationID(a.targetairport().0) != closest_depot.destination
+                            if a.state()
+                                == crate::airport::AirportMovementStates::FLYING.to_underlying()
+                                && closest_depot.destination != a.targetairport()
                             {
                                 /* The aircraft is now heading for a different hangar than the next in the orders */
                                 crate::aircraft::aircraft_next_airport_pos_and_order(
@@ -3563,7 +3601,7 @@ pub(crate) fn update_order_dest(
                 if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                     let a = crate::aircraft::Vehicle::of(v, v.index(s.newgrf()));
                     let destination = v.current_order().destination();
-                    if DestinationID(a.targetairport().0) != destination {
+                    if destination != a.targetairport() {
                         /* The aircraft is now heading for a different hangar than the next in the orders */
                         let tile = get_order_station_location(v, destination.to_station_id(), s);
                         crate::vehicle_base::set_dest_tile(v, tile);
@@ -3581,7 +3619,7 @@ pub(crate) fn update_order_dest(
         OrderType::OT_GOTO_WAYPOINT => {
             crate::vehicle_base::set_dest_tile(
                 v,
-                crate::base_station_base::xy((s.shared().base_station)(order.destination().0)),
+                crate::base_station_base::xy((s.shared().base_station)(order.destination().base())),
             );
             return true;
         }
@@ -3603,7 +3641,7 @@ pub(crate) fn update_order_dest(
                 con.set_current_order_time(
                     con.current_order_time().wrapping_add(i32::from(
                         deref_list(list, v, s)
-                            .order(usize::from(con.cur_real_order_index().0))
+                            .order(usize::from(con.cur_real_order_index().base()))
                             .view()
                             .timetabled_travel(),
                     )),
@@ -3618,7 +3656,7 @@ pub(crate) fn update_order_dest(
         }
 
         _ => {
-            crate::vehicle_base::set_dest_tile(v, TileIndex(0));
+            crate::vehicle_base::set_dest_tile(v, TileIndex::from_base(0));
             return false;
         }
     }
@@ -3630,13 +3668,13 @@ pub(crate) fn update_order_dest(
     /* Get the current order */
     let mut order = order_in(list, con.cur_real_order_index()).map(OrderRef::view);
     if order.is_some_and(|order| order.is_type(OrderType::OT_IMPLICIT)) {
-        assert_with(|| num_manual_orders(list).0 == 0);
+        assert_with(|| num_manual_orders(list).base() == 0);
         order = None;
     }
 
     let Some(order) = order else {
         current_order(v).free();
-        crate::vehicle_base::set_dest_tile(v, TileIndex(0));
+        crate::vehicle_base::set_dest_tile(v, TileIndex::from_base(0));
         return false;
     };
 
@@ -3654,7 +3692,10 @@ pub(crate) fn update_order_dest(
 /// `v->GetOrderStationLocation(station)`, through the station command table's binding of the
 /// virtual.
 fn get_order_station_location(v: VehicleRef, station: StationID, s: &Leaves) -> TileIndex {
-    TileIndex((s.station_commands().order_station_location)(v, station.0))
+    TileIndex::from_base((s.station_commands().order_station_location)(
+        v,
+        station.base(),
+    ))
 }
 
 /// `Command<CMD_REVERSE_TRAIN_DIRECTION>::Do(DoCommandFlag::Execute, v->index, false)`.
@@ -3746,9 +3787,9 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     // `this->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v, s);
     assert_with(|| {
-        c.cur_implicit_order_index().0 == 0
+        c.cur_implicit_order_index().base() == 0
             || c.cur_implicit_order_index()
-                < list.map_or(VehicleOrderID(0), OrderListRef::get_num_orders)
+                < list.map_or(VehicleOrderID::from_base(0), OrderListRef::get_num_orders)
     });
     update_real_order_index_in(v, list);
 
@@ -3756,7 +3797,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
         .and_then(|list| list.get_order_at(c.cur_real_order_index()))
         .map(OrderRef::view);
     if order.is_some_and(|order| order.is_type(OrderType::OT_IMPLICIT)) {
-        assert_with(|| list.map_or(0, |list| list.get_num_manual_orders().0) == 0);
+        assert_with(|| list.map_or(0, |list| list.get_num_manual_orders().base()) == 0);
         order = None;
     }
 
@@ -3778,14 +3819,15 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
             }
 
             current_order(v).free();
-            crate::vehicle_base::set_dest_tile(v, TileIndex(0));
+            crate::vehicle_base::set_dest_tile(v, TileIndex::from_base(0));
             return false;
         }
     };
 
     /* If it is unchanged, keep it. */
     if order.equals(v.current_order())
-        && (v.vehicle_type() == VehicleType::VEH_AIRCRAFT || v.dest_tile() != TileIndex(0))
+        && (v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+            || v.dest_tile() != TileIndex::from_base(0))
         && (v.vehicle_type() != VehicleType::VEH_SHIP
             || !order.is_type(OrderType::OT_GOTO_STATION)
             || ship_station_tile(order.destination().to_station_id(), s) != TileIndex::INVALID)
@@ -3796,7 +3838,11 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
     /* Otherwise set it, and determine the destination tile. */
     current_order(v).copy_assign(order.copied());
 
-    invalidate_vehicle_order(v, VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0, s);
+    invalidate_vehicle_order(
+        v,
+        VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
+        s,
+    );
     match v.vehicle_type() {
         VehicleType::VEH_ROAD | VehicleType::VEH_TRAIN => {}
 
@@ -3853,7 +3899,7 @@ pub(crate) fn cmd_insert_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -3881,7 +3927,11 @@ pub(crate) fn cmd_insert_order(
             }
 
             if base_station_owner(st, s) != Owner::NONE {
-                cost.ownership(s.commands(), base_station_owner(st, s), TileIndex(0));
+                cost.ownership(
+                    s.commands(),
+                    base_station_owner(st, s),
+                    TileIndex::from_base(0),
+                );
                 if !cost.ok() {
                     return;
                 }
@@ -3958,7 +4008,11 @@ pub(crate) fn cmd_insert_order(
                         return crate::command_func::cmd_error(cost);
                     }
 
-                    cost.ownership(s.commands(), base_station_owner(st, s), TileIndex(0));
+                    cost.ownership(
+                        s.commands(),
+                        base_station_owner(st, s),
+                        TileIndex::from_base(0),
+                    );
                     if !cost.ok() {
                         return;
                     }
@@ -3980,7 +4034,7 @@ pub(crate) fn cmd_insert_order(
 
                     let xy = s.depots().xy(dp);
                     let map = crate::map_func::World::new(s.shared());
-                    cost.ownership(s.commands(), map.owner(xy), TileIndex(0));
+                    cost.ownership(s.commands(), map.owner(xy), TileIndex::from_base(0));
                     if !cost.ok() {
                         return;
                     }
@@ -4069,7 +4123,7 @@ pub(crate) fn cmd_insert_order(
         }
 
         OrderType::OT_GOTO_WAYPOINT => {
-            let wp = (s.waypoint_get_if_valid)(new_order.destination().0);
+            let wp = (s.waypoint_get_if_valid)(new_order.destination().base());
             if wp.is_null() {
                 return crate::command_func::cmd_error(cost);
             }
@@ -4082,7 +4136,11 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_RAIL_WAYPOINT);
                     }
 
-                    cost.ownership(s.commands(), base_station_owner(wp, s), TileIndex(0));
+                    cost.ownership(
+                        s.commands(),
+                        base_station_owner(wp, s),
+                        TileIndex::from_base(0),
+                    );
                     if !cost.ok() {
                         return;
                     }
@@ -4096,7 +4154,11 @@ pub(crate) fn cmd_insert_order(
                             .error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_ROAD_WAYPOINT);
                     }
 
-                    cost.ownership(s.commands(), base_station_owner(wp, s), TileIndex(0));
+                    cost.ownership(
+                        s.commands(),
+                        base_station_owner(wp, s),
+                        TileIndex::from_base(0),
+                    );
                     if !cost.ok() {
                         return;
                     }
@@ -4107,7 +4169,11 @@ pub(crate) fn cmd_insert_order(
                         return cost.error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY);
                     }
                     if base_station_owner(wp, s) != Owner::NONE {
-                        cost.ownership(s.commands(), base_station_owner(wp, s), TileIndex(0));
+                        cost.ownership(
+                            s.commands(),
+                            base_station_owner(wp, s),
+                            TileIndex::from_base(0),
+                        );
                         if !cost.ok() {
                             return;
                         }
@@ -4127,7 +4193,7 @@ pub(crate) fn cmd_insert_order(
 
         OrderType::OT_CONDITIONAL => {
             let skip_to = new_order.condition_skip_to_order();
-            if skip_to.0 != 0 && skip_to >= num_orders(list) {
+            if skip_to.base() != 0 && skip_to >= num_orders(list) {
                 return crate::command_func::cmd_error(cost); // Always allow jumping to the first (even when there is no order).
             }
             if new_order.condition_variable() >= OrderConditionVariable::End {
@@ -4218,7 +4284,7 @@ pub(crate) fn cmd_delete_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -4259,13 +4325,13 @@ pub(crate) fn cmd_skip_to_order(
     let Some(v) = vehicle_get_if_valid(veh_id, s).filter(|v| {
         v.is_primary_vehicle() && sel_ord != consist(*v).cur_implicit_order_index() && {
             let num_orders = get_num_orders(*v, s);
-            sel_ord < num_orders && num_orders.0 >= 2
+            sel_ord < num_orders && num_orders.base() >= 2
         }
     }) else {
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -4283,7 +4349,11 @@ pub(crate) fn cmd_skip_to_order(
         /* Unbunching data is no longer valid. */
         c.reset_depot_unbunching();
 
-        invalidate_vehicle_order(v, VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0, s);
+        invalidate_vehicle_order(
+            v,
+            VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
+            s,
+        );
 
         /* We have an aircraft/ship, they have a mini-schedule, so update them all */
         if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
@@ -4323,7 +4393,7 @@ pub(crate) fn cmd_move_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -4335,7 +4405,7 @@ pub(crate) fn cmd_move_order(
     if moving_order >= num_orders(list)
         || target_order >= num_orders(list)
         || moving_order == target_order
-        || num_orders(list).0 <= 1
+        || num_orders(list).base() <= 1
     {
         return crate::command_func::cmd_error(cost);
     }
@@ -4359,9 +4429,9 @@ pub(crate) fn cmd_move_order(
             if index == moving_order {
                 target_order
             } else if index > moving_order && index <= target_order {
-                VehicleOrderID(index.0.wrapping_sub(1))
+                VehicleOrderID::from_base(index.base().wrapping_sub(1))
             } else if index < moving_order && index >= target_order {
-                VehicleOrderID(index.0.wrapping_add(1))
+                VehicleOrderID::from_base(index.base().wrapping_add(1))
             } else {
                 index
             }
@@ -4396,7 +4466,7 @@ pub(crate) fn cmd_move_order(
             /* Update any possible open window of the vehicle */
             invalidate_vehicle_order(
                 shared,
-                i32::from(moving_order.0) | (i32::from(target_order.0) << 8),
+                i32::from(moving_order.base()) | (i32::from(target_order.base()) << 8),
                 s,
             );
             u = next_shared(shared, s);
@@ -4465,7 +4535,7 @@ pub(crate) fn cmd_modify_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -4479,7 +4549,7 @@ pub(crate) fn cmd_modify_order(
     }
 
     assert_with(|| order_in(list, sel_ord).is_some());
-    let order = deref_list(list, v, s).order(usize::from(sel_ord.0));
+    let order = deref_list(list, v, s).order(usize::from(sel_ord.base()));
     match order.view().kind() {
         OrderType::OT_GOTO_STATION => {
             if mof != ModifyOrderFlags::MOF_NON_STOP
@@ -4524,7 +4594,7 @@ pub(crate) fn cmd_modify_order(
                 return crate::command_func::cmd_error(cost);
             }
 
-            let nonstop_flags = OrderNonStopFlags(byte);
+            let nonstop_flags = OrderNonStopFlags::from_base(byte);
             if nonstop_flags == order.view().non_stop() {
                 return crate::command_func::cmd_error(cost);
             }
@@ -4544,7 +4614,7 @@ pub(crate) fn cmd_modify_order(
             if v.vehicle_type() != VehicleType::VEH_TRAIN {
                 return crate::command_func::cmd_error(cost);
             }
-            if data >= u16::from(OrderStopLocation::End.0) {
+            if data >= u16::from(OrderStopLocation::End.to_underlying()) {
                 return crate::command_func::cmd_error(cost);
             }
         }
@@ -4558,7 +4628,7 @@ pub(crate) fn cmd_modify_order(
                 return crate::command_func::cmd_error(cost);
             }
 
-            let unload_type = OrderUnloadType(byte);
+            let unload_type = OrderUnloadType::from_underlying(byte);
             if unload_type == order.view().unload_type() {
                 return crate::command_func::cmd_error(cost);
             }
@@ -4583,7 +4653,7 @@ pub(crate) fn cmd_modify_order(
                 return crate::command_func::cmd_error(cost);
             }
 
-            let load_type = OrderLoadType(byte);
+            let load_type = OrderLoadType::from_underlying(byte);
             if load_type == order.view().load_type() {
                 return crate::command_func::cmd_error(cost);
             }
@@ -4603,7 +4673,7 @@ pub(crate) fn cmd_modify_order(
         }
 
         ModifyOrderFlags::MOF_DEPOT_ACTION => {
-            let depot_action = OrderDepotAction(byte);
+            let depot_action = OrderDepotAction::from_underlying(byte);
             if depot_action >= OrderDepotAction::End {
                 return crate::command_func::cmd_error(cost);
             }
@@ -4630,14 +4700,14 @@ pub(crate) fn cmd_modify_order(
         }
 
         ModifyOrderFlags::MOF_COND_VARIABLE => {
-            let cond_variable = OrderConditionVariable(byte);
+            let cond_variable = OrderConditionVariable::from_underlying(byte);
             if cond_variable >= OrderConditionVariable::End {
                 return crate::command_func::cmd_error(cost);
             }
         }
 
         ModifyOrderFlags::MOF_COND_COMPARATOR => {
-            let cond_comparator = OrderConditionComparator(byte);
+            let cond_comparator = OrderConditionComparator::from_underlying(byte);
             if cond_comparator >= OrderConditionComparator::End {
                 return crate::command_func::cmd_error(cost);
             }
@@ -4685,7 +4755,7 @@ pub(crate) fn cmd_modify_order(
         },
 
         ModifyOrderFlags::MOF_COND_DESTINATION => {
-            if data >= u16::from(num_orders(list).0) {
+            if data >= u16::from(num_orders(list).base()) {
                 return crate::command_func::cmd_error(cost);
             }
         }
@@ -4696,7 +4766,7 @@ pub(crate) fn cmd_modify_order(
     if flags.test(DoCommandFlag::Execute) {
         match mof {
             ModifyOrderFlags::MOF_NON_STOP => {
-                order.set_non_stop_type(OrderNonStopFlags(byte));
+                order.set_non_stop_type(OrderNonStopFlags::from_base(byte));
                 if order
                     .view()
                     .non_stop()
@@ -4709,15 +4779,15 @@ pub(crate) fn cmd_modify_order(
             }
 
             ModifyOrderFlags::MOF_STOP_LOCATION => {
-                order.set_stop_location(OrderStopLocation(byte));
+                order.set_stop_location(OrderStopLocation::from_underlying(byte));
             }
 
             ModifyOrderFlags::MOF_UNLOAD => {
-                order.set_unload_type(OrderUnloadType(byte));
+                order.set_unload_type(OrderUnloadType::from_underlying(byte));
             }
 
             ModifyOrderFlags::MOF_LOAD => {
-                order.set_load_type(OrderLoadType(byte));
+                order.set_load_type(OrderLoadType::from_underlying(byte));
                 if order.view().load_type() == OrderLoadType::NoLoad {
                     order.set_refit(CargoType::CARGO_NO_REFIT);
                 }
@@ -4728,7 +4798,7 @@ pub(crate) fn cmd_modify_order(
                     OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt).with(
                         OrderDepotActionFlags::from_element(OrderDepotActionFlag::Unbunch),
                     );
-                match OrderDepotAction(byte) {
+                match OrderDepotAction::from_underlying(byte) {
                     OrderDepotAction::AlwaysGo => {
                         order.set_depot_order_type(
                             order.view().depot_type().reset(OrderDepotTypeFlag::Service),
@@ -4786,7 +4856,7 @@ pub(crate) fn cmd_modify_order(
             }
 
             ModifyOrderFlags::MOF_COND_VARIABLE => {
-                order.set_condition_variable(OrderConditionVariable(byte));
+                order.set_condition_variable(OrderConditionVariable::from_underlying(byte));
 
                 let occ = order.view().condition_comparator();
                 match order.view().condition_variable() {
@@ -4824,7 +4894,7 @@ pub(crate) fn cmd_modify_order(
             }
 
             ModifyOrderFlags::MOF_COND_COMPARATOR => {
-                order.set_condition_comparator(OrderConditionComparator(byte));
+                order.set_condition_comparator(OrderConditionComparator::from_underlying(byte));
             }
 
             ModifyOrderFlags::MOF_COND_VALUE => {
@@ -4832,7 +4902,7 @@ pub(crate) fn cmd_modify_order(
             }
 
             ModifyOrderFlags::MOF_COND_DESTINATION => {
-                order.set_condition_skip_to_order(VehicleOrderID(byte));
+                order.set_condition_skip_to_order(VehicleOrderID::from_base(byte));
             }
 
             _ => not_reached(),
@@ -4865,7 +4935,11 @@ pub(crate) fn cmd_modify_order(
             /* Unbunching data is no longer valid. */
             sc.reset_depot_unbunching();
 
-            invalidate_vehicle_order(shared, VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0, s);
+            invalidate_vehicle_order(
+                shared,
+                VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
+                s,
+            );
             u = next_shared(shared, s);
         }
     }
@@ -4903,7 +4977,7 @@ pub(crate) fn cmd_clone_order(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), dst.owner(), TileIndex(0));
+    cost.ownership(s.commands(), dst.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -4919,7 +4993,7 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner(), TileIndex(0));
+            cost.ownership(s.commands(), src.owner(), TileIndex::from_base(0));
             if !cost.ok() {
                 return;
             }
@@ -4991,10 +5065,14 @@ pub(crate) fn cmd_clone_order(
 
                 invalidate_vehicle_order(
                     dst,
-                    VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.0,
+                    VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
                     s,
                 );
-                invalidate_vehicle_order(src, VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0, s);
+                invalidate_vehicle_order(
+                    src,
+                    VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
+                    s,
+                );
 
                 invalidate_window_classes_data(
                     get_window_class_for_vehicle_type(dst.vehicle_type()),
@@ -5014,7 +5092,7 @@ pub(crate) fn cmd_clone_order(
                 return crate::command_func::cmd_error(cost);
             };
 
-            cost.ownership(s.commands(), src.owner(), TileIndex(0));
+            cost.ownership(s.commands(), src.owner(), TileIndex::from_base(0));
             if !cost.ok() {
                 return;
             }
@@ -5071,7 +5149,7 @@ pub(crate) fn cmd_clone_order(
                 }
 
                 if let Some(list) = order_list(dst, s) {
-                    assert_with(|| list.get_num_orders().0 == 0);
+                    assert_with(|| list.get_num_orders().base() == 0);
                     assert_with(|| !list.is_shared());
                     // SAFETY: The emptied, unshared list's live shell, deleted once.
                     unsafe {
@@ -5090,7 +5168,7 @@ pub(crate) fn cmd_clone_order(
 
                 invalidate_vehicle_order(
                     dst,
-                    VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.0,
+                    VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
                     s,
                 );
 
@@ -5141,7 +5219,7 @@ pub(crate) fn cmd_order_refit(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -5179,7 +5257,11 @@ pub(crate) fn cmd_order_refit(
         let mut u = first_shared_in(list, v, s);
         while let Some(shared) = u {
             /* Update any possible open window of the vehicle */
-            invalidate_vehicle_order(shared, VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.0, s);
+            invalidate_vehicle_order(
+                shared,
+                VehicleInvalidateWindowData::VIWD_MODIFY_ORDERS.to_underlying(),
+                s,
+            );
 
             /* If the vehicle already got the current depot set as current order, then update current order as well */
             if consist(shared).cur_real_order_index() == order_number
@@ -5240,13 +5322,13 @@ pub(crate) fn get_date_from_start_tick(start_tick: TickCounter, s: &Leaves) -> E
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_orders_start_tick(start_date: i32, s: &'static Leaves) -> u64 {
-    get_start_tick_from_date(EconomyDate(start_date), s)
+    get_start_tick_from_date(EconomyDate::from_base(start_date), s)
 }
 /// `GetDateFromStartTick`, for the C++ callers.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_orders_start_date(start_tick: u64, s: &'static Leaves) -> i32 {
-    get_date_from_start_tick(start_tick, s).0
+    get_date_from_start_tick(start_tick, s).base()
 }
 
 /// `ChangeTimetable`: change/update a particular timetable entry. `order_number` is the index
@@ -5264,7 +5346,7 @@ fn change_timetable(
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v, s);
     assert_with(|| order_in(list, order_number).is_some());
-    let order = deref_list(list, v, s).order(usize::from(order_number.0));
+    let order = deref_list(list, v, s).order(usize::from(order_number.base()));
     let mut total_delta = 0i32;
     let mut timetable_delta = 0i32;
 
@@ -5364,7 +5446,7 @@ pub(crate) fn cmd_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -5513,7 +5595,7 @@ pub(crate) fn cmd_bulk_change_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -5524,12 +5606,12 @@ pub(crate) fn cmd_bulk_change_timetable(
     // `v->orders` is resolved once: nothing below replaces the vehicle's list.
     let list = order_list(v, s);
 
-    if num_orders(list).0 == 0 {
+    if num_orders(list).base() == 0 {
         return crate::command_func::cmd_error(cost);
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let mut order_number = VehicleOrderID(0);
+        let mut order_number = VehicleOrderID::from_base(0);
         while order_number < num_orders(list) {
             let order = order_in(list, order_number);
             if order.is_some_and(|order| !order.view().is_type(OrderType::OT_IMPLICIT)) {
@@ -5551,7 +5633,7 @@ pub(crate) fn cmd_bulk_change_timetable(
                     },
                 );
             }
-            order_number = VehicleOrderID(order_number.0.wrapping_add(1));
+            order_number = VehicleOrderID::from_base(order_number.base().wrapping_add(1));
         }
     }
 }
@@ -5589,7 +5671,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
         return cost.error(STR_ERROR_TIMETABLE_NOT_STARTED);
     }
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -5649,7 +5731,7 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
     let (ac, bc) = (consist(a), consist(b));
     let mut a_order = ac.cur_real_order_index();
     let mut b_order = bc.cur_real_order_index();
-    let j = i32::from(b_order.0) - i32::from(a_order.0);
+    let j = i32::from(b_order.base()) - i32::from(a_order.base());
 
     /* Are we currently at an ordered station (un)loading? */
     let a_load =
@@ -5662,14 +5744,14 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
      * Since the ?_order variables are unsigned the -1 will flow under and place the vehicles going to order #0 at
      * the begin of the list with vehicles arriving at #0. */
     if !a_load {
-        a_order = VehicleOrderID(a_order.0.wrapping_sub(1));
+        a_order = VehicleOrderID::from_base(a_order.base().wrapping_sub(1));
     }
     if !b_load {
-        b_order = VehicleOrderID(b_order.0.wrapping_sub(1));
+        b_order = VehicleOrderID::from_base(b_order.base().wrapping_sub(1));
     }
 
     /* First check the order index that accounted for loading, then just the raw one. */
-    let i = i32::from(b_order.0) - i32::from(a_order.0);
+    let i = i32::from(b_order.base()) - i32::from(a_order.base());
     if i != 0 {
         return i < 0;
     }
@@ -5724,7 +5806,7 @@ pub(crate) fn cmd_set_timetable_start(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -5734,7 +5816,7 @@ pub(crate) fn cmd_set_timetable_start(
     let start_date = get_date_from_start_tick(start_tick, s);
 
     /* Don't let a timetable start at an invalid date. */
-    if start_date < EconomyDate(0) || start_date > EconomyTime::MAX_DATE {
+    if start_date < EconomyDate::from_base(0) || start_date > EconomyTime::MAX_DATE {
         return crate::command_func::cmd_error(cost);
     }
 
@@ -5748,7 +5830,7 @@ pub(crate) fn cmd_set_timetable_start(
     }
     /* ...or 1 year in the past. */
     if crate::timer_game_common::economy_date() - start_date
-        > EconomyDate(EconomyTime::DAYS_IN_LEAP_YEAR)
+        > EconomyDate::from_base(EconomyTime::DAYS_IN_LEAP_YEAR)
     {
         return crate::command_func::cmd_error(cost);
     }
@@ -5848,7 +5930,7 @@ pub(crate) fn cmd_autofill_timetable(
         return crate::command_func::cmd_error(cost);
     };
 
-    cost.ownership(s.commands(), v.owner(), TileIndex(0));
+    cost.ownership(s.commands(), v.owner(), TileIndex::from_base(0));
     if !cost.ok() {
         return;
     }
@@ -5924,15 +6006,17 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
         return;
     }
     assert_with(|| order_in(list, c.cur_real_order_index()).is_some());
-    let real_current_order = deref_list(list, v, s).order(usize::from(c.cur_real_order_index().0));
+    let real_current_order =
+        deref_list(list, v, s).order(usize::from(c.cur_real_order_index().base()));
 
-    let mut first_manual_order = VehicleOrderID(0);
+    let mut first_manual_order = VehicleOrderID::from_base(0);
     if let Some(list) = list {
         for index in 0..list.len() {
             if !list.order(index).view().is_type(OrderType::OT_IMPLICIT) {
                 break;
             }
-            first_manual_order = VehicleOrderID(first_manual_order.0.wrapping_add(1));
+            first_manual_order =
+                VehicleOrderID::from_base(first_manual_order.base().wrapping_add(1));
         }
     }
 
@@ -6274,12 +6358,12 @@ pub(crate) fn cmd_clear_order_backup(
     /* No need to check anything. If the tile or user don't exist we just ignore it. */
     if flags.test(DoCommandFlag::Execute) {
         order_backup_reset_of_user(
-            if tile == TileIndex(0) {
+            if tile == TileIndex::from_base(0) {
                 TileIndex::INVALID
             } else {
                 tile
             },
-            user_id.0,
+            user_id.to_underlying(),
             s,
         );
     }
@@ -6301,7 +6385,11 @@ pub(crate) fn order_backup_reset_user(user: u32, s: &'static Leaves) {
             continue;
         }
 
-        crate::command_post::clear_order_backup(s, TileIndex(0), ClientID(user));
+        crate::command_post::clear_order_backup(
+            s,
+            TileIndex::from_base(0),
+            ClientID::from_underlying(user),
+        );
         return;
     }
 }
@@ -6321,9 +6409,9 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
     let user = if (company.finance.networking)() && !(company.network_server)() {
         // SAFETY: The session table names the process-lifetime network frame table.
         let network = unsafe { &*(p.session)().network };
-        crate::network_client::own_client_id(network.client).0
+        crate::network_client::own_client_id(network.client).to_underlying()
     } else {
-        ClientID::CLIENT_ID_SERVER.0
+        ClientID::CLIENT_ID_SERVER.to_underlying()
     };
 
     for_each_backup(s, |ob| {
@@ -6340,7 +6428,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
             /* We need to circumvent the "prevention" from this command being executed
              * while the game is paused, so use the internal method. Nor do we want
              * this command to get its cost estimated when shift is pressed. */
-            (s.clear_order_backup_unsafe)(ob.tile().0, user);
+            (s.clear_order_backup_unsafe)(ob.tile().base(), user);
         } else {
             /* The command came from the game logic, i.e. the clearing of a tile.
              * In that case we have no need to actually sync this, just do it. */
@@ -6463,7 +6551,7 @@ pub extern "C" fn openttd_rust_order_free(p: *mut Order) {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_station(p: *mut Order, destination: u16) {
-    order_mut(p).make_go_to_station(StationID(destination));
+    order_mut(p).make_go_to_station(StationID::from_base(destination));
 }
 /// `Order::MakeGoToDepot`.
 #[allow(unsafe_code)]
@@ -6477,18 +6565,18 @@ pub extern "C" fn openttd_rust_order_depot(
     cargo: u8,
 ) {
     order_mut(p).make_go_to_depot(
-        DestinationID(destination),
-        OrderDepotTypeFlags(order),
-        OrderNonStopFlags(non_stop_type),
-        OrderDepotActionFlags(action),
-        CargoType(cargo),
+        DestinationID::from_base(destination),
+        OrderDepotTypeFlags::from_base(order),
+        OrderNonStopFlags::from_base(non_stop_type),
+        OrderDepotActionFlags::from_base(action),
+        CargoType::from_base(cargo),
     );
 }
 /// `Order::MakeGoToWaypoint`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_waypoint(p: *mut Order, destination: u16) {
-    order_mut(p).make_go_to_waypoint(StationID(destination));
+    order_mut(p).make_go_to_waypoint(StationID::from_base(destination));
 }
 /// `Order::MakeLoading`.
 #[allow(unsafe_code)]
@@ -6506,19 +6594,19 @@ pub extern "C" fn openttd_rust_order_dummy(p: *mut Order) {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_conditional(p: *mut Order, order: u8) {
-    order_mut(p).make_conditional(VehicleOrderID(order));
+    order_mut(p).make_conditional(VehicleOrderID::from_base(order));
 }
 /// `Order::MakeImplicit`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_implicit(p: *mut Order, destination: u16) {
-    order_mut(p).make_implicit(StationID(destination));
+    order_mut(p).make_implicit(StationID::from_base(destination));
 }
 /// `Order::SetRefit`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_order_refit(p: *mut Order, cargo: u8) {
-    order_mut(p).set_refit(CargoType(cargo));
+    order_mut(p).set_refit(CargoType::from_base(cargo));
 }
 /// `Order::Equals`.
 #[allow(unsafe_code)]
@@ -6541,7 +6629,7 @@ pub extern "C" fn openttd_rust_order_location(
     airport: u8,
     s: &'static Leaves,
 ) -> u32 {
-    get_location(order_arg(p), v, airport != 0, s).0
+    get_location(order_arg(p), v, airport != 0, s).base()
 }
 /// `GetOrderDistance`.
 #[allow(unsafe_code)]
@@ -6554,8 +6642,8 @@ pub extern "C" fn openttd_rust_order_distance(
     s: &'static Leaves,
 ) -> u32 {
     get_order_distance(
-        VehicleOrderID(prev),
-        VehicleOrderID(cur),
+        VehicleOrderID::from_base(prev),
+        VehicleOrderID::from_base(cur),
         v,
         order_list(v, s),
         conditional_depth,
@@ -6598,9 +6686,9 @@ pub extern "C" fn openttd_rust_list_stopping(
 ) {
     OrderListRef::of(list, s).get_next_stopping_station(
         // SAFETY: The facade's live output vector.
-        &mut |station| unsafe { (s.append_station)(next_station, station.0) },
+        &mut |station| unsafe { (s.append_station)(next_station, station.base()) },
         v,
-        VehicleOrderID(first),
+        VehicleOrderID::from_base(first),
         hops,
     );
 }
@@ -6613,7 +6701,11 @@ pub extern "C" fn openttd_rust_list_insert(
     index: u8,
     s: &'static Leaves,
 ) {
-    OrderListRef::of(list, s).insert_order_at(order_arg(order).copied(), VehicleOrderID(index), s);
+    OrderListRef::of(list, s).insert_order_at(
+        order_arg(order).copied(),
+        VehicleOrderID::from_base(index),
+        s,
+    );
 }
 /// `OrderList::IsCompleteTimetable`.
 #[allow(unsafe_code)]
@@ -6677,7 +6769,12 @@ pub extern "C" fn openttd_rust_insert_order(
     sel_ord: u8,
     s: &'static Leaves,
 ) {
-    insert_order(v, order_arg(new_o).copied(), VehicleOrderID(sel_ord), s);
+    insert_order(
+        v,
+        order_arg(new_o).copied(),
+        VehicleOrderID::from_base(sel_ord),
+        s,
+    );
 }
 /// `DeleteVehicleOrders`.
 #[allow(unsafe_code)]
@@ -6706,8 +6803,8 @@ pub extern "C" fn openttd_rust_remove_destination(
     s: &'static Leaves,
 ) {
     remove_order_from_all_vehicles(
-        OrderType(r#type),
-        DestinationID(destination),
+        OrderType::from_underlying(r#type),
+        DestinationID::from_base(destination),
         hangar != 0,
         s,
     );
@@ -6727,10 +6824,10 @@ pub extern "C" fn openttd_rust_command_insert(
     cmd_insert_order(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdInsertOrder {
-            veh: VehicleID(veh),
-            sel_ord: VehicleOrderID(sel_ord),
+            veh: VehicleID::from_base(veh),
+            sel_ord: VehicleOrderID::from_base(sel_ord),
             new_order: order_arg(new_order),
         },
     );
@@ -6748,10 +6845,10 @@ pub extern "C" fn openttd_rust_command_delete(
     cmd_delete_order(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdDeleteOrder {
-            veh_id: VehicleID(veh_id),
-            sel_ord: VehicleOrderID(sel_ord),
+            veh_id: VehicleID::from_base(veh_id),
+            sel_ord: VehicleOrderID::from_base(sel_ord),
         },
     );
 }
@@ -6768,10 +6865,10 @@ pub extern "C" fn openttd_rust_command_skip(
     cmd_skip_to_order(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSkipToOrder {
-            veh_id: VehicleID(veh_id),
-            sel_ord: VehicleOrderID(sel_ord),
+            veh_id: VehicleID::from_base(veh_id),
+            sel_ord: VehicleOrderID::from_base(sel_ord),
         },
     );
 }
@@ -6789,11 +6886,11 @@ pub extern "C" fn openttd_rust_command_move(
     cmd_move_order(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdMoveOrder {
-            veh: VehicleID(veh),
-            moving_order: VehicleOrderID(moving_order),
-            target_order: VehicleOrderID(target_order),
+            veh: VehicleID::from_base(veh),
+            moving_order: VehicleOrderID::from_base(moving_order),
+            target_order: VehicleOrderID::from_base(target_order),
         },
     );
 }
@@ -6812,11 +6909,11 @@ pub extern "C" fn openttd_rust_command_modify(
     cmd_modify_order(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdModifyOrder {
-            veh: VehicleID(veh),
-            sel_ord: VehicleOrderID(sel_ord),
-            mof: ModifyOrderFlags(mof),
+            veh: VehicleID::from_base(veh),
+            sel_ord: VehicleOrderID::from_base(sel_ord),
+            mof: ModifyOrderFlags::from_underlying(mof),
             data,
         },
     );
@@ -6835,11 +6932,11 @@ pub extern "C" fn openttd_rust_command_clone(
     cmd_clone_order(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdCloneOrder {
-            action: CloneOptions(action),
-            veh_dst: VehicleID(veh_dst),
-            veh_src: VehicleID(veh_src),
+            action: CloneOptions::from_underlying(action),
+            veh_dst: VehicleID::from_base(veh_dst),
+            veh_src: VehicleID::from_base(veh_src),
         },
     );
 }
@@ -6857,11 +6954,11 @@ pub extern "C" fn openttd_rust_command_refit(
     cmd_order_refit(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdOrderRefit {
-            veh: VehicleID(veh),
-            order_number: VehicleOrderID(order_number),
-            cargo: CargoType(cargo),
+            veh: VehicleID::from_base(veh),
+            order_number: VehicleOrderID::from_base(order_number),
+            cargo: CargoType::from_base(cargo),
         },
     );
 }
@@ -6878,10 +6975,10 @@ pub extern "C" fn openttd_rust_command_clear_backup(
     cmd_clear_order_backup(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdClearOrderBackup {
-            tile: TileIndex(tile),
-            user_id: ClientID(user_id),
+            tile: TileIndex::from_base(tile),
+            user_id: ClientID::from_underlying(user_id),
         },
     );
 }
@@ -6900,11 +6997,11 @@ pub extern "C" fn openttd_rust_timetable_change(
     cmd_change_timetable(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdChangeTimetable {
-            veh: VehicleID(veh),
-            order_number: VehicleOrderID(order_number),
-            mtf: ModifyTimetableFlags(mtf),
+            veh: VehicleID::from_base(veh),
+            order_number: VehicleOrderID::from_base(order_number),
+            mtf: ModifyTimetableFlags::from_underlying(mtf),
             data,
         },
     );
@@ -6923,10 +7020,10 @@ pub extern "C" fn openttd_rust_timetable_bulk(
     cmd_bulk_change_timetable(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdBulkChangeTimetable {
-            veh: VehicleID(veh),
-            mtf: ModifyTimetableFlags(mtf),
+            veh: VehicleID::from_base(veh),
+            mtf: ModifyTimetableFlags::from_underlying(mtf),
             data,
         },
     );
@@ -6944,9 +7041,9 @@ pub extern "C" fn openttd_rust_timetable_on_time(
     cmd_set_vehicle_on_time(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetVehicleOnTime {
-            veh: VehicleID(veh),
+            veh: VehicleID::from_base(veh),
             apply_to_group: apply_to_group != 0,
         },
     );
@@ -6965,9 +7062,9 @@ pub extern "C" fn openttd_rust_timetable_start(
     cmd_set_timetable_start(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdSetTimetableStart {
-            veh_id: VehicleID(veh_id),
+            veh_id: VehicleID::from_base(veh_id),
             timetable_all: timetable_all != 0,
             start_tick,
         },
@@ -6987,9 +7084,9 @@ pub extern "C" fn openttd_rust_timetable_autofill(
     cmd_autofill_timetable(
         s,
         s.cost(out),
-        DoCommandFlags(flags),
+        DoCommandFlags::from_base(flags),
         CmdAutofillTimetable {
-            veh: VehicleID(veh),
+            veh: VehicleID::from_base(veh),
             autofill: autofill != 0,
             preserve_wait_time: preserve_wait_time != 0,
         },
@@ -7023,7 +7120,7 @@ pub extern "C" fn openttd_rust_backup_restore(v: VehicleRef, user: u32, s: &'sta
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_backup_clear_user(tile: u32, user: u32, s: &'static Leaves) {
-    order_backup_reset_of_user(TileIndex(tile), user, s);
+    order_backup_reset_of_user(TileIndex::from_base(tile), user, s);
 }
 /// `OrderBackup::ResetUser`.
 #[allow(unsafe_code)]
@@ -7035,7 +7132,7 @@ pub extern "C" fn openttd_rust_backup_reset(user: u32, s: &'static Leaves) {
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_backup_tile_clear(tile: u32, from_gui: u8, s: &'static Leaves) {
-    order_backup_reset(TileIndex(tile), from_gui != 0, s);
+    order_backup_reset(TileIndex::from_base(tile), from_gui != 0, s);
 }
 /// `OrderBackup::ClearVehicle`, after the facade's `assert(v != nullptr)`.
 #[allow(unsafe_code)]

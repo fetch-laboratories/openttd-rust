@@ -116,7 +116,10 @@ extern "C" fn no_callback(
     // SAFETY: The evaluator passes its live record.
     let (callback, property) = unsafe { ((*ro).callback, (*ro).callback_param1) };
     if callback == crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_MODIFY_PROPERTY
-        && property == u32::from(crate::newgrf_properties::PropertyID::PROP_SHIP_CARGO_CAPACITY.0)
+        && property
+            == u32::from(
+                crate::newgrf_properties::PropertyID::PROP_SHIP_CARGO_CAPACITY.to_underlying(),
+            )
     {
         record(Call::Capacity(CARGO_TYPE.get(), CARGO_SUBTYPE.get()));
     }
@@ -130,7 +133,7 @@ extern "C" fn capacity_engine_id(_: *const crate::engine::Lifecycle) -> u16 {
     0
 }
 extern "C" fn best_fitting_sub_type(_: VehicleRef, _: VehicleRef, cargo: CargoType) -> u8 {
-    record(Call::BestFittingSubType(cargo.0, CARGO_TYPE.get()));
+    record(Call::BestFittingSubType(cargo.base(), CARGO_TYPE.get()));
     9
 }
 
@@ -264,7 +267,7 @@ fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Or
         (*record).orders = crate::orders::openttd_rust_vehicle_orders_new();
         (*record).consist = crate::orders::openttd_rust_consist_new();
         (*record).owner = owner;
-        (*record).tile = crate::tile_type::TileIndex(0x0123);
+        (*record).tile = crate::tile_type::TileIndex::from_base(0x0123);
         (*record).x_pos = 21;
         (*record).y_pos = 22;
         (*record).z_pos = 23;
@@ -276,7 +279,7 @@ fn vehicle(kind: VehicleType, owner: crate::company_type::CompanyID, current: Or
 }
 const fn order(kind: OrderType, flags: u8, refit: u8) -> Order {
     Order {
-        r#type: kind.0,
+        r#type: kind.to_underlying(),
         flags,
         dest: 0,
         refit_cargo: refit,
@@ -299,20 +302,20 @@ fn autorefit_restore_reuses_storage_and_restores_payload() {
     let vehicle = VehicleRef(std::ptr::NonNull::dangling());
     let mut frame = Refresher {
         vehicle,
-        capacities: [37; CargoType::NUM_CARGO.0 as usize],
+        capacities: [37; CargoType::NUM_CARGO.base() as usize],
         refit_capacities: vec![
             RefitDesc {
-                cargo: CargoType(2),
+                cargo: CargoType::from_base(2),
                 capacity: 113,
                 remaining: 71,
             },
             RefitDesc {
-                cargo: CargoType(9),
+                cargo: CargoType::from_base(9),
                 capacity: 211,
                 remaining: 0,
             },
         ],
-        cargo: CargoType(9),
+        cargo: CargoType::from_base(9),
         allow_merge: true,
         is_full_loading: true,
     };
@@ -320,16 +323,16 @@ fn autorefit_restore_reuses_storage_and_restores_payload() {
     let backup = frame.clone();
     let storage = frame.refit_capacities.as_ptr();
     let capacity = frame.refit_capacities.capacity();
-    for _ in 0..CargoType::NUM_CARGO.0 {
+    for _ in 0..CargoType::NUM_CARGO.base() {
         let mut other_identity = 0_u8;
         frame.vehicle = VehicleRef(std::ptr::NonNull::from(&mut other_identity).cast());
         frame.capacities.fill(0);
         frame.refit_capacities.fill(RefitDesc {
-            cargo: CargoType(0),
+            cargo: CargoType::from_base(0),
             capacity: 0,
             remaining: 0,
         });
-        frame.cargo = CargoType(0);
+        frame.cargo = CargoType::from_base(0);
         frame.allow_merge = false;
         frame.is_full_loading = false;
         frame.restore(&backup);
@@ -376,17 +379,17 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     CARGO_SUBTYPE.set(7);
     let v = vehicle(
         VehicleType::VEH_SHIP,
-        crate::company_type::CompanyID(LOCAL),
+        crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_NOTHING, 0, 0xFE),
     );
     // The ship is of engine 0, the engine `capacity_engine_id` names, as
     // `DetermineCapacity` asserts.
-    v.set_engine_type(crate::engine_type::EngineID(0));
+    v.set_engine_type(crate::engine_type::EngineID::from_base(0));
     let mut refresher = Refresher {
         vehicle: v,
-        capacities: [0; CargoType::NUM_CARGO.0 as usize],
+        capacities: [0; CargoType::NUM_CARGO.base() as usize],
         refit_capacities: vec![RefitDesc {
-            cargo: CargoType(2),
+            cargo: CargoType::from_base(2),
             capacity: 10,
             remaining: 10,
         }],
@@ -397,7 +400,7 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     refresher.capacities[2] = 10;
     calls();
 
-    assert!(refresher.handle_refit(CargoType(5), s));
+    assert!(refresher.handle_refit(CargoType::from_base(5), s));
     assert_eq!(
         calls(),
         [
@@ -412,13 +415,13 @@ fn handle_refit_stores_and_restores_type_and_subtype_in_the_original_order() {
     let desc = refresher.refit_capacities[0];
     assert_eq!(
         (desc.cargo, desc.capacity, desc.remaining),
-        (CargoType(5), 40, 0)
+        (CargoType::from_base(5), 40, 0)
     );
     assert_eq!(refresher.capacities[2], 0);
-    assert_eq!(refresher.cargo, CargoType(5));
+    assert_eq!(refresher.cargo, CargoType::from_base(5));
 
     // A cargo outside the refit mask leaves the part as it was.
-    assert!(!refresher.handle_refit(CargoType(6), s));
+    assert!(!refresher.handle_refit(CargoType::from_base(6), s));
     assert_eq!(calls(), []);
 }
 
@@ -443,11 +446,11 @@ fn percent_filled_asserts_that_a_colour_needs_a_valid_station() {
     // A part without capacity: the colour loop reads no station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
-        crate::company_type::CompanyID(LOCAL),
+        crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_LOADING, 0, 0xFE),
     );
 
-    let mut colour = StringID(0);
+    let mut colour = StringID::from_base(0);
     assert_eq!(percent_filled(v, Some(&mut colour), s), 100);
     assert_eq!(colour, STR_PERCENT_NONE);
     assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 1);
@@ -496,10 +499,10 @@ fn leave_station_stores_the_fill_as_the_signed_trip_occupancy() {
     // No loading and no unloading: no link refresh, no last loading station.
     let v = vehicle(
         VehicleType::VEH_SHIP,
-        crate::company_type::CompanyID(LOCAL),
+        crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_LOADING, 0x44, 0xFE),
     );
-    v.set_last_station_visited(StationID(5));
+    v.set_last_station_visited(StationID::from_base(5));
     v.set_cargo_cap(100);
     calls();
 
@@ -536,23 +539,24 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
     for owner in [LOCAL, LOCAL + 1] {
         let v = vehicle(
             VehicleType::VEH_ROAD,
-            crate::company_type::CompanyID(owner),
+            crate::company_type::CompanyID::from_base(owner),
             order(OrderType::OT_GOTO_DEPOT, 0, 0xFE),
         );
         calls();
-        depot_halt(v, VehicleID(INDEX), s);
+        depot_halt(v, VehicleID::from_base(INDEX), s);
         assert_eq!(calls(), [Call::SetLastLoadingStation(u16::MAX)]);
         let mut expected = Vec::new();
         if owner == LOCAL {
             expected.push(Effect::News {
                 headline: encoded(
-                    STR_NEWS_TRAIN_IS_WAITING.0 + u32::from(VehicleType::VEH_ROAD.0),
+                    STR_NEWS_TRAIN_IS_WAITING.base()
+                        + u32::from(VehicleType::VEH_ROAD.to_underlying()),
                     &[Param::N(u64::from(INDEX))],
                 ),
                 r#type: NewsType::Advice,
                 style: NewsStyle::Small,
                 flags: NewsFlags::new(&[NewsFlag::InColour, NewsFlag::VehicleParam0]),
-                ref1: NewsReference::Vehicle(VehicleID(INDEX)),
+                ref1: NewsReference::Vehicle(VehicleID::from_base(INDEX)),
                 ref2: NewsReference::None,
                 data: None,
                 advice_type: AdviceType::VehicleWaiting,
@@ -563,8 +567,8 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
         expected.push(Effect::AiNewEvent(
             owner,
             ScriptEvent {
-                r#type: crate::script_event::ScriptEventType(14),
-                ..ScriptEvent::aircraft_dest_too_far(VehicleID(INDEX))
+                r#type: crate::script_event::ScriptEventType::from_underlying(14),
+                ..ScriptEvent::aircraft_dest_too_far(VehicleID::from_base(INDEX))
             },
         ));
         assert_eq!(take(), expected, "owner {owner}");
@@ -596,20 +600,23 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
     for owner in [LOCAL, LOCAL + 1] {
         let v = vehicle(
             VehicleType::VEH_ROAD,
-            crate::company_type::CompanyID(owner),
+            crate::company_type::CompanyID::from_base(owner),
             order(OrderType::OT_GOTO_DEPOT, 0, 5),
         );
         calls();
 
         SUCCEEDED.set(false);
-        depot_refit_result(v, VehicleID(INDEX), cost, s);
+        depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
         assert_eq!(calls(), []);
         let news = Effect::News {
-            headline: encoded(STR_NEWS_ORDER_REFIT_FAILED.0, &[Param::N(u64::from(INDEX))]),
+            headline: encoded(
+                STR_NEWS_ORDER_REFIT_FAILED.base(),
+                &[Param::N(u64::from(INDEX))],
+            ),
             r#type: NewsType::Advice,
             style: NewsStyle::Small,
             flags: NewsFlags::new(&[NewsFlag::InColour, NewsFlag::VehicleParam0]),
-            ref1: NewsReference::Vehicle(VehicleID(INDEX)),
+            ref1: NewsReference::Vehicle(VehicleID::from_base(INDEX)),
             ref2: NewsReference::None,
             data: None,
             advice_type: AdviceType::RefitFailed,
@@ -622,7 +629,7 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
 
         SUCCEEDED.set(true);
         MONEY.set(5);
-        depot_refit_result(v, VehicleID(INDEX), cost, s);
+        depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
         let mut expected = vec![Call::WriteProfit(1000 - (5 << 8))];
         if owner == LOCAL {
             expected.push(Call::CostAnimation(21, 22, 23, 5));
@@ -630,7 +637,7 @@ fn depot_refit_result_tells_the_failure_or_shows_the_cost() {
         assert_eq!(calls(), expected, "owner {owner}");
 
         MONEY.set(0);
-        depot_refit_result(v, VehicleID(INDEX), cost, s);
+        depot_refit_result(v, VehicleID::from_base(INDEX), cost, s);
         assert_eq!(calls(), []);
         assert_eq!(take(), []);
     }
@@ -659,13 +666,15 @@ fn enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order() {
         static VEHICLE: Cell<Option<VehicleRef>> = const { Cell::new(None) };
     }
     fn at_service(effect: &Window) {
-        if *effect != Window::SetWindowDirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber(17)) {
+        if *effect
+            != Window::SetWindowDirty(WindowClass::WC_VEHICLE_DETAILS, WindowNumber::from_base(17))
+        {
             return;
         }
-        let tile = WindowNumber(0x0123);
+        let tile = WindowNumber::from_base(0x0123);
         let expected = [
             Window::SetWindowClassesDirty(WindowClass::WC_ROADVEH_LIST),
-            Window::SetWindowDirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber(17)),
+            Window::SetWindowDirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber::from_base(17)),
             Window::InvalidateWindowData(WindowClass::WC_VEHICLE_DEPOT, tile, 0, false),
             Window::SetWindowDirty(WindowClass::WC_VEHICLE_DEPOT, tile),
         ];
@@ -686,7 +695,7 @@ fn enter_depot_of_a_road_vehicle_invalidates_its_windows_in_order() {
     let s = visits(|_, _, _| {});
     let v = vehicle(
         VehicleType::VEH_ROAD,
-        crate::company_type::CompanyID(LOCAL),
+        crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_NOTHING, 0, 0xFE),
     );
     v.set_cur_speed(30);
@@ -722,7 +731,7 @@ fn enter_depot_of_an_effect_vehicle_is_not_reached_before_any_window_call() {
     unsafe { crate::services_assert::bind_test_policy(count_failed_check, s.shared) };
     let v = vehicle(
         VehicleType::VEH_EFFECT,
-        crate::company_type::CompanyID(LOCAL),
+        crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_NOTHING, 0, 0xFE),
     );
     crate::window_func::testing::take();
@@ -741,7 +750,7 @@ fn enter_depot_asserts_on_a_null_first_link() {
     let s = visits(|_, _, _| {});
     let v = vehicle(
         VehicleType::VEH_ROAD,
-        crate::company_type::CompanyID(LOCAL),
+        crate::company_type::CompanyID::from_base(LOCAL),
         order(OrderType::OT_NOTHING, 0, 0xFE),
     );
     // SAFETY: The test's fresh record.

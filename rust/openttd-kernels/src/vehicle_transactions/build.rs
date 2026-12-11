@@ -22,7 +22,7 @@ pub struct Result {
 impl Default for Result {
     fn default() -> Self {
         Self {
-            id: crate::vehicle_type::VehicleID::INVALID.0,
+            id: crate::vehicle_type::VehicleID::INVALID.base(),
             capacity: refit::Capacity::default(),
         }
     }
@@ -72,36 +72,29 @@ pub(crate) unsafe fn cmd_build_vehicle(
     flags: DoCommandFlags,
     cmd: CmdBuildVehicle,
 ) -> Result {
-    let tile = cmd.tile.0;
-    let engine = cmd.eid.0;
-    let cargo = cmd.cargo.0;
+    let tile = cmd.tile;
+    let engine = cmd.eid;
+    let cargo = cmd.cargo;
     let r = s.refit;
     let c = r.common;
     let b = c.base;
     let value = Cost(out, b.cost);
-    let company = (b.shared.current_company)();
+    let company = crate::company_type::CompanyID::from_base((b.shared.current_company)());
     /* Elementary check for valid location. */
     let world = crate::map_func::World::new(b.shared);
-    if !world.is_depot_tile(TileIndex(tile))
-        || !world.is_tile_owner(TileIndex(tile), crate::company_type::CompanyID(company))
-    {
+    if !world.is_depot_tile(tile) || !world.is_tile_owner(tile, company) {
         value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
-    let kind = world.get_depot_vehicle_type(TileIndex(tile));
+    let kind = world.get_depot_vehicle_type(tile);
     /* Validate the engine type. */
     // SAFETY: The command table names the process-lifetime company and engine tables.
     let engines = unsafe { &*((*(b.commands.company)()).engines)() };
-    if !crate::engine::is_engine_buildable(
-        engines,
-        crate::engine_type::EngineID(engine),
-        kind,
-        crate::company_type::CompanyID(company),
-    ) {
-        value.error(StringID(
+    if !crate::engine::is_engine_buildable(engines, engine, kind, company) {
+        value.error(StringID::from_base(
             STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE
-                .0
-                .wrapping_add(u32::from(kind.0)),
+                .base()
+                .wrapping_add(u32::from(kind.to_underlying())),
         ));
         return Result::default();
     }
@@ -110,41 +103,33 @@ pub(crate) unsafe fn cmd_build_vehicle(
         value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
-    let e = crate::engine_capabilities::get(r.capabilities, EngineID(engine));
+    let e = crate::engine_capabilities::get(r.capabilities, engine);
     (b.cost.expense_money)(
         out,
-        ExpensesType::EXPENSES_NEW_VEHICLES.0,
+        ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(),
         crate::engine_capabilities::get_cost(r.capabilities, e),
     );
     /* Engines without valid cargo should not be available */
-    let default_cargo = e.get_default_cargo_type().0;
-    if !crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType(default_cargo)) {
+    let default_cargo = e.get_default_cargo_type();
+    if !crate::cargo_type::is_valid_cargo_type(default_cargo) {
         value.error(StringID::INVALID_STRING_ID);
         return Result::default();
     }
-    let refitting = crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType(cargo))
-        && cargo != default_cargo;
+    let refitting = crate::cargo_type::is_valid_cargo_type(cargo) && cargo != default_cargo;
     /* Check whether the number of vehicles we need to build can be built according to pool space. */
     let count = match kind {
         VehicleType::VEH_TRAIN => {
             u32::from(e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_MULTIHEAD)
                 + 1
-                + crate::engine_capabilities::count_articulated_parts(
-                    r.capabilities,
-                    EngineID(engine),
-                    false,
-                )
+                + crate::engine_capabilities::count_articulated_parts(r.capabilities, engine, false)
         }
         VehicleType::VEH_ROAD => {
-            1 + crate::engine_capabilities::count_articulated_parts(
-                r.capabilities,
-                EngineID(engine),
-                false,
-            )
+            1 + crate::engine_capabilities::count_articulated_parts(r.capabilities, engine, false)
         }
         VehicleType::VEH_SHIP => 1,
         VehicleType::VEH_AIRCRAFT => {
-            if e.aircraft_veh_info().subtype() & crate::engine_type::AircraftSubTypeBits::AIR_CTOL.0
+            if e.aircraft_veh_info().subtype()
+                & crate::engine_type::AircraftSubTypeBits::AIR_CTOL.to_underlying()
                 != 0
             {
                 2
@@ -249,7 +234,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
     if value.ok() {
         if subflags.test(DoCommandFlag::Execute) {
             (s.set_purchase)(v, unit, value.money());
-            result.id = record().index(b.groups.vehicles.newgrf()).0;
+            result.id = record().index(b.groups.vehicles.newgrf()).base();
         }
         if refitting {
             /* Refit only one vehicle. If we purchased an engine, it may have gained free wagons. */
@@ -274,21 +259,22 @@ pub(crate) unsafe fn cmd_build_vehicle(
             /* Fill in non-refitted capacities */
             result.capacity.cargo = crate::engine_capabilities::get_capacity_of_articulated_parts(
                 r.capabilities,
-                EngineID(engine),
+                engine,
             );
-            result.capacity.total = result.capacity.cargo[usize::from(default_cargo)];
+            result.capacity.total = result.capacity.cargo[usize::from(default_cargo.base())];
         } else {
             result.capacity.total = crate::engine_capabilities::get_display_default_capacity(
                 r.capabilities,
                 e,
                 Some(std::ptr::NonNull::from(&mut result.capacity.mail)),
             );
-            result.capacity.cargo[usize::from(default_cargo)] = result.capacity.total;
+            result.capacity.cargo[usize::from(default_cargo.base())] = result.capacity.total;
             let mail = crate::cargo_registry::get_cargo_type_by_label(
                 crate::cargo_type::CargoLabel::CT_MAIL,
             )
-            .0;
-            if crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType(mail)) {
+            .base();
+            if crate::cargo_type::is_valid_cargo_type(crate::cargo_type::CargoType::from_base(mail))
+            {
                 result.capacity.cargo[usize::from(mail)] = u32::from(result.capacity.mail);
             }
         }
@@ -309,23 +295,27 @@ pub(crate) unsafe fn cmd_build_vehicle(
             crate::fleet::count_engine(b.groups, record, 1);
             crate::fleet::update_autoreplace(
                 b.groups,
-                crate::company_type::CompanyID((b.shared.current_company)()),
+                crate::company_type::CompanyID::from_base((b.shared.current_company)()),
             );
             if record.is_primary_vehicle() {
                 crate::fleet::count_vehicle(b.groups, record, 1);
                 if !subflags.test(DoCommandFlag::AutoReplace) {
-                    crate::orders::order_backup_restore(record, cmd.client_id.0, c.orders);
+                    crate::orders::order_backup_restore(
+                        record,
+                        cmd.client_id.to_underlying(),
+                        c.orders,
+                    );
                 }
             }
             (s.use_unit)(v);
         }
         /* If we are not in DoCommandFlag::Execute undo everything */
         if flags != subflags {
-            let id = record().index(b.groups.vehicles.newgrf()).0;
+            let id = record().index(b.groups.vehicles.newgrf());
             crate::command::command_do(
                 b.commands,
                 Cost(temporary, b.cost),
-                crate::tile_type::TileIndex(0),
+                crate::tile_type::TileIndex::from_base(0),
                 crate::command_type::DoCommandFlags::from_element(DoCommandFlag::Execute),
                 |nested_flags| unsafe {
                     super::cmd_sell_vehicle(
@@ -333,7 +323,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                         temporary,
                         nested_flags,
                         super::CmdSellVehicle {
-                            v_id: crate::vehicle_type::VehicleID(id),
+                            v_id: id,
                             sell_chain: false,
                             backup_order: false,
                             client_id: ClientID::INVALID_CLIENT_ID,
@@ -372,13 +362,13 @@ pub unsafe extern "C" fn openttd_rust_vehicle_build(
             out,
             temporary,
             refit_temporary,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdBuildVehicle {
-                tile: TileIndex(tile),
-                eid: EngineID(engine),
+                tile: TileIndex::from_base(tile),
+                eid: EngineID::from_base(engine),
                 use_free_vehicles: use_free,
-                cargo: CargoType(cargo),
-                client_id: ClientID(client),
+                cargo: CargoType::from_base(cargo),
+                client_id: ClientID::from_underlying(client),
             },
         )
     }

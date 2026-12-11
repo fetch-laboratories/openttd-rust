@@ -232,7 +232,7 @@ pub(crate) fn find_closest_depot(
                 }
                 ClosestDepot::new(
                     crate::base_station_base::xy(st.cast()),
-                    crate::order_type::DestinationID(station.0),
+                    crate::order_type::DestinationID::from_base(station.base()),
                     false,
                 )
             }
@@ -269,7 +269,7 @@ impl Default for ClosestDepot {
     fn default() -> Self {
         Self {
             location: TileIndex::INVALID,
-            destination: crate::order_type::DestinationID(0),
+            destination: crate::order_type::DestinationID::from_base(0),
             reverse: false,
             found: false,
         }
@@ -369,7 +369,7 @@ pub(crate) type Pool = crate::pool::TypedPool<VehicleID, VehicleRecord, OpenTTDV
     reason = "an index below `first_unused` is at most `Pool::MAX_SIZE`, which fits `uint32_t`"
 )]
 pub(crate) const fn pool_id(index: usize) -> VehicleID {
-    VehicleID(index as u32)
+    VehicleID::from_base(index as u32)
 }
 /// `Vehicle::Get(index)` for an index below `GetPoolSize()`: the slot's record, or `None` for
 /// a free slot.
@@ -391,7 +391,7 @@ pub(crate) fn get_asserted(pool: &Pool, index: VehicleID) -> Option<crate::vehic
 pub(crate) fn get_if_valid(pool: &Pool, index: VehicleID) -> Option<crate::vehicle::VehicleRef> {
     // SAFETY: The scheduler's process-lifetime pool descriptor; nothing mutates the pool here.
     unsafe {
-        if (index.0 as usize) < pool.pool_size() {
+        if (index.base() as usize) < pool.pool_size() {
             get(pool, index)
         } else {
             None
@@ -855,7 +855,7 @@ impl crate::vehicle::VehicleRef {
     /// `speed` is the direction-independent unscaled speed; returns the speed scaled by
     /// movement direction. 256 units are required for each movement step.
     pub(crate) fn get_old_advance_speed(self, speed: u32) -> u32 {
-        if self.direction().0 & 1 != 0 {
+        if self.direction().to_underlying() & 1 != 0 {
             speed
         } else {
             speed.wrapping_mul(3) / 4
@@ -883,7 +883,7 @@ impl crate::vehicle::VehicleRef {
     /// `GetOldAdvanceSpeed()`. Returns the distance to drive for a movement step on the map.
     #[inline]
     pub(crate) fn get_advance_distance(self) -> u32 {
-        if self.direction().0 & 1 != 0 {
+        if self.direction().to_underlying() & 1 != 0 {
             TILE_AXIAL_DISTANCE
         } else {
             TILE_CORNER_DISTANCE * 2
@@ -1073,18 +1073,18 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn age(self, r: &crate::newgrf_vehicle::Services) -> CalendarDate {
         // SAFETY: The resolver slot reads the live record's shell.
-        CalendarDate(unsafe { (r.age)(self.0.as_ptr()) })
+        CalendarDate::from_base(unsafe { (r.age)(self.0.as_ptr()) })
     }
     /// Store `Vehicle::age`.
     #[inline]
     pub(crate) fn set_age(self, m: &crate::vehicle::maintenance::Services, value: CalendarDate) {
-        (m.set_age)(self, value.0);
+        (m.set_age)(self, value.base());
     }
     /// `Vehicle::max_age`: maximum age.
     #[inline]
     pub(crate) fn max_age(self, r: &crate::newgrf_vehicle::Services) -> CalendarDate {
         // SAFETY: As `age`.
-        CalendarDate(unsafe { (r.max_age)(self.0.as_ptr()) })
+        CalendarDate::from_base(unsafe { (r.max_age)(self.0.as_ptr()) })
     }
     /// `Vehicle::breakdown_chance`: current chance of breakdowns.
     #[inline]
@@ -1127,7 +1127,7 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn date_of_last_service(self, r: &crate::newgrf_vehicle::Services) -> EconomyDate {
         // SAFETY: As `age`.
-        EconomyDate(unsafe { (r.date_of_last_service)(self.0.as_ptr()) })
+        EconomyDate::from_base(unsafe { (r.date_of_last_service)(self.0.as_ptr()) })
     }
     /// Store `Vehicle::date_of_last_service`.
     #[inline]
@@ -1136,7 +1136,7 @@ impl crate::vehicle::VehicleRef {
         base: &crate::vehicle::VehicleServices,
         value: EconomyDate,
     ) {
-        (base.write_economy_service)(self, value.0);
+        (base.write_economy_service)(self, value.base());
     }
     /// Store `Vehicle::date_of_last_service_newgrf`: last calendar date the vehicle had a
     /// service at a depot, unchanged by the date cheat to protect `NewGRF` behaviour.
@@ -1146,12 +1146,12 @@ impl crate::vehicle::VehicleRef {
         base: &crate::vehicle::VehicleServices,
         value: CalendarDate,
     ) {
-        (base.write_calendar_service)(self, value.0);
+        (base.write_calendar_service)(self, value.base());
     }
     /// `Vehicle::economy_age`: age in economy days.
     #[inline]
     pub(crate) fn economy_age(self, m: &crate::vehicle::maintenance::Services) -> EconomyDate {
-        EconomyDate((m.economy_age)(self))
+        EconomyDate::from_base((m.economy_age)(self))
     }
     /// Store `Vehicle::economy_age`.
     #[inline]
@@ -1160,7 +1160,7 @@ impl crate::vehicle::VehicleRef {
         m: &crate::vehicle::maintenance::Services,
         value: EconomyDate,
     ) {
-        (m.set_economy_age)(self, value.0);
+        (m.set_economy_age)(self, value.base());
     }
     /// `Vehicle::group_id`: index of group pool array item.
     #[inline]
@@ -1176,7 +1176,7 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn index(self, r: &crate::newgrf_vehicle::Services) -> VehicleID {
         // SAFETY: As `age`.
-        VehicleID(unsafe { (r.index)(self.0.as_ptr()) })
+        VehicleID::from_base(unsafe { (r.index)(self.0.as_ptr()) })
     }
     /// `Vehicle::profit_last_year`: profit last year << 8, low 8 bits are fract.
     #[inline]
@@ -1270,12 +1270,12 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn cargo_type(self, r: &crate::newgrf_vehicle::Services) -> CargoType {
         // SAFETY: As `age`.
-        CargoType(unsafe { (r.cargo_type)(self.0.as_ptr()) })
+        CargoType::from_base(unsafe { (r.cargo_type)(self.0.as_ptr()) })
     }
     /// Store `Vehicle::cargo_type`.
     #[inline]
     pub(crate) fn set_cargo_type(self, base: &crate::vehicle::VehicleServices, value: CargoType) {
-        (base.set_cargo_type)(self, value.0);
+        (base.set_cargo_type)(self, value.base());
     }
     /// `Vehicle::cargo_subtype`: used for livery refits (`NewGRF` variations).
     #[inline]
@@ -1292,7 +1292,7 @@ impl crate::vehicle::VehicleRef {
     /// possibly leave from with any cargo loaded.
     #[inline]
     pub(crate) fn last_loading_station(self, s: &crate::vehicle::visits::Services) -> StationID {
-        StationID((s.last_loading_station)(self))
+        StationID::from_base((s.last_loading_station)(self))
     }
     /// Store `Vehicle::last_loading_station`.
     #[inline]
@@ -1301,7 +1301,7 @@ impl crate::vehicle::VehicleRef {
         s: &crate::vehicle::visits::Services,
         value: StationID,
     ) {
-        (s.set_last_loading_station)(self, value.0);
+        (s.set_last_loading_station)(self, value.base());
     }
     /// `Vehicle::last_loading_tick`: last `TimerGameTick::counter` tick that the vehicle has
     /// stopped at a station and could possibly leave with any cargo loaded.
@@ -1633,7 +1633,7 @@ impl GroundCacheRef {
     }
     /// `gcache.first_engine`.
     pub(crate) fn first_engine(self) -> EngineID {
-        EngineID(read_field!(self.0, first_engine))
+        EngineID::from_base(read_field!(self.0, first_engine))
     }
 }
 

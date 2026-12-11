@@ -18,29 +18,34 @@ use std::sync::atomic::{AtomicU32, Ordering};
 /// ship depot along the Y axis and two clear tiles.
 fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     let tiles = [
-        (TileType::MP_WATER, WaterClass::Canal.0 << 5, 0, 0),
         (
-            TileType::MP_TUNNELBRIDGE,
+            TileType::MP_WATER,
+            WaterClass::Canal.to_underlying() << 5,
             0,
             0,
-            TransportType::TRANSPORT_WATER.0 << 2,
         ),
         (
             TileType::MP_TUNNELBRIDGE,
             0,
             0,
-            TransportType::TRANSPORT_RAIL.0 << 2,
+            TransportType::TRANSPORT_WATER.to_underlying() << 2,
+        ),
+        (
+            TileType::MP_TUNNELBRIDGE,
+            0,
+            0,
+            TransportType::TRANSPORT_RAIL.to_underlying() << 2,
         ),
         (
             TileType::MP_RAILWAY,
             0,
-            crate::rail_map::RailGroundType::HalfTileWater.0,
+            crate::rail_map::RailGroundType::HalfTileWater.to_underlying(),
             0,
         ),
         (
             TileType::MP_RAILWAY,
             0,
-            crate::rail_map::RailGroundType::Barren.0,
+            crate::rail_map::RailGroundType::Barren.to_underlying(),
             0,
         ),
         // `MakeShipDepot`'s `m5`: the depot type in bits 4 to 7, the axis and the part.
@@ -48,9 +53,9 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
             TileType::MP_WATER,
             0,
             0,
-            crate::water_map::WaterTileType::Depot.0 << 4
-                | crate::direction_type::Axis::AXIS_Y.0 << 1
-                | crate::water_map::DepotPart::South.0,
+            crate::water_map::WaterTileType::Depot.to_underlying() << 4
+                | crate::direction_type::Axis::AXIS_Y.to_underlying() << 1
+                | crate::water_map::DepotPart::South.to_underlying(),
         ),
         (TileType::MP_CLEAR, 0, 0, 0),
         (TileType::MP_CLEAR, 0, 0, 0),
@@ -58,7 +63,7 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     let base: Vec<BaseTileLayout> = tiles
         .iter()
         .map(|&(kind, m1, m4, m5)| BaseTileLayout {
-            kind: kind.0 << 4,
+            kind: kind.to_underlying() << 4,
             height: 0,
             m2: 0,
             m1,
@@ -137,7 +142,7 @@ fn get_effective_water_class_takes_each_arm_and_records_each_assertion() {
     let _map = install_map();
     let s = shared(record_assertion);
     let world = World::new(&s);
-    let class = |tile| get_effective_water_class(&world, TileIndex(tile));
+    let class = |tile| get_effective_water_class(&world, TileIndex::from_base(tile));
     assert!(
         class(0) == WaterClass::Canal && FAILED_ASSERTIONS.get() == 0,
         "the tile's own class"
@@ -170,7 +175,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
     let _map = install_map();
     let s = shared(no_failure);
     let world = World::new(&s);
-    let v = ship(TileIndex(5));
+    let v = ship(TileIndex::from_base(5));
 
     v.set_state(TrackBits::TRACK_BIT_DEPOT);
     v.v.set_direction(Direction::DIR_N);
@@ -180,7 +185,7 @@ fn get_vehicle_trackdir_takes_each_arm() {
         "a crashed ship has no trackdir, in a depot too"
     );
 
-    v.v.set_vehstatus(VehStates(0));
+    v.v.set_vehstatus(VehStates::from_base(0));
     assert!(
         get_vehicle_trackdir(&world, v) == Trackdir::TRACKDIR_Y_SE,
         "in the south part of a Y depot the ship faces out, south-east"
@@ -258,7 +263,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
         update_viewport,
         ..crate::test_tables::SHIP_LEAVES
     };
-    let v = ship(TileIndex(6));
+    let v = ship(TileIndex::from_base(6));
     SHIP.set(Some(v));
     v.v.set_direction(Direction::DIR_NE);
     v.v.set_cur_speed(33);
@@ -269,7 +274,7 @@ fn reverse_ship_into_trackdir_turns_onto_the_trackdir_and_stops() {
     unsafe {
         crate::ship_yapf::openttd_rust_ship_path_push(
             openttd_rust_ship_state_path(v.s.as_ptr()),
-            Trackdir::TRACKDIR_X_NE.0,
+            Trackdir::TRACKDIR_X_NE.to_underlying(),
         );
     }
 
@@ -323,7 +328,7 @@ fn tick_times_the_controller() {
     }
     let s = shared(holds);
     let leaves = crate::test_tables::SHIP_LEAVES;
-    let v = ship(TileIndex(0));
+    let v = ship(TileIndex::from_base(0));
     v.v.set_vehstatus(VehStates::from_element(VehState::Stopped));
     let t = Tables::new(&leaves, &s);
     SHIP.set(Some(v.v));

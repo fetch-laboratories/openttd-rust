@@ -17,6 +17,13 @@ impl GRFStringID {
     /// Miscellaneous GRF text range.
     pub const GRFSTR_MISC_GRF_TEXT: Self = Self(0xD000);
 }
+/// `StrongType::Integer`'s `TType + TBaseType`, wrapping as `uint32_t` does.
+impl std::ops::Add<u32> for GRFStringID {
+    type Output = Self;
+    fn add(self, other: u32) -> Self {
+        Self(self.0.wrapping_add(other))
+    }
+}
 /// `GRFTextWrapper`: a reference-counted `GRFTextList`, a C++ `std::shared_ptr` opaque to
 /// Rust.
 #[repr(C)]

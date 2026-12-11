@@ -55,11 +55,11 @@ mod tests {
     use crate::test_tables::{COMPANY_IDENTITY, FLEET_GROUPS};
     use std::ptr;
 
-    const OLD: EngineID = EngineID(7);
-    const NEW: EngineID = EngineID(9);
-    const PLAIN: GroupID = GroupID(5);
-    const OTHER: GroupID = GroupID(6);
-    const PROTECTED: GroupID = GroupID(8);
+    const OLD: EngineID = EngineID::from_base(7);
+    const NEW: EngineID = EngineID::from_base(9);
+    const PLAIN: GroupID = GroupID::from_base(5);
+    const OTHER: GroupID = GroupID::from_base(6);
+    const PROTECTED: GroupID = GroupID::from_base(8);
 
     /// A group's scalar members, which are all `EngineReplacement` reads of a group.
     fn group(flags: GroupFlags) -> *mut () {
@@ -68,7 +68,7 @@ mod tests {
             vehicle_type: 0,
             flags,
             livery: Livery::default(),
-            parent: GroupID::INVALID.0,
+            parent: GroupID::INVALID.base(),
             number: 0,
         })))
         .cast()
@@ -76,25 +76,25 @@ mod tests {
     thread_local! {
         /// `PLAIN`, `OTHER` and `PROTECTED`, the last with replace protection.
         static GROUPS: [*mut (); 3] = {
-            let mut protected = GroupFlags(0);
+            let mut protected = GroupFlags::from_base(0);
             protected.set(GroupFlag::ReplaceProtection);
-            [group(GroupFlags(0)), group(GroupFlags(0)), group(protected)]
+            [group(GroupFlags::from_base(0)), group(GroupFlags::from_base(0)), group(protected)]
         };
         /// Rule one replaces `OLD` by `NEW` in `PLAIN`, when old by setting; rule two replaces
         /// `OLD` by itself in `ALL_GROUP`, with the setting off.
         static RULES: *mut () = {
             let second = Box::leak(Box::new(Renew {
-                from: OLD.0,
-                to: OLD.0,
+                from: OLD.base(),
+                to: OLD.base(),
                 next: ptr::null_mut(),
-                group_id: GroupID::ALL_GROUP.0,
+                group_id: GroupID::ALL_GROUP.base(),
                 replace_when_old: false,
             }));
             ptr::from_mut(Box::leak(Box::new(Renew {
-                from: OLD.0,
-                to: NEW.0,
+                from: OLD.base(),
+                to: NEW.base(),
                 next: ptr::from_mut(second).cast(),
-                group_id: PLAIN.0,
+                group_id: PLAIN.base(),
                 replace_when_old: true,
             })))
             .cast()
@@ -115,7 +115,7 @@ mod tests {
             shell: ptr::null_mut(),
             group: index.map_or(ptr::null_mut(), |index| GROUPS.with(|g| g[index]).cast()),
             statistics: ptr::null_mut(),
-            index: id.0,
+            index: id.base(),
         }
     }
     thread_local! {
@@ -168,7 +168,10 @@ mod tests {
         // Replace protection refuses the fallback: not replacing.
         assert_eq!(lookup(groups, OLD, PROTECTED), (EngineID::INVALID, false));
         // A group that is not valid takes no fallback either.
-        assert_eq!(lookup(groups, OLD, GroupID(40)), (EngineID::INVALID, false));
+        assert_eq!(
+            lookup(groups, OLD, GroupID::from_base(40)),
+            (EngineID::INVALID, false)
+        );
         // No rule for the engine at all.
         assert_eq!(lookup(groups, NEW, PLAIN), (EngineID::INVALID, false));
     }

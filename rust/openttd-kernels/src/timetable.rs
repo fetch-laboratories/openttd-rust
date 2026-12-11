@@ -10,4 +10,4 @@
 use crate::timer_game_economy::EconomyYear;
 
 /// The maximum start date offset, in economy years.
-pub const MAX_TIMETABLE_START_YEARS: EconomyYear = EconomyYear(15);
+pub const MAX_TIMETABLE_START_YEARS: EconomyYear = EconomyYear::from_base(15);

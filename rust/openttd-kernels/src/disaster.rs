@@ -147,7 +147,7 @@ impl DisasterVehicle {
     /// `big_ufo_destroyer_target`.
     #[allow(unsafe_code)]
     fn big_ufo_destroyer_target(self) -> VehicleID {
-        VehicleID(crate::raw_field::read_field!(
+        VehicleID::from_base(crate::raw_field::read_field!(
             self.s.as_ptr(),
             big_ufo_destroyer_target
         ))
@@ -155,7 +155,7 @@ impl DisasterVehicle {
     /// Store `big_ufo_destroyer_target`.
     #[allow(unsafe_code)]
     fn set_big_ufo_destroyer_target(self, target: VehicleID) {
-        crate::raw_field::write_field!(self.s.as_ptr(), big_ufo_destroyer_target, target.0);
+        crate::raw_field::write_field!(self.s.as_ptr(), big_ufo_destroyer_target, target.base());
     }
     /// `state`.
     #[allow(unsafe_code)]
@@ -319,12 +319,9 @@ impl<'a> Tables<'a> {
             .update_position_and_viewport(v, || world.dimensions);
     }
     /// `++v->age`.
-    fn increment_age(&self, v: VehicleRef) -> i32 {
-        let age = v.age(self.newgrf()).0.wrapping_add(1);
-        v.set_age(
-            self.maintenance(),
-            crate::timer_game_calendar::CalendarDate(age),
-        );
+    fn increment_age(&self, v: VehicleRef) -> crate::timer_game_calendar::CalendarDate {
+        let age = v.age(self.newgrf()) + 1;
+        v.set_age(self.maintenance(), age);
         age
     }
     /// `v->age = CalendarTime::MIN_DATE`.
@@ -334,7 +331,7 @@ impl<'a> Tables<'a> {
     /// `if (_settings_client.sound.disaster) SndPlayVehicleFx(SND_12_EXPLOSION, v)`.
     fn play_explosion(&self, v: VehicleRef) {
         if (self.shared.disaster_sound)() {
-            (self.vehicles.play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).0);
+            (self.vehicles.play_sound)(v, SoundID::from(SoundFx::SND_12_EXPLOSION).base());
         }
     }
     /// `delete v`.
@@ -375,7 +372,7 @@ fn vehicles_of<'a>(
     std::iter::from_fn(move || {
         loop {
             let v = (shared.vehicle_next)(from)?;
-            from = v.index(resolver).0.wrapping_add(1);
+            from = v.index(resolver).base().wrapping_add(1);
             if kind.is_none_or(|kind| v.vehicle_type() == kind) {
                 return Some(v);
             }
@@ -424,7 +421,7 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
 fn landscape_clear_as(t: &Tables<'_>, tile: TileIndex, company: CompanyID) {
     let commands = ((t.shared.command_post)().command)();
     let cur_company = (t.shared.current_company)();
-    (commands.finance.set_current_company)(company.0);
+    (commands.finance.set_current_company)(company.base());
     // SAFETY: The cost lives for the nested command, which keeps no pointer to it.
     unsafe {
         crate::command::with_cost(commands.cost, |cost| {
@@ -499,7 +496,8 @@ static _disaster_images: [&[SpriteID; 8]; 15] = [
 fn update_image(t: &Tables<'_>, v: DisasterVehicle) {
     let mut img = v.image_override();
     if img == 0 {
-        img = _disaster_images[usize::from(v.v.subtype())][usize::from(v.v.direction().0)];
+        img = _disaster_images[usize::from(v.v.subtype())]
+            [usize::from(v.v.direction().to_underlying())];
     }
     (t.vehicles.write_sprite_seq)(v.v, img);
 }
@@ -558,7 +556,7 @@ fn disaster_vehicle_new(
 
     v.set_direction(direction);
     v.set_tile(world.dimensions.tile_virt_xy(x as u32, y as u32));
-    v.set_subtype(subtype.0);
+    v.set_subtype(subtype.to_underlying());
     (t.vehicles.update_delta)(v);
     v.set_owner(Owner::NONE);
     this.set_image_override(0);
@@ -672,7 +670,9 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             add_tile_news_item(
                 &get_encoded_string(
                     STR_NEWS_DISASTER_ZEPPELIN,
-                    &[Integer(u64::from(world.get_station_index(v.v.tile()).0))],
+                    &[Integer(u64::from(
+                        world.get_station_index(v.v.tile()).base(),
+                    ))],
                 ),
                 NewsType::Accident,
                 v.v.tile(),
@@ -854,7 +854,8 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
                     return false;
                 }
                 /* Target it. */
-                ufo.v.set_dest_tile(TileIndex(u.index(t.newgrf()).0));
+                ufo.v
+                    .set_dest_tile(TileIndex::from_base(u.index(t.newgrf()).base()));
                 t.reset_age(ufo.v);
                 // SAFETY: As above.
                 unsafe { crate::road::set_disaster_vehicle(road, ufo.v.index(t.newgrf())) };
@@ -866,8 +867,10 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     }
 
     /* Target a vehicle */
-    let target =
-        crate::vehicle_base::get_asserted(&t.scheduler().pool(), VehicleID(ufo.v.dest_tile().0));
+    let target = crate::vehicle_base::get_asserted(
+        &t.scheduler().pool(),
+        VehicleID::from_base(ufo.v.dest_tile().base()),
+    );
     crate::services_assert::assert_with(|| {
         target.is_some_and(|target| {
             target.vehicle_type() == VehicleType::VEH_ROAD && target.is_front_engine()
@@ -939,7 +942,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
     }
 
     /* Destroy? */
-    if ufo.v.age(t.newgrf()).0 > 50 {
+    if ufo.v.age(t.newgrf()) > 50 {
         let _ = create_effect_vehicle_rel(ufo.v, 0, 7, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         t.play_explosion(ufo.v);
         t.delete(ufo.v);
@@ -959,7 +962,7 @@ fn destruct_industry(t: &Tables<'_>, i: *mut crate::industry::tile::ShellHandle)
     for tile in Map::iterate(world.types.count()) {
         if crate::industry::tile_belongs_to_industry(&world, tile, index) {
             tiles.reset_industry_construction_stage(tile);
-            (t.shared.mark_dirty)(tile.0);
+            (t.shared.mark_dirty)(tile.base());
         }
     }
 }
@@ -1007,7 +1010,7 @@ fn disaster_tick_aircraft(
 
     if v.state() == 2 {
         if gb(u32::from(v.v.tick_counter()), 0, 2) == 0 {
-            let i = t.industry_get(v.v.dest_tile().0); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
+            let i = t.industry_get(v.v.dest_tile().base()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
             // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
             let location = unsafe { crate::industry::location_tile(t.industry_owner(i)) };
             let x = map.tile_x(location) * TILE_SIZE;
@@ -1030,14 +1033,14 @@ fn disaster_tick_aircraft(
             v.set_state(2);
             t.reset_age(v.v);
 
-            let i = t.industry_get(v.v.dest_tile().0); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
+            let i = t.industry_get(v.v.dest_tile().base()); // Industry destructor calls ReleaseDisastersTargetingIndustry, so this is valid
             destruct_industry(t, i);
 
             add_industry_news_item(
                 &get_encoded_string(
                     news_message,
                     &[Integer(u64::from(
-                        crate::industry::town_index(i.cast(), t.industry()).0,
+                        crate::industry::town_index(i.cast(), t.industry()).base(),
                     ))],
                 ),
                 NewsType::Accident,
@@ -1046,8 +1049,8 @@ fn disaster_tick_aircraft(
             if (t.shared.disaster_sound)() {
                 (t.shared.play_sound)(
                     // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
-                    unsafe { crate::industry::location_tile(t.industry_owner(i)) }.0,
-                    SoundID::from(SoundFx::SND_12_EXPLOSION).0,
+                    unsafe { crate::industry::location_tile(t.industry_owner(i)) }.base(),
+                    SoundID::from(SoundFx::SND_12_EXPLOSION).base(),
                 );
             }
         }
@@ -1067,10 +1070,10 @@ fn disaster_tick_aircraft(
         }
 
         let ind: IndustryID = world.asserted(|m| crate::industry_map::get_industry_index(m, tile));
-        v.v.set_dest_tile(TileIndex(u32::from(ind.0)));
+        v.v.set_dest_tile(TileIndex::from_base(u32::from(ind.base())));
 
         if spec_behaviour(get_industry_spec(crate::industry::industry_type(
-            t.industry_owner(t.industry_get(u32::from(ind.0))),
+            t.industry_owner(t.industry_get(u32::from(ind.base()))),
         )))
         .test(behaviour)
         {
@@ -1183,7 +1186,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         add_tile_news_item(
             &get_encoded_string(
                 STR_NEWS_DISASTER_BIG_UFO,
-                &[Integer(u64::from(town_index(t, town).0))],
+                &[Integer(u64::from(town_index(t, town).base()))],
             ),
             NewsType::Accident,
             v.v.tile(),
@@ -1439,7 +1442,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
     let mut x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
     let catchment = crate::station::Ctx::from_shared(t.shared);
-    let mut st = (catchment.c.next_station)(u32::from(StationID::BEGIN.0));
+    let mut st = (catchment.c.next_station)(u32::from(StationID::BEGIN.base()));
     while !st.is_null() {
         let station = st.cast_const().cast::<crate::station::Station>();
         if t.aircraft().airport_tile(station) != TileIndex::INVALID
@@ -1449,7 +1452,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
             x = ((map.tile_x(t.aircraft().airport_tile(station)) + 2) * TILE_SIZE) as i32;
             break;
         }
-        st = (catchment.c.next_station)(u32::from((catchment.c.id)(st).0) + 1);
+        st = (catchment.c.next_station)(u32::from((catchment.c.id)(st).base()) + 1);
     }
 
     let v = disaster_vehicle_new(
@@ -1509,7 +1512,7 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
 #[allow(unsafe_code)]
 fn industries<'a>(t: &Tables<'a>) -> impl Iterator<Item = crate::industry::Entry> + use<'a> {
     let services = t.industry();
-    let mut from = u32::from(IndustryID::BEGIN.0);
+    let mut from = u32::from(IndustryID::BEGIN.base());
     std::iter::from_fn(move || {
         // SAFETY: The process-lifetime industry table's walk.
         let e = unsafe { (services.next_tick)(from) };
@@ -1733,7 +1736,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                     &get_encoded_string(
                         STR_NEWS_DISASTER_COAL_MINE_SUBSIDENCE,
                         &[Integer(u64::from(
-                            crate::industry::town_index(i.industry, t.industry()).0,
+                            crate::industry::town_index(i.industry, t.industry()).base(),
                         ))],
                     ),
                     NewsType::Accident,
@@ -1746,7 +1749,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                     // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
                     let mut tile = unsafe { crate::industry::location_tile(i.owner) };
                     let step = map.tile_offs_by_diag_dir(
-                        DiagDirection(gb(t.shared.random(), 0, 2) as u8),
+                        DiagDirection::from_underlying(gb(t.shared.random(), 0, 2) as u8),
                         t.check(),
                     );
 
@@ -1777,43 +1780,43 @@ struct Disaster {
 static _disasters: [Disaster; 8] = [
     Disaster {
         init_proc: disaster_zeppeliner_init,
-        min_year: CalendarYear(1930),
-        max_year: CalendarYear(1955),
+        min_year: CalendarYear::from_base(1930),
+        max_year: CalendarYear::from_base(1955),
     }, // zeppeliner
     Disaster {
         init_proc: disaster_small_ufo_init,
-        min_year: CalendarYear(1940),
-        max_year: CalendarYear(1970),
+        min_year: CalendarYear::from_base(1940),
+        max_year: CalendarYear::from_base(1970),
     }, // ufo {small}
     Disaster {
         init_proc: disaster_airplane_init,
-        min_year: CalendarYear(1960),
-        max_year: CalendarYear(1990),
+        min_year: CalendarYear::from_base(1960),
+        max_year: CalendarYear::from_base(1990),
     }, // airplane
     Disaster {
         init_proc: disaster_helicopter_init,
-        min_year: CalendarYear(1970),
-        max_year: CalendarYear(2000),
+        min_year: CalendarYear::from_base(1970),
+        max_year: CalendarYear::from_base(2000),
     }, // helicopter
     Disaster {
         init_proc: disaster_big_ufo_init,
-        min_year: CalendarYear(2000),
-        max_year: CalendarYear(2100),
+        min_year: CalendarYear::from_base(2000),
+        max_year: CalendarYear::from_base(2100),
     }, // ufo {big}
     Disaster {
         init_proc: disaster_small_submarine_init,
-        min_year: CalendarYear(1940),
-        max_year: CalendarYear(1965),
+        min_year: CalendarYear::from_base(1940),
+        max_year: CalendarYear::from_base(1965),
     }, // submarine {small}
     Disaster {
         init_proc: disaster_big_submarine_init,
-        min_year: CalendarYear(1975),
-        max_year: CalendarYear(2010),
+        min_year: CalendarYear::from_base(1975),
+        max_year: CalendarYear::from_base(2010),
     }, // submarine {big}
     Disaster {
         init_proc: disaster_coal_mine_init,
-        min_year: CalendarYear(1950),
-        max_year: CalendarYear(1985),
+        min_year: CalendarYear::from_base(1950),
+        max_year: CalendarYear::from_base(1985),
     }, // coalmine
 ];
 
@@ -1889,10 +1892,10 @@ pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryI
     for v in vehicles_of(shared, vehicles.newgrf(), Some(VehicleType::VEH_DISASTER)) {
         let v = DisasterVehicle::of(v);
         /* primary disaster vehicles that have chosen target */
-        let subtype = DisasterSubType(v.v.subtype());
+        let subtype = DisasterSubType::from_underlying(v.v.subtype());
         if subtype == DisasterSubType::ST_AIRPLANE || subtype == DisasterSubType::ST_HELICOPTER {
             /* if it has chosen target, and it is this industry (yes, dest_tile is IndustryID here), set order to "leaving map peacefully" */
-            if v.state() > 0 && v.v.dest_tile().0 == u32::from(i.0) {
+            if v.state() > 0 && v.v.dest_tile() == u32::from(i.base()) {
                 v.set_state(3);
             }
         }
@@ -1904,7 +1907,7 @@ pub(crate) fn release_disasters_targeting_industry(shared: &Shared, i: IndustryI
 pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
     /* primary disaster vehicles that have chosen target */
     crate::services_assert::assert_with(|| {
-        DisasterSubType(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO
+        DisasterSubType::from_underlying(v.v.subtype()) == DisasterSubType::ST_SMALL_UFO
     });
     crate::services_assert::assert_with(|| v.state() != 0);
 
@@ -1921,7 +1924,7 @@ pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
 pub extern "C" fn openttd_rust_disaster_state_create() -> *mut State {
     Box::into_raw(Box::new(State {
         image_override: 0,
-        big_ufo_destroyer_target: VehicleID::INVALID.0,
+        big_ufo_destroyer_target: VehicleID::INVALID.base(),
         state: 0,
         flags: 0,
     }))

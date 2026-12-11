@@ -663,8 +663,10 @@ mod tests {
         const SHIP: VehicleType = VehicleType::VEH_SHIP;
         const AIRCRAFT: VehicleType = VehicleType::VEH_AIRCRAFT;
         /// `GVSF_FRONT` and `GVSF_ENGINE` as subtype bits.
-        const FRONT: u8 = 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.0;
-        const ENGINE: u8 = 1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ENGINE.0;
+        const FRONT: u8 =
+            1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying();
+        const ENGINE: u8 =
+            1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying();
         const CRASHED: VehStates = VehStates::from_element(VehState::Crashed);
         const HIDDEN: VehStates = VehStates::from_element(VehState::Hidden);
         const STOPPED: VehStates = VehStates::from_element(VehState::Stopped);
@@ -922,7 +924,7 @@ mod tests {
         #[test]
         fn non_transport_type_bytes_skip_all_transport_state() {
             for byte in 4..=u8::MAX {
-                let mut pair = Pair::new(VehicleType(byte), ROAD);
+                let mut pair = Pair::new(VehicleType::from_underlying(byte), ROAD);
                 pair.part().cached_cargo_age_period = 7;
                 pair.part().cargo_age_counter = 3;
                 pair.part().motion_counter = u32::MAX;
@@ -1019,7 +1021,10 @@ mod tests {
             for (kind, subtype) in [
                 (TRAIN, ENGINE),
                 (ROAD, FRONT),
-                (AIRCRAFT, crate::aircraft::AircraftSubType::AIR_AIRCRAFT.0),
+                (
+                    AIRCRAFT,
+                    crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying(),
+                ),
             ] {
                 let mut pair = Pair::new(kind, kind);
                 pair.front().cur_speed = 5;
@@ -1204,8 +1209,8 @@ mod tests {
             // SAFETY: The fresh record.
             unsafe {
                 (*fresh).effect = crate::effect::openttd_rust_effect_new();
-                (*fresh).subtype =
-                    crate::effectvehicle_func::EffectVehicleType::EV_BREAKDOWN_SMOKE.0;
+                (*fresh).subtype = crate::effectvehicle_func::EffectVehicleType::EV_BREAKDOWN_SMOKE
+                    .to_underlying();
                 (*fresh).progress = 7;
             }
             shell
@@ -1638,7 +1643,7 @@ mod tests {
             let _pool = new_pool();
             new_vehicle(0);
             expire(0);
-            let part = road_part(1, EngineID(0), 0);
+            let part = road_part(1, EngineID::from_base(0), 0);
             // SAFETY: The fresh record.
             unsafe {
                 (*part).cached_cargo_age_period = 1;
@@ -1818,7 +1823,7 @@ mod tests {
         }
         extern "C" fn unknown_callback_result(grfid: u32, callback: CallbackID, result: u16) {
             assert_eq!(grfid, 0); // The test's engine has no GRF file.
-            day(Day::Unknown(callback.0, result));
+            day(Day::Unknown(callback.to_underlying(), result));
         }
         extern "C" fn engine_loading() -> *const crate::engine_loading::Services {
             &crate::engine_loading::TEST_TABLE
@@ -1965,18 +1970,21 @@ mod tests {
             let _pool = new_pool();
             in_normal_play(3);
             let stride = DAY_TICKS as usize;
-            road_part(3, EngineID(30), 0);
-            road_part(4, EngineID(40), 0); // Not a slot of this fraction.
-            road_part(3 + stride, EngineID(77), 0);
+            road_part(3, EngineID::from_base(30), 0);
+            road_part(4, EngineID::from_base(40), 0); // Not a slot of this fraction.
+            road_part(3 + stride, EngineID::from_base(77), 0);
             delete_vehicle(3 + stride); // The hole.
-            road_part(3 + 2 * stride, EngineID(151), 64);
-            road_part(3 + 3 * stride, EngineID(225), 33); // Its day counter is no multiple of 32.
+            road_part(3 + 2 * stride, EngineID::from_base(151), 64);
+            road_part(3 + 3 * stride, EngineID::from_base(225), 33); // Its day counter is no multiple of 32.
             let scheduler = day_scheduler(callback_vehicles());
             ANSWER.set(0);
             run_economy_vehicle_day_proc::<false>(&scheduler);
             assert_eq!(
                 take_days(),
-                [Day::Callback(EngineID(30)), Day::Callback(EngineID(151))]
+                [
+                    Day::Callback(EngineID::from_base(30)),
+                    Day::Callback(EngineID::from_base(151))
+                ]
             );
             run_vehicle_calendar_day_proc::<false>(&scheduler);
             assert_eq!(take_days(), Vec::<Day>::new());
@@ -2000,34 +2008,38 @@ mod tests {
             }
             let _pool = new_pool();
             in_normal_play(0);
-            let part = road_part(0, EngineID(7), 32);
+            let part = road_part(0, EngineID::from_base(7), 32);
             // `v->First()` is a distinct live front, which the dirty marking must reach.
             let front = VehicleRecord::new(null_mut(), VehicleType::VEH_ROAD);
             // SAFETY: The fresh records; the front lives for the isolated child.
             unsafe { (*part).first = front };
             let scheduler = day_scheduler(callback_vehicles());
-            let trigger = 1 << crate::vehicle_type::VehicleRandomTrigger::Callback32.0;
+            let trigger =
+                1 << crate::vehicle_type::VehicleRandomTrigger::Callback32.to_underlying();
             for (answer, expected) in [
                 (
                     1,
                     vec![
-                        Day::Callback(EngineID(7)),
+                        Day::Callback(EngineID::from_base(7)),
                         Day::Trigger(trigger),
                         Day::Dirty(front),
                     ],
                 ),
-                (2, vec![Day::Callback(EngineID(7)), Day::Dirty(front)]),
+                (
+                    2,
+                    vec![Day::Callback(EngineID::from_base(7)), Day::Dirty(front)],
+                ),
                 (
                     4,
                     vec![
-                        Day::Callback(EngineID(7)),
+                        Day::Callback(EngineID::from_base(7)),
                         Day::Dirty(front),
                         Day::Engine,
-                        Day::Unknown(CallbackID::CBID_VEHICLE_32DAY_CALLBACK.0, 4),
+                        Day::Unknown(CallbackID::CBID_VEHICLE_32DAY_CALLBACK.to_underlying(), 4),
                     ],
                 ),
-                (0, vec![Day::Callback(EngineID(7))]),
-                (CALLBACK_FAILED, vec![Day::Callback(EngineID(7))]),
+                (0, vec![Day::Callback(EngineID::from_base(7))]),
+                (CALLBACK_FAILED, vec![Day::Callback(EngineID::from_base(7))]),
             ] {
                 ANSWER.set(answer);
                 run_economy_vehicle_day_proc::<false>(&scheduler);
@@ -2053,11 +2065,12 @@ mod tests {
             let stride = DAY_TICKS as usize;
             new_vehicle_of(0, VehicleType::VEH_EFFECT);
             new_vehicle_of(stride, VehicleType::VEH_DISASTER);
-            road_part(2 * stride, EngineID(7), 1);
+            road_part(2 * stride, EngineID::from_base(7), 1);
             new_vehicle_of(3 * stride, VehicleType::VEH_AIRCRAFT);
             // SAFETY: The fresh aircraft record.
             unsafe {
-                (*record(3 * stride)).subtype = crate::aircraft::AircraftSubType::AIR_SHADOW.0;
+                (*record(3 * stride)).subtype =
+                    crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying();
             }
             let scheduler = day_scheduler(VEHICLE);
             run_vehicle_calendar_day_proc::<false>(&scheduler);
@@ -2123,8 +2136,8 @@ mod tests {
             }
         }
         const ENGINE_SUBTYPE: u8 =
-            1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ENGINE.0;
-        const NORMAL_AIRCRAFT: u8 = crate::aircraft::AircraftSubType::AIR_AIRCRAFT.0;
+            1 << crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying();
+        const NORMAL_AIRCRAFT: u8 = crate::aircraft::AircraftSubType::AIR_AIRCRAFT.to_underlying();
 
         #[test]
         fn calendar_day_dispatches_a_train() {

@@ -23,11 +23,11 @@ pub struct Services {
 unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: VehicleRef) {
     let c = s.build.refit.common;
     let b = c.base;
-    let id = v.index(b.groups.vehicles.newgrf()).0;
+    let id = v.index(b.groups.vehicles.newgrf());
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
-        crate::tile_type::TileIndex(0),
+        crate::tile_type::TileIndex::from_base(0),
         flags,
         |flags| unsafe {
             super::cmd_sell_vehicle(
@@ -35,7 +35,7 @@ unsafe fn sell(s: &Services, out: *mut CommandCost, flags: DoCommandFlags, v: Ve
                 out,
                 flags,
                 super::CmdSellVehicle {
-                    v_id: VehicleID(id),
+                    v_id: id,
                     sell_chain: true,
                     backup_order: false,
                     client_id: ClientID::INVALID_CLIENT_ID,
@@ -58,7 +58,7 @@ unsafe fn copy_group(
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
-        crate::tile_type::TileIndex(0),
+        crate::tile_type::TileIndex::from_base(0),
         flags,
         |flags| {
             let cost = Cost(out, b.cost);
@@ -91,7 +91,7 @@ unsafe fn orders(
     crate::command::command_do(
         b.commands,
         Cost(out, b.cost),
-        crate::tile_type::TileIndex(0),
+        crate::tile_type::TileIndex::from_base(0),
         flags,
         |flags| {
             let base = c.orders.base;
@@ -148,8 +148,8 @@ unsafe fn cmd_clone_vehicle(
     let c = r.common;
     let b = c.base;
     let total = Cost(out, b.cost);
-    let invalid = VehicleID::INVALID.0;
-    (b.cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.0, 0);
+    let invalid = VehicleID::INVALID.base();
+    (b.cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
     let Some(handle) = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders())
     else {
         total.error(StringID::INVALID_STRING_ID);
@@ -170,7 +170,8 @@ unsafe fn cmd_clone_vehicle(
      * w_rear is the rear end of the cloned train. It's used to add more cars and is only used by trains
      */
     unsafe {
-        b.commands.ownership(temporary, v.owner(), TileIndex(0));
+        b.commands
+            .ownership(temporary, v.owner(), TileIndex::from_base(0));
     };
     if !(b.cost.success)(temporary) {
         total.take(Cost(temporary, b.cost));
@@ -252,7 +253,7 @@ unsafe fn cmd_clone_vehicle(
             if flags.test(DoCommandFlag::Execute) {
                 let Some(w) = crate::vehicle_base::get_asserted(
                     &b.groups.vehicles.orders().scheduler().pool(),
-                    VehicleID(new_veh_id),
+                    VehicleID::from_base(new_veh_id),
                 ) else {
                     crate::services_assert::not_reached()
                 };
@@ -338,7 +339,7 @@ unsafe fn cmd_clone_vehicle(
     };
     if flags.test(DoCommandFlag::Execute) && v_front.vehicle_type() == VehicleType::VEH_TRAIN {
         /* for trains this needs to be the front engine due to the callback function */
-        new_veh_id = built(w_front).index(newgrf).0;
+        new_veh_id = built(w_front).index(newgrf).base();
     }
     if flags.test(DoCommandFlag::Execute) {
         /* Cloned vehicles belong to the same group */
@@ -370,7 +371,7 @@ unsafe fn cmd_clone_vehicle(
                     crate::command::command_do(
                         b.commands,
                         Cost(part, b.cost),
-                        crate::tile_type::TileIndex(0),
+                        crate::tile_type::TileIndex::from_base(0),
                         flags,
                         |flags| unsafe {
                             refit::cmd_refit_vehicle(
@@ -502,10 +503,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_clone(
             part,
             temporary,
             refit_temporary,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdCloneVehicle {
-                tile: TileIndex(tile),
-                veh_id: VehicleID(id),
+                tile: TileIndex::from_base(tile),
+                veh_id: VehicleID::from_base(id),
                 share_orders: share,
             },
         )

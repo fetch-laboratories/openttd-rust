@@ -106,7 +106,7 @@ impl Services {
     }
     /// `Station::GetIfValid`.
     fn station_if_valid(&self, id: StationID) -> *mut BaseStation {
-        let st = (self.station.get)(id.0);
+        let st = (self.station.get)(id.base());
         if st.is_null() || !(self.station.is_station)(st) {
             std::ptr::null_mut()
         } else {
@@ -115,7 +115,7 @@ impl Services {
     }
     /// `Station::Get(id)`.
     fn station_base(&self, id: StationID) -> *mut BaseStation {
-        (self.station.station)(id.0).base
+        (self.station.station)(id.base()).base
     }
 }
 
@@ -126,7 +126,7 @@ fn orders(v: VehicleRef) -> *mut std::ffi::c_void {
 
 /// `v->owner == _local_company`.
 fn owner_is_local_company(v: VehicleRef, s: &Services) -> bool {
-    v.owner().0 == (s.shared.local_company)()
+    v.owner() == (s.shared.local_company)()
 }
 
 /// Arguments of `IncreaseStats(Station *, CargoType, StationID, uint, uint, uint32_t,
@@ -158,13 +158,13 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     // SAFETY: The binding's live pool descriptor.
     let link_graph_get = |id: LinkGraphID| unsafe { l.graphs.pool().get(id) };
     let st = a.st;
-    let cargo = a.cargo.0;
+    let cargo = a.cargo.base();
     let st2 = s.station_base(a.next_station_id);
     let first_id = (l.graphs.graph_id)(st, cargo);
     let second_id = (l.graphs.graph_id)(st2, cargo);
     let mut lg = std::ptr::null_mut();
-    if LinkGraphID(first_id) == LinkGraphID::INVALID {
-        if LinkGraphID(second_id) == LinkGraphID::INVALID {
+    if LinkGraphID::from_base(first_id) == LinkGraphID::INVALID {
+        if LinkGraphID::from_base(second_id) == LinkGraphID::INVALID {
             if (l.graphs.available)() {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
@@ -176,21 +176,21 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
                 debug!(misc, 0, "Can't allocate link graph");
             }
         } else {
-            lg = link_graph_get(LinkGraphID(second_id));
+            lg = link_graph_get(LinkGraphID::from_base(second_id));
         }
         if !lg.is_null() {
             // SAFETY: As above.
             unsafe { live::join(lg, st, l.graphs) };
         }
-    } else if LinkGraphID(second_id) == LinkGraphID::INVALID {
-        lg = link_graph_get(LinkGraphID(first_id));
+    } else if LinkGraphID::from_base(second_id) == LinkGraphID::INVALID {
+        lg = link_graph_get(LinkGraphID::from_base(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
         unsafe { live::join(lg, st2, l.graphs) };
     } else {
-        lg = link_graph_get(LinkGraphID(first_id));
+        lg = link_graph_get(LinkGraphID::from_base(first_id));
         if first_id != second_id {
-            let lg2 = link_graph_get(LinkGraphID(second_id));
+            let lg2 = link_graph_get(LinkGraphID::from_base(second_id));
             // SAFETY: Two distinct live graphs; each size read ends at once.
             if unsafe { (*lg).size() < (*lg2).size() } {
                 witness::hit(witness::VISITS_GRAPH_MERGE_SECOND);
@@ -213,7 +213,7 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
         // SAFETY: The live graph; the edge update calls nothing that reaches it.
         unsafe {
             (&mut *lg).nodes[usize::from(from)].update_edge(
-                NodeID(to),
+                NodeID::from_base(to),
                 a.capacity,
                 a.usage,
                 a.time,
@@ -324,7 +324,7 @@ impl Refresher {
         let r = s.resolver();
         let mut refresher = Self {
             vehicle,
-            capacities: [0; CargoType::NUM_CARGO.0 as usize],
+            capacities: [0; CargoType::NUM_CARGO.base() as usize],
             refit_capacities: Vec::new(),
             cargo: CargoType::INVALID_CARGO,
             allow_merge,
@@ -362,7 +362,7 @@ impl Refresher {
 
     /// `capacities[cargo]`.
     fn capacity(&mut self, cargo: CargoType) -> &mut u32 {
-        &mut self.capacities[usize::from(cargo.0)]
+        &mut self.capacities[usize::from(cargo.base())]
     }
 
     /// `LinkRefresher::HandleRefit`: handle refit orders by updating capacities and
@@ -381,7 +381,7 @@ impl Refresher {
         let mut part = Some(self.vehicle);
         while let Some(v) = part {
             let e = (vs.engine)(v);
-            if !crate::bitmath_func::has_bit64(e.info().refit_mask().0, self.cargo.0) {
+            if !crate::bitmath_func::has_bit64(e.info().refit_mask().base(), self.cargo.base()) {
                 refit_it += 1;
                 part = v.next();
                 continue;
@@ -452,7 +452,7 @@ impl Refresher {
                 continue;
             }
             witness::hit(witness::VISITS_RESET_REFIT);
-            let total = &mut self.capacities[usize::from(it.cargo.0)];
+            let total = &mut self.capacities[usize::from(it.cargo.base())];
             // The `int` difference of the two `uint16_t` fields is added to `uint`.
             *total =
                 total.wrapping_add(u32::from(it.capacity).wrapping_sub(u32::from(it.remaining)));
@@ -482,7 +482,7 @@ impl Refresher {
         while next < span.get_num_orders()
             && (!flags.test(RefreshFlag::UseNext)
                 || span
-                    .order(usize::from(next.0))
+                    .order(usize::from(next.base()))
                     .view()
                     .is_type(OrderType::OT_CONDITIONAL))
         {
@@ -492,18 +492,18 @@ impl Refresher {
             flags = flags.set(RefreshFlag::UseNext);
 
             if span
-                .order(usize::from(next.0))
+                .order(usize::from(next.base()))
                 .view()
                 .is_type(OrderType::OT_CONDITIONAL)
             {
                 let skip_to = span.get_next_decision_node(
-                    span.order(usize::from(next.0))
+                    span.order(usize::from(next.base()))
                         .view()
                         .condition_skip_to_order(),
                     num_hops,
                 );
                 if skip_to != VehicleOrderID::INVALID_VEH_ORDER_ID
-                    && num_hops < u32::from(span.get_num_orders().0)
+                    && num_hops < u32::from(span.get_num_orders().base())
                 {
                     /* Make copies of capacity tracking lists. There is potential
                      * for optimization here: If the vehicle never refits we don't
@@ -540,24 +540,24 @@ impl Refresher {
         let span = crate::orders::OrderListRef::of(orderlist, o);
 
         let next_station = span
-            .order(usize::from(next.0))
+            .order(usize::from(next.base()))
             .view()
             .destination()
             .to_station_id();
         let st = s.station_if_valid(
-            span.order(usize::from(cur.0))
+            span.order(usize::from(cur.base()))
                 .view()
                 .destination()
                 .to_station_id(),
         );
         if st.is_null()
             || next_station == StationID::INVALID
-            || next_station == StationID((s.links.graphs.station_id)(st))
+            || next_station == StationID::from_base((s.links.graphs.station_id)(st))
         {
             return;
         }
         let st_to = s.station_base(next_station);
-        for cargo in 0..CargoType::NUM_CARGO.0 {
+        for cargo in 0..CargoType::NUM_CARGO.base() {
             /* Refresh the link and give it a minimum capacity. */
 
             let cargo_quantity = self.capacities[usize::from(cargo)];
@@ -579,12 +579,13 @@ impl Refresher {
             }
 
             /* A link is at least partly restricted if a vehicle can't load at its source. */
-            let restricted_mode =
-                if span.order(usize::from(cur.0)).view().load_type() == OrderLoadType::NoLoad {
-                    EdgeUpdateModes::from_element(EdgeUpdateMode::Restricted)
-                } else {
-                    EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted)
-                };
+            let restricted_mode = if span.order(usize::from(cur.base())).view().load_type()
+                == OrderLoadType::NoLoad
+            {
+                EdgeUpdateModes::from_element(EdgeUpdateMode::Restricted)
+            } else {
+                EdgeUpdateModes::from_element(EdgeUpdateMode::Unrestricted)
+            };
             /* This estimates the travel time of the link as the time needed
              * to travel between the stations at half the max speed of the consist.
              * The result is in tiles/tick (= 2048 km-ish/h). */
@@ -602,7 +603,7 @@ impl Refresher {
              * probably far off and we'd greatly overestimate the capacity by increasing.*/
             let stats = |capacity, time, modes: EdgeUpdateModes| IncreaseStats {
                 st,
-                cargo: CargoType(cargo),
+                cargo: CargoType::from_base(cargo),
                 next_station_id: next_station,
                 capacity,
                 usage: 0,
@@ -611,7 +612,7 @@ impl Refresher {
             };
             if self.is_full_loading
                 && !orders(v).is_null()
-                && StationID((s.links.graphs.station_id)(st)) == v.last_station_visited()
+                && StationID::from_base((s.links.graphs.station_id)(st)) == v.last_station_visited()
                 && span.get_total_duration() > v.current_order_time()
             {
                 let effective_capacity =
@@ -683,7 +684,7 @@ impl Refresher {
         let orderlist = orders(self.vehicle);
         let span = crate::orders::OrderListRef::of(orderlist, o);
         while next < span.get_num_orders() {
-            let next_order = span.order(usize::from(next.0)).view();
+            let next_order = span.order(usize::from(next.base())).view();
 
             if (next_order.is_type(OrderType::OT_GOTO_DEPOT)
                 || next_order.is_type(OrderType::OT_GOTO_STATION))
@@ -696,13 +697,13 @@ impl Refresher {
                     flags = flags.set(RefreshFlag::InAutorefit);
                     witness::hit(witness::VISITS_AUTOREFIT);
                     let backup = self.clone();
-                    for cargo in 0..CargoType::NUM_CARGO.0 {
+                    for cargo in 0..CargoType::NUM_CARGO.base() {
                         if crate::cargotype::cargo_spec_get(
                             crate::cargo_registry::services(),
-                            CargoType(cargo),
+                            CargoType::from_base(cargo),
                         )
                         .is_valid()
-                            && self.handle_refit(CargoType(cargo), s)
+                            && self.handle_refit(CargoType::from_base(cargo), s)
                         {
                             self.refresh_links(cur, next, flags, num_hops, seen_hops, s);
                             self.restore(&backup);
@@ -737,7 +738,7 @@ impl Refresher {
                 break;
             }
 
-            let next_order = span.order(usize::from(next.0)).view();
+            let next_order = span.order(usize::from(next.base())).view();
 
             /* Don't use the same order again, but choose a new one in the next round. */
             flags = flags.reset(RefreshFlag::UseNext);
@@ -755,7 +756,7 @@ impl Refresher {
                     .reset(RefreshFlags::from(RefreshFlag::ResetRefit).set(RefreshFlag::WasRefit));
             }
 
-            let cur_order = span.order(usize::from(cur.0)).view();
+            let cur_order = span.order(usize::from(cur.base())).view();
 
             if cur_order.is_type(OrderType::OT_GOTO_STATION)
                 || cur_order.is_type(OrderType::OT_IMPLICIT)
@@ -829,7 +830,7 @@ pub(crate) fn cancel_reservation(
         if unsafe { (*cargo).action_count(MoveToAction::MTA_LOAD) } > 0 {
             witness::hit(witness::VISITS_RESERVATION);
             debug!(misc, 1, "cancelling cargo reservation");
-            let dest = (s.links.get_or_create_data_cargo)(st, v.cargo_type(r).0);
+            let dest = (s.links.get_or_create_data_cargo)(st, v.cargo_type(r).base());
             // SAFETY: The vehicle's and the station's live lists and the static cargo table.
             unsafe {
                 crate::cargo_storage::VehicleCargoList::return_(
@@ -983,7 +984,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     set_window_widget_dirty(
         WindowClass::WC_VEHICLE_VIEW,
         index,
-        VehicleViewWidgets::WID_VV_START_STOP.0,
+        VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
     );
     set_window_dirty(WindowClass::WC_VEHICLE_DETAILS, index);
     set_window_dirty(
@@ -1041,7 +1042,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     }
 
     crate::orders::make_leave_station(v);
-    let st = (s.station.station)(v.last_station_visited().0);
+    let st = (s.station.station)(v.last_station_visited().base());
     cancel_reservation(v, StationID::INVALID, st.native, s);
     // SAFETY: The live station's queue owner; the vehicle shell is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st.state, v.shell().cast()) };
@@ -1180,9 +1181,9 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             /* Clear path reservation */
             let pbs = crate::pbs::Pbs::acquire(s.shared);
-            (pbs.0.set_depot)(t.vehicle().tile().0, false);
+            (pbs.0.set_depot)(t.vehicle().tile().base(), false);
             if (pbs.0.show_reservation)() {
-                (s.shared.mark_dirty)(t.vehicle().tile().0);
+                (s.shared.mark_dirty)(t.vehicle().tile().base());
             }
 
             crate::signal::context(s.shared).update_signals_on_segment(
@@ -1317,8 +1318,10 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
         add_vehicle_advice_news_item(
             AdviceType::VehicleWaiting,
             &get_encoded_string(
-                StringID(STR_NEWS_TRAIN_IS_WAITING.0 + u32::from(v.vehicle_type().0)),
-                &[Integer(u64::from(index.0))],
+                StringID::from_base(
+                    STR_NEWS_TRAIN_IS_WAITING.base() + u32::from(v.vehicle_type().to_underlying()),
+                ),
+                &[Integer(u64::from(index.base()))],
             ),
             index,
         );
@@ -1333,7 +1336,7 @@ fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
     let r = s.refit;
     let base = r.common.base;
     let cur_company = (s.shared.current_company)();
-    (base.commands.finance.set_current_company)(v.owner().0);
+    (base.commands.finance.set_current_company)(v.owner().base());
     // SAFETY: Both native results live on this stack for the synchronous command.
     unsafe {
         crate::command::with_cost(base.cost, |cost| {
@@ -1343,7 +1346,7 @@ fn depot_refit(v: VehicleRef, index: VehicleID, s: &Services) {
                 crate::command::command_do(
                     base.commands,
                     cost,
-                    crate::tile_type::TileIndex(0),
+                    crate::tile_type::TileIndex::from_base(0),
                     crate::command_type::DoCommandFlags::from_element(
                         crate::command_type::DoCommandFlag::Execute,
                     ),
@@ -1402,7 +1405,10 @@ fn depot_refit_result(
             /* Notify the user that we stopped the vehicle */
             add_vehicle_advice_news_item(
                 AdviceType::RefitFailed,
-                &get_encoded_string(STR_NEWS_ORDER_REFIT_FAILED, &[Integer(u64::from(index.0))]),
+                &get_encoded_string(
+                    STR_NEWS_ORDER_REFIT_FAILED,
+                    &[Integer(u64::from(index.base()))],
+                ),
                 index,
             );
         }
@@ -1438,7 +1444,7 @@ pub unsafe extern "C" fn openttd_rust_visit_cancel_reservation(
     s: *const Services,
 ) {
     // SAFETY: The caller's contract.
-    cancel_reservation(v, StationID(next), st, unsafe { &*s });
+    cancel_reservation(v, StationID::from_base(next), st, unsafe { &*s });
 }
 
 crate::abi::layouts! {

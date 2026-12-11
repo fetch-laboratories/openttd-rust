@@ -34,7 +34,7 @@ impl Default for Capacity {
         Self {
             total: 0,
             mail: 0,
-            cargo: [0; crate::cargo_type::CargoType::NUM_CARGO.0 as usize],
+            cargo: [0; crate::cargo_type::CargoType::NUM_CARGO.base() as usize],
         }
     }
 }
@@ -84,7 +84,7 @@ unsafe fn get_refit_cost_factor(
     new_cargo_type: CargoType,
     new_subtype: u8,
 ) -> (i32, bool) {
-    let (cargo, subtype) = (new_cargo_type.0, new_subtype);
+    let (cargo, subtype) = (new_cargo_type.base(), new_subtype);
     /* Prepare callback param with info about the new cargo type. */
     let e = crate::engine_capabilities::get(s.capabilities, engine_type);
     /* Is this vehicle a NewGRF vehicle? */
@@ -93,7 +93,7 @@ unsafe fn get_refit_cost_factor(
             crate::cargotype::cargo_spec_get(crate::cargo_registry::services(), new_cargo_type);
         let local = grffile.cargo_map(new_cargo_type);
         let param =
-            (u32::from(cs.classes().0) << 16) | (u32::from(subtype) << 8) | u32::from(local);
+            (u32::from(cs.classes().base()) << 16) | (u32::from(subtype) << 8) | u32::from(local);
         let result = crate::newgrf_vehicle::get_vehicle_callback(
             s.common.vehicles.newgrf(),
             crate::newgrf_callbacks::CallbackID::CBID_VEHICLE_REFIT_COST,
@@ -112,7 +112,7 @@ unsafe fn get_refit_cost_factor(
         }
     }
     let factor = e.info().refit_cost();
-    let changed = v.is_none_or(|v| v.cargo_type(s.common.vehicles.newgrf()).0 != cargo);
+    let changed = v.is_none_or(|v| v.cargo_type(s.common.vehicles.newgrf()).base() != cargo);
     (if changed { i32::from(factor) } else { 0 }, factor == 0)
 }
 /// `GetRefitCost`: learn the price of refitting a certain engine. `v` can be
@@ -163,7 +163,7 @@ pub(super) unsafe fn get_refit_cost(
     );
     (s.common.base.cost.expense_money)(
         out,
-        expense.0,
+        expense.to_underlying(),
         if negative {
             amount.saturating_neg()
         } else {
@@ -224,14 +224,14 @@ unsafe fn refit_vehicle(
     let (only, count, cargo, subtype, automatic) = (
         only_this,
         num_vehicles,
-        new_cargo_type.0,
+        new_cargo_type.base(),
         new_subtype,
         auto_refit,
     );
     let c = s.common;
     let b = c.base;
     let newgrf = c.vehicles.newgrf();
-    (b.cost.expense_money)(cost, handle.get_expense_type(false).0, 0);
+    (b.cost.expense_money)(cost, handle.get_expense_type(false).to_underlying(), 0);
     let mut total = Capacity::default();
     let mut mail_total = 0_u32;
     let mut vehicles_to_refit = Vec::new();
@@ -270,12 +270,12 @@ unsafe fn refit_vehicle(
             }
             /* If the vehicle is not refittable, or does not allow automatic refitting,
              * count its capacity nevertheless if the cargo matches */
-            let refittable = e.info().refit_mask().has_bit(CargoType(cargo))
+            let refittable = e.info().refit_mask().has_bit(CargoType::from_base(cargo))
                 && (!automatic
                     || e.info()
                         .misc_flags()
                         .test(crate::engine_type::EngineMiscFlag::AutoRefit));
-            if !refittable && v.cargo_type(newgrf).0 != cargo {
+            if !refittable && v.cargo_type(newgrf).base() != cargo {
                 let amount = crate::engine_capabilities::determine_capacity(
                     s.capabilities,
                     e,
@@ -283,7 +283,7 @@ unsafe fn refit_vehicle(
                     None,
                 );
                 if amount > 0 {
-                    let original = v.cargo_type(newgrf).0;
+                    let original = v.cargo_type(newgrf).base();
                     total.cargo[usize::from(original)] =
                         total.cargo[usize::from(original)].wrapping_add(amount);
                 }
@@ -294,14 +294,14 @@ unsafe fn refit_vehicle(
                 actual_subtype = (c.transactions.get_best_fitting_sub_type)(
                     v,
                     v,
-                    crate::cargo_type::CargoType(cargo),
+                    crate::cargo_type::CargoType::from_base(cargo),
                 );
             }
             /* Back up the vehicle's cargo type */
             let temp_cargo_type = v.cargo_type(newgrf);
             let temp_subtype = v.cargo_subtype(newgrf);
             if refittable {
-                v.set_cargo_type(c.vehicles, CargoType(cargo));
+                v.set_cargo_type(c.vehicles, CargoType::from_base(cargo));
                 v.set_cargo_subtype(c.vehicles, actual_subtype);
             }
             let mut mail = 0_u16;
@@ -319,8 +319,8 @@ unsafe fn refit_vehicle(
                 crate::cargo_type::CargoLabel::CT_MAIL,
             );
             if crate::cargo_type::is_valid_cargo_type(mail_cargo) {
-                total.cargo[usize::from(mail_cargo.0)] =
-                    total.cargo[usize::from(mail_cargo.0)].wrapping_add(u32::from(mail));
+                total.cargo[usize::from(mail_cargo.base())] =
+                    total.cargo[usize::from(mail_cargo.base())].wrapping_add(u32::from(mail));
             }
             if !refittable {
                 break 'visit;
@@ -344,7 +344,7 @@ unsafe fn refit_vehicle(
                  * It is not predictable. */
                 total.total = total.total.wrapping_sub(amount);
                 mail_total = mail_total.wrapping_sub(u32::from(mail));
-                if v.cargo_type(newgrf).0 == cargo {
+                if v.cargo_type(newgrf).base() == cargo {
                     /* Add the old capacity nevertheless, if the cargo matches */
                     total.total = total.total.wrapping_add(u32::from(v.cargo_cap()));
                     if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
@@ -378,13 +378,13 @@ unsafe fn refit_vehicle(
         /* Store the result */
         for result in &refit_result {
             let u = result.v;
-            u.set_refit_cap(if u.cargo_type(newgrf).0 == cargo {
+            u.set_refit_cap(if u.cargo_type(newgrf).base() == cargo {
                 (result.capacity as u16).min(u.refit_cap())
             } else {
                 0
             });
             unsafe { truncate(s, u, u.refit_cap()) };
-            u.set_cargo_type(c.vehicles, CargoType(cargo));
+            u.set_cargo_type(c.vehicles, CargoType::from_base(cargo));
             u.set_cargo_cap(result.capacity as u16);
             u.set_cargo_subtype(c.vehicles, result.subtype);
             if u.vehicle_type() == VehicleType::VEH_AIRCRAFT {
@@ -458,7 +458,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let front: *mut () = front_handle.shell().cast();
     unsafe {
         b.commands
-            .ownership(cost, front_handle.owner(), TileIndex(0));
+            .ownership(cost, front_handle.owner(), TileIndex::from_base(0));
     }
     if !(b.cost.success)(cost) {
         return Capacity::default();
@@ -489,8 +489,8 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     {
         (b.cost.error)(
             cost,
-            STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.0
-                + u32::from(front_handle.vehicle_type().0),
+            STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.base()
+                + u32::from(front_handle.vehicle_type().to_underlying()),
         );
         return Capacity::default();
     }
@@ -498,7 +498,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         .vehstatus()
         .test(crate::vehicle_base::VehState::Crashed)
     {
-        (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.0);
+        (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
         return Capacity::default();
     }
     /* Check cargo */
@@ -619,10 +619,10 @@ pub unsafe extern "C" fn openttd_rust_vehicle_refit(
             s,
             cost,
             temp,
-            DoCommandFlags(flags),
+            DoCommandFlags::from_base(flags),
             CmdRefitVehicle {
-                veh_id: VehicleID(id),
-                new_cargo_type: CargoType(cargo),
+                veh_id: VehicleID::from_base(id),
+                new_cargo_type: CargoType::from_base(cargo),
                 new_subtype: subtype,
                 auto_refit: automatic,
                 only_this: only,

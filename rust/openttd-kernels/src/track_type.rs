@@ -177,3 +177,19 @@ pub type TrackStatus = u32;
 
 crate::base_bitset_type::impl_bitset_ops!(TrackBits);
 crate::base_bitset_type::impl_bitset_ops!(TrackdirBits);
+
+impl TrackBits {
+    /// `KillFirstBit<TrackBits>`: the set without its lowest track.
+    #[must_use]
+    pub const fn kill_first_bit(self) -> Self {
+        Self(crate::bitmath_func::kill_first_bit(self.0))
+    }
+}
+
+impl TrackdirBits {
+    /// `KillFirstBit<TrackdirBits>`: the set without its lowest trackdir.
+    #[must_use]
+    pub const fn kill_first_bit(self) -> Self {
+        Self(crate::bitmath_func::kill_first_bit_u16(self.0))
+    }
+}

@@ -40,43 +40,73 @@ use std::marker::PhantomData;
 
 /// `SetFrontEngine`: set front engine state.
 pub(crate) fn set_front_engine(mut subtype: u8) -> u8 {
-    set_bit8(&mut subtype, GroundVehicleSubtypeFlags::GVSF_FRONT.0)
+    set_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
+    )
 }
 /// `ClearFrontEngine`: remove the front engine state.
 pub(crate) fn clear_front_engine(mut subtype: u8) -> u8 {
-    clr_bit8(&mut subtype, GroundVehicleSubtypeFlags::GVSF_FRONT.0)
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
+    )
 }
 /// `SetEngine`: set engine status.
 pub(crate) fn set_engine(mut subtype: u8) -> u8 {
-    set_bit8(&mut subtype, GroundVehicleSubtypeFlags::GVSF_ENGINE.0)
+    set_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
+    )
 }
 /// `SetFreeWagon`: set a vehicle as a free wagon.
 pub(crate) fn set_free_wagon(mut subtype: u8) -> u8 {
-    set_bit8(&mut subtype, GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.0)
+    set_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.to_underlying(),
+    )
 }
 /// `ClearFreeWagon`: clear a vehicle from being a free wagon.
 pub(crate) fn clear_free_wagon(mut subtype: u8) -> u8 {
-    clr_bit8(&mut subtype, GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.0)
+    clr_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.to_underlying(),
+    )
 }
 /// `SetMultiheaded`: set a vehicle as a multiheaded engine.
 pub(crate) fn set_multiheaded(mut subtype: u8) -> u8 {
-    set_bit8(&mut subtype, GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.0)
+    set_bit8(
+        &mut subtype,
+        GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.to_underlying(),
+    )
 }
 /// `IsFreeWagon`: check if the vehicle is a free wagon (got no engine in front of it).
 pub(crate) fn is_free_wagon(subtype: u8) -> bool {
-    has_bit(subtype, GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.0)
+    has_bit(
+        subtype,
+        GroundVehicleSubtypeFlags::GVSF_FREE_WAGON.to_underlying(),
+    )
 }
 /// `IsEngine`: check if a vehicle is an engine (can be first in a consist).
 pub(crate) fn is_engine(subtype: u8) -> bool {
-    has_bit(subtype, GroundVehicleSubtypeFlags::GVSF_ENGINE.0)
+    has_bit(
+        subtype,
+        GroundVehicleSubtypeFlags::GVSF_ENGINE.to_underlying(),
+    )
 }
 /// `IsWagon`: check if a vehicle is a wagon.
 pub(crate) fn is_wagon(subtype: u8) -> bool {
-    has_bit(subtype, GroundVehicleSubtypeFlags::GVSF_WAGON.0)
+    has_bit(
+        subtype,
+        GroundVehicleSubtypeFlags::GVSF_WAGON.to_underlying(),
+    )
 }
 /// `IsMultiheaded`: check if the vehicle is a multiheaded engine.
 pub(crate) fn is_multiheaded(subtype: u8) -> bool {
-    has_bit(subtype, GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.0)
+    has_bit(
+        subtype,
+        GroundVehicleSubtypeFlags::GVSF_MULTIHEADED.to_underlying(),
+    )
 }
 /// `IsRearDualheaded`: tell if we are dealing with the rear end of a multiheaded engine.
 pub(crate) fn is_rear_dualheaded(subtype: u8) -> bool {
@@ -141,7 +171,7 @@ pub unsafe extern "C" fn openttd_rust_ground_cache_equal(
 pub extern "C" fn openttd_rust_ground_new() -> *mut GroundState {
     Box::into_raw(Box::new(GroundState {
         cache: GroundCache {
-            first_engine: EngineID::INVALID.0,
+            first_engine: EngineID::INVALID.base(),
             ..GroundCache::default()
         },
         flags: 0,
@@ -275,7 +305,7 @@ impl Services {
     /// `v->cargo_type`.
     fn cargo_type(&self, v: VehicleRef) -> CargoType {
         // SAFETY: a live record and the immutable binding; one field read.
-        CargoType(unsafe { (self.newgrf().cargo_type)(v.0.as_ptr()) })
+        CargoType::from_base(unsafe { (self.newgrf().cargo_type)(v.0.as_ptr()) })
     }
     /// `v->cargo.StoredCount()`.
     fn stored_count(&self, v: VehicleRef) -> u32 {
@@ -403,7 +433,7 @@ impl GroundVehicleType for Train {
         reason = "the uint16_t weight: `WeightOfNUnitsInTrain(...)` and `weight += GetVehicleProperty(...)`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
-        let mut weight = (s.train_cargo_weight)(s.cargo_type(v).0, s.stored_count(v)) as u16;
+        let mut weight = (s.train_cargo_weight)(s.cargo_type(v).base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -430,7 +460,8 @@ impl GroundVehicleType for Train {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, o: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight = (s.train_cargo_weight)(s.cargo_type(v).0, s.determine_capacity(v)) as u16;
+        let mut weight =
+            (s.train_cargo_weight)(s.cargo_type(v).base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -606,7 +637,7 @@ impl GroundVehicleType for RoadVehicle {
         reason = "the uint16_t weight: `WeightOfNUnits(...)` and `weight += GetVehicleProperty(...) / 4`"
     )]
     fn get_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
-        let mut weight = (s.cargo_weight)(s.cargo_type(v).0, s.stored_count(v)) as u16;
+        let mut weight = (s.cargo_weight)(s.cargo_type(v).base(), s.stored_count(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -630,7 +661,7 @@ impl GroundVehicleType for RoadVehicle {
     )]
     fn get_max_weight(s: &Services, v: VehicleRef, _: Owner) -> u16 {
         hit(witness::GROUND_FULL_WEIGHT);
-        let mut weight = (s.cargo_weight)(s.cargo_type(v).0, s.determine_capacity(v)) as u16;
+        let mut weight = (s.cargo_weight)(s.cargo_type(v).base(), s.determine_capacity(v)) as u16;
         /* Vehicle weight is not added for articulated parts. */
         if !v.is_articulated_part() {
             let engine = (s.vehicle.engine)(v);
@@ -748,10 +779,13 @@ impl GroundVehicleType for RoadVehicle {
         /* Check if this vehicle is in the same direction as the road under.
          * We already know it has either GVF_GOINGUP_BIT or GVF_GOINGDOWN_BIT set. */
 
-        if rv_state <= crate::roadveh::RVSB_TRACKDIR_MASK
-            && crate::track_func::is_reversing_road_trackdir(Trackdir(rv_state), |ok| {
-                crate::services_assert::check(ok);
-            })
+        if rv_state <= crate::roadveh::RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
+            && crate::track_func::is_reversing_road_trackdir(
+                Trackdir::from_underlying(rv_state),
+                |ok| {
+                    crate::services_assert::check(ok);
+                },
+            )
         {
             /* If the first vehicle is reversing, this vehicle may be reversing too
              * (especially if this is the first, and maybe the only, vehicle).*/
@@ -882,7 +916,8 @@ impl<T: GroundVehicleType> GroundVehicle<T> {
             crate::window_func::set_window_widget_dirty(
                 crate::window_type::WindowClass::WC_VEHICLE_VIEW,
                 crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
-                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+                crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP
+                    .to_underlying(),
             );
         }
 
@@ -1332,7 +1367,7 @@ pub(crate) fn set_last_speed_owned(s: &Services, v: VehicleRef, o: Owner) {
         crate::window_func::set_window_widget_dirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
             crate::window_type::WindowNumber::from(v.index(s.vehicle.newgrf())),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
         write_field!(o.state, cache.last_speed, v.cur_speed());
     }
@@ -1443,7 +1478,7 @@ pub unsafe extern "C" fn openttd_rust_ground_acceleration_type(
 ) -> u8 {
     // SAFETY: immutable native table lives for the synchronous entry.
     let s = unsafe { &*s };
-    Train::get_acceleration_type(s, &World::new(s.shared()), v).0
+    Train::get_acceleration_type(s, &World::new(s.shared()), v).to_underlying()
 }
 
 crate::abi::layouts! {

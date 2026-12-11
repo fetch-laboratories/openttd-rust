@@ -67,7 +67,7 @@ pub(crate) fn update_visual_effect(
 ) {
     let powered_before = has_bit(
         this.cached_vis_effect(),
-        VisualEffect::VE_DISABLE_WAGON_POWER.0,
+        VisualEffect::VE_DISABLE_WAGON_POWER.to_underlying(),
     );
     let e = crate::engine_capabilities::get(vs.newgrf().capabilities, this.engine_type());
 
@@ -76,7 +76,7 @@ pub(crate) fn update_visual_effect(
         VehicleType::VEH_TRAIN => e.rail_veh_info().visual_effect(),
         VehicleType::VEH_ROAD => e.road_veh_info().visual_effect(),
         VehicleType::VEH_SHIP => e.ship_veh_info().visual_effect(),
-        _ => 1 << VisualEffect::VE_DISABLE_EFFECT.0,
+        _ => 1 << VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
     };
     // `uint8_t visual_effect`, held widened for the bit helpers and stored truncated.
     let mut visual_effect = u32::from(visual_effect);
@@ -104,12 +104,12 @@ pub(crate) fn update_visual_effect(
             let mut callback = gb(u32::from(callback), 0, 8);
             /* Avoid accidentally setting 'visual_effect' to the default value
              * Since bit 6 (disable effects) is set anyways, we can safely erase some bits. */
-            if callback == u32::from(VisualEffect::VE_DEFAULT.0) {
-                assert_with(|| has_bit(callback, VisualEffect::VE_DISABLE_EFFECT.0));
+            if callback == u32::from(VisualEffect::VE_DEFAULT.to_underlying()) {
+                assert_with(|| has_bit(callback, VisualEffect::VE_DISABLE_EFFECT.to_underlying()));
                 sb(
                     &mut callback,
-                    VisualEffect::VE_TYPE_START.0,
-                    VisualEffect::VE_TYPE_COUNT.0,
+                    VisualEffect::VE_TYPE_START.to_underlying(),
+                    VisualEffect::VE_TYPE_COUNT.to_underlying(),
                     0,
                 );
             }
@@ -118,48 +118,54 @@ pub(crate) fn update_visual_effect(
     }
 
     /* Apply default values */
-    if visual_effect == u32::from(VisualEffect::VE_DEFAULT.0)
-        || (!has_bit(visual_effect, VisualEffect::VE_DISABLE_EFFECT.0)
-            && gb(
-                visual_effect,
-                VisualEffect::VE_TYPE_START.0,
-                VisualEffect::VE_TYPE_COUNT.0,
-            ) == u32::from(VisualEffect::VE_TYPE_DEFAULT.0))
+    if visual_effect == u32::from(VisualEffect::VE_DEFAULT.to_underlying())
+        || (!has_bit(
+            visual_effect,
+            VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
+        ) && gb(
+            visual_effect,
+            VisualEffect::VE_TYPE_START.to_underlying(),
+            VisualEffect::VE_TYPE_COUNT.to_underlying(),
+        ) == u32::from(VisualEffect::VE_TYPE_DEFAULT.to_underlying()))
     {
         /* Only train engines have default effects.
          * Note: This is independent of whether the engine is a front engine or articulated part or whatever. */
         if e.r#type() != VehicleType::VEH_TRAIN
             || e.rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON
             || !crate::math::is_inside_mm(
-                usize::from(e.rail_veh_info().engclass().0),
-                usize::from(EngineClass::EC_STEAM.0),
-                usize::from(EngineClass::EC_MONORAIL.0),
+                usize::from(e.rail_veh_info().engclass().to_underlying()),
+                usize::from(EngineClass::EC_STEAM.to_underlying()),
+                usize::from(EngineClass::EC_MONORAIL.to_underlying()),
             )
         {
-            if visual_effect == u32::from(VisualEffect::VE_DEFAULT.0) {
-                visual_effect = 1 << VisualEffect::VE_DISABLE_EFFECT.0;
+            if visual_effect == u32::from(VisualEffect::VE_DEFAULT.to_underlying()) {
+                visual_effect = 1 << VisualEffect::VE_DISABLE_EFFECT.to_underlying();
             } else {
-                set_bit(&mut visual_effect, VisualEffect::VE_DISABLE_EFFECT.0);
+                set_bit(
+                    &mut visual_effect,
+                    VisualEffect::VE_DISABLE_EFFECT.to_underlying(),
+                );
             }
         } else {
-            if visual_effect == u32::from(VisualEffect::VE_DEFAULT.0) {
+            if visual_effect == u32::from(VisualEffect::VE_DEFAULT.to_underlying()) {
                 /* Also set the offset */
                 visual_effect = u32::from(
-                    VisualEffect::VE_OFFSET_CENTRE.0
+                    VisualEffect::VE_OFFSET_CENTRE.to_underlying()
                         - if e.rail_veh_info().engclass() == EngineClass::EC_STEAM {
                             4
                         } else {
                             0
                         },
-                ) << VisualEffect::VE_OFFSET_START.0;
+                ) << VisualEffect::VE_OFFSET_START.to_underlying();
             }
             sb(
                 &mut visual_effect,
-                VisualEffect::VE_TYPE_START.0,
-                VisualEffect::VE_TYPE_COUNT.0,
+                VisualEffect::VE_TYPE_START.to_underlying(),
+                VisualEffect::VE_TYPE_COUNT.to_underlying(),
                 u32::from(
-                    e.rail_veh_info().engclass().0 - EngineClass::EC_STEAM.0
-                        + VisualEffect::VE_TYPE_STEAM.0,
+                    e.rail_veh_info().engclass().to_underlying()
+                        - EngineClass::EC_STEAM.to_underlying()
+                        + VisualEffect::VE_TYPE_STEAM.to_underlying(),
                 ),
             );
         }
@@ -171,19 +177,19 @@ pub(crate) fn update_visual_effect(
         && powered_before
             != has_bit(
                 this.cached_vis_effect(),
-                VisualEffect::VE_DISABLE_WAGON_POWER.0,
+                VisualEffect::VE_DISABLE_WAGON_POWER.to_underlying(),
             )
     {
         let mut cached_vis_effect = u32::from(this.cached_vis_effect());
         toggle_bit(
             &mut cached_vis_effect,
-            VisualEffect::VE_DISABLE_WAGON_POWER.0,
+            VisualEffect::VE_DISABLE_WAGON_POWER.to_underlying(),
         );
         this.set_cached_vis_effect(cached_vis_effect as u8);
         (vs.show_newgrf_vehicle_error)(
-            this.engine_type().0,
-            STR_NEWGRF_BROKEN.0,
-            STR_NEWGRF_BROKEN_POWERED_WAGON.0,
+            this.engine_type().base(),
+            STR_NEWGRF_BROKEN.base(),
+            STR_NEWGRF_BROKEN_POWERED_WAGON.base(),
             GRFBug::VehPoweredWagon,
             false,
         );
@@ -246,8 +252,8 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
     }
     let t_dir = change_dir(l_dir, DirDiff::DIRDIFF_90RIGHT, |ok| assert_with(|| ok));
 
-    let l_pos = VEHICLE_SMOKE_POS[usize::from(l_dir.0)];
-    let t_pos = VEHICLE_SMOKE_POS[usize::from(t_dir.0)];
+    let l_pos = VEHICLE_SMOKE_POS[usize::from(l_dir.to_underlying())];
+    let t_pos = VEHICLE_SMOKE_POS[usize::from(t_dir.to_underlying())];
     let x_center = l_pos.wrapping_mul(l_center);
     let y_center = t_pos.wrapping_mul(l_center);
 
@@ -301,9 +307,18 @@ fn is_bridge_above_vehicle(world: &World<'_>, v: VehicleRef) -> bool {
 }
 
 // `static_assert`s beside `ShowVisualEffect`'s cast of the type bits to a spawning model.
-const _: () = assert!(VisualEffectSpawnModel::VESM_STEAM.0 == VisualEffect::VE_TYPE_STEAM.0);
-const _: () = assert!(VisualEffectSpawnModel::VESM_DIESEL.0 == VisualEffect::VE_TYPE_DIESEL.0);
-const _: () = assert!(VisualEffectSpawnModel::VESM_ELECTRIC.0 == VisualEffect::VE_TYPE_ELECTRIC.0);
+const _: () = assert!(
+    VisualEffectSpawnModel::VESM_STEAM.to_underlying()
+        == VisualEffect::VE_TYPE_STEAM.to_underlying()
+);
+const _: () = assert!(
+    VisualEffectSpawnModel::VESM_DIESEL.to_underlying()
+        == VisualEffect::VE_TYPE_DIESEL.to_underlying()
+);
+const _: () = assert!(
+    VisualEffectSpawnModel::VESM_ELECTRIC.to_underlying()
+        == VisualEffect::VE_TYPE_ELECTRIC.to_underlying()
+);
 
 /// `ShowVisualEffect`'s `switch (effect_model)`: the effect part `v` of `this`'s chain emits
 /// on this tick under its spawning model, or `EV_END` for none.
@@ -395,10 +410,11 @@ fn spawn_visual_effect(v: VehicleRef, mut effect_offset: i32, evt: EffectVehicle
             .wrapping_add((VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) / 2) as i32);
     }
 
-    let mut x =
-        i32::from(VEHICLE_SMOKE_POS[usize::from(v.direction().0)]).wrapping_mul(effect_offset);
-    let mut y = i32::from(VEHICLE_SMOKE_POS[((u32::from(v.direction().0) + 2) % 8) as usize])
+    let mut x = i32::from(VEHICLE_SMOKE_POS[usize::from(v.direction().to_underlying())])
         .wrapping_mul(effect_offset);
+    let mut y =
+        i32::from(VEHICLE_SMOKE_POS[((u32::from(v.direction().to_underlying()) + 2) % 8) as usize])
+            .wrapping_mul(effect_offset);
 
     if v.vehicle_type() == VehicleType::VEH_TRAIN
         && Train::from_vehicle(v)
@@ -466,32 +482,38 @@ pub(crate) fn show_visual_effect(
 
     loop {
         'part: {
-            let advanced = has_bit(v.cached_vis_effect(), VisualEffect::VE_ADVANCED_EFFECT.0);
+            let advanced = has_bit(
+                v.cached_vis_effect(),
+                VisualEffect::VE_ADVANCED_EFFECT.to_underlying(),
+            );
             let mut effect_offset = gb(
                 u32::from(v.cached_vis_effect()),
-                VisualEffect::VE_OFFSET_START.0,
-                VisualEffect::VE_OFFSET_COUNT.0,
+                VisualEffect::VE_OFFSET_START.to_underlying(),
+                VisualEffect::VE_OFFSET_COUNT.to_underlying(),
             ) as i32
-                - i32::from(VisualEffect::VE_OFFSET_CENTRE.0);
+                - i32::from(VisualEffect::VE_OFFSET_CENTRE.to_underlying());
             let mut effect_model;
             if advanced {
-                effect_offset = i32::from(VisualEffect::VE_OFFSET_CENTRE.0);
-                effect_model = VisualEffectSpawnModel(gb(
+                effect_offset = i32::from(VisualEffect::VE_OFFSET_CENTRE.to_underlying());
+                effect_model = VisualEffectSpawnModel::from_underlying(gb(
                     u32::from(v.cached_vis_effect()),
                     0,
-                    VisualEffect::VE_ADVANCED_EFFECT.0,
+                    VisualEffect::VE_ADVANCED_EFFECT.to_underlying(),
                 ) as u8);
                 if effect_model >= VisualEffectSpawnModel::VESM_END {
                     effect_model = VisualEffectSpawnModel::VESM_NONE; // unknown spawning model
                 }
             } else {
-                effect_model = VisualEffectSpawnModel(gb(
+                effect_model = VisualEffectSpawnModel::from_underlying(gb(
                     u32::from(v.cached_vis_effect()),
-                    VisualEffect::VE_TYPE_START.0,
-                    VisualEffect::VE_TYPE_COUNT.0,
+                    VisualEffect::VE_TYPE_START.to_underlying(),
+                    VisualEffect::VE_TYPE_COUNT.to_underlying(),
                 ) as u8);
                 assert_with(|| {
-                    effect_model != VisualEffectSpawnModel(VisualEffect::VE_TYPE_DEFAULT.0)
+                    effect_model
+                        != VisualEffectSpawnModel::from_underlying(
+                            VisualEffect::VE_TYPE_DEFAULT.to_underlying(),
+                        )
                 }); // should have been resolved by UpdateVisualEffect
             }
 
@@ -622,14 +644,14 @@ mod tests {
         let shared = shared();
         let v = record(
             VehicleType::VEH_ROAD,
-            1 << GroundVehicleSubtypeFlags::GVSF_FRONT.0,
+            1 << GroundVehicleSubtypeFlags::GVSF_FRONT.to_underlying(),
             Box::leak(Box::new(0x40)),
         );
         for smoke_amount in [0, 1, 2] {
             for status in [0, 1, 2, 16, 128] {
                 for cur_speed in [0, 1, 2] {
                     SMOKE_AMOUNT.set(smoke_amount);
-                    v.set_vehstatus(VehStates(status));
+                    v.set_vehstatus(VehStates::from_base(status));
                     v.set_cur_speed(cur_speed);
                     let mut asked = 0;
                     show_visual_effect(&crate::test_tables::VEHICLE, shared, v, || {
@@ -720,7 +742,7 @@ mod tests {
         ship.info.callback_mask = crate::newgrf_callbacks::VehicleCallbackMasks::from_element(
             VehicleCallbackMask::VisualEffect,
         )
-        .0;
+        .base();
         let ship: &'static _ = Box::leak(Box::new(ship));
         crate::newgrf_vehicle::give_test_group(ship);
         ENGINE.set(ship);
@@ -730,7 +752,7 @@ mod tests {
             ..crate::test_tables::VEHICLE
         };
         let v = record(VehicleType::VEH_SHIP, 0, Box::leak(Box::new(0)));
-        v.set_engine_type(crate::engine_type::EngineID(7));
+        v.set_engine_type(crate::engine_type::EngineID::from_base(7));
         // Bit 6 disables the effect, so no default applies; bit 7 is the powered-wagon bit.
         ANSWER.set(0xC0);
         for (allow_power_change, cached, errors) in [
@@ -739,8 +761,8 @@ mod tests {
                 0x40,
                 vec![(
                     7,
-                    STR_NEWGRF_BROKEN.0,
-                    STR_NEWGRF_BROKEN_POWERED_WAGON.0,
+                    STR_NEWGRF_BROKEN.base(),
+                    STR_NEWGRF_BROKEN_POWERED_WAGON.base(),
                     GRFBug::VehPoweredWagon,
                     false,
                 )],

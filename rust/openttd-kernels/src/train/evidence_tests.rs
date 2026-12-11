@@ -46,7 +46,7 @@ const ORACLE: &str = include_str!("edge-oracle.txt");
 const TRIALS: usize = 20_000;
 const VEHICLES: usize = 16;
 /// `MP_RAILWAY` in the tile type bits.
-const RAILWAY: u8 = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
+const RAILWAY: u8 = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
 const MAP_LOG_X: u32 = 8;
 const MAP_SIZE: usize = 1 << (2 * MAP_LOG_X);
 
@@ -163,7 +163,7 @@ fn observe_positions(w: &mut World) {
 fn set_kind(tile: TileIndex, kind: u8) {
     with(|w| {
         // SAFETY: The map allocation holds MAP_SIZE tiles; one field-sized store.
-        unsafe { (&raw mut (*w.base.add(tile.0 as usize)).kind).write(kind) };
+        unsafe { (&raw mut (*w.base.add(tile.base() as usize)).kind).write(kind) };
     });
 }
 
@@ -317,19 +317,20 @@ impl Fixture {
                     null_mut()
                 };
                 v.first = self.records[0];
-                v.tile = TileIndex(tile);
+                v.tile = TileIndex::from_base(tile);
                 v.x_pos = x_pos as i32;
                 v.y_pos = y_pos as i32;
                 v.z_pos = z_pos as i32;
-                v.direction = crate::direction_type::Direction(direction as u8);
-                v.vehstatus = crate::vehicle_base::VehStates(status as u8);
+                v.direction = crate::direction_type::Direction::from_underlying(direction as u8);
+                v.vehstatus = crate::vehicle_base::VehStates::from_base(status as u8);
                 // Every second vehicle is a wagon.
-                v.subtype = ((i % 2) << GroundVehicleSubtypeFlags::GVSF_WAGON.0) as u8;
+                v.subtype =
+                    ((i % 2) << GroundVehicleSubtypeFlags::GVSF_WAGON.to_underlying()) as u8;
                 let ground = &mut *self.grounds[i];
                 ground.cache.cached_veh_length = t.lengths[i] as u8;
                 ground.flags = flags as u16;
                 let state = &mut *self.states[i];
-                state.track = TrackBits(track as u8);
+                state.track = TrackBits::from_underlying(track as u8);
                 state.cached_tilt = t.tilts[i];
                 state.cached_curve_speed_mod = t.curve_mods[i];
             }
@@ -344,14 +345,14 @@ impl Fixture {
             unsafe {
                 let v = &*self.records[i];
                 [
-                    u32::from((*self.states[i]).track.0),
-                    u32::from(v.direction.0),
+                    u32::from((*self.states[i]).track.to_underlying()),
+                    u32::from(v.direction.to_underlying()),
                     v.x_pos as u32,
                     v.y_pos as u32,
                     v.z_pos as u32,
-                    v.tile.0,
+                    v.tile.base(),
                     u32::from((*self.grounds[i]).flags),
-                    u32::from(v.vehstatus.0),
+                    u32::from(v.vehstatus.base()),
                 ]
             }
         })
@@ -398,7 +399,7 @@ fn expected_entries(line: &str, t: &Trial) -> Vec<TileIndex> {
     let tile = |side: usize| {
         let stored: u32 = tokens[2 + side * 8 + 5].parse().expect("oracle tile field");
         let other = if side == 0 { t.r } else { t.l };
-        TileIndex(stored ^ t.before[other][5])
+        TileIndex::from_base(stored ^ t.before[other][5])
     };
     tokens[0]
         .as_bytes()

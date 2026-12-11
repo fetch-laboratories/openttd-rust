@@ -68,10 +68,10 @@ mod bodies {
     use crate::test_tables::{GROUND_VEHICLE, SHARED, TRAIN_LEAVES, VEHICLE};
     use std::cell::Cell;
 
-    const VEHICLE_ID: VehicleID = VehicleID(17);
-    const LOCAL: CompanyID = CompanyID(3);
-    const TILE: TileIndex = TileIndex(100);
-    const STATION: StationID = StationID(55);
+    const VEHICLE_ID: VehicleID = VehicleID::from_base(17);
+    const LOCAL: CompanyID = CompanyID::from_base(3);
+    const TILE: TileIndex = TileIndex::from_base(100);
+    const STATION: StationID = StationID::from_base(55);
     const REACHED: i32 = 43;
     const NOT_REACHED: i32 = 41;
 
@@ -83,7 +83,7 @@ mod bodies {
     }
 
     extern "C" fn id(_: *mut crate::vehicle_base::VehicleRecord) -> u32 {
-        VEHICLE_ID.0
+        VEHICLE_ID.base()
     }
     extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         thread_local! {
@@ -96,14 +96,14 @@ mod bodies {
         TABLE.with(|t| std::ptr::from_ref(*t))
     }
     extern "C" fn local_company() -> u8 {
-        LOCAL.0
+        LOCAL.base()
     }
     extern "C" fn no_assertion(_: bool) {}
     extern "C" fn not_reached() {
         std::process::exit(NOT_REACHED);
     }
     extern "C" fn loading_station(id: u16) -> crate::station_service::LoadingStation {
-        assert_eq!(id, STATION.0, "Station::Get(station)");
+        assert_eq!(id, STATION.base(), "Station::Get(station)");
         crate::station_service::LoadingStation {
             native: std::ptr::dangling_mut(),
             base: std::ptr::dangling_mut(),
@@ -210,10 +210,10 @@ mod bodies {
             );
             let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
                 current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-                    r#type: OrderType::OT_NOTHING.0,
+                    r#type: OrderType::OT_NOTHING.to_underlying(),
                     flags: 0,
                     dest: 0,
-                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.0,
+                    refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
                     wait_time: 0,
                     travel_time: 0,
                     max_speed: u16::MAX,
@@ -375,8 +375,9 @@ mod bodies {
         // SAFETY: The fixture's live record and order.
         unsafe {
             let order = (*(*f.record).orders).current_order.as_mut_ptr();
-            (*order).r#type = OrderType::OT_GOTO_STATION.0 | (OrderStopLocation::End.0 << 4);
-            (*order).dest = STATION.0;
+            (*order).r#type = OrderType::OT_GOTO_STATION.to_underlying()
+                | (OrderStopLocation::End.to_underlying() << 4);
+            (*order).dest = STATION.base();
             crate::services_assert::bind_test_policy(no_assertion, f.shared);
         }
         f.game().get_train_stop_location(STATION, TILE, f.train());
@@ -385,13 +386,13 @@ mod bodies {
     /// `new ScriptEventStationFirstVehicle(st->index, v->index)`, field by field.
     const FIRST_VEHICLE: ScriptEvent = ScriptEvent {
         r#type: ScriptEventType::ET_STATION_FIRST_VEHICLE,
-        vehicle: VEHICLE_ID.0,
+        vehicle: VEHICLE_ID.base(),
         other_vehicle: 0,
         tile: 0,
-        crash_reason: CrashReason(0),
+        crash_reason: CrashReason::from_underlying(0),
         victims: 0,
         button: 0,
-        station: STATION.0,
+        station: STATION.base(),
         subsidy: 0,
         industry: 0,
         engine: 0,
@@ -429,12 +430,12 @@ mod bodies {
             && windows
                 == [crate::window_func::testing::Effect::SetWindowDirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber(VEHICLE_ID.0 as i32),
+                    WindowNumber::from_base(VEHICLE_ID.base() as i32),
                 )]
             && train.force_proceed() == TrainForceProceeding::TFP_NONE
             && train.vehicle().last_station_visited() == STATION
             // The arrival sets the train bit and keeps every other vehicle type's.
-            && HAD.get() == HAD_BEFORE.get() | StationHadVehicleOfType::HVOT_TRAIN.0;
+            && HAD.get() == HAD_BEFORE.get() | StationHadVehicleOfType::HVOT_TRAIN.to_underlying();
         std::process::exit(if ok { REACHED } else { 1 });
     }
 
@@ -462,7 +463,7 @@ mod bodies {
         };
         let (owner, had) = case.split_once(' ').unwrap();
         let (owner, had) = (
-            CompanyID(owner.parse().unwrap()),
+            CompanyID::from_base(owner.parse().unwrap()),
             had.parse::<u8>().unwrap(),
         );
         HAD.set(had);
@@ -483,12 +484,12 @@ mod bodies {
         );
         f.train()
             .set_force_proceed(TrainForceProceeding::TFP_SIGNAL);
-        let expected = if had & StationHadVehicleOfType::HVOT_TRAIN.0 == 0 {
+        let expected = if had & StationHadVehicleOfType::HVOT_TRAIN.to_underlying() == 0 {
             vec![
                 Effect::News {
                     headline: encoded(
-                        STR_NEWS_FIRST_TRAIN_ARRIVAL.0,
-                        &[Param::N(u64::from(STATION.0))],
+                        STR_NEWS_FIRST_TRAIN_ARRIVAL.base(),
+                        &[Param::N(u64::from(STATION.base()))],
                     ),
                     r#type: if owner == LOCAL {
                         NewsType::ArrivalCompany
@@ -502,7 +503,7 @@ mod bodies {
                     data: None,
                     advice_type: AdviceType::Invalid,
                 },
-                Effect::AiNewEvent(owner.0, FIRST_VEHICLE),
+                Effect::AiNewEvent(owner.base(), FIRST_VEHICLE),
                 Effect::GameNewEvent(FIRST_VEHICLE),
             ]
         } else {
@@ -531,7 +532,11 @@ mod bodies {
     }
     extern "C" fn try_track(tile: u32, track: u8) -> bool {
         RESERVED.with(|r| {
-            r.borrow_mut().push((TileIndex(tile), Track(track), take()));
+            r.borrow_mut().push((
+                TileIndex::from_base(tile),
+                Track::from_underlying(track),
+                take(),
+            ));
         });
         true
     }
@@ -551,7 +556,7 @@ mod bodies {
             base_crash,
             ..GROUND_VEHICLE
         }));
-        for owner in [LOCAL, CompanyID(LOCAL.0 + 1)] {
+        for owner in [LOCAL, CompanyID::from_base(LOCAL.base() + 1)] {
             let mut f = Fixture::new(
                 owner,
                 0,
@@ -577,9 +582,9 @@ mod bodies {
             // SAFETY: The fixture's map; no reference into it is live. `MP_RAILWAY` in the
             // type nibble, `RAIL_TILE_NORMAL` with `TRACK_BIT_X` in m5.
             unsafe {
-                let tile = &mut *f.base.add(TILE.0 as usize);
-                tile.kind = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
-                tile.m5 = TrackBits::TRACK_BIT_X.0;
+                let tile = &mut *f.base.add(TILE.base() as usize);
+                tile.kind = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
+                tile.m5 = TrackBits::TRACK_BIT_X.to_underlying();
             }
             f.train().set_track(TrackBits::TRACK_BIT_X);
             take();
@@ -590,11 +595,11 @@ mod bodies {
             // v->owner)`, field by field.
             let crashed = ScriptEvent {
                 r#type: ScriptEventType::ET_VEHICLE_CRASHED,
-                vehicle: VEHICLE_ID.0,
+                vehicle: VEHICLE_ID.base(),
                 other_vehicle: 0,
-                tile: TILE.0,
+                tile: TILE.base(),
                 // `CRASH_TRAIN`, pinned here: the body supplies `CrashReason::CRASH_TRAIN`.
-                crash_reason: CrashReason(0),
+                crash_reason: CrashReason::from_underlying(0),
                 victims: 4,
                 button: 0,
                 station: 0,
@@ -605,7 +610,7 @@ mod bodies {
                 unique_id: 0,
                 page: 0,
                 element: 0,
-                company: owner.0,
+                company: owner.base(),
                 other_company: 0,
                 value: 0,
                 text: std::ptr::null(),
@@ -617,7 +622,7 @@ mod bodies {
                     TILE,
                     Track::TRACK_X,
                     vec![
-                        Effect::AiNewEvent(owner.0, crashed),
+                        Effect::AiNewEvent(owner.base(), crashed),
                         Effect::GameNewEvent(crashed)
                     ]
                 )]
@@ -694,18 +699,18 @@ mod bodies {
             TABLE.with(|t| std::ptr::from_ref(*t))
         }
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
-            call(Call::Sound(v.0.as_ptr().cast(), SoundID(sound)));
+            call(Call::Sound(v.0.as_ptr().cast(), SoundID::from_base(sound)));
         }
         extern "C" fn set_wormhole(tile: u32, reserved: bool) {
             assert!(reserved);
-            call(Call::Wormhole(TileIndex(tile)));
+            call(Call::Wormhole(TileIndex::from_base(tile)));
         }
 
         /// Tile (5, 5): plain rail with `TRACK_BIT_X`.
-        const RAIL: TileIndex = TileIndex(5 + 5 * 16);
+        const RAIL: TileIndex = TileIndex::from_base(5 + 5 * 16);
         /// Tile (8, 2), a rail tunnel entrance facing south-east, and its other end (8, 10).
-        const TUNNEL: TileIndex = TileIndex(8 + 2 * 16);
-        const OTHER_END: TileIndex = TileIndex(8 + 10 * 16);
+        const TUNNEL: TileIndex = TileIndex::from_base(8 + 2 * 16);
+        const OTHER_END: TileIndex = TileIndex::from_base(8 + 10 * 16);
 
         /// The fixture's train and the tables of the collision bodies.
         #[allow(unsafe_code, reason = "stores to the fixture's map")]
@@ -748,15 +753,15 @@ mod bodies {
             // `MP_TUNNELBRIDGE` rail tunnels (m5 bit 7 clear, transport 0), facing
             // `DIAGDIR_SE` and `DIAGDIR_NW`.
             unsafe {
-                let tile = |t: TileIndex| &mut *f.base.add(t.0 as usize);
-                tile(RAIL).kind = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
-                tile(RAIL).m5 = TrackBits::TRACK_BIT_X.0;
+                let tile = |t: TileIndex| &mut *f.base.add(t.base() as usize);
+                tile(RAIL).kind = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
+                tile(RAIL).m5 = TrackBits::TRACK_BIT_X.to_underlying();
                 for (t, dir) in [
                     (TUNNEL, DiagDirection::DIAGDIR_SE),
                     (OTHER_END, DiagDirection::DIAGDIR_NW),
                 ] {
-                    tile(t).kind = crate::tile_type::TileType::MP_TUNNELBRIDGE.0 << 4;
-                    tile(t).m5 = dir.0;
+                    tile(t).kind = crate::tile_type::TileType::MP_TUNNELBRIDGE.to_underlying() << 4;
+                    tile(t).m5 = dir.to_underlying();
                 }
             }
             f
@@ -809,7 +814,7 @@ mod bodies {
         /// `STR_NEWS_TRAIN_CRASH` with `victims`, `NewsType::Accident` and the tile.
         fn crash_news(victims: u64, tile: TileIndex) -> Effect {
             Effect::News {
-                headline: encoded(STR_NEWS_TRAIN_CRASH.0, &[Param::N(victims)]),
+                headline: encoded(STR_NEWS_TRAIN_CRASH.base(), &[Param::N(victims)]),
                 r#type: NewsType::Accident,
                 style: NewsStyle::Thin,
                 flags: NewsFlags::new(&[NewsFlag::NoTransparency, NewsFlag::Shaded]),
@@ -839,7 +844,7 @@ mod bodies {
             let second = new_part(&f, RAIL, 88, 86, TrackBits::TRACK_BIT_X);
             let _far = new_part(
                 &f,
-                TileIndex(12 + 12 * 16),
+                TileIndex::from_base(12 + 12 * 16),
                 200,
                 200,
                 TrackBits::TRACK_BIT_X,
@@ -869,7 +874,7 @@ mod bodies {
                     Call::Sound(
                         v.record.cast(),
                         // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
-                        SoundID(17)
+                        SoundID::from_base(17)
                     )
                 ]
             );
@@ -918,7 +923,7 @@ mod bodies {
                     Call::Sound(
                         v.record.cast(),
                         // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
-                        SoundID(17)
+                        SoundID::from_base(17)
                     ),
                 ]
             );
@@ -953,7 +958,7 @@ mod bodies {
             ErrorOwner(Owner),
         }
         /// `CMD_ERROR`: `INVALID_STRING_ID`, pinned, as `cmd_error` passes the named constant.
-        const CMD_ERROR: Cost = Cost::Error(StringID(0xFFFF));
+        const CMD_ERROR: Cost = Cost::Error(StringID::from_base(0xFFFF));
         thread_local! {
             static COSTS: RefCell<Vec<Cost>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<bool> = const { Cell::new(false) };
@@ -967,7 +972,7 @@ mod bodies {
         }
         extern "C" fn error(_: *mut crate::services::CommandCost, msg: u32) {
             FAILED.set(true);
-            cost(Cost::Error(StringID(msg)));
+            cost(Cost::Error(StringID::from_base(msg)));
         }
         extern "C" fn zero(_: *mut crate::services::CommandCost) {
             FAILED.set(false);
@@ -987,11 +992,11 @@ mod bodies {
             cost(Cost::ErrorOwner(owner));
         }
         extern "C" fn current_company() -> u8 {
-            LOCAL.0
+            LOCAL.base()
         }
         /// `Train::GetIfValid`: the fixture's train for its index, otherwise null.
         extern "C" fn train_if_valid(index: u32) -> *mut () {
-            if index == VEHICLE_ID.0 {
+            if index == VEHICLE_ID.base() {
                 TRAIN.get().cast()
             } else {
                 std::ptr::null_mut()
@@ -1016,7 +1021,8 @@ mod bodies {
         impl Command {
             #[allow(unsafe_code, reason = "stores the consist to the fixture's record")]
             fn new(owner: Owner, subtype: u8) -> Self {
-                static MODEL: u8 = crate::vehicle_type::AccelerationModel::AM_REALISTIC.0;
+                static MODEL: u8 =
+                    crate::vehicle_type::AccelerationModel::AM_REALISTIC.to_underlying();
                 let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
                     train_acceleration_model: &raw const MODEL,
                     ..crate::settings_type::SettingAddresses::NULL
@@ -1144,9 +1150,9 @@ mod bodies {
                 // SAFETY: The fixture's map; no reference into it is live. `MP_RAILWAY` with
                 // `RAIL_TILE_DEPOT` in m5 bits 6..7.
                 unsafe {
-                    let tile = &mut *self.f.base.add(TILE.0 as usize);
-                    tile.kind = crate::tile_type::TileType::MP_RAILWAY.0 << 4;
-                    tile.m5 = crate::rail_map::RailTileType::Depot.0 << 6;
+                    let tile = &mut *self.f.base.add(TILE.base() as usize);
+                    tile.kind = crate::tile_type::TileType::MP_RAILWAY.to_underlying() << 4;
+                    tile.m5 = crate::rail_map::RailTileType::Depot.to_underlying() << 6;
                 }
                 self.train().set_track(TrackBits::TRACK_BIT_DEPOT);
                 self.train().vehicle().set_cur_speed(0);
@@ -1179,7 +1185,7 @@ mod bodies {
             let mut subtype = 0;
             crate::bitmath_func::set_bit8(
                 &mut subtype,
-                crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_WAGON.0,
+                crate::vehicle_base::GroundVehicleSubtypeFlags::GVSF_WAGON.to_underlying(),
             )
         }
 
@@ -1192,17 +1198,24 @@ mod bodies {
         fn lookup_and_ownership_fail_in_the_original_order() {
             let c = Command::new(LOCAL, front_engine());
             assert_eq!(
-                c.reverse(VehicleID(VEHICLE_ID.0 + 1), false, execute()),
+                c.reverse(
+                    VehicleID::from_base(VEHICLE_ID.base() + 1),
+                    false,
+                    execute()
+                ),
                 [CMD_ERROR]
             );
-            assert_eq!(c.force(VehicleID(VEHICLE_ID.0 + 1), execute()), [CMD_ERROR]);
+            assert_eq!(
+                c.force(VehicleID::from_base(VEHICLE_ID.base() + 1), execute()),
+                [CMD_ERROR]
+            );
 
             // The original's string ID, pinned: the ownership check passes the named constant.
-            assert_eq!(STR_ERROR_OWNED_BY, StringID(0xF61));
-            let other = CompanyID(LOCAL.0 + 1);
+            assert_eq!(STR_ERROR_OWNED_BY, StringID::from_base(0xF61));
+            let other = CompanyID::from_base(LOCAL.base() + 1);
             let owned_by = [
                 Cost::Error(STR_ERROR_OWNED_BY),
-                Cost::OwnedBy(other, TileIndex(0)),
+                Cost::OwnedBy(other, TileIndex::from_base(0)),
                 Cost::ErrorOwner(other),
             ];
             let c = Command::new(other, front_engine());
@@ -1261,7 +1274,7 @@ mod bodies {
                 crate::window_func::testing::take(),
                 [Window::SetWindowDirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber(VEHICLE_ID.0 as i32)
+                    WindowNumber::from_base(VEHICLE_ID.base() as i32)
                 )]
             );
         }
@@ -1278,11 +1291,11 @@ mod bodies {
             // The original's string IDs, pinned: the body passes the named constants.
             assert_eq!(
                 STR_ERROR_CAN_T_REVERSE_DIRECTION_RAIL_VEHICLE_MULTIPLE_UNITS,
-                StringID(0xFE1)
+                StringID::from_base(0xFE1)
             );
             assert_eq!(
                 STR_ERROR_TRAINS_CAN_ONLY_BE_ALTERED_INSIDE_A_DEPOT,
-                StringID(0xFDE)
+                StringID::from_base(0xFDE)
             );
             let c = Command::new(
                 LOCAL,
@@ -1351,7 +1364,7 @@ mod bodies {
                 crate::window_func::testing::take(),
                 [Window::SetWindowDirty(
                     WindowClass::WC_VEHICLE_VIEW,
-                    WindowNumber(VEHICLE_ID.0 as i32)
+                    WindowNumber::from_base(VEHICLE_ID.base() as i32)
                 )]
             );
             // Passing a signal already: the order is cancelled.

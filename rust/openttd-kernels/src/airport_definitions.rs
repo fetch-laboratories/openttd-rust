@@ -13,8 +13,7 @@
     clippy::too_many_arguments
 )]
 use crate::airport::{
-    INVALID_AIRPORTTILE, NEW_AIRPORT_OFFSET, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTS,
-    NUM_AIRPORTS_PER_GRF, NUM_AIRPORTTILES, NUM_AIRPORTTILES_PER_GRF,
+    INVALID_AIRPORTTILE, NEW_AIRPORTTILE_OFFSET, NUM_AIRPORTTILES, NUM_AIRPORTTILES_PER_GRF,
 };
 use crate::debug::grf_msg;
 use crate::direction_type::Direction;
@@ -112,12 +111,12 @@ pub(crate) unsafe fn airport_change_info(
     unsafe {
         let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
-        if last > NUM_AIRPORTS_PER_GRF {
+        if last > u32::from(crate::airport::AirportTypes::NUM_AIRPORTS_PER_GRF.to_underlying()) {
             grf_msg!(
                 1,
                 "AirportChangeInfo: Too many airports, trying id ({}), max ({}). Ignoring.",
                 last,
-                NUM_AIRPORTS_PER_GRF
+                u32::from(crate::airport::AirportTypes::NUM_AIRPORTS_PER_GRF.to_underlying())
             );
             return Ok(ChangeInfoResult::CIR_INVALID_ID);
         }
@@ -151,7 +150,9 @@ pub(crate) unsafe fn airport_change_info(
                             false,
                         );
                         continue;
-                    } else if subs_id >= NEW_AIRPORT_OFFSET {
+                    } else if subs_id
+                        >= crate::airport::AirportTypes::NEW_AIRPORT_OFFSET.to_underlying()
+                    {
                         /* The substitute id must be one of the original airports. */
                         grf_msg!(
                             2,
@@ -202,7 +203,7 @@ pub(crate) unsafe fn airport_change_info(
                     for _ in 0..num_layouts {
                         let mut layout = AirportTileLayout {
                             // Rotation can only be DIR_NORTH, DIR_EAST, DIR_SOUTH or DIR_WEST.
-                            rotation: Direction(buf.read_byte()? & 6),
+                            rotation: Direction::from_underlying(buf.read_byte()? & 6),
                             tiles: Vec::new(),
                         };
 
@@ -263,7 +264,7 @@ pub(crate) unsafe fn airport_change_info(
                         (s.layout_assign)(
                             r#as,
                             index,
-                            layout.rotation.0,
+                            layout.rotation.to_underlying(),
                             layout.tiles.as_ptr(),
                             layout.tiles.len(),
                         );
@@ -456,10 +457,12 @@ pub(crate) unsafe fn airport_tiles_change_info(
 pub unsafe fn reset_airports(s: *const Services) {
     let s = unsafe { &*s };
     unsafe {
-        for id in 0..u16::from(NEW_AIRPORT_OFFSET) {
+        for id in 0..u16::from(crate::airport::AirportTypes::NEW_AIRPORT_OFFSET.to_underlying()) {
             (s.airport_default)(id);
         }
-        for id in u16::from(NEW_AIRPORT_OFFSET)..NUM_AIRPORTS {
+        for id in u16::from(crate::airport::AirportTypes::NEW_AIRPORT_OFFSET.to_underlying())
+            ..u16::from(crate::airport::AirportTypes::NUM_AIRPORTS.to_underlying())
+        {
             (s.airport_clear)(id);
         }
         (*override_manager::airport_mngr()).reset_override();
@@ -585,7 +588,7 @@ pub unsafe fn finalise_airports_array(s: &Services) {
 /// `BindAirportSpecs`: tie all airportspecs to their class.
 pub unsafe fn bind_airport_specs(s: *const Services) {
     let s = unsafe { &*s };
-    for id in 0..NUM_AIRPORTS {
+    for id in 0..u16::from(crate::airport::AirportTypes::NUM_AIRPORTS.to_underlying()) {
         let spec = unsafe { (s.airport_base)(id) };
         if (s.shared().specs().airport().substitute().enabled)(spec) {
             unsafe {

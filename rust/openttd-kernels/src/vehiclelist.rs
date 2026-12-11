@@ -56,8 +56,8 @@ impl Default for VehicleListIdentifier {
     fn default() -> Self {
         Self {
             r#type: VehicleListType(0),
-            vtype: VehicleType(0),
-            company: CompanyID(0),
+            vtype: VehicleType::from_underlying(0),
+            company: CompanyID::from_base(0),
             index: 0,
         }
     }
@@ -80,18 +80,18 @@ impl VehicleListIdentifier {
         let c: u8 = if self.company == Owner::NONE {
             0xF
         } else {
-            self.company.0
+            self.company.base()
         };
         assert_with(|| c < (1 << 4));
-        assert_with(|| self.vtype.0 < (1 << 2));
+        assert_with(|| self.vtype.to_underlying() < (1 << 2));
         assert_with(|| self.index < (1 << 20));
         assert_with(|| self.r#type < VehicleListType::VLT_END);
 
         // `c << 28 | type << 23 | vtype << 26 | index` in `uint`, as the `int` window number.
-        WindowNumber(
+        WindowNumber::from_base(
             (u32::from(c) << 28
                 | u32::from(self.r#type.0) << 23
-                | u32::from(self.vtype.0) << 26
+                | u32::from(self.vtype.to_underlying()) << 26
                 | self.index) as i32,
         )
     }
@@ -104,30 +104,30 @@ impl VehicleListIdentifier {
     #[must_use]
     pub fn to_company_id(&self) -> CompanyID {
         assert_with(|| self.r#type == VehicleListType::VL_STANDARD);
-        CompanyID(self.index as u8)
+        CompanyID::from_base(self.index as u8)
     }
     /// `VehicleListIdentifier::ToDestinationID`.
     #[must_use]
     pub fn to_destination_id(&self) -> DestinationID {
         assert_with(|| self.r#type == VehicleListType::VL_DEPOT_LIST);
-        DestinationID(self.index as u16)
+        DestinationID::from_base(self.index as u16)
     }
     /// `VehicleListIdentifier::ToGroupID`.
     #[must_use]
     pub fn to_group_id(&self) -> GroupID {
         assert_with(|| self.r#type == VehicleListType::VL_GROUP_LIST);
-        GroupID(self.index as u16)
+        GroupID::from_base(self.index as u16)
     }
     /// `VehicleListIdentifier::ToStationID`.
     #[must_use]
     pub fn to_station_id(&self) -> StationID {
         assert_with(|| self.r#type == VehicleListType::VL_STATION_LIST);
-        StationID(self.index as u16)
+        StationID::from_base(self.index as u16)
     }
     /// `VehicleListIdentifier::ToVehicleID`.
     #[must_use]
     pub fn to_vehicle_id(&self) -> VehicleID {
         assert_with(|| self.r#type == VehicleListType::VL_SHARED_ORDERS);
-        VehicleID(self.index)
+        VehicleID::from_base(self.index)
     }
 }

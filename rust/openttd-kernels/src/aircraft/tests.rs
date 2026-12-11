@@ -3,7 +3,7 @@
 //! its unreachable rotation and the native assertions this port added.
 
 use super::{AircraftState, Leaves, Vehicle, World};
-use crate::airport::{AirportMovingData, AirportMovingDataFlags, TERM1};
+use crate::airport::{AirportMovementStates, AirportMovingData, AirportMovingDataFlags};
 use crate::direction_type::Direction;
 use crate::services::Services;
 use std::cell::RefCell;
@@ -58,10 +58,10 @@ fn aircraft() -> Vehicle {
     );
     let orders = Box::leak(Box::new(crate::orders::VehicleOrders {
         current_order: std::mem::MaybeUninit::new(crate::orders::Order {
-            r#type: crate::order_type::OrderType::OT_NOTHING.0,
+            r#type: crate::order_type::OrderType::OT_NOTHING.to_underlying(),
             flags: 0,
             dest: 0,
-            refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.0,
+            refit_cargo: crate::cargo_type::CargoType::CARGO_NO_REFIT.base(),
             wait_time: 0,
             travel_time: 0,
             max_speed: u16::MAX,
@@ -86,7 +86,7 @@ fn rotate_airport_moving_data_follows_the_original_rotations() {
     let orig = AirportMovingData {
         x: 3,
         y: 5,
-        flags: AirportMovingDataFlags(0x0123),
+        flags: AirportMovingDataFlags::from_base(0x0123),
         direction: Direction::DIR_NE,
     };
     let cases = [
@@ -121,7 +121,7 @@ fn rotate_airport_moving_data_odd_rotation_is_not_reached() {
         let orig = AirportMovingData {
             x: 0,
             y: 0,
-            flags: AirportMovingDataFlags(0),
+            flags: AirportMovingDataFlags::from_base(0),
             direction: Direction::DIR_N,
         };
         let _ = crate::airport::rotate_airport_moving_data(orig, Direction::DIR_NE, 1, 1, |_| {});
@@ -176,7 +176,7 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
         apc
     }
     extern "C" fn heading(_: *const c_void) -> u8 {
-        TERM1
+        AirportMovementStates::TERM1.to_underlying()
     }
     let mut leaves = leaves(crate::test_tables::VEHICLE);
     leaves.airport_elements = one_element;
@@ -188,7 +188,7 @@ fn airport_move_past_the_last_position_reports_and_asserts() {
         let state: &mut AircraftState = &mut *v.state;
         state.pos = 5;
         state.previous_pos = 5;
-        state.state = TERM1;
+        state.state = AirportMovementStates::TERM1.to_underlying();
     }
     crate::debug::tests::take();
     take_checks();
@@ -276,7 +276,8 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
     crate::window_func::testing::take();
     for owner in [3, 4] {
         let v = aircraft();
-        v.base().set_owner(crate::company_type::CompanyID(owner));
+        v.base()
+            .set_owner(crate::company_type::CompanyID::from_base(owner));
         w.aircraft_handle_dest_too_far(v, true);
         // Already reported: nothing more.
         w.aircraft_handle_dest_too_far(v, true);
@@ -284,15 +285,15 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
         w.aircraft_handle_dest_too_far(v, false);
         let mut expected = vec![Effect::AiNewEvent(
             owner,
-            ScriptEvent::aircraft_dest_too_far(VehicleID(17)),
+            ScriptEvent::aircraft_dest_too_far(VehicleID::from_base(17)),
         )];
         if owner == 3 {
             expected.push(Effect::News {
-                headline: encoded(STR_NEWS_AIRCRAFT_DEST_TOO_FAR.0, &[Param::N(17)]),
+                headline: encoded(STR_NEWS_AIRCRAFT_DEST_TOO_FAR.base(), &[Param::N(17)]),
                 r#type: NewsType::Advice,
                 style: NewsStyle::Small,
                 flags: NewsFlags::new(&[NewsFlag::InColour, NewsFlag::VehicleParam0]),
-                ref1: NewsReference::Vehicle(VehicleID(17)),
+                ref1: NewsReference::Vehicle(VehicleID::from_base(17)),
                 ref2: NewsReference::None,
                 data: None,
                 advice_type: AdviceType::AircraftDestinationTooFar,
@@ -300,14 +301,14 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
         }
         expected.push(Effect::DeleteVehicleNews(
             17,
-            AdviceType::AircraftDestinationTooFar.0,
+            AdviceType::AircraftDestinationTooFar.to_underlying(),
         ));
         assert_eq!(take(), expected, "owner {owner}");
         // Each report and each clearance marks the start/stop button of the vehicle's view.
         let start_stop = crate::window_func::testing::Effect::SetWindowWidgetDirty(
             crate::window_type::WindowClass::WC_VEHICLE_VIEW,
-            crate::window_type::WindowNumber(17),
-            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.0,
+            crate::window_type::WindowNumber::from_base(17),
+            crate::widgets::vehicle_widget::VehicleViewWidgets::WID_VV_START_STOP.to_underlying(),
         );
         assert_eq!(
             crate::window_func::testing::take(),
@@ -341,7 +342,8 @@ fn tick_times_a_normal_aircraft_only() {
     let v = aircraft();
     // SAFETY: The test's fresh record; the consist lives for the test.
     unsafe { (*v.base().0.as_ptr()).consist = crate::orders::openttd_rust_consist_new() };
-    v.base().set_subtype(super::AIR_AIRCRAFT);
+    v.base()
+        .set_subtype(super::AircraftSubType::AIR_AIRCRAFT.to_underlying());
     v.base()
         .set_vehstatus(VehStates::from_element(VehState::Stopped));
     AIRCRAFT.set(Some(v.base()));
@@ -360,7 +362,9 @@ fn tick_times_a_normal_aircraft_only() {
     );
     assert_eq!(v.base().tick_counter(), 1);
     let shadow = aircraft();
-    shadow.base().set_subtype(super::AIR_SHADOW);
+    shadow
+        .base()
+        .set_subtype(crate::aircraft::AircraftSubType::AIR_SHADOW.to_underlying());
     assert!(w.tick(shadow));
     assert_eq!(take(), []);
     assert_eq!(shadow.base().tick_counter(), 0);
