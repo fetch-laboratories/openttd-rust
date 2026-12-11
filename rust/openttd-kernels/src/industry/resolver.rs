@@ -24,8 +24,9 @@ use crate::newgrf_callbacks::{
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_industries::IndustryAvailabilityCallType;
 use crate::newgrf_spritegroup::{
-    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass,
-    ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup, VarSpriteGroupScope,
+    RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
+    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
+    VarSpriteGroupScope,
 };
 use crate::newgrf_storage::PersistentStorageRef;
 use crate::tile_type::{TILE_HEIGHT, TileIndex};
@@ -1384,6 +1385,20 @@ impl<'a> IndustriesResolverObject<'a> {
         unsafe { industries_resolver_object_body(&raw mut object.base, args.indus, kind, s) };
         object
     }
+    /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the production group, or
+    /// null.
+    pub(crate) fn resolve_industry_production_sprite_group(&mut self) -> *const SpriteGroup {
+        let common = self.s.shared().sprite_groups();
+        let ro = self.bind();
+        // SAFETY: The object is this caller's, and its spec's file and groups are live.
+        unsafe { ResolverObject::resolve_industry_production_sprite_group(common, ro) }
+    }
+}
+
+impl<'a> ResolverObjectMethods<'a> for IndustriesResolverObject<'a> {
+    fn sprite_groups(&self) -> &'a crate::newgrf_spritegroup::Services {
+        self.s.shared().sprite_groups()
+    }
     /// The record, with the industry's scope bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -1398,21 +1413,8 @@ impl<'a> IndustriesResolverObject<'a> {
         };
         &raw mut self.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = self.s.shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
-    }
-    /// `ResolverObject::Resolve<IndustryProductionSpriteGroup>`: the production group, or
-    /// null.
-    pub(crate) fn resolve_industry_production_sprite_group(&mut self) -> *const SpriteGroup {
-        let common = self.s.shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_industry_production_sprite_group(common, ro) }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base
     }
 }
 /// `IndustriesResolverObject::town_scope` of the Rust-built object `state`, which `bind`
@@ -1610,6 +1612,28 @@ impl<'a> IndustryTileResolverObject<'a> {
         }
         object
     }
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: IndustryRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    pub(crate) fn get_used_random_triggers(&self) -> IndustryRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+    /// `ResolverObject::reseed[scope]`.
+    pub(crate) fn reseed(&self, scope: VarSpriteGroupScope) -> u32 {
+        self.base.base.reseed[usize::from(scope.0)]
+    }
+}
+
+impl<'a> ResolverObjectMethods<'a> for IndustryTileResolverObject<'a> {
+    fn sprite_groups(&self) -> &'a crate::newgrf_spritegroup::Services {
+        self.s.shared().sprite_groups()
+    }
     /// The record, with the tile's and the industry's scopes bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -1630,36 +1654,8 @@ impl<'a> IndustryTileResolverObject<'a> {
         };
         &raw mut self.base.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = self.s.shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
-    }
-    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
-    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: IndustryRandomTriggers) {
-        // SAFETY: The object's own record.
-        unsafe {
-            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
-        }
-    }
-    /// `ResolverObject::ResolveRerandomisation`.
-    pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = self.s.shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
-    }
-    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
-    pub(crate) fn get_used_random_triggers(&self) -> IndustryRandomTriggers {
-        // SAFETY: The object's own record.
-        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
-    }
-    /// `ResolverObject::reseed[scope]`.
-    pub(crate) fn reseed(&self, scope: VarSpriteGroupScope) -> u32 {
-        self.base.base.reseed[usize::from(scope.0)]
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base.base
     }
 }
 /// `IndustryTileResolverObject::GetDebugID`: the local ID of the graphics of the Rust-built
@@ -1972,7 +1968,7 @@ crate::abi::layouts! {
 mod tests {
     use super::{
         IndustriesResolverArgs, IndustriesResolverObject, RegisterSpan, ResolverContext,
-        ResolverServices, ShellHandle, store_psa,
+        ResolverObjectMethods, ResolverServices, ShellHandle, store_psa,
     };
     use crate::industry_type::{IndustryID, IndustryType};
     use crate::industrytype::get_industry_spec;

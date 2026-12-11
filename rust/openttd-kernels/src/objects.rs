@@ -36,7 +36,8 @@ use crate::newgrf_callbacks::{
 use crate::newgrf_object::{ObjectFlag, ObjectFlags};
 use crate::newgrf_spritegroup::{
     NativeResolverObject, NativeScopeResolver, RegisterSpan, ResolverClass, ResolverObject,
-    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, VarSpriteGroupScope,
+    ResolverObjectMethods, ResolverScopes, ScopeClass, ScopeData, ScopeResolver,
+    VarSpriteGroupScope,
 };
 use crate::object_type::{ObjectAnimationTrigger, ObjectAnimationTriggers, ObjectID, ObjectType};
 use crate::openttd::GameMode;
@@ -3114,6 +3115,12 @@ impl ObjectResolverObject {
         object_resolver_object_body(&mut object.base, args.spec, args.obj);
         object
     }
+}
+
+impl ResolverObjectMethods<'static> for ObjectResolverObject {
+    fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
+        table(services().shared).sprite_groups()
+    }
     /// The record, with the object's scope bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -3128,14 +3135,8 @@ impl ObjectResolverObject {
         };
         &raw mut self.base
     }
-    /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = table(services().shared).sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base
     }
 }
 

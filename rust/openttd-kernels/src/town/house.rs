@@ -35,6 +35,7 @@ use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CALLBACK_HOUSEPRODCARGO_END, CallbackID, HouseCallbackMask, HouseCallbackMasks,
 };
 use crate::newgrf_debug::delete_newgrf_inspect_window;
+use crate::newgrf_spritegroup::ResolverObjectMethods;
 use crate::random_func::chance16_i;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Services};
 use crate::settings_type::PlaceHouses;

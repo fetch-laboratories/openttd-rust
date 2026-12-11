@@ -34,8 +34,8 @@ use crate::newgrf_class::{ClassSpec, Registry};
 use crate::newgrf_commons::{CargoGRFFileProps, get_nearby_tile};
 use crate::newgrf_specs::{SpecServices, Specs};
 use crate::newgrf_spritegroup::{
-    RegisterSpan, ResolverClass, ResolverObject, ResolverScopes, ScopeClass, ScopeData,
-    ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
+    RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods, ResolverScopes, ScopeClass,
+    ScopeData, ScopeResolver, SpecializedResolverObject, VarSpriteGroupScope,
 };
 use crate::newgrf_station::{clamp_build_date, commands, stations};
 use crate::road_type::{RoadTramType, RoadType};
@@ -737,6 +737,27 @@ impl RoadStopResolverObject {
         object
     }
 
+    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: StationRandomTriggers) {
+        // SAFETY: The object's own record.
+        unsafe {
+            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
+        }
+    }
+
+    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
+    #[allow(unsafe_code, reason = "the object's own record")]
+    pub(crate) fn get_used_random_triggers(&self) -> StationRandomTriggers {
+        // SAFETY: The object's own record.
+        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
+    }
+}
+
+impl ResolverObjectMethods<'static> for RoadStopResolverObject {
+    fn sprite_groups(&self) -> &'static crate::newgrf_spritegroup::Services {
+        crate::newgrf_station::services().shared().sprite_groups()
+    }
     /// The record, with the road stop's scope bound where the object is now.
     fn bind(&mut self) -> *mut ResolverObject {
         let state = (&raw mut *self).cast::<c_void>();
@@ -751,47 +772,8 @@ impl RoadStopResolverObject {
         };
         &raw mut self.base.base
     }
-
-    /// `ResolverObject::ResolveCallback`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn resolve_callback(&mut self, regs100: RegisterSpan) -> u16 {
-        let common = crate::newgrf_station::services().shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, its spec's file and groups are live, and the
-        // span is the caller's.
-        unsafe { ResolverObject::resolve_callback(common, ro, regs100) }
-    }
-
-    /// `SpecializedResolverObject::SetWaitingRandomTriggers`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn set_waiting_random_triggers(&mut self, triggers: StationRandomTriggers) {
-        // SAFETY: The object's own record.
-        unsafe {
-            SpecializedResolverObject::set_waiting_random_triggers(&raw mut self.base, triggers);
-        }
-    }
-
-    /// `ResolverObject::ResolveRerandomisation`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn resolve_rerandomisation(&mut self) {
-        let common = crate::newgrf_station::services().shared().sprite_groups();
-        let ro = self.bind();
-        // SAFETY: The object is this caller's, and its spec's file and groups are live.
-        unsafe { ResolverObject::resolve_rerandomisation(common, ro) };
-    }
-
-    /// `SpecializedResolverObject::GetUsedRandomTriggers`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn get_used_random_triggers(&self) -> StationRandomTriggers {
-        // SAFETY: The object's own record.
-        unsafe { SpecializedResolverObject::get_used_random_triggers(&raw const self.base) }
-    }
-
-    /// `ResolverObject::GetReseedSum`.
-    #[allow(unsafe_code, reason = "the object's own record")]
-    pub(crate) fn get_reseed_sum(&self) -> u32 {
-        // SAFETY: The object's own record.
-        unsafe { ResolverObject::get_reseed_sum(&raw const self.base.base) }
+    fn resolver_object(&self) -> &ResolverObject {
+        &self.base.base
     }
 }
 
