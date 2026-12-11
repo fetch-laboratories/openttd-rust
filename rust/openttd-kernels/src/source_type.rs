@@ -27,7 +27,7 @@ impl Source {
     #[must_use]
     pub const fn town(id: crate::town_type::TownID) -> Self {
         Self {
-            id: SourceID(id.0),
+            id: SourceID(id.base()),
             r#type: SourceType::Town,
         }
     }
@@ -35,7 +35,7 @@ impl Source {
     #[must_use]
     pub const fn industry(id: crate::industry_type::IndustryID) -> Self {
         Self {
-            id: SourceID(id.0),
+            id: SourceID(id.base()),
             r#type: SourceType::Industry,
         }
     }
@@ -43,13 +43,13 @@ impl Source {
     #[must_use]
     pub fn to_industry_id(self) -> crate::industry_type::IndustryID {
         crate::services_assert::assert_with(|| self.r#type == SourceType::Industry);
-        crate::industry_type::IndustryID(self.id.0)
+        crate::industry_type::IndustryID::from_base(self.id.0)
     }
     /// `Source::ToTownID`, with its assertion that the source is a town.
     #[must_use]
     pub fn to_town_id(self) -> crate::town_type::TownID {
         crate::services_assert::assert_with(|| self.r#type == SourceType::Town);
-        crate::town_type::TownID(self.id.0)
+        crate::town_type::TownID::from_base(self.id.0)
     }
     /// `Source::MakeInvalid`.
     pub const fn make_invalid(&mut self) {
@@ -65,11 +65,11 @@ impl Source {
     pub fn get_news_reference(self) -> crate::news_type::NewsReference {
         match self.r#type {
             SourceType::Industry => crate::news_type::NewsReference::Industry(
-                crate::industry_type::IndustryID(self.id.0),
+                crate::industry_type::IndustryID::from_base(self.id.0),
             ),
-            SourceType::Town => {
-                crate::news_type::NewsReference::Town(crate::town_type::TownID(self.id.0))
-            }
+            SourceType::Town => crate::news_type::NewsReference::Town(
+                crate::town_type::TownID::from_base(self.id.0),
+            ),
             _ => crate::services_assert::not_reached(),
         }
     }

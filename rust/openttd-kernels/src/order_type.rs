@@ -248,19 +248,19 @@ impl DestinationID {
     /// `DestinationID::ToDepotID`.
     #[must_use]
     pub const fn to_depot_id(self) -> crate::depot_type::DepotID {
-        crate::depot_type::DepotID(self.0)
+        crate::depot_type::DepotID::from_base(self.0)
     }
     /// `DestinationID::ToStationID`.
     #[must_use]
     pub const fn to_station_id(self) -> crate::station_type::StationID {
-        crate::station_type::StationID(self.0)
+        crate::station_type::StationID::from_base(self.0)
     }
 }
 
 /// `DestinationID::operator ==(const StationID &station)`.
 impl PartialEq<crate::station_type::StationID> for DestinationID {
     fn eq(&self, station: &crate::station_type::StationID) -> bool {
-        self.0 == station.0
+        self.0 == station.base()
     }
 }
 

@@ -105,12 +105,12 @@ impl Actions {
     /// Stores the `NetworkRecvStatus` the native caller returns.
     pub(crate) fn set_status(self, status: NetworkRecvStatus) {
         unsafe {
-            (*self.0).result = status.0;
+            (*self.0).result = status.to_underlying();
         }
     }
     /// The stored `NetworkRecvStatus`.
     pub(crate) fn status(self) -> NetworkRecvStatus {
-        NetworkRecvStatus(unsafe { (*self.0).result })
+        NetworkRecvStatus::from_underlying(unsafe { (*self.0).result })
     }
     /// Stores `NetworkReceive`'s result.
     pub(crate) fn set_received(self, received: bool) {
@@ -390,5 +390,5 @@ pub unsafe extern "C" fn openttd_rust_network_actions_result(storage: *const Sto
     // The result byte is the ABI form of both result kinds.
     unsafe { Actions::from_storage(storage.cast_mut()) }
         .status()
-        .0
+        .to_underlying()
 }

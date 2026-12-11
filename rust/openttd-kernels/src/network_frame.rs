@@ -113,7 +113,7 @@ pub(crate) fn packet_new(
             socket::base(game),
             s.packet,
             packet_check(s),
-            kind.0,
+            kind.to_underlying(),
             crate::network_config::COMPAT_MTU,
         )
     }
@@ -473,7 +473,7 @@ fn client_game_loop(
                     desync,
                     1,
                     "sync_err: {:08x}; {:02x}",
-                    SignedHex(crate::timer_game_common::economy_date().0),
+                    SignedHex(crate::timer_game_common::economy_date().base()),
                     crate::timer_game_common::economy_date_fract()
                 );
                 debug!(net, 0, "Sync error detected");

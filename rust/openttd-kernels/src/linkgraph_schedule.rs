@@ -117,7 +117,7 @@ const SPAWN_JOIN_TICK: u32 = 21;
 pub(crate) fn queue(s: &Services, lg: *mut Graph) {
     let graphs = s.graphs();
     // SAFETY: The module's contract: a live graph and the live pool.
-    assert_with(|| unsafe { graphs.pool().get(LinkGraphID((graphs.index)(lg))) } == lg);
+    assert_with(|| unsafe { graphs.pool().get(LinkGraphID::from_base((graphs.index)(lg))) } == lg);
     access(|q| q.schedule.push_back(lg));
     witness::hit(witness::SCHEDULE_QUEUE);
 }
@@ -160,12 +160,12 @@ pub(crate) fn run(s: &Services, job: *mut Job) {
     // without the registry's mutable state.
     let classes = crate::cargotype::cargo_spec_get(unsafe { &*s.cargo }, cargo)
         .classes()
-        .0;
+        .base();
     // SAFETY: The module's contract: `job` is live from its spawn to its join.
     unsafe {
         job::run(
             job,
-            CargoClasses(classes),
+            CargoClasses::from_base(classes),
             (s.shared.map_max_x)(),
             (s.shared.map_max_y)(),
         );
@@ -183,7 +183,7 @@ fn spawn_next(s: &Services) {
     };
     let first = next;
     // SAFETY: The module's contract: queued graphs are live.
-    while unsafe { (*next).size() }.0 < 2 {
+    while unsafe { (*next).size() }.base() < 2 {
         next = access(|q| {
             q.schedule.rotate_left(1);
             q.schedule[0]
@@ -195,7 +195,7 @@ fn spawn_next(s: &Services) {
     }
     let graphs = s.graphs();
     // SAFETY: As in `queue`.
-    assert_with(|| unsafe { graphs.pool().get(LinkGraphID((graphs.index)(next))) } == next);
+    assert_with(|| unsafe { graphs.pool().get(LinkGraphID::from_base((graphs.index)(next))) } == next);
     access(|q| q.schedule.pop_front());
     // SAFETY: The module's contract: the job pool's live owner.
     if unsafe { PoolCore::can_allocate(s.job_pool(), 1) } {
@@ -337,10 +337,10 @@ pub(crate) fn on_tick_link_graph(s: &Services, company: &crate::company::Service
     if u32::from(economy_date_fract()) != SPAWN_JOIN_TICK {
         return;
     }
-    let offset = EconomyDate(economy_date().base() % recalc_interval_days(s));
-    if offset == EconomyDate(0) {
+    let offset = EconomyDate::from_base(economy_date().base() % recalc_interval_days(s));
+    if offset == 0 {
         spawn_next(s);
-    } else if offset == EconomyDate(recalc_interval_days(s) / 2) {
+    } else if offset == recalc_interval_days(s) / 2 {
         if !(company.finance.networking)() || (company.network_server)() {
             // SAFETY: The game loop's statement, serialized by the game-state mutex.
             unsafe {
@@ -386,7 +386,7 @@ extern "C" fn openttd_rust_schedule_clear() {
 #[allow(unsafe_code, reason = "exports the shim under its C name")]
 #[unsafe(no_mangle)]
 extern "C" fn openttd_rust_schedule_shift(s: &Services, interval: i32) {
-    shift_dates(s, EconomyDate(interval));
+    shift_dates(s, EconomyDate::from_base(interval));
 }
 /// [`after_load_link_graph_pause_control`] for `AfterLoad_LinkGraphPauseControl`.
 #[allow(unsafe_code, reason = "exports the shim under its C name")]

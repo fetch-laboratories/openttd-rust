@@ -19,7 +19,7 @@ fn install_map() -> (Vec<BaseTileLayout>, Vec<ExtendedTileLayout>) {
     use crate::tile_type::TileType;
     let base: Vec<_> = (0..16_u32)
         .map(|index| BaseTileLayout {
-            kind: TileType::MP_CLEAR.0 << 4,
+            kind: TileType::MP_CLEAR.to_underlying() << 4,
             height: if index == 9 { 5 } else { 2 },
             m2: 0,
             m1: 0,
@@ -74,7 +74,7 @@ fn check_max_height_level_refuses_below_the_highest_tile() {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: crate::company_type::CompanyID::INVALID.0,
+            company: crate::company_type::CompanyID::INVALID.base(),
         }]
     );
     assert!(super::check_max_height_level(&s, 5));

@@ -113,6 +113,7 @@ macro_rules! strong_integer {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub struct $name(pub i32);
         $crate::strong_typedef_type::impl_base!($name, i32);
+        $crate::strong_typedef_type::impl_base_compare!($name, i32);
         impl $name {
             /// `+` with the base integer, in a constant.
             #[must_use]
@@ -976,7 +977,7 @@ pub unsafe extern "C" fn openttd_rust_clock_subsidy_monthly(
 ) -> u8 {
     // SAFETY: The module's contract: the context is the registration's table.
     let c = unsafe { &*context.cast::<crate::subsidy::Services>() };
-    let mut cargo = [0; crate::cargo_type::CargoType::NUM_CARGO.0 as usize];
+    let mut cargo = [0; crate::cargo_type::CargoType::NUM_CARGO.base() as usize];
     // SAFETY: The owner's entry, on the table its registration names.
     unsafe {
         crate::subsidy::openttd_rust_subsidy_monthly(

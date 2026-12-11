@@ -40,7 +40,7 @@ extern "C" fn changed(previous: u8, mode: PauseMode) {
     write!(
         OBSERVATIONS.lock().unwrap().events,
         "change:{previous}:{},",
-        mode.0
+        mode.to_underlying()
     )
     .unwrap();
 }
@@ -66,14 +66,14 @@ fn observe(services: &Services, mode: PauseMode, paused: bool, execute: bool) ->
     } else {
         crate::command_type::DoCommandFlags::EMPTY
     };
-    let success = super::openttd_rust_session_pause_abi(services, flags.0, mode, paused);
+    let success = super::openttd_rust_session_pause_abi(services, flags.base(), mode, paused);
     let observations = OBSERVATIONS.lock().unwrap();
     let events = if observations.events.is_empty() {
         "-"
     } else {
         &observations.events
     };
-    format!("{success} {} {events}", super::pause_mode().0)
+    format!("{success} {} {events}", super::pause_mode().base())
 }
 
 const FINANCE: crate::company::FinanceServices = crate::company::FinanceServices {
@@ -110,7 +110,7 @@ fn pause_input_matrix_matches_original_and_callback_order() {
                 super::set_pause_mode(crate::openttd::PauseModes::from_element(
                     PauseMode::CommandDuringPause,
                 ));
-                let selected = PauseMode(value);
+                let selected = PauseMode::from_underlying(value);
                 let mut output = observe(&services, selected, true, execute);
                 let valid = value < 7 && (network || (value != 2 && value != 4));
                 if valid && execute {
@@ -160,8 +160,8 @@ fn unsafe_unpause_query_passes_the_two_warning_strings() {
     assert_eq!(
         OBSERVATIONS.lock().unwrap().query,
         (
-            encoded(STR_NEWGRF_UNPAUSE_WARNING_TITLE.0),
-            encoded(STR_NEWGRF_UNPAUSE_WARNING.0),
+            encoded(STR_NEWGRF_UNPAUSE_WARNING_TITLE.base()),
+            encoded(STR_NEWGRF_UNPAUSE_WARNING.base()),
         )
     );
 }
@@ -174,7 +174,7 @@ fn error_detail() -> Vec<u8> {
     use crate::news_func::testing::{Param, encoded};
     use crate::table::strings::STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE;
     encoded(
-        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.0,
+        STR_GAME_SAVELOAD_ERROR_FILE_NOT_READABLE.base(),
         &[Param::S(b"opntitle.dat")],
     )
 }
@@ -184,9 +184,9 @@ fn error_title(saving: bool) -> Vec<u8> {
     use crate::table::strings::{STR_ERROR_GAME_LOAD_FAILED, STR_ERROR_GAME_SAVE_FAILED};
     crate::news_func::testing::encoded(
         if saving {
-            STR_ERROR_GAME_SAVE_FAILED.0
+            STR_ERROR_GAME_SAVE_FAILED.base()
         } else {
-            STR_ERROR_GAME_LOAD_FAILED.0
+            STR_ERROR_GAME_LOAD_FAILED.base()
         },
         &[],
     )
@@ -279,7 +279,11 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     let shown = take();
     super::set_game_mode(saved_mode);
     let error = |saving: bool, wl: crate::error::WarningLevel| {
-        crate::news_func::testing::error_message(error_title(saving), error_detail(), wl.0)
+        crate::news_func::testing::error_message(
+            error_title(saving),
+            error_detail(),
+            wl.to_underlying(),
+        )
     };
     let (critical, error_level) = (
         crate::error::WarningLevel::WL_CRITICAL,

@@ -360,15 +360,20 @@ impl Engine {
                 self.frames[top].stage = Stage::Entry(EntryStage::Node);
                 return Some(self.action(READ_PART, slot, 0));
             }
-            EntryStage::Node if is_attribute_widget_part_type(WidgetType(response)) => {
+            EntryStage::Node
+                if is_attribute_widget_part_type(WidgetType::from_underlying(response)) =>
+            {
                 return Some(self.action(ERROR_ATTRIBUTE, slot, 0));
             }
-            EntryStage::Node if WidgetType(response) == WidgetType::WPT_ENDCONTAINER => {
+            EntryStage::Node
+                if WidgetType::from_underlying(response) == WidgetType::WPT_ENDCONTAINER =>
+            {
                 self.frames[top].stage = Stage::Completion(CompletionStage::EndChecked);
                 return Some(self.action(ASSERT_END, slot, 0));
             }
             EntryStage::Node => {
-                self.frames[top].fill = is_container_widget_type(WidgetType(response));
+                self.frames[top].fill =
+                    is_container_widget_type(WidgetType::from_underlying(response));
                 let child = self.allocate_slot();
                 self.frames[top].child = child;
                 self.frames[top].stage = Stage::Entry(EntryStage::Created);
@@ -395,7 +400,9 @@ impl Engine {
                 self.frames[top].stage = Stage::Entry(EntryStage::AttributeType);
                 return Some(self.action(READ_PART, slot, 0));
             }
-            EntryStage::AttributeType if is_attribute_widget_part_type(WidgetType(response)) => {
+            EntryStage::AttributeType
+                if is_attribute_widget_part_type(WidgetType::from_underlying(response)) =>
+            {
                 self.frames[top].stage = Stage::Entry(EntryStage::AttributeApplied);
                 return Some(self.action(APPLY_ATTRIBUTE, self.frames[top].child, 0));
             }
@@ -416,7 +423,9 @@ impl Engine {
                 return Some(self.action(OBSERVE_TYPE, child, 0));
             }
             /* If sub-widget is a container, recursively fill that container. */
-            CompletionStage::ObjectType if is_container_widget_type(WidgetType(response)) => {
+            CompletionStage::ObjectType
+                if is_container_widget_type(WidgetType::from_underlying(response)) =>
+            {
                 self.frames[top].stage = Stage::Completion(CompletionStage::ChildFinished);
                 self.start_tree(child);
             }
@@ -487,8 +496,9 @@ impl Engine {
 #[unsafe(no_mangle)]
 #[allow(unsafe_code, reason = "an export")]
 pub extern "C" fn openttd_rust_widget_part_classify(kind: u8) -> u8 {
-    u8::from(is_attribute_widget_part_type(WidgetType(kind)))
-        | (u8::from(is_container_widget_type(WidgetType(kind))) << 1)
+    u8::from(is_attribute_widget_part_type(WidgetType::from_underlying(
+        kind,
+    ))) | (u8::from(is_container_widget_type(WidgetType::from_underlying(kind))) << 1)
 }
 
 /// `MakeNWidgets`' engine for C++. `trailing_check` is the C++ `WITH_ASSERT` policy, 0 or 1.

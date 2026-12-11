@@ -266,5 +266,5 @@ pub(crate) fn receive_client_auth_response(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_auth_send_response(f: &Services) -> u8 {
-    send_auth_response(f).0
+    send_auth_response(f).to_underlying()
 }

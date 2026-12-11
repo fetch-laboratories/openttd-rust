@@ -229,11 +229,11 @@ fn on_download_complete(s: &Services, cid: ContentID) {
     if !ci.is_null() {
         info_mut(ci).set_state(ContentInfoState::AlreadyHere);
     }
-    notify(|cb| (s.callback_complete)(cb, cid.0));
+    notify(|cb| (s.callback_complete)(cb, cid.base()));
 }
 
 fn new_packet(s: &Services, kind: PacketContentType, limit: usize) -> PacketState {
-    unsafe { packet::new_outgoing(socket(s), s.tcp.packet, check, kind.0, limit) }
+    unsafe { packet::new_outgoing(socket(s), s.tcp.packet, check, kind.to_underlying(), limit) }
 }
 fn send_packet(s: &Services, mut p: PacketState) {
     unsafe { packet::prepare_to_send(&raw mut p, s.tcp.packet, check) };
@@ -282,7 +282,7 @@ fn close_connection(s: &Services) {
 }
 
 fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
-    let kind = PacketContentType(unsafe { packet::recv_uint8(p, s.tcp.packet) });
+    let kind = PacketContentType::from_underlying(unsafe { packet::recv_uint8(p, s.tcp.packet) });
     let quit = unsafe { (s.tcp.packet.has_quit)(socket(s)) };
     match if quit {
         PacketContentType::PACKET_CONTENT_END
@@ -298,7 +298,9 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
         | PacketContentType::PACKET_CONTENT_CLIENT_CONTENT => {
             debug!(
                 net,
-                0, "[tcp/content] Received illegal packet type {}", kind.0
+                0,
+                "[tcp/content] Received illegal packet type {}",
+                kind.to_underlying()
             );
             false
         }
@@ -306,7 +308,9 @@ fn handle_packet(s: &Services, p: *mut PacketState) -> bool {
             if quit {
                 debug!(
                     net,
-                    0, "[tcp/content] Received invalid packet type {}", kind.0
+                    0,
+                    "[tcp/content] Received invalid packet type {}",
+                    kind.to_underlying()
                 );
             } else {
                 debug!(net, 0, "[tcp/content] Received illegal packet");
@@ -402,8 +406,8 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
     }
     let dependency_count = unsafe { packet::recv_uint8(p, packets) };
     for _ in 0..dependency_count {
-        let dependency = ContentID(unsafe { packet::recv_uint32(p, packets) });
-        (s.dependency_push)(ci, dependency.0);
+        let dependency = ContentID::from_base(unsafe { packet::recv_uint32(p, packets) });
+        (s.dependency_push)(ci, dependency.base());
         let parent = info(ci).id();
         with(|c| c.reverse.entry(dependency).or_default().push(parent));
     }
@@ -418,7 +422,7 @@ fn receive_server_info(s: &Services, p: *mut PacketState) -> bool {
         return false;
     }
 
-    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type().0);
+    let proc = (s.get_has_content_proc_for_content_type)(info(ci).r#type().to_underlying());
     if proc.is_null() {
         info_mut(ci).set_state(ContentInfoState::Unselected);
     } else if (s.has_content_proc)(proc, ci, true) {
@@ -503,7 +507,7 @@ fn request_content_list_type(s: &Services, kind: ContentType) {
         PacketContentType::PACKET_CONTENT_CLIENT_INFO_LIST,
         crate::network_config::COMPAT_MTU,
     );
-    p.send_uint8(kind.0, check);
+    p.send_uint8(kind.to_underlying(), check);
     p.send_uint32(0xffff_ffff, check);
     p.send_uint8(1, check);
     p.send_string(b"vanilla", check);
@@ -527,7 +531,7 @@ fn request_content_list_ids(s: &Services, content_ids: &[ContentID]) {
         #[allow(clippy::cast_possible_truncation)]
         p.send_uint16(chunk.len() as u16, check);
         for &id in chunk {
-            p.send_uint32(id.0, check);
+            p.send_uint32(id.base(), check);
         }
         send_packet(s, p);
     }
@@ -626,7 +630,7 @@ fn download_selected_content(s: &Services, files: &mut u32, bytes: &mut u32, fal
 fn download_selected_content_http(s: &Services, content: &[ContentID]) {
     let mut content_request = String::new();
     for id in content {
-        let _ = writeln!(content_request, "{}", id.0);
+        let _ = writeln!(content_request, "{}", id.base());
     }
 
     with(|c| c.http_response_index = -1);
@@ -645,7 +649,7 @@ fn download_selected_content_fallback(s: &Services, content: &[ContentID]) {
         #[allow(clippy::cast_possible_truncation)]
         p.send_uint16(chunk.len() as u16, check);
         for &id in chunk {
-            p.send_uint32(id.0, check);
+            p.send_uint32(id.base(), check);
         }
         send_packet(s, p);
     }
@@ -1126,7 +1130,7 @@ fn reverse_lookup_tree_dependency(child: *mut ContentInfo) -> Vec<*mut ContentIn
 fn dependency_at(s: &Services, ci: *const ContentInfo, index: usize) -> Option<ContentID> {
     let span = (s.dependencies)(ci);
     // SAFETY: The native vector is live and unmodified for this read.
-    (index < span.size).then(|| ContentID(unsafe { *span.data.add(index) }))
+    (index < span.size).then(|| ContentID::from_base(unsafe { *span.data.add(index) }))
 }
 
 fn check_dependency_state(s: &Services, ci: *mut ContentInfo) {
@@ -1308,7 +1312,7 @@ pub extern "C" fn openttd_rust_content_send_receive(s: &Services) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_request_type(s: &Services, kind: u8) {
-    request_content_list_type(s, ContentType(kind));
+    request_content_list_type(s, ContentType::from_underlying(kind));
 }
 
 /// # Safety
@@ -1353,12 +1357,12 @@ pub extern "C" fn openttd_rust_content_request_queued(s: &Services) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_select(s: &Services, cid: u32) {
-    select(s, ContentID(cid));
+    select(s, ContentID::from_base(cid));
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_content_unselect(s: &Services, cid: u32) {
-    unselect(s, ContentID(cid));
+    unselect(s, ContentID::from_base(cid));
 }
 
 #[unsafe(no_mangle)]

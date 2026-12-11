@@ -278,9 +278,10 @@ pub(crate) fn join_end(s: &Services, f: &FrameServices) {
     (s.remember_joined_server)((s.join_connection)());
     debug!(net, 9, "status = CONNECTING");
     unsafe {
-        f.client
-            .join_status
-            .write(crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING.0);
+        f.client.join_status.write(
+            crate::network_internal::NetworkJoinStatus::NETWORK_JOIN_STATUS_CONNECTING
+                .to_underlying(),
+        );
     };
     (f.client.show_join_window)();
     (s.create_client_connecter)();
@@ -326,15 +327,16 @@ fn connect_game(
         "NetworkClientConnectGame(): connection_string={}",
         Bytes(unsafe { connection_string.bytes() })
     );
-    let mut join_as = default_company;
-    (s.parse_connection)(connection_string, &raw mut join_as.0, resolved);
+    // The native parser writes the company through a pointer to its base integer.
+    let mut join_as = default_company.base();
+    (s.parse_connection)(connection_string, &raw mut join_as, resolved);
     if !(session.network_available)() {
         return false;
     }
     if !(s.validate_client_name)() {
         return false;
     }
-    (s.set_join_info)(resolved, join_as.0, join_server_password);
+    (s.set_join_info)(resolved, join_as, join_server_password);
     if crate::session::game_mode() == GameMode::GM_MENU {
         /* From the menu we can immediately continue with the actual join. */
         join_game(s, f, work);
@@ -428,7 +430,9 @@ pub(crate) fn server_start_after_close(
     (s.set_networking)(true);
     crate::network_frame::server_started();
     unsafe {
-        f.client.own_client_id.write(ClientID::CLIENT_ID_SERVER.0);
+        f.client
+            .own_client_id
+            .write(ClientID::CLIENT_ID_SERVER.to_underlying());
         f.connection.clients_connected.write(0);
     }
     init_game_info(s, f, session);
@@ -469,7 +473,7 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
     } else {
         let company_services = f.command.company;
         let id = crate::company::get_first_playable_company_id(company_services);
-        let company = if (company_services.shared.company_valid)(id.0) {
+        let company = if (company_services.shared.company_valid)(id.base()) {
             (company_services.identity.company)(id)
         } else {
             std::ptr::null_mut()
@@ -479,7 +483,10 @@ pub(crate) fn on_game_start(s: &Services, f: &FrameServices, session: &SessionSe
             ClientID::CLIENT_ID_SERVER,
         );
         if !company.is_null() && !info.is_null() {
-            (s.set_info_company)(info.as_ptr(), (company_services.identity.index)(company).0);
+            (s.set_info_company)(
+                info.as_ptr(),
+                (company_services.identity.index)(company).base(),
+            );
             /*
              * If the company has not been named yet, the company was just started.
              * Otherwise it would have gotten a name already, so announce it as a new company.
@@ -578,7 +585,7 @@ pub extern "C" fn openttd_rust_network_connect_game(
         session,
         ConnectGame {
             connection_string: connection,
-            default_company: CompanyID(company),
+            default_company: CompanyID::from_base(company),
             join_server_password: password,
             resolved,
         },

@@ -203,7 +203,13 @@ pub unsafe extern "C" fn openttd_rust_bitmap_set(
     // SAFETY: the module contract: `shared` is the process-lifetime shared table.
     let map = unsafe { &*shared }.map();
     // SAFETY: the module contract: a live bitmap with no other borrow.
-    unsafe { (*bitmap).set_tile(TileIndex(tile), map, crate::services_assert::native_check) };
+    unsafe {
+        (*bitmap).set_tile(
+            TileIndex::from_base(tile),
+            map,
+            crate::services_assert::native_check,
+        )
+    };
 }
 /// Native `HasTile`.
 /// # Safety
@@ -222,7 +228,11 @@ pub unsafe extern "C" fn openttd_rust_bitmap_has_abi(
     let map = unsafe { &*shared }.map();
     // SAFETY: the module contract: a live bitmap with no mutable borrow.
     u8::from(unsafe {
-        (*bitmap).has_tile(TileIndex(tile), map, crate::services_assert::native_check)
+        (*bitmap).has_tile(
+            TileIndex::from_base(tile),
+            map,
+            crate::services_assert::native_check,
+        )
     })
 }
 
@@ -246,8 +256,8 @@ mod tests {
         let mut b = BitmapTileArea::new();
         b.initialize_rect(2, 3, 4, 5, m);
         assert_eq!(
-            (b.area.tile.0, b.area.w, b.area.h),
-            (m.tile_xy(2, 3).0, 3, 3)
+            (b.area.tile.base(), b.area.w, b.area.h),
+            (m.tile_xy(2, 3).base(), 3, 3)
         );
         // `Index(w, h) == w * (h + 1)`.
         assert_eq!(b.data.len(), 12);

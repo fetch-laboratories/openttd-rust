@@ -21,7 +21,7 @@ use crate::session::{Frame, Services as SessionServices};
 /// used as a history to print them onscreen.
 pub(crate) fn iconsole_print(colour_code: TextColour, string: &[u8]) {
     (crate::news_func::services().iconsole_print)(
-        colour_code.0,
+        colour_code.to_underlying(),
         ByteSpan {
             data: string.as_ptr(),
             size: string.len(),

@@ -60,27 +60,29 @@ pub(crate) fn map_read_probe(
 ) -> bool {
     for pass in 0..2 {
         let mut expected = MapLeafOracle::default();
-        observe(tile.0, &raw mut expected);
+        observe(tile.base(), &raw mut expected);
         let (slope, z) = world.tile_slope_z(tile);
-        if u32::from(slope.0) != expected.slope || z != expected.z {
+        if u32::from(slope.to_underlying()) != expected.slope || z != expected.z {
             return false;
         }
         let (x, y) = world.size();
         if crate::tile_map::get_tile_z(&world.types, tile, x, y) != Some(expected.tile_z)
-            || crate::tile_map::get_tropic_zone(&world.types, tile).map(|zone| u32::from(zone.0))
+            || crate::tile_map::get_tropic_zone(&world.types, tile)
+                .map(|zone| u32::from(zone.to_underlying()))
                 != Some(expected.tropic_zone)
         {
             return false;
         }
         if world.is_tile_type(tile, TileType::MP_CLEAR)
-            && crate::clear_map::get_clear_ground(&world.types, tile).map(|g| u32::from(g.0))
+            && crate::clear_map::get_clear_ground(&world.types, tile)
+                .map(|g| u32::from(g.to_underlying()))
                 != Some(expected.clear_ground)
         {
             return false;
         }
         let kind = world.kind(tile);
         if kind == TileType::MP_WATER
-            && (u32::from(world.get_water_class(tile).0) != expected.water_class
+            && (u32::from(world.get_water_class(tile).to_underlying()) != expected.water_class
                 || u32::from(world.is_coast(tile)) != expected.coast
                 || u32::from(
                     world.asserted(|m| crate::water_map::is_non_flooding_water_tile(m, tile)),
@@ -92,12 +94,19 @@ pub(crate) fn map_read_probe(
             return false;
         }
         if expected.normal_road != 0
-            && (u32::from(world.get_disallowed_road_directions(tile).0) != expected.directions
+            && (u32::from(world.get_disallowed_road_directions(tile).to_underlying())
+                != expected.directions
                 || u32::from(world.has_road_works(tile)) != expected.works
-                || u32::from(world.get_road_bits(tile, RoadTramType::RTT_ROAD).0)
-                    != expected.road_bits
-                || u32::from(world.get_road_bits(tile, RoadTramType::RTT_TRAM).0)
-                    != expected.tram_bits)
+                || u32::from(
+                    world
+                        .get_road_bits(tile, RoadTramType::RTT_ROAD)
+                        .to_underlying(),
+                ) != expected.road_bits
+                || u32::from(
+                    world
+                        .get_road_bits(tile, RoadTramType::RTT_TRAM)
+                        .to_underlying(),
+                ) != expected.tram_bits)
         {
             return false;
         }
@@ -109,7 +118,7 @@ pub(crate) fn map_read_probe(
         {
             return false;
         }
-        if u32::from(kind.0) != expected.tile_type {
+        if u32::from(kind.to_underlying()) != expected.tile_type {
             return false;
         }
         if crate::road_map::may_have_road(&world.types, tile).map(u32::from)
@@ -119,7 +128,7 @@ pub(crate) fn map_read_probe(
         }
         let station = crate::station_map::get_station_type(&world.types, tile);
         if kind == TileType::MP_STATION {
-            if station.map(|t| u32::from(t.0)) != Some(expected.station_type) {
+            if station.map(|t| u32::from(t.to_underlying())) != Some(expected.station_type) {
                 return false;
             }
         } else if world.types.assertions() == station.is_some() {
@@ -145,7 +154,7 @@ pub(crate) fn map_read_probe(
             return false;
         }
         if pass == 0 {
-            mutate(tile.0);
+            mutate(tile.base());
         }
     }
     true

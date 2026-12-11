@@ -169,7 +169,7 @@ impl LinkGraphJob {
     #[allow(unsafe_code, reason = "projects one member of a live job record")]
     pub(crate) fn join_date(job: *const Self) -> EconomyDate {
         // SAFETY: As in `is_job_completed`.
-        EconomyDate(unsafe { &(*job).join_date }.load(Ordering::Relaxed))
+        EconomyDate::from_base(unsafe { &(*job).join_date }.load(Ordering::Relaxed))
     }
 
     /// `LinkGraphJob::ShiftJoinDate`: change the join date on date cheating.
@@ -180,7 +180,7 @@ impl LinkGraphJob {
         // SAFETY: As in `is_job_completed`.
         let join_date = unsafe { &(*job).join_date };
         join_date.store(
-            (EconomyDate(join_date.load(Ordering::Relaxed)) + interval).base(),
+            (EconomyDate::from_base(join_date.load(Ordering::Relaxed)) + interval).base(),
             Ordering::Relaxed,
         );
     }
@@ -218,7 +218,11 @@ pub unsafe extern "C" fn openttd_rust_linkgraph_job_new(
         LinkGraphJob::new_empty(settings)
     } else {
         // SAFETY: This function's contract.
-        LinkGraphJob::new(unsafe { &*graph }, LinkGraphID(graph_index), settings)
+        LinkGraphJob::new(
+            unsafe { &*graph },
+            LinkGraphID::from_base(graph_index),
+            settings,
+        )
     };
     Box::into_raw(Box::new(job))
 }
@@ -324,18 +328,18 @@ impl<'g> NodeAnnotation<'g> {
 
     /// `NodeAnnotation::DemandTo`: get the transport demand between end the points of the edge.
     pub(crate) fn demand_to(&self, to: NodeID) -> u32 {
-        self.demands[usize::from(to.0)].demand
+        self.demands[usize::from(to.base())].demand
     }
 
     /// `NodeAnnotation::UnsatisfiedDemandTo`: get the transport demand that hasn't been
     /// satisfied by flows, yet.
     pub(crate) fn unsatisfied_demand_to(&self, to: NodeID) -> u32 {
-        self.demands[usize::from(to.0)].unsatisfied_demand
+        self.demands[usize::from(to.base())].unsatisfied_demand
     }
 
     /// `NodeAnnotation::SatisfyDemandTo`: satisfy some demand.
     pub(crate) fn satisfy_demand_to(&mut self, to: NodeID, demand: u32) {
-        let annotation = &mut self.demands[usize::from(to.0)];
+        let annotation = &mut self.demands[usize::from(to.base())];
         assert_with(|| demand <= annotation.unsatisfied_demand);
         annotation.unsatisfied_demand = annotation.unsatisfied_demand.wrapping_sub(demand);
     }
@@ -344,7 +348,7 @@ impl<'g> NodeAnnotation<'g> {
     /// edge.
     pub(crate) fn deliver_supply(&mut self, to: NodeID, amount: u32) {
         self.undelivered_supply = self.undelivered_supply.wrapping_sub(amount);
-        let annotation = &mut self.demands[usize::from(to.0)];
+        let annotation = &mut self.demands[usize::from(to.base())];
         annotation.demand = annotation.demand.wrapping_add(amount);
         annotation.unsatisfied_demand = annotation.unsatisfied_demand.wrapping_add(amount);
     }
@@ -568,12 +572,12 @@ impl<'g> Job<'g> {
     /// them. This is done after the constructor so that we can do it in the calculation thread
     /// without delaying the main game.
     pub(crate) fn init(&mut self) {
-        let size = usize::from(self.size().0);
+        let size = usize::from(self.size().base());
         self.nodes.reserve(size);
         for i in 0..size {
             self.nodes.push(NodeAnnotation::new(
                 &self.link_graph.nodes[i],
-                usize::from(self.link_graph.size().0),
+                usize::from(self.link_graph.size().base()),
             ));
         }
     }
@@ -608,7 +612,7 @@ impl<'g> Job<'g> {
 
     /// `LinkGraphJob::operator[]`: get a node abstraction with the specified id.
     pub(crate) fn node(&mut self, num: NodeID) -> &mut NodeAnnotation<'g> {
-        &mut self.nodes[usize::from(num.0)]
+        &mut self.nodes[usize::from(num.base())]
     }
 }
 
@@ -761,16 +765,16 @@ mod tests {
                 demand_distance: 100,
                 short_path_saturation: 80,
             };
-            graph.cargo = crate::cargo_type::CargoType(0);
+            graph.cargo = crate::cargo_type::CargoType::from_base(0);
             graph.init(2);
             graph.nodes[0].supply = 10;
-            graph.nodes[0].station = StationID(12);
-            graph.nodes[0].xy = TileIndex(129);
+            graph.nodes[0].station = StationID::from_base(12);
+            graph.nodes[0].xy = TileIndex::from_base(129);
             graph.nodes[1].demand = 1;
-            graph.nodes[1].station = StationID(24);
-            graph.nodes[1].xy = TileIndex(132);
+            graph.nodes[1].station = StationID::from_base(24);
+            graph.nodes[1].xy = TileIndex::from_base(132);
             graph.nodes[0].add_edge(
-                NodeID(1),
+                NodeID::from_base(1),
                 20,
                 0,
                 0,
@@ -778,7 +782,7 @@ mod tests {
             );
             let job = Box::into_raw(Box::new(LinkGraphJob::new(
                 &graph,
-                LinkGraphID(42),
+                LinkGraphID::from_base(42),
                 settings,
             )));
             unsafe {
@@ -789,7 +793,11 @@ mod tests {
             // worker's graph, edge or settings snapshot.
             graph.nodes[0].supply = 999;
             graph.nodes.resize_with(200, || {
-                super::super::live::BaseNode::new(TileIndex(0), StationID(0), 0)
+                super::super::live::BaseNode::new(
+                    TileIndex::from_base(0),
+                    StationID::from_base(0),
+                    0,
+                )
             });
             drop(graph);
             settings.distribution_pax = DistributionType::DT_MANUAL;
@@ -815,10 +823,10 @@ mod tests {
                 if !abort {
                     assert_eq!((*job).edge_flows.as_slice(), [10]);
                     for node in &(*job).nodes {
-                        let flow = (*node.flows).find(StationID(12)).unwrap();
+                        let flow = (*node.flows).find(StationID::from_base(12)).unwrap();
                         assert_eq!(
                             flow.get_shares().first_key_value(),
-                            Some((&10, &StationID(24)))
+                            Some((&10, &StationID::from_base(24)))
                         );
                     }
                 }

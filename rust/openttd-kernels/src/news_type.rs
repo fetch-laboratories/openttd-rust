@@ -187,12 +187,12 @@ impl NewsReference {
     pub fn record(self) -> NewsReferenceRecord {
         let (index, value) = match self {
             Self::None => (0, 0),
-            Self::Tile(tile) => (1, tile.0),
-            Self::Vehicle(vehicle) => (2, vehicle.0),
-            Self::Station(station) => (3, u32::from(station.0)),
-            Self::Industry(industry) => (4, u32::from(industry.0)),
-            Self::Town(town) => (5, u32::from(town.0)),
-            Self::Engine(engine) => (6, u32::from(engine.0)),
+            Self::Tile(tile) => (1, tile.base()),
+            Self::Vehicle(vehicle) => (2, vehicle.base()),
+            Self::Station(station) => (3, u32::from(station.base())),
+            Self::Industry(industry) => (4, u32::from(industry.base())),
+            Self::Town(town) => (5, u32::from(town.base())),
+            Self::Engine(engine) => (6, u32::from(engine.base())),
         };
         NewsReferenceRecord { value, index }
     }
@@ -223,7 +223,7 @@ impl CompanyNewsInformation {
         other: Option<*const crate::company_type::OpenTTDCompany>,
     ) -> Self {
         Self((crate::news_func::services().company_news_information)(
-            title.0,
+            title.base(),
             c,
             other.unwrap_or(std::ptr::null()),
         ))

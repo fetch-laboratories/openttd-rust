@@ -369,17 +369,17 @@ pub(crate) fn add_industry_news_item(
 /// `DeleteVehicleNews`: remove news regarding given vehicle; `AdviceType::Invalid`, the
 /// original's default, removes all of them.
 pub(crate) fn delete_vehicle_news(vid: VehicleID, advice_type: AdviceType) {
-    (services().delete_vehicle_news)(vid.0, advice_type.0);
+    (services().delete_vehicle_news)(vid.base(), advice_type.to_underlying());
 }
 
 /// `DeleteStationNews`: remove news regarding given station.
 pub(crate) fn delete_station_news(sid: StationID) {
-    (services().delete_station_news)(sid.0);
+    (services().delete_station_news)(sid.base());
 }
 
 /// `DeleteIndustryNews`: remove news regarding given industry.
 pub(crate) fn delete_industry_news(iid: IndustryID) {
-    (services().delete_industry_news)(iid.0);
+    (services().delete_industry_news)(iid.base());
 }
 
 /// Recording news, string and script event tables shared by the tests of every caller.
@@ -525,16 +525,20 @@ pub(crate) mod testing {
         let value = record.value;
         match record.index {
             0 => R::None,
-            1 => R::Tile(crate::tile_type::TileIndex(value)),
-            2 => R::Vehicle(crate::vehicle_type::VehicleID(value)),
-            3 => R::Station(crate::station_type::StationID(
+            1 => R::Tile(crate::tile_type::TileIndex::from_base(value)),
+            2 => R::Vehicle(crate::vehicle_type::VehicleID::from_base(value)),
+            3 => R::Station(crate::station_type::StationID::from_base(
                 u16::try_from(value).unwrap(),
             )),
-            4 => R::Industry(crate::industry_type::IndustryID(
+            4 => R::Industry(crate::industry_type::IndustryID::from_base(
                 u16::try_from(value).unwrap(),
             )),
-            5 => R::Town(crate::town_type::TownID(u16::try_from(value).unwrap())),
-            6 => R::Engine(crate::engine_type::EngineID(u16::try_from(value).unwrap())),
+            5 => R::Town(crate::town_type::TownID::from_base(
+                u16::try_from(value).unwrap(),
+            )),
+            6 => R::Engine(crate::engine_type::EngineID::from_base(
+                u16::try_from(value).unwrap(),
+            )),
             _ => unreachable!(),
         }
     }
@@ -715,7 +719,7 @@ pub(crate) mod testing {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: crate::company_type::CompanyID::INVALID.0,
+            company: crate::company_type::CompanyID::INVALID.base(),
         }
     }
     static NEWS: Services = Services {
@@ -816,7 +820,7 @@ mod tests {
     use crate::vehicle_type::VehicleID;
 
     fn headline() -> crate::strings_type::EncodedString {
-        crate::strings_func::get_encoded_string(StringID(7), &[])
+        crate::strings_func::get_encoded_string(StringID::from_base(7), &[])
     }
     fn news(
         r#type: NewsType,
@@ -846,31 +850,43 @@ mod tests {
         super::add_vehicle_news_item(
             &headline(),
             NewsType::ArrivalOther,
-            VehicleID(5),
-            StationID(9),
+            VehicleID::from_base(5),
+            StationID::from_base(9),
         );
         super::add_vehicle_news_item(
             &headline(),
             NewsType::ArrivalCompany,
-            VehicleID(5),
+            VehicleID::from_base(5),
             StationID::INVALID,
         );
-        super::add_vehicle_advice_news_item(AdviceType::VehicleWaiting, &headline(), VehicleID(6));
-        super::add_tile_news_item(&headline(), NewsType::Accident, TileIndex(77), StationID(3));
+        super::add_vehicle_advice_news_item(
+            AdviceType::VehicleWaiting,
+            &headline(),
+            VehicleID::from_base(6),
+        );
+        super::add_tile_news_item(
+            &headline(),
+            NewsType::Accident,
+            TileIndex::from_base(77),
+            StationID::from_base(3),
+        );
         super::add_tile_news_item(
             &headline(),
             NewsType::IndustryOpen,
-            TileIndex(78),
+            TileIndex::from_base(78),
             StationID::INVALID,
         );
         super::add_industry_news_item(
             &headline(),
             NewsType::IndustryClose,
-            crate::industry_type::IndustryID(4),
+            crate::industry_type::IndustryID::from_base(4),
         );
-        super::delete_vehicle_news(VehicleID(5), AdviceType::AircraftDestinationTooFar);
-        super::delete_station_news(StationID(3));
-        super::delete_industry_news(crate::industry_type::IndustryID(4));
+        super::delete_vehicle_news(
+            VehicleID::from_base(5),
+            AdviceType::AircraftDestinationTooFar,
+        );
+        super::delete_station_news(StationID::from_base(3));
+        super::delete_industry_news(crate::industry_type::IndustryID::from_base(4));
         assert_eq!(
             take(),
             [
@@ -878,15 +894,15 @@ mod tests {
                     NewsType::ArrivalOther,
                     NewsStyle::Thin,
                     &thin,
-                    NewsReference::Vehicle(VehicleID(5)),
-                    NewsReference::Station(StationID(9)),
+                    NewsReference::Vehicle(VehicleID::from_base(5)),
+                    NewsReference::Station(StationID::from_base(9)),
                     AdviceType::Invalid
                 ),
                 news(
                     NewsType::ArrivalCompany,
                     NewsStyle::Thin,
                     &thin,
-                    NewsReference::Vehicle(VehicleID(5)),
+                    NewsReference::Vehicle(VehicleID::from_base(5)),
                     NewsReference::None,
                     AdviceType::Invalid
                 ),
@@ -894,7 +910,7 @@ mod tests {
                     NewsType::Advice,
                     NewsStyle::Small,
                     &[NewsFlag::InColour, NewsFlag::VehicleParam0],
-                    NewsReference::Vehicle(VehicleID(6)),
+                    NewsReference::Vehicle(VehicleID::from_base(6)),
                     NewsReference::None,
                     AdviceType::VehicleWaiting
                 ),
@@ -902,15 +918,15 @@ mod tests {
                     NewsType::Accident,
                     NewsStyle::Thin,
                     &thin,
-                    NewsReference::Tile(TileIndex(77)),
-                    NewsReference::Station(StationID(3)),
+                    NewsReference::Tile(TileIndex::from_base(77)),
+                    NewsReference::Station(StationID::from_base(3)),
                     AdviceType::Invalid
                 ),
                 news(
                     NewsType::IndustryOpen,
                     NewsStyle::Thin,
                     &thin,
-                    NewsReference::Tile(TileIndex(78)),
+                    NewsReference::Tile(TileIndex::from_base(78)),
                     NewsReference::None,
                     AdviceType::Invalid
                 ),
@@ -918,7 +934,7 @@ mod tests {
                     NewsType::IndustryClose,
                     NewsStyle::Thin,
                     &thin,
-                    NewsReference::Industry(crate::industry_type::IndustryID(4)),
+                    NewsReference::Industry(crate::industry_type::IndustryID::from_base(4)),
                     NewsReference::None,
                     AdviceType::Invalid
                 ),
@@ -933,11 +949,13 @@ mod tests {
     #[test]
     fn strings_encode_and_format_through_the_table() {
         take();
-        let name =
-            crate::strings_func::get_string(StringID(0x55), [StringParameterData::Integer(3)]);
+        let name = crate::strings_func::get_string(
+            StringID::from_base(0x55),
+            [StringParameterData::Integer(3)],
+        );
         assert_eq!(name, super::testing::formatted(0x55, &[3]));
         let headline = crate::strings_func::get_encoded_string(
-            StringID(0x1234),
+            StringID::from_base(0x1234),
             &[
                 StringParameterData::Integer(0xAB),
                 StringParameterData::String(&name),
@@ -956,7 +974,7 @@ mod tests {
         take();
         let inner = encoded(1, &[]);
         crate::strings_func::get_encoded_string(
-            StringID(2),
+            StringID::from_base(2),
             &[StringParameterData::String(&inner)],
         );
         assert_eq!(take(), [Effect::AssertEncoded(0xE001, 3)]);

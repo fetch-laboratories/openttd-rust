@@ -156,37 +156,37 @@ crate::strong_typedef_type::impl_base!(WindowNumber, i32);
 
 impl From<CompanyID> for WindowNumber {
     fn from(value: CompanyID) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.base()))
     }
 }
 
 impl From<DestType> for WindowNumber {
     fn from(value: DestType) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.to_underlying()))
     }
 }
 
 impl From<IndustryID> for WindowNumber {
     fn from(value: IndustryID) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.base()))
     }
 }
 
 impl From<LeagueTableID> for WindowNumber {
     fn from(value: LeagueTableID) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.base()))
     }
 }
 
 impl From<StationID> for WindowNumber {
     fn from(value: StationID) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.base()))
     }
 }
 
 impl From<TileIndex> for WindowNumber {
     fn from(value: TileIndex) -> Self {
-        Self(value.0.cast_signed())
+        Self(value.base().cast_signed())
     }
 }
 
@@ -198,19 +198,19 @@ impl From<WindowNumberEnum> for WindowNumber {
 
 impl From<TownID> for WindowNumber {
     fn from(value: TownID) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.base()))
     }
 }
 
 impl From<VehicleID> for WindowNumber {
     fn from(value: VehicleID) -> Self {
-        Self(value.0.cast_signed())
+        Self(value.base().cast_signed())
     }
 }
 
 impl From<VehicleType> for WindowNumber {
     fn from(value: VehicleType) -> Self {
-        Self(i32::from(value.0))
+        Self(i32::from(value.to_underlying()))
     }
 }
 

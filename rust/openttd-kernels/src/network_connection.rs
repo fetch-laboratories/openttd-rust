@@ -142,7 +142,7 @@ impl ClientInfo {
         shared: &crate::services::Services,
         client_id: ClientID,
     ) -> Self {
-        Self((shared.network_client_info)(client_id.0))
+        Self((shared.network_client_info)(client_id.to_underlying()))
     }
 
     pub(crate) fn is_null(self) -> bool {
@@ -159,7 +159,7 @@ impl ClientInfo {
     /// # Safety
     /// The handle is not null and its record is live.
     pub(crate) unsafe fn client_id(self, s: &Services) -> ClientID {
-        ClientID((s.client_id)(self.0))
+        ClientID::from_underlying((s.client_id)(self.0))
     }
 
     /// `ci->client_playas`.
@@ -167,7 +167,7 @@ impl ClientInfo {
     /// # Safety
     /// The handle is not null and its record is live.
     pub(crate) unsafe fn client_playas(self, s: &Services) -> CompanyID {
-        CompanyID((s.client_playas)(self.0))
+        CompanyID::from_base((s.client_playas)(self.0))
     }
 
     /// `ci->client_name`.
@@ -240,7 +240,7 @@ fn network_count_active_clients(f: &FrameServices) -> u32 {
         }
         if !(f.command.company.shared.company_valid)(
             // SAFETY: An active client's socket has its client info, as the original assumes.
-            unsafe { ClientInfo::get_info(s, client.socket).client_playas(s) }.0,
+            unsafe { ClientInfo::get_info(s, client.socket).client_playas(s) }.base(),
         ) {
             continue;
         }
@@ -350,9 +350,9 @@ pub(crate) fn send_welcome(
         }
     }
     /* Also send the info of the server */
-    NetworkRecvStatus((s.send_client_info)(
+    NetworkRecvStatus::from_underlying((s.send_client_info)(
         socket::server(socket),
-        (f.command.company.shared.network_client_info)(ClientID::CLIENT_ID_SERVER.0),
+        (f.command.company.shared.network_client_info)(ClientID::CLIENT_ID_SERVER.to_underlying()),
     ))
 }
 
@@ -539,9 +539,9 @@ fn transfer_to_network_queue(
             break;
         }
         let record = (f.tcp.packet_record)(packet);
-        last_packet =
-            PacketGameType(unsafe { packet::get_type(record, f.packet, packet_check(f)) })
-                == PacketGameType::PACKET_SERVER_MAP_DONE;
+        last_packet = PacketGameType::from_underlying(unsafe {
+            packet::get_type(record, f.packet, packet_check(f))
+        }) == PacketGameType::PACKET_SERVER_MAP_DONE;
         unsafe {
             packet::prepare_to_send(record, f.packet, packet_check(f));
         }
@@ -665,7 +665,12 @@ pub(crate) fn receive_map_ok(
             b"",
             StringParameterData::Integer(u64::from((f.dispatch.client_id)(socket))),
         );
-        invalidate_window_data(WindowClass::WC_CLIENT_LIST, WindowNumber(0), 0, false);
+        invalidate_window_data(
+            WindowClass::WC_CLIENT_LIST,
+            WindowNumber::from_base(0),
+            0,
+            false,
+        );
 
         debug!(
             net,
@@ -707,14 +712,18 @@ pub(crate) fn receive_map_ok(
                     socket::server(client.socket),
                     (s.info)(socket::server(socket)),
                 );
-                send_join(f, client.socket, ClientID((f.dispatch.client_id)(socket)));
+                send_join(
+                    f,
+                    client.socket,
+                    ClientID::from_underlying((f.dispatch.client_id)(socket)),
+                );
             }
         }
 
         (s.admin_joined)(socket::server(socket));
 
         /* also update the new client with our max values */
-        return NetworkRecvStatus((s.send_config)(socket::server(socket)));
+        return NetworkRecvStatus::from_underlying((s.send_config)(socket::server(socket)));
     }
 
     /* Wrong status for this packet, give a warning to client, and close connection */
@@ -771,7 +780,7 @@ pub(crate) fn send_newgrf_check(
             socket::base(socket),
             f.packet,
             packet_check(f),
-            PacketGameType::PACKET_SERVER_CHECK_NEWGRFS.0,
+            PacketGameType::PACKET_SERVER_CHECK_NEWGRFS.to_underlying(),
             crate::network_config::TCP_MTU,
         )
     };
@@ -860,7 +869,7 @@ pub(crate) fn receive_game_info(
         "client[{}] Receive_CLIENT_GAME_INFO()",
         (f.dispatch.client_id)(socket)
     );
-    NetworkRecvStatus((s.send_game_info)(socket::server(socket)))
+    NetworkRecvStatus::from_underlying((s.send_game_info)(socket::server(socket)))
 }
 
 /// An empty `std::string_view` reason.
@@ -878,16 +887,16 @@ pub(crate) fn next_client_id() -> ClientID {
     // The native ClientID increment wraps without resetting when the server restarts.
     unsafe {
         let id = NETWORK_CLIENT_ID.get().read();
-        NETWORK_CLIENT_ID
-            .get()
-            .write(ClientID(id.0.wrapping_add(1)));
+        NETWORK_CLIENT_ID.get().write(ClientID::from_underlying(
+            id.to_underlying().wrapping_add(1),
+        ));
         id
     }
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_network_next_client_id() -> u32 {
-    next_client_id().0
+    next_client_id().to_underlying()
 }
 
 /// `ServerNetworkGameSocketHandler::Receive_CLIENT_JOIN`.
@@ -995,7 +1004,7 @@ pub(crate) fn receive_identify(
         client_name,
         crate::network_config::NETWORK_CLIENT_NAME_LENGTH,
     );
-    let mut playas = CompanyID(unsafe { packet::recv_uint8(p, f.packet) });
+    let mut playas = CompanyID::from_base(unsafe { packet::recv_uint8(p, f.packet) });
 
     if crate::network_frame::socket_has_quit(f, socket) {
         return NetworkRecvStatus::NETWORK_RECV_STATUS_CLIENT_QUIT;
@@ -1021,7 +1030,7 @@ pub(crate) fn receive_identify(
         CompanyID::SPECTATOR => {} // Spectator
         _ => {
             // Join another company (companies 1..MAX_COMPANIES (index 0..(MAX_COMPANIES-1)))
-            if !(f.command.company.shared.company_human)(playas.0) {
+            if !(f.command.company.shared.company_human)(playas.base()) {
                 return send_error(
                     s,
                     f,
@@ -1032,7 +1041,7 @@ pub(crate) fn receive_identify(
                 );
             }
 
-            if !(s.company_allows_client)(playas.0, socket::server(socket)) {
+            if !(s.company_allows_client)(playas.base(), socket::server(socket)) {
                 /* When we're not authorized, just bump us to a spectator. */
                 playas = CompanyID::SPECTATOR;
             }
@@ -1066,10 +1075,10 @@ pub(crate) fn receive_identify(
         );
     }
 
-    (s.allocate_info)(socket::server(socket), client_name, playas.0);
+    (s.allocate_info)(socket::server(socket), client_name, playas.base());
 
     /* Make sure companies to which people try to join are not autocleaned */
-    let c = (f.command.company.finance.company_finances)(playas.0);
+    let c = (f.command.company.finance.company_finances)(playas.base());
     if !c.is_null() {
         write_field!(c, months_empty, 0);
     }
@@ -1093,12 +1102,12 @@ pub(crate) fn send_error(
         9,
         "client[{}] SendError(): error={}",
         (f.dispatch.client_id)(socket),
-        error.0
+        error.to_underlying()
     );
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_ERROR);
 
-    p.send_uint8(error.0, packet_check(f));
+    p.send_uint8(error.to_underlying(), packet_check(f));
     if reason.size != 0 {
         packet_send_string(f, &mut p, reason);
     }
@@ -1127,7 +1136,7 @@ pub(crate) fn send_error(
                 &client_name,
                 // SAFETY: The caller's reason lives for this call.
                 unsafe { reason.bytes() },
-                StringParameterData::Integer(u64::from(strid.0)),
+                StringParameterData::Integer(u64::from(strid.base())),
             );
         } else {
             network_text_message(
@@ -1136,7 +1145,7 @@ pub(crate) fn send_error(
                 false,
                 &client_name,
                 b"",
-                StringParameterData::Integer(u64::from(strid.0)),
+                StringParameterData::Integer(u64::from(strid.base())),
             );
         }
 
@@ -1158,13 +1167,13 @@ pub(crate) fn send_error(
                 send_error_quit(
                     f,
                     client.socket,
-                    ClientID((f.dispatch.client_id)(socket)),
+                    ClientID::from_underlying((f.dispatch.client_id)(socket)),
                     error,
                 );
             }
         }
 
-        (s.admin_error)(socket::server(socket), error.0);
+        (s.admin_error)(socket::server(socket), error.to_underlying());
     } else {
         debug!(
             net,
@@ -1196,7 +1205,15 @@ pub extern "C" fn openttd_rust_network_send_error(
     work: Actions,
 ) -> u8 {
     work.network(f);
-    send_error(s, f, socket, NetworkErrorCode(error), reason, work).0
+    send_error(
+        s,
+        f,
+        socket,
+        NetworkErrorCode::from_underlying(error),
+        reason,
+        work,
+    )
+    .to_underlying()
 }
 
 /// `ServerNetworkGameSocketHandler::SendErrorQuit`: tell the client another client quit with an
@@ -1212,14 +1229,14 @@ pub(crate) fn send_error_quit(
         9,
         "client[{}] SendErrorQuit(): client_id={}, errorno={}",
         (f.dispatch.client_id)(socket),
-        client_id.0,
-        errorno.0
+        client_id.to_underlying(),
+        errorno.to_underlying()
     );
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_ERROR_QUIT);
 
-    p.send_uint32(client_id.0, packet_check(f));
-    p.send_uint8(errorno.0, packet_check(f));
+    p.send_uint32(client_id.to_underlying(), packet_check(f));
+    p.send_uint8(errorno.to_underlying(), packet_check(f));
 
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1237,12 +1254,12 @@ pub(crate) fn send_quit(
         9,
         "client[{}] SendQuit(): client_id={}",
         (f.dispatch.client_id)(socket),
-        client_id.0
+        client_id.to_underlying()
     );
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_QUIT);
 
-    p.send_uint32(client_id.0, packet_check(f));
+    p.send_uint32(client_id.to_underlying(), packet_check(f));
 
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1260,12 +1277,12 @@ pub(crate) fn send_join(
         9,
         "client[{}] SendJoin(): client_id={}",
         (f.dispatch.client_id)(socket),
-        client_id.0
+        client_id.to_underlying()
     );
 
     let mut p = packet_new(f, socket, PacketGameType::PACKET_SERVER_JOIN);
 
-    p.send_uint32(client_id.0, packet_check(f));
+    p.send_uint32(client_id.to_underlying(), packet_check(f));
 
     packet_send(f, socket, &mut p);
     NetworkRecvStatus::NETWORK_RECV_STATUS_OKAY
@@ -1316,14 +1333,14 @@ pub(crate) fn receive_error(
     work.network(f);
     /* This packets means a client noticed an error and is reporting this
      *  to us. Display the error and report it to the other clients */
-    let errorno = NetworkErrorCode(unsafe { packet::recv_uint8(p, f.packet) });
+    let errorno = NetworkErrorCode::from_underlying(unsafe { packet::recv_uint8(p, f.packet) });
 
     debug!(
         net,
         9,
         "client[{}] Receive_CLIENT_ERROR(): errorno={}",
         (f.dispatch.client_id)(socket),
-        errorno.0
+        errorno.to_underlying()
     );
 
     /* The client was never joined.. thank the client for the packet, but ignore it */
@@ -1357,7 +1374,7 @@ pub(crate) fn receive_error(
         false,
         &client_name,
         b"",
-        StringParameterData::Integer(u64::from(strid.0)),
+        StringParameterData::Integer(u64::from(strid.base())),
     );
 
     let mut cursor = 0;
@@ -1366,13 +1383,13 @@ pub(crate) fn receive_error(
             send_error_quit(
                 f,
                 client.socket,
-                ClientID((f.dispatch.client_id)(socket)),
+                ClientID::from_underlying((f.dispatch.client_id)(socket)),
                 errorno,
             );
         }
     }
 
-    (s.admin_error)(socket::server(socket), errorno.0);
+    (s.admin_error)(socket::server(socket), errorno.to_underlying());
 
     close_connection(
         s,
@@ -1420,7 +1437,7 @@ pub(crate) fn receive_quit(
         false,
         &client_name,
         b"",
-        StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.0)),
+        StringParameterData::Integer(u64::from(STR_NETWORK_MESSAGE_CLIENT_LEAVING.base())),
     );
 
     let mut cursor = 0;
@@ -1428,7 +1445,11 @@ pub(crate) fn receive_quit(
         if server::status(client.socket) >= ClientStatus::STATUS_AUTHORIZED
             && client.socket != socket
         {
-            send_quit(f, client.socket, ClientID((f.dispatch.client_id)(socket)));
+            send_quit(
+                f,
+                client.socket,
+                ClientID::from_underlying((f.dispatch.client_id)(socket)),
+            );
         }
     }
 
@@ -1481,7 +1502,9 @@ pub(crate) fn close_connection(
             false,
             &client_name,
             b"",
-            StringParameterData::Integer(u64::from(STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST.0)),
+            StringParameterData::Integer(u64::from(
+                STR_NETWORK_ERROR_CLIENT_CONNECTION_LOST.base(),
+            )),
         );
 
         /* Inform other clients of this... strange leaving ;) */
@@ -1493,7 +1516,7 @@ pub(crate) fn close_connection(
                 send_error_quit(
                     f,
                     client.socket,
-                    ClientID((f.dispatch.client_id)(socket)),
+                    ClientID::from_underlying((f.dispatch.client_id)(socket)),
                     NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST,
                 );
             }
@@ -1526,7 +1549,7 @@ pub(crate) fn close_tail(
 ) -> NetworkRecvStatus {
     (s.admin_error)(
         socket::server(socket),
-        NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.0,
+        NetworkErrorCode::NETWORK_ERROR_CONNECTION_LOST.to_underlying(),
     );
     debug!(
         net,
@@ -1572,7 +1595,14 @@ pub extern "C" fn openttd_rust_network_server_close(
     result: u8,
     work: Actions,
 ) -> u8 {
-    server_close(s, f, socket, NetworkRecvStatus(result), work).0
+    server_close(
+        s,
+        f,
+        socket,
+        NetworkRecvStatus::from_underlying(result),
+        work,
+    )
+    .to_underlying()
 }
 
 #[cfg(test)]

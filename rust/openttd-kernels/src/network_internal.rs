@@ -96,16 +96,17 @@ const NETWORK_ERROR_STRINGS: &[StringID] = &[
     STR_NETWORK_ERROR_CLIENT_NOT_ON_ALLOW_LIST,
     STR_NETWORK_ERROR_CLIENT_NO_AUTHENTICATION_METHOD_AVAILABLE,
 ];
-const _: () =
-    assert!(NETWORK_ERROR_STRINGS.len() == NetworkErrorCode::NETWORK_ERROR_END.0 as usize);
+const _: () = assert!(
+    NETWORK_ERROR_STRINGS.len() == NetworkErrorCode::NETWORK_ERROR_END.to_underlying() as usize
+);
 
 /// `GetNetworkErrorMsg`: retrieve the string id of an internal error number.
 pub(crate) fn get_network_error_msg(mut err: NetworkErrorCode) -> StringID {
-    if usize::from(err.0) >= NETWORK_ERROR_STRINGS.len() {
+    if usize::from(err.to_underlying()) >= NETWORK_ERROR_STRINGS.len() {
         err = NetworkErrorCode::NETWORK_ERROR_GENERAL;
     }
 
-    NETWORK_ERROR_STRINGS[usize::from(err.0)]
+    NETWORK_ERROR_STRINGS[usize::from(err.to_underlying())]
 }
 
 fn span(bytes: &[u8]) -> ByteSpan {
@@ -127,8 +128,8 @@ pub(crate) fn network_text_message(
 ) {
     let data = descriptor(data);
     (crate::news_func::services().network_text_message)(
-        action.0,
-        colour.0,
+        action.to_underlying(),
+        colour.to_underlying(),
         self_send,
         span(name),
         span(str),
@@ -169,7 +170,7 @@ mod tests {
         assert_eq!(
             take(),
             [error_message(
-                encoded(STR_NETWORK_ERROR_DESYNC.0, &[]),
+                encoded(STR_NETWORK_ERROR_DESYNC.base(), &[]),
                 Vec::new(),
                 3
             )]
@@ -213,7 +214,7 @@ mod tests {
                 .copied()
                 .unwrap_or(t::STR_NETWORK_ERROR_CLIENT_GENERAL);
             assert_eq!(
-                super::get_network_error_msg(NetworkErrorCode(code)),
+                super::get_network_error_msg(NetworkErrorCode::from_underlying(code)),
                 expected,
                 "code {code}"
             );
@@ -235,7 +236,7 @@ mod tests {
         );
         super::network_text_message(
             NetworkAction::NETWORK_ACTION_KICKED,
-            crate::gfx_type::TextColour(0x0D),
+            crate::gfx_type::TextColour::from_underlying(0x0D),
             true,
             b"",
             b"reason\x00x",
@@ -251,7 +252,7 @@ mod tests {
         );
         let text = |action: NetworkAction, colour, self_send, name: &[u8], str: &[u8], data| {
             Effect::NetworkTextMessage {
-                action: action.0,
+                action: action.to_underlying(),
                 colour,
                 self_send,
                 name: name.to_vec(),

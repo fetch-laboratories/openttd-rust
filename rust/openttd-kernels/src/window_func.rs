@@ -121,7 +121,7 @@ pub(crate) fn services() -> &'static Services {
 
 /// `SetWindowDirty`: mark the window of the given class and number as dirty.
 pub(crate) fn set_window_dirty(cls: WindowClass, number: WindowNumber) {
-    (services().set_window_dirty)(cls.0, number.0);
+    (services().set_window_dirty)(cls.to_underlying(), number.base());
 }
 
 /// `SetWindowWidgetDirty`: mark a particular widget in a particular window as dirty.
@@ -130,12 +130,12 @@ pub(crate) fn set_window_widget_dirty(
     number: WindowNumber,
     widget_index: WidgetID,
 ) {
-    (services().set_window_widget_dirty)(cls.0, number.0, widget_index);
+    (services().set_window_widget_dirty)(cls.to_underlying(), number.base(), widget_index);
 }
 
 /// `SetWindowClassesDirty`: mark all windows of a particular class as dirty.
 pub(crate) fn set_window_classes_dirty(cls: WindowClass) {
-    (services().set_window_classes_dirty)(cls.0);
+    (services().set_window_classes_dirty)(cls.to_underlying());
 }
 
 /// `InvalidateWindowData`: mark the window of the given class and number as invalid. The
@@ -148,25 +148,25 @@ pub(crate) fn invalidate_window_data(
     data: i32,
     gui_scope: bool,
 ) {
-    (services().invalidate_window_data)(cls.0, number.0, data, gui_scope);
+    (services().invalidate_window_data)(cls.to_underlying(), number.base(), data, gui_scope);
 }
 
 /// `InvalidateWindowClassesData`: mark all windows of a class as invalid, with the
 /// synchronous and scheduled `OnInvalidateData` calls of [`invalidate_window_data`].
 pub(crate) fn invalidate_window_classes_data(cls: WindowClass, data: i32, gui_scope: bool) {
-    (services().invalidate_window_classes_data)(cls.0, data, gui_scope);
+    (services().invalidate_window_classes_data)(cls.to_underlying(), data, gui_scope);
 }
 
 /// `CloseWindowById`: close a window by its class and window number (if it is open).
 pub(crate) fn close_window_by_id(cls: WindowClass, number: WindowNumber, force: bool, data: i32) {
-    (services().close_window_by_id)(cls.0, number.0, force, data);
+    (services().close_window_by_id)(cls.to_underlying(), number.base(), force, data);
 }
 
 /// `CloseWindowByClass`: close all windows of a given class.
 /// @param cls Window class of windows to delete
 pub(crate) fn close_window_by_class(cls: WindowClass, data: i32) {
     // Note: the native window container remains stable, even when deleting windows.
-    (services().close_window_by_class)(cls.0, data);
+    (services().close_window_by_class)(cls.to_underlying(), data);
 }
 
 /// A recording window table shared by the tests of every caller.
@@ -208,56 +208,61 @@ pub(crate) mod testing {
     }
 
     extern "C" fn close_window_by_class(cls: u16, data: i32) {
-        push(Effect::CloseWindowByClass(WindowClass(cls), data));
+        push(Effect::CloseWindowByClass(
+            WindowClass::from_underlying(cls),
+            data,
+        ));
     }
     extern "C" fn close_window_by_id(cls: u16, number: i32, force: bool, data: i32) {
         push(Effect::CloseWindowById(
-            WindowClass(cls),
-            WindowNumber(number),
+            WindowClass::from_underlying(cls),
+            WindowNumber::from_base(number),
             force,
             data,
         ));
     }
     extern "C" fn delete_newgrf_inspect_window(feature: u8, index: u32) {
         push(Effect::DeleteNewGRFInspectWindow(
-            GrfSpecFeature(feature),
+            GrfSpecFeature::from_underlying(feature),
             index,
         ));
     }
     extern "C" fn invalidate_newgrf_inspect_window(feature: u8, index: u32) {
         push(Effect::InvalidateNewGRFInspectWindow(
-            GrfSpecFeature(feature),
+            GrfSpecFeature::from_underlying(feature),
             index,
         ));
     }
     extern "C" fn invalidate_window_classes_data(cls: u16, data: i32, gui_scope: bool) {
         push(Effect::InvalidateWindowClassesData(
-            WindowClass(cls),
+            WindowClass::from_underlying(cls),
             data,
             gui_scope,
         ));
     }
     extern "C" fn invalidate_window_data(cls: u16, number: i32, data: i32, gui_scope: bool) {
         push(Effect::InvalidateWindowData(
-            WindowClass(cls),
-            WindowNumber(number),
+            WindowClass::from_underlying(cls),
+            WindowNumber::from_base(number),
             data,
             gui_scope,
         ));
     }
     extern "C" fn set_window_classes_dirty(cls: u16) {
-        push(Effect::SetWindowClassesDirty(WindowClass(cls)));
+        push(Effect::SetWindowClassesDirty(WindowClass::from_underlying(
+            cls,
+        )));
     }
     extern "C" fn set_window_dirty(cls: u16, number: i32) {
         push(Effect::SetWindowDirty(
-            WindowClass(cls),
-            WindowNumber(number),
+            WindowClass::from_underlying(cls),
+            WindowNumber::from_base(number),
         ));
     }
     extern "C" fn set_window_widget_dirty(cls: u16, number: i32, widget_index: i32) {
         push(Effect::SetWindowWidgetDirty(
-            WindowClass(cls),
-            WindowNumber(number),
+            WindowClass::from_underlying(cls),
+            WindowNumber::from_base(number),
             widget_index,
         ));
     }
@@ -289,26 +294,49 @@ mod tests {
     #[test]
     fn each_function_passes_its_arguments_to_its_entry_point() {
         take();
-        super::set_window_dirty(WindowClass::WC_STATION_VIEW, WindowNumber(7));
-        super::set_window_widget_dirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber(-2), 11);
+        super::set_window_dirty(WindowClass::WC_STATION_VIEW, WindowNumber::from_base(7));
+        super::set_window_widget_dirty(
+            WindowClass::WC_VEHICLE_VIEW,
+            WindowNumber::from_base(-2),
+            11,
+        );
         super::set_window_classes_dirty(WindowClass::WC_AIRCRAFT_LIST);
-        super::invalidate_window_data(WindowClass::WC_TOWN_DIRECTORY, WindowNumber(0), 1, true);
+        super::invalidate_window_data(
+            WindowClass::WC_TOWN_DIRECTORY,
+            WindowNumber::from_base(0),
+            1,
+            true,
+        );
         super::invalidate_window_classes_data(WindowClass::WC_TRAINS_LIST, -3, false);
-        super::close_window_by_id(WindowClass::WC_VEHICLE_DEPOT, WindowNumber(-1), true, 4);
+        super::close_window_by_id(
+            WindowClass::WC_VEHICLE_DEPOT,
+            WindowNumber::from_base(-1),
+            true,
+            4,
+        );
         assert_eq!(
             take(),
             [
-                Effect::SetWindowDirty(WindowClass::WC_STATION_VIEW, WindowNumber(7)),
-                Effect::SetWindowWidgetDirty(WindowClass::WC_VEHICLE_VIEW, WindowNumber(-2), 11),
+                Effect::SetWindowDirty(WindowClass::WC_STATION_VIEW, WindowNumber::from_base(7)),
+                Effect::SetWindowWidgetDirty(
+                    WindowClass::WC_VEHICLE_VIEW,
+                    WindowNumber::from_base(-2),
+                    11
+                ),
                 Effect::SetWindowClassesDirty(WindowClass::WC_AIRCRAFT_LIST),
                 Effect::InvalidateWindowData(
                     WindowClass::WC_TOWN_DIRECTORY,
-                    WindowNumber(0),
+                    WindowNumber::from_base(0),
                     1,
                     true
                 ),
                 Effect::InvalidateWindowClassesData(WindowClass::WC_TRAINS_LIST, -3, false),
-                Effect::CloseWindowById(WindowClass::WC_VEHICLE_DEPOT, WindowNumber(-1), true, 4),
+                Effect::CloseWindowById(
+                    WindowClass::WC_VEHICLE_DEPOT,
+                    WindowNumber::from_base(-1),
+                    true,
+                    4
+                ),
             ]
         );
     }

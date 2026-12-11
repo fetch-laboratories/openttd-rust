@@ -1075,7 +1075,7 @@ pub unsafe extern "C" fn openttd_rust_packet_recv_string(
             },
             check,
             length,
-            StringValidationSettings(settings),
+            StringValidationSettings::from_base(settings),
             |bytes| {
                 append(output, bytes.as_ptr(), bytes.len());
             },
@@ -1446,7 +1446,7 @@ mod comparison_tests {
     }
 
     fn setting(element: StringValidationSetting) -> u8 {
-        StringValidationSettings::from_element(element).0
+        StringValidationSettings::from_element(element).base()
     }
 
     #[allow(
@@ -1587,7 +1587,10 @@ mod comparison_tests {
                         )
                     };
                     cases.push((
-                        format!("input={index} length={length} setting={}", element.0),
+                        format!(
+                            "input={index} length={length} setting={}",
+                            element.to_underlying()
+                        ),
                         output,
                     ));
                 }

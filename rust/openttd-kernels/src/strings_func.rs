@@ -24,14 +24,16 @@ use std::ffi::c_void;
 #[must_use]
 pub fn make_string_id(tab: StringTab, index: StringIndexInTab) -> StringID {
     if tab == StringTab::TEXT_TAB_NEWGRF_START {
-        assert_with(|| index.0 < TAB_SIZE_NEWGRF);
+        assert_with(|| index < TAB_SIZE_NEWGRF);
     } else if tab == StringTab::TEXT_TAB_GAMESCRIPT_START {
-        assert_with(|| index.0 < TAB_SIZE_GAMESCRIPT);
+        assert_with(|| index < TAB_SIZE_GAMESCRIPT);
     } else {
         assert_with(|| tab < StringTab::TEXT_TAB_END);
-        assert_with(|| index.0 < TAB_SIZE);
+        assert_with(|| index < TAB_SIZE);
     }
-    StringID((u32::from(tab.0) << TAB_SIZE_BITS).wrapping_add(index.0))
+    StringID::from_base(
+        (u32::from(tab.to_underlying()) << TAB_SIZE_BITS).wrapping_add(index.base()),
+    )
 }
 
 /// `GetEncodedStringWithArgs`: encode a string with its parameters into an encoded string.
@@ -97,7 +99,7 @@ pub(crate) fn get_string<const N: usize>(
     let mut slots = [const { StringParameterSlot::UNINIT }; N];
     let mut result = Vec::new();
     (services().get_string)(
-        string.0,
+        string.base(),
         descriptors.as_ptr(),
         slots.as_mut_ptr(),
         N,
@@ -159,15 +161,21 @@ mod tests {
         ) {
             return;
         }
-        let last = make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(524_287));
+        let last = make_string_id(
+            StringTab::TEXT_TAB_NEWGRF_START,
+            StringIndexInTab::from_base(524_287),
+        );
         assert_eq!(
             (last, FAILED.load(Ordering::Relaxed)),
-            (StringID(655_359), 0)
+            (StringID::from_base(655_359), 0)
         );
-        let over = make_string_id(StringTab::TEXT_TAB_NEWGRF_START, StringIndexInTab(524_288));
+        let over = make_string_id(
+            StringTab::TEXT_TAB_NEWGRF_START,
+            StringIndexInTab::from_base(524_288),
+        );
         assert_eq!(
             (over, FAILED.load(Ordering::Relaxed)),
-            (StringID(655_360), 1)
+            (StringID::from_base(655_360), 1)
         );
     }
 }
