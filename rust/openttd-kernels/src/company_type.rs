@@ -8,7 +8,7 @@
 //! `company_type.h` owner values. `services.cpp` asserts every value.
 
 /// `MAX_COMPANIES`: `CompanyID::End().base()`.
-pub const MAX_COMPANIES: u8 = CompanyID::END.0;
+pub const MAX_COMPANIES: u8 = CompanyID::END.base();
 
 /// Opaque native `Company`; valid only while its native pool shell lives.
 #[repr(C)]

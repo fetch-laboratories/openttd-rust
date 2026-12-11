@@ -9,23 +9,6 @@ use crate::newgrf::GRFFile;
 use crate::newgrf_callbacks::CargoCallbackMasks;
 use crate::strings_type::StringID;
 
-/// `CargoClass::Mail` mask.
-pub const CC_MAIL: u16 = CargoClasses::from_element(CargoClass::Mail).0;
-/// `CargoClass::Express` mask.
-pub const CC_EXPRESS: u16 = CargoClasses::from_element(CargoClass::Express).0;
-/// `CargoClass::Armoured` mask.
-pub const CC_ARMOURED: u16 = CargoClasses::from_element(CargoClass::Armoured).0;
-/// `CargoClass::Bulk` mask.
-pub const CC_BULK: u16 = CargoClasses::from_element(CargoClass::Bulk).0;
-/// `CargoClass::PieceGoods` mask.
-pub const CC_PIECEGOODS: u16 = CargoClasses::from_element(CargoClass::PieceGoods).0;
-/// `CargoClass::Liquid` mask.
-pub const CC_LIQUID: u16 = CargoClasses::from_element(CargoClass::Liquid).0;
-/// `CargoClass::Refrigerated` mask.
-pub const CC_REFRIGERATED: u16 = CargoClasses::from_element(CargoClass::Refrigerated).0;
-/// `CargoClass::Passengers` mask.
-pub const PASSENGERS: u16 = CargoClasses::from_element(CargoClass::Passengers).0;
-
 /// Constant representing invalid cargo.
 pub const INVALID_CARGO_BITNUM: u8 = 0xFF;
 
