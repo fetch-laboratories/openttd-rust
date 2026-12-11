@@ -883,7 +883,7 @@ unsafe fn acceptance_history(
         });
     }
     // Cargo triggered CB 148?
-    if crate::bitmath_func::has_bit64(scope.watched_cargo_triggers, cargo.base()) {
+    if CargoTypes::from_base(scope.watched_cargo_triggers).has_bit(cargo) {
         crate::bitmath_func::set_bit(&mut result, 4);
     }
     result

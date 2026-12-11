@@ -15,7 +15,7 @@ use super::{
 };
 use crate::animated_tile::add_animated_tile;
 use crate::bitmath_func::{gb, has_bit};
-use crate::cargo_type::{CargoArray, CargoType, CargoTypes};
+use crate::cargo_type::{CargoArray, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::{CompanyID, Owner};
 use crate::economy_type::{ExpensesType, Price};
@@ -781,7 +781,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
         let cargo = CargoType::from_base(info.cargo[i]);
         let amount = info.amount[i];
         // Work only with valid cargoes.
-        if cargo == CargoType::INVALID_CARGO || amount <= 0 {
+        if !is_valid_cargo_type(cargo) || amount <= 0 {
             continue;
         }
         // Add accepted cargo.
@@ -792,9 +792,7 @@ pub(crate) unsafe fn add_accepted_cargo_industry(
             continue;
         }
         // Test whether the industry itself accepts the cargo type.
-        if (0..super::accepted_count(ind.owner)).any(|slot| unsafe {
-            CargoType::from_base((*super::accepted(ind.owner, slot)).cargo) == cargo
-        }) {
+        if unsafe { super::subsidy_accepts(ind.owner, cargo) } {
             continue;
         }
         // If the industry itself doesn't accept this cargo, set 'always accepted' bit.

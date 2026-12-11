@@ -118,8 +118,12 @@ pub(crate) fn cmd_industry_set_production(
     if flags.test(DoCommandFlag::Execute) {
         let owner = unsafe { (s.owner)(ind) };
         unsafe {
-            (*owner).fields.ctlflags |=
-                IndustryControlFlags::from_element(IndustryControlFlag::ExternalProdLevel).base();
+            let ctlflags = IndustryControlFlags::from_base((*owner).fields.ctlflags);
+            (*owner).fields.ctlflags = ctlflags
+                .with(IndustryControlFlags::from_element(
+                    IndustryControlFlag::ExternalProdLevel,
+                ))
+                .base();
             (*owner).fields.prod_level = args.prod_level;
         }
         super::recompute_production_multipliers(owner, production);

@@ -1354,7 +1354,8 @@ fn change_industry_production(
     if !callback_enabled
         && obs.life.test(IndustryLifeType::Processing)
         && unsafe {
-            crate::timer_game_common::economy_year().minus((*state).last_prod_year)
+            crate::timer_game_common::economy_year()
+                - crate::timer_game_economy::EconomyYear::from_base((*state).last_prod_year)
                 >= PROCESSING_INDUSTRY_ABANDONMENT_YEARS
         }
         && crate::random_func::chance16(svc.shared(), 1, if original_economy { 2 } else { 180 })
@@ -1995,12 +1996,11 @@ fn setup_farm_field_fence(
 ) {
     let world = crate::map_func::World::new(s.shared());
     let check = |ok| world.check(ok);
-    let diff = map
-        .coordinates()
-        .offs_by_axis(other_axis(diag_dir_to_axis(side, check), check), |ok| {
-            crate::services_assert::check(ok);
-        })
-        .cast_unsigned();
+    let diff =
+        map.coordinates()
+            .offs_by_axis(other_axis(diag_dir_to_axis(side, check), check), |ok| {
+                crate::services_assert::check(ok);
+            });
     loop {
         tile = map.coordinates().wrap_to_map(tile, map.size_y);
         // The tile is a field whose neighbour in `side` is not a field with a fence in the
@@ -2014,7 +2014,7 @@ fn setup_farm_field_fence(
             }
             (s.shared().set_fence)(tile.base(), side, u32::from(or));
         }
-        tile = tile + diff;
+        tile += diff;
         size -= 1;
         if size == 0 {
             break;

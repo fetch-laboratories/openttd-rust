@@ -164,11 +164,7 @@ impl Engine<'_> {
         unsafe { (self.x.tile_height)(tile.base()) }
     }
     fn tile_slope(&self, tile: TileIndex) -> Slope {
-        Slope::from_underlying(
-            crate::map_func::World::new(self.s.shared())
-                .tile_slope(tile)
-                .to_underlying(),
-        )
+        crate::map_func::World::new(self.s.shared()).tile_slope(tile)
     }
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
         crate::map_func::World::new(self.s.shared())
