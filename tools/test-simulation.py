@@ -275,6 +275,11 @@ class SimulationDeterminismTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            # A tracked save whose viewport is on its map launches as it is.
+            shutil.copy(
+                migration.ROOT / "migration/saves/road-crossing.sav",
+                root / "fixture.sav",
+            )
             for scenario, diagnostics in cases:
                 with (
                     self.subTest(scenario=scenario),
@@ -3412,6 +3417,195 @@ class CommunityNewGRFSaveTests(unittest.TestCase):
                 "xdg-data/openttd/newgrf",
             ],
         )
+
+
+class InputViewportTests(unittest.TestCase):
+    """#1216: every launched save's main viewport is inside its map."""
+
+    SAVES = migration.ROOT / "migration/saves"
+    SCREENS = (game_module.DEFAULT_SCREEN, ir.PROFILED_SCREEN)
+
+    @staticmethod
+    def unpacked(path: Path) -> savegame.Chunks:
+        data = path.read_bytes()
+        if data[:4] == b"OTTX":
+            data = b"OTTN" + data[4:8] + savegame.lzma.decompress(data[8:])
+        return savegame.parse_save(data, path.name)
+
+    @staticmethod
+    def view(chunks: savegame.Chunks) -> savegame.Row:
+        chunk = chunks["VIEW"]
+        return cast(
+            savegame.Row, savegame.decode_element(chunk, chunk["elements"][0][1])
+        )
+
+    def test_off_map_saves_are_copied_with_only_their_viewport_moved(self) -> None:
+        expected = {
+            "padhattan-ridge-1996.sav": ((-8424, 1140), (-5608, 2548)),
+            "padhattan-ridge-2000.sav": ((-10840, 2348), (-8024, 3756)),
+            "padhattan-ridge-2016.sav": ((-10080, 1968), (-7264, 3376)),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            for name, points in expected.items():
+                source = self.unpacked(self.SAVES / name)
+                for screen, point in zip(self.SCREENS, points, strict=True):
+                    with self.subTest(save=name, screen=screen):
+                        target = Path(directory) / f"{name}-{screen[0]}.sav"
+                        copy = savegame.viewport_input(
+                            self.SAVES / name, target, screen
+                        )
+                        self.assertEqual(copy, target)
+                        written = savegame.read_save(copy)
+                        view = self.view(written)
+                        self.assertEqual((view["x"], view["y"]), point)
+                        self.assertEqual(view["zoom"], self.view(source)["zoom"])
+                        data = (self.SAVES / name).read_bytes()
+                        unpacked = (
+                            b"OTTN" + data[4:8] + savegame.lzma.decompress(data[8:])
+                        )
+                        self.assertEqual(set(written), set(source))
+                        for cid in set(source) - {"VIEW"}:
+                            begin, end = source[cid]["span"]
+                            after = written[cid]["span"]
+                            self.assertEqual(
+                                unpacked[begin:end],
+                                copy.read_bytes()[slice(*after)],
+                                cid,
+                            )
+
+    def test_a_copy_is_its_own_input(self) -> None:
+        # The function on its own output returns it: the written point is in the box.
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("1996", "2000", "2016"):
+                for screen in self.SCREENS:
+                    with self.subTest(save=name, screen=screen):
+                        copy = Path(directory) / f"{name}-{screen[0]}.sav"
+                        source = self.SAVES / f"padhattan-ridge-{name}.sav"
+                        savegame.viewport_input(source, copy, screen)
+                        again = Path(directory) / "again.sav"
+                        self.assertEqual(
+                            savegame.viewport_input(copy, again, screen), copy
+                        )
+                        self.assertFalse(again.exists())
+
+    def test_on_map_saves_launch_as_they_are(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "copy.sav"
+            for name in ("padhattan-ridge-2006.sav", "road-crossing.sav"):
+                for screen in self.SCREENS:
+                    with self.subTest(save=name, screen=screen):
+                        source = self.SAVES / name
+                        self.assertEqual(
+                            savegame.viewport_input(source, target, screen), source
+                        )
+                        self.assertFalse(target.exists())
+
+    def test_prepare_game_launches_the_copy_and_identity_sees_it(self) -> None:
+        def prepared(root: Path, name: str) -> tuple[simulate.Scenario, Any]:
+            scenario = cast(
+                simulate.Scenario,
+                {
+                    "name": "viewport",
+                    "kind": "save",
+                    "save": str(self.SAVES / name),
+                    "ticks": 1,
+                },
+            )
+            given = dict(scenario)
+            with patch.object(game_module, "prepare_role"):
+                plan = game_module.prepare_game(
+                    scenario,
+                    root / "openttd",
+                    root,
+                    root / name / "reference",
+                    10,
+                    {},
+                    False,
+                    instructions=True,
+                )
+            self.assertEqual(scenario, given)
+            return scenario, plan
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scenario, plan = prepared(root, "padhattan-ridge-2000.sav")
+            command = plan["command"]
+            copy = plan["dir"] / "input-viewport.sav"
+            self.assertEqual(command[command.index("-g") + 1], str(copy))
+            view = self.view(savegame.read_save(copy))
+            self.assertEqual((view["x"], view["y"]), (-8024, 3756))
+            _, inside = prepared(root, "padhattan-ridge-2006.sav")
+            self.assertEqual(
+                inside["command"][inside["command"].index("-g") + 1],
+                str(self.SAVES / "padhattan-ridge-2006.sav"),
+            )
+            with patch.object(game_module, "viewport_input", lambda s, t, r: s):
+                _, base = prepared(root, "padhattan-ridge-1996.sav")
+            # Identity's environment: a recorded build, an executable and Valgrind.
+            binary = root / "openttd"
+            binary.write_bytes(b"game")
+            (root / "instruction-build.json").write_text(
+                json.dumps({"executable": ir.digest(b"game"), "settings": {}})
+            )
+            lib = root / "valgrind-lib"
+            lib.mkdir()
+            for name in ("callgrind-amd64-linux", "vgpreload_core-amd64-linux.so"):
+                (lib / name).write_bytes(name.encode())
+            valgrind = root / "valgrind"
+            valgrind.write_bytes(b"valgrind")
+            env = {"VALGRIND_LIB": str(lib)}
+            with patch.object(ir.subprocess, "check_output", return_value=""):
+                digests = [
+                    ir.identity(scenario, binary, root, folder, env, valgrind)[
+                        "compatible"
+                    ]
+                    for folder in (plan["dir"], inside["dir"], base["dir"])
+                ]
+            self.assertNotEqual(digests[0], digests[1])
+            self.assertEqual(digests[1], digests[2])
+
+    def test_unreadable_saves_and_other_screens_are_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "unknown.sav"
+            source.write_bytes(
+                b"OTTZ" + (self.SAVES / "road-crossing.sav").read_bytes()[4:]
+            )
+            with self.assertRaisesRegex(
+                RuntimeError, "unknown.sav.*neither OTTX nor OTTN"
+            ):
+                savegame.viewport_input(source, root / "copy.sav", (640, 480))
+            scenario = {"name": "viewport", "kind": "save", "ticks": 1}
+            scenario["save"] = str(self.SAVES / "road-crossing.sav")
+            for args in (["-r", "800x600"], ["-r800x600"]):
+                hook = SimpleNamespace(game_args=lambda _scenario, args=args: args)
+                with (
+                    self.subTest(args=args),
+                    patch.object(
+                        game_module,
+                        "hook_modules",
+                        side_effect=lambda _s, kind, hook=hook: (
+                            [hook] if kind == "game_args" else []
+                        ),
+                    ),
+                    self.assertRaisesRegex(RuntimeError, "viewport sets a resolution"),
+                ):
+                    game_module.prepare_game(
+                        cast(simulate.Scenario, scenario),
+                        root / "openttd",
+                        root,
+                        root / "run",
+                        10,
+                    )
+            configured = dict(scenario, settings={"misc": {"resolution": "800,600"}})
+            with self.assertRaisesRegex(RuntimeError, "viewport sets a resolution"):
+                game_module.prepare_game(
+                    cast(simulate.Scenario, configured),
+                    root / "openttd",
+                    root,
+                    root / "run",
+                    10,
+                )
 
 
 if __name__ == "__main__":

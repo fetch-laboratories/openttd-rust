@@ -16,7 +16,7 @@ from typing import IO, Any, Literal, cast
 from validation_execution import file_lock
 
 from .configuration import configuration
-from .instructions import Profiling, prepare_role
+from .instructions import PROFILED_SCREEN, Profiling, prepare_role
 from .models import (
     ROLES,
     ROOT,
@@ -32,6 +32,10 @@ from .models import (
     Scenario,
 )
 from .registry import hook_modules, sanitized
+from .savegame import viewport_input
+
+# The game's screen when neither its configuration nor `-r` sets one.
+DEFAULT_SCREEN = (640, 480)
 
 
 def set_option(text: str, section: str, line: str) -> str:
@@ -213,15 +217,33 @@ def prepare_game(
     """Prepare a launch without executing or decoding a game."""
     prepare_run_dir(scenario, build, run_dir)
     if scenario["kind"] == "save":
+        # An input whose main viewport is off its map makes both games' exit
+        # saves depend on host timing (#1216): launch a copy moved onto the map.
+        source = build / scenario["save"]  # The game's working directory.
+        save = viewport_input(
+            source,
+            run_dir / "input-viewport.sav",
+            PROFILED_SCREEN if instructions else DEFAULT_SCREEN,
+        )
         # A saved AI or GameScript missing from the runtime is replaced by the
         # idle dummy AI or dropped; the logs show it in both runs.
-        game = ["-g", scenario["save"], "-d", "script=2"]
+        game = [
+            "-g",
+            scenario["save"] if save == source else str(save),
+            "-d",
+            "script=2",
+        ]
     elif scenario["kind"] == "regression":
         game = ["-g", f"ai/{scenario['test']}/test.sav", "-d", "script=2", "-Q"]
     else:
         game = ["-g", "-G", str(scenario["seed"])]
     for module in hook_modules(scenario, "game_args"):
         game += cast(GameArgs, module.game_args)(scenario)
+    if "resolution" in scenario.get("settings", {}).get("misc", {}) or any(
+        arg.startswith("-r") for arg in game
+    ):
+        # The viewport check above assumed the screen this would change.
+        raise RuntimeError(f"{scenario.get('name', 'scenario')} sets a resolution")
     command = [
         str(binary),
         "-x",

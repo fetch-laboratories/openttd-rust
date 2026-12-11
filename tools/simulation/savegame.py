@@ -554,3 +554,86 @@ def patch(
         "assignments": assignments,
         "removed_chunk": "GLOG",
     }
+
+
+TILE_SIZE, TILE_HEIGHT = 16, 8
+ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom in it.
+
+
+def viewport_input(source: Path, target: Path, screen: tuple[int, int]) -> Path:
+    """Return a save whose main viewport the game's map clamp leaves alone (#1216).
+
+    `UpdateWindows` moves a loaded viewport only when a 1 ms clock gate opens,
+    and then only through `ClampViewportToMap`, so an input whose viewport is
+    off its map makes the exit save depend on host timing in both games.
+    `InverseRemapCoords2` clamps nothing when the flat inverse of the centre is
+    in the box `[min, max - zb]` on each axis, where `zb` bounds half of
+    `GetSlopePixelZ`: a tile's highest corner plus two levels for a foundation
+    or a bridge ramp. A save in the box is returned as it is; otherwise an
+    uncompressed copy with VIEW's x and y moved to the box's nearest point is
+    written to `target` and returned. Every other byte of the data is kept."""
+
+    def refuse(cause: str) -> RuntimeError:
+        return RuntimeError(f"input viewport of {source}: {cause}")
+
+    packed = source.read_bytes()
+    try:
+        if packed[:4] == b"OTTX":
+            data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
+        elif packed[:4] == b"OTTN":
+            data = packed
+        else:
+            raise refuse(f"container {bytes(packed[:4])!r} is neither OTTX nor OTTN")
+        chunks = parse_save(data, source.name)
+        fields = {
+            cid: decode_element(chunks[cid], chunks[cid]["elements"][0][1])
+            for cid in ("VIEW", "MAPS", "PATS")
+        }
+        heights = chunks["MAPH"]["raw"]
+    except (Corrupt, lzma.LZMAError, KeyError, IndexError) as error:
+        raise refuse(f"{type(error).__name__}: {error}") from error
+    if any(row is None for row in fields.values()) or not heights:
+        raise refuse("VIEW, MAPS, PATS or MAPH does not decode")
+    view, size, settings = (cast(Row, fields[cid]) for cid in ("VIEW", "MAPS", "PATS"))
+    if view["zoom"] not in ZOOM_LEVELS:
+        raise refuse(f"zoom {view['zoom']} is outside {ZOOM_LEVELS}")
+    half = ((screen[0] << view["zoom"]) // 2, (screen[1] << view["zoom"]) // 2)
+    low = TILE_SIZE if settings["construction.freeform_edges"] else 0
+    lift = (max(heights) + 2) * TILE_HEIGHT // 2
+    high = tuple((size[key] - 1) * TILE_SIZE - 1 - lift for key in ("dim_x", "dim_y"))
+    if min(high) < low:
+        raise refuse(f"the map has no point {lift} units from its edges")
+    # InverseRemapCoords of the centre; RemapCoords at z = 0 inverts it exactly.
+    cx, cy = view["x"] + half[0], view["y"] + half[1]
+    flat = ((cy * 2 - cx) >> 4, (cy * 2 + cx) >> 4)
+    x, y = (min(max(value, low), top) for value, top in zip(flat, high, strict=True))
+    if (x, y) == flat:
+        return source
+    work = bytearray(data)
+    begin = chunks["VIEW"]["span"][0]
+    reader = Reader(data, begin + 5)  # Chunk id and type, then the header's length.
+    reader.take(reader.gamma() - 1)
+    reader.gamma()  # The element's length; VIEW is a table with one element.
+    spans = field_spans(
+        chunks["VIEW"]["elements"][0][1], cast(list[Field], chunks["VIEW"]["header"])
+    )
+    for key, value in (("x", (y - x) * 8 - half[0]), ("y", (x + y) * 4 - half[1])):
+        lo, hi, kind = spans[key]
+        if hi - lo != 4 or kind & 15 != 5:
+            raise refuse(f"VIEW.{key} is not a 32-bit integer")
+        struct.pack_into(">i", work, reader.pos + lo, value)
+    after = parse_save(work, target.name)
+    if set(after) != set(chunks) or any(
+        data[slice(*chunks[cid]["span"])] != work[slice(*after[cid]["span"])]
+        for cid in set(chunks) - {"VIEW"}
+    ):
+        raise refuse("the copy changed a chunk other than VIEW")
+    written = cast(Row, decode_element(after["VIEW"], after["VIEW"]["elements"][0][1]))
+    cx, cy = written["x"] + half[0], written["y"] + half[1]
+    if ((cy * 2 - cx) >> 4, (cy * 2 + cx) >> 4) != (x, y) or written["zoom"] != view[
+        "zoom"
+    ]:
+        raise refuse("the copy's viewport is not the box point")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(work)
+    return target
