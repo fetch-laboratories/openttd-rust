@@ -151,7 +151,7 @@ impl Ctx<'_> {
             return Axis::INVALID_AXIS;
         }
         let ground = unsafe { &*self.s.road_ground };
-        let bits = RoadBits::from_underlying((ground.all_bits)(tile.base()).to_underlying());
+        let bits = (ground.all_bits)(tile.base());
         if bits & RoadBits::ROAD_Y == RoadBits::ROAD_NONE {
             Axis::AXIS_X
         } else if bits & RoadBits::ROAD_X == RoadBits::ROAD_NONE {
@@ -651,12 +651,9 @@ impl Ctx<'_> {
                     CompanyInfrastructure::add_station(infrastructure, 1);
                 };
             }
-            let track = crate::track_func::axis_to_track(
-                crate::direction_type::Axis::from_underlying(axis.to_underlying()),
-                |ok| {
-                    crate::movement::native_assert(self.shared, ok);
-                },
-            );
+            let track = crate::track_func::axis_to_track(axis, |ok| {
+                crate::movement::native_assert(self.shared, ok);
+            });
             let reserved = if world.is_tile_type(tile, TileType::MP_RAILWAY) {
                 crate::bitmath_func::has_bit(
                     (self.rail_map().rail_reservation)(tile.base()).to_underlying(),
@@ -934,8 +931,7 @@ impl Ctx<'_> {
     fn cmd_build_buoy(&self, call: WaypointCall<'_>, args: CmdBuildBuoy) {
         w::hit(w::WAYPOINT_BUILD_BUOY);
         let (cost, ret, flags, tile) = (call.cost, call.ret, call.flags, args.tile);
-        if tile.base() == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile)
-        {
+        if tile == 0 || !crate::map_func::World::new(self.shared).has_tile_water_ground(tile) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         // `IsBuoyBridgeAboveOk`.

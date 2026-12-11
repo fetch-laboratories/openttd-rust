@@ -200,7 +200,7 @@ pub(crate) fn is_hangar_in(
     let spec = crate::station_base::station_airport_get_spec(st, s);
     for i in 0..(s.depot_count)(spec) {
         let offset = (s.depot_offset)(spec, i);
-        if (s.rotated_offset)(st, offset, spec) == tile.base() {
+        if TileIndex::from_base((s.rotated_offset)(st, offset, spec)) == tile {
             return true;
         }
     }

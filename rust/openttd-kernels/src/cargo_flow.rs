@@ -950,7 +950,8 @@ unsafe fn link_graph_job_destruct(s: &Services) {
 
         // Link graph merging and station deletion may change around IDs. Make sure that
         // everything is still consistent or ignore it otherwise.
-        if (links.graphs.graph_id)(st, cargo.base()) != job.graph_index.base()
+        if crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(st, cargo.base()))
+            != job.graph_index
             || NodeID::from_base((links.graphs.node)(st, cargo.base())) != node_id
         {
             erase_flows(job, size, station);
@@ -974,7 +975,10 @@ unsafe fn link_graph_job_destruct(s: &Services) {
             let live_edge = || unsafe { &*lg }.nodes[usize::from(node_id.base())].edge(dest_id);
             if st2.is_null()
                 || !(stations.is_station)(st2)
-                || (links.graphs.graph_id)(st2, cargo.base()) != job.graph_index.base()
+                || crate::linkgraph_type::LinkGraphID::from_base((links.graphs.graph_id)(
+                    st2,
+                    cargo.base(),
+                )) != job.graph_index
                 || NodeID::from_base((links.graphs.node)(st2, cargo.base())) != dest_id
                 || live_edge().is_none_or(|edge| {
                     edge.last_update() == crate::timer_game_economy::EconomyTime::INVALID_DATE

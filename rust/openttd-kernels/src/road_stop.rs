@@ -258,7 +258,7 @@ pub(crate) fn get_by_tile(
     let t = table(s);
     let mut rs = (t.primary)(tile.base(), kind);
     loop {
-        if (t.tile)(rs) == tile.base() {
+        if TileIndex::from_base((t.tile)(rs)) == tile {
             return (rs, (t.state)(rs));
         }
         let next = (t.next)(rs);

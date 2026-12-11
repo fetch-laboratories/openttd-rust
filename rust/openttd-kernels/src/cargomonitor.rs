@@ -72,7 +72,7 @@ pub fn encode_cargo_industry_monitor(
     ind: IndustryID,
 ) -> CargoMonitorID {
     crate::services_assert::assert_with(|| u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
-    crate::services_assert::assert_with(|| u32::from(company.base()) < (1 << CCB_COMPANY_LENGTH));
+    crate::services_assert::assert_with(|| company < (1_u8 << CCB_COMPANY_LENGTH));
 
     let mut ret = 0_u32;
     sb(
@@ -106,7 +106,7 @@ pub fn encode_cargo_town_monitor(
     town: TownID,
 ) -> CargoMonitorID {
     crate::services_assert::assert_with(|| u32::from(ctype.base()) < (1 << CCB_CARGO_TYPE_LENGTH));
-    crate::services_assert::assert_with(|| u32::from(company.base()) < (1 << CCB_COMPANY_LENGTH));
+    crate::services_assert::assert_with(|| company < (1_u8 << CCB_COMPANY_LENGTH));
 
     let mut ret = 0_u32;
     sb(

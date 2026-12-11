@@ -1557,17 +1557,13 @@ impl Ctx<'_> {
     /// negated: whether the first tile and the last tile are valid.
     fn first_and_last_tile_valid(&self, tile: TileIndex, w: u16, h: u16) -> bool {
         crate::map_func::World::new(self.shared).is_valid_tile(tile)
-            && self
-                .map()
-                .tile_add_wrap(
-                    tile,
-                    i32::from(w) - 1,
-                    i32::from(h) - 1,
-                    crate::map_func::World::new(self.shared).size_y(),
-                    (self.world().environment.freeform_edges)(),
-                )
-                .base()
-                != TileIndex::INVALID.base()
+            && self.map().tile_add_wrap(
+                tile,
+                i32::from(w) - 1,
+                i32::from(h) - 1,
+                crate::map_func::World::new(self.shared).size_y(),
+                (self.world().environment.freeform_edges)(),
+            ) != TileIndex::INVALID
     }
     /// The path reservation context of the train table.
     fn reservation(&self) -> crate::train_reservation::Game<'_> {
@@ -2256,12 +2252,9 @@ impl Ctx<'_> {
              * in the station's cached copy. */
             (unsafe { &*self.s.rail_association }.rail_triggers)(st, statspec);
         }
-        let track = crate::track_func::axis_to_track(
-            crate::direction_type::Axis::from_underlying(axis.to_underlying()),
-            |ok| {
-                crate::movement::native_assert(self.shared, ok);
-            },
-        );
+        let track = crate::track_func::axis_to_track(axis, |ok| {
+            crate::movement::native_assert(self.shared, ok);
+        });
         let owner = CompanyID::from_base((self.world().station_owner)(st));
         let infrastructure = CompanyInfrastructure::get(self.shared, owner);
         let index = (self.links().graphs.station_id)(st);
@@ -2380,11 +2373,7 @@ impl Ctx<'_> {
                 self.set_rail_station_tile_flags(tile, statspec);
                 if !self.is_station_tile_blocked(tile) {
                     unsafe {
-                        CompanyInfrastructure::add_rail(
-                            infrastructure,
-                            crate::rail_type::RailType::from_underlying(rt.to_underlying()),
-                            1,
-                        );
+                        CompanyInfrastructure::add_rail(infrastructure, rt, 1);
                     };
                 }
                 unsafe {
@@ -2534,7 +2523,7 @@ impl Ctx<'_> {
                         }
                         infrastructure_ptr
                     },
-                    crate::rail_type::RailType::from_underlying(rt.to_underlying()),
+                    rt,
                     u32::MAX,
                 );
             };
@@ -4365,7 +4354,7 @@ impl Ctx<'_> {
             if st.is_null() {
                 continue;
             }
-            if (self.s.airport_tile)(st) != TileIndex::INVALID.base()
+            if TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID
                 && (self.s.airport_type)(st) != AT_OILRIG
             {
                 let (nearest, dist) =
@@ -4615,7 +4604,7 @@ impl Ctx<'_> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        if !st.is_null() && (self.s.airport_tile)(st) != TileIndex::INVALID.base() {
+        if !st.is_null() && TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID {
             return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_AIRPORT);
         }
         for _ in self.airport_tiles(spec, layout, tile) {
@@ -4785,11 +4774,11 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
             (c.s.iterator_next)(iterator);
         }
         started = true;
-        let tile = (c.s.iterator_tile)(iterator);
-        if tile == TileIndex::INVALID.base() {
+        let tile = TileIndex::from_base((c.s.iterator_tile)(iterator));
+        if tile == TileIndex::INVALID {
             None
         } else {
-            Some(TileIndex::from_base(tile))
+            Some(tile)
         }
     });
     let (town, mindist) = c.airport_get_nearest_town(
@@ -5913,7 +5902,7 @@ impl Ctx<'_> {
                                     }
                                     old_infrastructure_ptr
                                 },
-                                crate::road_type::RoadType::from_underlying(rt.to_underlying()),
+                                rt,
                                 2_u32.wrapping_neg(),
                             );
                         };
@@ -5927,7 +5916,7 @@ impl Ctx<'_> {
                                         }
                                         new_infrastructure_ptr
                                     },
-                                    crate::road_type::RoadType::from_underlying(rt.to_underlying()),
+                                    rt,
                                     2,
                                 );
                             };

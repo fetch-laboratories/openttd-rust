@@ -591,7 +591,7 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     });
 
     // If actually changing to another company, several windows need closing
-    let switching_company = (s.shared.local_company)() != new_company.base();
+    let switching_company = CompanyID::from_base((s.shared.local_company)()) != new_company;
 
     // Delete the chat window, if you were team chatting.
     if switching_company {
@@ -905,7 +905,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
     assert_with(|| owner < Owner::OWNER_END);
     assert_with(|| owner != Owner::TOWN || tile != 0);
 
-    if owner.base() == (s.shared.current_company)() {
+    if owner == CompanyID::from_base((s.shared.current_company)()) {
         out.zero();
         return;
     }
@@ -1276,7 +1276,7 @@ fn handle_bankruptcy_takeover(s: &Services, c: CompanyRef) {
         &ScriptEvent::company_ask_merger(c.index, read_field!(f, bankrupt_value)),
     );
     // `IsInteractiveCompany(best->index)`.
-    if best.base() == (s.shared.local_company)() {
+    if best == CompanyID::from_base((s.shared.local_company)()) {
         (s.show_buy_company_dialog)(c.index, false);
     }
 }
@@ -1608,7 +1608,9 @@ pub(crate) fn cmd_company_ctrl(
 
                     // This is the client (or non-dedicated server) who wants a new company
                     if client_id == crate::network_client::own_client_id(f.client) {
-                        assert_with(|| (s.shared.local_company)() == CompanyID::SPECTATOR.base());
+                        assert_with(|| {
+                            CompanyID::from_base((s.shared.local_company)()) == CompanyID::SPECTATOR
+                        });
                         set_local_company(s, index);
 
                         // If a favourite company manager face is selected, choose it.
@@ -2071,7 +2073,7 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
     // SAFETY: The process-lifetime station table.
     let world = unsafe { &*commands.station };
     stations(s, |st, _| {
-        if (world.station_owner)(st) == owner.base() {
+        if CompanyID::from_base((world.station_owner)(st)) == owner {
             num = num.wrapping_add(commands.facilities(st).base().count_ones());
         }
     });
@@ -2234,7 +2236,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
         let world = unsafe { &*commands.station };
         stations(s, |st, service| {
             // Only count stations that are actually serviced
-            if (world.station_owner)(st) == owner.base() {
+            if CompanyID::from_base((world.station_owner)(st)) == owner {
                 // SAFETY: The visited station's live service record; immediate copies.
                 let activity = unsafe { crate::station_service::activity(service) };
                 if activity.time_since_load <= 20 || activity.time_since_unload <= 20 {
@@ -2397,7 +2399,7 @@ pub(crate) fn change_ownership_of_company_items(
     if (s.finance.networking)() {
         (s.network_clients_to_spectators)(old_owner);
     }
-    if old_owner.base() == (s.shared.local_company)() {
+    if old_owner == CompanyID::from_base((s.shared.local_company)()) {
         // Single player cheated to AI company.
         // There are no spectators in singleplayer mode, so we must pick some other company.
         assert_with(|| !(s.finance.networking)());
@@ -2416,7 +2418,7 @@ pub(crate) fn change_ownership_of_company_items(
             from = u32::from(index.base()) + 1;
         }
         (s.finance.set_current_company)(cur_company2);
-        assert_with(|| old_owner.base() != (s.shared.local_company)());
+        assert_with(|| old_owner != CompanyID::from_base((s.shared.local_company)()));
     }
 
     assert_with(|| old_owner != new_owner);
@@ -2477,7 +2479,7 @@ pub(crate) fn change_ownership_of_company_items(
 
         // Transfer exclusive rights
         if read_field!(t, simulation.exclusive_counter) > 0
-            && read_field!(t, simulation.exclusivity) == old_owner.base()
+            && CompanyID::from_base(read_field!(t, simulation.exclusivity)) == old_owner
         {
             if new_owner == Owner::INVALID {
                 write_field!(t, simulation.exclusive_counter, 0);
@@ -2732,7 +2734,7 @@ pub(crate) fn change_ownership_of_company_items(
     let world = unsafe { &*commands.station };
     // convert owner of stations (including deleted ones, but excluding buoys)
     stations(s, |st, _| {
-        if (world.station_owner)(st) == old_owner.base() {
+        if CompanyID::from_base((world.station_owner)(st)) == old_owner {
             // if a company goes bankrupt, set owner to OWNER_NONE so the sign doesn't
             // disappear immediately also, drawing station window would cause reading invalid
             // company's colour
@@ -2744,7 +2746,7 @@ pub(crate) fn change_ownership_of_company_items(
     // too)
     pool_items(s.next_waypoint, |wp| {
         let wp = wp.item.cast::<crate::station::BaseStation>();
-        if (world.station_owner)(wp) == old_owner.base() {
+        if CompanyID::from_base((world.station_owner)(wp)) == old_owner {
             (commands.set_station_owner)(wp, replacement.base());
         }
     });
@@ -2874,7 +2876,9 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
         // Bankrupt company after 6 months (if the company has no value) or latest after 9
         // months (if it still had value after 6 months)
         _ => {
-            if !(s.finance.networking)() && (s.shared.local_company)() == c.index.base() {
+            if !(s.finance.networking)()
+                && CompanyID::from_base((s.shared.local_company)()) == c.index
+            {
                 // If we are in singleplayer mode, leave the company playing. Eg. there is no
                 // THE-END, otherwise mark the client as spectator to make sure they are no
                 // longer in control of this company. However... when you join another
@@ -3566,7 +3570,7 @@ pub(crate) fn cmd_buy_company(
     }
 
     // Disable taking over the local company in singleplayer mode
-    if !(s.finance.networking)() && (s.shared.local_company)() == c.index.base() {
+    if !(s.finance.networking)() && CompanyID::from_base((s.shared.local_company)()) == c.index {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -3824,7 +3828,7 @@ pub(crate) fn cmd_set_company_max_loan(
         company,
         mut amount,
     } = args;
-    if (s.shared.current_company)() != Owner::DEITY.base() {
+    if CompanyID::from_base((s.shared.current_company)()) != Owner::DEITY {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -3908,7 +3912,7 @@ pub(crate) fn cmd_change_bank_balance(
         return;
     }
     let current = (s.shared.current_company)();
-    if current != Owner::DEITY.base() {
+    if CompanyID::from_base(current) != Owner::DEITY {
         crate::command_func::cmd_error(out);
         return;
     }

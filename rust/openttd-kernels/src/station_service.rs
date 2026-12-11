@@ -1734,7 +1734,7 @@ fn may_load_under_exclusive_rights(st: LoadingStation, v: VehicleRef, w: &World)
         return true;
     }
     let observed = (w.station_exclusivity)(st.base);
-    observed.counter == 0 || observed.exclusive == v.owner().base()
+    observed.counter == 0 || CompanyID::from_base(observed.exclusive) == v.owner()
 }
 /// `ReserveConsist`: reserves cargo if the full load order and `improved_load` is set or if
 /// the current order allows autorefit.
@@ -2440,9 +2440,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             (&raw mut (*ge).last_speed).write(clamp_to_u8(i64::from(t)));
         }
         let resolver = vehicle.newgrf();
-        let age = crate::timer_game_common::calendar_year()
-            .base()
-            .wrapping_sub(front.build_year(resolver).base());
+        let age = (crate::timer_game_common::calendar_year() - front.build_year(resolver)).base();
         unsafe {
             (&raw mut (*ge).last_age).write(clamp_to_u8(i64::from(age)));
         }
