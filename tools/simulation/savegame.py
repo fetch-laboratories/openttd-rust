@@ -5,7 +5,7 @@ import hashlib
 import lzma
 import re
 import struct
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
@@ -560,6 +560,32 @@ TILE_SIZE, TILE_HEIGHT = 16, 8
 ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom in it.
 
 
+def read_viewport(
+    source: Path, refuse: Callable[[str], RuntimeError]
+) -> tuple[Buffer, Chunks, tuple[Row, Row, Row], Buffer]:
+    """A save's uncompressed data, chunks, VIEW, MAPS and PATS rows and MAPH bytes."""
+    packed = source.read_bytes()
+    try:
+        if packed[:4] == b"OTTX":
+            data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
+        elif packed[:4] == b"OTTN":
+            data = packed
+        else:
+            raise refuse(f"container {bytes(packed[:4])!r} is neither OTTX nor OTTN")
+        chunks = parse_save(data, source.name)
+        fields = [
+            decode_element(chunks[cid], chunks[cid]["elements"][0][1])
+            for cid in ("VIEW", "MAPS", "PATS")
+        ]
+        heights = chunks["MAPH"]["raw"]
+    except (Corrupt, lzma.LZMAError, KeyError, IndexError) as error:
+        raise refuse(f"{type(error).__name__}: {error}") from error
+    view, size, settings = fields
+    if view is None or size is None or settings is None or not heights:
+        raise refuse("VIEW, MAPS, PATS or MAPH does not decode")
+    return data, chunks, (view, size, settings), heights
+
+
 def viewport_input(source: Path, target: Path, screen: tuple[int, int]) -> Path:
     """Return a save whose main viewport the game's map clamp leaves alone (#1216).
 
@@ -576,25 +602,7 @@ def viewport_input(source: Path, target: Path, screen: tuple[int, int]) -> Path:
     def refuse(cause: str) -> RuntimeError:
         return RuntimeError(f"input viewport of {source}: {cause}")
 
-    packed = source.read_bytes()
-    try:
-        if packed[:4] == b"OTTX":
-            data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-        elif packed[:4] == b"OTTN":
-            data = packed
-        else:
-            raise refuse(f"container {bytes(packed[:4])!r} is neither OTTX nor OTTN")
-        chunks = parse_save(data, source.name)
-        fields = {
-            cid: decode_element(chunks[cid], chunks[cid]["elements"][0][1])
-            for cid in ("VIEW", "MAPS", "PATS")
-        }
-        heights = chunks["MAPH"]["raw"]
-    except (Corrupt, lzma.LZMAError, KeyError, IndexError) as error:
-        raise refuse(f"{type(error).__name__}: {error}") from error
-    if any(row is None for row in fields.values()) or not heights:
-        raise refuse("VIEW, MAPS, PATS or MAPH does not decode")
-    view, size, settings = (cast(Row, fields[cid]) for cid in ("VIEW", "MAPS", "PATS"))
+    data, chunks, (view, size, settings), heights = read_viewport(source, refuse)
     if view["zoom"] not in ZOOM_LEVELS:
         raise refuse(f"zoom {view['zoom']} is outside {ZOOM_LEVELS}")
     half = ((screen[0] << view["zoom"]) // 2, (screen[1] << view["zoom"]) // 2)
