@@ -15,10 +15,12 @@ import time
 import unittest
 from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import housekeeping
 
+OpenOutputs = Callable[[], tuple[list[housekeeping.OutputHandle], str | None]]
 # Injected PR states; branches absent here have no PR.
 PR_STATES = {
     "open": "OPEN",
@@ -1138,6 +1140,169 @@ class HousekeepingTests(unittest.TestCase):
         self.assertNotIn(build, self.run_main("--apply"))
         self.assertTrue((build / "CMakeCache.txt").exists())
         self.assertIn("unfinished deep run", self.planned_builds()[build].reason)
+
+    def nested(self, outer: Path, name: str = "s1-base") -> Path:
+        """A detached worktree inside OUTER's ignored .local, as merge 189 had."""
+        inner = outer / ".local" / name
+        git(self.main, "worktree", "add", "--quiet", "--detach", str(inner))
+        self.age(inner, 2 * housekeeping.RUNNING_SECONDS)
+        return inner
+
+    def merged_task(self, name: str) -> Path:
+        """A finished T3 checkout whose branch merged into the base."""
+        tree = self.t3_tree(name)
+        git(tree, "commit", "--quiet", "--allow-empty", "-m", f"Add: {name}")
+        git(tree, "push", "--quiet", "-u", "origin", name)
+        git(self.main, "merge", "--quiet", "--no-ff", "-m", "Add: merge", name)
+        git(self.main, "push", "--quiet", "origin", "rust-migration")
+        self.age(tree, 2 * housekeeping.RUNNING_SECONDS)
+        return tree
+
+    def run_main_output(self, *arguments: str) -> str:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = housekeeping.main(
+                [*arguments, "--repo", str(self.main)],
+                pr_state,
+                lambda _: "",
+                lambda *_: "OPEN",
+            )
+        self.assertEqual(code, 0)
+        return output.getvalue()
+
+    def test_a_checkout_holding_a_kept_worktree_is_kept(self) -> None:
+        idle = housekeeping.IDLE_HOURS * 3600
+        outer = self.merged_task("t3-outer")
+        inner = self.nested(outer)
+        write(inner / "untracked.txt")  # dirty: the inner checkout is kept
+        build = self.build(inner, idle + 60)
+        self.age(outer, 2 * housekeeping.RUNNING_SECONDS)
+        output = self.run_main_output("--apply")
+        self.assertIn(f"keep         - {outer} (holds kept worktree s1-base)", output)
+        self.assertIn("remove", output.split(str(build))[0].splitlines()[-1])
+        self.assertTrue((inner / "untracked.txt").exists())
+        self.assertFalse(build.exists())
+        self.assertTrue(outer.exists())
+
+    def test_nested_removable_worktrees_go_inner_first_and_count_once(self) -> None:
+        outer = self.merged_task("t3-outer")
+        inner = self.nested(outer)
+        write(outer / ".local/payload", "y" * 4096)
+        self.age(outer, 2 * housekeeping.RUNNING_SECONDS)
+        dry = self.run_main_output()
+        self.assertIn("remove", dry.split(f" {outer} (")[0].splitlines()[-1], dry)
+        rows = [line for line in dry.splitlines() if line.startswith("remove")]
+        paths = [line.split(maxsplit=2)[2].rsplit(" (", 1)[0] for line in rows]
+        self.assertLess(paths.index(str(inner)), paths.index(str(outer)))
+        # The outer row's size holds the inner one, which adds nothing.
+        expected = sum(housekeeping.size(Path(p)) for p in paths if p != str(inner))
+        self.assertEqual(dry.splitlines()[-1].split()[0], housekeeping.human(expected))
+        with_inner = expected + housekeeping.size(inner)
+        self.assertNotEqual(
+            housekeeping.human(with_inner), housekeeping.human(expected)
+        )
+        self.run_main_output("--apply")
+        self.assertFalse(outer.exists())
+        self.assertFalse(inner.exists())
+
+    def test_an_inner_worktree_refused_at_removal_keeps_its_container(self) -> None:
+        outer = self.merged_task("t3-outer")
+        inner = self.nested(outer)
+        self.age(outer, 2 * housekeeping.RUNNING_SECONDS)
+        changed = housekeeping.changed_refusal
+
+        def refused(item: housekeeping.Item) -> str | None:
+            return "worktree became dirty" if item.path == inner else changed(item)
+
+        with patch.object(housekeeping, "changed_refusal", refused):
+            output = self.run_main_output("--apply")
+        self.assertIn("kept: holds kept worktree s1-base", output)
+        self.assertTrue(inner.exists())
+        self.assertTrue(outer.exists())
+
+    def test_output_folders_holding_a_worktree_are_kept(self) -> None:
+        run = self.main / ".local/simulation/20250101T000000Z-9"
+        inner = self.nested(
+            run.parent.parent.parent, "simulation/20250101T000000Z-9/s1"
+        )
+        git(self.main, "worktree", "lock", str(inner))
+        old = time.time() - 2 * housekeeping.RUNNING_SECONDS
+        for path in (inner, run):
+            os.utime(path, (old, old))
+        items = housekeeping.hold_kept(
+            self.main, housekeeping.plan_local(self.main / ".local", time.time())
+        )
+        (row,) = [item for item in items if item.path == run]
+        self.assertEqual((row.remove, row.reason), (False, "holds kept worktree s1"))
+        later = self.main / ".local/simulation/20250102T000000Z-9"
+        write(later / "log")
+        for path in (later / "log", later):
+            os.utime(path, (old, old))
+        (row,) = [
+            item
+            for item in housekeeping.plan_local(self.main / ".local", time.time())
+            if item.path == later
+        ]
+        self.assertTrue(row.remove, row.reason)
+        made = self.nested(
+            later.parent.parent.parent, "simulation/20250102T000000Z-9/s2"
+        )
+        self.assertEqual(housekeeping.remove(self.main, row), "holds kept worktree s2")
+        self.assertTrue(made.exists())
+        tree = self.t3_tree("t3-kept")
+        build = self.build(tree, housekeeping.IDLE_HOURS * 3600 + 60)
+        git(self.main, "worktree", "add", "--quiet", "--detach", str(build / "nested"))
+        git(self.main, "worktree", "lock", str(build / "nested"))
+        self.build(tree, housekeeping.IDLE_HOURS * 3600 + 60)  # age it again
+        with patch.dict(PR_STATES, {"t3-kept": "OPEN"}):
+            output = self.run_main_output()
+        self.assertIn(f"keep         - {build} (holds kept worktree nested)", output)
+
+    def test_a_build_whose_worktree_vanished_is_kept_not_raised(self) -> None:
+        idle = housekeeping.IDLE_HOURS * 3600
+        for late in (False, True):
+            with self.subTest(late=late):
+                tree = self.t3_tree(f"t3-vanishing-{late}")
+                build = self.build(tree, idle + 60)
+                with patch.dict(PR_STATES, {tree.name: "OPEN"}):
+                    item = self.planned_builds()[build]
+                self.assertTrue(item.remove, item.reason)
+                if not late:
+                    shutil.rmtree(tree)
+                    self.assertEqual(
+                        housekeeping.remove(self.main, item),
+                        "worktree gone since planning",
+                    )
+                    continue
+
+                def vanish(
+                    tree: Path = tree, inspect: object = housekeeping.open_outputs
+                ) -> tuple[list[housekeeping.OutputHandle], str | None]:
+                    shutil.rmtree(tree)
+                    return cast(OpenOutputs, inspect)()
+
+                with patch.object(housekeeping, "open_outputs", vanish):
+                    self.assertEqual(
+                        housekeeping.remove(self.main, item),
+                        "worktree gone since planning",
+                    )
+        original = housekeeping.remove
+        tree = self.t3_tree("t3-vanishing-main")
+        build = self.build(tree, idle + 60)
+
+        def removed_first(
+            main: Path, item: housekeeping.Item, *rest: str
+        ) -> str | None:
+            if item.path == build:
+                shutil.rmtree(tree)
+            return original(main, item, *rest)
+
+        with (
+            patch.dict(PR_STATES, {tree.name: "OPEN"}),
+            patch.object(housekeeping, "remove", removed_first),
+        ):
+            output = self.run_main_output("--apply")
+        self.assertIn("kept: worktree gone since planning", output)
 
     def test_dry_run_lists_exactly_what_apply_removes(self) -> None:
         listed = self.run_main()
