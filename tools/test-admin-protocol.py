@@ -40,14 +40,14 @@ def observed(steps: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
 class Check(unittest.TestCase):
     def test_complete_steps_pass(self) -> None:
         self.assertEqual(admin.missing(complete()), [])
-        admin.check(observed(complete()))
+        admin.compare(observed(complete()))
 
     def test_a_step_that_did_not_run_fails(self) -> None:
         steps = complete()
         del steps["timeout"]
         self.assertIn("timeout: did not run", admin.missing(steps))
         with self.assertRaisesRegex(RuntimeError, "timeout: did not run"):
-            admin.check(observed(steps))
+            admin.compare(observed(steps))
 
     def test_a_missing_packet_state_or_line_fails(self) -> None:
         steps = complete()
@@ -74,7 +74,7 @@ class Check(unittest.TestCase):
         observations = observed(complete())
         observations["candidate"]["steps"]["chat"]["packets"]["events"].append("7e")
         with self.assertRaisesRegex(RuntimeError, "differs at step chat"):
-            admin.check(observations)
+            admin.compare(observations)
 
 
 class Masks(unittest.TestCase):

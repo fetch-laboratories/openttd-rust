@@ -855,7 +855,8 @@ def missing(steps: dict[str, dict[str, Any]]) -> list[str]:
     return absent
 
 
-def check(observations: dict[str, dict[str, Any]]) -> None:
+# Not `check`: the scenario runner calls a family's `check` as a hook.
+def compare(observations: dict[str, dict[str, Any]]) -> None:
     """Every step ran and held what it provoked on both builds, then the two
     builds' steps are equal."""
     for role, observed in observations.items():
@@ -906,7 +907,7 @@ def prepare(
     (out / f"{NAME}-observations.json").write_text(
         json.dumps(observations, indent=1) + "\n"
     )
-    check(observations)
+    compare(observations)
     steps = observations["reference"]["steps"]
     core.findings(result)["admin_protocol"] = len(steps)
     core.findings(result)["admin_protocol_sha256"] = hashlib.sha256(
