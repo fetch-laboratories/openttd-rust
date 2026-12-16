@@ -191,11 +191,16 @@ def code_mask(text: str) -> str:
     return "".join(out)
 
 
+CLOSING = {"{": "}", "(": ")", "[": "]"}
+
+
 def closing_brace(code: str, opening: int) -> int:
-    """The index of the brace closing `code[opening]` in masked code."""
+    """The index of the delimiter closing `code[opening]` (a brace, parenthesis
+    or bracket) in masked code."""
+    pair = re.escape(code[opening] + CLOSING[code[opening]])
     depth = 0
-    for brace in re.finditer(r"[{}]", code[opening:]):
-        depth += 1 if brace[0] == "{" else -1
+    for brace in re.finditer(f"[{pair}]", code[opening:]):
+        depth += 1 if brace[0] == code[opening] else -1
         if depth == 0:
             return opening + brace.start()
     raise ValueError("unbalanced braces in a Rust source")
@@ -222,12 +227,13 @@ def module_texts(
 
 
 def module_level(code: str, pattern: re.Pattern[str]) -> Iterator[str]:
-    """The first group of each match of `pattern` outside any brace in a module's
-    masked code: a `use` in a function body binds nothing at module level (#1221)."""
+    """The first group of each match of `pattern` outside any delimiter in a module's
+    masked code: a `use` in a function body or a macro's token tree binds nothing at
+    module level (#1221)."""
     depth, position = 0, 0
     for match in pattern.finditer(code):
         before = code[position : match.start()]
-        depth += before.count("{") - before.count("}")
+        depth += sum(map(before.count, "{([")) - sum(map(before.count, "})]"))
         position = match.start()
         if depth == 0:
             yield match[1]
@@ -245,7 +251,8 @@ def comment_mask(text: str) -> str:
     return "".join(out)
 
 
-LAYOUTS = re.compile(r"\blayouts!\s*\{")
+# A `layouts!` invocation with any of Rust's three macro delimiters.
+LAYOUTS = re.compile(r"\blayouts!\s*[{(\[]")
 
 
 def layout_bodies(source: str) -> Iterator[str]:
@@ -556,7 +563,7 @@ def declarations(root: Path = ROOT) -> Iterator[Declaration]:
     seen = set()
     for path in sorted((root / "rust/openttd-kernels/src").rglob("*.rs")):
         source = path.read_text(encoding="utf-8")
-        if "layouts! {" not in source:
+        if "layouts!" not in source:
             continue
         entries = [
             entry

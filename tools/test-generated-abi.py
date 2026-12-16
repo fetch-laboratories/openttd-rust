@@ -693,6 +693,31 @@ class GeneratedAbiTests(unittest.TestCase):
             {"imported.rs": imported, "probe.rs": local + record}
         )
         self.assertIn("\tuint16_t value;\n", header)
+        # Nor does one inside a macro's parenthesized token tree (re-check of #1229).
+        ignored = (
+            "macro_rules! ignore { ($($t:tt)*) => {}; }\n"
+            "use crate::imported::rail;\n"
+            "ignore!(\n    use rail::rail;\n);\n"
+        )
+        header = self.probe_header(
+            {"imported.rs": imported, "probe.rs": ignored + record}
+        )
+        self.assertIn("\tuint16_t value;\n", header)
+
+    def test_a_layouts_invocation_with_any_delimiter_is_read(self) -> None:
+        """Re-check of #1229: `layouts!(...)` and `layouts![...]` are invocations too."""
+        source = (
+            'layouts! { "Braced" ["probe"] => Braced {}; }\n'
+            'crate::abi::layouts!( "Parenthesized" ["probe"] => Parenthesized {}; );\n'
+            'layouts![ "Bracketed" ["probe"] => Bracketed {}; ];\n'
+        )
+        declared = [
+            declaration.cpp
+            for declaration in GENERATOR["declarations"](
+                self.tree({"probe.rs": source})
+            )
+        ]
+        self.assertEqual(declared, ["Braced", "Parenthesized", "Bracketed"])
 
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
