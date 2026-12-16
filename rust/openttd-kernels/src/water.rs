@@ -361,7 +361,7 @@ pub(crate) fn get_flooding_behaviour(world: &World<'_>, tile: TileIndex) -> Floo
         }
 
         TileType::MP_TREES => {
-            if world.asserted(|m| get_tree_ground(m, tile)) == TreeGround::TREE_GROUND_SHORE {
+            if world.asserted(move |m| get_tree_ground(m, tile)) == TreeGround::TREE_GROUND_SHORE {
                 FloodingBehaviour::FLOOD_DRYUP
             } else {
                 FloodingBehaviour::FLOOD_NONE
@@ -701,7 +701,9 @@ impl<'a> Flood<'a> {
 pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileType, ambient: bool) {
     if tile_type == TileType::MP_WATER {
         crate::newgrf_generic::ambient_sound_effect(ambient, tile);
-        if c.world.asserted(|m| is_non_flooding_water_tile(m, tile)) {
+        if c.world
+            .asserted(move |m| is_non_flooding_water_tile(m, tile))
+        {
             return;
         }
     }
@@ -735,7 +737,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
 
                 /* TREE_GROUND_SHORE is the sign of a previous flood. */
                 if c.world.is_tile_type(dest, TileType::MP_TREES)
-                    && c.world.asserted(|m| get_tree_ground(m, dest))
+                    && c.world.asserted(move |m| get_tree_ground(m, dest))
                         == TreeGround::TREE_GROUND_SHORE
                 {
                     continue;

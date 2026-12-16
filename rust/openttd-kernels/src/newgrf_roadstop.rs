@@ -554,7 +554,8 @@ pub(crate) unsafe fn get_variable(
             let mut res = u32::from(world.get_station_gfx(nearby_tile).base()) << 12
                 | u32::from(!same_orientation) << 11
                 | u32::from(same_station) << 10;
-            let r#type = world.asserted(|m| crate::station_map::get_station_type(m, nearby_tile));
+            let r#type =
+                world.asserted(move |m| crate::station_map::get_station_type(m, nearby_tile));
             if r#type == StationType::Truck {
                 res |= 1 << 16;
             }
@@ -1070,7 +1071,7 @@ impl AnimationBase for RoadStopAnimationBase {
                 st,
                 tile,
                 roadtype: RoadType::INVALID_ROADTYPE,
-                r#type: world.asserted(|m| crate::station_map::get_station_type(m, tile)),
+                r#type: world.asserted(move |m| crate::station_map::get_station_type(m, tile)),
                 view: world.get_station_gfx(tile).base(),
             },
             RegisterSpan::EMPTY,
@@ -1279,7 +1280,7 @@ pub(crate) fn trigger_road_stop_randomisation(
                     ss,
                     cur_tile,
                     RoadType::INVALID_ROADTYPE,
-                    world.asserted(|m| crate::station_map::get_station_type(m, cur_tile)),
+                    world.asserted(move |m| crate::station_map::get_station_type(m, cur_tile)),
                     world.get_station_gfx(cur_tile).base(),
                 ),
                 CallbackID::CBID_NO_CALLBACK,

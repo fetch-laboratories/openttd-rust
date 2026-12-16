@@ -6,9 +6,15 @@
 //! file and line, and the bound native entry applies the build's policy to it: the
 //! `AssertFailedError` report, the C library's assertion failure or nothing.
 //!
-//! `SHARED` holds null or a process-lifetime shared table whose `map` points to valid map
-//! statics with an initialized `assertions` flag at every read; a fixture that rebinds or
-//! writes those statics does so on the thread that reads them, or before any reader runs.
+//! Whether a site evaluates its predicate is the build's choice, as the original's `assert`
+//! is: [`asserting`] is the `native-assert` feature, which the build enables exactly where
+//! the game's C++ asserts.
+//!
+//! `SHARED` holds null or a process-lifetime shared table. The game reads it only for the
+//! `not_reached` and `bad_variant_access` slots. Rust unit tests also read [`asserting`]
+//! from its `map`, which there points to valid map statics with an initialized
+//! `assertions` flag at every read; a test that rebinds or writes those statics does so on
+//! the thread that reads them, or before any reader runs.
 //! `FAILED` holds only functions of the one [`Failed`] signature.
 
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -45,10 +51,8 @@ static FAILED: AtomicPtr<()> = AtomicPtr::new(unbound as *mut ());
 /// pointer replaces only the failure entry, preserving the fatal binding.
 ///
 /// # Safety
-/// A non-null `shared` points to a process-lifetime shared table whose `map` points to
-/// valid map statics with an initialized `assertions` flag at every later read, and the
-/// caller serializes any write to them against those reads (the native train fixture
-/// rebinds on its own thread).
+/// A non-null `shared` points to a process-lifetime shared table, as the module contract
+/// requires of `SHARED`.
 #[allow(
     unsafe_code,
     reason = "Native export taking the process-lifetime shared table by pointer"
@@ -59,7 +63,7 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
     shared: *const crate::services::Services,
 ) {
     // SAFETY: this function's contract: a non-null `shared` is a process-lifetime shared
-    // table meeting the module contract on its map statics.
+    // table.
     match unsafe { shared.as_ref() } {
         // SAFETY: as above.
         Some(shared) => unsafe { bind(failed, shared) },
@@ -70,12 +74,12 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
 /// Bind the native invariant policy: `shared`, then `failed`.
 ///
 /// # Safety
-/// `shared.map` points to valid map statics whose `assertions` flag is initialized at
-/// every later read, and any write to them is serialized against those reads, as the
-/// module contract requires of `SHARED`.
+/// Under Rust unit tests, `shared.map` points to valid map statics whose `assertions` flag
+/// is initialized at every later read, and any write to them is serialized against those
+/// reads, as the module contract requires of `SHARED`.
 #[allow(
     unsafe_code,
-    reason = "Publishes a table whose raw map pointer every later asserting() reads"
+    reason = "Publishes a table whose raw map pointer a unit test's asserting() reads"
 )]
 unsafe fn bind(failed: Failed, shared: &'static crate::services::Services) {
     SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
@@ -125,14 +129,22 @@ pub(crate) fn failed_at(
     report(expression, location.file(), location.line());
 }
 
-/// Whether the process-wide policy evaluates an `assert`'s predicate: the bound map
-/// statics' flag, or true before the shared table is bound (tests and tools that bind
-/// only the failure entry).
+/// Whether the native build evaluates an `assert`'s predicate, `!NDEBUG || WITH_ASSERT`: a
+/// build-time choice. The build enables `native-assert` exactly for `OPTION_USE_ASSERTS`,
+/// and `src/rust/services.cpp` refuses a game whose C++ policy differs from it.
+#[cfg(not(test))]
+#[inline]
+pub(crate) const fn asserting() -> bool {
+    cfg!(feature = "native-assert")
+}
+
+/// Rust unit tests project either build's policy: the bound map statics' flag, or true
+/// before the shared table is bound (tests that bind only the failure entry).
+#[cfg(test)]
 #[allow(
     unsafe_code,
     reason = "Reads the assertion policy from the map statics of the bound shared table"
 )]
-#[inline]
 pub(crate) fn asserting() -> bool {
     let shared = SHARED.load(Ordering::Acquire);
     // SAFETY: the module contract: a non-null `SHARED` is a process-lifetime shared
@@ -155,7 +167,7 @@ pub(crate) use assertion_site;
 
 /// The original's `assert(EXPR)`: `EXPR` is evaluated only where the native build
 /// asserts, and a failure crosses with this site.
-/// - `native_assert!(EXPR)` reads the process-wide policy;
+/// - `native_assert!(EXPR)` follows the build's policy, [`asserting`];
 /// - `native_assert!(POLICY => EXPR)` reads a policy the body already holds, such as a
 ///   map reader's or a table's `assertions` flag.
 macro_rules! native_assert {
@@ -202,6 +214,8 @@ pub(crate) use native_check;
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting
 /// its caller's file and line.
 #[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
+#[cold]
+#[inline(never)]
 #[track_caller]
 pub(crate) fn not_reached() -> ! {
     let location = std::panic::Location::caller();
@@ -219,6 +233,8 @@ pub(crate) fn not_reached() -> ! {
 
 /// Call a table's own `NOT_REACHED` slot with its caller's file and line, for a body that
 /// reaches the slot of the table it was given rather than the process-wide one.
+#[cold]
+#[inline(never)]
 #[track_caller]
 pub(crate) fn not_reached_through(slot: NotReached) {
     let location = std::panic::Location::caller();
@@ -232,6 +248,8 @@ pub(crate) fn not_reached_through(slot: NotReached) {
 /// The native `std::bad_variant_access` that `std::get` throws on a variant holding
 /// another alternative. Nothing catches it, so the game terminates with that reason.
 #[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
+#[cold]
+#[inline(never)]
 pub(crate) fn bad_variant_access() -> ! {
     let shared = SHARED.load(Ordering::Acquire);
     if !shared.is_null() {

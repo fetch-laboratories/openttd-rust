@@ -2285,6 +2285,7 @@ fn get_engine_grf_file(s: &Services, engine_type: EngineID) -> *const GRFFile {
 /// # Safety
 /// `ro` and `self_scope` are the object's live records, whose vehicle is null or live.
 #[allow(unsafe_code, reason = "the module's contract")]
+#[inline]
 unsafe fn vehicle_resolver_object_body(
     s: &Services,
     ro: *mut ResolverObject,

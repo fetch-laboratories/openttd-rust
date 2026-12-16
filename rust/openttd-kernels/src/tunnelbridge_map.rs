@@ -48,7 +48,7 @@ impl World<'_> {
     /// rail); bridge: get the transport type of the bridge's ramp.
     #[inline]
     pub(crate) fn get_tunnel_bridge_transport_type(&self, t: TileIndex) -> TransportType {
-        self.asserted(|m| get_tunnel_bridge_transport_type(m, t))
+        self.asserted(move |m| get_tunnel_bridge_transport_type(m, t))
     }
 
     /// `GetOtherTunnelBridgeEnd`: determines type of the wormhole and returns its other end.

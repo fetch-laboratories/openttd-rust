@@ -66,11 +66,11 @@ pub(crate) fn clear_tile_clear(
     out.set(0);
 
     let world = World::new(s);
-    let ground = world.asserted(|m| get_clear_ground(m, tile));
-    let density = world.asserted(|m| get_clear_density(m, tile));
+    let ground = world.asserted(move |m| get_clear_ground(m, tile));
+    let density = world.asserted(move |m| get_clear_density(m, tile));
     // `clear_price_table[ground]` reads past the table for the grounds 6 and 7, which no map
     // holds; the checked index stops there instead.
-    if world.asserted(|m| is_snow_tile(m, tile)) {
+    if world.asserted(move |m| is_snow_tile(m, tile)) {
         out.add_money(price(
             CLEAR_PRICE_TABLE[usize::from(ground.to_underlying())],
         ));
@@ -296,7 +296,7 @@ impl<'a> TileLoop<'a> {
     }
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
         self.world
-            .asserted(|m| crate::tile_map::get_tropic_zone(m, tile))
+            .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
 }
 
@@ -313,7 +313,7 @@ fn update_fences(c: &TileLoop<'_>, clear: ClearTile<'_>) {
     // A present field proof is this assertion holding.
     if !field.is_proven() {
         native_assert!(w.assertions() => w.is_tile_type(tile, TileType::MP_CLEAR)
-                && w.asserted(|m| is_clear_ground(m, tile, ClearGround::CLEAR_FIELDS)));
+                && w.asserted(move |m| is_clear_ground(m, tile, ClearGround::CLEAR_FIELDS)));
     }
     let mut dirty = false;
 
@@ -344,7 +344,7 @@ fn update_fence(c: &TileLoop<'_>, field: FieldTile<'_>, dir: DiagDirection) -> b
     }
     let neighbour = c.neighbour(tile, dir);
     if w.is_tile_type(neighbour, TileType::MP_CLEAR)
-        && w.asserted(|m| is_clear_ground(m, neighbour, ClearGround::CLEAR_FIELDS))
+        && w.asserted(move |m| is_clear_ground(m, neighbour, ClearGround::CLEAR_FIELDS))
     {
         return false;
     }
@@ -780,7 +780,7 @@ fn adjust_road_ground_type(c: &TileLoop<'_>, tile: TileIndex, grp: HouseZone) {
     } else {
         cur_rs = Roadside::Barren;
     }
-    w.asserted(|m| crate::road_map::set_roadside(m, tile, cur_rs));
+    w.asserted(move |m| crate::road_map::set_roadside(m, tile, cur_rs));
     c.mark_tile_dirty_by_tile(tile);
     hit(Witness::Roadside);
 }
@@ -791,7 +791,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
     let s = c.s();
     // SAFETY: the batch's table is immutable and lives for the process.
     let leaves = unsafe { &*c.ground.road };
-    w.asserted(|m| crate::road_map::terminate_road_works(m, tile));
+    w.asserted(move |m| crate::road_map::terminate_road_works(m, tile));
     hit(Witness::RoadWorkEnd);
 
     if c.mod_road_rebuild() {
@@ -904,7 +904,7 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
                     && crate::vehicle::occupancy::ensure_no_vehicle_on_ground(w, tile).is_none()
                     && crate::random_func::chance16(s, 1, 40)
                 {
-                    w.asserted(|m| crate::road_map::start_road_works(m, tile));
+                    w.asserted(move |m| crate::road_map::start_road_works(m, tile));
                     hit(Witness::RoadWorkStart);
 
                     if c.sound_ambient() {
@@ -929,7 +929,7 @@ pub(crate) fn tile_loop_road(c: &TileLoop<'_>, tile: TileIndex) {
 
         /* Adjust road ground type depending on 'grp' (grp is the distance to the center) */
         adjust_road_ground_type(c, tile, grp);
-    } else if w.asserted(|m| crate::road_map::increase_road_works_counter(m, tile)) {
+    } else if w.asserted(move |m| crate::road_map::increase_road_works_counter(m, tile)) {
         terminate_town_road_works(c, tile);
     }
 }
@@ -1213,14 +1213,14 @@ mod tests {
 
         map.extended[t].m6 = Roadside::GrassRoadWorks.to_underlying() << 3;
         c.world
-            .asserted(|m| crate::road_map::start_road_works(m, tile));
+            .asserted(move |m| crate::road_map::start_road_works(m, tile));
         assert_eq!(crate::services_assert::failure_count(), 1);
         assert_eq!(roadside(&map), Roadside::PavedRoadWorks);
 
         map.extended[t].m6 = Roadside::Grass.to_underlying() << 3;
         map.extended[t].m7 = 0xf9;
         c.world
-            .asserted(|m| crate::road_map::terminate_road_works(m, tile));
+            .asserted(move |m| crate::road_map::terminate_road_works(m, tile));
         assert_eq!(crate::services_assert::failure_count(), 2);
         assert_eq!(roadside(&map), Roadside::Paved);
         assert_eq!(map.extended[t].m7, 0xf0);
@@ -1239,7 +1239,7 @@ mod tests {
             map.extended[t].m7 = before;
             let reported = c
                 .world
-                .asserted(|m| crate::road_map::increase_road_works_counter(m, tile));
+                .asserted(move |m| crate::road_map::increase_road_works_counter(m, tile));
             assert_eq!(
                 (map.extended[t].m7, reported),
                 (after, last),

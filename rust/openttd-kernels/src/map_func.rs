@@ -845,6 +845,7 @@ impl<'a> World<'a> {
             .expect("live map scalar")
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
+    #[inline]
     pub(crate) fn size_y(&self) -> u32 {
         self.types.count() / self.dimensions.size_x()
     }
@@ -1204,7 +1205,7 @@ mod reporting_tests {
         assert_eq!(crate::services_assert::failure_count(), 0);
         // `World::asserted` keeps the same retry condition as `World::kind`.
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            bare.asserted(|m| crate::tile_map::get_tile_type(m, TileIndex::from_base(4)))
+            bare.asserted(move |m| crate::tile_map::get_tile_type(m, TileIndex::from_base(4)))
         }));
         assert!(
             read.is_err(),
@@ -1219,7 +1220,7 @@ mod reporting_tests {
             dimensions: reporting.dimensions,
         };
         assert_eq!(
-            stripped.asserted(|m| crate::tile_map::get_tile_type(m, TileIndex::from_base(4))),
+            stripped.asserted(move |m| crate::tile_map::get_tile_type(m, TileIndex::from_base(4))),
             TileType::MP_CLEAR
         );
         let failures = crate::services_assert::failures();

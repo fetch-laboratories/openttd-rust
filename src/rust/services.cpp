@@ -783,6 +783,11 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.yapf_rail_dump_state = YapfRailDumpState,
 };
 
+/* Rust's native_assert! follows this game's assert policy at build time (cargo feature native-assert). */
+#if (!defined(NDEBUG) || defined(WITH_ASSERT)) != defined(OPENTTD_RUST_NATIVE_ASSERT)
+#	error "The Rust archive's native-assert feature must match this game's assert policy"
+#endif
+
 /* Game entries also bind the canonical fatal slot; tool-only links keep assertion binding. */
 [[maybe_unused]] static const bool _rust_invariants_bound = (openttd_rust_assert_bind(RustAssertFailed, &_rust_shared_services), true);
 

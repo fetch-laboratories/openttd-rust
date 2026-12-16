@@ -3459,7 +3459,7 @@ impl Ctx<'_> {
             let (mut road_rt, mut tram_rt, road_owner, tram_owner) =
                 self.existing_road_types_and_owners(&world, cur_tile);
             if world.is_tile_type(cur_tile, TileType::MP_STATION)
-                && world.asserted(|m| crate::station_map::is_station_road_stop(m, cur_tile))
+                && world.asserted(move |m| crate::station_map::is_station_road_stop(m, cur_tile))
             {
                 self.remove_road_stop(ret, cur_tile, flags, i32::from(specindex));
             }
@@ -3600,7 +3600,7 @@ impl Ctx<'_> {
                 return;
             }
         }
-        let is_truck = world.asserted(|m| crate::station_map::is_truck_stop(m, tile));
+        let is_truck = world.asserted(move |m| crate::station_map::is_truck_stop(m, tile));
         let (cur_stop, cur_stop_state) = road_stop_by_tile(
             self.shared,
             tile,
@@ -3855,7 +3855,7 @@ impl Ctx<'_> {
             /* Make sure the specified tile is a road stop of the correct type */
             if !world.is_tile_type(cur_tile, TileType::MP_STATION)
                 || !world.is_any_road_stop_tile(cur_tile)
-                || world.asserted(|m| crate::station_map::is_road_waypoint(m, cur_tile))
+                || world.asserted(move |m| crate::station_map::is_road_waypoint(m, cur_tile))
                     != road_waypoint
             {
                 continue;

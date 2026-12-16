@@ -74,7 +74,7 @@ impl World<'_> {
     /// `IsBridgeAbove`: checks if a bridge is set above the ground of this tile.
     #[inline]
     pub(crate) fn is_bridge_above(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_bridge_above(m, t))
+        self.asserted(move |m| is_bridge_above(m, t))
     }
 
     /// `GetBridgeType`: determines the type of bridge on a tile.

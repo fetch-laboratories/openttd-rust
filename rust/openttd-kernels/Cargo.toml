@@ -9,6 +9,8 @@ license.workspace = true
 native-test-support = []
 # Native `_DEBUG` (CMake Debug configuration): `TileAdd` reconstructs and asserts.
 native-debug = []
+# Native `!NDEBUG || WITH_ASSERT` (CMake `OPTION_USE_ASSERTS`): `native_assert!` evaluates its predicate.
+native-assert = []
 
 [lib]
 crate-type = ["staticlib"]

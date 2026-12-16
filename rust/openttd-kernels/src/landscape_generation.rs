@@ -521,7 +521,7 @@ impl World<'_> {
 
         /* In the tropics rivers start in the rainforest. */
         if self.settings().landscape() == LandscapeType::Tropic
-            && view.asserted(|m| crate::tile_map::get_tropic_zone(m, tile))
+            && view.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                 != TropicZone::TROPICZONE_RAINFOREST
         {
             return false;
@@ -573,7 +573,7 @@ impl World<'_> {
             return false;
         }
         if self.settings().landscape() == LandscapeType::Tropic
-            && view.asserted(|m| crate::tile_map::get_tropic_zone(m, tile))
+            && view.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                 == TropicZone::TROPICZONE_DESERT
         {
             return false;
@@ -673,7 +673,7 @@ impl World<'_> {
 
         /* We don't want the river to end in the desert. */
         if self.settings().landscape() == LandscapeType::Tropic
-            && view.asserted(|m| crate::tile_map::get_tropic_zone(m, tile))
+            && view.asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
                 == TropicZone::TROPICZONE_DESERT
         {
             return false;

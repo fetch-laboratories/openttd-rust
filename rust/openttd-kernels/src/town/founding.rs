@@ -233,12 +233,12 @@ impl<'a> Founding<'a> {
                 let valid = match world.kind(at) {
                     // Don't allow rough tiles, as they are likely wetlands.
                     TileType::MP_CLEAR => {
-                        world.asserted(|m| crate::clear_map::get_clear_ground(m, at))
+                        world.asserted(move |m| crate::clear_map::get_clear_ground(m, at))
                             != ClearGround::CLEAR_ROUGH
                     }
                     // Don't allow rough trees, as they are likely wetlands.
                     TileType::MP_TREES => {
-                        world.asserted(|m| crate::tree_map::get_tree_ground(m, at))
+                        world.asserted(move |m| crate::tree_map::get_tree_ground(m, at))
                             != TreeGround::TREE_GROUND_ROUGH
                     }
                     _ => false,

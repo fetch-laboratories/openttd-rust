@@ -44,15 +44,12 @@ static const RustPoolDescriptor no_items{};
 static const RustPoolDescriptor *const empty_pool = &no_items;
 static const OpenTTDLiveGraphServices graphs{.pool = &empty_pool};
 static const OpenTTDVehicleSchedulerServices scheduler{.pool = &empty_pool};
-/* The native build's policy: the assert sets the flag only where assertions are compiled. */
-static const OpenTTDMapStatics assertion_policy{.assertions = [] { bool on = false; assert((on = true)); return on; }()};
 const OpenTTDClockServices &GetRustClockServices() noexcept
 {
 	static OpenTTDSettingAddresses settings{};
 	static OpenTTDSharedServices shared{};
 	settings.minutes_per_calendar_year = &_settings_game.economy.minutes_per_calendar_year;
 	shared.settings = &settings;
-	shared.map = &assertion_policy;
 	static const OpenTTDClockServices services{
 		.graphs = &graphs,
 		.scheduler = &scheduler,

@@ -142,9 +142,19 @@ set(RUST_CONFIGURATION "compiler=${RUSTC_EXECUTABLE}\ncargo=${CARGO_EXECUTABLE}\
 # rejects a translation unit whose _DEBUG differs from the archive's feature.
 set(RUST_FEATURES "")
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-    set(RUST_FEATURES "native-debug")
-    string(APPEND RUST_CONFIGURATION "features=native-debug\n")
+    list(APPEND RUST_FEATURES "native-debug")
     add_compile_definitions(OPENTTD_RUST_NATIVE_DEBUG)
+endif()
+# So is the game's assert policy (!NDEBUG || WITH_ASSERT, from OPTION_USE_ASSERTS):
+# native_assert! evaluates its predicate only under native-assert. services.cpp
+# rejects a game whose policy differs from the archive's feature.
+if(OPTION_USE_ASSERTS)
+    list(APPEND RUST_FEATURES "native-assert")
+    add_compile_definitions(OPENTTD_RUST_NATIVE_ASSERT)
+endif()
+string(REPLACE ";" "," RUST_FEATURES "${RUST_FEATURES}")
+if(RUST_FEATURES)
+    string(APPEND RUST_CONFIGURATION "features=${RUST_FEATURES}\n")
 endif()
 string(TOUPPER "${RUST_TARGET}" RUST_TARGET_ENV)
 string(REPLACE "-" "_" RUST_TARGET_ENV "${RUST_TARGET_ENV}")

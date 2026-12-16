@@ -439,7 +439,10 @@ impl FieldTile<'_> {
 /// two-arm match.
 #[cold]
 #[inline(never)]
-fn asserted<T>(world: &World<'_>, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
+fn asserted<T>(
+    world: &World<'_>,
+    read: impl Fn(&TileTypeAccess) -> Option<T> + Copy + 'static,
+) -> T {
     world.asserted(read)
 }
 

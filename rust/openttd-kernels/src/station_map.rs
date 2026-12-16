@@ -312,7 +312,7 @@ impl crate::map_func::World<'_> {
     /// `GetStationType`: get the station type of this tile. Keeps its tile-type assertion.
     #[inline]
     pub(crate) fn get_station_type(&self, t: TileIndex) -> StationType {
-        self.asserted(|m| get_station_type(m, t))
+        self.asserted(move |m| get_station_type(m, t))
     }
     /// `IsRailStationTile`: is this tile a station tile and a rail station?
     #[allow(clippy::inline_always)]
@@ -324,12 +324,12 @@ impl crate::map_func::World<'_> {
     /// `IsRailStation`: is this station tile a rail station? Keeps
     /// `GetStationType`'s tile-type assertion.
     pub(crate) fn is_rail_station(&self, t: TileIndex) -> bool {
-        self.asserted(|m| get_station_type(m, t)) == StationType::Rail
+        self.asserted(move |m| get_station_type(m, t)) == StationType::Rail
     }
     /// `IsRailWaypoint`: is this station tile a rail waypoint? Keeps
     /// `GetStationType`'s tile-type assertion.
     pub(crate) fn is_rail_waypoint(&self, t: TileIndex) -> bool {
-        self.asserted(|m| get_station_type(m, t)) == StationType::RailWaypoint
+        self.asserted(move |m| get_station_type(m, t)) == StationType::RailWaypoint
     }
     /// `HasStationRail`: has this station tile a rail? In other words, is this
     /// station tile a rail station or rail waypoint? Each test keeps
@@ -339,7 +339,7 @@ impl crate::map_func::World<'_> {
     }
     /// `IsBuoy`, with `GetStationType`'s tile-type assertion.
     pub(crate) fn is_buoy(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_buoy(m, t))
+        self.asserted(move |m| is_buoy(m, t))
     }
     /// `IsBuoyTile`: is tile `t` a buoy tile?
     pub(crate) fn is_buoy_tile(&self, t: TileIndex) -> bool {
@@ -348,7 +348,7 @@ impl crate::map_func::World<'_> {
     /// `IsAirport`: is this station tile an airport? Keeps `GetStationType`'s
     /// tile-type assertion.
     pub(crate) fn is_airport(&self, t: TileIndex) -> bool {
-        self.asserted(|m| get_station_type(m, t)) == StationType::Airport
+        self.asserted(move |m| get_station_type(m, t)) == StationType::Airport
     }
     /// `IsAirportTile`: is this tile a station tile and an airport tile?
     pub(crate) fn is_airport_tile(&self, t: TileIndex) -> bool {
@@ -385,11 +385,11 @@ impl crate::map_func::World<'_> {
     /// `IsOilRig`: is tile `t` part of an oilrig? Keeps `GetStationType`'s
     /// tile-type assertion.
     pub(crate) fn is_oil_rig(&self, t: TileIndex) -> bool {
-        self.asserted(|m| get_station_type(m, t)) == StationType::Oilrig
+        self.asserted(move |m| get_station_type(m, t)) == StationType::Oilrig
     }
     /// `IsDock`, with `GetStationType`'s tile-type assertion.
     pub(crate) fn is_dock(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_dock(m, t))
+        self.asserted(move |m| is_dock(m, t))
     }
     /// `IsDockTile`: is tile `t` a dock tile?
     pub(crate) fn is_dock_tile(&self, t: TileIndex) -> bool {
@@ -409,7 +409,7 @@ impl crate::map_func::World<'_> {
     }
     /// `IsAnyRoadStopTile`: is tile `t` a road stop station?
     pub(crate) fn is_any_road_stop_tile(&self, t: TileIndex) -> bool {
-        self.kind(t) == TileType::MP_STATION && self.asserted(|m| is_any_road_stop(m, t))
+        self.is_tile_type(t, TileType::MP_STATION) && self.asserted(move |m| is_any_road_stop(m, t))
     }
     /// `GetRailStationTrack`: get the rail track of a rail station tile.
     pub(crate) fn get_rail_station_track(&self, t: TileIndex) -> Track {
@@ -434,7 +434,7 @@ impl crate::map_func::World<'_> {
     }
     /// `GetRoadStopType`: get the road stop type of this tile.
     pub(crate) fn get_road_stop_type(&self, t: TileIndex) -> RoadStopType {
-        let station_type = || self.asserted(|m| get_station_type(m, t));
+        let station_type = || self.asserted(move |m| get_station_type(m, t));
         native_assert!(self.assertions() => station_type() == StationType::Truck || station_type() == StationType::Bus);
         if station_type() == StationType::Truck {
             RoadStopType::Truck
@@ -449,7 +449,7 @@ impl crate::map_func::World<'_> {
     }
     /// `IsRoadWaypointTile`: is this tile a station tile and a road waypoint?
     pub(crate) fn is_road_waypoint_tile(&self, t: TileIndex) -> bool {
-        self.is_tile_type(t, TileType::MP_STATION) && self.asserted(|m| is_road_waypoint(m, t))
+        self.is_tile_type(t, TileType::MP_STATION) && self.asserted(move |m| is_road_waypoint(m, t))
     }
     /// `HasStationTileRail`: is this a station tile with rail, a rail station
     /// or rail waypoint?

@@ -1509,8 +1509,10 @@ impl Engine<'_> {
                         }
                     }
                     TOWN_GROWTH_DESERT => {
-                        if world.asserted(|m| crate::tile_map::get_tropic_zone(m, self.xy()))
-                            == TropicZone::TROPICZONE_DESERT
+                        if world.asserted({
+                            let xy = self.xy();
+                            move |m| crate::tile_map::get_tropic_zone(m, xy)
+                        }) == TropicZone::TROPICZONE_DESERT
                             && self.received_old_act(i) == 0
                             && self.population() > 60
                         {

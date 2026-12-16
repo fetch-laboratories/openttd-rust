@@ -219,7 +219,7 @@ pub(crate) fn is_coast_tile(w: &World<'_>, tile: TileIndex) -> bool {
 
     (w.is_tile_type(tile, TileType::MP_WATER) && w.is_coast(tile))
         || (w.is_tile_type(tile, TileType::MP_TREES)
-            && w.asserted(|m| crate::tree_map::get_tree_ground(m, tile))
+            && w.asserted(move |m| crate::tree_map::get_tree_ground(m, tile))
                 == TreeGround::TREE_GROUND_SHORE)
 }
 
