@@ -571,6 +571,11 @@ pub extern "C" fn openttd_rust_grf_text_check_language_abi(lang_id: u8, grf_vers
 }
 
 /// Fixture-only table observation; the visitor may look up strings but cannot mutate the table.
+///
+/// # Safety
+/// The module's contract holds for the call. `visitor` accepts `context` and, for one call,
+/// the entry's text as a byte span that lives only until it returns; it may read the text
+/// table but adds, removes or changes no entry of it.
 #[cfg(any(test, feature = "native-test-support"))]
 #[allow(
     unsafe_code,
@@ -583,9 +588,11 @@ pub(crate) unsafe fn visit(
     // SAFETY: The module's contract; each borrow ends before the visitor runs.
     let count = unsafe { &*GRF_TEXT.get() }.len();
     for index in 0..count {
+        // SAFETY: As above; the visitor changes no entry, so `index` stays in range.
         let languages = unsafe { &(&*GRF_TEXT.get())[index] }.textholder.len();
         for language in 0..languages {
             let (grfid, stringid, langid, def_string, bytes) = {
+                // SAFETY: As above; the borrow ends with this block, before the visitor runs.
                 let entry = unsafe { &(&*GRF_TEXT.get())[index] };
                 let text = &entry.textholder[language];
                 (
@@ -599,6 +606,8 @@ pub(crate) unsafe fn visit(
                     },
                 )
             };
+            // SAFETY: This function's contract: the visitor takes the context and the span,
+            // whose text the unchanged table keeps live through the call.
             unsafe {
                 visitor(
                     context,
@@ -659,6 +668,8 @@ mod tests {
         reason = "the process-wide text table and the native exports under test"
     )]
     extern "C" fn returning_assert(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        // SAFETY: The isolated child runs this test alone; `openttd_rust_grf_text_get` holds no
+        // table borrow across the assertion, so each borrow here is the only one.
         unsafe {
             match ASSERTIONS.fetch_add(1, Ordering::SeqCst) {
                 0 => {
@@ -706,6 +717,8 @@ mod tests {
         assert_eq!(select(9, &[2, 3]), None);
         set_current_grf_lang_id(1);
         let services = translation::tests::services();
+        // SAFETY: The lock serializes the process-wide table; no borrow of it outlives its
+        // statement, and the native exports take live locals and the test's tables.
         unsafe {
             clean_up_strings();
             let first = add(&services, 123, 0xd000, 1, b"English", 42);
@@ -767,6 +780,8 @@ mod tests {
         }
         std::thread::scope(|scope| {
             scope
+                // SAFETY: As above; the spawning thread waits, holding the lock, and the span
+                // is read before the table changes again.
                 .spawn(|| unsafe {
                     let mut default = 0;
                     let text = openttd_rust_grf_text_get(&shared(), 0, &raw mut default);
@@ -779,6 +794,7 @@ mod tests {
                 .join()
                 .unwrap();
         });
+        // SAFETY: As above; the span is read before the table is cleaned.
         unsafe {
             let mut default = 0;
             let text = openttd_rust_grf_text_get(&shared(), 0, &raw mut default);
@@ -804,8 +820,10 @@ mod tests {
         }
         clean_up_strings();
         let mut default = 0;
+        // SAFETY: The isolated child runs this test alone; `default` is a live local.
         let text = unsafe { openttd_rust_grf_text_get(&shared(), 0, &raw mut default) };
         assert_eq!(
+            // SAFETY: The span is the table's entry text, which nothing changes before this read.
             unsafe { crate::utf8::borrow(text.data, text.size) },
             b"assertion"
         );
