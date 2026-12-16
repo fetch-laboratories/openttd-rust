@@ -913,4 +913,7 @@ def prepare(
     core.findings(result)["admin_protocol_sha256"] = hashlib.sha256(
         json.dumps(steps).encode()
     ).hexdigest()
-    return scenario
+    # The scenario's own game is content-protocol's: one tick of the save,
+    # normalized so that neither build's revision enters its game log.
+    source, _ = core.normalize(Path(scenario["save"]), folder / "normalized")
+    return {**scenario, "save": str(source)}
