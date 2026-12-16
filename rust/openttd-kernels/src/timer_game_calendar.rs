@@ -238,3 +238,39 @@ pub(crate) fn is_introduction_date(date: CalendarDate) -> bool {
         CalendarTime::MAX_DATE.base() as usize,
     )
 }
+
+#[cfg(test)]
+mod tests {
+    extern "C" fn unused_not_reached(_: *const u8, _: usize, _: u32) {
+        std::process::abort();
+    }
+
+    /// `TimerGameCalendar::SetDate` asserts its fraction only where the build asserts: under
+    /// each policy, an out-of-range fraction is stored, and the failure is reported with
+    /// `SetDate`'s own predicate exactly where the policy asserts.
+    #[test]
+    fn set_date_asserts_its_fraction_only_where_the_build_asserts() {
+        if crate::services_assert::isolate_test_record(
+            "timer_game_calendar::tests::set_date_asserts_its_fraction_only_where_the_build_asserts",
+        ) {
+            return;
+        }
+        for asserting in [false, true] {
+            crate::services_assert::bind_test_table(
+                crate::services_assert::record,
+                unused_not_reached,
+                asserting,
+            );
+            crate::services_assert::clear_failures();
+            let fract = super::DateFract::try_from(super::DAY_TICKS).unwrap();
+            super::set_date(super::CalendarDate(3), fract);
+            assert_eq!(super::common::calendar_date_fract(), fract);
+            let failures = crate::services_assert::failures();
+            assert_eq!(failures.len(), usize::from(asserting), "{failures:?}");
+            if asserting {
+                assert_eq!(failures[0].expression, "i32::from(fract) < DAY_TICKS");
+                assert!(failures[0].file.ends_with("timer_game_calendar.rs"));
+            }
+        }
+    }
+}
