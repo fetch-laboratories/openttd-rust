@@ -944,44 +944,42 @@ mod tests {
         // `TrackdirToTrack`, whose track 0 the table read takes.
         let td16 = Trackdir::from_underlying(16);
         let rvrev = Trackdir::TRACKDIR_RVREV_NE;
-        let cases: [(&str, &dyn Fn(), &dyn Fn()); 3] = [
-            (
-                "trackdir_crosses_trackdirs",
-                &|| {
-                    trackdir_crosses_trackdirs(td16);
-                },
-                &|| {
-                    trackdir_to_track(td16);
-                },
-            ),
-            (
-                "is_diagonal_trackdir",
-                &|| {
-                    is_diagonal_trackdir(rvrev);
-                },
-                &|| {
-                    trackdir_to_track(rvrev);
-                },
-            ),
-            // `TrackdirToExitdir` takes the road reversal, so only the outer site fails.
-            (
-                "trackdir_reaches_trackdirs",
-                &|| {
-                    trackdir_reaches_trackdirs(rvrev);
-                },
-                &|| {
-                    trackdir_to_exitdir(rvrev);
-                },
-            ),
-        ];
-        for (name, outer, nested) in cases {
+        let check = |name: &str, outer: &dyn Fn(), nested: &dyn Fn()| {
             let site = first(outer).unwrap_or_else(|| panic!("{name} reports no failure"));
             assert!(site.file.ends_with("track_func.rs"), "{name}: {site:?}");
             assert_eq!(site.expression, "is_valid_trackdir(trackdir)", "{name}");
             if let Some(inner) = first(nested) {
                 assert_ne!(site.line, inner.line, "{name}: the callee's site");
             }
-        }
+        };
+        check(
+            "trackdir_crosses_trackdirs",
+            &|| {
+                let _ = trackdir_crosses_trackdirs(td16);
+            },
+            &|| {
+                let _ = trackdir_to_track(td16);
+            },
+        );
+        check(
+            "is_diagonal_trackdir",
+            &|| {
+                let _ = is_diagonal_trackdir(rvrev);
+            },
+            &|| {
+                let _ = trackdir_to_track(rvrev);
+            },
+        );
+        // `TrackdirToExitdir` takes the road reversal, so only the outer site fails.
+        check(
+            "trackdir_reaches_trackdirs",
+            &|| {
+                let _ = trackdir_reaches_trackdirs(rvrev);
+            },
+            &|| {
+                let _ = trackdir_to_exitdir(rvrev);
+            },
+        );
     }
 
     #[test]
