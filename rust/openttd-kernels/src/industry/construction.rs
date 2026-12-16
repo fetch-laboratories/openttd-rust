@@ -91,14 +91,13 @@ fn populate(
     s: &Services,
 ) {
     let cc = crate::station::Ctx::from_shared(s.shared());
-    let shell = industry;
-    let neutral = (cc.c.industry_neutral)(shell);
+    let neutral = (cc.c.industry_neutral)(industry);
     if !neutral.is_null() && !(s.shared().station_serve_neutral)() {
         // Industry has a neutral station. Use it and ignore any other nearby stations.
         // SAFETY: Live owners; immediate mutations.
         unsafe {
             (*super::stations_near(owner)).insert(neutral, (cc.c.id)(neutral));
-            crate::station::set_neutral_industry((cc.c.owner)(neutral), shell, id);
+            crate::station::set_neutral_industry((cc.c.owner)(neutral), industry, id);
         }
         return;
     }
@@ -111,7 +110,7 @@ fn populate(
         crate::station::add_industry_to_deliver(
             st.station,
             (cc.c.owner)(st.station),
-            shell,
+            industry,
             tile,
             &cc,
         );

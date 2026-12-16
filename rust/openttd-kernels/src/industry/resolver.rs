@@ -1429,12 +1429,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let mut t: *mut TownHandle = ptr::null_mut();
     let mut readonly = true;
     // SAFETY: The caller's contract.
-    let (industry, tile) = unsafe {
-        (
-            (*industries_scope).industry.cast::<ShellHandle>(),
-            (*industries_scope).tile(),
-        )
-    };
+    let (industry, tile) = unsafe { ((*industries_scope).industry, (*industries_scope).tile()) };
     if !industry.is_null() {
         t = s.town(industry).cast_mut();
         readonly = s.index(industry) == IndustryID::Invalid;

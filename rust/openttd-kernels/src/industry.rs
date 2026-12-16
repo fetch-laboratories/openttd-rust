@@ -2399,7 +2399,7 @@ pub(crate) fn industry_production_callback(
         s.resolver(),
         &resolver::IndustriesResolverArgs::new(
             unsafe { location_tile(owner) },
-            i.cast(),
+            i,
             industry_type(owner),
         ),
     );
