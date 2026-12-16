@@ -67,3 +67,22 @@ def ruff_lines() -> list[str]:
 def ty_line() -> str:
     """Quick's own pinned ty command."""
     return run_lines("uvx ty@")[0]
+
+
+# Quick's step that runs every tools/test-*.py in name order and stops at the
+# first failure. It stays inline: a requested run takes the workflow from the
+# merge and the tools from the PR head (#863). Preflight runs each file of the
+# step whose run is exactly this as a step of its own (#1170).
+TOOL_TESTS = """python3 - <<'PY'
+from pathlib import Path
+import subprocess
+for test in sorted(Path('tools').glob('test-*.py')):
+    print(f'Running {test}', flush=True)
+    subprocess.run(['python3', str(test)], check=True)
+PY
+"""
+
+
+def tool_tests() -> list[Path]:
+    """The maintenance regression tests Quick runs: tools/test-*.py by name."""
+    return sorted(WORKFLOW.parents[2].joinpath("tools").glob("test-*.py"))

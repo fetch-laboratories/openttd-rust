@@ -4,7 +4,8 @@
 The steps come from .github/workflows/ci-quick.yml itself, so the two cannot
 drift. The steps read the tree and write nothing a later step reads, so --jobs
 of them run at once: Quick's Rust checks first, then the longest of the last
-run. A failure of the Rust checks stops the run and lists the steps it stopped;
+run. Quick's step of every tools/test-*.py runs as one step a file (#1170).
+A failure of the Rust checks stops the run and lists the steps it stopped;
 any other failure lets every step run, and the result lists each failed step.
 --keep-going runs every step after the Rust checks fail too.
 
@@ -196,14 +197,22 @@ def workflow_steps(workflow: quick_workflow.Workflow, base: str) -> list[Step]:
             raise ValueError(f"step {name!r}: conditional steps need a decision")
         if EXPRESSION.search(entry["run"]):
             raise ValueError(f"step {name!r}: unsupported expression in run")
-        steps.append(
-            Step(
-                name,
-                [*SHELL, entry["run"]],
-                step_env(name, entry.get("env", {}), base),
-            )
-        )
+        env = step_env(name, entry.get("env", {}), base)
+        if entry["run"].strip() == quick_workflow.TOOL_TESTS.strip():
+            steps += tool_test_steps(name, env)
+        else:
+            steps.append(Step(name, [*SHELL, entry["run"]], env))
     return steps
+
+
+def tool_test_steps(name: str, env: dict[str, str]) -> list[Step]:
+    """Quick's step of every tools/test-*.py as one step a file, named after
+    it, so the files run beside the other steps instead of one after another,
+    the longest of the run before (#1170)."""
+    return [
+        Step(f"{name}: {test.name}", ["python3", str(test)], env)
+        for test in quick_workflow.tool_tests()
+    ]
 
 
 def commit_step(base: str, head: str, hooks: Path) -> Step:
