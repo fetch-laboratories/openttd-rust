@@ -5294,8 +5294,11 @@ mod protocol_tests {
     }
 
     /// The fixture's 64x64 map: flat, empty clear ground, installed for this thread from
-    /// mutable pointers, since the fixture writes its centre road into it.
-    fn fixture_map() -> (
+    /// mutable pointers, since the fixture writes its centre road into it. Its readers
+    /// assert where `assertions` is set.
+    fn fixture_map(
+        assertions: bool,
+    ) -> (
         Vec<crate::map_func::BaseTileLayout>,
         Vec<crate::map_func::ExtendedTileLayout>,
     ) {
@@ -5322,7 +5325,7 @@ mod protocol_tests {
                 base: base.as_mut_ptr().cast_const(),
                 extended: extended.as_mut_ptr().cast_const(),
                 count: 4096,
-                assertions: true,
+                assertions,
             },
             6,
         );
@@ -5875,6 +5878,31 @@ mod protocol_tests {
 
     #[test]
     fn protocol_matches_fixture_checks() {
+        protocol_checks(true);
+    }
+
+    /// A build without assertions runs the same protocol to the same state: in particular
+    /// `ClearMakeHouseTile` executes its `CMD_LANDSCAPE_CLEAR` before, not inside, the
+    /// assertion of its success, so `check_placement` still sees the four clears.
+    #[test]
+    fn protocol_matches_fixture_checks_without_assertions() {
+        if crate::services_assert::isolate_test_check(
+            "town::protocol_tests::protocol_matches_fixture_checks_without_assertions",
+            evaluated_and_failed,
+        ) {
+            return;
+        }
+        protocol_checks(false);
+    }
+
+    /// The failure entry of a build without assertions, where none may be evaluated.
+    extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("an assertion was evaluated and failed");
+    }
+
+    /// The fixture's protocol checks in order, each from the state the previous left, with the
+    /// map and, where `assertions` is unset, the process-wide policy asserting as it says.
+    fn protocol_checks(assertions: bool) {
         let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         // Commands the protocol reaches run nested, without the top-level money steps.
@@ -5899,7 +5927,14 @@ mod protocol_tests {
             saved
         };
         // The tile arrays stay allocated until the test ends.
-        let _map = fixture_map();
+        let _map = fixture_map(assertions);
+        if !assertions {
+            crate::services_assert::bind_test_table(
+                evaluated_and_failed,
+                crate::test_tables::SHARED.not_reached,
+                false,
+            );
+        }
         let owner = fixture_owner();
         let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
         install_water(regions);
