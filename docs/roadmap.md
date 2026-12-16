@@ -309,12 +309,8 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 
 Waiting, in this order:
 
-1. **#1226** (#1190's part M1b), planned and ruled, alone, after #1223.
-2. **#1190 M3**, then **#1190 M2**, each alone, planned and ruled (M2 closes #734, #735, #892 and #500).
-3. **#1231**, the tools batch for merges 204 to 215, in a slot beside the closure parts once it holds enough to repay a PR.
-4. **Quiet speed pass** (re-anchors all seven scenarios on the post-M2 tip), then **#893** (coverage, seeded-fault pilot and all-member deep check with implementers paused).
-
-In flight: #1223 (PR #1228), and **#1199**'s evidence PR (#1230), which ports nothing, holds a slot no cleanup item can use and merges before #893's runs ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1199#issuecomment-7763767495)).
+1. **#1236** (the untyped pool-object pointers, the last of #500), alone among the PRs that change game code; merged before #893's exit tip. #1190 is closed at merge 209 with #734, #735 and #892.
+2. **Quiet speed pass** on the first quiet host after merge 209 (re-anchors all seven scenarios; #1236 changes types only), then **#893** (coverage, seeded-fault pilot and all-member deep check, with implementers paused), from the tip that holds #1236 and the new anchors.
 
 Planned for phase 3, dispatched after #893's report ([After cleanup](#after-cleanup)): the first PR of each of **#1192**, **#730**, **#573** and **#1194**, then **#1200**, **#1201** and **#668** as their predecessors merge, plus **#1227** (F2), and afterload's no-pool part and A5's first-wave part, opened at dispatch. Their plans cite bodies by file and function and are read again at the base they start from.
 
