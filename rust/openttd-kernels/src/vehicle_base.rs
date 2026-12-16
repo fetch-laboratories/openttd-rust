@@ -557,7 +557,7 @@ impl VehicleRecord {
             cached_cargo_age_period: 0,
             r#type: kind,
             subtype: 0,
-            owner: CompanyID::INVALID,
+            owner: Owner::INVALID,
             direction: Direction::INVALID_DIR,
             sprite_cache_last_direction: Direction::INVALID_DIR,
             vehstatus: VehStates(0),

@@ -17,7 +17,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
 use crate::economy_type::ExpensesType;
 use crate::history_type::THIS_MONTH;
@@ -756,7 +756,7 @@ impl<'a> House<'a> {
                 amount,
                 source,
                 list,
-                CompanyID::INVALID,
+                Owner::INVALID,
                 c,
             )
         };

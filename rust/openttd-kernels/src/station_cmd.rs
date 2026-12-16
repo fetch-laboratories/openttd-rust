@@ -23,7 +23,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, is_valid_axis, other_axis};
@@ -5828,7 +5828,7 @@ impl Ctx<'_> {
                                 2_u32.wrapping_neg(),
                             );
                         };
-                        if new_owner != CompanyID::INVALID {
+                        if new_owner != Owner::INVALID {
                             unsafe {
                                 CompanyInfrastructure::add_road(
                                     {
@@ -5847,7 +5847,7 @@ impl Ctx<'_> {
                     (self.shared.set_road_owner)(
                         tile.base(),
                         u8::from(rtt.to_underlying()),
-                        if new_owner == CompanyID::INVALID {
+                        if new_owner == Owner::INVALID {
                             CompanyID::NONE.base()
                         } else {
                             new_owner.base()
@@ -5859,7 +5859,7 @@ impl Ctx<'_> {
         if !crate::tile_map::is_tile_owner(self.shared, tile, old_owner) {
             return;
         }
-        if new_owner != CompanyID::INVALID {
+        if new_owner != Owner::INVALID {
             /* Update company infrastructure counts. Only do it here
              * if the new owner is valid as otherwise the clear
              * command will do it for us. No need to dirty windows

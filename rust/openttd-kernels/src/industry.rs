@@ -200,11 +200,11 @@ impl Default for Metadata {
             kind: 0,
             owner: Owner::INVALID.base(),
             random_colour: crate::gfx_type::Colours::COLOUR_BEGIN.to_underlying(),
-            founder: CompanyID::INVALID.base(),
+            founder: Owner::INVALID.base(),
             construction_type: 0,
             selected_layout: 0,
-            exclusive_supplier: CompanyID::INVALID.base(),
-            exclusive_consumer: CompanyID::INVALID.base(),
+            exclusive_supplier: Owner::INVALID.base(),
+            exclusive_consumer: Owner::INVALID.base(),
         }
     }
 }
