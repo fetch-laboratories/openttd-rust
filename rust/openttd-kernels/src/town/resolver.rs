@@ -768,7 +768,16 @@ pub(crate) unsafe fn house_get_variable(
             }
         }
         // Cargo acceptance history of nearby stations
-        0x64 => unsafe { acceptance_history(s, scope, tile, ro, parameter, map()) },
+        0x64 => unsafe {
+            acceptance_history(
+                s,
+                CargoTypes::from_base(scope.watched_cargo_triggers),
+                tile,
+                ro,
+                parameter,
+                map(),
+            )
+        },
         // Distance test for some house types.
         0x65 => unsafe {
             get_distance_from_nearby_house(s, parameter as u8, tile, scope.house_id, map())
@@ -842,7 +851,7 @@ pub(crate) unsafe fn house_get_variable(
 }
 unsafe fn acceptance_history(
     s: &ResolverServices,
-    scope: HouseScope,
+    watched_cargo_triggers: CargoTypes,
     tile: TileIndex,
     ro: *const ResolverObject,
     parameter: u32,
@@ -882,7 +891,7 @@ unsafe fn acceptance_history(
         });
     }
     // Cargo triggered CB 148?
-    if CargoTypes::from_base(scope.watched_cargo_triggers).has_bit(cargo) {
+    if watched_cargo_triggers.has_bit(cargo) {
         crate::bitmath_func::set_bit(&mut result, 4);
     }
     result
