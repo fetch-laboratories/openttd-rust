@@ -1047,7 +1047,7 @@ impl<'a> Game<'a> {
 
         crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
 
-        write_field!(v.v.ground_cache(), cached_total_length, 0);
+        v.v.gcache().set_cached_total_length(0);
 
         let mut part = Some(v.v);
         while let Some(u) = part {
@@ -1060,20 +1060,22 @@ impl<'a> Game<'a> {
             } else {
                 v.v.engine_type()
             };
-            write_field!(u.ground_cache(), first_engine, first_engine.base());
+            u.gcache().set_first_engine(first_engine);
 
             /* Update the length of the vehicle. */
             let veh_len = self.get_road_veh_length(u);
             /* Verify length hasn't changed. */
-            if same_length && veh_len != u32::from(read_field!(u.ground_cache(), cached_veh_length))
-            {
+            if same_length && veh_len != u32::from(u.gcache().cached_veh_length()) {
                 service!(self.vs.length_changed)(u);
             }
 
-            write_field!(u.ground_cache(), cached_veh_length, veh_len as u8);
-            let total = read_field!(v.v.ground_cache(), cached_total_length)
-                .wrapping_add(u16::from(read_field!(u.ground_cache(), cached_veh_length)));
-            write_field!(v.v.ground_cache(), cached_total_length, total);
+            let (u_cache, v_cache) = (u.gcache(), v.v.gcache());
+            u_cache.set_cached_veh_length(veh_len as u8);
+            v_cache.set_cached_total_length(
+                v_cache
+                    .cached_total_length()
+                    .wrapping_add(u16::from(u_cache.cached_veh_length())),
+            );
 
             /* Update visual effect */
             crate::vehicle_effect::update_visual_effect(self.vs, self.ss, u, true);
@@ -1781,7 +1783,7 @@ impl<'a> Game<'a> {
             v.v.set_cur_speed((i32::from(v.v.cur_speed()) * 232 / 256) as u16); // slow down by ~10%
         } else {
             let spd = v.v.cur_speed().wrapping_add(2);
-            if spd <= read_field!(v.v.ground_cache(), cached_max_track_speed) {
+            if spd <= v.v.gcache().cached_max_track_speed() {
                 v.v.set_cur_speed(spd);
             }
         }
@@ -2614,8 +2616,7 @@ impl<'a> Game<'a> {
          * the chain yet. */
         if v.v.next().is_some() && self.world().is_road_depot_tile(v.v.tile()) {
             if u32::from(v.frame())
-                == u32::from(read_field!(v.v.ground_cache(), cached_veh_length))
-                    + u32::from(RVC_DEPOT_START_FRAME)
+                == u32::from(v.v.gcache().cached_veh_length()) + u32::from(RVC_DEPOT_START_FRAME)
             {
                 if let Some(next) = v.next() {
                     self.road_veh_leave_depot(next, false);
@@ -3174,8 +3175,7 @@ fn get_current_max_speed<'w, 'a: 'w>(
     world: impl Fn() -> &'w World<'a>,
     v: Part,
 ) -> i32 {
-    let cached_max_track_speed =
-        || i32::from(read_field!(v.v.ground_cache(), cached_max_track_speed));
+    let cached_max_track_speed = || i32::from(v.v.gcache().cached_max_track_speed());
     let mut max_speed = cached_max_track_speed();
 
     /* Limit speed to 50% while reversing, 75% in curves. */

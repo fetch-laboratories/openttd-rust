@@ -119,7 +119,7 @@ impl Ctx {
         gv::is_rear_dualheaded(self.subtype(v))
     }
     fn length(self, v: R) -> u8 {
-        read_field!(Self::vref(v).ground_cache(), cached_veh_length)
+        Self::vref(v).gcache().cached_veh_length()
     }
     fn next(self, v: R) -> R {
         read_field!(v, next)
@@ -659,13 +659,9 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
         /* Don't check callback for articulated or rear dual headed parts */
         if !x.is_articulated(t) && !x.is_rear(t) {
             /* Back up and clear the first_engine data to avoid using wagon override group */
-            let cache = Ctx::vref(t).ground_cache();
-            let first_engine = read_field!(cache, first_engine);
-            write_field!(
-                cache,
-                first_engine,
-                crate::engine_type::EngineID::INVALID.base()
-            );
+            let cache = Ctx::vref(t).gcache();
+            let first_engine = cache.first_engine();
+            cache.set_first_engine(crate::engine_type::EngineID::INVALID);
             /* We don't want the cache to interfere. head's cache is cleared before
              * the loop and after each callback does not need to be cleared here. */
             (x.s.invalidate_grf)(Ctx::sh(t));
@@ -685,7 +681,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
                 },
             );
             /* Restore original first_engine data */
-            write_field!(Ctx::vref(t).ground_cache(), first_engine, first_engine);
+            Ctx::vref(t).gcache().set_first_engine(first_engine);
             /* We do not want to remember any cached variables from the test run */
             (x.s.invalidate_grf)(Ctx::sh(t));
             (x.s.invalidate_grf)(Ctx::sh(head));

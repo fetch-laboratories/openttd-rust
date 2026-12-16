@@ -698,9 +698,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
     }
     match handle.vehicle_type() {
         VehicleType::VEH_TRAIN => {
-            if status.test(VehState::Stopped)
-                && crate::raw_field::read_field!(handle.ground_cache(), cached_power) == 0
-            {
+            if status.test(VehState::Stopped) && handle.gcache().cached_power() == 0 {
                 return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.base());
             }
         }

@@ -68,11 +68,6 @@ pub struct PoolStop {
     pub xy: u32,
     pub index: u32,
 }
-/// `GroundVehicleCache::cached_total_length` of a live road record.
-fn total_length(v: VehicleRef) -> u16 {
-    crate::raw_field::read_field!(v.ground_cache(), cached_total_length)
-}
-
 /// Native road stop services, reached through the shared table.
 #[repr(C)]
 pub struct RoadStopServices {
@@ -410,7 +405,7 @@ pub(crate) unsafe fn enter(
     crate::witness::hit(crate::witness::ROAD_STOP_ENTER_DRIVE);
     // Vehicles entering a drive-through stop from the 'normal' side use first bay (bay 0).
     let e = entry(state, dir_to_diag_dir(v.direction()));
-    enter_entry(e, total_length(v));
+    enter_entry(e, v.gcache().cached_total_length());
     // Indicate a drive-through stop
     // SAFETY: Caller's live road owner; no service runs during the store.
     unsafe {
@@ -460,7 +455,7 @@ pub(crate) unsafe fn leave(
         crate::witness::hit(crate::witness::ROAD_STOP_LEAVE_DRIVE);
         // Otherwise just leave the drive through's entry cache.
         let e = entry(state, dir_to_diag_dir(v.direction()));
-        leave_entry(s, e, total_length(v));
+        leave_entry(s, e, v.gcache().cached_total_length());
     }
 }
 /// `RoadStop::GetByTile(v->tile, GetRoadStopType(v->tile))->Leave(v)`.
@@ -538,7 +533,7 @@ fn rebuild_entry(s: &Services, xy: TileIndex, state: *mut State, east: bool, thi
     // SAFETY: As above; each write ends before the next vehicle read.
     unsafe { (*this).occupied = 0 };
     for &v in &vehicles {
-        let cached_total_length = total_length(v);
+        let cached_total_length = v.gcache().cached_total_length();
         unsafe { (*this).occupied = (*this).occupied.wrapping_add(cached_total_length) };
     }
 }

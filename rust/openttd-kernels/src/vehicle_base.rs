@@ -924,25 +924,21 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::GetGroundVehicleCache`: the ground vehicle cache, with the original's
     /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
-    pub(crate) fn get_ground_vehicle_cache(self) -> *mut crate::ground_vehicle::GroundCache {
+    pub(crate) fn get_ground_vehicle_cache(self) -> GroundCacheRef {
         native_assert!(self.is_ground_vehicle());
         if self.vehicle_type() == VehicleType::VEH_TRAIN {
             crate::train::Handle::assert_from(|| self.vehicle_type());
         } else {
             native_assert!(self.vehicle_type() == VehicleType::VEH_ROAD);
         }
-        self.ground_cache()
-    }
-    /// `GroundVehicle::gcache` of a live train or road vehicle, the member itself.
-    pub(crate) fn ground_cache(self) -> *mut crate::ground_vehicle::GroundCache {
-        let ground = self.ground();
-        // SAFETY: Ground shells bind a live owner before controller entries.
-        unsafe { std::ptr::addr_of_mut!((*ground).cache) }
+        self.gcache()
     }
     /// `GroundVehicle::gcache` of a live train or road vehicle, resolved once for its
-    /// field loads.
+    /// field loads and stores.
     pub(crate) fn gcache(self) -> GroundCacheRef {
-        GroundCacheRef(self.ground_cache())
+        let ground = self.ground();
+        // SAFETY: Ground shells bind a live owner before controller entries.
+        GroundCacheRef(unsafe { std::ptr::addr_of_mut!((*ground).cache) })
     }
     /// `GroundVehicle::gcache.cached_veh_length` of a live train or road vehicle.
     pub(crate) fn cached_veh_length(self) -> u8 {
@@ -1629,9 +1625,29 @@ impl GroundCacheRef {
     pub(crate) fn cached_veh_length(self) -> u8 {
         read_field!(self.0, cached_veh_length)
     }
+    /// `gcache.cached_veh_length = value`.
+    pub(crate) fn set_cached_veh_length(self, value: u8) {
+        write_field!(self.0, cached_veh_length, value);
+    }
+    /// `gcache.cached_total_length`.
+    pub(crate) fn cached_total_length(self) -> u16 {
+        read_field!(self.0, cached_total_length)
+    }
+    /// `gcache.cached_total_length = value`.
+    pub(crate) fn set_cached_total_length(self, value: u16) {
+        write_field!(self.0, cached_total_length, value);
+    }
+    /// `gcache.cached_max_track_speed`.
+    pub(crate) fn cached_max_track_speed(self) -> u16 {
+        read_field!(self.0, cached_max_track_speed)
+    }
     /// `gcache.first_engine`.
     pub(crate) fn first_engine(self) -> EngineID {
         EngineID::from_base(read_field!(self.0, first_engine))
+    }
+    /// `gcache.first_engine = value`.
+    pub(crate) fn set_first_engine(self, value: EngineID) {
+        write_field!(self.0, first_engine, value.base());
     }
 }
 

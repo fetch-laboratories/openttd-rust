@@ -2204,10 +2204,7 @@ fn update_load_unload_ticks(
 ) {
     if front.vehicle_type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
         /* Each platform tile is worth 2 rail vehicles. */
-        let cached_length = u32::from(crate::raw_field::read_field!(
-            front.get_ground_vehicle_cache(),
-            cached_total_length
-        ));
+        let cached_length = u32::from(front.get_ground_vehicle_cache().cached_total_length());
         let tile = front.tile();
         // SAFETY: The loading entry keeps the immutable shared services live.
         let world = crate::map_func::World::new(unsafe { &*w.shared });

@@ -1328,8 +1328,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         native_assert!(self.world.assertions() => !self.v.record.is_null());
         let v = self.v.vehicle();
         native_assert!(self.world.assertions() => v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN);
-        let cached_total_length =
-            crate::raw_field::read_field!(v.ground_cache(), cached_total_length);
+        let cached_total_length = v.gcache().cached_total_length();
         native_assert!(self.world.assertions() => cached_total_length != 0);
         let missing_platform_length = u32::from(cached_total_length)
             .div_ceil(TILE_SIZE)
