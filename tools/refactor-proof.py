@@ -15,6 +15,7 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -184,6 +185,17 @@ def compare(base: Path, head: Path, renames: dict[str, str]) -> bool:
     return not removed and not added
 
 
+def asserting_features(source: Path) -> list[str]:
+    """Build the asserting game's archive, as the scenarios run it, where the revision's
+    kernels manifest declares that feature: without it, `native_assert!` predicates
+    compile out and the proof would not compare them. A revision from before the
+    feature builds without it."""
+    manifest = tomllib.loads((source / "rust/openttd-kernels/Cargo.toml").read_text())
+    if "native-assert" in manifest.get("features", {}):
+        return ["--features", "openttd-kernels/native-assert"]
+    return []
+
+
 def build(revision: str, destination: Path) -> Path:
     import migration
 
@@ -196,7 +208,14 @@ def build(revision: str, destination: Path) -> Path:
     env["CARGO_TARGET_DIR"] = str(destination / "target")
     env["RUSTFLAGS"] = "--remap-path-prefix=" + str(source) + "=/openttd-refactor"
     subprocess.run(
-        ["cargo", "build", "--release", "--workspace", "--locked"],
+        [
+            "cargo",
+            "build",
+            "--release",
+            "--workspace",
+            "--locked",
+            *asserting_features(source),
+        ],
         cwd=source,
         env=env,
         check=True,
