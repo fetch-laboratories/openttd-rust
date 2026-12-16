@@ -81,7 +81,6 @@ pub struct ResolverServices {
     pub get: unsafe extern "C" fn(u16) -> ResolverRef,
     pub clean_gfx: unsafe extern "C" fn(u32) -> u16,
     pub water_distance: unsafe extern "C" fn(u32, bool) -> u32,
-    pub town_tile: unsafe extern "C" fn(*const crate::town_type::TownHandle) -> u32,
     pub town_id: unsafe extern "C" fn(*const crate::town_type::TownHandle) -> u16,
     pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
     /// `Industry::psa`.
@@ -165,9 +164,10 @@ impl ResolverServices {
         unsafe { PersistentStorageRef::of((self.psa)(industry)) }
     }
 }
-/// `Town::xy`.
+/// `Town::xy`, read from the town's Rust owner.
 fn xy(town: *const TownHandle, s: &ResolverServices) -> TileIndex {
-    TileIndex::from_base(unsafe { (s.town_tile)(town.cast()) })
+    // SAFETY: `town` is the resolved industry's live town; the owner outlives this read.
+    unsafe { crate::town::position((s.shared().town_owner)(town)) }
 }
 /// `Town::index`.
 pub(crate) fn index(town: *const TownHandle, s: &ResolverServices) -> TownID {
@@ -643,18 +643,14 @@ pub(crate) fn industries_get_variable(
                 true,
                 Axis::INVALID_AXIS,
             );
+            let town = (s.shared().town_owner)(c.town);
             (u32::from(
-                unsafe {
-                    crate::town::get_town_radius_group(
-                        (s.shared().town_owner)(c.town),
-                        tile,
-                        s.shared().map(),
-                    )
-                }
-                .to_underlying(),
+                unsafe { crate::town::get_town_radius_group(town, tile, s.shared().map()) }
+                    .to_underlying(),
             ) << 16)
                 | s.map()
-                    .distance_manhattan(tile, xy(c.town, s))
+                    // SAFETY: `town` is the resolved industry's live town owner.
+                    .distance_manhattan(tile, unsafe { crate::town::position(town) })
                     .min(u32::from(u16::MAX))
         }
         // Get square of Euclidean distance of closest town
@@ -1942,7 +1938,6 @@ crate::abi::layouts! {
         get,
         clean_gfx,
         water_distance,
-        town_tile,
         town_id,
         founder_info,
         psa,
@@ -2182,7 +2177,6 @@ mod tests {
             get: unreachable1,
             clean_gfx: unreachable1,
             water_distance: unreachable2,
-            town_tile: unreachable1,
             town_id: unreachable1,
             founder_info: unreachable1,
             psa,

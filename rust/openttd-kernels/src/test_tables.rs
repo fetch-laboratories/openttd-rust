@@ -1716,7 +1716,6 @@ pub(crate) const INDUSTRY_RESOLVER: crate::industry::resolver::ResolverServices 
         get: unreachable1,
         clean_gfx: unreachable1,
         water_distance: unreachable2,
-        town_tile: unreachable1,
         town_id: unreachable1,
         founder_info: unreachable1,
         psa: unreachable1,

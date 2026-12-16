@@ -3357,7 +3357,6 @@ mod production_policy_tests {
             get: unreachable1,
             clean_gfx: unreachable1,
             water_distance: unreachable2,
-            town_tile: unreachable1,
             town_id,
             founder_info: unreachable1,
             psa: unreachable1,
