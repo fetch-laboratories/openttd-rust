@@ -361,6 +361,9 @@ class SortTests(unittest.TestCase):
             # A name Git C-quotes in plain output must still match (review of #1229).
             present = PurePosixPath(checker.CRATE) / "données.rs"
             write({present: '"OpenTTDDemoServices" ["probe"] => S { a };'})
+            # Nor one whose name holds a carriage return (re-check of #1229).
+            returned = PurePosixPath(checker.CRATE) / "rail\rprobe.rs"
+            write({returned: '"OpenTTDDemoServices" ["probe"] => S { a };'})
             git("add", "-A")
             git("commit", "-q", "-m", "base")
             git("checkout", "-q", "-b", "pass")

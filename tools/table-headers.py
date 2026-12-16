@@ -26,6 +26,7 @@ passes, and so does a table header's growth.
 """
 
 import argparse
+import os
 import re
 import subprocess
 from collections import deque
@@ -411,10 +412,15 @@ def table_growth_hits(root: Path, base_ref: str) -> list[str]:
 def sort_hits(root: Path, base_ref: str) -> list[str]:
     """The sort check against the merge base of base_ref and HEAD."""
     base = merge_base(root, base_ref)
-    # NUL-delimited, so Git quotes no path (review of #1229).
-    known = set(
-        git(root, "ls-tree", "-r", "-z", "--name-only", base, CRATE).split("\0")
-    )
+    # NUL-delimited bytes, so Git quotes no path and no newline is translated;
+    # decoded as the file system decodes the names on disk (review of #1229).
+    listed = subprocess.run(
+        ["git", "ls-tree", "-r", "-z", "--name-only", base, CRATE],
+        cwd=root,
+        capture_output=True,
+        check=True,
+    ).stdout
+    known = {os.fsdecode(name) for name in listed.split(b"\0")}
     added = {
         name: path.read_text(errors="replace")
         for path in sorted((root / CRATE).rglob("*.rs"))
