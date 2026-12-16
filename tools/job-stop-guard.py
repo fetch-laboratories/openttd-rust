@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook: refuse a Bash call that stops processes by name (#1183).
+"""Claude Code PreToolUse hook: refuse two kinds of Bash call (#1183, #1231).
 
-Several agents run the same tools on this host, so a name pattern (`pkill -f`,
+The first stops processes by name. Several agents run the same tools on this host, so a name pattern (`pkill -f`,
 `killall`, `kill $(pgrep ...)`) stops other agents' jobs as well as one's own
 ([background jobs](../docs/team.md#background-jobs)). `.claude/settings.json`
 runs this file before each Bash call. It reads `tool_input.command` with a
@@ -9,14 +9,25 @@ scanner of its own that tracks quotes, backslash escapes, `$(...)` and
 backticks, splits simple commands at unquoted `;`, `&&`, `||`, `|`, `&`, `(`
 and newlines, and refuses (exit 2, the reason on stderr) when a command word
 is `pkill` or `killall`, or is `kill` fed by `pgrep` or `pidof` through a
-substitution or `xargs`. An unquoted redirection (`<`, `>`, `&>`, `<<<`) ends
-the word before it unless that word is a file descriptor, so `pkill<<<x` and
-`pkill>/dev/null x` are refused (#1221). Only the command word counts: `grep
-pkill` or a commit message naming `pkill` passes. Input it cannot read passes,
-so the hook never blocks Bash on its own failure.
+substitution or `xargs`. Only the command word counts: `grep pkill` or a
+commit message naming `pkill` passes.
 
-Known limits: a redirection written before the command word (`>/dev/null pkill
-x`) passes. The guard is for commands agents ordinarily write, not for evasion.
+The second searches from `/`, `/mnt` or `/mnt/storage`: `find`, `du`, `ls -R`,
+recursive `grep` and `rg` there walk the old hard disk and every snap, and set
+off the user's disk alerts (AGENTS.md). No option lifts it, `-xdev` and
+`-maxdepth` included, since the folders to search are known. A folder below
+those passes, such as `/mnt/storage/openttd-rust`, which links to the SSD.
+
+An unquoted redirection (`<`, `>`, `&>`, `<<<`, with its file descriptor and
+target) is no word of its command, wherever it stands: `pkill<<<x`,
+`>/dev/null pkill x` and `grep -r 2>/dev/null x /` are refused (#1221), and a
+substitution in its target still belongs to the command. Input it cannot read
+passes, so the hook never blocks Bash on its own failure.
+
+Known limits: a start folder from a variable or substitution, `cd / && find .`,
+a path piped to `xargs`, and a command inside `bash -c '...'` pass. The guard
+is for commands agents ordinarily write, not for evasion, and only Claude Code
+runs it.
 
     python3 tools/job-stop-guard.py < hook-input.json
 """
@@ -25,9 +36,12 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import sys
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 REASON = (
     "Refused: this command stops processes by a name pattern, which also stops "
@@ -35,6 +49,14 @@ REASON = (
     "returned (TaskStop) or by the process ID you started (`kill PID`); see "
     "docs/team.md#background-jobs."
 )
+SEARCH_REASON = (
+    "Refused: this command searches from /, /mnt or /mnt/storage, which walks "
+    "the old hard disk and every snap and sets off the user's disk alerts. "
+    "Search only the folders you need: the checkout, ~/.t3/worktrees or "
+    "~/storage; see AGENTS.md."
+)
+# Start folders a search may not use: the old hard disk is /mnt/storage.
+ROOTS = {"/", "/mnt", "/mnt/storage"}
 BY_NAME = {"pkill", "killall"}
 FINDERS = {"pgrep", "pidof"}
 OPERATORS = ("&&", "||", ";", "|", "&", "(")
@@ -47,7 +69,10 @@ VALUED = {
     "env": {"-u", "-C", "-S"},
     "timeout": {"-s", "-k"},
     "xargs": {"-n", "-I", "-L", "-P", "-d", "-E", "-s", "-a"},
+    "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid"},
 }
+WRAPPERS = {"sudo", "exec", "nohup", "env", "timeout", "xargs", "nice", "ionice"}
 
 
 class Unreadable(Exception):
@@ -106,11 +131,17 @@ class Level:
 
     def done(self) -> list[Command]:
         self.finish_word()
-        return [command for command in self.commands if command.words]
+        return [
+            command
+            for command in self.commands
+            if command.words or command.substitutions
+        ]
 
 
 # Two characters that redirect (`&>file`, `2>&1`, `<&3`) and are no operator.
 REDIRECTIONS = ("&>", ">&", "<&")
+# Every redirection operator but a here-document's, longest first.
+REDIRECTION_OPERATORS = ("&>>", "<<<", "&>", ">>", ">|", ">&", "<&", "<>", ">", "<")
 
 
 class Scanner:
@@ -157,12 +188,10 @@ class Scanner:
 
     def token(self, level: Level) -> None:
         """Read a here-document redirection, an operator or one part of a word."""
-        if self.text.startswith("<<<", self.i):
+        if self.text.startswith("<<", self.i) and not self.text.startswith(
+            "<<<", self.i
+        ):
             self.end_before_redirection(level)
-            level.part().append("<<<")  # a here-string: its word follows
-            self.i += 3
-        elif self.text.startswith("<<", self.i):
-            level.finish_word()
             self.here_document(level)
         elif (operator := self.operator()) is not None:
             level.finish_command(operator)
@@ -171,17 +200,44 @@ class Scanner:
                 for document in level.pending:
                     self.here_body(document)
                 level.pending.clear()
+        elif self.text.startswith(("<(", ">("), self.i):
+            # A process substitution: `(` then reads its commands.
+            level.finish_word()
+            self.i += 1
+        elif self.redirecting():
+            self.redirection(level)
         else:
-            if self.peek() in "<>" or self.text.startswith("&>", self.i):
-                self.end_before_redirection(level)
             self.word_part(level.part(), level.commands[-1])
+
+    def redirecting(self) -> bool:
+        return self.peek() in "<>" or self.text.startswith("&>", self.i)
 
     @staticmethod
     def end_before_redirection(level: Level) -> None:
         """An unquoted redirection ends the word before it (`pkill<<<x`,
-        `pkill>/dev/null`), unless that word is a file descriptor (`2>&1`)."""
-        if level.word is not None and not "".join(level.word).isdigit():
-            level.finish_word()
+        `pkill>/dev/null`); a file descriptor before it (`2>&1`) is no word."""
+        if level.word is not None and "".join(level.word).isdigit():
+            level.word = None
+        level.finish_word()
+
+    def redirection(self, level: Level) -> None:
+        """Leave a redirection, its operator and its target out of the
+        command's words; a substitution in the target still joins the command."""
+        self.end_before_redirection(level)
+        operator = next(
+            o for o in REDIRECTION_OPERATORS if self.text.startswith(o, self.i)
+        )
+        self.i += len(operator)
+        while self.peek() in (" ", "\t"):
+            self.i += 1
+        target: list[str] = []
+        while (
+            self.i < len(self.text)
+            and self.peek() not in " \t"
+            and self.operator() is None
+            and not self.redirecting()
+        ):
+            self.word_part(target, level.commands[-1])
 
     def here_document(self, level: Level) -> None:
         """Read `<<WORD` or `<<-WORD`; its body follows the line's newline."""
@@ -280,15 +336,24 @@ class Scanner:
         self.i += 1
 
 
-def command_word(words: list[str]) -> tuple[str, bool]:
-    """The command's name past assignments and wrappers, and whether `xargs` runs it."""
+class Invocation(NamedTuple):
+    """A command's name past assignments and wrappers, its arguments, and
+    whether `xargs` runs it."""
+
+    name: str
+    args: list[str]
+    via_xargs: bool
+
+
+def command_word(words: list[str]) -> Invocation:
+    """The command a simple command runs, past assignments and wrappers."""
     i, via_xargs = 0, False
     while i < len(words):
         word = words[i]
         name = os.path.basename(word)
         if ASSIGNMENT.match(word) or word in RESERVED:
             i += 1
-        elif name in ("sudo", "exec", "nohup", "env", "timeout", "xargs"):
+        elif name in WRAPPERS:
             via_xargs = via_xargs or name == "xargs"
             i += 1
             while i < len(words) and (
@@ -299,40 +364,199 @@ def command_word(words: list[str]) -> tuple[str, bool]:
             if name == "timeout" and i < len(words):
                 i += 1  # the duration
         else:
-            return name, via_xargs
-    return "", via_xargs
+            return Invocation(name, words[i + 1 :], via_xargs)
+    return Invocation("", [], via_xargs)
 
 
 def found_by_name(commands: list[Command]) -> bool:
     """Whether any command finds processes by name (`pgrep`, `pidof`)."""
-    return any(command_word(command.words)[0] in FINDERS for command in commands)
+    return any(command_word(command.words).name in FINDERS for command in commands)
 
 
-def refused(commands: list[Command]) -> bool:
+def stops_by_name(commands: list[Command], n: int, invocation: Invocation) -> bool:
+    """Whether command `n` stops processes by a name pattern."""
+    if invocation.name in BY_NAME:
+        return True
+    if invocation.name != "kill":
+        return False
+    if any(found_by_name(inner) for inner in commands[n].substitutions):
+        return True
+    if not invocation.via_xargs:
+        return False
+    # The pipeline's earlier commands: back to the first not joined by `|`.
+    start = n
+    while start > 0 and commands[start].after == "|":
+        start -= 1
+    return found_by_name(commands[start:n])
+
+
+def is_root(word: str) -> bool:
+    """Whether a start folder is `/`, `/mnt` or `/mnt/storage`, or all of one's
+    entries (`/mnt/storage/*`), however its slashes and dots are spelled."""
+    if not word.startswith("/"):
+        return False
+    # normpath keeps a leading `//`, so collapse the leading slashes first.
+    path = posixpath.normpath("/" + word.lstrip("/"))
+    if path.endswith("/*"):
+        path = posixpath.normpath(path[:-2] or "/")
+    return path in ROOTS
+
+
+@dataclass(frozen=True)
+class Grammar:
+    """The options of a command that take the next word as their value."""
+
+    short: str
+    long: frozenset[str]
+
+
+GREP = Grammar(
+    "efmABCdD",
+    frozenset(
+        "--regexp --file --max-count --after-context --before-context --context "
+        "--directories --devices --include --exclude --exclude-dir --exclude-from "
+        "--label --binary-files --group-separator".split()
+    ),
+)
+RG = Grammar(
+    "efgtTmABCjMErd",
+    frozenset(
+        "--regexp --file --glob --iglob --type --type-not --type-add --type-clear "
+        "--max-count --after-context --before-context --context --threads "
+        "--max-columns --encoding --replace --max-depth --maxdepth --max-filesize "
+        "--sort --sortr --color --colors --context-separator --field-match-separator "
+        "--field-context-separator --path-separator --pre --pre-glob --ignore-file "
+        "--dfa-size-limit --regex-size-limit --engine --generate --hyperlink-format "
+        "--hostname-bin".split()
+    ),
+)
+DU = Grammar(
+    "dBtX",
+    frozenset(
+        "--max-depth --block-size --threshold --exclude --exclude-from "
+        "--files0-from --time-style".split()
+    ),
+)
+LS = Grammar(
+    "ITw",
+    frozenset(
+        "--ignore --hide --tabsize --width --block-size --format --quoting-style "
+        "--sort --time --time-style --indicator-style".split()
+    ),
+)
+
+
+def short_options(
+    letters: str, valued: str, words: Iterator[str]
+) -> list[tuple[str, str]]:
+    """Bundled short options (`-rnA3`, `-rne PAT`); a valued letter takes the
+    bundle's rest, or the next word."""
+    found = []
+    for k, letter in enumerate(letters):
+        if letter in valued:
+            return [*found, ("-" + letter, letters[k + 1 :] or next(words, ""))]
+        found.append(("-" + letter, ""))
+    return found
+
+
+def parse(args: Sequence[str], grammar: Grammar) -> tuple[dict[str, str], list[str]]:
+    """A command's options, with their values, and its operands, in getopt's
+    way: options anywhere, and every word after `--` an operand."""
+    options: dict[str, str] = {}
+    operands: list[str] = []
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            operands.extend(words)
+        elif word.startswith("--"):
+            name, equals, value = word.partition("=")
+            if not equals and name in grammar.long:
+                value = next(words, "")
+            options[name] = value
+        elif word.startswith("-") and word != "-":
+            options.update(short_options(word[1:], grammar.short, words))
+        else:
+            operands.append(word)
+    return options, operands
+
+
+def find_starts(args: list[str]) -> list[str]:
+    """`find`'s start folders: past `-H`, `-L`, `-P`, `-D x`, `-O…` and `--`,
+    up to the first expression word."""
+    i = 0
+    while i < len(args) and re.fullmatch(r"-[HLP]+|-[DO].*", args[i]):
+        i += 2 if args[i] == "-D" else 1
+    if args[i : i + 1] == ["--"]:
+        i += 1
+    starts = []
+    for word in args[i:]:
+        if word.startswith("-") or word in ("(", "!"):
+            break
+        starts.append(word)
+    return starts
+
+
+def du_starts(args: list[str]) -> list[str]:
+    return parse(args, DU)[1]
+
+
+def ls_starts(args: list[str]) -> list[str]:
+    options, operands = parse(args, LS)
+    return operands if options.keys() & {"-R", "--recursive"} else []
+
+
+def without_pattern(options: dict[str, str], operands: list[str]) -> list[str]:
+    """The operands past the pattern, unless an option gave the pattern."""
+    given = options.keys() & {"-e", "-f", "--regexp", "--file", "--files"}
+    return operands if given else operands[1:]
+
+
+def grep_starts(args: list[str]) -> list[str]:
+    options, operands = parse(args, GREP)
+    recursive = options.keys() & {
+        "-r",
+        "-R",
+        "--recursive",
+        "--dereference-recursive",
+    } or "recurse" in (options.get("-d"), options.get("--directories"))
+    return without_pattern(options, operands) if recursive else []
+
+
+def rg_starts(args: list[str]) -> list[str]:
+    return without_pattern(*parse(args, RG))
+
+
+SEARCHES: dict[str, Callable[[list[str]], list[str]]] = {
+    "find": find_starts,
+    "du": du_starts,
+    "ls": ls_starts,
+    "grep": grep_starts,
+    "egrep": grep_starts,
+    "fgrep": grep_starts,
+    "rg": rg_starts,
+}
+
+
+def refusal(commands: list[Command]) -> str | None:
+    """The reason to refuse the first command that stops processes by name
+    or searches from a root, or None."""
     for n, command in enumerate(commands):
-        if any(refused(inner) for inner in command.substitutions):
-            return True
-        name, via_xargs = command_word(command.words)
-        if name in BY_NAME:
-            return True
-        if name != "kill":
-            continue
-        if any(found_by_name(inner) for inner in command.substitutions):
-            return True
-        if via_xargs:
-            # The pipeline's earlier commands: back to the first not joined by `|`.
-            start = n
-            while start > 0 and commands[start].after == "|":
-                start -= 1
-            if found_by_name(commands[start:n]):
-                return True
-    return False
+        for inner in command.substitutions:
+            if (reason := refusal(inner)) is not None:
+                return reason
+        invocation = command_word(command.words)
+        if stops_by_name(commands, n, invocation):
+            return REASON
+        starts = SEARCHES.get(invocation.name, lambda _: [])(invocation.args)
+        if any(is_root(start) for start in starts):
+            return SEARCH_REASON
+    return None
 
 
 def check(command: str) -> str | None:
     """The refusal reason for a Bash command, or None to let it run."""
     try:
-        return REASON if refused(Scanner(command).commands()) else None
+        return refusal(Scanner(command).commands())
     except Unreadable:
         return None
 

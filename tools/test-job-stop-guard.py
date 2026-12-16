@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check the PreToolUse hook that refuses stopping processes by name."""
+"""Check the PreToolUse hook that refuses stopping processes by name and
+searching from the root folders."""
 
 import importlib.util
 import io
@@ -68,6 +69,20 @@ class JobStopGuardTests(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("task ID", reason)
 
+    def test_a_redirection_or_nice_before_the_command_word_is_refused(self) -> None:
+        for command in (
+            ">/dev/null pkill x",
+            "2>&1 pkill x",
+            '>"$(pkill x)"',
+            "nice pkill x",
+            "nice -n 19 killall x",
+            "ionice -c 3 pkill x",
+        ):
+            with self.subTest(command=command):
+                code, reason = run(bash(command))
+                self.assertEqual(code, 2)
+                self.assertIn("task ID", reason)
+
     def test_commands_that_only_mention_the_names_pass(self) -> None:
         for command in (
             "kill 1234",
@@ -84,6 +99,71 @@ class JobStopGuardTests(unittest.TestCase):
             'cat <<"EOF"\n$(pkill x)\nEOF',
             "cat <<EOF\npkill example\nEOF\necho done",
             "cat <<< 'pkill x'",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(run(bash(command)), (0, ""))
+
+    def test_a_search_from_the_root_folders_is_refused(self) -> None:
+        for command in (
+            "find /",
+            "find / -xdev -name x",
+            "find / -maxdepth 0",
+            "find //",
+            "find /./mnt/../",
+            "find -L /mnt",
+            "find ~ /mnt/storage",
+            "find -- /",
+            "find -D tree /mnt/",
+            "find 2>/dev/null /",
+            "sudo find /mnt/storage/ -maxdepth 1",
+            "du -sh /mnt/storage/*",
+            "du -s /*",
+            "grep -rn x /",
+            "grep -rne x /",
+            "grep x / -r",
+            "grep -d recurse x /",
+            "grep -drecurse x /",
+            "grep --directories=recurse x /",
+            "grep --directories recurse x /",
+            "grep -r 2>/dev/null x /",
+            "egrep -R x /mnt",
+            "rg x /",
+            "rg --files /mnt",
+            "ls -R /",
+            "ls -lR /mnt",
+            "nice -n 19 find /",
+            "ionice -c 3 du -s /mnt",
+            "echo $(find / -name x)",
+            "diff <(find / -name x) y",
+            "cd build && find / -name x",
+        ):
+            with self.subTest(command=command):
+                code, reason = run(bash(command))
+                self.assertEqual(code, 2)
+                self.assertIn("~/storage", reason)
+                self.assertNotIn("task ID", reason)
+
+    def test_searches_elsewhere_and_patterns_naming_a_root_pass(self) -> None:
+        for command in (
+            "grep -v //",
+            "grep -n /// file",
+            "grep -rn / src",
+            "grep -rA 3 / src",
+            "grep -r --include '*.py' / tools",
+            "grep -r 2>/dev/null / tools",
+            "grep x /",
+            "rg / src",
+            "rg -e x -- src",
+            "ls /mnt",
+            "ls -R -I / src",
+            "du -s --exclude / -- tools",
+            "du -d 1 src",
+            "find . -path '/mnt/*'",
+            "find ~ -lname '/mnt/*'",
+            "find /mnt/storage/openttd-rust -name x",
+            "find . > /dev/null",
+            'git commit -m "find /"',
+            "echo '>' /",
         ):
             with self.subTest(command=command):
                 self.assertEqual(run(bash(command)), (0, ""))
