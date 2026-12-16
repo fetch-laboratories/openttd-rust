@@ -318,9 +318,9 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 Waiting, in this order:
 
 1. **#1223** (merge-200 speed repair: `World::asserted`, build-time `native-assert`, cross-CGU `#[inline]`, `#[cold]` `not_reached*`), alone, before M1b.
-2. **#1190 M1b** (133 corrected eager sites, hoisting `town.rs:2725`, four duplicate readers, and steering 43's surviving closure fixes), alone, after #1223.
+2. **#1226** (#1190's part M1b: 133 corrected eager sites, hoisting `town.rs:2725`, four duplicate readers, and steering 43's surviving closure fixes), alone, after #1223.
 3. **#1190 M3**, then **#1190 M2**, each alone (M2 closes #734, #735, #892 and #500).
-4. **#1221** (merge-203+ tools batch: whole-crate residue gate, `port-metrics.py`, `deep --continue` / `continuation.py` / `test-deep.py` / `background-wait-guard.py` / `job-stop-guard.py` / `compile-check.py` / `generate-abi.py` fixes); may overlap M3/M2 on disjoint tools files and must merge before #893.
+4. **#1221** (merge-203+ tools batch: whole-crate residue gate, `port-metrics.py`, and steering 43's `deep.py`, `continuation.py`, `background-wait-guard.py`, `job-stop-guard.py`, `compile-check.py`, `generate-abi.py` and `preflight.py` fixes), in the second slot beside #1223 and the closure parts, since it edits tools files and no game code; it must merge before #893.
 5. **Quiet speed pass** (re-anchors all seven scenarios including the four #1219-changed Padhattan rows on the post-M2 tip), then **#893** (small-member `deep --continue` smoke, then coverage, seeded-fault pilot and all-member deep check with implementers paused).
 
 Planned for phase 3, dispatched after #893's report ([After cleanup](#after-cleanup)): the first PR of each of **#1192**, **#730**, **#573** and **#1194**, then **#1199**'s evidence PR, **#1200**, **#1201** and **#668** as their predecessors merge, plus F2, afterload's no-pool part, and A5's first-wave part opened at dispatch. Their plans cite bodies by file and function and are read again at the base they start from.
