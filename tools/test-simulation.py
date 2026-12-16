@@ -2547,14 +2547,15 @@ class SpeedPassTests(unittest.TestCase):
             details: ir.IdentityDetails | None = None,
         ) -> tuple[list[str], dict[str, Any]]:
             calls.append((binary, reference))
-            if details is not None:
-                details["configuration"] = binary
+            # As instructions.prepare: details are collected always.
+            found = details if details is not None else cast(ir.IdentityDetails, {})
+            found["configuration"] = binary
             identity: dict[str, Any] = {"compatible": binary, "executable": binary}
             if not reference:
                 identity["entries"] = ["candidate"]
-            return command, {"identity": identity}
+            return command, {"identity": identity, "details": found}
 
-        scenario = {"name": "play-a", "kind": "play"}
+        scenario = {"name": "play-a", "kind": "play", "seed": 1, "ticks": 1}
         roles = cast(dict[str, Path], {role: role for role in speed.ROLES})
         diagnostics: dict[str, dict[str, ir.IdentityDetails]] = {}
         with (
@@ -3616,6 +3617,77 @@ class InputViewportTests(unittest.TestCase):
                 ]
             self.assertNotEqual(digests[0], digests[1])
             self.assertEqual(digests[1], digests[2])
+
+    def test_speed_preparation_sees_the_copy_the_profile_launched(self) -> None:
+        # speed prepare must find the identity a profile recorded for an off-map
+        # save, whose run folder holds the copy prepare_game launches (#1238).
+        from simulation import speed
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            build = root / "build"
+            build.mkdir()
+            binary = build / "openttd"
+            binary.write_bytes(b"game")
+            (build / "instruction-build.json").write_text(
+                json.dumps({"executable": ir.digest(b"game"), "settings": ""})
+            )
+            lib = root / "valgrind-lib"
+            lib.mkdir()
+            for name in ("callgrind-amd64-linux", "vgpreload_core-amd64-linux.so"):
+                (lib / name).write_bytes(name.encode())
+            valgrind = root / "valgrind"
+            valgrind.write_bytes(b"valgrind")
+            env = {"VALGRIND_LIB": str(lib)}
+            scenario = cast(
+                simulate.Scenario,
+                {
+                    "name": "viewport",
+                    "kind": "save",
+                    "save": str(self.SAVES / "padhattan-ridge-2000.sav"),
+                    "ticks": 1,
+                },
+            )
+            roles = {role: binary for role in speed.ROLES}
+            builds = {role: build for role in speed.ROLES}
+            with (
+                patch.object(ir.subprocess, "check_output", return_value=""),
+                patch.object(ir, "select_valgrind", return_value=valgrind),
+                patch.object(ir.reference_counts, "served", return_value=None),
+                patch.object(speed, "speed_scenarios", return_value=[scenario]),
+                patch.object(registry, "scenario_modules", return_value=[]),
+                patch.object(simulate, "prepare_scenario", return_value=scenario),
+            ):
+                _, identities = speed.prepare_inputs(root / "speed", roles, builds, env)
+                # The stocktake's plain launch of each role (run_scenario).
+                profiled = {
+                    role: game_module.prepare_game(
+                        cast(simulate.Scenario, dict(scenario, witnesses=False)),
+                        binary,
+                        build,
+                        root / "profile" / role,
+                        10,
+                        env,
+                        False,
+                        instructions=True,
+                    )
+                    for role in speed.ROLES
+                }
+            for role, plan in profiled.items():
+                with self.subTest(role=role):
+                    self.assertTrue((plan["dir"] / "input-viewport.sav").exists(), role)
+                    recorded = dict(
+                        cast(dict[str, Any], plan["instructions"])["identity"]
+                    )
+                    if role == "candidate":
+                        # Combined with the reference's, as instructions.finish does.
+                        recorded["compatible"] = ir.digest(
+                            [
+                                recorded["compatible"],
+                                identities["viewport"]["reference"],
+                            ]
+                        )
+                    self.assertEqual(identities["viewport"][role], recorded)
 
     def test_unreadable_saves_are_refused_naming_them(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

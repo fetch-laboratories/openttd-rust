@@ -195,21 +195,22 @@ def prepare_inputs(
                         witnesses=False,
                     ),
                 )
-                folder = out / name / "plain" / role
-                core.prepare_run_dir(setup, builds[role], folder)
-                role_details = cast(instructions.IdentityDetails, {})
-                if details is not None:
-                    details[name][role] = role_details
-                identity[role] = instructions.prepare(
+                # The launch the stocktake profiles: prepare_game decides its
+                # inputs, such as a save moved onto its map (#1238).
+                plan = core.prepare_game(
                     setup,
-                    [],
                     binaries[role],
                     builds[role],
-                    folder,
-                    dict(env),
-                    role == "reference",
-                    **({"details": role_details} if details is not None else {}),
-                )[1]["identity"]
+                    out / name / "plain" / role,
+                    0,
+                    env,
+                    False,
+                    instructions=instructions.Profiling.STOCKTAKE,
+                )
+                record = cast(dict[str, Any], plan["instructions"])
+                if details is not None:
+                    details[name][role] = record["details"]
+                identity[role] = record["identity"]
             # instructions.finish combines the candidate identity the same way.
             identity["candidate"]["compatible"] = instructions.digest(
                 [identity["candidate"]["compatible"], identity["reference"]]
