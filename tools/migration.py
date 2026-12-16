@@ -1268,7 +1268,10 @@ def arguments(
         type=float,
         default=6600,
         metavar="SECONDS",
-        help="deep only: end this call within SECONDS (default and maximum 6600)",
+        help=(
+            "deep only: end this call within SECONDS (default and maximum 6600; "
+            "more than 300, the margin a whole-set child keeps)"
+        ),
     )
     # simulate forwards any further arguments to tools/simulate.py; deep, scenario selectors.
     args, simulate_args = parser.parse_known_args(argv)

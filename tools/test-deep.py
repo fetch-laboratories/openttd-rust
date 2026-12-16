@@ -1035,7 +1035,11 @@ class DeepTests(unittest.TestCase):
                 )
                 ran = len(self.events("scenario"))
                 self.assertLess(ran, 4)
-            with self.subTest("the budget stops a child that ignores its deadline"):
+            with (
+                self.subTest("the budget stops a child that ignores its deadline"),
+                # A call must outlast the margin; this child ignores its deadline.
+                patch.object(deep, "DEADLINE_MARGIN", 3),
+            ):
                 # One quick result, so a loaded host's first call that saw
                 # none does not end the member as no progress.
                 self.control(seconds=0.1, ignore_deadline=True, hang=True, hang_after=1)
@@ -1059,11 +1063,39 @@ class DeepTests(unittest.TestCase):
         self.assertEqual(report["results"][0]["scenarios"], 4)
         self.assertEqual(self.invocations(), ["simulate-threaded"])
 
+    def test_a_call_within_the_margin_is_refused_before_it_writes(self) -> None:
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        margin = f"{deep.DEADLINE_MARGIN:g}"
+        code, output = self.run_cli_output("deep", "--call-seconds", margin)
+        self.assertEqual(code, 2)
+        self.assertIn("more than 300", output)
+        self.assertFalse((self.local / "deep").exists())
+        self.control(stop_after=1)
+        self.assertEqual(self.run_cli("deep", "--jobs", "2"), 3)
+        (record,) = (self.local / "deep").glob("*/run.json")
+        before = record.read_bytes()
+        code, output = self.run_cli_output(
+            "deep", "--continue", "--jobs", "2", "--call-seconds", margin
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("more than 300", output)
+        self.assertEqual(record.read_bytes(), before)
+        self.control()
+        code, output = self.run_cli_output(
+            "deep", "--continue", "--jobs", "2", "--call-seconds", "301"
+        )
+        self.assertNotEqual(code, 2, output)
+        self.assertNotEqual(record.read_bytes(), before)
+
     def test_continue_chooses_the_newest_run_and_waits_for_the_lock(self) -> None:
         self.members = (self.continuing(), self.plain("simulate-threaded"))
         self.control(stop_after=1)
         self.assertEqual(self.run_cli("deep", "--jobs", "2"), 3)
-        with deep.single_run(self.common / deep.LOCK_NAME) as held:
+        with (
+            deep.single_run(self.common / deep.LOCK_NAME) as held,
+            # The call waits on the lock and never starts a child.
+            patch.object(deep, "DEADLINE_MARGIN", 0),
+        ):
             self.assertTrue(held)
             code, output = self.run_cli_output(
                 "deep", "--continue", "--jobs", "2", "--call-seconds", "1"

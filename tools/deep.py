@@ -391,9 +391,10 @@ def run_deep(
     Exit status: 0 report written and passed, 1 report written with failures,
     2 refused, 3 unfinished and to be continued."""
     selected = select_members(members, options.member_names)
-    if not 0 < options.seconds <= CALL_SECONDS:
+    if not DEADLINE_MARGIN < options.seconds <= CALL_SECONDS:
         raise ValueError(
-            f"--call-seconds must be positive and at most {CALL_SECONDS}: "
+            f"--call-seconds must be more than {DEADLINE_MARGIN:g}, the margin a "
+            f"whole-set child keeps before the call's end, and at most {CALL_SECONDS}: "
             "a background job stops after 7,200 s"
         )
     names = [member.name for member in selected]

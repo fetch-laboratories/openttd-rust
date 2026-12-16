@@ -3,7 +3,10 @@
 
 Only growth fails: a new item over its threshold, or more or larger diagnostics
 on an item than the merge base allows. Improvements and one-to-one renames that
-do not grow pass without any record; `--write` records improvements.
+do not grow pass without any record; `--write` records improvements. Debt the
+merge base or an exception allows must also be recorded in the ledger by the
+same change, since a merged exception allows nothing to the next: a measured
+row above its recorded row fails until `--write` records it.
 """
 
 import argparse
@@ -430,7 +433,8 @@ def check(
 
     Base rows whose item no longer exists at base are stale and allow nothing
     new. The recorded file may keep stale or improved base rows unchanged, but
-    not a renamed item's old row: a rename is recorded in the same change.
+    not a renamed item's old row: a rename is recorded in the same change, and
+    so is any allowed measured row larger than its recorded one.
     """
     live = (
         previous
@@ -445,6 +449,14 @@ def check(
     stored = debt_errors({}, recorded, {**kept, **allowed})
     for key in sorted(renamed_from & recorded.keys()):
         stored.append(f"rename not recorded: {key}; run with --write")
+    # Allowed debt must be recorded too: a merged exception allows nothing (#1231).
+    for key in sorted(rows):
+        values, limit = rows[key], recorded.get(key, [])
+        if fits(values, allowed.get(key, [])) and exceeds(values, limit):
+            stored.append(
+                f"debt not recorded: {key}: {sorted(values, reverse=True)} exceeds "
+                f"recorded {sorted(limit, reverse=True)}; run with --write"
+            )
     return measured, stored
 
 

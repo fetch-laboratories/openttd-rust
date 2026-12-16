@@ -65,6 +65,47 @@ class Suppression(TypedDict):
     retirement_condition: str
 
 
+class LintException(TypedDict):
+    """A lint exception proposal of the cleanup records."""
+
+    kind: str
+    tool: str
+    site: str
+    before: list[int]
+    after: list[int]
+    operation: str
+    source_contract: str
+    reason: str
+    retiring_owner: str
+    retirement_condition: str
+
+
+class Span(TypedDict):
+    """A compiler diagnostic's span, as Cargo's JSON gives it."""
+
+    is_primary: bool
+    file_name: str
+    byte_start: int
+    byte_end: int
+
+
+class Code(TypedDict):
+    code: str
+
+
+class Diagnostic(TypedDict):
+    code: Code
+    message: str
+    spans: list[Span]
+
+
+class CompilerMessage(TypedDict):
+    """One line of Cargo's JSON output."""
+
+    reason: str
+    message: Diagnostic
+
+
 class GrowthDelta(TypedDict):
     counter: str
     old: int
@@ -1233,20 +1274,28 @@ def items(keys: Mapping[str, object]) -> set[Item]:
     return {tuple(key.split(" | ")[:2]) for key in keys}
 
 
+RUFF_SITE = "tools/simulation/admin_protocol.py | prepare | PLR0913"
+
+
 class CarryTests(unittest.TestCase):
     OLD = "rust/a.rs | fn curve_limit | too_many_arguments | 4a33eacd5fa65f2b2e28"
     NEW = "rust/a.rs | fn get_curve_speed_limit | too_many_arguments | 4a33eacd5fa65f2b2e28"
+    # The ledger, the review comments and the CI event the check runs with.
+    kind = "clippy"
+    comments: Sequence[str] = ()
+    event = "pull_request"
 
     def ratchet(
         self,
         previous: dict[str, list[int]],
         head: dict[str, list[int]],
-        *carries: dict,
+        *carries: Mapping[str, object],
         recorded: dict[str, list[int]] | None = None,
         at_base: set[Item] | None = None,
         at_head: set[Item] | None = None,
     ) -> tuple[list[str], str]:
-        """Run the check; items default to those the debt rows name."""
+        """Run the check for `self.kind` on `self.event`, with `self.comments`;
+        items default to those the debt rows name."""
         base_items = items(previous) if at_base is None else at_base
         head_items = items(head) if at_head is None else at_head
 
@@ -1257,19 +1306,84 @@ class CarryTests(unittest.TestCase):
         output = io.StringIO()
         with (
             patch.object(
-                LINT, "context", return_value=("/impl", list(carries), [], "h")
+                LINT,
+                "context",
+                return_value=("/impl", list(carries), list(self.comments), "h"),
             ),
             patch.object(LINT, "item_exists", exists),
+            patch.object(LINT, "EVENT", self.event),
             contextlib.redirect_stdout(output),
         ):
             measured, stored = LINT.check(
-                "clippy", head, head if recorded is None else recorded, previous, "b"
+                self.kind,
+                head,
+                head if recorded is None else recorded,
+                previous,
+                "b",
             )
         return measured + stored, output.getvalue()
 
     @staticmethod
     def carry(old: str, new: str, tool: str = "clippy") -> dict[str, str]:
         return {"kind": "carry", "tool": tool, "from": old, "to": new}
+
+    @staticmethod
+    def exception(tool: str, site: str, after: list[int]) -> LintException:
+        return {
+            "kind": "lint",
+            "tool": tool,
+            "site": site,
+            "before": [],
+            "after": after,
+            "operation": "native parameter list",
+            "source_contract": "the original helper takes eight arguments",
+            "reason": "preserve behaviour",
+            "retiring_owner": "owner",
+            "retirement_condition": "the native boundary retires",
+        }
+
+    def test_an_accepted_exception_needs_its_recorded_row(self) -> None:
+        """#1231: #1230 merged an accepted exception with no ledger row."""
+        for kind, key in (("clippy", self.NEW), ("ruff", RUFF_SITE)):
+            proposal = self.exception(kind, key, [8])
+            self.kind = kind
+            self.comments = [acceptance_comment("a" * 40, proposal)]
+            for event in ("pull_request", "merge_group"):
+                self.event = event
+                with self.subTest(kind=kind, event=event):
+                    run = partial(self.ratchet, {}, {key: [8]}, proposal)
+                    errors, printed = run(recorded={})
+                    self.assertIn("accepted_at", printed)
+                    self.assertEqual(
+                        errors,
+                        [
+                            f"debt not recorded: {key}: [8] exceeds recorded []; "
+                            "run with --write"
+                        ],
+                    )
+                    self.assertEqual(run()[0], [])
+
+    def test_a_pending_exception_or_lowered_row_needs_its_recorded_row(self) -> None:
+        proposal = self.exception("clippy", self.NEW, [8])
+        errors, printed = self.ratchet({}, {self.NEW: [8]}, proposal, recorded={})
+        self.assertIn("pending review", printed)
+        self.assertEqual(len(errors), 1)
+        self.assertTrue(errors[0].startswith(f"debt not recorded: {self.NEW}"))
+        errors, _ = self.ratchet(
+            {self.OLD: [9, 8]}, {self.OLD: [9, 8]}, recorded={self.OLD: [9]}
+        )
+        self.assertEqual(
+            errors,
+            [
+                f"debt not recorded: {self.OLD}: [9, 8] exceeds recorded [9]; "
+                "run with --write"
+            ],
+        )
+        # An improvement still passes unrecorded.
+        self.assertEqual(
+            self.ratchet({self.OLD: [9]}, {self.OLD: [8]}, recorded={self.OLD: [9]}),
+            ([], ""),
+        )
 
     def test_unambiguous_rename_and_move_need_no_carry(self) -> None:
         moved = self.OLD.replace("rust/a.rs", "rust/curve.rs")
@@ -1452,6 +1566,63 @@ class CarryTests(unittest.TestCase):
             self.assertEqual(results, [1, 0, 0])
             recorded = json.loads((root / "migration/clippy-debt.json").read_text())
             self.assertEqual(recorded["sites"], {new: [8]})
+
+    def test_write_records_an_accepted_exception(self) -> None:
+        signature = "(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {}\n"
+        site = "rust/a.rs | fn curve_limit | too_many_arguments | " + LINT.ITEM
+        debt = {"schema": 1, "version": "1.99.0", "inventory_head": "x"}
+        proposal = self.exception("clippy", site, [8])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            initialize(
+                root,
+                {
+                    "rust/a.rs": "fn other() {}\n",
+                    "migration/clippy-debt.json": json.dumps({**debt, "sites": {}}),
+                },
+            )
+            base = git("rev-parse", "HEAD", cwd=root).strip()
+            text = "fn curve_limit" + signature
+            (root / "rust/a.rs").write_text(text)
+            commit(root)
+            span: Span = {
+                "is_primary": True,
+                "file_name": "rust/a.rs",
+                "byte_start": 0,
+                "byte_end": len(text.encode()),
+            }
+            diagnostic: CompilerMessage = {
+                "reason": "compiler-message",
+                "message": {
+                    "code": {"code": "clippy::too_many_arguments"},
+                    "message": "this function has too many arguments (8/7)",
+                    "spans": [span],
+                },
+            }
+            replay = root / "clippy.json"
+            replay.write_text(json.dumps(diagnostic))
+            argv = ["lint-ratchet.py", "clippy", "--base-ref", base, "--input"]
+            contract = (
+                "/impl",
+                [proposal],
+                [acceptance_comment("a" * 40, proposal)],
+                "h",
+            )
+            results = []
+            for extra in ([], ["--write"], []):
+                LINT.item_names.cache_clear()
+                with (
+                    patch.object(LINT, "ROOT", root),
+                    patch.object(LINT, "git", partial(git, cwd=root)),
+                    patch.object(LINT, "context", return_value=contract),
+                    patch("sys.argv", [*argv, str(replay), *extra]),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    results.append(LINT.main())
+            LINT.item_names.cache_clear()
+            self.assertEqual(results, [1, 0, 0])
+            recorded = json.loads((root / "migration/clippy-debt.json").read_text())
+            self.assertEqual(recorded["sites"], {site: [8]})
 
     def test_only_a_newly_counted_family_starts_from_its_recorded_rows(self) -> None:
         """#891: the family a change adds to CLIPPY_DEBT_LINTS is admitted from
