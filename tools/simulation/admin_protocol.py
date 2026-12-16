@@ -674,7 +674,7 @@ def rcon_console(run: Session) -> None:
     )
     console.until(
         lambda: any(
-            p[0] == CONSOLE and console_text(p).startswith(RCON_DEBUG)
+            p[0] == CONSOLE and console_text(p) == RCON_DEBUG
             for p in console.packets[console.taken :]
         ),
         "the rcon line from the debug drain",
@@ -827,8 +827,14 @@ def newgame_and_exit(run: Session) -> None:
         raise RuntimeError("server: failed exit")
     if not server.joined():
         raise StepExpired(f"server: log open after exit; last line: {server.last()}")
+    packets = {a.label: a.take() for a in active}
+    for admin in active:
+        run.check_welcomes(admin, packets[admin.label])
     run.steps["shutdown"] = {
-        "packets": {a.label: [m for p in a.take() if (m := masked(p))] for a in active},
+        "packets": {
+            label: [m for p in new if (m := masked(p))]
+            for label, new in packets.items()
+        },
         "open": [],
         "closed": sorted(a.label for a in active),
         "lines": [d for line in server.lines[run.mark :] if (d := debug_line(line))],
@@ -881,13 +887,15 @@ def session(
     }
 
 
-SILENT = "silent"
+SILENT, PONGS = "silent", "pongs"
 QUIET = {f"{kind:02x}" for kind in (PROTOCOL, WELCOME, PONG)}
 # What each step must hold on every build before the builds are compared, for
 # every step the session runs and no other: `label:type` a packet of that
 # type, `label:type*n` at least n of them, `label:open` or `label:closed` a
 # connection's state at the step's end, `label:silent` an open admin that
-# received nothing but its login and its pongs, and `line:text` a server line.
+# received nothing but its login and its pongs, `label:pongs` nothing but its
+# pongs, `label:a,b` a packet of type a followed later by one of type b, and
+# `line:text` a server line.
 REQUIRED: dict[str, tuple[str, ...]] = {
     "login": ("monitor:103", "monitor:104"),
     "listener-full": (
@@ -927,10 +935,10 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "poll-1-ffffffff": ("polls:109*2",),
     "poll-1-1": ("polls:109",),
     "poll-1-client": ("polls:109",),
-    f"poll-1-{0x3E7:x}": ("polls:silent",),
+    f"poll-1-{0x3E7:x}": ("polls:pongs",),
     "poll-2-ffffffff": ("polls:114",),
     "poll-2-0": ("polls:114",),
-    "poll-2-7": ("polls:silent",),
+    "poll-2-7": ("polls:pongs",),
     "poll-3-0": ("polls:117",),
     "poll-4-0": ("polls:118",),
     "poll-7-0": ("polls:122*2",),
@@ -954,7 +962,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
         "events:110",
     ),
     "company-remove": ("events:116", "poll-and-automatic:116", "monitor:116"),
-    "client-quit": ("events:111", "events:112"),
+    "client-quit": ("events:111,112",),
     "secure-empty-name": ("secure-empty-name:closed", "line:made an error"),
     "secure-key-exchange-only": ("secure-key-exchange-only:closed", "line:made an"),
     "secure-password": ("secure-password:128", "secure-password:closed"),
@@ -975,7 +983,7 @@ CHATS = (
     f"has changed their name to {SELF_NAME}",
 )
 UNKNOWN_CLIENT, INVALID_COMPANY = 0x3E7, 7
-RCON_DEBUG = "net: [admin] Rcon command from 'monitor'"
+RCON_DEBUG = f"net: [admin] Rcon command from 'monitor' ({VERSION}): echo rcon574"
 
 
 def holds(record: Step, need: str) -> bool:
@@ -987,6 +995,14 @@ def holds(record: Step, need: str) -> bool:
     packets = record["packets"].get(label, [])
     if value == SILENT:
         return label in record["open"] and all(p[:2] in QUIET for p in packets)
+    if value == PONGS:
+        return label in record["open"] and all(
+            p.startswith(f"{PONG:02x}") for p in packets
+        )
+    if "," in value:
+        first, then = (f"{int(kind):02x}" for kind in value.split(","))
+        kinds = [p[:2] for p in packets]
+        return first in kinds and then in kinds[kinds.index(first) + 1 :]
     kind, _, count = value.partition("*")
     return sum(p.startswith(f"{int(kind):02x}") for p in packets) >= int(count or 1)
 
@@ -1008,6 +1024,24 @@ def pushed(record: Step) -> list[str]:
     return absent
 
 
+def joined_client_info(steps: dict[str, Step]) -> list[str]:
+    """The poll of the joined client answers with that client's own info: the
+    ID its CLIENT_JOIN carried. A step that did not run is reported as such."""
+    if "client-join" not in steps or "poll-1-client" not in steps:
+        return []
+    joins = [
+        p[2:10]
+        for p in steps["client-join"]["packets"].get("events", [])
+        if p.startswith(f"{CLIENT_JOIN:02x}")
+    ]
+    replies = steps["poll-1-client"]["packets"].get("polls", [])
+    if len(joins) != 1 or not any(
+        p.startswith(f"{CLIENT_INFO:02x}{joins[0]}") for p in replies
+    ):
+        return ["poll-1-client: no info for the joined client"]
+    return []
+
+
 def missing(observed: Observation) -> list[str]:
     """What a run lacks of REQUIRED, the pushes and the client's chats, and
     any step it ran that REQUIRED does not plan."""
@@ -1021,6 +1055,7 @@ def missing(observed: Observation) -> list[str]:
         absent += [f"{step}: {need}" for need in needs if not holds(record, need)]
     if "pushes" in steps:
         absent += pushed(steps["pushes"])
+    absent += joined_client_info(steps)
     log = " ".join(observed["chat"])
     absent += [f"client chat: {chat}" for chat in CHATS if chat not in log]
     return absent

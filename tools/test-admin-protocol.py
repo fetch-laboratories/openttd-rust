@@ -29,15 +29,23 @@ def complete() -> admin.Observation:
                 record["lines"].append(f"3 [admin] {value}")
             elif value in ("open", "closed"):
                 record[value].append(label)
-            elif value == admin.SILENT:
+            elif value in (admin.SILENT, admin.PONGS):
                 record["open"].append(label)
                 record["packets"].setdefault(label, []).append("7e01000000")
+            elif "," in value:
+                record["packets"].setdefault(label, []).extend(
+                    f"{int(kind):02x}" for kind in value.split(",")
+                )
             else:
                 kind, _, count = value.partition("*")
                 record["packets"].setdefault(label, []).extend(
                     [f"{int(kind):02x}"] * int(count or 1)
                 )
         steps[step] = record
+    # The joined client is ID 2, in its join and in the poll's reply.
+    events = steps["client-join"]["packets"]["events"]
+    events[events.index(f"{admin.CLIENT_JOIN:02x}")] += "02000000"
+    steps["poll-1-client"]["packets"]["polls"] = [f"{admin.CLIENT_INFO:02x}02000000"]
     weekly = [f"{admin.COMPANY_ECONOMY:02x}", f"{admin.COMPANY_STATS:02x}"]
     steps["pushes"]["packets"]["pushes"] = [
         date_packet(datetime.date(1950, 1, 29)),
@@ -91,7 +99,24 @@ class Check(unittest.TestCase):
     def test_a_reply_to_a_poll_that_sends_nothing_fails(self) -> None:
         run = complete()
         run["steps"]["poll-2-7"]["packets"]["polls"].insert(0, "72")
-        self.assertEqual(admin.missing(run), ["poll-2-7: polls:silent"])
+        self.assertEqual(admin.missing(run), ["poll-2-7: polls:pongs"])
+
+    def test_a_poll_of_an_unknown_id_must_send_only_the_pong(self) -> None:
+        run = complete()
+        run["steps"]["poll-1-3e7"]["packets"]["polls"].insert(0, "67")
+        self.assertEqual(admin.missing(run), ["poll-1-3e7: polls:pongs"])
+
+    def test_the_joined_client_poll_must_answer_with_its_id(self) -> None:
+        run = complete()
+        run["steps"]["poll-1-client"]["packets"]["polls"] = ["6d01000000"]
+        self.assertEqual(
+            admin.missing(run), ["poll-1-client: no info for the joined client"]
+        )
+
+    def test_the_quit_must_come_before_the_error(self) -> None:
+        run = complete()
+        run["steps"]["client-quit"]["packets"]["events"] = ["70", "6f"]
+        self.assertEqual(admin.missing(run), ["client-quit: events:111,112"])
 
     def test_pushes_need_weekly_and_monthly_packets(self) -> None:
         run = complete()
