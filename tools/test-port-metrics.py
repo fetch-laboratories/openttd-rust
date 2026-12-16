@@ -568,6 +568,19 @@ class PortMetricsTests(unittest.TestCase):
                     parent = parent[key]
                 del parent[path[-1]]
                 broken.append(truncated)
+        # A fractional count is no count (review of #1229, finding 5).
+        for path in (
+            ("embedded_cpp", "strings"),
+            ("embedded_cpp", "extraction_sites"),
+            ("totals", "compiled"),
+        ):
+            fractional = json.loads(json.dumps(whole))
+            target = fractional[path[0]]
+            if path[0] == "totals":
+                target[path[1]] = 1.5
+            else:
+                target[path[1]] = {"tools/x.py": 1.75}
+            broken.append(fractional)
         for incomplete in map(json.dumps, broken):
             with self.subTest(incomplete=incomplete[:80]):
                 stored.write_text(incomplete)

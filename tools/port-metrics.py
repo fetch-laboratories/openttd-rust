@@ -1121,15 +1121,19 @@ def number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 
+def integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def counts(value: object, keys: Sequence[str]) -> bool:
-    """Whether value is a dict holding a number at each key."""
-    return isinstance(value, dict) and all(number(value.get(key)) for key in keys)
+    """Whether value is a dict holding an integer count at each key."""
+    return isinstance(value, dict) and all(integer(value.get(key)) for key in keys)
 
 
 def integers(value: object) -> bool:
-    """Whether value is a dict of names to numbers."""
+    """Whether value is a dict of names to integer counts."""
     return isinstance(value, dict) and all(
-        isinstance(key, str) and number(count) for key, count in value.items()
+        isinstance(key, str) and integer(count) for key, count in value.items()
     )
 
 
