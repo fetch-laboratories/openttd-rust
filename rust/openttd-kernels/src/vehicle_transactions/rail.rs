@@ -218,7 +218,7 @@ fn get_free_wagons_in_depot(x: Ctx, tile: TileIndex) -> Vec<VehicleID> {
         // SAFETY: synchronous traversal; only the caller-local list is mutated.
         let c = unsafe { &mut *ctx.cast::<Visit>() };
         let v = handle.0.as_ptr();
-        if handle.vehicle_type() != crate::vehicle_type::VehicleType::VEH_TRAIN {
+        if handle.r#type() != crate::vehicle_type::VehicleType::VEH_TRAIN {
             return;
         }
         if handle
@@ -842,7 +842,7 @@ fn normalise_train_head(x: Ctx, head: R) {
 }
 /// `new_head->orders = old->orders`.
 fn take_orders(new_head: R, old: R) {
-    let orders = crate::vehicle_base::order_list(old);
+    let orders = crate::vehicle_base::orders(old);
     let view = read_field!(new_head, orders);
     write_field!(view, orders, orders);
 }
@@ -1092,7 +1092,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
              * to the new front engine. */
             crate::witness::hit(crate::witness::VT_RAIL_HEAD_TRANSFER);
             take_orders(src_head, src);
-            if !crate::vehicle_base::order_list(src_head).is_null() {
+            if !crate::vehicle_base::orders(src_head).is_null() {
                 add_to_shared(x, src_head, src);
             }
             (x.w.copy_vehicle_config_and_statistics)(Ctx::vref(src_head), Ctx::vref(src));
@@ -1215,7 +1215,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         restore_train_backup(x, &original);
         return (cost.error)(out, error.base());
     }
-    if crate::vehicle_base::order_list(first).is_null()
+    if crate::vehicle_base::orders(first).is_null()
         && (x.c.orders.list_can_allocate_item)() == 0
     {
         /* Restore the train we had. */

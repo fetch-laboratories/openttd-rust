@@ -2325,7 +2325,7 @@ pub(crate) unsafe fn transfer_cargo(
             (*source.cargo).total_count() == (*source.cargo).action_count(MoveToAction::MTA_KEEP)
         });
         if !part_of_chain
-            && src_part.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
+            && src_part.r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN
             && src_part != old_veh
             && Some(src_part) != old_veh.other_multiheaded_part()
             && !src_part.is_articulated_part()
@@ -2351,7 +2351,7 @@ pub(crate) unsafe fn transfer_cargo(
                     == (*destination.cargo).action_count(MoveToAction::MTA_KEEP)
             });
             if !part_of_chain
-                && dest_part.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
+                && dest_part.r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN
                 && dest_part != new_head
                 && Some(dest_part) != new_head.other_multiheaded_part()
                 && !dest_part.is_articulated_part()
@@ -2380,7 +2380,7 @@ pub(crate) unsafe fn transfer_cargo(
         src = src_part.next();
     }
     // Update train weight etc., the old vehicle will be sold anyway.
-    part_of_chain && new_head.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
+    part_of_chain && new_head.r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN
 }
 
 crate::abi::layouts! {

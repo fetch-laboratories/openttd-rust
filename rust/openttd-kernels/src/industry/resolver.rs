@@ -12,8 +12,8 @@ use crate::direction_type::Axis;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryRandomTriggers, IndustryType};
 use crate::industrytype::{
-    IndustryBehaviour, get_industry_spec, get_industry_tile_spec, spec_behaviour,
-    spec_callback_mask,
+    IndustryBehaviour, get_industry_spec, get_industry_tile_spec, behaviour,
+    callback_mask,
 };
 use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
@@ -60,7 +60,7 @@ impl ResolverContext {
         IndustryID::from_base(self.id)
     }
     /// `IndustriesScopeResolver::type`: the type of the industry.
-    fn industry_type(&self) -> IndustryType {
+    fn r#type(&self) -> IndustryType {
         IndustryType::from_base(self.kind)
     }
 }
@@ -122,7 +122,7 @@ impl ResolverServices {
         unsafe { &*(self.shared().station_catchment)() }
     }
     /// `industry->index`.
-    pub(crate) fn industry_id(&self, industry: *mut ShellHandle) -> IndustryID {
+    pub(crate) fn index(&self, industry: *mut ShellHandle) -> IndustryID {
         (self.catchment().industry_id)(industry)
     }
     /// `Industry::town`.
@@ -167,11 +167,11 @@ impl ResolverServices {
     }
 }
 /// `Town::xy`.
-fn town_xy(town: *const TownHandle, s: &ResolverServices) -> TileIndex {
+fn xy(town: *const TownHandle, s: &ResolverServices) -> TileIndex {
     TileIndex::from_base(unsafe { (s.town_tile)(town.cast()) })
 }
 /// `Town::index`.
-pub(crate) fn town_index(town: *const TownHandle, s: &ResolverServices) -> TownID {
+pub(crate) fn index(town: *const TownHandle, s: &ResolverServices) -> TownID {
     TownID::from_base(unsafe { (s.town_id)(town.cast()) })
 }
 
@@ -454,7 +454,7 @@ pub(crate) fn industries_get_variable(
         witness::hit(witness::INDUSTRY_RESOLVER_LOCATION);
         match variable {
             0x7A => {
-                let badges = unsafe { (*get_industry_spec(c.industry_type())).badges.badge_view() };
+                let badges = unsafe { (*get_industry_spec(c.r#type())).badges.badge_view() };
                 return badges.get_badge_variable_result(
                     s.shared(),
                     s.resolver_grffile(ro),
@@ -464,7 +464,7 @@ pub(crate) fn industries_get_variable(
             0x80 => return c.tile().base(),
             0x81 => return gb(c.tile().base(), 8, 8),
             // Pointer to the town the industry is associated with
-            0x82 => return u32::from(town_index(c.town, s).base()),
+            0x82 => return u32::from(index(c.town, s).base()),
             // not supported
             0x83..=0x85 => debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic"),
             // Number of the layout
@@ -488,7 +488,7 @@ pub(crate) fn industries_get_variable(
             0x89 => {
                 return s
                     .map()
-                    .distance_manhattan(town_xy(c.town, s), c.tile())
+                    .distance_manhattan(xy(c.town, s), c.tile())
                     .min(u32::from(u8::MAX));
             }
             // Lowest height of the tile
@@ -506,7 +506,7 @@ pub(crate) fn industries_get_variable(
             0x8B => {
                 return s.get_closest_water_distance(
                     c.tile(),
-                    !spec_behaviour(get_industry_spec(IndustryType::from_base(unsafe {
+                    !behaviour(get_industry_spec(IndustryType::from_base(unsafe {
                         (*i).metadata.kind
                     })))
                     .test(IndustryBehaviour::BuiltOnWater),
@@ -516,7 +516,7 @@ pub(crate) fn industries_get_variable(
             0x8D => {
                 return s
                     .map()
-                    .distance_square(town_xy(c.town, s), c.tile())
+                    .distance_square(xy(c.town, s), c.tile())
                     .min(u32::from(u16::MAX));
             }
             // 32 random bits
@@ -524,14 +524,14 @@ pub(crate) fn industries_get_variable(
             _ => {}
         }
     }
-    let indspec = get_industry_spec(c.industry_type());
+    let indspec = get_industry_spec(c.r#type());
     if i.is_null() {
         return unhandled_variable(variable, available, false, true, callback, s);
     }
     match variable {
         // waiting cargo, but only if those two callback flags are set
         0x40..=0x42 => {
-            let callback = spec_callback_mask(indspec);
+            let callback = callback_mask(indspec);
             if !callback.any(
                 IndustryCallbackMasks::from_element(IndustryCallbackMask::ProductionCargoArrival)
                     .with(IndustryCallbackMasks::from_element(
@@ -540,7 +540,7 @@ pub(crate) fn industries_get_variable(
             ) {
                 return 0;
             }
-            let multiplier = if spec_behaviour(indspec).test(IndustryBehaviour::ProdMultiHandling) {
+            let multiplier = if behaviour(indspec).test(IndustryBehaviour::ProdMultiHandling) {
                 let level = unsafe { (*i).fields.prod_level };
                 if level == 0 {
                     return 0;
@@ -557,7 +557,7 @@ pub(crate) fn industries_get_variable(
         // Manhattan distance of closes dry/water tile
         0x43 if c.tile() != TileIndex::INVALID_TILE => s.get_closest_water_distance(
             c.tile(),
-            !spec_behaviour(indspec).test(IndustryBehaviour::BuiltOnWater),
+            !behaviour(indspec).test(IndustryBehaviour::BuiltOnWater),
         ),
         // Layout number
         0x44 => u32::from(unsafe { (*i).metadata.selected_layout }),
@@ -655,7 +655,7 @@ pub(crate) fn industries_get_variable(
                 .to_underlying(),
             ) << 16)
                 | s.map()
-                    .distance_manhattan(tile, town_xy(c.town, s))
+                    .distance_manhattan(tile, xy(c.town, s))
                     .min(u32::from(u16::MAX))
         }
         // Get square of Euclidean distance of closest town
@@ -667,7 +667,7 @@ pub(crate) fn industries_get_variable(
                 true,
                 Axis::INVALID_AXIS,
             );
-            s.map().distance_square(tile, town_xy(c.town, s))
+            s.map().distance_square(tile, xy(c.town, s))
         }
         // Count of industry, distance of closest instance
         // 68 is the same as 67, but with a filtering on selected layout
@@ -719,7 +719,7 @@ pub(crate) fn industries_get_variable(
             }
         }
         0x7A => {
-            let badges = unsafe { (*get_industry_spec(c.industry_type())).badges.badge_view() };
+            let badges = unsafe { (*get_industry_spec(c.r#type())).badges.badge_view() };
             badges.get_badge_variable_result(s.shared(), s.resolver_grffile(ro), parameter)
         }
         // Get a variable from the persistent storage
@@ -734,7 +734,7 @@ pub(crate) fn industries_get_variable(
         0x80 => unsafe { super::location_tile(i) }.base(),
         0x81 => gb(unsafe { super::location_tile(i) }.base(), 8, 8),
         // Pointer to the town the industry is associated with
-        0x82 => u32::from(town_index(c.town, s).base()),
+        0x82 => u32::from(index(c.town, s).base()),
         // not supported
         0x83..=0x85 => {
             debug!(grf, 0, "NewGRFs shouldn't be doing pointer magic");
@@ -1110,7 +1110,7 @@ impl ResolverContext {
         (
             (s.catchment().industry_owner)(industry),
             s.town(industry).cast_mut(),
-            s.industry_id(industry),
+            s.index(industry),
         )
     }
 }
@@ -1222,7 +1222,7 @@ unsafe fn industries_resolver_object_body(
     // SAFETY: A spec lives for the process.
     let grf_prop = unsafe { &(*get_industry_spec(kind)).grf_prop };
     let group =
-        grf_prop.sprite_group(!indus.is_null() && s.industry_id(indus) != IndustryID::Invalid);
+        grf_prop.sprite_group(!indus.is_null() && s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
 }
@@ -1252,7 +1252,7 @@ unsafe fn industry_tile_resolver_object_body(
     witness::hit(witness::INDUSTRY_RESOLVER_TILE_ROOT);
     // SAFETY: A spec lives for the process.
     let grf_prop = unsafe { &(*get_industry_tile_spec(gfx)).grf_prop };
-    let group = grf_prop.sprite_group(s.industry_id(indus) != IndustryID::Invalid);
+    let group = grf_prop.sprite_group(s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
 }
@@ -1441,7 +1441,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     };
     if !industry.is_null() {
         t = s.town(industry).cast_mut();
-        readonly = s.industry_id(industry) == IndustryID::Invalid;
+        readonly = s.index(industry) == IndustryID::Invalid;
     } else if tile != TileIndex::INVALID_TILE {
         t = crate::town::spatial::closest_town_from_tile(s.shared(), tile, u32::MAX)
             .cast_mut()
@@ -1552,7 +1552,7 @@ pub(crate) unsafe fn industries_get_debug_id(industries_scope: *const ResolverCo
     // SAFETY: The caller's contract; a spec lives for the process.
     unsafe {
         u32::from(
-            (*get_industry_spec((*industries_scope).industry_type()))
+            (*get_industry_spec((*industries_scope).r#type()))
                 .grf_prop
                 .local_id,
         )
@@ -1694,7 +1694,7 @@ pub(crate) fn get_industry_tile_callback(
     let (industry, tile) = (args.indus, args.tile);
     native_assert!(!industry.is_null() && map.is_valid_tile(tile));
     native_assert!(
-        s.industry_id(industry) == IndustryID::Invalid
+        s.index(industry) == IndustryID::Invalid
             || map.is_tile_type(tile, crate::tile_type::TileType::MP_INDUSTRY)
     );
 
@@ -1828,7 +1828,7 @@ pub(crate) fn get_industry_probability_callback(
 ) -> u32 {
     witness::hit(witness::INDUSTRY_RESOLVER_PROBABILITY);
     let indspec = get_industry_spec(kind);
-    if spec_callback_mask(indspec).test(IndustryCallbackMask::Probability) {
+    if callback_mask(indspec).test(IndustryCallbackMask::Probability) {
         let res = get_industry_callback(
             s,
             &IndustriesResolverArgs {
@@ -1907,7 +1907,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
     witness::hit(witness::INDUSTRY_RESOLVER_REFUSAL);
     let kind = IndustryType::from_base(unsafe { (*owner).metadata.kind });
     let indspec = get_industry_spec(kind);
-    if spec_callback_mask(indspec).test(IndustryCallbackMask::RefuseCargo) {
+    if callback_mask(indspec).test(IndustryCallbackMask::RefuseCargo) {
         // SAFETY: A spec's file is live until the loader's next reset.
         let grffile = unsafe { GRFFileRef::of(s.shared(), (*indspec).grf_prop.grffile.cast()) };
         let parameter = grffile.cargo_map(cargo_type);

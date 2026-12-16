@@ -153,7 +153,7 @@ impl WaterServices {
                         crate::command_type::DoCommandFlag::Execute,
                     ),
                 );
-                ret.ok()
+                ret.succeeded()
             })
         }
     }
@@ -479,7 +479,7 @@ impl<'a> Flood<'a> {
             return;
         }
 
-        match v.vehicle_type() {
+        match v.r#type() {
             VehicleType::VEH_AIRCRAFT => {
                 if !self.world.is_airport_tile(v.tile()) || self.world.tile_max_z(v.tile()) != 0 {
                     return;

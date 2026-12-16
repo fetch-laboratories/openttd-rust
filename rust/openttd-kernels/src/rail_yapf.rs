@@ -473,10 +473,10 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
         let v = pf.v.vehicle();
         pf.dest.any_depot = false;
         let order = v.current_order();
-        let order_type = order.kind();
+        let order_type = order.get_type();
         if order_type == OrderType::OT_GOTO_WAYPOINT || order_type == OrderType::OT_GOTO_STATION {
             if order_type == OrderType::OT_GOTO_WAYPOINT
-                && !(pf.s.waypoint_is_single_tile)(order.destination().to_station_id().base())
+                && !(pf.s.waypoint_is_single_tile)(order.get_destination().to_station_id().base())
             {
                 /* In case of 'complex' waypoints we need to do a look
                  * ahead. This look ahead messes a bit about, which
@@ -490,20 +490,20 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
                 // SAFETY: The shared table returns the static station command table.
                 unsafe { &*(pf.s.station_commands)() },
                 &pf.world,
-                order.destination().to_station_id(),
+                order.get_destination().to_station_id(),
                 v.tile(),
-                if v.current_order().kind() == OrderType::OT_GOTO_STATION {
+                if v.current_order().get_type() == OrderType::OT_GOTO_STATION {
                     StationType::Rail
                 } else {
                     StationType::RailWaypoint
                 },
             );
-            pf.dest.dest_station_id = order.destination().to_station_id();
+            pf.dest.dest_station_id = order.get_destination().to_station_id();
             pf.dest.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         } else {
             if order_type == OrderType::OT_GOTO_DEPOT
                 && order
-                    .depot_action_flags()
+                    .get_depot_action_type()
                     .test(OrderDepotActionFlag::NearestDepot)
             {
                 pf.dest.any_depot = true;
@@ -1327,7 +1327,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         let mut cost = 0_i32;
         native_assert!(self.world.assertions() => !self.v.record.is_null());
         let v = self.v.vehicle();
-        native_assert!(self.world.assertions() => v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN);
+        native_assert!(self.world.assertions() => v.r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN);
         let cached_total_length = v.gcache().cached_total_length();
         native_assert!(self.world.assertions() => cached_total_length != 0);
         let missing_platform_length = u32::from(cached_total_length)
@@ -1547,9 +1547,9 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             } else if cur.tile_type == TileType::MP_STATION && self.world.is_rail_waypoint(cur.tile)
             {
                 let order = v.current_order();
-                if order.kind() == OrderType::OT_GOTO_WAYPOINT
-                    && self.world.get_station_index(cur.tile) == order.destination().to_station_id()
-                    && !(self.s.waypoint_is_single_tile)(order.destination().to_station_id().base())
+                if order.get_type() == OrderType::OT_GOTO_WAYPOINT
+                    && self.world.get_station_index(cur.tile) == order.get_destination().to_station_id()
+                    && !(self.s.waypoint_is_single_tile)(order.get_destination().to_station_id().base())
                 {
                     /* This waypoint is our destination; maybe this isn't an unreserved
                      * one, so check that and if so see that as the last signal being

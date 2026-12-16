@@ -234,7 +234,7 @@ impl<'a> Ctx<'a> {
         unsafe { CompanyInfrastructure::add_water(c, delta) };
     }
     /// `town->xy` of the live town owner `owner`.
-    fn town_xy(owner: *const crate::town::State) -> TileIndex {
+    fn xy(owner: *const crate::town::State) -> TileIndex {
         // SAFETY: the live town's owner; the field read ends here.
         unsafe { crate::town::position(owner) }
     }
@@ -749,7 +749,7 @@ impl<'a> Ctx<'a> {
             /* If we are not within a town, we are not owned by the town */
             if town.is_null() || {
                 let owner = (self.shared.town_owner)(town);
-                self.map().distance_square(tile_start, Self::town_xy(owner))
+                self.map().distance_square(tile_start, Self::xy(owner))
                     > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
             } {
                 company = Owner::OWNER_NONE;
@@ -776,7 +776,7 @@ impl<'a> Ctx<'a> {
         if transport_type != TransportType::TRANSPORT_WATER {
             /* set and test bridge length, availability */
             self.check_bridge_availability(ret, bridge_type, bridge_len, flags);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         } else if bridge_len > u32::from(self.max_bridge_length()) {
@@ -907,7 +907,7 @@ impl<'a> Ctx<'a> {
             }
 
             /* The cost of clearing the current bridge. */
-            cost.add_money(
+            cost.add_cost(
                 self.tunnel_bridge_clear_cost(tile_start, Price::PR_CLEAR_BRIDGE)
                     .saturating_mul(i64::from(bridge_len)),
             );
@@ -928,10 +928,10 @@ impl<'a> Ctx<'a> {
             let mut tile = tile_start + delta;
             while tile != tile_end {
                 self.check_build_above(ret, tile, flags, direction, z_start.wrapping_add(1));
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
-                cost.add_money(ret.money());
+                cost.add_cost(ret.get_cost());
                 tile += delta;
             }
         } else {
@@ -943,30 +943,30 @@ impl<'a> Ctx<'a> {
 
             /* Try and clear the start landscape */
             self.landscape_clear(ret, flags, tile_start);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
             cost.take(ret);
 
-            if !terraform_cost_north.ok() || (terraform_cost_north.money() != 0 && !allow_on_slopes)
+            if terraform_cost_north.failed() || (terraform_cost_north.get_cost() != 0 && !allow_on_slopes)
             {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
-            cost.add_money(terraform_cost_north.money());
+            cost.add_cost(terraform_cost_north.get_cost());
 
             /* Try and clear the end landscape */
             self.landscape_clear(ret, flags, tile_end);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
 
             /* false - end tile slope check */
-            if !terraform_cost_south.ok() || (terraform_cost_south.money() != 0 && !allow_on_slopes)
+            if terraform_cost_south.failed() || (terraform_cost_south.get_cost() != 0 && !allow_on_slopes)
             {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
-            cost.add_money(terraform_cost_south.money());
+            cost.add_cost(terraform_cost_south.get_cost());
 
             /* Check for bridges above the bridge ramps. */
             for tile in [tile_start, tile_end] {
@@ -1015,10 +1015,10 @@ impl<'a> Ctx<'a> {
                 }
 
                 self.check_build_above(ret, tile, flags, direction, z_start.wrapping_add(1));
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
-                cost.add_money(ret.money());
+                cost.add_cost(ret.get_cost());
 
                 if flags.test(DoCommandFlag::Execute) {
                     /* We do this here because when replacing a bridge with another
@@ -1206,20 +1206,20 @@ impl<'a> Ctx<'a> {
             match transport_type {
                 TransportType::TRANSPORT_ROAD => {
                     if road_rt != RoadType::INVALID_ROADTYPE {
-                        cost.add_money(
+                        cost.add_cost(
                             road_build_cost(self.shared, road_rt)
                                 .saturating_mul(i64::from(bridge_len.wrapping_mul(2))),
                         );
                     }
                     if tram_rt != RoadType::INVALID_ROADTYPE {
-                        cost.add_money(
+                        cost.add_cost(
                             road_build_cost(self.shared, tram_rt)
                                 .saturating_mul(i64::from(bridge_len.wrapping_mul(2))),
                         );
                     }
                 }
 
-                TransportType::TRANSPORT_RAIL => cost.add_money(
+                TransportType::TRANSPORT_RAIL => cost.add_cost(
                     rail_build_cost(self.shared, railtype).saturating_mul(i64::from(bridge_len)),
                 ),
                 _ => {}
@@ -1231,11 +1231,11 @@ impl<'a> Ctx<'a> {
 
             if transport_type == TransportType::TRANSPORT_WATER {
                 /* Aqueducts use a separate base cost. */
-                cost.add_money(
+                cost.add_cost(
                     i64::from(bridge_len).saturating_mul(price(Price::PR_BUILD_AQUEDUCT)),
                 );
             } else {
-                cost.add_money(
+                cost.add_cost(
                     i64::from(bridge_len)
                         .saturating_mul(price(Price::PR_BUILD_BRIDGE))
                         .saturating_mul(i64::from((self.s.price)(bridge_type)))
@@ -1295,7 +1295,7 @@ impl<'a> Ctx<'a> {
             /* If we are not within a town, we are not owned by the town */
             if town.is_null() || {
                 let owner = (self.shared.town_owner)(town);
-                self.map().distance_square(start_tile, Self::town_xy(owner))
+                self.map().distance_square(start_tile, Self::xy(owner))
                     > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
             } {
                 company = Owner::OWNER_NONE;
@@ -1313,7 +1313,7 @@ impl<'a> Ctx<'a> {
         }
 
         self.landscape_clear(ret, flags, start_tile);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
 
@@ -1372,13 +1372,13 @@ impl<'a> Ctx<'a> {
                 tiles_bump = tiles_bump.wrapping_mul(2);
             }
 
-            cost.add_money(price(Price::PR_BUILD_TUNNEL));
-            cost.add_money(cost.money() >> tiles_coef); // add a multiplier for longer tunnels
+            cost.add_cost(price(Price::PR_BUILD_TUNNEL));
+            cost.add_cost(cost.get_cost() >> tiles_coef); // add a multiplier for longer tunnels
         }
 
         /* Add the cost of the entrance */
-        cost.add_money(price(Price::PR_BUILD_TUNNEL));
-        cost.add_money(ret.money());
+        cost.add_cost(price(Price::PR_BUILD_TUNNEL));
+        cost.add_cost(ret.get_cost());
 
         /* if the command fails from here on we want the end tile to be highlighted */
         BUILD_TUNNEL_ENDTILE.store(end_tile.base(), Ordering::Relaxed);
@@ -1393,10 +1393,10 @@ impl<'a> Ctx<'a> {
 
         /* Clear the tile in any case */
         self.landscape_clear(ret, flags, end_tile);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND);
         }
-        cost.add_money(ret.money());
+        cost.add_cost(ret.get_cost());
 
         /* slope of end tile must be complementary to the slope of the start tile */
         if end_tileh != complement_slope(start_tileh) {
@@ -1422,21 +1422,21 @@ impl<'a> Ctx<'a> {
 
             self.terraform_land(ret, flags, end_tile, end_tileh & start_tileh, false);
             crate::objects::restore_after_tunnel(coa);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.error(STR_ERROR_UNABLE_TO_EXCAVATE_LAND);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
-        cost.add_money(price(Price::PR_BUILD_TUNNEL));
+        cost.add_cost(price(Price::PR_BUILD_TUNNEL));
 
         /* Pay for the rail/road in the tunnel including entrances */
         match transport_type {
-            TransportType::TRANSPORT_ROAD => cost.add_money(
+            TransportType::TRANSPORT_ROAD => cost.add_cost(
                 road_build_cost(self.shared, roadtype)
                     .saturating_mul(i64::from(tiles.wrapping_add(2)))
                     .saturating_mul(2),
             ),
-            TransportType::TRANSPORT_RAIL => cost.add_money(
+            TransportType::TRANSPORT_RAIL => cost.add_cost(
                 rail_build_cost(self.shared, railtype)
                     .saturating_mul(i64::from(tiles.wrapping_add(2))),
             ),
@@ -1545,7 +1545,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 self.check_ownership(out, road_owner, tile);
-                if out.ok() {
+                if out.succeeded() {
                     self.check_ownership(out, tram_owner, tile);
                 }
             }
@@ -1579,14 +1579,14 @@ impl<'a> Ctx<'a> {
     ) {
         w::hit(w::TB_CLEAR_TUNNEL);
         self.check_allow_remove_tunnel_bridge(ret, tile);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
 
         let endtile = self.world.get_other_tunnel_end(tile);
 
         self.tunnel_bridge_is_free(ret, tile, endtile);
-        if !ret.ok() {
+        if ret.failed() {
             w::hit(w::TB_OCCUPIED);
             return cost.take(ret);
         }
@@ -1609,7 +1609,7 @@ impl<'a> Ctx<'a> {
                 TownRatingCheckType::TunnelBridgeRemove,
                 &town_owner,
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         }
@@ -1712,14 +1712,14 @@ impl<'a> Ctx<'a> {
     ) {
         w::hit(w::TB_CLEAR_BRIDGE);
         self.check_allow_remove_tunnel_bridge(ret, tile);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
 
         let endtile = self.world.get_other_bridge_end(tile);
 
         self.tunnel_bridge_is_free(ret, tile, endtile);
-        if !ret.ok() {
+        if ret.failed() {
             w::hit(w::TB_OCCUPIED);
             return cost.take(ret);
         }
@@ -1743,7 +1743,7 @@ impl<'a> Ctx<'a> {
                 TownRatingCheckType::TunnelBridgeRemove,
                 &town_owner,
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         }
@@ -1990,7 +1990,7 @@ impl<'a> Ctx<'a> {
                 DoCommandFlags::from_element(DoCommandFlag::Execute).set(DoCommandFlag::Bankrupt),
                 tile,
             );
-            native_assert!(self.world.assertions() => ret.ok());
+            native_assert!(self.world.assertions() => ret.succeeded());
         } else {
             /* In any other case, we can safely reassign the ownership to OWNER_NONE. */
             self.set_tile_owner(tile, Owner::OWNER_NONE);
@@ -2028,7 +2028,7 @@ impl<'a> Ctx<'a> {
             self.check_bridge_slope(res, bridge_piece, axis, &mut tileh_new, &mut z_new);
 
             /* Surface slope is valid and remains unchanged? */
-            if res.ok() && z_old == z_new && tileh_old == tileh_new {
+            if res.succeeded() && z_old == z_new && tileh_old == tileh_new {
                 w::hit(w::TB_AUTOSLOPE);
                 return cost.set(price(Price::PR_BUILD_FOUNDATION));
             }

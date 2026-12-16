@@ -183,7 +183,7 @@ impl Ship {
     }
     /// `Ship::From(v)`: the ship `v` is, with `Ship::From`'s type assertion.
     pub(crate) fn from_vehicle(v: VehicleRef) -> Self {
-        native_assert!(v.vehicle_type() == VehicleType::VEH_SHIP);
+        native_assert!(v.r#type() == VehicleType::VEH_SHIP);
         Self::of(v)
     }
     /// `Ship::state`.
@@ -670,7 +670,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
         && world.is_ship_depot_tile(v.v.tile())
         && DestinationID::from_base((t.ss.depot_index)(v.v.tile().base()))
-            == v.v.current_order().destination()
+            == v.v.current_order().get_destination()
     {
         crate::vehicle::visits::enter_depot(v.v, t.vs.visits());
         return true;
@@ -684,7 +684,7 @@ fn check_ship_stay_in_depot(t: &Tables<'_>, v: Ship) -> bool {
     /* Don't leave depot if another vehicle is already entering/leaving */
     /* This helps avoid CPU load if many ships are set to start at the same time */
     if crate::vehicle_func::has_vehicle_on_tile(t.map(), v.v.tile(), |u| {
-        u.vehicle_type() == VehicleType::VEH_SHIP && u.cur_speed() != 0
+        u.r#type() == VehicleType::VEH_SHIP && u.cur_speed() != 0
     }) {
         return true;
     }
@@ -1193,7 +1193,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                             /* Process station in the orderlist. */
                             let runtime = crate::newgrf_airport::runtime();
                             let st = crate::station_base::station_get(
-                                v.v.current_order().destination().to_station_id(),
+                                v.v.current_order().get_destination().to_station_id(),
                                 runtime,
                             )
                             .cast::<crate::station::BaseStation>();

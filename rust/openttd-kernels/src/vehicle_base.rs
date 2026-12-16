@@ -210,7 +210,7 @@ pub(crate) fn find_closest_depot(
     v: crate::vehicle::VehicleRef,
     c: &crate::vehicle::scheduler::SchedulerServices,
 ) -> ClosestDepot {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => crate::train::find_closest_depot(v, c.train(), c.shared()),
         VehicleType::VEH_ROAD => crate::road::find_closest_depot(v, c.road()),
         VehicleType::VEH_SHIP => {
@@ -245,7 +245,7 @@ pub(crate) fn find_closest_depot(
 /// vehicle's type to the road vehicle's and ship's overrides; the other types take the base
 /// class's store.
 pub(crate) fn set_dest_tile(v: crate::vehicle::VehicleRef, tile: TileIndex) {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_ROAD => crate::road::set_dest_tile_of(v, tile),
         VehicleType::VEH_SHIP => {
             crate::ship_control::set_dest_tile(crate::ship_control::Ship::of(v), tile);
@@ -308,7 +308,7 @@ pub(crate) fn is_chain_in_depot(
     v: crate::vehicle::VehicleRef,
     physics: &crate::ground_vehicle::Services,
 ) -> bool {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD => {
             crate::ground_vehicle::is_chain_in_depot(physics, v)
         }
@@ -322,7 +322,7 @@ pub(crate) fn is_chain_in_depot(
 /// vehicle's type to `Train::IsInDepot`, `RoadVehicle::IsInDepot`, `Ship::IsInDepot` and
 /// `Aircraft::IsInDepot`, with the base class's false for the other types.
 pub(crate) fn is_in_depot(v: crate::vehicle::VehicleRef) -> bool {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD => crate::ground_vehicle::is_in_depot(v),
         VehicleType::VEH_SHIP => crate::ship_control::Ship::of(v).is_in_depot(),
         VehicleType::VEH_AIRCRAFT => crate::aircraft::is_in_depot(v),
@@ -659,7 +659,7 @@ fn record_of(v: Option<crate::vehicle::VehicleRef>) -> *mut VehicleRecord {
 
 /// `Vehicle::orders`: the native `OrderList` shell named by the live record's canonical order
 /// state, read at the caller's observation point.
-pub(crate) fn order_list(v: *mut crate::vehicle_base::VehicleRecord) -> *mut std::ffi::c_void {
+pub(crate) fn orders(v: *mut crate::vehicle_base::VehicleRecord) -> *mut std::ffi::c_void {
     let state = crate::raw_field::read_field!(v, orders);
     crate::raw_field::read_field!(state, orders)
 }
@@ -757,7 +757,7 @@ impl crate::vehicle::VehicleRef {
     /// override reads only `subtype`: `Train` and `RoadVehicle` return `IsFrontEngine()`,
     /// `Ship` `true`, `Aircraft` `IsNormalAircraft()`, and `Vehicle` itself `false`.
     pub(crate) fn is_primary_vehicle(self) -> bool {
-        match self.vehicle_type() {
+        match self.r#type() {
             VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD => self.is_front_engine(),
             VehicleType::VEH_SHIP => true,
             VehicleType::VEH_AIRCRAFT => crate::aircraft::is_primary_vehicle(self.subtype()),
@@ -766,7 +766,7 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::IsGroundVehicle`: check if the vehicle is a ground vehicle.
     pub(crate) fn is_ground_vehicle(self) -> bool {
-        is_ground_vehicle(self.vehicle_type())
+        is_ground_vehicle(self.r#type())
     }
     /// `Vehicle::IsFrontEngine`: is the vehicle a front engine?
     pub(crate) fn is_front_engine(self) -> bool {
@@ -832,7 +832,7 @@ impl crate::vehicle::VehicleRef {
     }
     /// `Vehicle::HasEngineType`: check whether `engine_type` has any meaning.
     pub(crate) fn has_engine_type(self) -> bool {
-        match self.vehicle_type() {
+        match self.r#type() {
             VehicleType::VEH_AIRCRAFT => crate::aircraft::is_normal_aircraft(self.subtype()),
             VehicleType::VEH_TRAIN | VehicleType::VEH_ROAD | VehicleType::VEH_SHIP => true,
             _ => false,
@@ -892,15 +892,15 @@ impl crate::vehicle::VehicleRef {
     /// numbers with no set type.
     ///
     /// Precondition: the vehicle is a `GroundVehicle`.
-    pub(crate) fn ground_vehicle_flags(self) -> u16 {
-        native_assert!(is_ground_vehicle(self.vehicle_type()));
+    pub(crate) fn get_ground_vehicle_flags(self) -> u16 {
+        native_assert!(is_ground_vehicle(self.r#type()));
         read_field!(self.ground(), flags)
     }
     /// Store through `Vehicle::GetGroundVehicleFlags`.
     ///
     /// Precondition: the vehicle is a `GroundVehicle`.
     pub(crate) fn set_ground_vehicle_flags(self, value: u16) {
-        native_assert!(is_ground_vehicle(self.vehicle_type()));
+        native_assert!(is_ground_vehicle(self.r#type()));
         write_field!(self.ground(), flags, value);
     }
     /// `v->vehstatus.Set(VehState::Hidden)` or `.Reset(VehState::Hidden)`.
@@ -926,10 +926,10 @@ impl crate::vehicle::VehicleRef {
     /// `IsGroundVehicle` assertion and the selected `Train::From` or `RoadVehicle::From` one.
     pub(crate) fn get_ground_vehicle_cache(self) -> GroundCacheRef {
         native_assert!(self.is_ground_vehicle());
-        if self.vehicle_type() == VehicleType::VEH_TRAIN {
-            crate::train::Handle::assert_from(|| self.vehicle_type());
+        if self.r#type() == VehicleType::VEH_TRAIN {
+            crate::train::Handle::assert_from(|| self.r#type());
         } else {
-            native_assert!(self.vehicle_type() == VehicleType::VEH_ROAD);
+            native_assert!(self.r#type() == VehicleType::VEH_ROAD);
         }
         self.gcache()
     }
@@ -991,7 +991,7 @@ impl crate::vehicle::VehicleRef {
     /// base class's 0.
     pub(crate) fn get_display_max_speed(self) -> i32 {
         use crate::ground_vehicle::{GroundVehicleType, RoadVehicle, Train};
-        match self.vehicle_type() {
+        match self.r#type() {
             VehicleType::VEH_TRAIN => Train::get_display_max_speed(self),
             VehicleType::VEH_ROAD => RoadVehicle::get_display_max_speed(self),
             // `Ship::GetDisplayMaxSpeed`.
@@ -1005,7 +1005,7 @@ impl crate::vehicle::VehicleRef {
     /// under its current conditions, dispatched on the vehicle's type to each override; other
     /// types take the base class's 0.
     pub(crate) fn get_current_max_speed(self, shared: &crate::services::Services) -> i32 {
-        match self.vehicle_type() {
+        match self.r#type() {
             VehicleType::VEH_TRAIN => crate::train::get_current_max_speed(
                 crate::movement::table(shared).train(),
                 shared,
@@ -1363,7 +1363,7 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::GetCargoTile`: the tile cargo is loaded or unloaded on, which is the vehicle's
     /// own tile; `Aircraft::GetCargoTile` overrides it with the first part's (`First()->tile`).
     pub(crate) fn get_cargo_tile(self) -> TileIndex {
-        if self.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+        if self.r#type() == VehicleType::VEH_AIRCRAFT {
             self.first().tile()
         } else {
             self.tile()
@@ -1373,7 +1373,7 @@ impl crate::vehicle::VehicleRef {
     /// `income`, its revenue. `Train`, `RoadVehicle`, `Ship` and `Aircraft` override it; the
     /// base, which effect and disaster vehicles use, answers `EXPENSES_OTHER`.
     pub(crate) fn get_expense_type(self, income: bool) -> ExpensesType {
-        match self.vehicle_type() {
+        match self.r#type() {
             // `Train::GetExpenseType`.
             VehicleType::VEH_TRAIN => {
                 if income {
@@ -1534,7 +1534,7 @@ impl crate::vehicle::VehicleRef {
         unsafe { (newgrf.cargo)(self.0.as_ptr()) }.cast_mut()
     }
     #[inline]
-    pub(crate) fn vehicle_type(self) -> VehicleType {
+    pub(crate) fn r#type(self) -> VehicleType {
         read_field!(self.0.as_ptr(), r#type)
     }
     pub(crate) fn subtype(self) -> u8 {

@@ -453,7 +453,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
         return;
     }
 
-    match v.vehicle().current_order().kind() {
+    match v.vehicle().current_order().get_type() {
         /* Exit if we reached our destination depot. */
         OrderType::OT_GOTO_DEPOT if v.vehicle().tile() == v.vehicle().dest_tile() => return,
 
@@ -461,7 +461,7 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
             /* If we reached our waypoint, make sure we see that. */
             if g.is_rail_waypoint_tile(v.vehicle().tile())
                 && g.get_station_index(v.vehicle().tile())
-                    == v.vehicle().current_order().destination().to_station_id()
+                    == v.vehicle().current_order().get_destination().to_station_id()
             {
                 g.process_orders(v);
             }
@@ -901,10 +901,10 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
             let view = order.unwrap_or_else(|| {
                 crate::orders::get_order_unchecked(v.vehicle(), self.index, g.vs.orders()).view()
             });
-            let goto = match view.kind() {
+            let goto = match view.get_type() {
                 /* Skip service in depot orders when the train doesn't need service. */
                 OrderType::OT_GOTO_DEPOT
-                    if view.depot_type().test(OrderDepotTypeFlag::Service)
+                    if view.get_depot_order_type().test(OrderDepotTypeFlag::Service)
                         && !g.needs_servicing(v) =>
                 {
                     false
@@ -1082,7 +1082,7 @@ pub(crate) fn choose_train_track(
                 .is_type(OrderType::OT_GOTO_STATION)
             {
                 g.is_rail_station_tile(v.vehicle().tile())
-                    && v.vehicle().current_order().destination().to_station_id()
+                    && v.vehicle().current_order().get_destination().to_station_id()
                         == g.get_station_index(v.vehicle().tile())
             } else {
                 v.vehicle().tile() == v.vehicle().dest_tile()
@@ -1234,7 +1234,7 @@ pub(crate) fn choose_train_track(
         .is_type(OrderType::OT_GOTO_DEPOT)
         && v.vehicle()
             .current_order()
-            .depot_action_flags()
+            .get_depot_action_type()
             .test(OrderDepotActionFlag::NearestDepot)
         && final_dest != TileIndex::INVALID_TILE
         && g.is_rail_depot_tile(final_dest)

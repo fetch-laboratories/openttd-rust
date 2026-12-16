@@ -722,7 +722,7 @@ impl<'a> Ctx<'a> {
          * removal allowance depends on difficulty setting */
         let owner = TownOwner::new();
         self.check_for_town_rating(out, flags, t, TownRatingCheckType::RoadRemove, &owner);
-        if !out.ok() {
+        if out.failed() {
             return;
         }
 
@@ -804,7 +804,7 @@ impl<'a> Ctx<'a> {
         match self.world.kind(tile) {
             TileType::MP_ROAD => {
                 self.ensure_no_vehicle_on_ground(cost, tile);
-                if !cost.ok() {
+                if cost.failed() {
                     return;
                 }
             }
@@ -815,7 +815,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 self.ensure_no_vehicle_on_ground(cost, tile);
-                if !cost.ok() {
+                if cost.failed() {
                     return;
                 }
             }
@@ -831,7 +831,7 @@ impl<'a> Ctx<'a> {
                     tile,
                     self.world.get_other_tunnel_bridge_end(tile),
                 );
-                if !cost.ok() {
+                if cost.failed() {
                     return;
                 }
             }
@@ -850,7 +850,7 @@ impl<'a> Ctx<'a> {
                 town_check,
             },
         );
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
 
@@ -877,7 +877,7 @@ impl<'a> Ctx<'a> {
                 let other_end = self.world.get_other_tunnel_bridge_end(tile);
                 /* Pay for *every* tile of the bridge or tunnel */
                 let len = get_tunnel_bridge_length(self.map(), other_end, tile).wrapping_add(2);
-                cost.add_money(
+                cost.add_cost(
                     road_clear_cost(self.shared, existing_rt)
                         .saturating_mul(i64::from(len.wrapping_mul(2))),
                 );
@@ -916,7 +916,7 @@ impl<'a> Ctx<'a> {
             } else {
                 w::hit(w::ROAD_COMMANDS_REMOVE_STOP);
                 native_assert!(self.world.assertions() => self.world.is_drive_through_stop_tile(tile));
-                cost.add_money(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
+                cost.add_cost(road_clear_cost(self.shared, existing_rt).saturating_mul(2));
                 if flags.test(DoCommandFlag::Execute) {
                     /* A full diagonal road tile has two road bits. */
                     self.update_company_road_infrastructure(
@@ -1060,7 +1060,7 @@ impl<'a> Ctx<'a> {
                 if f == Foundation::FOUNDATION_NONE
                     && get_road_foundation(tileh, present) != Foundation::FOUNDATION_NONE
                 {
-                    cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
+                    cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
                 }
             }
 
@@ -1136,7 +1136,7 @@ impl<'a> Ctx<'a> {
         let mut from = 0_u32;
         while let Some(v) = (self.shared.vehicle_next)(from) {
             let index = v.index(resolver).base();
-            if v.vehicle_type() == VehicleType::VEH_EFFECT
+            if v.r#type() == VehicleType::VEH_EFFECT
                 && self
                     .map()
                     .tile_virt_xy(v.x_pos().cast_unsigned(), v.y_pos().cast_unsigned())
@@ -1329,7 +1329,7 @@ impl<'a> Ctx<'a> {
                                 let owner = self.world.get_road_owner(tile, rtt);
                                 if owner != Owner::OWNER_NONE {
                                     self.check_ownership(ret, owner, tile);
-                                    if !ret.ok() {
+                                    if ret.failed() {
                                         return cost.take(ret);
                                     }
                                 }
@@ -1345,7 +1345,7 @@ impl<'a> Ctx<'a> {
                                     <= dis_new.to_underlying().count_ones()
                                 {
                                     self.ensure_no_vehicle_on_ground(ret, tile);
-                                    if !ret.ok() {
+                                    if ret.failed() {
                                         return cost.take(ret);
                                     }
                                 }
@@ -1368,7 +1368,7 @@ impl<'a> Ctx<'a> {
                             let owner = self.world.get_road_owner(tile, rtt);
                             if self.company_is_valid_id(owner) {
                                 self.check_ownership(ret, owner, TileIndex::from_base(0));
-                                if !ret.ok() {
+                                if ret.failed() {
                                     return cost.take(ret);
                                 }
                             }
@@ -1417,7 +1417,7 @@ impl<'a> Ctx<'a> {
                         && company != Owner::OWNER_DEITY
                     {
                         self.check_tile_ownership(ret, tile);
-                        if !ret.ok() {
+                        if ret.failed() {
                             return cost.take(ret);
                         }
                     }
@@ -1459,7 +1459,7 @@ impl<'a> Ctx<'a> {
                     };
 
                     self.ensure_no_vehicle_on_ground(ret, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
                     w::hit(w::ROAD_COMMANDS_BUILD_CROSSING);
@@ -1571,7 +1571,7 @@ impl<'a> Ctx<'a> {
                         tile,
                         self.world.get_other_tunnel_bridge_end(tile),
                     );
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
                 }
@@ -1583,10 +1583,10 @@ impl<'a> Ctx<'a> {
         if need_to_clear {
             w::hit(w::ROAD_COMMANDS_BUILD_CLEAR);
             self.landscape_clear(ret, flags, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
 
         if other_bits != pieces {
@@ -1594,10 +1594,10 @@ impl<'a> Ctx<'a> {
             self.check_road_slope(ret, tileh, &mut pieces, existing, other_bits);
             /* Return an error if we need to build a foundation (ret != 0) but the
              * current setting is turned off */
-            if !ret.ok() || (ret.money() != 0 && !(self.shared.build_on_slopes)()) {
+            if ret.failed() || (ret.get_cost() != 0 && !(self.shared.build_on_slopes)()) {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
 
         if !need_to_clear {
@@ -1620,7 +1620,7 @@ impl<'a> Ctx<'a> {
             }
 
             self.ensure_no_vehicle_on_ground(ret, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
 
@@ -1643,10 +1643,10 @@ impl<'a> Ctx<'a> {
                                 diagonal: false,
                             },
                         );
-                        if !ret.ok() {
+                        if ret.failed() {
                             return cost.take(ret);
                         }
-                        cost.add_money(ret.money());
+                        cost.add_cost(ret.get_cost());
                     } else {
                         return cmd_error(cost);
                     }
@@ -1669,7 +1669,7 @@ impl<'a> Ctx<'a> {
                 pieces.to_underlying().count_ones()
             };
 
-        cost.add_money(road_build_cost(self.shared, rt).saturating_mul(i64::from(num_pieces)));
+        cost.add_cost(road_build_cost(self.shared, rt).saturating_mul(i64::from(num_pieces)));
 
         if flags.test(DoCommandFlag::Execute) {
             match self.world.kind(tile) {
@@ -1895,12 +1895,12 @@ impl<'a> Ctx<'a> {
                         town_id: TownID::Invalid,
                     },
                 );
-                if !is_ai && ret.message() == STR_ERROR_ALREADY_BUILT {
+                if !is_ai && ret.get_error_message() == STR_ERROR_ALREADY_BUILT {
                     had_success = true;
                 }
-                if !ret.ok() {
+                if ret.failed() {
                     last_error.take(ret);
-                    if last_error.message() != STR_ERROR_ALREADY_BUILT {
+                    if last_error.get_error_message() != STR_ERROR_ALREADY_BUILT {
                         if is_ai {
                             return cost.take(last_error);
                         }
@@ -1915,18 +1915,18 @@ impl<'a> Ctx<'a> {
                     if self.world.is_tile_type(tile, TileType::MP_TUNNELBRIDGE) {
                         if self.world.is_bridge(tile) {
                             if !had_bridge || self.world.get_tunnel_bridge_direction(tile) == dir {
-                                cost.add_money(ret.money());
+                                cost.add_cost(ret.get_cost());
                             }
                             had_bridge = true;
                         } else {
                             // IsTunnel(tile)
                             if !had_tunnel || self.world.get_tunnel_bridge_direction(tile) == dir {
-                                cost.add_money(ret.money());
+                                cost.add_cost(ret.get_cost());
                             }
                             had_tunnel = true;
                         }
                     } else {
-                        cost.add_money(ret.money());
+                        cost.add_cost(ret.get_cost());
                     }
                 }
 
@@ -2023,9 +2023,9 @@ impl<'a> Ctx<'a> {
                         town_check: true,
                     },
                 );
-                if ret.ok() {
+                if ret.succeeded() {
                     if flags.test(DoCommandFlag::Execute) {
-                        money_spent = money_spent.saturating_add(ret.money());
+                        money_spent = money_spent.saturating_add(ret.get_cost());
                         if money_spent > 0 && money_spent > money_available {
                             w::hit(w::ROAD_COMMANDS_REMOVE_MONEY);
                             self.remove_long_road_command(
@@ -2040,7 +2040,7 @@ impl<'a> Ctx<'a> {
                                     end_half,
                                 },
                             );
-                            return ret.money();
+                            return ret.get_cost();
                         }
                         self.remove_road(
                             scratch,
@@ -2053,11 +2053,11 @@ impl<'a> Ctx<'a> {
                             },
                         );
                     }
-                    cost.add_money(ret.money());
+                    cost.add_cost(ret.get_cost());
                     had_success = true;
                 } else {
                     /* Some errors are more equal than others. */
-                    let message = last_error.message();
+                    let message = last_error.get_error_message();
                     if message != STR_ERROR_OWNED_BY
                         && message != STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS
                     {
@@ -2103,7 +2103,7 @@ impl<'a> Ctx<'a> {
             if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
                 return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
-            cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
+            cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
 
         /* Allow the user to rotate the depot instead of having to destroy it and build it again */
@@ -2116,7 +2116,7 @@ impl<'a> Ctx<'a> {
             })
         {
             self.check_tile_ownership(ret, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
 
@@ -2125,7 +2125,7 @@ impl<'a> Ctx<'a> {
             }
 
             self.ensure_no_vehicle_on_ground(ret, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
 
@@ -2134,8 +2134,8 @@ impl<'a> Ctx<'a> {
 
         if !rotate_existing_depot {
             self.landscape_clear(ret, flags, tile);
-            cost.add(ret);
-            if !cost.ok() {
+            cost.add_cost_from(ret);
+            if cost.failed() {
                 return;
             }
 
@@ -2174,7 +2174,7 @@ impl<'a> Ctx<'a> {
             self.mark_tile_dirty_by_tile(tile);
         }
 
-        cost.add_money(crate::company::price(Price::PR_BUILD_DEPOT_ROAD));
+        cost.add_cost(crate::company::price(Price::PR_BUILD_DEPOT_ROAD));
     }
 
     /// `RemoveRoadDepot`.
@@ -2182,13 +2182,13 @@ impl<'a> Ctx<'a> {
         w::hit(w::ROAD_COMMANDS_DEPOT_REMOVE);
         if self.current_company() != Owner::OWNER_WATER {
             self.check_tile_ownership(cost, tile);
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
 
         self.ensure_no_vehicle_on_ground(cost, tile);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
 
@@ -2249,10 +2249,10 @@ impl<'a> Ctx<'a> {
                                 town_check: true,
                             },
                         );
-                        if !ret.ok() {
+                        if ret.failed() {
                             return cost.take(ret);
                         }
-                        cost.add_money(ret.money());
+                        cost.add_cost(ret.get_cost());
                     }
                     return;
                 }
@@ -2285,10 +2285,10 @@ impl<'a> Ctx<'a> {
                             town_check: true,
                         },
                     );
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
-                    cost.add_money(ret.money());
+                    cost.add_cost(ret.get_cost());
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -2478,7 +2478,7 @@ impl<'a> Ctx<'a> {
                         RoadBits::ROAD_NONE,
                         RoadBits::ROAD_NONE,
                     );
-                    if scratch.ok() {
+                    if scratch.succeeded() {
                         /* CheckRoadSlope() sometimes changes the road_bits, if it does not agree with them. */
                         if bits == bits_copy {
                             let (mut tileh_old, mut z_old) = self.world.tile_slope_z(tile);
@@ -2560,7 +2560,7 @@ impl<'a> Ctx<'a> {
     /// `include(affected_rvs, RoadVehicle::From(v)->First())` of each road vehicle on `tile`.
     fn include_road_vehicles_on(&self, affected_rvs: &mut Vec<VehicleRef>, tile: TileIndex) {
         vehicles_on_tile(self.map(), tile, |v| {
-            if v.vehicle_type() == VehicleType::VEH_ROAD {
+            if v.r#type() == VehicleType::VEH_ROAD {
                 include(affected_rvs, &v.first());
             }
         });
@@ -2659,7 +2659,7 @@ impl<'a> Ctx<'a> {
                 let owner = self.world.get_road_owner(tile, rtt);
                 if !can_convert_unowned_road_type(owner, rtt) {
                     self.check_ownership(ret, owner, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         error.take(ret);
                         break 'next;
                     }
@@ -2684,7 +2684,7 @@ impl<'a> Ctx<'a> {
                         },
                         &TownOwner::new(),
                     );
-                    if !ret.ok() {
+                    if ret.failed() {
                         error.take(ret);
                         break 'next;
                     }
@@ -2695,7 +2695,7 @@ impl<'a> Ctx<'a> {
                 if tt != TileType::MP_TUNNELBRIDGE {
                     if !has_power_on_road(self.shared, from_type, to_type) {
                         self.ensure_no_vehicle_on_ground(ret, tile);
-                        if !ret.ok() {
+                        if ret.failed() {
                             error.take(ret);
                             break 'next;
                         }
@@ -2716,7 +2716,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     found_convertible_road = true;
-                    cost.add_money(
+                    cost.add_cost(
                         road_convert_cost(self.shared, from_type, to_type)
                             .saturating_mul(i64::from(num_pieces)),
                     );
@@ -2786,7 +2786,7 @@ impl<'a> Ctx<'a> {
                     /* When not converting rail <-> el. rail, any vehicle cannot be in tunnel/bridge */
                     if !has_power_on_road(self.shared, from_type, to_type) {
                         self.tunnel_bridge_is_free(ret, tile, endtile);
-                        if !ret.ok() {
+                        if ret.failed() {
                             error.take(ret);
                             break 'next;
                         }
@@ -2802,7 +2802,7 @@ impl<'a> Ctx<'a> {
                         .wrapping_add(2)
                         .wrapping_mul(2);
                     found_convertible_road = true;
-                    cost.add_money(
+                    cost.add_cost(
                         road_convert_cost(self.shared, from_type, to_type)
                             .saturating_mul(i64::from(num_pieces)),
                     );

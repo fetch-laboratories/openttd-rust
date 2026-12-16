@@ -623,7 +623,7 @@ impl<'a> Ctx<'a> {
             match self.world.kind(tile) {
                 TileType::MP_RAILWAY => {
                     ret.tile_ownership(self.command, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
 
@@ -637,10 +637,10 @@ impl<'a> Ctx<'a> {
                     }
 
                     self.check_track_combination(ret, tile, trackbit);
-                    if ret.ok() {
+                    if ret.succeeded() {
                         self.ensure_no_train_on_track(ret, tile, track);
                     }
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
 
@@ -651,10 +651,10 @@ impl<'a> Ctx<'a> {
                         self.world.get_track_bits(tile),
                         tile,
                     );
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
-                    cost.add_money(ret.money());
+                    cost.add_cost(ret.get_cost());
 
                     if self.world.has_signals(tile)
                         && tracks_overlap(
@@ -680,10 +680,10 @@ impl<'a> Ctx<'a> {
                                         track: track_iter,
                                     },
                                 );
-                                if !ret_remove_signals.ok() {
+                                if ret_remove_signals.failed() {
                                     return cost.take(ret_remove_signals);
                                 }
-                                cost.add_money(ret_remove_signals.money());
+                                cost.add_cost(ret_remove_signals.get_cost());
                             }
                         }
                     }
@@ -707,10 +707,10 @@ impl<'a> Ctx<'a> {
                                     diagonal: false,
                                 },
                             );
-                            if !ret.ok() {
+                            if ret.failed() {
                                 return cost.take(ret);
                             }
-                            cost.add_money(ret.money());
+                            cost.add_cost(ret.get_cost());
                         } else {
                             return cost.error(StringID::INVALID_STRING_ID);
                         }
@@ -754,13 +754,13 @@ impl<'a> Ctx<'a> {
                         && self.current_company() != Owner::OWNER_DEITY
                     {
                         ret.tile_ownership(self.command, tile);
-                        if !ret.ok() {
+                        if ret.failed() {
                             return cost.take(ret);
                         }
                     }
 
                     self.command.no_vehicle(ret.0, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
 
@@ -810,7 +810,7 @@ impl<'a> Ctx<'a> {
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
                                 ret.ownership(self.command, tram_owner, TileIndex::INVALID_TILE);
-                                if !ret.ok() {
+                                if ret.failed() {
                                     return cost.take(ret);
                                 }
                             }
@@ -821,7 +821,7 @@ impl<'a> Ctx<'a> {
                                 2_u32.wrapping_sub(road.to_underlying().count_ones())
                             };
                             if num_new_road_pieces > 0 {
-                                cost.add_money(
+                                cost.add_cost(
                                     crate::road::road_build_cost(self.shared, roadtype_road)
                                         .saturating_mul(i64::from(num_new_road_pieces)),
                                 );
@@ -833,7 +833,7 @@ impl<'a> Ctx<'a> {
                                 2_u32.wrapping_sub(tram.to_underlying().count_ones())
                             };
                             if num_new_tram_pieces > 0 {
-                                cost.add_money(
+                                cost.add_cost(
                                     crate::road::road_build_cost(self.shared, roadtype_tram)
                                         .saturating_mul(i64::from(num_new_tram_pieces)),
                                 );
@@ -929,20 +929,20 @@ impl<'a> Ctx<'a> {
                 && is_slope_with_one_corner_raised(tileh);
 
             self.check_rail_slope(ret, tileh, trackbit, TrackBits::TRACK_BIT_NONE, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
 
             self.landscape_clear(ret, flags, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
 
             if water_ground {
-                cost.add_money(crate::company::price(Price::PR_CLEAR_WATER).saturating_neg());
-                cost.add_money(crate::company::price(Price::PR_CLEAR_ROUGH));
+                cost.add_cost(crate::company::price(Price::PR_CLEAR_WATER).saturating_neg());
+                cost.add_cost(crate::company::price(Price::PR_CLEAR_ROUGH));
             }
 
             if flags.test(DoCommandFlag::Execute) {
@@ -984,7 +984,7 @@ impl<'a> Ctx<'a> {
             yapf_notify_track_layout_change(tile, track);
         }
 
-        cost.add_money(rail_build_cost(self.shared, railtype));
+        cost.add_cost(rail_build_cost(self.shared, railtype));
     }
 
     /// `CmdRemoveSingleRail`: remove a single piece of track.
@@ -1022,19 +1022,19 @@ impl<'a> Ctx<'a> {
 
                 if self.current_company() != Owner::OWNER_WATER {
                     ret.tile_ownership(self.command, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
                 }
 
                 if !flags.test(DoCommandFlag::Bankrupt) {
                     self.command.no_vehicle(ret.0, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
                 }
 
-                cost.add_money(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
+                cost.add_cost(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
 
                 if flags.test(DoCommandFlag::Execute) {
                     w::hit(w::RAIL_CMD_REMOVE_CROSSING);
@@ -1092,13 +1092,13 @@ impl<'a> Ctx<'a> {
 
                 if self.current_company() != Owner::OWNER_WATER {
                     ret.tile_ownership(self.command, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
                 }
 
                 self.ensure_no_train_on_track(ret, tile, track);
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
 
@@ -1110,7 +1110,7 @@ impl<'a> Ctx<'a> {
                     crossing = true;
                 }
 
-                cost.add_money(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
+                cost.add_cost(rail_clear_cost(self.shared, self.world.get_rail_type(tile)));
 
                 /* Charge extra to remove signals on the track, if they are there */
                 if self.world.has_signal_on_track(tile, track) {
@@ -1120,7 +1120,7 @@ impl<'a> Ctx<'a> {
                         flags,
                         CmdRemoveSingleSignal { tile, track },
                     );
-                    cost.add(ret);
+                    cost.add_cost_from(ret);
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -1337,16 +1337,16 @@ impl<'a> Ctx<'a> {
                     },
                 );
             }
-            if !remove && !fail_on_obstacle && last_error.message() == STR_ERROR_ALREADY_BUILT {
+            if !remove && !fail_on_obstacle && last_error.get_error_message() == STR_ERROR_ALREADY_BUILT {
                 had_success = true;
             }
 
-            if ret.ok() {
+            if ret.succeeded() {
                 had_success = true;
-                total_cost.add_money(ret.money());
+                total_cost.add_cost(ret.get_cost());
             } else {
                 last_error.take(ret);
-                if last_error.message() != STR_ERROR_ALREADY_BUILT && !remove {
+                if last_error.get_error_message() != STR_ERROR_ALREADY_BUILT && !remove {
                     if fail_on_obstacle {
                         return total_cost.take(last_error);
                     }
@@ -1357,7 +1357,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 /* Ownership errors are more important. */
-                if last_error.message() == STR_ERROR_OWNED_BY && remove {
+                if last_error.get_error_message() == STR_ERROR_OWNED_BY && remove {
                     break;
                 }
             }
@@ -1419,14 +1419,14 @@ impl<'a> Ctx<'a> {
             if !(self.shared.build_on_slopes)() || !can_build_depot_by_tileh(dir, tileh) {
                 return cost.error(STR_ERROR_FLAT_LAND_REQUIRED);
             }
-            cost.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
+            cost.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
 
         /* Allow the user to rotate the depot instead of having to destroy it and build it again */
         let mut rotate_existing_depot = false;
         if self.world.is_rail_depot_tile(tile) && railtype == self.world.get_rail_type(tile) {
             ret.tile_ownership(self.command, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
 
@@ -1435,7 +1435,7 @@ impl<'a> Ctx<'a> {
             }
 
             self.command.no_vehicle(ret.0, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
 
@@ -1444,8 +1444,8 @@ impl<'a> Ctx<'a> {
 
         if !rotate_existing_depot {
             self.landscape_clear(ret, flags, tile);
-            cost.add(ret);
-            if !cost.ok() {
+            cost.add_cost_from(ret);
+            if cost.failed() {
                 return;
             }
 
@@ -1496,8 +1496,8 @@ impl<'a> Ctx<'a> {
             yapf_notify_track_layout_change(tile, diag_dir_to_diag_track(dir));
         }
 
-        cost.add_money(crate::company::price(Price::PR_BUILD_DEPOT_TRAIN));
-        cost.add_money(rail_build_cost(self.shared, railtype));
+        cost.add_cost(crate::company::price(Price::PR_BUILD_DEPOT_TRAIN));
+        cost.add_cost(rail_build_cost(self.shared, railtype));
     }
 
     /// `CmdBuildSingleSignal`: build signals, alternate between double/single,
@@ -1556,7 +1556,7 @@ impl<'a> Ctx<'a> {
         }
 
         cost.tile_ownership(self.command, tile);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
 
@@ -1796,7 +1796,7 @@ impl<'a> Ctx<'a> {
                 track.to_underlying(),
             ) && {
                 self.command.no_vehicle(ret.0, tile);
-                ret.ok()
+                ret.succeeded()
             };
             (self.rail.set_signal_states)(
                 tile.base(),
@@ -2069,21 +2069,21 @@ impl<'a> Ctx<'a> {
                 }
 
                 if test_only {
-                    return ret.ok();
+                    return ret.succeeded();
                 }
 
-                if ret.ok() {
+                if ret.succeeded() {
                     had_success = true;
-                    total_cost.add_money(ret.money());
+                    total_cost.add_cost(ret.get_cost());
                 } else {
                     /* The "No railway" error is the least important one. */
-                    if ret.message() != STR_ERROR_THERE_IS_NO_RAILROAD_TRACK
-                        || last_error.message() == StringID::INVALID_STRING_ID
+                    if ret.get_error_message() != STR_ERROR_THERE_IS_NO_RAILROAD_TRACK
+                        || last_error.get_error_message() == StringID::INVALID_STRING_ID
                     {
                         last_error.take(ret);
                     }
                 }
-                ret.ok()
+                ret.succeeded()
             };
 
         loop {
@@ -2256,7 +2256,7 @@ impl<'a> Ctx<'a> {
         /* Only water can remove signals from anyone */
         if self.current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
@@ -2430,7 +2430,7 @@ impl<'a> Ctx<'a> {
 
                 /* Trying to convert other's rail */
                 ret.tile_ownership(self.command, tile);
-                if !ret.ok() {
+                if ret.failed() {
                     error.take(ret);
                     break 'tile;
                 }
@@ -2447,7 +2447,7 @@ impl<'a> Ctx<'a> {
                         } else {
                             self.command.no_vehicle(ret.0, tile);
                         }
-                        if !ret.ok() {
+                        if ret.failed() {
                             error.take(ret);
                             break 'tile;
                         }
@@ -2502,7 +2502,7 @@ impl<'a> Ctx<'a> {
                         self.mark_tile_dirty_by_tile(tile);
                         /* update power of train on this tile */
                         vehicles_on_tile(self.map(), tile, |v| {
-                            if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                            if v.r#type() == VehicleType::VEH_TRAIN {
                                 include(&mut affected_trains, &Handle::from_vehicle(v).first());
                             }
                         });
@@ -2535,7 +2535,7 @@ impl<'a> Ctx<'a> {
                                 );
                             }
                             found_convertible_track = true;
-                            cost.add_money(rail_convert_cost(self.shared, r#type, totype));
+                            cost.add_cost(rail_convert_cost(self.shared, r#type, totype));
                         } else {
                             // RailTileType::Normal, RailTileType::Signals
                             if flags.test(DoCommandFlag::Execute) {
@@ -2550,7 +2550,7 @@ impl<'a> Ctx<'a> {
                                 }
                             }
                             found_convertible_track = true;
-                            cost.add_money(
+                            cost.add_cost(
                                 rail_convert_cost(self.shared, r#type, totype).saturating_mul(
                                     i64::from(
                                         self.world
@@ -2596,7 +2596,7 @@ impl<'a> Ctx<'a> {
                         if !is_compatible_rail(self.shared, self.world.get_rail_type(tile), totype)
                         {
                             self.command.wormhole_free(ret.0, tile, endtile, None);
-                            if !ret.ok() {
+                            if ret.failed() {
                                 error.take(ret);
                                 break 'tile;
                             }
@@ -2645,12 +2645,12 @@ impl<'a> Ctx<'a> {
                             (self.rail.set_rail_type)(endtile.base(), totype.to_underlying());
 
                             vehicles_on_tile(self.map(), tile, |v| {
-                                if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                                if v.r#type() == VehicleType::VEH_TRAIN {
                                     include(&mut affected_trains, &Handle::from_vehicle(v).first());
                                 }
                             });
                             vehicles_on_tile(self.map(), endtile, |v| {
-                                if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                                if v.r#type() == VehicleType::VEH_TRAIN {
                                     include(&mut affected_trains, &Handle::from_vehicle(v).first());
                                 }
                             });
@@ -2667,7 +2667,7 @@ impl<'a> Ctx<'a> {
                         }
 
                         found_convertible_track = true;
-                        cost.add_money(
+                        cost.add_cost(
                             rail_convert_cost(self.shared, r#type, totype).saturating_mul(
                                 i64::from(
                                     crate::tunnelbridge::get_tunnel_bridge_length(
@@ -2694,7 +2694,7 @@ impl<'a> Ctx<'a> {
                         }
 
                         found_convertible_track = true;
-                        cost.add_money(rail_convert_cost(self.shared, r#type, totype));
+                        cost.add_cost(rail_convert_cost(self.shared, r#type, totype));
                     }
                 }
 
@@ -2721,13 +2721,13 @@ impl<'a> Ctx<'a> {
     fn remove_train_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         if self.current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
 
         self.command.no_vehicle(cost.0, tile);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
 
@@ -2808,10 +2808,10 @@ impl<'a> Ctx<'a> {
                         flags,
                         CmdRemoveSingleRail { tile, track },
                     );
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
-                    cost.add_money(ret.money());
+                    cost.add_cost(ret.get_cost());
                 }
 
                 /* When bankrupting, don't make water dirty, there could be a ship on lower halftile.
@@ -2821,7 +2821,7 @@ impl<'a> Ctx<'a> {
                     && (self.shared.company_valid)(self.current_company().base())
                 {
                     self.command.no_vehicle(ret.0, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         return cost.take(ret);
                     }
 
@@ -2830,7 +2830,7 @@ impl<'a> Ctx<'a> {
                         w::hit(w::RAIL_CMD_CLEAR_WATER);
                         crate::ground::do_clear_square(tile, self.shared);
                     }
-                    cost.add_money(crate::company::price(Price::PR_CLEAR_WATER));
+                    cost.add_cost(crate::company::price(Price::PR_CLEAR_WATER));
                 }
             }
 
@@ -2907,7 +2907,7 @@ impl<'a> Ctx<'a> {
 
         /* Is the slope-rail_bits combination valid in general? I.e. is it safe to call GetRailFoundation() ? */
         self.check_rail_slope(cost, tileh_new, rail_bits, TrackBits::TRACK_BIT_NONE, tile);
-        if !cost.ok() {
+        if cost.failed() {
             return cost.error(STR_ERROR_MUST_REMOVE_RAILROAD_TRACK);
         }
 
@@ -2952,7 +2952,7 @@ impl<'a> Ctx<'a> {
             if self.world.get_rail_ground_type(tile) == RailGroundType::HalfTileWater
                 && is_slope_with_one_corner_raised(tileh_old)
             {
-                cost.add_money(crate::company::price(Price::PR_CLEAR_WATER));
+                cost.add_cost(crate::company::price(Price::PR_CLEAR_WATER));
             }
             if flags.test(DoCommandFlag::Execute) {
                 (self.ground.set_ground)(tile.base(), RailGroundType::Barren);
@@ -2979,7 +2979,7 @@ impl<'a> Ctx<'a> {
             /* Allow clearing the water only if there is no ship */
             if was_water
                 && has_vehicle_on_tile(self.map(), tile, |v| {
-                    v.vehicle_type() == VehicleType::VEH_SHIP
+                    v.r#type() == VehicleType::VEH_SHIP
                 })
             {
                 return cost.error(STR_ERROR_SHIP_IN_THE_WAY);
@@ -3102,7 +3102,7 @@ impl<'a> Ctx<'a> {
                             track: find_first_track(to_remove),
                         },
                     );
-                    ret.ok()
+                    ret.succeeded()
                 });
                 (company.finance.set_current_company)(cur_company.base());
                 if !flooded {

@@ -314,7 +314,7 @@ pub(crate) fn add_cargo_delivery(
     /* Town delivery. */
     // SAFETY: The payment table names the immutable process-lifetime resolver table.
     let town =
-        crate::industry::resolver::town_index((s.station_town)(st.native), unsafe { &*s.resolver });
+        crate::industry::resolver::index((s.station_town)(st.native), unsafe { &*s.resolver });
     let num = encode_cargo_town_monitor(company, cargo_type, town);
     add_amount(&CARGO_DELIVERIES, num, amount);
 

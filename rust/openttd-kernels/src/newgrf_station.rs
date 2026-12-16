@@ -125,7 +125,7 @@ pub(crate) fn get_rail_tile_area(
         }
 
         // `st->GetTileArea(Station::IsExpected(st) ? StationType::Rail : StationType::RailWaypoint)`.
-        TriggerArea::TA_WHOLE => commands(shared).rail_area(st),
+        TriggerArea::TA_WHOLE => commands(shared).train_station(st),
 
         _ => crate::services_assert::not_reached(),
     }
@@ -1535,7 +1535,7 @@ impl StationResolverObject {
         }
 
         if s.flags(statspec).test(StationSpecFlag::DivByStationSize) {
-            let train_station = commands(shared).rail_area(st);
+            let train_station = commands(shared).train_station(st);
             cargo /= u32::from(train_station.w) + u32::from(train_station.h);
         }
         cargo = cargo.min(0xfff);

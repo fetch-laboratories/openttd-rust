@@ -172,7 +172,7 @@ pub(crate) fn command(
 
 /// `Train::From(v)`'s type assertion, for a vehicle the original takes as a `Train *`.
 fn train_from(v: VehicleRef) -> VehicleRef {
-    crate::train::Handle::assert_from(|| v.vehicle_type());
+    crate::train::Handle::assert_from(|| v.r#type());
     v
 }
 
@@ -316,7 +316,7 @@ fn verify_autoreplace_refit_for_orders(w: &Services, v: VehicleRef, engine_type:
     let union_refit_mask_b =
         get_union_of_articulated_refit_masks(w.capabilities, engine_type, false);
 
-    let u = if v.vehicle_type() == VehicleType::VEH_TRAIN {
+    let u = if v.r#type() == VehicleType::VEH_TRAIN {
         v.first()
     } else {
         v
@@ -353,7 +353,7 @@ fn get_incompatible_refit_order_id_for_autoreplace(
 ) -> i32 {
     let union_refit_mask = get_union_of_articulated_refit_masks(w.capabilities, engine_type, false);
 
-    let u = if v.vehicle_type() == VehicleType::VEH_TRAIN {
+    let u = if v.r#type() == VehicleType::VEH_TRAIN {
         v.first()
     } else {
         v
@@ -409,7 +409,7 @@ fn get_new_cargo_type_for_replace(
     }
 
     if !is_valid_cargo_type(cargo_type) {
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             return CargoType::CARGO_NO_REFIT; // If the vehicle does not carry anything at all, every replacement is fine.
         }
 
@@ -458,11 +458,11 @@ fn get_new_engine_type(
     c: *const OpenTTDCompany,
     always_replace: bool,
 ) -> EngineID {
-    native_assert!(v.vehicle_type() != VehicleType::VEH_TRAIN || !v.is_articulated_part());
+    native_assert!(v.r#type() != VehicleType::VEH_TRAIN || !v.is_articulated_part());
 
     let mut e = EngineID::Invalid;
 
-    if v.vehicle_type() == VehicleType::VEH_TRAIN && is_rear_dualheaded(train_from(v)) {
+    if v.r#type() == VehicleType::VEH_TRAIN && is_rear_dualheaded(train_from(v)) {
         /* we build the rear ends of multiheaded trains with the front ones */
         cost.zero();
         return e;
@@ -491,7 +491,7 @@ fn get_new_engine_type(
         && crate::engine::is_engine_buildable(
             engines,
             e,
-            v.vehicle_type(),
+            v.r#type(),
             groups.current_company(),
         )
     {
@@ -509,7 +509,7 @@ fn get_new_engine_type(
         || crate::engine::is_engine_buildable(
             engines,
             e,
-            v.vehicle_type(),
+            v.r#type(),
             groups.current_company(),
         )
     {
@@ -519,7 +519,7 @@ fn get_new_engine_type(
 
     /* The engine we need is not available. Report error to user */
     cost.error(StringID::from_base(
-        STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE.base() + u32::from(v.vehicle_type().to_underlying()),
+        STR_ERROR_RAIL_VEHICLE_NOT_AVAILABLE.base() + u32::from(v.r#type().to_underlying()),
     ));
     e
 }
@@ -548,7 +548,7 @@ fn build_replacement_vehicle(
     let groups = base.groups;
     let c = (w.company().identity.company)(groups.current_company());
     let e = get_new_engine_type(w, cost, old_veh, c, true);
-    if !cost.ok() {
+    if cost.failed() {
         return None;
     }
     if e == EngineID::Invalid {
@@ -565,7 +565,7 @@ fn build_replacement_vehicle(
             return None;
         }
 
-        let old_veh_id = if old_veh.vehicle_type() == VehicleType::VEH_TRAIN {
+        let old_veh_id = if old_veh.r#type() == VehicleType::VEH_TRAIN {
             train_from(old_veh).first().index(newgrf)
         } else {
             old_veh.index(newgrf)
@@ -640,7 +640,7 @@ fn build_replacement_vehicle(
             })
         })
     };
-    if !cost.ok() {
+    if cost.failed() {
         return None;
     }
 
@@ -685,14 +685,14 @@ fn build_replacement_vehicle(
                         },
                     );
                 });
-                cost.add(ret);
+                cost.add_cost_from(ret);
             });
         };
-        native_assert!(cost.ok()); // This should be ensured by GetNewCargoTypeForReplace()
+        native_assert!(cost.succeeded()); // This should be ensured by GetNewCargoTypeForReplace()
     }
 
     /* Try to reverse the vehicle, but do not care if it fails as the new type might not be reversible */
-    if new_veh.vehicle_type() == VehicleType::VEH_TRAIN
+    if new_veh.r#type() == VehicleType::VEH_TRAIN
         && crate::train::Handle::from_vehicle(old_veh)
             .flags()
             .test(crate::train::VehicleRailFlag::Flipped)
@@ -845,7 +845,7 @@ fn copy_head_specific_things(
     cost.zero();
 
     /* Share orders */
-    if cost.ok() && old_head != new_head {
+    if cost.succeeded() && old_head != new_head {
         let veh_dst = new_head.index(newgrf);
         let veh_src = old_head.index(newgrf);
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
@@ -870,13 +870,13 @@ fn copy_head_specific_things(
                         );
                     },
                 );
-                cost.add(ret);
+                cost.add_cost_from(ret);
             });
         };
     }
 
     /* Copy group membership */
-    if cost.ok() && old_head != new_head {
+    if cost.succeeded() && old_head != new_head {
         let group_id = old_head.group_id(groups);
         let veh_id = new_head.index(newgrf);
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
@@ -902,13 +902,13 @@ fn copy_head_specific_things(
                         );
                     },
                 );
-                cost.add(ret);
+                cost.add_cost_from(ret);
             });
         };
     }
 
     /* Perform start/stop check whether the new vehicle suits newgrf restrictions etc. */
-    if cost.ok() {
+    if cost.succeeded() {
         /* Start the vehicle, might be denied by certain things */
         native_assert!(new_head.vehstatus().test(VehState::Stopped));
         // SAFETY: The body uses the temporary only within its call and hands its pointer only to
@@ -916,25 +916,25 @@ fn copy_head_specific_things(
         unsafe {
             with_cost(base.cost, |ret| {
                 do_cmd_start_stop_vehicle(w, ret, new_head, true);
-                cost.add(ret);
+                cost.add_cost_from(ret);
             });
         };
 
         /* Stop the vehicle again, but do not care about evil newgrfs allowing starting but not stopping :p */
-        if cost.ok() {
+        if cost.succeeded() {
             // SAFETY: The body uses the temporary only within its call and hands its pointer only to
             // synchronous command bodies, as `with_cost` requires.
             unsafe {
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, new_head, false);
-                    cost.add(ret);
+                    cost.add_cost_from(ret);
                 });
             };
         }
     }
 
     /* Last do those things which do never fail (resp. we do not care about), but which are not undo-able */
-    if cost.ok() && old_head != new_head && flags.test(DoCommandFlag::Execute) {
+    if cost.succeeded() && old_head != new_head && flags.test(DoCommandFlag::Execute) {
         /* Copy other things which cannot be copied by a command and which shall not stay reset from the build vehicle command */
         (w.copy_vehicle_config_and_statistics)(new_head, old_head);
         add_profit_last_year(groups, new_head);
@@ -972,13 +972,13 @@ fn replace_free_unit(
     let new_v = unsafe {
         with_cost(base.cost, |ret| {
             let new_v = build_replacement_vehicle(w, ret, old_v, false, flags);
-            cost.add(ret);
+            cost.add_cost_from(ret);
             new_v
         })
     };
 
     /* Was a new vehicle constructed? */
-    if cost.ok()
+    if cost.succeeded()
         && let Some(new_v) = new_v
     {
         *nothing_to_do = false;
@@ -1022,7 +1022,7 @@ fn replace_free_unit(
         unsafe {
             with_cost(base.cost, |ret| {
                 sell_vehicle(w, ret, flags, old_v);
-                cost.add(ret);
+                cost.add_cost_from(ret);
             });
         };
 
@@ -1091,7 +1091,7 @@ fn replace_chain(
 
     cost.expense_money(ExpensesType::EXPENSES_NEW_VEHICLES, 0);
 
-    if old_head.vehicle_type() == VehicleType::VEH_TRAIN {
+    if old_head.r#type() == VehicleType::VEH_TRAIN {
         /* Store the length of the old vehicle chain, rounded up to whole tiles */
         #[allow(
             clippy::cast_possible_truncation,
@@ -1122,9 +1122,9 @@ fn replace_chain(
                     let replacement = &mut replacements[index];
                     replacement.new_veh =
                         build_replacement_vehicle(w, ret, replacement.old_veh, true, flags);
-                    replacement.cost = ret.money();
-                    cost.add(ret);
-                    !cost.ok()
+                    replacement.cost = ret.get_cost();
+                    cost.add_cost_from(ret);
+                    cost.failed()
                 })
             };
             if failed {
@@ -1139,7 +1139,7 @@ fn replace_chain(
         let new_head = replacements[0].get_vehicle();
 
         /* Note: When autoreplace has already failed here, old_vehs[] is not completely initialized. But it is also not needed. */
-        if cost.ok() {
+        if cost.succeeded() {
             /* Separate the head, so we can start constructing the new chain */
             let second = train_from(old_head).next_unit();
             if let Some(second) = second {
@@ -1148,7 +1148,7 @@ fn replace_chain(
                 unsafe {
                     with_cost(base.cost, |ret| {
                         cmd_move_vehicle(w, ret, second, None, execute_autoreplace, true);
-                        cost.add(ret);
+                        cost.add_cost_from(ret);
                     });
                 };
             }
@@ -1160,7 +1160,7 @@ fn replace_chain(
              * That way we also have less trouble when exceeding the unitnumber limit.
              * OTOH the vehicle attach callback is more expensive this way :s */
             let mut last_engine: Option<VehicleRef> = None; // Shall store the last engine unit after this step
-            if cost.ok() {
+            if cost.succeeded() {
                 for it in replacements.iter().rev() {
                     let append = it.get_vehicle();
 
@@ -1196,10 +1196,10 @@ fn replace_chain(
                     unsafe {
                         with_cost(base.cost, |ret| {
                             cmd_move_vehicle(w, ret, append, Some(new_head), execute, false);
-                            cost.add(ret);
+                            cost.add_cost_from(ret);
                         });
                     };
-                    if !cost.ok() {
+                    if cost.failed() {
                         break;
                     }
                 }
@@ -1209,14 +1209,14 @@ fn replace_chain(
             }
 
             /* When wagon removal is enabled and the new engines without any wagons are already longer than the old, we have to fail */
-            if cost.ok() && wagon_removal && cached_total_length(new_head) > old_total_length {
+            if cost.succeeded() && wagon_removal && cached_total_length(new_head) > old_total_length {
                 cost.error(STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT);
             }
 
             /* Append/insert wagons into the new vehicle chain
              * We do this from back to front, so we can stop when wagon removal or maximum train length (i.e. from mammoth-train setting) is triggered.
              */
-            if cost.ok() {
+            if cost.succeeded() {
                 for it in replacements.iter().rev() {
                     native_assert!(last_engine.is_some());
                     let append = it.get_vehicle();
@@ -1233,10 +1233,10 @@ fn replace_chain(
                                  * to the train becoming too long, or the train becoming longer
                                  * would move the vehicle to the empty vehicle chain. */
                                 if wagon_removal
-                                    && if res.ok() {
+                                    && if res.succeeded() {
                                         cached_total_length(new_head) > old_total_length
                                     } else {
-                                        res.message() == STR_ERROR_TRAIN_TOO_LONG
+                                        res.get_error_message() == STR_ERROR_TRAIN_TOO_LONG
                                     }
                                 {
                                     with_cost(base.cost, |ret| {
@@ -1252,8 +1252,8 @@ fn replace_chain(
                                     return true;
                                 }
 
-                                cost.add(res);
-                                !cost.ok()
+                                cost.add_cost_from(res);
+                                cost.failed()
                             })
                         };
                         if stop {
@@ -1268,7 +1268,7 @@ fn replace_chain(
             }
 
             /* Sell superfluous new vehicles that could not be inserted. */
-            if cost.ok() && wagon_removal {
+            if cost.succeeded() && wagon_removal {
                 native_assert!(
                     u32::from(cached_total_length(new_head))
                         <= u32::from(w.max_train_length()) * TILE_SIZE
@@ -1289,30 +1289,30 @@ fn replace_chain(
                     unsafe {
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, execute, wagon);
-                            native_assert!(ret.ok());
+                            native_assert!(ret.succeeded());
                         });
                     };
                     it.new_veh = None;
 
                     /* Revert the money subtraction when the vehicle was built.
                      * This value is different from the sell value, esp. because of refitting */
-                    cost.add_money(it.cost.saturating_neg());
+                    cost.add_cost(it.cost.saturating_neg());
                 }
             }
 
             /* The new vehicle chain is constructed, now take over orders and everything... */
-            if cost.ok() {
+            if cost.succeeded() {
                 // SAFETY: The body uses the temporary only within its call and hands its pointer only to
                 // synchronous command bodies, as `with_cost` requires.
                 unsafe {
                     with_cost(base.cost, |ret| {
                         copy_head_specific_things(w, ret, old_head, new_head, flags);
-                        cost.add(ret);
+                        cost.add_cost_from(ret);
                     });
                 };
             }
 
-            if cost.ok() {
+            if cost.succeeded() {
                 /* Success ! */
                 if flags.test(DoCommandFlag::Execute) && new_head != old_head {
                     *chain = new_head;
@@ -1346,7 +1346,7 @@ fn replace_chain(
                     unsafe {
                         with_cost(base.cost, |ret| {
                             sell_vehicle(w, ret, flags.set(DoCommandFlag::AutoReplace), w_old);
-                            cost.add(ret);
+                            cost.add_cost_from(ret);
                         });
                     };
                 }
@@ -1389,7 +1389,7 @@ fn replace_chain(
                                 execute_autoreplace,
                                 false,
                             );
-                            native_assert!(ret.ok());
+                            native_assert!(ret.succeeded());
                         });
                     };
                 }
@@ -1414,13 +1414,13 @@ fn replace_chain(
         let new_head = unsafe {
             with_cost(base.cost, |ret| {
                 let new_head = build_replacement_vehicle(w, ret, old_head, true, flags);
-                cost.add(ret);
+                cost.add_cost_from(ret);
                 new_head
             })
         };
 
         /* Was a new vehicle constructed? */
-        if cost.ok()
+        if cost.succeeded()
             && let Some(new_head) = new_head
         {
             *nothing_to_do = false;
@@ -1431,11 +1431,11 @@ fn replace_chain(
             unsafe {
                 with_cost(base.cost, |ret| {
                     copy_head_specific_things(w, ret, old_head, new_head, flags);
-                    cost.add(ret);
+                    cost.add_cost_from(ret);
                 });
             };
 
-            if cost.ok() {
+            if cost.succeeded() {
                 /* The new vehicle is constructed, now take over cargo */
                 if flags.test(DoCommandFlag::Execute) {
                     transfer_cargo(w, old_head, new_head, true);
@@ -1456,7 +1456,7 @@ fn replace_chain(
                 unsafe {
                     with_cost(base.cost, |ret| {
                         sell_vehicle(w, ret, flags, old_head);
-                        cost.add(ret);
+                        cost.add_cost_from(ret);
                     });
                 };
             }
@@ -1500,7 +1500,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     };
 
     cost.ownership(w.commands(), v.owner(), TileIndex::from_base(0));
-    if !cost.ok() {
+    if cost.failed() {
         return;
     }
 
@@ -1509,7 +1509,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
     }
 
     let mut free_wagon = false;
-    if v.vehicle_type() == VehicleType::VEH_TRAIN {
+    if v.r#type() == VehicleType::VEH_TRAIN {
         let t = train_from(v);
         if t.is_articulated_part() || is_rear_dualheaded(t) {
             return cmd_error(cost);
@@ -1543,7 +1543,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         let e = unsafe {
             with_cost(base.cost, |ret| {
                 let e = get_new_engine_type(w, ret, u, c, false);
-                if ret.ok() {
+                if ret.succeeded() {
                     Some(e)
                 } else {
                     cost.take(ret);
@@ -1555,7 +1555,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
             return;
         };
         any_replacements |= e != EngineID::Invalid;
-        unit = if !free_wagon && u.vehicle_type() == VehicleType::VEH_TRAIN {
+        unit = if !free_wagon && u.r#type() == VehicleType::VEH_TRAIN {
             train_from(u).next_unit()
         } else {
             None
@@ -1575,11 +1575,11 @@ pub(crate) fn cmd_autoreplace_vehicle(
             unsafe {
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, v, true);
-                    cost.add(ret);
+                    cost.add_cost_from(ret);
                 });
             };
         }
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
 
@@ -1612,7 +1612,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                         &mut nothing_to_do,
                     );
                 }
-                cost.add(ret);
+                cost.add_cost_from(ret);
             });
         };
         // SAFETY: As the save's.
@@ -1620,7 +1620,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
             (b.random.restore)(saved_seeds);
         }
 
-        if cost.ok() && flags.test(DoCommandFlag::Execute) {
+        if cost.succeeded() && flags.test(DoCommandFlag::Execute) {
             // SAFETY: The body uses the temporary only within its call and hands its pointer only to
             // synchronous command bodies, as `with_cost` requires.
             unsafe {
@@ -1630,7 +1630,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
                     } else {
                         replace_chain(w, ret, &mut v, flags, wagon_removal, &mut nothing_to_do);
                     }
-                    native_assert!(ret.ok() && ret.money() == cost.money());
+                    native_assert!(ret.succeeded() && ret.get_cost() == cost.get_cost());
                 });
             };
         }
@@ -1642,13 +1642,13 @@ pub(crate) fn cmd_autoreplace_vehicle(
             unsafe {
                 with_cost(base.cost, |ret| {
                     do_cmd_start_stop_vehicle(w, ret, v, false);
-                    cost.add(ret);
+                    cost.add_cost_from(ret);
                 });
             };
         }
     }
 
-    if cost.ok() && nothing_to_do {
+    if cost.succeeded() && nothing_to_do {
         cost.error(STR_ERROR_AUTOREPLACE_NOTHING_TO_DO);
     }
 }

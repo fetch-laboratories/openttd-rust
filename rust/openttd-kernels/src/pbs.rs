@@ -462,7 +462,7 @@ impl<'a> Pbs<'a> {
     /// Find the best matching vehicle on a tile.
     fn check_trains_on_track(self, info: &mut FindTrainOnTrackInfo, tile: TileIndex) {
         crate::vehicle_func::has_vehicle_on_tile(self.map(), tile, |v| {
-            if v.vehicle_type() != crate::vehicle_type::VehicleType::VEH_TRAIN
+            if v.r#type() != crate::vehicle_type::VehicleType::VEH_TRAIN
                 || v.vehstatus().test(VehState::Crashed)
             {
                 return false;
@@ -502,7 +502,7 @@ impl<'a> Pbs<'a> {
     ) -> PBSTileInfo {
         let s = self.shared();
         let w = World::new(s);
-        native_assert!(self.assertions() => v.vehicle().vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN);
+        native_assert!(self.assertions() => v.vehicle().r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN);
 
         let tile = v.vehicle().tile();
         let trackdir = crate::train::get_vehicle_trackdir(self.train(), s, v);

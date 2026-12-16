@@ -999,10 +999,10 @@ fn cmd_plant_tree(
                                         flags,
                                     );
                                     // A failed clear is the command's result.
-                                    if !out.ok() {
+                                    if out.failed() {
                                         return;
                                     }
-                                    cost = cost.saturating_add(out.money());
+                                    cost = cost.saturating_add(out.get_cost());
                                 }
                                 _ => {}
                             }

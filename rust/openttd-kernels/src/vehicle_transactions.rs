@@ -140,7 +140,7 @@ pub(crate) unsafe fn cmd_rename_vehicle(
             (s.set_name)(v, text);
         }
         invalidate_window_classes_data(
-            get_window_class_for_vehicle_type(handle.vehicle_type()),
+            get_window_class_for_vehicle_type(handle.r#type()),
             1,
             false,
         );
@@ -212,7 +212,7 @@ pub(crate) unsafe fn cmd_change_service_int(
             return crate::command_func::cmd_error(crate::services::Cost(cost, s.cost));
         }
     } else {
-        serv_int = s.interval_default_of(company, handle.vehicle_type()) as u16;
+        serv_int = s.interval_default_of(company, handle.r#type()) as u16;
     }
     if flags.test(DoCommandFlag::Execute) {
         handle.set_service_interval(s.groups.vehicles.newgrf(), serv_int);
@@ -269,7 +269,7 @@ fn vehicle_set(
     mut num_vehicles: u8,
     mut emit: impl FnMut(VehicleID),
 ) {
-    if v.vehicle_type() != VehicleType::VEH_TRAIN {
+    if v.r#type() != VehicleType::VEH_TRAIN {
         return;
     }
     let newgrf = s.groups.vehicles.newgrf();
@@ -337,7 +337,7 @@ unsafe fn depot_list<F: FnMut(VehicleRef, bool)>(
     ) {
         // Callback runs synchronously; emit mutates only caller-local selection.
         let c = unsafe { &mut *ctx.cast::<Visit<F>>() };
-        if handle.vehicle_type() != c.vehicle_type || !crate::vehicle_base::is_in_depot(handle) {
+        if handle.r#type() != c.vehicle_type || !crate::vehicle_base::is_in_depot(handle) {
             return;
         }
         if c.vehicle_type == VehicleType::VEH_TRAIN {
@@ -447,12 +447,12 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
         VehicleListType::VL_STATION_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
                 s.links,
-                |v| v.vehicle_type() == vli.vtype,
+                |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     (order.is_type(OrderType::OT_GOTO_STATION)
                         || order.is_type(OrderType::OT_GOTO_WAYPOINT)
                         || order.is_type(OrderType::OT_IMPLICIT))
-                        && order.destination() == vli.to_station_id()
+                        && order.get_destination() == vli.to_station_id()
                 },
                 &mut emit,
             );
@@ -462,7 +462,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
             /* Add all vehicles from this vehicle's shared order list */
             let orders = s.vehicles.orders();
             let v = crate::orders::vehicle_get_if_valid(vli.to_vehicle_id(), orders);
-            let Some(v) = v.filter(|v| v.vehicle_type() == vli.vtype && v.is_primary_vehicle())
+            let Some(v) = v.filter(|v| v.r#type() == vli.vtype && v.is_primary_vehicle())
             else {
                 return false;
             };
@@ -476,7 +476,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
         VehicleListType::VL_GROUP_LIST if vli.to_group_id() != GroupID::ALL_GROUP => {
             for v in vehicles() {
-                if v.vehicle_type() == vli.vtype
+                if v.r#type() == vli.vtype
                     && v.is_primary_vehicle()
                     && v.owner() == vli.company
                     && crate::fleet::group_is_in_group(
@@ -492,7 +492,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
         VehicleListType::VL_GROUP_LIST | VehicleListType::VL_STANDARD => {
             for v in vehicles() {
-                if v.vehicle_type() == vli.vtype
+                if v.r#type() == vli.vtype
                     && v.owner() == vli.company
                     && v.is_primary_vehicle()
                 {
@@ -504,13 +504,13 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
         VehicleListType::VL_DEPOT_LIST => {
             crate::vehiclelist_func::find_vehicles_with_order(
                 s.links,
-                |v| v.vehicle_type() == vli.vtype,
+                |v| v.r#type() == vli.vtype,
                 |order: crate::orders::OrderView<'_>| {
                     order.is_type(OrderType::OT_GOTO_DEPOT)
                         && !order
-                            .depot_action_flags()
+                            .get_depot_action_type()
                             .test(OrderDepotActionFlag::NearestDepot)
-                        && order.destination() == vli.to_destination_id()
+                        && order.get_destination() == vli.to_destination_id()
                 },
                 &mut emit,
             );
@@ -626,10 +626,10 @@ pub(crate) unsafe fn cmd_sell_vehicle(
         return (b.cost.error)(
             cost,
             STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.base()
-                + u32::from(front.vehicle_type().to_underlying()),
+                + u32::from(front.r#type().to_underlying()),
         );
     }
-    if v.vehicle_type() == VehicleType::VEH_TRAIN {
+    if v.r#type() == VehicleType::VEH_TRAIN {
         unsafe {
             rail::cmd_sell_rail_wagon(
                 root,
@@ -696,7 +696,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
     if status.test(VehState::Crashed) {
         return (b.cost.error)(cost, STR_ERROR_VEHICLE_IS_DESTROYED.base());
     }
-    match handle.vehicle_type() {
+    match handle.r#type() {
         VehicleType::VEH_TRAIN => {
             if status.test(VehState::Stopped) && handle.gcache().cached_power() == 0 {
                 return (b.cost.error)(cost, STR_ERROR_TRAIN_START_NO_POWER.base());
@@ -706,7 +706,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         VehicleType::VEH_AIRCRAFT => {
             /* cannot stop airplane when in flight, or when taking off / landing */
             // `Aircraft::From(v)`'s type assertion comes before either condition.
-            native_assert!(handle.vehicle_type() == VehicleType::VEH_AIRCRAFT);
+            native_assert!(handle.r#type() == VehicleType::VEH_AIRCRAFT);
             let a = crate::aircraft::Vehicle::of(handle, veh_id);
             let state = a.state();
             if (AirportMovementStates::STARTTAKEOFF.to_underlying()
@@ -780,7 +780,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
         }
         // The stopped bit is read again here, after the news and callback above.
         handle.set_vehstatus(handle.vehstatus().flip(VehState::Stopped));
-        if handle.vehicle_type() != VehicleType::VEH_TRAIN {
+        if handle.r#type() != VehicleType::VEH_TRAIN {
             (handle).set_cur_speed(0); // trains can stop 'slowly'
         }
         /* Unbunching data is no longer valid. */
@@ -796,7 +796,7 @@ pub(crate) unsafe fn cmd_start_stop_vehicle(
             WindowClass::WC_VEHICLE_DEPOT,
             WindowNumber::from(handle.tile()),
         );
-        set_window_classes_dirty(get_window_class_for_vehicle_type(handle.vehicle_type()));
+        set_window_classes_dirty(get_window_class_for_vehicle_type(handle.r#type()));
         invalidate_window_data(
             WindowClass::WC_VEHICLE_VIEW,
             WindowNumber::from(veh_id),

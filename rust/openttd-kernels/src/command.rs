@@ -169,7 +169,7 @@ pub(crate) fn internal_do_after(
     if test {
         crate::town::set_town_rating_test_mode(s.shared, false);
 
-        if res.ok()
+        if res.succeeded()
             && top_level
             && !flags.test(DoCommandFlag::QueryCost)
             && !flags.test(DoCommandFlag::Bankrupt)
@@ -178,7 +178,7 @@ pub(crate) fn internal_do_after(
         }
     } else {
         /* If top-level, subtract the money. */
-        if res.ok() && top_level && !flags.test(DoCommandFlag::Bankrupt) {
+        if res.succeeded() && top_level && !flags.test(DoCommandFlag::Bankrupt) {
             subtract_money_from_company_cost(s.shared, s.finance, res);
         }
     }
@@ -218,7 +218,7 @@ pub(crate) fn command_do<T: Default>(
         let res = body(flags.reset(DoCommandFlag::Execute));
         internal_do_after(s, out, flags, is_top_level(), true); // Can modify res.
 
-        if !out.ok() || !flags.test(DoCommandFlag::Execute) {
+        if out.failed() || !flags.test(DoCommandFlag::Execute) {
             return res;
         }
     }
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn openttd_rust_command_do_tested(
 ) -> u8 {
     let (res, flags) = (Cost(result, s.cost), DoCommandFlags::from_base(flags));
     internal_do_after(s, res, flags, top, true); // Can modify res.
-    if !res.ok() || !flags.test(DoCommandFlag::Execute) {
+    if res.failed() || !flags.test(DoCommandFlag::Execute) {
         return 0;
     }
     internal_do_before(s, top, false);
@@ -453,7 +453,7 @@ fn internal_execute_validate_test_and_prep_exec(
      * execution phase might return different costs)
      * we bail out here. */
     let test_and_exec_can_differ = execution.cmd_flags.test(CommandFlag::NoTest);
-    if !res.ok()
+    if res.failed()
         || estimate_only
         || (!test_and_exec_can_differ && !check_company_has_money(s.shared, s.finance, res))
     {
@@ -521,14 +521,14 @@ fn internal_execute_process_result(
      * i.e. cost and error state are the same. */
     let test_and_exec_can_differ = execution.cmd_flags.test(CommandFlag::NoTest);
     if !test_and_exec_can_differ {
-        native_assert!(res_test.money() == res_exec.money() && res_test.ok() == res_exec.ok()); // sanity check
-    } else if !res_exec.ok() {
+        native_assert!(res_test.get_cost() == res_exec.get_cost() && res_test.succeeded() == res_exec.succeeded()); // sanity check
+    } else if res_exec.failed() {
         return;
     }
 
     /* If we're needing more money and we haven't done
      * anything yet, ask for the money! */
-    if extra_cash != 0 && res_exec.money() == 0 {
+    if extra_cash != 0 && res_exec.get_cost() == 0 {
         /* It could happen we removed rail, thus gained money, and deleted something else.
          * So make sure the signal buffer is empty even in this case */
         update_signals_in_buffer(s);
@@ -768,7 +768,7 @@ fn internal_post_result(
     let x = tile_pixel(map.tile_x(tile));
     let y = tile_pixel(map.tile_y(tile));
 
-    if !res.ok() {
+    if res.failed() {
         /* Only show the error when it's for us. */
         if estimate_only || (is_local_company(s.shared) && err_message.base() != 0 && my_cmd) {
             let summary = crate::strings_func::get_encoded_string(err_message, &[]);
@@ -784,7 +784,7 @@ fn internal_post_result(
             );
         }
     } else if estimate_only {
-        (s.estimate)(res.money(), x, y);
+        (s.estimate)(res.get_cost(), x, y);
     } else if !only_sending
         && tile != 0
         && is_local_company(s.shared)
@@ -796,7 +796,7 @@ fn internal_post_result(
          * something. Furthermore in the editor there is no
          * concept of cost, so don't show it there either. */
         let z = crate::movement::get_slope_pixel_z(s.shared, x, y, false);
-        (s.shared.cost_animation)(x, y, z, res.money());
+        (s.shared.cost_animation)(x, y, z, res.get_cost());
     }
 }
 
@@ -1005,7 +1005,7 @@ pub(crate) fn internal_post<C: PostedCommand>(
                 my_cmd,
             );
             /* A Rust post has no callback. */
-            res.ok()
+            res.succeeded()
         })
     }
 }

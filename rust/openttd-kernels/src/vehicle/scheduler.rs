@@ -162,7 +162,7 @@ fn resolver<const COUNTED: bool>(vs: &VehicleServices) -> &'static newgrf_vehicl
 /// `v->Tick()`: the virtual's dispatch; true when the vehicle survives. Other types keep the
 /// base class's `return true;`.
 fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef, id: VehicleID) -> bool {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => train::tick(
             train::Handle::from_record(v.0.as_ptr()),
             s.train(),
@@ -179,7 +179,7 @@ fn tick(tables: &Tables, s: &SchedulerServices, v: VehicleRef, id: VehicleID) ->
 /// `v->OnNewCalendarDay()`: the virtual's dispatch. Effect and disaster vehicles keep the base
 /// class's empty body.
 fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => train::on_new_calendar_day(
             train::Handle::from_record(v.0.as_ptr()),
             s.train(),
@@ -196,7 +196,7 @@ fn on_new_calendar_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
 /// `v->OnNewEconomyDay()`: the virtual's dispatch. Effect and disaster vehicles keep the base
 /// class's empty body.
 fn on_new_economy_day(s: &SchedulerServices, v: VehicleRef, id: VehicleID) {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => train::on_new_economy_day(
             train::Handle::from_record(v.0.as_ptr()),
             s.train(),
@@ -384,7 +384,7 @@ fn after_tick<const COUNTED: bool>(
     if COUNTED {
         crate::witness::hit(crate::witness::VEHICLE_POST_TICK);
     }
-    let kind = load!(COUNTED, v.vehicle_type());
+    let kind = load!(COUNTED, v.r#type());
     if COUNTED {
         crate::witness::hit(match kind {
             VehicleType::VEH_TRAIN => crate::witness::VEHICLE_VISITS,
@@ -420,7 +420,7 @@ fn after_tick<const COUNTED: bool>(
 
     // Do not play any sound when stopped
     if load!(COUNTED, front.vehstatus()).test(VehState::Stopped)
-        && (load!(COUNTED, front.vehicle_type()) != VehicleType::VEH_TRAIN
+        && (load!(COUNTED, front.r#type()) != VehicleType::VEH_TRAIN
             || load!(COUNTED, front.cur_speed()) == 0)
     {
         return;
@@ -441,7 +441,7 @@ fn after_tick<const COUNTED: bool>(
     // Check vehicle type specifics
     // The switch's read of `v->type` serves the `From` casts' type assertions and
     // `IsFrontEngine`'s ground test: nothing between them writes, calls or draws.
-    let kind = load!(COUNTED, v.vehicle_type());
+    let kind = load!(COUNTED, v.r#type());
     match kind {
         VehicleType::VEH_TRAIN => {
             // `Train::From(v)`.

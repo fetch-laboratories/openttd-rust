@@ -353,7 +353,7 @@ fn move_order_rotates_the_order_into_place_both_ways() {
     let list = super::OrderListRef::of(ptr::without_provenance_mut(1), s);
     let destinations = || -> Vec<u16> {
         (0..list.len())
-            .map(|i| list.order(i).view().destination().base())
+            .map(|i| list.order(i).view().get_destination().base())
             .collect()
     };
     list.move_order(VehicleOrderID::from_base(1), VehicleOrderID::from_base(4));
@@ -533,15 +533,15 @@ fn view_getters_decode_the_original_bit_layout() {
         max_speed: 0x4567,
     };
     let view = view(&order);
-    assert_eq!(view.kind(), OrderType::from_underlying(6));
-    assert_eq!(view.non_stop(), OrderNonStopFlags::from_base(2));
-    assert_eq!(view.depot_type(), OrderDepotTypeFlags::from_base(2));
+    assert_eq!(view.get_type(), OrderType::from_underlying(6));
+    assert_eq!(view.get_non_stop_type(), OrderNonStopFlags::from_base(2));
+    assert_eq!(view.get_depot_order_type(), OrderDepotTypeFlags::from_base(2));
     assert_eq!(
-        view.depot_action_flags(),
+        view.get_depot_action_type(),
         OrderDepotActionFlags::from_base(11)
     );
-    assert_eq!(view.destination(), DestinationID::from_base(0x1234));
-    assert_eq!(view.destination().base(), 0x1234);
+    assert_eq!(view.get_destination(), DestinationID::from_base(0x1234));
+    assert_eq!(view.get_destination().base(), 0x1234);
     assert_eq!(view.max_speed(), 0x4567);
     // Load type 5 is neither `FullLoad` (2) nor `FullLoadAny` (3).
     assert!(!view.is_full_load());

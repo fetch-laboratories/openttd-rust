@@ -261,7 +261,7 @@ unsafe fn refit_vehicle(
             if !v.is_articulated_part() {
                 actual_subtype = subtype;
             }
-            if v.vehicle_type() == VehicleType::VEH_TRAIN
+            if v.r#type() == VehicleType::VEH_TRAIN
                 && !vehicles_to_refit.contains(&v.index(newgrf))
                 && !only
             {
@@ -350,7 +350,7 @@ unsafe fn refit_vehicle(
                 if v.cargo_type(newgrf).base() == cargo {
                     /* Add the old capacity nevertheless, if the cargo matches */
                     total.total = total.total.wrapping_add(u32::from(v.cargo_cap()));
-                    if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+                    if v.r#type() == VehicleType::VEH_AIRCRAFT {
                         // The original dereferences the shadow `Next()` untested.
                         mail_total =
                             mail_total.wrapping_add(u32::from(v.next().unwrap().cargo_cap()));
@@ -390,7 +390,7 @@ unsafe fn refit_vehicle(
             u.set_cargo_type(c.vehicles, CargoType::from_base(cargo));
             u.set_cargo_cap(result.capacity as u16);
             u.set_cargo_subtype(c.vehicles, result.subtype);
-            if u.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+            if u.r#type() == VehicleType::VEH_AIRCRAFT {
                 let w = u.next();
                 native_assert!(w.is_some());
                 // The assertion above, or the original's dereference, guards the shadow.
@@ -452,7 +452,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     let v: *mut () = record.shell().cast();
     /* Don't allow disasters and sparks and such to be refitted.
      * We cannot check for IsPrimaryVehicle as autoreplace also refits in free wagon chains. */
-    let kind = record.vehicle_type();
+    let kind = record.r#type();
     if !crate::vehicle_func::is_company_buildable_vehicle_type(kind) {
         crate::command_func::cmd_error(crate::services::Cost(cost, b.cost));
         return Capacity::default();
@@ -493,7 +493,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
         (b.cost.error)(
             cost,
             STR_ERROR_TRAIN_MUST_BE_STOPPED_INSIDE_DEPOT.base()
-                + u32::from(front_handle.vehicle_type().to_underlying()),
+                + u32::from(front_handle.r#type().to_underlying()),
         );
         return Capacity::default();
     }
@@ -511,7 +511,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     }
     /* For ships and aircraft there is always only one. */
     only_this |= matches!(
-        front_handle.vehicle_type(),
+        front_handle.r#type(),
         VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT
     );
     let result = unsafe {
@@ -532,7 +532,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
     };
     if flags.test(DoCommandFlag::Execute) {
         /* Update the cached variables */
-        match record.vehicle_type() {
+        match record.r#type() {
             VehicleType::VEH_TRAIN => crate::train::consist_changed(
                 s.train,
                 b.shared,
@@ -587,7 +587,7 @@ pub(crate) unsafe fn cmd_refit_vehicle(
                 false,
             );
             invalidate_window_classes_data(
-                get_window_class_for_vehicle_type(record.vehicle_type()),
+                get_window_class_for_vehicle_type(record.r#type()),
                 0,
                 false,
             );

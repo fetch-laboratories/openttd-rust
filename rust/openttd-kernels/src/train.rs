@@ -300,7 +300,7 @@ impl Handle {
     /// `Train::From(v)`: the handle of a vehicle that is a train, with `Train::From`'s type
     /// assertion.
     pub(crate) fn from_vehicle(v: VehicleRef) -> Self {
-        Self::assert_from(|| v.vehicle_type());
+        Self::assert_from(|| v.r#type());
         Self {
             record: v.0.as_ptr(),
             owner: read_field!(v.0.as_ptr(), train),
@@ -1188,7 +1188,7 @@ impl Game<'_> {
             .vehicle()
             .current_order()
             .is_type(OrderType::OT_GOTO_STATION)
-            && v.vehicle().current_order().destination().to_station_id() == station_id
+            && v.vehicle().current_order().get_destination().to_station_id() == station_id
         {
             osl = v.vehicle().current_order().stop_location();
         }
@@ -1504,7 +1504,7 @@ impl Game<'_> {
     /// `v` is the vehicle on tile and `tile` the tile with crossing we are testing.
     #[inline]
     fn train_approaching_crossing_enum(&self, v: VehicleRef, tile: TileIndex) -> bool {
-        if v.vehicle_type() != VehicleType::VEH_TRAIN || v.vehstatus().test(VehState::Crashed) {
+        if v.r#type() != VehicleType::VEH_TRAIN || v.vehstatus().test(VehState::Crashed) {
             return false;
         }
 
@@ -1917,7 +1917,7 @@ impl Game<'_> {
             if reservation::try_path_reserve(self.reservation(), v, false, first_tile_okay) {
                 /* Do a look-ahead now in case our current tile was already a safe tile. */
                 reservation::check_next_train_tile(self.reservation(), v);
-            } else if v.vehicle().current_order().kind() != OrderType::OT_LOADING {
+            } else if v.vehicle().current_order().get_type() != OrderType::OT_LOADING {
                 /* Do not wait for a way out when we're still loading */
                 self.mark_train_as_stuck(v);
             }
@@ -1989,7 +1989,7 @@ fn swap_train_flags(
 /// `IsTrain`: check if the vehicle is a train.
 #[inline]
 fn is_train(v: VehicleRef) -> bool {
-    v.vehicle_type() == VehicleType::VEH_TRAIN
+    v.r#type() == VehicleType::VEH_TRAIN
 }
 
 /// `Train::UpdateAcceleration`: update acceleration of the train from the cached power and
@@ -2643,7 +2643,7 @@ impl Game<'_> {
     /// of vehicle `v` with train `t`. Returns the number of victims.
     fn check_train_collision_with(&self, v: VehicleRef, t: Handle) -> u32 {
         /* not a train or in depot */
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             return 0;
         }
         let u = Handle::from_vehicle(v);
@@ -2971,7 +2971,7 @@ impl Game<'_> {
                                                 self.map(),
                                                 o_tile,
                                                 |u| {
-                                                    if u.vehicle_type() != VehicleType::VEH_TRAIN
+                                                    if u.r#type() != VehicleType::VEH_TRAIN
                                                         || u.vehstatus().test(VehState::Crashed)
                                                     {
                                                         return false;
@@ -3422,7 +3422,7 @@ impl Game<'_> {
             /* If there are still crashed vehicles on the tile, give the track reservation to them */
             let mut remaining_trackbits = TrackBits::TRACK_BIT_NONE;
             crate::vehicle_func::vehicles_on_tile(self.map(), tile, |u| {
-                if u.vehicle_type() != VehicleType::VEH_TRAIN
+                if u.r#type() != VehicleType::VEH_TRAIN
                     || !u.vehstatus().test(VehState::Crashed)
                 {
                     return;
@@ -3779,7 +3779,7 @@ impl Game<'_> {
         }
 
         let valid_order = !v.vehicle().current_order().is_type(OrderType::OT_NOTHING)
-            && v.vehicle().current_order().kind() != OrderType::OT_CONDITIONAL;
+            && v.vehicle().current_order().get_type() != OrderType::OT_CONDITIONAL;
         if crate::orders::process_orders(v.vehicle(), self.vs.orders())
             && reservation::check_reverse_train(self.reservation(), v)
         {
@@ -3928,16 +3928,16 @@ impl Game<'_> {
                     break;
                 }
 
-                let order_type = v.vehicle().current_order().kind();
+                let order_type = v.vehicle().current_order().get_type();
                 /* Do not skip waypoints (incl. 'via' stations) when passing through at full speed. */
                 if (order_type == OrderType::OT_GOTO_WAYPOINT
                     || order_type == OrderType::OT_GOTO_STATION)
                     && v.vehicle()
                         .current_order()
-                        .non_stop()
+                        .get_non_stop_type()
                         .test(OrderNonStopFlag::NoDestination)
                     && self.is_tile_type(v.vehicle().tile(), TileType::MP_STATION)
-                    && v.vehicle().current_order().destination().to_station_id()
+                    && v.vehicle().current_order().get_destination().to_station_id()
                         == self.get_station_index(v.vehicle().tile())
                 {
                     crate::orders::process_orders(v.vehicle(), self.vs.orders());
@@ -4089,7 +4089,7 @@ impl Game<'_> {
         if v.vehicle()
             .current_order()
             .is_type(OrderType::OT_GOTO_DEPOT)
-            && v.vehicle().current_order().destination() != depot
+            && v.vehicle().current_order().get_destination() != depot
             && !crate::random_func::chance16(self.services, 3, 16)
         {
             return;
@@ -4145,7 +4145,7 @@ impl Game<'_> {
                 .is_type(OrderType::OT_GOTO_STATION)
             {
                 let st =
-                    self.station_get(this.vehicle().current_order().destination().to_station_id());
+                    self.station_get(this.vehicle().current_order().get_destination().to_station_id());
                 // SAFETY: The shared table names the immutable station command table.
                 let commands = unsafe { &*(self.services.station_commands)() };
                 let tile = (commands.tile_area)(st, StationType::Rail.to_underlying()).tile;

@@ -177,7 +177,7 @@ fn show_setting_error(summary_msg: crate::strings_type::StringID) {
 /// `UpdateConsists`.
 fn update_consists(s: &Services) {
     for v in vehicles(s) {
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             continue;
         }
         // `Train::Iterate()` yields the record as a `Train *`, with no `Train::From` assertion.
@@ -240,7 +240,7 @@ fn update_all_service_interval(s: &Services, new_value: i32) {
                     s,
                     s.company.identity,
                     Some(c),
-                    v.vehicle_type(),
+                    v.r#type(),
                 );
                 v.set_service_interval(newgrf, interval as u16);
                 v.set_service_interval_is_percent(new_value != 0);
@@ -280,7 +280,7 @@ fn update_service_interval(s: &Services, kind: VehicleType, new_value: i32) {
         let newgrf = crate::movement::table(s.shared).vehicle().newgrf();
         for v in vehicles(s) {
             if v.owner() == current_company
-                && v.vehicle_type() == kind
+                && v.r#type() == kind
                 && v.is_primary_vehicle()
                 && !v.service_interval_is_custom()
             {
@@ -358,7 +358,7 @@ fn get_service_interval_range(s: &Services) -> Range {
 /// `TrainAccelerationModelChanged`.
 fn train_acceleration_model_changed(s: &Services) {
     for v in vehicles(s) {
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             continue;
         }
         // `Train::Iterate()` yields the record as a `Train *`, with no `Train::From` assertion.
@@ -384,7 +384,7 @@ fn train_acceleration_model_changed(s: &Services) {
 /// steepness change.
 fn train_slope_steepness_changed(s: &Services) {
     for v in vehicles(s) {
-        if v.vehicle_type() == VehicleType::VEH_TRAIN && v.is_front_engine() {
+        if v.r#type() == VehicleType::VEH_TRAIN && v.is_front_engine() {
             hit(witness::SETTINGS_SLOPE);
             crate::ground_vehicle::cargo_changed(train_leaves(s).physics, v);
         }
@@ -396,7 +396,7 @@ fn train_slope_steepness_changed(s: &Services) {
 fn road_veh_acceleration_model_changed(s: &Services) {
     if s.shared.settings().roadveh_acceleration_model() != AccelerationModel::AM_ORIGINAL {
         for v in vehicles(s) {
-            if v.vehicle_type() == VehicleType::VEH_ROAD && v.is_front_engine() {
+            if v.r#type() == VehicleType::VEH_ROAD && v.is_front_engine() {
                 hit(witness::SETTINGS_ROAD_ACCELERATION);
                 crate::ground_vehicle::cargo_changed(train_leaves(s).physics, v);
             }
@@ -413,7 +413,7 @@ fn road_veh_acceleration_model_changed(s: &Services) {
 /// after a steepness change.
 fn road_veh_slope_steepness_changed(s: &Services) {
     for v in vehicles(s) {
-        if v.vehicle_type() == VehicleType::VEH_ROAD && v.is_front_engine() {
+        if v.r#type() == VehicleType::VEH_ROAD && v.is_front_engine() {
             hit(witness::SETTINGS_SLOPE);
             crate::ground_vehicle::cargo_changed(train_leaves(s).physics, v);
         }
@@ -440,7 +440,7 @@ fn difficulty_noise_change(s: &Services) {
 /// be changed.
 fn check_road_side(s: &Services) -> bool {
     let allowed = game_mode() == GameMode::GM_MENU
-        || !crate::road_cmd::road_vehicles_are_built(vehicles(s).map(VehicleRef::vehicle_type));
+        || !crate::road_cmd::road_vehicles_are_built(vehicles(s).map(VehicleRef::r#type));
     if !allowed {
         hit(witness::SETTINGS_ROAD_SIDE_REFUSED);
     }
@@ -459,7 +459,7 @@ fn check_freeform_edges(s: &Services, new_value: i32) -> bool {
     if new_value != 0 {
         let map = s.shared.map();
         for v in vehicles(s) {
-            if v.vehicle_type() != VehicleType::VEH_SHIP {
+            if v.r#type() != VehicleType::VEH_SHIP {
                 continue;
             }
             /* Check if there is a ship on the northern border. */

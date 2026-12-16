@@ -147,7 +147,7 @@ impl CFollowTrackT {
         native_assert!(
             mode != RAIL
                 || v.is_some_and(|v| {
-                    v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
+                    v.r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN
                 })
         );
         let o = v.map_or(Owner::INVALID_OWNER, crate::vehicle::VehicleRef::owner);

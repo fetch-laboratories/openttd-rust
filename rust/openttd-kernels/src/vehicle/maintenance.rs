@@ -176,7 +176,7 @@ fn needs_autorenewing<const C: bool>(
     }
 
     // Only engines need renewing.
-    if v.vehicle_type() == VehicleType::VEH_TRAIN && !crate::ground_vehicle::is_engine(v.subtype())
+    if v.r#type() == VehicleType::VEH_TRAIN && !crate::ground_vehicle::is_engine(v.subtype())
     {
         return false;
     }
@@ -393,7 +393,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
                 return false;
             }
         }
-        next = if v.vehicle_type() == VehicleType::VEH_TRAIN {
+        next = if v.r#type() == VehicleType::VEH_TRAIN {
             v.next_unit()
         } else {
             None
@@ -417,7 +417,7 @@ fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleSe
         return false;
     }
     if current_order.is_type(OrderType::OT_GOTO_DEPOT)
-        && !current_order.depot_type().test(OrderDepotTypeFlag::Service)
+        && !current_order.get_depot_order_type().test(OrderDepotTypeFlag::Service)
     {
         return false;
     }
@@ -496,7 +496,7 @@ fn check_vehicle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServ
 
     // Calculate reliability value to use in comparison.
     let mut rel = i32::from(svc!(C, VehicleRef::reliability, v, r()));
-    if v.vehicle_type() == VehicleType::VEH_SHIP {
+    if v.r#type() == VehicleType::VEH_SHIP {
         rel += 0x6666;
     }
 
@@ -551,7 +551,7 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
             }
             branch!(C, VEHICLE_MAINT_STARTED);
 
-            if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+            if v.r#type() == VehicleType::VEH_AIRCRAFT {
                 // Aircraft just need this flag, the rest is handled elsewhere.
                 v.set_vehstatus(v.vehstatus().set(VehState::AircraftBroken));
                 branch!(C, VEHICLE_MAINT_AIRCRAFT);
@@ -559,8 +559,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 v.set_cur_speed(0);
 
                 if !svc!(C, base.play_vehicle_sound, v, SoundEvent::VSE_BREAKDOWN) {
-                    let train_or_ship = v.vehicle_type() == VehicleType::VEH_TRAIN
-                        || v.vehicle_type() == VehicleType::VEH_SHIP;
+                    let train_or_ship = v.r#type() == VehicleType::VEH_TRAIN
+                        || v.r#type() == VehicleType::VEH_SHIP;
                     let landscape = Services::of(base).shared().settings().landscape();
                     let sound = if landscape != LandscapeType::Toyland {
                         if train_or_ship {
@@ -617,14 +617,14 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
     }
 
     // Aircraft breakdowns end only when arriving at the airport.
-    if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+    if v.r#type() == VehicleType::VEH_AIRCRAFT {
         return false;
     }
 
     // For trains this function is called twice per tick, so decrease v->breakdown_delay at
     // half the rate.
     if v.tick_counter()
-        & if v.vehicle_type() == VehicleType::VEH_TRAIN {
+        & if v.r#type() == VehicleType::VEH_TRAIN {
             3
         } else {
             1
@@ -679,7 +679,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     }
 
     if !v.is_primary_vehicle()
-        && (v.vehicle_type() != VehicleType::VEH_TRAIN
+        && (v.r#type() != VehicleType::VEH_TRAIN
             || !crate::ground_vehicle::is_engine(v.subtype()))
     {
         return;
@@ -1630,7 +1630,7 @@ mod tests {
         assert!(!f.breakdown(VehicleType::VEH_ROAD, 2, 2, 5));
         REENTER.set(false);
         assert_eq!(
-            (native().breakdown_delay, v.vehicle_type()),
+            (native().breakdown_delay, v.r#type()),
             (5, VehicleType::VEH_AIRCRAFT)
         );
         assert_eq!(crate::window_func::testing::take(), [view(), details()]);

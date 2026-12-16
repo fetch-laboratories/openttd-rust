@@ -364,21 +364,21 @@ impl<'a> Ctx<'a> {
         let done = self.with_cost(|ret| {
             let mut add_cost = !world.is_water_tile(tile);
             self.landscape_clear(ret, flags.set(DoCommandFlag::Auto), tile);
-            if !ret.ok() {
+            if ret.failed() {
                 cost.take(ret);
                 return false;
             }
             if add_cost {
-                cost.add_money(ret.money());
+                cost.add_cost(ret.get_cost());
             }
             add_cost = !world.is_water_tile(tile2);
             self.landscape_clear(ret, flags.set(DoCommandFlag::Auto), tile2);
-            if !ret.ok() {
+            if ret.failed() {
                 cost.take(ret);
                 return false;
             }
             if add_cost {
-                cost.add_money(ret.money());
+                cost.add_cost(ret.get_cost());
             }
             true
         });
@@ -446,7 +446,7 @@ impl<'a> Ctx<'a> {
 
         let done = self.with_cost(|ret| {
             self.check_tile_ownership(ret, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 cost.take(ret);
                 return false;
             }
@@ -456,10 +456,10 @@ impl<'a> Ctx<'a> {
             /* do not check for ship on tile when company goes bankrupt */
             if !flags.test(DoCommandFlag::Bankrupt) {
                 self.ensure_no_vehicle_on_ground(ret, tile);
-                if ret.ok() {
+                if ret.succeeded() {
                     self.ensure_no_vehicle_on_ground(ret, tile2);
                 }
-                if !ret.ok() {
+                if ret.failed() {
                     cost.take(ret);
                     return false;
                 }
@@ -513,13 +513,13 @@ impl<'a> Ctx<'a> {
         let delta = self.map().tile_offs_by_diag_dir(dir);
         let done = self.with_cost(|ret| {
             self.ensure_no_vehicle_on_ground(ret, tile);
-            if ret.ok() {
+            if ret.succeeded() {
                 self.ensure_no_vehicle_on_ground(ret, tile + delta);
             }
-            if ret.ok() {
+            if ret.succeeded() {
                 self.ensure_no_vehicle_on_ground(ret, tile - delta);
             }
-            if !ret.ok() {
+            if ret.failed() {
                 cost.take(ret);
                 return None;
             }
@@ -531,21 +531,21 @@ impl<'a> Ctx<'a> {
                 WaterClass::Canal
             };
             self.landscape_clear(ret, flags, tile);
-            if !ret.ok() {
+            if ret.failed() {
                 cost.take(ret);
                 return None;
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
 
             /* lower tile */
             if !world.is_water_tile(tile - delta) {
                 self.landscape_clear(ret, flags, tile - delta);
-                if !ret.ok() {
+                if ret.failed() {
                     cost.take(ret);
                     return None;
                 }
-                cost.add_money(ret.money());
-                cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
+                cost.add_cost(ret.get_cost());
+                cost.add_cost(crate::company::price(Price::PR_BUILD_CANAL));
             }
             if !world.tile_flat(tile - delta) {
                 cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
@@ -560,12 +560,12 @@ impl<'a> Ctx<'a> {
             /* upper tile */
             if !world.is_water_tile(tile + delta) {
                 self.landscape_clear(ret, flags, tile + delta);
-                if !ret.ok() {
+                if ret.failed() {
                     cost.take(ret);
                     return None;
                 }
-                cost.add_money(ret.money());
-                cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
+                cost.add_cost(ret.get_cost());
+                cost.add_cost(crate::company::price(Price::PR_BUILD_CANAL));
             }
             if !world.tile_flat(tile + delta) {
                 cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
@@ -641,7 +641,7 @@ impl<'a> Ctx<'a> {
                 .invalidate_water_region(self.shared, tile + delta);
             w::hit(w::WATER_CMD_LOCK);
         }
-        cost.add_money(crate::company::price(Price::PR_BUILD_LOCK));
+        cost.add_cost(crate::company::price(Price::PR_BUILD_LOCK));
     }
 
     /// `RemoveLock`: remove a lock. `tile` is the central tile of the lock.
@@ -650,7 +650,7 @@ impl<'a> Ctx<'a> {
         let done = self.with_cost(|ret| {
             if world.owner(tile) != Owner::OWNER_NONE {
                 self.check_tile_ownership(ret, tile);
-                if !ret.ok() {
+                if ret.failed() {
                     cost.take(ret);
                     return false;
                 }
@@ -662,13 +662,13 @@ impl<'a> Ctx<'a> {
 
             /* make sure no vehicle is on the tile. */
             self.ensure_no_vehicle_on_ground(ret, tile);
-            if ret.ok() {
+            if ret.succeeded() {
                 self.ensure_no_vehicle_on_ground(ret, tile + delta);
             }
-            if ret.ok() {
+            if ret.succeeded() {
                 self.ensure_no_vehicle_on_ground(ret, tile - delta);
             }
-            if !ret.ok() {
+            if ret.failed() {
                 cost.take(ret);
                 return false;
             }
@@ -788,13 +788,13 @@ impl<'a> Ctx<'a> {
                 }
 
                 self.landscape_clear(ret, flags, current_tile);
-                if !ret.ok() {
+                if ret.failed() {
                     cost.take(ret);
                     return true;
                 }
 
                 if !water {
-                    cost.add_money(ret.money());
+                    cost.add_cost(ret.get_cost());
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
@@ -840,7 +840,7 @@ impl<'a> Ctx<'a> {
                     w::hit(w::WATER_CMD_CANAL);
                 }
 
-                cost.add_money(crate::company::price(Price::PR_BUILD_CANAL));
+                cost.add_cost(crate::company::price(Price::PR_BUILD_CANAL));
                 false
             });
             if failed {
@@ -849,7 +849,7 @@ impl<'a> Ctx<'a> {
             iter.advance(map, size);
         }
 
-        if cost.money() == 0 {
+        if cost.get_cost() == 0 {
             cost.error(STR_ERROR_ALREADY_BUILT);
         }
     }
@@ -876,7 +876,7 @@ impl<'a> Ctx<'a> {
                 let done = self.with_cost(|ret| {
                     /* Make sure no vehicle is on the tile */
                     self.ensure_no_vehicle_on_ground(ret, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         cost.take(ret);
                         return false;
                     }
@@ -884,7 +884,7 @@ impl<'a> Ctx<'a> {
                     let owner = world.owner(tile);
                     if owner != Owner::OWNER_WATER && owner != Owner::OWNER_NONE {
                         self.check_tile_ownership(ret, tile);
-                        if !ret.ok() {
+                        if ret.failed() {
                             cost.take(ret);
                             return false;
                         }
@@ -913,7 +913,7 @@ impl<'a> Ctx<'a> {
                 let done = self.with_cost(|ret| {
                     /* Make sure no vehicle is on the tile */
                     self.ensure_no_vehicle_on_ground(ret, tile);
-                    if !ret.ok() {
+                    if ret.failed() {
                         cost.take(ret);
                         return false;
                     }

@@ -174,7 +174,7 @@ impl Ctx<'_> {
                 self.command
                     .ownership(out.0, owner, TileIndex::from_base(0));
             }
-            if !out.ok() {
+            if out.failed() {
                 return;
             }
         }
@@ -221,7 +221,7 @@ impl Ctx<'_> {
                 self.command
                     .ownership(out.0, owner, TileIndex::from_base(0));
             }
-            if !out.ok() {
+            if out.failed() {
                 return StationID::Invalid;
             }
         }
@@ -402,10 +402,10 @@ impl Ctx<'_> {
             self.command
                 .ownership(out.0, owner, TileIndex::from_base(0));
         }
-        if out.ok() {
+        if out.succeeded() {
             self.command.no_vehicle(out.0, tile);
         }
-        if !out.ok() {
+        if out.failed() {
             return;
         }
         let tileh = world.tile_slope(tile);
@@ -502,7 +502,7 @@ impl Ctx<'_> {
         cost.set(0);
         for cur_tile in new_location.tiles(self.map()) {
             if !crate::station_map::is_rail_waypoint_tile(cur_tile, self.shared) {
-                cost.add_money(crate::company::price(
+                cost.add_cost(crate::company::price(
                     crate::economy_type::Price::PR_BUILD_WAYPOINT_RAIL,
                 ));
             }
@@ -517,7 +517,7 @@ impl Ctx<'_> {
         for i in 0..count {
             let gfx = (self.s.waypoint_layout_gfx)(layout, i == 0);
             self.is_valid_tile_for_waypoint(ret, tile, axis, &mut est);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
             self.is_rail_station_bridge_above_ok(
@@ -527,7 +527,7 @@ impl Ctx<'_> {
                 StationType::RailWaypoint,
                 StationGfx::from_base(gfx.wrapping_add(axis.to_underlying())),
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
             tile = tile + offset;
@@ -542,7 +542,7 @@ impl Ctx<'_> {
             road: false,
             error_message: STR_ERROR_MUST_REMOVE_RAILWAYPOINT_FIRST,
         });
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
@@ -561,9 +561,9 @@ impl Ctx<'_> {
                 return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             /* Check if we want to expand an already existing waypoint. */
-            if self.s.rail_area(wp).tile != TileIndex::INVALID_TILE {
+            if self.s.train_station(wp).tile != TileIndex::INVALID_TILE {
                 new_location = self.can_expand_rail_station(ret, wp, new_location);
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
             }
@@ -577,7 +577,7 @@ impl Ctx<'_> {
                 },
                 StationRectMode::ADD_TEST,
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         } else if !(self.s.waypoint_available)() {
@@ -731,7 +731,7 @@ impl Ctx<'_> {
             rt: RoadType::INVALID_ROADTYPE,
             unit_cost,
         });
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         let mut wp = self.find_joining_base_station(JoiningStation {
@@ -744,7 +744,7 @@ impl Ctx<'_> {
             road: true,
             error_message: STR_ERROR_MUST_REMOVE_ROADWAYPOINT_FIRST,
         });
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
@@ -767,7 +767,7 @@ impl Ctx<'_> {
                 return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             self.before_add_rect(ret, wp, roadstop_area, StationRectMode::ADD_TEST);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         } else if !(self.s.waypoint_available)() {
@@ -920,7 +920,7 @@ impl Ctx<'_> {
         }
         // `IsBuoyBridgeAboveOk`.
         self.default_bridge_above_ok(ret, tile, StationType::Buoy, StationGfx::from_base(0));
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         if !world.tile_flat(tile) {
@@ -946,10 +946,10 @@ impl Ctx<'_> {
                 tile,
                 flags | DoCommandFlags::from_element(DoCommandFlag::Auto),
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
         if !flags.test(DoCommandFlag::Execute) {
             return;
@@ -1009,7 +1009,7 @@ impl Ctx<'_> {
         /* remove the buoy if there is a ship on tile when company goes bankrupt... */
         if !flags.test(DoCommandFlag::Bankrupt) {
             self.command.no_vehicle(cost.0, tile);
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }

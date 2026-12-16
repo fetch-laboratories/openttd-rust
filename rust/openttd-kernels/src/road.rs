@@ -1044,7 +1044,7 @@ impl<'a> Game<'a> {
     /// `same_length` says whether the length of the vehicles should stay the same.
     #[inline]
     fn road_veh_update_cache(&self, v: Part, same_length: bool) {
-        native_assert!(self.assertions() => v.v.vehicle_type() == VehicleType::VEH_ROAD);
+        native_assert!(self.assertions() => v.v.r#type() == VehicleType::VEH_ROAD);
         native_assert!(self.assertions() => v.v.is_front_engine());
 
         crate::newgrf_vehicle::invalidate_newgrf_cache_of_chain(v.v);
@@ -1341,7 +1341,7 @@ impl<'a> Game<'a> {
                 }
 
                 if crate::vehicle_func::has_vehicle_near_tile_xy(v.v.x_pos(), v.v.y_pos(), 4, |t| {
-                    t.vehicle_type() == VehicleType::VEH_TRAIN
+                    t.r#type() == VehicleType::VEH_TRAIN
                         && t.z_pos().wrapping_sub(u.v.z_pos()).wrapping_abs() <= 6
                 }) {
                     self.road_veh_crash(v);
@@ -1378,7 +1378,7 @@ impl<'a> Game<'a> {
         let y_diff = v.y_pos().wrapping_sub(rvf.y);
 
         /* Not a close Road vehicle when it's not a road vehicle, in the depot, or ourself. */
-        if v.vehicle_type() != VehicleType::VEH_ROAD
+        if v.r#type() != VehicleType::VEH_ROAD
             || Part::of(v).is_in_depot()
             || rvf.veh.first() == v.first()
         {
@@ -1480,7 +1480,7 @@ impl<'a> Game<'a> {
 
         /* RoadVehicle::From */
         let best = rvf.best;
-        native_assert!(self.assertions() => best.is_some_and(|best| best.vehicle_type() == VehicleType::VEH_ROAD));
+        native_assert!(self.assertions() => best.is_some_and(|best| best.r#type() == VehicleType::VEH_ROAD));
         best
     }
 
@@ -1678,7 +1678,7 @@ impl<'a> Game<'a> {
 
         /* Are there more vehicles on the tile except the two vehicles involved in overtaking */
         crate::vehicle_func::has_vehicle_on_tile(self.map(), od.tile, |v| {
-            v.vehicle_type() == VehicleType::VEH_ROAD && v.first() == v && v != od.u && v != od.v.v
+            v.r#type() == VehicleType::VEH_ROAD && v.first() == v && v != od.u && v != od.v.v
         })
     }
 
@@ -2782,7 +2782,7 @@ impl<'a> Game<'a> {
 
                 if self.world().is_drive_through_stop_tile(v.v.tile())
                     || (v.v.current_order().is_type(OrderType::OT_GOTO_STATION)
-                        && v.v.current_order().destination() == st.index())
+                        && v.v.current_order().get_destination() == st.index())
                 {
                     self.road_veh_arrives_at(v, st);
                     crate::vehicle::visits::begin_loading(v.v, self.vs.visits());
@@ -3044,7 +3044,7 @@ impl<'a> Game<'a> {
         if v.v.current_order().is_type(OrderType::OT_GOTO_DEPOT)
             && v.v
                 .current_order()
-                .non_stop()
+                .get_non_stop_type()
                 .test(OrderNonStopFlag::NoIntermediate)
             && !crate::random_func::chance16(self.ss, 1, 20)
         {

@@ -138,7 +138,7 @@ impl CommandServicesTable {
     }
     /// `BaseStation::GetTileArea(StationType::Rail)`: a station's
     /// `train_station`, or a waypoint's rail area.
-    pub(crate) fn rail_area(&self, st: *const BaseStation) -> TileArea {
+    pub(crate) fn train_station(&self, st: *const BaseStation) -> TileArea {
         let station = unsafe { &*self.station };
         let station_type = if (station.is_station)(st.cast_mut()) {
             StationType::Rail
@@ -709,7 +709,7 @@ impl<'a> Ctx<'a> {
         }
         // SAFETY: the native output is a live command slot for this entry.
         self.command.no_vehicle(out.0, tile);
-        if !out.ok() {
+        if out.failed() {
             return;
         }
         let world = crate::map_func::World::new(self.shared);
@@ -734,7 +734,7 @@ impl<'a> Ctx<'a> {
                     return out.error(STR_ERROR_FLAT_LAND_REQUIRED);
                 }
             }
-            out.add_money(crate::company::price(Price::PR_BUILD_FOUNDATION));
+            out.add_cost(crate::company::price(Price::PR_BUILD_FOUNDATION));
         }
         /* The level of this tile must be equal to allowed_z. */
         if *allowed_z < 0 {
@@ -1141,7 +1141,7 @@ impl Ctx<'_> {
                 return st;
             }
             self.before_add_rect(out, st, area, StationRectMode::ADD_TEST);
-            if !out.ok() {
+            if out.failed() {
                 return st;
             }
         } else {
@@ -1217,7 +1217,7 @@ impl Ctx<'_> {
                 TileIndex::from_base(0),
             );
         }
-        if !out.ok() {
+        if out.failed() {
             return;
         }
         let reset = args.length == 0;
@@ -1267,7 +1267,7 @@ impl Ctx<'_> {
                 self.command
                     .ownership(out.0, owner, TileIndex::from_base(0));
             }
-            if !out.ok() {
+            if out.failed() {
                 return StationID::Invalid;
             }
         }
@@ -1317,7 +1317,7 @@ impl Ctx<'_> {
             self.command
                 .ownership(out.0, owner, TileIndex::from_base(0));
         }
-        if !out.ok() {
+        if out.failed() {
             return;
         }
         if flags.test(DoCommandFlag::Execute) {
@@ -1690,10 +1690,10 @@ impl Ctx<'_> {
                 },
             );
         }
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
-        cost.add_money(ret.money());
+        cost.add_cost(ret.get_cost());
     }
     /// `CheckFlatLandRailStation`: checks if a rail station can be built at the
     /// given tile.
@@ -1718,17 +1718,17 @@ impl Ctx<'_> {
         let statspec = StationClass::get(spec_class).get_spec(u32::from(spec_index));
         let slope_cb = !statspec.is_null() && (self.s.rail_spec_info)(statspec).slope_callback;
         self.check_buildable(ret, tile_cur, invalid_dirs, allowed_z, false, false);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         cost.set(0);
-        cost.add_money(ret.money());
+        cost.add_cost(ret.get_cost());
         if slope_cb {
             /* Do slope check if requested. */
             crate::newgrf_station::perform_station_tile_slope_check(
                 ret.0, north_tile, tile_cur, statspec, axis, plat_len, numtracks,
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         }
@@ -1760,10 +1760,10 @@ impl Ctx<'_> {
                 return;
             }
             crate::landscape_cmd::clear_command(self.command, ret.0, tile_cur, flags);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
     }
     /// `CalculateRailStationCost`: calculates cost of new rail stations within
@@ -1791,7 +1791,7 @@ impl Ctx<'_> {
             /* Clear the land below the station. */
             // CheckFlatLandRailStation uses both native slots; its result is
             // left in `cost`, and the accumulated amount is restored after.
-            let saved = cost.money();
+            let saved = cost.get_cost();
             self.check_flat_land_rail_station(RailStationLandCheck {
                 cost,
                 ret,
@@ -1808,10 +1808,10 @@ impl Ctx<'_> {
                 plat_len,
                 numtracks,
             });
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
-            let ret_cost = cost.money();
+            let ret_cost = cost.get_cost();
             cost.set(saved);
             /* Only add _price[PR_BUILD_STATION_RAIL_LENGTH] once for each valid plat_len. */
             if tracknum == numtracks {
@@ -1823,11 +1823,11 @@ impl Ctx<'_> {
             /* AddCost for new or rotated rail stations. */
             if !self.is_rail_station_tile(cur_tile) || self.get_rail_station_axis(cur_tile) != axis
             {
-                cost.add_money(ret_cost);
-                cost.add_money(crate::company::price(Price::PR_BUILD_STATION_RAIL));
-                cost.add_money(crate::rail::rail_build_cost(self.shared, rt));
+                cost.add_cost(ret_cost);
+                cost.add_cost(crate::company::price(Price::PR_BUILD_STATION_RAIL));
+                cost.add_cost(crate::rail::rail_build_cost(self.shared, rt));
                 if length_price_ready {
-                    cost.add_money(crate::company::price(Price::PR_BUILD_STATION_RAIL_LENGTH));
+                    cost.add_cost(crate::company::price(Price::PR_BUILD_STATION_RAIL_LENGTH));
                     length_price_ready = false;
                 }
             }
@@ -2002,7 +2002,7 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_BUILD_RAIL);
         /* Does the authority allow this? */
         self.check_if_authority_allows_new_station(cost, tile_org, flags);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         if !crate::rail::val_param_rail_type(self.shared, rt) || !is_valid_axis(axis) {
@@ -2069,7 +2069,7 @@ impl Ctx<'_> {
             plat_len,
             numtracks,
         });
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         let st = self.find_joining_base_station(JoiningStation {
@@ -2082,7 +2082,7 @@ impl Ctx<'_> {
             road: false,
             error_message: STR_ERROR_MUST_REMOVE_RAILWAY_STATION_FIRST,
         });
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         let st = self.build_station_part(
@@ -2093,12 +2093,12 @@ impl Ctx<'_> {
             new_location,
             StationNaming::STATIONNAMING_RAIL,
         );
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
-        if !st.is_null() && self.s.rail_area(st).tile != TileIndex::INVALID_TILE {
+        if !st.is_null() && self.s.train_station(st).tile != TileIndex::INVALID_TILE {
             new_location = self.can_expand_rail_station(ret, st, new_location);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
         }
@@ -2150,7 +2150,7 @@ impl Ctx<'_> {
                     }
                 }
                 self.is_rail_station_bridge_above_ok(ret, tile, statspec, StationType::Rail, gfx);
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
             }
@@ -2553,8 +2553,8 @@ impl Ctx<'_> {
             }
             /* If there is a vehicle on ground, do not allow to remove (flood) the tile */
             self.command.no_vehicle(ret.0, tile);
-            error.add(ret);
-            if !error.ok() {
+            error.add_cost_from(ret);
+            if error.failed() {
                 continue;
             }
             /* Check ownership of station */
@@ -2575,8 +2575,8 @@ impl Ctx<'_> {
                         TileIndex::from_base(0),
                     );
                 }
-                error.add(ret);
-                if !error.ok() {
+                error.add_cost_from(ret);
+                if error.failed() {
                     continue;
                 }
             }
@@ -2585,7 +2585,7 @@ impl Ctx<'_> {
             if keep_rail || self.is_station_tile_blocked(tile) {
                 /* Don't refund the 'steel' of the track when we keep the
                  *  rail, or when the tile didn't have any rail at all. */
-                total_cost.add_money(crate::company::price(Price::PR_CLEAR_RAIL).saturating_neg());
+                total_cost.add_cost(crate::company::price(Price::PR_CLEAR_RAIL).saturating_neg());
             }
             if !flags.test(DoCommandFlag::Execute) {
                 continue;
@@ -2597,14 +2597,14 @@ impl Ctx<'_> {
             }
         }
         if quantity == 0 {
-            if error.ok() {
+            if error.succeeded() {
                 total_cost.error(STR_ERROR_THERE_IS_NO_STATION);
             } else {
                 total_cost.take(error);
             }
             return affected_stations;
         }
-        if !error.ok() {
+        if error.failed() {
             crate::witness::hit(crate::witness::STATION_CMD_PARTIAL_RAIL);
         }
         for &st in &affected_stations {
@@ -2612,7 +2612,7 @@ impl Ctx<'_> {
              * if we deleted something at the edges.
              * we also need to adjust train_tile. */
             // `MakeRailStationAreaSmaller`.
-            let train_station = self.make_station_area_smaller(self.s.rail_area(st), |tile| {
+            let train_station = self.make_station_area_smaller(self.s.train_station(st), |tile| {
                 self.tile_belongs_to_rail_station(st, tile)
             });
             (self.s.set_train_area)(st, train_station);
@@ -2630,7 +2630,7 @@ impl Ctx<'_> {
                 self.delete_station_if_empty(st);
             }
         }
-        total_cost.add_money(removal_cost.saturating_mul(i64::from(quantity)));
+        total_cost.add_cost(removal_cost.saturating_mul(i64::from(quantity)));
         affected_stations
     }
     /// `CmdRemoveFromRailStation` and `CmdRemoveFromRailWaypoint`: remove a
@@ -2667,12 +2667,12 @@ impl Ctx<'_> {
             keep_rail,
             waypoint,
         });
-        if !cost.ok() || waypoint {
+        if cost.failed() || waypoint {
             return;
         }
         /* Do all station specific functions here. */
         for st in affected_stations {
-            if self.s.rail_area(st).tile == TileIndex::INVALID_TILE {
+            if self.s.train_station(st).tile == TileIndex::INVALID_TILE {
                 (self.s.facility_widget)(st, StationType::Rail.to_underlying());
             }
             (self.world().mark_tiles)(st, false);
@@ -2700,12 +2700,12 @@ impl Ctx<'_> {
                     TileIndex::from_base(0),
                 );
             }
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
         /* determine width and height of platforms */
-        let ta = self.s.rail_area(st);
+        let ta = self.s.train_station(st);
 
         native_assert!(crate::map_func::World::new(self.shared).assertions() => ta.w != 0 && ta.h != 0);
 
@@ -2716,7 +2716,7 @@ impl Ctx<'_> {
             if !self.tile_belongs_to_rail_station(st, tile) {
                 continue;
             }
-            let total = cost.money();
+            let total = cost.get_cost();
             self.remove_from_rail_base_station(RailStationRemoval {
                 total_cost: cost,
                 ret,
@@ -2727,12 +2727,12 @@ impl Ctx<'_> {
                 keep_rail: false,
                 waypoint,
             });
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
-            let amount = cost.money();
+            let amount = cost.get_cost();
             cost.set(total);
-            cost.add_money(amount);
+            cost.add_cost(amount);
         }
     }
     /// `RemoveRailStation(TileIndex, ...)` and `RemoveRailWaypoint`.
@@ -2935,7 +2935,7 @@ impl Ctx<'_> {
                     self.command
                         .ownership(ret.0, road_owner, TileIndex::from_base(0));
                 }
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
             }
@@ -2957,16 +2957,16 @@ impl Ctx<'_> {
                     self.command
                         .ownership(ret.0, road_owner, TileIndex::from_base(0));
                 }
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
             }
-            cost.add_money(
+            cost.add_cost(
                 crate::road::road_build_cost(self.shared, road_rt)
                     .saturating_mul(i64::from(2_u32.wrapping_sub(num_pieces))),
             );
         } else if rt != RoadType::INVALID_ROADTYPE && road_type_is_road(rt) {
-            cost.add_money(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
+            cost.add_cost(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
         }
         /* There is a tram, check if we can build road+tram stop over it. */
         let tram_rt = world.get_road_type(cur_tile, RoadTramType::RTT_TRAM);
@@ -2985,7 +2985,7 @@ impl Ctx<'_> {
                     self.command
                         .ownership(ret.0, tram_owner, TileIndex::from_base(0));
                 }
-                if !ret.ok() {
+                if ret.failed() {
                     return cost.take(ret);
                 }
             }
@@ -2999,12 +2999,12 @@ impl Ctx<'_> {
             {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD);
             }
-            cost.add_money(
+            cost.add_cost(
                 crate::road::road_build_cost(self.shared, tram_rt)
                     .saturating_mul(i64::from(2_u32.wrapping_sub(num_pieces))),
             );
         } else if rt != RoadType::INVALID_ROADTYPE && road_type_is_tram(rt) {
-            cost.add_money(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
+            cost.add_cost(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
         }
     }
     /// `CheckFlatLandRoadStop`: checks if a road stop can be built at the given
@@ -3033,11 +3033,11 @@ impl Ctx<'_> {
             !is_drive_through,
             false,
         );
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         cost.set(0);
-        cost.add_money(ret.money());
+        cost.add_cost(ret.get_cost());
         self.is_road_station_bridge_above_ok(
             ret,
             cur_tile,
@@ -3049,7 +3049,7 @@ impl Ctx<'_> {
                 find_first_bit(u64::from(invalid_dirs.base()))
             }),
         );
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* If station is set, then we have special handling to allow building on top of already existing stations.
@@ -3108,11 +3108,11 @@ impl Ctx<'_> {
             cost.error(STR_ERROR_THERE_IS_NO_ROAD);
         } else {
             crate::landscape_cmd::clear_command(self.command, ret.0, cur_tile, flags);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
-            cost.add_money(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
+            cost.add_cost(ret.get_cost());
+            cost.add_cost(crate::road::road_build_cost(self.shared, rt).saturating_mul(2));
         }
     }
     /// `CalculateRoadStopCost`: calculates cost of new road stops within the
@@ -3144,7 +3144,7 @@ impl Ctx<'_> {
         for cur_tile in tile_area.tiles(self.map()) {
             // CheckFlatLandRoadStop uses both native slots; its result is left
             // in `cost`, and the accumulated amount is restored after.
-            let total = cost.money();
+            let total = cost.get_cost();
             self.check_flat_land_road_stop(RoadStopLandCheck {
                 cost,
                 ret,
@@ -3159,18 +3159,18 @@ impl Ctx<'_> {
                 station: &mut *est,
                 rt,
             });
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
-            let ret_cost = cost.money();
+            let ret_cost = cost.get_cost();
             cost.set(total);
             let world = crate::map_func::World::new(self.shared);
             let is_preexisting_roadstop = world.is_tile_type(cur_tile, TileType::MP_STATION)
                 && world.is_any_road_stop_tile(cur_tile);
             /* Only add costs if a stop doesn't already exist in the location */
             if !is_preexisting_roadstop {
-                cost.add_money(ret_cost);
-                cost.add_money(unit_cost);
+                cost.add_cost(ret_cost);
+                cost.add_cost(unit_cost);
             }
         }
     }
@@ -3357,7 +3357,7 @@ impl Ctx<'_> {
         }
         let axis = diag_dir_to_axis(ddir);
         self.check_if_authority_allows_new_station(cost, tile, flags);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         let is_truck_stop = stop_type != RoadStopType::Bus;
@@ -3392,7 +3392,7 @@ impl Ctx<'_> {
             rt,
             unit_cost,
         });
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         // `FindJoiningRoadStop`.
@@ -3406,7 +3406,7 @@ impl Ctx<'_> {
             road: false,
             error_message: STR_ERROR_MUST_REMOVE_ROAD_STOP_FIRST,
         });
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Check if this number of road stops can be allocated. */
@@ -3425,7 +3425,7 @@ impl Ctx<'_> {
             roadstop_area,
             StationNaming::STATIONNAMING_ROAD,
         );
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Check if we can allocate a custom stationspec to this station */
@@ -3602,7 +3602,7 @@ impl Ctx<'_> {
                     TileIndex::from_base(0),
                 );
             }
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
@@ -3621,7 +3621,7 @@ impl Ctx<'_> {
             /* remove the 'going through road stop' status from all vehicles on that tile */
             if flags.test(DoCommandFlag::Execute) {
                 crate::vehicle_func::vehicles_on_tile(self.map(), tile, |v| {
-                    if v.vehicle_type() != VehicleType::VEH_ROAD {
+                    if v.r#type() != VehicleType::VEH_ROAD {
                         return;
                     }
                     /* Okay... we are a road vehicle on a drive through road stop.
@@ -3637,7 +3637,7 @@ impl Ctx<'_> {
             }
         } else {
             self.command.no_vehicle(cost.0, tile);
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
@@ -3701,12 +3701,12 @@ impl Ctx<'_> {
             let station_id = crate::base_station_base::index(self.links().graphs, st);
             crate::vehiclelist_func::find_vehicles_with_order(
                 self.links(),
-                |v| v.vehicle_type() == VehicleType::VEH_ROAD,
+                |v| v.r#type() == VehicleType::VEH_ROAD,
                 |order| {
-                    order.is_type(OrderType::OT_GOTO_STATION) && order.destination() == station_id
+                    order.is_type(OrderType::OT_GOTO_STATION) && order.get_destination() == station_id
                 },
                 |v| {
-                    if v.current_order().kind() == OrderType::OT_GOTO_STATION
+                    if v.current_order().get_type() == OrderType::OT_GOTO_STATION
                         && v.dest_tile() == tile
                     {
                         let destination = (self.s.order_station_location)(v, station_id.base());
@@ -3772,14 +3772,14 @@ impl Ctx<'_> {
                     TileIndex::from_base(0),
                 );
             }
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
         /* Ignore vehicles when the company goes bankrupt. The road will remain, any vehicles going to the waypoint will be removed. */
         if !flags.test(DoCommandFlag::Bankrupt) {
             self.command.no_vehicle(cost.0, tile);
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
@@ -3894,11 +3894,11 @@ impl Ctx<'_> {
             } else {
                 self.remove_road_stop(ret, cur_tile, flags, -1);
             }
-            if !ret.ok() {
+            if ret.failed() {
                 last_error.take(ret);
                 continue;
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
             had_success = true;
             /* Restore roads. */
             if flags.test(DoCommandFlag::Execute)
@@ -4440,7 +4440,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         self.check_if_authority_allows_new_station(cost, tile, flags);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         /* Check if a valid, buildable airport was chosen for construction */
@@ -4483,20 +4483,20 @@ impl Ctx<'_> {
                 true,
                 true,
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
             crate::landscape_cmd::clear_command(
                 self.command,
                 ret.0,
                 crate::tile_type::TileIndex::from_base(tile_iter.tile),
                 flags,
             );
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
         /* The noise level is the noise from the airport and reduce it to account for the distance to the town center. */
         let (nearest, dist) = self.airport_get_nearest_town(
@@ -4529,7 +4529,7 @@ impl Ctx<'_> {
             road: false,
             error_message: STR_ERROR_MUST_REMOVE_RAILWAY_STATION_FIRST,
         });
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Distant join */
@@ -4545,7 +4545,7 @@ impl Ctx<'_> {
                 StationNaming::STATIONNAMING_HELIPORT
             };
         st = self.build_station_part(ret, st, flags, reuse, airport_area, name_class);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         if !st.is_null()
@@ -4554,7 +4554,7 @@ impl Ctx<'_> {
             return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_AIRPORT);
         }
         for _ in self.airport_tiles(spec, layout, tile) {
-            cost.add_money(crate::company::price(Price::PR_BUILD_STATION_AIRPORT));
+            cost.add_cost(crate::company::price(Price::PR_BUILD_STATION_AIRPORT));
         }
         if !flags.test(DoCommandFlag::Execute) {
             return;
@@ -4604,7 +4604,7 @@ impl Ctx<'_> {
                     TileIndex::from_base(0),
                 );
             }
-            if !cost.ok() {
+            if cost.failed() {
                 return;
             }
         }
@@ -4615,7 +4615,7 @@ impl Ctx<'_> {
             let a = (self.s.aircraft_vehicle)(v);
             from = a.id + 1;
             // `Aircraft::Iterate()`.
-            if v.vehicle_type() != VehicleType::VEH_AIRCRAFT
+            if v.r#type() != VehicleType::VEH_AIRCRAFT
                 || !crate::aircraft::is_normal_aircraft(v.subtype())
             {
                 continue;
@@ -4666,10 +4666,10 @@ impl Ctx<'_> {
                 continue;
             }
             self.command.no_vehicle(ret.0, tile_cur);
-            if !ret.ok() {
+            if ret.failed() {
                 return cost.take(ret);
             }
-            cost.add_money(crate::company::price(Price::PR_CLEAR_STATION_AIRPORT));
+            cost.add_cost(crate::company::price(Price::PR_CLEAR_STATION_AIRPORT));
             if flags.test(DoCommandFlag::Execute) {
                 crate::ground::do_clear_square(tile_cur, self.shared);
                 delete_newgrf_inspect_window(GrfSpecFeature::GSF_AIRPORTTILES, tile_cur.base());
@@ -5029,7 +5029,7 @@ impl Ctx<'_> {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         self.check_if_authority_allows_new_station(cost, tile, flags);
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         // `IsDockBridgeAboveOk`.
@@ -5039,15 +5039,15 @@ impl Ctx<'_> {
             StationType::Dock,
             StationGfx::from_base(direction.to_underlying()),
         );
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         cost.set(crate::company::price(Price::PR_BUILD_STATION_DOCK));
         crate::landscape_cmd::clear_command(self.command, ret.0, tile, flags);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
-        cost.add_money(ret.money());
+        cost.add_cost(ret.get_cost());
         let tile_cur = tile + self.map().tile_offs_by_diag_dir(direction);
         if !world.has_tile_water_ground(tile_cur) || !world.tile_flat(tile_cur) {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
@@ -5060,18 +5060,18 @@ impl Ctx<'_> {
                 GFX_DOCK_BASE_WATER_PART + diag_dir_to_axis(direction).to_underlying(),
             ),
         );
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Get the water class of the water tile before it is cleared.*/
         let wc = world.get_water_class(tile_cur);
         let add_cost = !world.is_water_tile(tile_cur);
         crate::landscape_cmd::clear_command(self.command, ret.0, tile_cur, flags);
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         if add_cost {
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
         }
         let tile_cur = tile_cur + self.map().tile_offs_by_diag_dir(direction);
         if !world.is_tile_type(tile_cur, TileType::MP_WATER) || !world.tile_flat(tile_cur) {
@@ -5094,7 +5094,7 @@ impl Ctx<'_> {
             road: false,
             error_message: STR_ERROR_MUST_REMOVE_RAILWAY_STATION_FIRST,
         });
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         /* Distant join */
@@ -5109,7 +5109,7 @@ impl Ctx<'_> {
             dock_area,
             StationNaming::STATIONNAMING_DOCK,
         );
-        if !ret.ok() {
+        if ret.failed() {
             return cost.take(ret);
         }
         if !flags.test(DoCommandFlag::Execute) {
@@ -5153,15 +5153,15 @@ impl Ctx<'_> {
             let identity = (self.s.aircraft_vehicle)(s);
             from = identity.id + 1;
             /* Find all ships going to our dock. */
-            if s.vehicle_type() != VehicleType::VEH_SHIP
-                || s.current_order().destination().to_station_id() != index
+            if s.r#type() != VehicleType::VEH_SHIP
+                || s.current_order().get_destination().to_station_id() != index
             {
                 continue;
             }
             /* Find ships that are marked as "loading" but are no longer on a
              * docking tile. Force them to leave the station (as they were loading
              * on the removed dock). */
-            if s.current_order().kind() == OrderType::OT_LOADING {
+            if s.current_order().get_type() == OrderType::OT_LOADING {
                 let tile = s.tile();
                 let world = crate::map_func::World::new(self.shared);
                 if !(world.is_docking_tile(tile)
@@ -5173,7 +5173,7 @@ impl Ctx<'_> {
             /* If we no longer have a dock, mark the order as invalid and send
              * the ship to the next order (or, if there is none, make it
              * wander the world). */
-            if s.current_order().kind() == OrderType::OT_GOTO_STATION
+            if s.current_order().get_type() == OrderType::OT_GOTO_STATION
                 && !StationFacilities::from_base((self.world().facilities)(st))
                     .test(StationFacility::Dock)
             {
@@ -5195,7 +5195,7 @@ impl Ctx<'_> {
             self.command
                 .ownership(cost.0, owner, TileIndex::from_base(0));
         }
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         if !crate::map_func::World::new(self.shared).is_dock_tile(tile) {
@@ -5210,10 +5210,10 @@ impl Ctx<'_> {
                 crate::map_func::World::new(self.shared).get_dock_direction(tile1),
             );
         self.command.no_vehicle(cost.0, tile1);
-        if cost.ok() {
+        if cost.succeeded() {
             self.command.no_vehicle(cost.0, tile2);
         }
-        if !cost.ok() {
+        if cost.failed() {
             return;
         }
         if flags.test(DoCommandFlag::Execute) {
@@ -5407,7 +5407,7 @@ impl Ctx<'_> {
             }
             for index in 0..orderlist.len() {
                 let order = orderlist.order(index).view();
-                if order.destination() == station
+                if order.get_destination() == station
                     && (order.is_type(OrderType::OT_GOTO_STATION)
                         || order.is_type(OrderType::OT_GOTO_WAYPOINT))
                 {
@@ -5611,7 +5611,7 @@ impl Ctx<'_> {
                     self.command
                         .ownership(cost.0, tram_owner, TileIndex::from_base(0));
                 }
-                if !cost.ok() {
+                if cost.failed() {
                     return;
                 }
             }
@@ -5638,7 +5638,7 @@ impl Ctx<'_> {
                         town_check: true,
                     },
                 );
-                if !cost.ok() {
+                if cost.failed() {
                     return;
                 }
             } else if road_owner != CompanyID::OWNER_NONE {
@@ -5646,7 +5646,7 @@ impl Ctx<'_> {
                     self.command
                         .ownership(cost.0, road_owner, TileIndex::from_base(0));
                 }
-                if !cost.ok() {
+                if cost.failed() {
                     return;
                 }
             }
@@ -5675,7 +5675,7 @@ impl Ctx<'_> {
             StationType::Truck | StationType::Bus => {
                 if crate::map_func::World::new(self.shared).is_drive_through_stop_tile(tile) {
                     self.can_remove_road_with_stop(cost, tile, flags);
-                    if !cost.ok() {
+                    if cost.failed() {
                         return;
                     }
                 }
@@ -5683,7 +5683,7 @@ impl Ctx<'_> {
             }
             StationType::RoadWaypoint => {
                 self.can_remove_road_with_stop(cost, tile, flags);
-                if cost.ok() {
+                if cost.succeeded() {
                     self.remove_road_waypoint_stop(cost, tile, flags, -1);
                 }
             }
@@ -6054,7 +6054,7 @@ impl Ctx<'_> {
         st: *const BaseStation,
         new_ta: TileArea,
     ) -> TileArea {
-        let cur_ta = self.s.rail_area(st);
+        let cur_ta = self.s.train_station(st);
         let map = self.map();
         /* determine new size of train station region.. */
         let x = map.tile_x(cur_ta.tile).min(map.tile_x(new_ta.tile));

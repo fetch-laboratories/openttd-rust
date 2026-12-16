@@ -1373,7 +1373,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                             {
                                 continue;
                             }
-                            let destination = order.destination();
+                            let destination = order.get_destination();
                             if destination == from_id {
                                 found_from = true;
                                 if found_to {
@@ -1709,7 +1709,7 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
         if !action(part) {
             return false;
         }
-        if part.vehicle_type() == VehicleType::VEH_TRAIN
+        if part.r#type() == VehicleType::VEH_TRAIN
             && crate::ground_vehicle::is_multiheaded(part.subtype())
             && !action(part.other_multiheaded_part().unwrap())
         {
@@ -1721,7 +1721,7 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
             None
         };
     }
-    if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+    if v.r#type() == VehicleType::VEH_AIRCRAFT
         && crate::aircraft::is_normal_aircraft(v.subtype())
     {
         // SAFETY: A normal aircraft always has its shadow as the next part; the original
@@ -1777,7 +1777,7 @@ fn reserve_consist(
         let reserve = if v.is_articulated_part() {
             false
         } else {
-            let kind = v.vehicle_type();
+            let kind = v.r#type();
             (kind != VehicleType::VEH_TRAIN
                 || !crate::ground_vehicle::is_rear_dualheaded(v.subtype()))
                 && (kind != VehicleType::VEH_AIRCRAFT
@@ -1822,7 +1822,7 @@ fn get_load_amount(
     let e = (vehicle.engine)(v);
     let mut load_amount = u32::from(e.info().load_amount());
     /* The default loadamount for mail is 1/4 of the load amount for passengers */
-    let air_mail = v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+    let air_mail = v.r#type() == VehicleType::VEH_AIRCRAFT
         && !crate::aircraft::is_normal_aircraft(v.subtype());
     if air_mail {
         load_amount = ceil_div(load_amount, 4);
@@ -2077,8 +2077,8 @@ fn handle_station_refit(
             new_cargo_type,
             DoCommandFlags::from_element(DoCommandFlag::Execute),
         );
-        let cost = c.refit.cost().money();
-        if c.refit.cost().ok() {
+        let cost = c.refit.cost().get_cost();
+        if c.refit.cost().succeeded() {
             // SAFETY: The loading table's vehicle table is immutable and outlives the entry.
             let vehicles = unsafe { &*l.vehicle };
             let first = v.first();
@@ -2202,7 +2202,7 @@ fn update_load_unload_ticks(
     w: &World,
     l: &Loading,
 ) {
-    if front.vehicle_type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
+    if front.r#type() == VehicleType::VEH_TRAIN && (l.station_length_penalty)() {
         /* Each platform tile is worth 2 rail vehicles. */
         let cached_length = u32::from(front.get_ground_vehicle_cache().cached_total_length());
         let tile = front.tile();
@@ -2225,7 +2225,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let (w, l) = (c.w, c.l);
     let map = crate::map_func::World::new(unsafe { &*w.shared });
     if map.types.assertions() {
-        native_check!(front.current_order().kind() == crate::order_type::OrderType::OT_LOADING);
+        native_check!(front.current_order().get_type() == crate::order_type::OrderType::OT_LOADING);
     }
 
     // SAFETY: The immutable shared vehicle table outlives this entry.
@@ -2264,7 +2264,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if control.ticks != 0 {
         return;
     }
-    if front.vehicle_type() == VehicleType::VEH_TRAIN && {
+    if front.r#type() == VehicleType::VEH_TRAIN && {
         let tile = front.tile();
         let world = crate::map_func::World::new(unsafe { &*w.shared });
         !world.is_tile_type(tile, crate::tile_type::TileType::MP_STATION)
@@ -2445,7 +2445,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         /* As we're loading here the following link can carry the full capacity of the vehicle. */
         v.set_refit_cap(v.cargo_cap());
         /* update stats */
-        let t = match front.vehicle_type() {
+        let t = match front.r#type() {
             VehicleType::VEH_TRAIN | VehicleType::VEH_SHIP => i32::from(front.cached_max_speed()),
             VehicleType::VEH_ROAD => i32::from(front.cached_max_speed()) / 2,
             VehicleType::VEH_AIRCRAFT => {
@@ -2531,7 +2531,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                     unsafe {
                         (&raw mut (*state).fields.time_since_load).write(0);
                         (&raw mut (*state).fields.last_vehicle_type)
-                            .write(v.vehicle_type().to_underlying());
+                            .write(v.r#type().to_underlying());
                     }
                     // SAFETY: The list the load used, which is live; the read ends at once.
                     if unsafe { (*list).total_count() } == 0 {
@@ -2580,7 +2580,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         current = v.next();
     }
     if anything_loaded || anything_unloaded {
-        if front.vehicle_type() == VehicleType::VEH_TRAIN {
+        if front.r#type() == VehicleType::VEH_TRAIN {
             crate::newgrf_station::trigger_station_randomisation(
                 st.base,
                 front.tile(),
@@ -2593,7 +2593,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                 StationAnimationTrigger::VehicleLoads,
                 CargoType::INVALID_CARGO,
             );
-        } else if front.vehicle_type() == VehicleType::VEH_ROAD {
+        } else if front.r#type() == VehicleType::VEH_ROAD {
             crate::newgrf_roadstop::trigger_road_stop_randomisation(
                 st.base,
                 front.tile(),
@@ -2620,7 +2620,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
              * on the vehicle type - the values here are those found in TTDPatch */
             const GRADUAL_LOADING_WAIT_TIME: [i32; 4] = [40, 20, 10, 20];
             new_load_unload_ticks =
-                GRADUAL_LOADING_WAIT_TIME[usize::from(front.vehicle_type().to_underlying())];
+                GRADUAL_LOADING_WAIT_TIME[usize::from(front.r#type().to_underlying())];
         }
         /* We loaded less cargo than possible for all cargo types and it's not full
          * load and we're not supposed to wait any longer: stop loading. */
@@ -2646,7 +2646,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             if OrderLoadType::from_underlying(control.load_type) == OrderLoadType::FullLoadAny {
                 /* if the aircraft carries passengers and is NOT full, then
                  * continue loading, no matter how much mail is in */
-                if (front.vehicle_type() == VehicleType::VEH_AIRCRAFT
+                if (front.r#type() == VehicleType::VEH_AIRCRAFT
                     && is_cargo_in_class(
                         front.cargo_type(vehicle_grf),
                         CargoClasses::from_element(CargoClass::Passengers),
@@ -2703,7 +2703,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     }
     if dirty_vehicle {
         set_window_dirty(
-            get_window_class_for_vehicle_type(front.vehicle_type()),
+            get_window_class_for_vehicle_type(front.r#type()),
             WindowNumber::from(front.owner()),
         );
         let vehicles = unsafe { &*l.vehicle };

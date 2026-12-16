@@ -402,8 +402,8 @@ pub(crate) fn ensure_no_vehicle_on_ground(world: &World, tile: TileIndex) -> Opt
     // Such a message does not affect MP synchronisation.
     let mut it = OnTile::new(world.dimensions, tile);
     while let Some(v) = it.get() {
-        if v.vehicle_type() == VehicleType::VEH_DISASTER
-            || (v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+        if v.r#type() == VehicleType::VEH_DISASTER
+            || (v.r#type() == VehicleType::VEH_AIRCRAFT
                 && AircraftSubType::from_underlying(v.subtype()) == AircraftSubType::AIR_SHADOW)
         {
             it.step();
@@ -414,7 +414,7 @@ pub(crate) fn ensure_no_vehicle_on_ground(world: &World, tile: TileIndex) -> Opt
             continue;
         }
 
-        return Some(v.vehicle_type());
+        return Some(v.r#type());
     }
     None
 }
@@ -434,9 +434,9 @@ pub(crate) fn tunnel_bridge_is_free(
         // Such a message does not affect MP synchronisation.
         let mut it = OnTile::new(map, t);
         while let Some(v) = it.get() {
-            if v.vehicle_type() != VehicleType::VEH_TRAIN
-                && v.vehicle_type() != VehicleType::VEH_ROAD
-                && v.vehicle_type() != VehicleType::VEH_SHIP
+            if v.r#type() != VehicleType::VEH_TRAIN
+                && v.r#type() != VehicleType::VEH_ROAD
+                && v.r#type() != VehicleType::VEH_SHIP
             {
                 it.step();
                 continue;
@@ -445,7 +445,7 @@ pub(crate) fn tunnel_bridge_is_free(
                 it.step();
                 continue;
             }
-            return Some(v.vehicle_type());
+            return Some(v.r#type());
         }
     }
     None
@@ -464,7 +464,7 @@ pub(crate) fn ensure_no_train_on_track_bits(
     // Such a message does not affect MP synchronisation.
     let mut it = OnTile::new(map, tile);
     while let Some(v) = it.get() {
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             it.step();
             continue;
         }
@@ -475,7 +475,7 @@ pub(crate) fn ensure_no_train_on_track_bits(
             continue;
         }
 
-        return Some(v.vehicle_type());
+        return Some(v.r#type());
     }
     None
 }

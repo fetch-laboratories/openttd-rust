@@ -34,7 +34,7 @@ impl Services {
 pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
     let r = s.refit;
     let c = r.common;
-    let kind = first.vehicle_type();
+    let kind = first.r#type();
     if !crate::engine_capabilities::get(r.capabilities, first.engine_type())
         .info()
         .callback_mask()
@@ -92,7 +92,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             }
             VehicleType::VEH_ROAD => {
                 // `RoadVehicle::From(first)`'s type assertion.
-                native_assert!(first.vehicle_type() == VehicleType::VEH_ROAD);
+                native_assert!(first.r#type() == VehicleType::VEH_ROAD);
                 let shell = (s.new_road)();
                 let t = unsafe { vehicle_ref(shell, c.vehicles) };
                 // SAFETY: New and previous records are live through assembly.
@@ -155,7 +155,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         if flip_image {
             (s.flip_image)(v.shell().cast());
         }
-        if v.vehicle_type() == VehicleType::VEH_TRAIN {
+        if v.r#type() == VehicleType::VEH_TRAIN {
             let prob = crate::newgrf_vehicle::test_vehicle_build_probability(
                 c.vehicles.newgrf(),
                 Some(v),

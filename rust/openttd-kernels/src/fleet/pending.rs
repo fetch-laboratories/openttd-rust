@@ -197,12 +197,12 @@ pub(crate) unsafe fn drain(w: &TransactionServices, g: &GroupServices) {
                     return;
                 }
 
-                if res.ok() {
-                    (base.shared.cost_animation)(x, y, z, res.money());
+                if res.succeeded() {
+                    (base.shared.cost_animation)(x, y, z, res.get_cost());
                     return;
                 }
 
-                let mut error_message = res.message();
+                let mut error_message = res.get_error_message();
                 if error_message == STR_ERROR_AUTOREPLACE_NOTHING_TO_DO
                     || error_message == StringID::INVALID_STRING_ID
                 {
