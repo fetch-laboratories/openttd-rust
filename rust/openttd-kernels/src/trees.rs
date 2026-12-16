@@ -573,12 +573,6 @@ fn place_tree_groups(c: &Trees, num_groups: u32) -> bool {
     }
 }
 
-/// `GetTileZ`.
-fn get_tile_z(w: &World, tile: TileIndex) -> i32 {
-    let (x, y) = w.size();
-    w.asserted(move |m| crate::tile_map::get_tile_z(m, tile, x, y))
-}
-
 /// Place a tree at the same height as an existing tree.
 ///
 /// Add a new tree around the given tile which is at the same height or at some offset (2
@@ -604,7 +598,7 @@ fn place_tree_at_same_height(c: &Trees, w: &World, tile: TileIndex, height: i32)
         }
 
         // Not too much height difference
-        if delta(get_tile_z(w, cur_tile), height) > 2 {
+        if delta(w.tile_z(cur_tile), height) > 2 {
             continue;
         }
 
@@ -650,9 +644,9 @@ pub(crate) fn place_trees_randomly(c: &Trees) -> bool {
                 // Place a number of trees based on the tile height.
                 //  This gives a cool effect of multiple trees close together.
                 //  It is almost real life ;)
-                let ht = get_tile_z(&w, tile);
+                let ht = w.tile_z(tile);
                 // The higher we get, the more trees we plant
-                let mut j = get_tile_z(&w, tile) * 2;
+                let mut j = w.tile_z(tile) * 2;
                 // Above snowline more trees!
                 if s.settings().landscape() == LandscapeType::Arctic
                     && ht > i32::from(crate::snow_line::get_snow_line(s))
@@ -1167,7 +1161,7 @@ fn tile_loop_trees_desert(c: &Trees, w: &World, tile: TileIndex, settings: LoopS
 /// `TileLoopTreesAlps`.
 #[allow(clippy::cast_sign_loss, reason = "std::min<uint> of a nonnegative int")]
 fn tile_loop_trees_alps(c: &Trees, w: &World, tile: TileIndex, settings: LoopSettings) {
-    let k = get_tile_z(w, tile) - i32::from(crate::snow_line::get_snow_line(c.s)) + 1;
+    let k = w.tile_z(tile) - i32::from(crate::snow_line::get_snow_line(c.s)) + 1;
 
     if k < 0 {
         match w.asserted(move |m| get_tree_ground(m, tile)) {
