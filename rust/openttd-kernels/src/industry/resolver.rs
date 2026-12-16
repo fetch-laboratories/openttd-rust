@@ -88,8 +88,10 @@ pub struct ResolverServices {
         *mut ShellHandle,
     ) -> *mut crate::newgrf_storage::PersistentStorageArray<256>,
     /// `Industry::psa = psa`.
-    pub set_psa:
-        unsafe extern "C" fn(*mut ShellHandle, *mut crate::newgrf_storage::BasePersistentStorageArray),
+    pub set_psa: unsafe extern "C" fn(
+        *mut ShellHandle,
+        *mut crate::newgrf_storage::BasePersistentStorageArray,
+    ),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -937,7 +939,7 @@ pub(crate) unsafe fn store_psa(
     value: i32,
 ) {
     // SAFETY: the catchment table lives for the process, and the industry for the call.
-    let index = unsafe { ((*(s.shared().station_catchment)()).industry_id)(c.industry.cast()) };
+    let index = unsafe { ((*(s.shared().station_catchment)()).industry_id)(c.industry) };
     if index == IndustryID::Invalid {
         return;
     }
@@ -1067,7 +1069,7 @@ impl ResolverContext {
         let (owner, town, id) = Self::shell(industry, s);
         Self {
             owner,
-            industry: industry.cast(),
+            industry: industry,
             town,
             tile: tile.base(),
             random_bits,
@@ -1085,7 +1087,7 @@ impl ResolverContext {
         let (owner, town, id) = Self::shell(industry, s);
         Self {
             owner,
-            industry: industry.cast(),
+            industry: industry,
             town,
             tile: tile.base(),
             random_bits: 0,
@@ -1218,7 +1220,7 @@ unsafe fn industries_resolver_object_body(
     let grf_prop = unsafe { &(*get_industry_spec(kind)).grf_prop };
     let group = grf_prop.sprite_group(!indus.is_null() && s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
-    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 /// The body of `IndustriesResolverObject`'s constructor, for the C++ object.
 ///
@@ -1248,7 +1250,7 @@ unsafe fn industry_tile_resolver_object_body(
     let grf_prop = unsafe { &(*get_industry_tile_spec(gfx)).grf_prop };
     let group = grf_prop.sprite_group(s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
-    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 /// The body of `IndustryTileResolverObject`'s constructor, for the C++ object.
 ///
@@ -1911,7 +1913,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
             &IndustriesResolverArgs {
                 callback: CallbackID::CBID_INDUSTRY_REFUSE_CARGO,
                 callback_param2: u32::from(parameter),
-                ..IndustriesResolverArgs::new(tile, industry.cast(), kind)
+                ..IndustriesResolverArgs::new(tile, industry, kind)
             },
             RegisterSpan::EMPTY,
         );

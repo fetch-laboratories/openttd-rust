@@ -771,7 +771,7 @@ unsafe fn airport_resolver_object_body(
     let (spec, st) = unsafe { ((*airport_scope).spec, (*airport_scope).st) };
     let group = (s.shared().specs().airport().standard().get_sprite_group)(spec, !st.is_null());
     // SAFETY: The caller's contract; a field-sized store to the record.
-    unsafe { (*ro).root_spritegroup = group.cast() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 
 /// `AirportResolverObject::AirportResolverObject`'s body, for the C++ object's constructor.
@@ -1218,7 +1218,7 @@ unsafe fn airport_tile_resolver_object_body(
         .standard()
         .get_sprite_group)(ats, !st.is_null());
     // SAFETY: The caller's contract; a field-sized store to the record.
-    unsafe { (*ro).root_spritegroup = group.cast() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 
 /// `AirportTileResolverObject::AirportTileResolverObject`, for the C++ object's constructor,

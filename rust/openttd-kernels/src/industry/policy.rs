@@ -62,7 +62,11 @@ fn can_cargo_service_industry(
 /// Here, 'can service' means that they have trains and stations close enough
 /// to the industry with the right cargo type and the right orders (ie has the
 /// technical means).
-pub(super) fn servicing(shell: *mut crate::industry::tile::ShellHandle, ind: *mut Industry, s: &Services) -> Servicing {
+pub(super) fn servicing(
+    shell: *mut crate::industry::tile::ShellHandle,
+    ind: *mut Industry,
+    s: &Services,
+) -> Servicing {
     if unsafe { (*super::stations_near(ind)).entries().is_empty() } {
         return Servicing::Nobody; // No stations found at all => nobody services
     }
@@ -237,7 +241,7 @@ pub(super) fn advertise(ind: *mut crate::industry::tile::ShellHandle, s: &Servic
     let catchment = crate::station::Ctx::from_shared(s.shared());
     let ind_spc =
         crate::industrytype::get_industry_spec(crate::industry_type::IndustryType::from_base(
-            unsafe { (*(catchment.c.industry_owner)(ind.cast())).metadata.kind },
+            unsafe { (*(catchment.c.industry_owner)(ind)).metadata.kind },
         ));
     let index = super::industry_index(ind, s);
     let (text, name) = unsafe { ((*ind_spc).new_industry_text, (*ind_spc).name) };

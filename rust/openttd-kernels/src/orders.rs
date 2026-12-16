@@ -527,7 +527,8 @@ pub struct Leaves {
     /// The `Vector` owner of a live `OrderBackup` shell.
     pub backup_vector: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Vector,
     /// `new OrderBackup(v, user)`, whose constructor runs this file's body.
-    pub create_backup: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, user: u32) -> *mut NativeOrderBackup,
+    pub create_backup:
+        unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, user: u32) -> *mut NativeOrderBackup,
     /// `delete ob`.
     pub delete_backup: unsafe extern "C" fn(*mut NativeOrderBackup),
     /// `delete list`.
@@ -545,15 +546,19 @@ pub struct Leaves {
     /// `ob->name.clear()`.
     pub backup_clear_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
     /// `ob->name`'s bytes.
-    pub backup_name: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
+    pub backup_name:
+        unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
     /// `ob->service_interval`.
     pub backup_service_interval: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> u16,
     /// `ob->name = v->name`.
-    pub backup_set_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
+    pub backup_set_name:
+        unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
     /// `ob->service_interval = interval`.
-    pub backup_set_service_interval: unsafe extern "C" fn(backup: *mut NativeOrderBackup, interval: u16),
+    pub backup_set_service_interval:
+        unsafe extern "C" fn(backup: *mut NativeOrderBackup, interval: u16),
     /// `v->name = ob->name`.
-    pub vehicle_set_name: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, backup: *const NativeOrderBackup),
+    pub vehicle_set_name:
+        unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, backup: *const NativeOrderBackup),
 
     // Lookups still stored in C++ pools (#634, #638).
     /// `BaseStation::GetIfValid(index)`, null where invalid.
@@ -565,8 +570,10 @@ pub struct Leaves {
     /// `OrderList::DebugCheckSanity()`, under `WITH_ASSERT`.
     pub debug_check_sanity: unsafe extern "C" fn(list: *mut NativeOrderList),
     /// `GetVehicleCannotUseStationReason(v, st)`.
-    pub get_vehicle_cannot_use_station_reason:
-        unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, st: *const crate::station::BaseStation) -> u32,
+    pub get_vehicle_cannot_use_station_reason: unsafe extern "C" fn(
+        v: *mut OpenTTDVehicleShell,
+        st: *const crate::station::BaseStation,
+    ) -> u32,
     /// `InvalidateVehicleOrder(v, data)`.
     pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
 
@@ -6673,7 +6680,11 @@ pub extern "C" fn openttd_rust_order_distance(
 /// `OrderList::Initialize`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_init(list: *mut NativeOrderList, v: VehicleRef, s: &'static Leaves) {
+pub extern "C" fn openttd_rust_list_init(
+    list: *mut NativeOrderList,
+    v: VehicleRef,
+    s: &'static Leaves,
+) {
     OrderListRef::of(list, s).initialize(v, s);
 }
 /// `OrderList::RecalculateTimetableDuration`.

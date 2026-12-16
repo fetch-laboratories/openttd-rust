@@ -84,9 +84,14 @@ pub struct ConstructionServices {
 }
 /// `PopulateStationsNearby`: populate an industry's list of nearby stations, and the
 /// stations' lists of nearby industries.
-fn populate(industry: *mut crate::industry::tile::ShellHandle, id: IndustryID, owner: *mut Industry, s: &Services) {
+fn populate(
+    industry: *mut crate::industry::tile::ShellHandle,
+    id: IndustryID,
+    owner: *mut Industry,
+    s: &Services,
+) {
     let cc = crate::station::Ctx::from_shared(s.shared());
-    let shell = industry.cast::<crate::industry::tile::ShellHandle>();
+    let shell = industry;
     let neutral = (cc.c.industry_neutral)(shell);
     if !neutral.is_null() && !(s.shared().station_serve_neutral)() {
         // Industry has a neutral station. Use it and ignore any other nearby stations.
@@ -131,7 +136,7 @@ fn industry_callback(
             callback_param2: param2,
             ..super::resolver::IndustriesResolverArgs::new(
                 TileIndex::INVALID_TILE,
-                industry.cast(),
+                industry,
                 super::industry_type(owner),
             )
         },

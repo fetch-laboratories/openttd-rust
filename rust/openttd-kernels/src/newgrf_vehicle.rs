@@ -2334,13 +2334,10 @@ unsafe fn vehicle_resolver_object_body(
                 Some(v) => v.cargo_type(s),
                 None => CargoGRFFileProps::SG_PURCHASE,
             };
-            set_root(
-                crate::newgrf_commons::get_first_sprite_group_of(
-                    [cargo, CargoGRFFileProps::SG_DEFAULT],
-                    |cargo| e.grf_prop().get_sprite_group(cargo).cast(),
-                )
-                .cast(),
-            );
+            set_root(crate::newgrf_commons::get_first_sprite_group_of(
+                [cargo, CargoGRFFileProps::SG_DEFAULT],
+                |cargo| e.grf_prop().get_sprite_group(cargo),
+            ));
         }
     }
 }

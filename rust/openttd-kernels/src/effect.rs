@@ -901,7 +901,12 @@ fn shell_or_null(v: Option<EffectVehicle>) -> *mut crate::vehicle_base::OpenTTDV
 /// `CreateEffectVehicle`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_effect_create(x: i32, y: i32, z: i32, r#type: u8) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
+pub extern "C" fn openttd_rust_effect_create(
+    x: i32,
+    y: i32,
+    z: i32,
+    r#type: u8,
+) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
     shell_or_null(create_effect_vehicle(
         x,
         y,
@@ -1328,7 +1333,7 @@ mod tests {
         }));
         openttd_rust_effect_bind(creation);
         let v = create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).unwrap();
-        assert_eq!(v.shell(), shell.cast());
+        assert_eq!(v.shell(), shell);
         v.set_animation_state(0xBEEF);
         v.set_animation_substate(0xA5);
         // SAFETY: The owner the allocation returned, live for the rest of the test.

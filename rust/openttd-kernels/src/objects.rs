@@ -3077,7 +3077,7 @@ pub unsafe extern "C" fn openttd_rust_object_debug_id(scope: *const ObjectScope)
 fn object_resolver_object_body(ro: &mut ResolverObject, spec: *const ObjectSpec, obj: *mut Object) {
     let shared = table(services().shared);
     let group = (shared.specs().object().standard().get_sprite_group)(spec, !obj.is_null());
-    ro.root_spritegroup = group.cast();
+    ro.root_spritegroup = group;
 }
 
 /// The body of `ObjectResolverObject`'s constructor, for the C++ object.

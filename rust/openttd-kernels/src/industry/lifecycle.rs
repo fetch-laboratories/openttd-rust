@@ -39,7 +39,8 @@ pub struct RandomisationSpec {
 }
 #[repr(C)]
 pub struct LifecycleServices {
-    pub neutral_station: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut super::StationHandle,
+    pub neutral_station:
+        unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut super::StationHandle,
     pub cleanup_tile: unsafe extern "C" fn(u32) -> CleanupTile,
     pub restoration: *const crate::water::RestorationServices,
     pub clear_docking: unsafe extern "C" fn(u32),
@@ -219,7 +220,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
     // SAFETY: Live industry owner; the visits mutate only station delivery lists.
     unsafe {
         crate::station::for_each_station(super::stations_near(owner), |near| {
-            crate::station::remove_industry_to_deliver((c.c.owner)(near.station), industry.cast());
+            crate::station::remove_industry_to_deliver((c.c.owner)(near.station), industry);
         });
     }
 }
@@ -249,7 +250,7 @@ unsafe fn do_trigger_industry_tile_randomisation(
             ..super::resolver::IndustryTileResolverArgs::new(
                 IndustryGfx::from_base(spec.gfx),
                 tile,
-                ind.cast(),
+                ind,
             )
         },
     );

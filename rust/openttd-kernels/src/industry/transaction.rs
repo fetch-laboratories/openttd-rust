@@ -796,7 +796,7 @@ impl Engine<'_> {
             };
             unsafe {
                 super::do_create_new_industry(
-                    allocation.shell.cast(),
+                    allocation.shell,
                     allocation.owner,
                     &request,
                     self.context,
@@ -833,13 +833,13 @@ unsafe extern "C" fn location_visit(context: *mut c_void, shell: *mut ShellHandl
         u32::MAX,
     );
     unsafe {
-        (e.c.set_town)(shell.cast(), town);
+        (e.c.set_town)(shell, town);
         (*owner).metadata.random = candidate.initial_random_bits;
         (*owner).metadata.founder = candidate.founder.base();
     }
     let r = e.s.resolver();
     // ind.psa = nullptr
-    unsafe { (r.set_psa)(shell.cast(), ptr::null_mut()) };
+    unsafe { (r.set_psa)(shell, ptr::null_mut()) };
 
     let mut object = super::resolver::IndustriesResolverObject::new(
         r,
@@ -1186,7 +1186,7 @@ pub(crate) unsafe fn cmd_build_industry(
         }
     }
     if flags.test(DoCommandFlag::Execute) && !ind.is_null() && !e.editor() {
-        super::advertise(ind.cast(), e.s);
+        super::advertise(ind, e.s);
     }
     let construction = unsafe {
         super::get_construction_cost(

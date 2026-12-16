@@ -370,7 +370,7 @@ impl Handle {
     }
     /// The native shell of this train part.
     pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        VehicleRef::shell_from_record(self.record).cast()
+        VehicleRef::shell_from_record(self.record)
     }
 
     /// `Train::flags`.

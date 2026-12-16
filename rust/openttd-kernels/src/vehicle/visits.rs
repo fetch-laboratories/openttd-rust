@@ -1045,7 +1045,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     let st = (s.station.station)(v.last_station_visited().base());
     cancel_reservation(v, StationID::Invalid, st.native, s);
     // SAFETY: The live station's queue owner; the vehicle shell is its key.
-    unsafe { crate::station_service::loading_vehicles_remove(st.state, v.shell().cast()) };
+    unsafe { crate::station_service::loading_vehicles_remove(st.state, v.shell()) };
 
     (s.hide_filling_percent)(v);
     v.set_trip_occupancy(s, percent_filled(v, None, s) as i8);

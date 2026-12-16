@@ -1115,7 +1115,7 @@ mod controller {
                 crate::station_service::loading_vehicles_value(
                     crate::station_service::loading_vehicles_begin(bay_owners.station)
                 ),
-                shell().cast()
+                shell()
             );
         }
         assert_eq!(take(), Vec::new());
@@ -1383,7 +1383,7 @@ mod controller {
         // SAFETY: The fixture's live record and its fresh order owner.
         unsafe {
             (*f.record).orders = orders;
-            (*f.record).shell = shell().cast();
+            (*f.record).shell = shell();
             (*f.record).consist = crate::orders::openttd_rust_consist_new();
         }
         BUS.set(true);

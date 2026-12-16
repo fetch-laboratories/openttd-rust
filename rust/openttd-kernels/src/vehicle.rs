@@ -40,7 +40,7 @@ impl VehicleRef {
     /// The record's native shell, the context its untyped services take.
     #[allow(unsafe_code)]
     pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        crate::raw_field::read_field!(self.0.as_ptr(), shell).cast()
+        crate::raw_field::read_field!(self.0.as_ptr(), shell)
     }
 
     /// The handle of a non-null record.
@@ -50,8 +50,10 @@ impl VehicleRef {
     }
 
     /// The native shell of a record, or null for a null record.
-    pub(crate) fn shell_from_record(record: *mut VehicleRecord) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
-        NonNull::new(record).map_or(std::ptr::null_mut(), |record| Self(record).shell().cast())
+    pub(crate) fn shell_from_record(
+        record: *mut VehicleRecord,
+    ) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
+        NonNull::new(record).map_or(std::ptr::null_mut(), |record| Self(record).shell())
     }
 
     /// The record of a native shell.
@@ -100,7 +102,8 @@ pub struct VehicleServices {
     /// `Vehicle::profit_last_year`.
     pub profit_last_year: extern "C" fn(VehicleRef) -> i64,
     /// The record of a native shell.
-    pub record_from_shell: extern "C" fn(*mut crate::vehicle_base::OpenTTDVehicleShell) -> *mut VehicleRecord,
+    pub record_from_shell:
+        extern "C" fn(*mut crate::vehicle_base::OpenTTDVehicleShell) -> *mut VehicleRecord,
     /// `v->cargo_subtype = subtype`.
     pub set_cargo_subtype: extern "C" fn(VehicleRef, u8),
     /// `v->cargo_type = cargo`.

@@ -856,7 +856,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
                     callback_param2: parameter,
                     ..resolver::IndustriesResolverArgs::new(
                         unsafe { location_tile(owner) },
-                        i.cast(),
+                        i,
                         industry_type(owner),
                     )
                 },
@@ -996,7 +996,7 @@ unsafe fn transport_industry_goods(
                 .wrapping_add(cw as u16);
         }
         let c = catchment.get_or_insert_with(|| crate::station::Ctx::from_shared(s.shared()));
-        let source = crate::source_type::Source::industry((c.c.industry_id)(i.cast()));
+        let source = crate::source_type::Source::industry((c.c.industry_id)(i));
         // SAFETY: Live owner; the station set is re-read between observations.
         let am = unsafe {
             crate::station::move_goods_to_station(
@@ -1159,7 +1159,7 @@ fn change_industry_production(
                 callback_param2: random,
                 ..resolver::IndustriesResolverArgs::new(
                     unsafe { location_tile(owner) },
-                    i.cast(),
+                    i,
                     industry_type(owner),
                 )
             },
@@ -1482,12 +1482,12 @@ pub(super) fn servicing_news_type(servicing: Servicing) -> NewsType {
 }
 /// `i->index` of a live industry.
 pub(crate) fn industry_index(shell: *mut ShellHandle, svc: &Services) -> IndustryID {
-    (crate::station::Ctx::from_shared(svc.shared()).c.industry_id)(shell.cast())
+    (crate::station::Ctx::from_shared(svc.shared()).c.industry_id)(shell)
 }
 /// `i->town->index` of a live industry.
 pub(crate) fn town_index(shell: *mut ShellHandle, svc: &Services) -> crate::town_type::TownID {
     let resolver = svc.resolver();
-    resolver::index(resolver.town(shell.cast()), resolver)
+    resolver::index(resolver.town(shell), resolver)
 }
 /// Original `ReportNewsProductionChangeIndustry`: report news that industry production has
 /// changed significantly. `percent` is the percentage of change (>0 means increase, <0 means
@@ -2232,9 +2232,9 @@ pub(crate) unsafe fn trigger_industry_production(
         || cbm.test(IndustryCallbackMask::Production256Ticks)
     {
         if cbm.test(IndustryCallbackMask::ProductionCargoArrival) {
-            industry_production_callback(shell.cast(), owner, 0, services);
+            industry_production_callback(shell, owner, 0, services);
         } else {
-            unsafe { (services.set_dirty)(shell.cast()) };
+            unsafe { (services.set_dirty)(shell) };
         }
     } else {
         for ita in 0..accepted_count(owner) {
@@ -2262,7 +2262,7 @@ pub(crate) unsafe fn trigger_industry_production(
     }
     unsafe {
         trigger_industry_randomisation(
-            shell.cast(),
+            shell,
             owner,
             id,
             IndustryRandomTrigger::CargoReceived,
@@ -3830,7 +3830,12 @@ mod production_policy_tests {
     }
     /// The fields of the borrowed spec the corpus sets: its behaviour, file and default and
     /// purchase groups.
-    type CorpusSpec = (u32, *const c_void, *const crate::newgrf_spritegroup::SpriteGroup, *const crate::newgrf_spritegroup::SpriteGroup);
+    type CorpusSpec = (
+        u32,
+        *const c_void,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+    );
     /// Replace the borrowed spec's corpus fields in place; return the previous ones and the
     /// spec's name.
     #[allow(

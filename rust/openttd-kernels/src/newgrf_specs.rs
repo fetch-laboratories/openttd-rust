@@ -59,7 +59,8 @@ pub struct StandardServices<S> {
     /// `grf_prop.SetSpriteGroup` for default/purchase bindings.
     pub set_sprite_group: extern "C" fn(*mut S, u8, *const crate::newgrf_spritegroup::SpriteGroup),
     /// `grf_prop.GetSpriteGroup(entity_exists)`.
-    pub get_sprite_group: extern "C" fn(*const S, bool) -> *const crate::newgrf_spritegroup::SpriteGroup,
+    pub get_sprite_group:
+        extern "C" fn(*const S, bool) -> *const crate::newgrf_spritegroup::SpriteGroup,
 }
 
 /// Leaves of specs carrying `SubstituteGRFFileProps` and an `enabled` flag.
@@ -205,7 +206,10 @@ spec_tables! {
 #[cfg(test)]
 pub(crate) fn house_test_specs(
     grffile: extern "C" fn(*const HouseSpec) -> *const crate::newgrf::GRFFile,
-    get_sprite_group: extern "C" fn(*const HouseSpec, bool) -> *const crate::newgrf_spritegroup::SpriteGroup,
+    get_sprite_group: extern "C" fn(
+        *const HouseSpec,
+        bool,
+    ) -> *const crate::newgrf_spritegroup::SpriteGroup,
 ) -> &'static Specs {
     use crate::test_tables::{unreachable1, unreachable2, unreachable3};
     let standard = Box::leak(Box::new(StandardServices {

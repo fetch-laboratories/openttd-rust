@@ -78,7 +78,8 @@ pub struct Services {
     pub shared: *const crate::services::Services,
     pub town: *const crate::town::Leaves,
     pub industry: *const crate::industry::Services,
-    pub industry_owner: extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut crate::industry::Industry,
+    pub industry_owner:
+        extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut crate::industry::Industry,
     pub industry_id: extern "C" fn(*mut crate::industry::tile::ShellHandle) -> u16,
     pub next_industry: extern "C" fn(u32) -> u32,
     pub has_source_flag: extern "C" fn(Source, PartOfSubsidy) -> bool,

@@ -338,7 +338,7 @@ impl StandardGrfProps for HouseSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().house();
-        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group);
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().house().set_grf_file)(spec, grffile.as_ptr());
@@ -361,7 +361,7 @@ impl StandardGrfProps for AirportSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().airport();
-        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group);
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().airport().set_grf_file)(spec, grffile.as_ptr());
@@ -384,7 +384,7 @@ impl StandardGrfProps for AirportTileSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().airport_tile();
-        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group);
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().airport_tile().set_grf_file)(spec, grffile.as_ptr());
@@ -407,7 +407,7 @@ impl StandardGrfProps for ObjectSpec {
         group: *const SpriteGroup,
     ) {
         let table = s.shared().specs().object();
-        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group.cast());
+        (table.standard().set_sprite_group)(spec, index.to_underlying() as u8, group);
     }
     fn set_grf_file(s: &Services, spec: *mut Self, grffile: GRFFileRef<'_>) {
         (s.shared().specs().object().set_grf_file)(spec, grffile.as_ptr());
@@ -537,7 +537,7 @@ impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RailSpec> {
                 cur_grffile(self.s),
                 local_id,
                 cid,
-                group.cast(),
+                group,
             );
         }
     }
@@ -549,7 +549,7 @@ impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RailSpec> {
                 self.s.stations,
                 cur_grffile(self.s),
                 local_id,
-                group.cast(),
+                group,
             );
         }
     }
@@ -565,7 +565,7 @@ impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RoadSpec> {
                 cur_grffile(self.s),
                 local_id,
                 cid,
-                group.cast(),
+                group,
             );
         }
     }
@@ -577,7 +577,7 @@ impl MapSpriteGroupHandler for CargoTypeMapSpriteGroupHandler<'_, RoadSpec> {
                 self.s.stations,
                 cur_grffile(self.s),
                 local_id,
-                group.cast(),
+                group,
             );
         }
     }
@@ -859,11 +859,7 @@ pub(crate) fn feature_map_sprite_group(
             feature.to_underlying()
         );
 
-        add_generic_callback(
-            feature,
-            cur_grffile(s).as_ptr(),
-            spritegroup(groupid).cast(),
-        );
+        add_generic_callback(feature, cur_grffile(s).as_ptr(), spritegroup(groupid));
         return Ok(());
     }
 

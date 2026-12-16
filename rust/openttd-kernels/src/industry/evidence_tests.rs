@@ -165,7 +165,7 @@ extern "C" fn toffee_offset(frame: u8) -> u8 {
 }
 extern "C" fn tile_industry(_: u32) -> TileIndustry {
     TileIndustry {
-        shell: shell().cast(),
+        shell: shell(),
         owner: with(|w| w.owner) as *mut Industry,
     }
 }
@@ -177,7 +177,7 @@ extern "C" fn industry_by_id(index: IndustryID) -> *mut ShellHandle {
     if with(|w| w.builtin) {
         record([12, 2, 0, 0]);
     }
-    shell().cast()
+    shell()
 }
 /// The fixture's industry `Industry::index`.
 extern "C" fn industry_id(_: *mut ShellHandle) -> IndustryID {
@@ -229,7 +229,7 @@ unsafe extern "C" fn resolver_group(
         let (random, parameter) = unsafe { ((*ro).callback_param1, (*ro).callback_param2) };
         // The callback resolves the root of the spec the trigger passed: the tile spec of the
         // gfx the fixture's gfx leaf answers for the tile.
-        assert_eq!(group.cast(), root(tile as u16), "the tile's own spec");
+        assert_eq!(group, root(tile as u16), "the tile's own spec");
         record([5, tile, random, parameter]);
         return ResolverResult::Monostate.into();
     }

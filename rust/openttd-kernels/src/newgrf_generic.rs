@@ -333,7 +333,7 @@ unsafe fn get_generic_callback_result(
         // SAFETY: The caller's contract.
         let result = unsafe {
             (*object).base.grffile = it.file;
-            (*object).base.root_spritegroup = it.group.cast();
+            (*object).base.root_spritegroup = it.group;
             // Set callback param based on GRF version.
             (*object).base.callback_param1 = if file.grf_version() >= 8 {
                 param1_grfv8
