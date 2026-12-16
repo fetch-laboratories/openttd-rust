@@ -19,7 +19,7 @@ impl crate::map_func::World<'_> {
     /// `GetIndustryIndex`. Requires `IsTileType(t, MP_INDUSTRY)`.
     #[inline]
     pub(crate) fn get_industry_index(&self, t: TileIndex) -> IndustryID {
-        self.asserted(|m| get_industry_index(m, t))
+        self.asserted(move |m| get_industry_index(m, t))
     }
 }
 /// `GetIndustryGfx`: get the industry graphics ID for the given industry tile.

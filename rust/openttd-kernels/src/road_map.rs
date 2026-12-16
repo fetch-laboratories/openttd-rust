@@ -249,7 +249,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_road_tile_type(&self, t: TileIndex) -> RoadTileType {
-        self.asserted(|m| get_road_tile_type(m, t))
+        self.asserted(move |m| get_road_tile_type(m, t))
     }
 
     /// `IsNormalRoad`: return whether a tile is a normal road. Requires
@@ -257,14 +257,14 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn is_normal_road(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_normal_road(m, t))
+        self.asserted(move |m| is_normal_road(m, t))
     }
 
     /// `IsNormalRoadTile`: return whether a tile is a normal road tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn is_normal_road_tile(&self, t: TileIndex) -> bool {
-        self.asserted(|m| crate::tile_map::get_tile_type(m, t)) == TileType::MP_ROAD
+        self.asserted(move |m| crate::tile_map::get_tile_type(m, t)) == TileType::MP_ROAD
             && self.is_normal_road(t)
     }
 
@@ -303,7 +303,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_road_bits(&self, t: TileIndex, rtt: RoadTramType) -> RoadBits {
-        self.asserted(|m| get_road_bits(m, t, rtt))
+        self.asserted(move |m| get_road_bits(m, t, rtt))
     }
 
     /// `GetAllRoadBits`: get all set `RoadBits` on the given tile.
@@ -317,13 +317,13 @@ impl World<'_> {
     /// `GetRoadTypeRoad`. Requires `MayHaveRoad(t)`.
     #[inline]
     pub(crate) fn get_road_type_road(&self, t: TileIndex) -> RoadType {
-        self.asserted(|m| get_road_type_road(m, t))
+        self.asserted(move |m| get_road_type_road(m, t))
     }
 
     /// `GetRoadTypeTram`. Requires `MayHaveRoad(t)`.
     #[inline]
     pub(crate) fn get_road_type_tram(&self, t: TileIndex) -> RoadType {
-        self.asserted(|m| get_road_type_tram(m, t))
+        self.asserted(move |m| get_road_type_tram(m, t))
     }
 
     /// `HasRoadTypeTram`.
@@ -336,13 +336,13 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_road_type(&self, t: TileIndex, rtt: RoadTramType) -> RoadType {
-        self.asserted(|m| get_road_type(m, t, rtt))
+        self.asserted(move |m| get_road_type(m, t, rtt))
     }
 
     /// `MayHaveRoad` (`road.cpp`): return whether a tile type may have road on it.
     #[inline]
     pub(crate) fn may_have_road(&self, t: TileIndex) -> bool {
-        self.asserted(|m| may_have_road(m, t))
+        self.asserted(move |m| may_have_road(m, t))
     }
 
     /// `GetPresentRoadTypes`: get the present road types of a tile.
@@ -364,7 +364,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn has_tile_road_type(&self, t: TileIndex, rtt: RoadTramType) -> bool {
-        self.asserted(|m| has_tile_road_type(m, t, rtt))
+        self.asserted(move |m| has_tile_road_type(m, t, rtt))
     }
 
     /// `HasTileAnyRoadType`: check if a tile has one of the specified road types.
@@ -441,7 +441,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_disallowed_road_directions(&self, t: TileIndex) -> DisallowedRoadDirections {
-        self.asserted(|m| get_disallowed_road_directions(m, t))
+        self.asserted(move |m| get_disallowed_road_directions(m, t))
     }
 
     /// `GetCrossingRoadAxis`: get the road axis of a level crossing. Requires
@@ -522,14 +522,14 @@ impl World<'_> {
     /// `GetRoadside`: get the decorations of a road.
     #[inline]
     pub(crate) fn get_roadside(&self, tile: TileIndex) -> Roadside {
-        self.asserted(|m| get_roadside(m, tile))
+        self.asserted(move |m| get_roadside(m, tile))
     }
 
     /// `HasRoadWorks`: check if a tile has road works.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn has_road_works(&self, t: TileIndex) -> bool {
-        self.asserted(|m| has_road_works(m, t))
+        self.asserted(move |m| has_road_works(m, t))
     }
 
     /// `GetRoadDepotDirection`: get the direction of the exit of a road depot. Requires
@@ -538,7 +538,7 @@ impl World<'_> {
     #[inline(always)]
     pub(crate) fn get_road_depot_direction(&self, t: TileIndex) -> DiagDirection {
         native_assert!(self.assertions() => self.is_road_depot(t));
-        DiagDirection::from_underlying(gb_u8(self.asserted(|m| m.m5(t)), 0, 2))
+        DiagDirection::from_underlying(gb_u8(self.asserted(move |m| m.m5(t)), 0, 2))
     }
 }
 

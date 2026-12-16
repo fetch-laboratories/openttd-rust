@@ -106,7 +106,7 @@ impl World<'_> {
     /// waypoint or depot).
     #[inline]
     pub(crate) fn get_rail_tile_type(&self, t: TileIndex) -> RailTileType {
-        self.asserted(|m| {
+        self.asserted(move |m| {
             Some(RailTileType(gb(
                 u32::from(m.require_type(t, TileType::MP_RAILWAY)?.m5()),
                 6,
@@ -270,7 +270,7 @@ impl World<'_> {
     /// `GetRailGroundType`: get the ground type for rail tiles.
     #[inline]
     pub(crate) fn get_rail_ground_type(&self, t: TileIndex) -> RailGroundType {
-        self.asserted(|m| get_rail_ground_type(m, t))
+        self.asserted(move |m| get_rail_ground_type(m, t))
     }
 }
 

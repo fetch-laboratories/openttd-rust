@@ -1011,7 +1011,7 @@ impl Context<'_> {
             TransportType::TRANSPORT_ROAD => {
                 if self
                     .world
-                    .asserted(|m| crate::station_map::is_any_road_stop(m, tile))
+                    .asserted(move |m| crate::station_map::is_any_road_stop(m, tile))
                 {
                     let rtt = RoadTramType::from_underlying(sub_mode != 0);
                     if !self.has_tile_road_type(tile, rtt) {
@@ -1372,7 +1372,7 @@ impl MovementServices {
                 && !is_reversing_road_trackdir(Trackdir::from_underlying(state))
                 && unsafe { crate::road::frame(rv) } == 0
                 && World::new(self.shared())
-                    .asserted(|m| crate::station_map::is_station_road_stop(m, tile))
+                    .asserted(move |m| crate::station_map::is_station_road_stop(m, tile))
                 && v.is_front_engine()
             {
                 /* Attempt to allocate a parking bay in a road stop */

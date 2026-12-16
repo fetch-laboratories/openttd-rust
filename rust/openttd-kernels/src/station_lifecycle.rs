@@ -410,7 +410,9 @@ pub(crate) unsafe fn tile_loop_station(
             CargoType::INVALID_CARGO,
         );
     };
-    match m.asserted(s.shared, |m| crate::station_map::get_station_type(m, tile)) {
+    match m.asserted(s.shared, move |m| {
+        crate::station_map::get_station_type(m, tile)
+    }) {
         StationType::Airport => {
             crate::newgrf_airport::trigger_airport_tile_animation(
                 (crate::newgrf_station::stations(s.shared).as_station)(st),
@@ -447,7 +449,7 @@ pub(crate) unsafe fn tile_loop_station(
         StationType::Truck | StationType::Bus => trigger_road_stop_animation(),
         StationType::RoadWaypoint => {
             let on_snow_or_desert = || {
-                m.asserted(s.shared, |m| {
+                m.asserted(s.shared, move |m| {
                     crate::station_map::is_road_waypoint_on_snow_or_desert(m, tile)
                 })
             };
@@ -465,7 +467,7 @@ pub(crate) unsafe fn tile_loop_station(
                 _ => false,
             };
             if change {
-                m.asserted(s.shared, |m| {
+                m.asserted(s.shared, move |m| {
                     crate::station_map::toggle_road_waypoint_on_snow_or_desert(m, tile)
                 });
                 (s.shared.mark_dirty)(tile.base());
@@ -482,11 +484,11 @@ pub(crate) unsafe fn tile_loop_station(
             } else {
                 Roadside::Paved
             };
-            let cur_rs = m.asserted(s.shared, |m| {
+            let cur_rs = m.asserted(s.shared, move |m| {
                 crate::station_map::get_road_waypoint_roadside(m, tile)
             });
             if new_rs != cur_rs {
-                m.asserted(s.shared, |m| {
+                m.asserted(s.shared, move |m| {
                     crate::station_map::set_road_waypoint_roadside(
                         m,
                         tile,

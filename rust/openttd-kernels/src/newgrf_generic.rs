@@ -510,7 +510,7 @@ fn ambient_sound_effect_callback(tile: TileIndex) {
 
     let tile_type = || {
         u32::from(
-            map.asserted(|m| crate::tile_map::get_tile_type(m, tile))
+            map.asserted(move |m| crate::tile_map::get_tile_type(m, tile))
                 .to_underlying(),
         )
     };

@@ -874,7 +874,7 @@ pub(crate) fn convert_rail_types(shared: &Shared, map: &RailMapServices, count: 
             TileType::MP_STATION if w.has_station_rail(t) => convert(t, w.get_rail_type(t)),
 
             TileType::MP_TUNNELBRIDGE
-                if w.asserted(|m| {
+                if w.asserted(move |m| {
                     crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, t)
                 }) == TransportType::TRANSPORT_RAIL =>
             {
@@ -1191,12 +1191,14 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
 
             // Each guard's tile type has no other arm, so a failed guard reaches `_`, as the
             // original's `break` does.
-            TileType::MP_STATION if w.asserted(|m| crate::station_map::is_any_road_stop(m, t)) => {
+            TileType::MP_STATION
+                if w.asserted(move |m| crate::station_map::is_any_road_stop(m, t)) =>
+            {
                 convert(t);
             }
 
             TileType::MP_TUNNELBRIDGE
-                if w.asserted(|m| {
+                if w.asserted(move |m| {
                     crate::tunnelbridge_map::get_tunnel_bridge_transport_type(m, t)
                 }) == TransportType::TRANSPORT_ROAD =>
             {

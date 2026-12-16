@@ -2474,10 +2474,10 @@ impl<'a> Game<'a> {
                     {
                         /* So, keep 'our' state */
                         dir = Trackdir::from_underlying(v.state());
-                    } else if self
-                        .world()
-                        .asserted(|m| crate::station_map::is_station_road_stop(m, v.v.tile()))
-                    {
+                    } else if self.world().asserted({
+                        let vehicle_tile = v.v.tile();
+                        move |m| crate::station_map::is_station_road_stop(m, vehicle_tile)
+                    }) {
                         /* We're not continuing our drive through road stop, so leave. */
                         // SAFETY: A live front owner; no owner access spans the stop update.
                         unsafe { crate::road_stop::leave_vehicle(self.ss, v.v, v.s.as_ptr()) };

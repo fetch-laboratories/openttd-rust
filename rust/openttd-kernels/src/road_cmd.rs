@@ -2636,7 +2636,7 @@ impl<'a> Ctx<'a> {
                     TileType::MP_STATION => {
                         if !self
                             .world
-                            .asserted(|m| crate::station_map::is_any_road_stop(m, tile))
+                            .asserted(move |m| crate::station_map::is_any_road_stop(m, tile))
                         {
                             break 'next;
                         }

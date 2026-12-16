@@ -276,7 +276,7 @@ impl<'a> Ctx<'a> {
     }
     /// `GetTropicZone`.
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
-        self.world.asserted(|m| get_tropic_zone(m, tile))
+        self.world.asserted(move |m| get_tropic_zone(m, tile))
     }
     /// `SetTropicZone`.
     fn set_tropic_zone(&self, tile: TileIndex, kind: TropicZone) {

@@ -945,7 +945,8 @@ pub(crate) fn remove_road_station(w: &World<'_>, tile: TileIndex) -> RoadStopTyp
     if !enforce_precondition(w.is_tile_type(tile, TileType::MP_STATION)) {
         return RoadStopType::End;
     }
-    if !enforce_precondition(w.asserted(|m| crate::station_map::is_station_road_stop(m, tile))) {
+    if !enforce_precondition(w.asserted(move |m| crate::station_map::is_station_road_stop(m, tile)))
+    {
         return RoadStopType::End;
     }
 

@@ -289,16 +289,20 @@ impl TileTypeAccess {
     /// reporting reader, each source assertion reported through the native policy, where
     /// `shared` has a movement table; a reader whose table has none keeps the
     /// `live map scalar` panic, as `World::kind`'s does.
+    ///
+    /// `read` owns its captures (`'static`) and is copied into the retry, so a caller's
+    /// locals stay in registers on the successful path instead of being stored for a
+    /// reference the out-of-line retry would take.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn asserted<T>(
         &self,
         shared: &crate::services::Services,
-        read: impl Fn(&TileTypeAccess) -> Option<T>,
+        read: impl Fn(&TileTypeAccess) -> Option<T> + Copy + 'static,
     ) -> T {
         match read(self) {
             Some(value) => value,
-            None => self.asserted_retry(shared, &read),
+            None => self.asserted_retry(shared, read),
         }
     }
     /// [`Self::asserted`]'s retry, kept out of line so that each reader inlines only its
@@ -308,7 +312,7 @@ impl TileTypeAccess {
     pub(crate) fn asserted_retry<T>(
         &self,
         shared: &crate::services::Services,
-        read: &dyn Fn(&TileTypeAccess) -> Option<T>,
+        read: impl FnOnce(&TileTypeAccess) -> Option<T>,
     ) -> T {
         (!shared.movement.is_null())
             .then(|| self.with_native_assert(read))
@@ -364,19 +368,23 @@ impl crate::map_func::World<'_> {
         (self.dimensions.size_x(), self.size_y())
     }
     /// Run a header helper with the entry's reporting reader at each source assertion.
+    /// `read` owns its captures, as [`TileTypeAccess::asserted`]'s does.
     #[allow(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn asserted<T>(&self, read: impl Fn(&TileTypeAccess) -> Option<T>) -> T {
+    pub(crate) fn asserted<T>(
+        &self,
+        read: impl Fn(&TileTypeAccess) -> Option<T> + Copy + 'static,
+    ) -> T {
         match read(&self.types) {
             Some(value) => value,
-            None => self.asserted_retry(&read),
+            None => self.asserted_retry(read),
         }
     }
     /// [`Self::asserted`]'s retry, out of line: it reads whether the shared table has a
     /// movement table only after a failed read.
     #[cold]
     #[inline(never)]
-    fn asserted_retry<T>(&self, read: &dyn Fn(&TileTypeAccess) -> Option<T>) -> T {
+    fn asserted_retry<T>(&self, read: impl FnOnce(&TileTypeAccess) -> Option<T>) -> T {
         self.types.asserted_retry(self.shared, read)
     }
     /// `GetTilePixelSlope`.
@@ -384,14 +392,14 @@ impl crate::map_func::World<'_> {
     #[inline(always)]
     pub(crate) fn tile_pixel_slope(&self, t: TileIndex) -> (Slope, i32) {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_pixel_slope(m, t, x, y))
+        self.asserted(move |m| get_tile_pixel_slope(m, t, x, y))
     }
     /// `GetTilePixelSlopeOutsideMap`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope_outside_map(&self, x: i32, y: i32) -> (Slope, i32) {
         let (width, height) = self.size();
-        self.asserted(|m| get_tile_pixel_slope_outside_map(m, x, y, width, height))
+        self.asserted(move |m| get_tile_pixel_slope_outside_map(m, x, y, width, height))
     }
     /// `GetTileSlopeZ`.
     #[allow(clippy::inline_always)]
@@ -423,19 +431,19 @@ impl crate::map_func::World<'_> {
     #[inline(never)]
     fn tile_slope_z_outside(&self, t: TileIndex) -> (Slope, i32) {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_slope_z(m, t, x, y))
+        self.asserted(move |m| get_tile_slope_z(m, t, x, y))
     }
     /// `GetTileZ`.
     #[inline]
     pub(crate) fn tile_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_z(m, t, x, y))
+        self.asserted(move |m| get_tile_z(m, t, x, y))
     }
     /// `GetTileMaxZ`.
     #[inline]
     pub(crate) fn tile_max_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_max_z(m, t, x, y))
+        self.asserted(move |m| get_tile_max_z(m, t, x, y))
     }
     /// `GetTileSlope`.
     #[allow(clippy::inline_always)]
@@ -445,20 +453,20 @@ impl crate::map_func::World<'_> {
     }
     /// `IsValidTile`: checks if a tile is valid, i.e. inside the map and not a void tile.
     pub(crate) fn is_valid_tile(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_valid_tile(m, t, m.count()))
+        self.asserted(move |m| is_valid_tile(m, t, m.count()))
     }
     /// `IsTileFlat` without the height output.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_flat(&self, t: TileIndex) -> bool {
         let (x, y) = self.size();
-        self.asserted(|m| is_tile_flat(m, t, x, y))
+        self.asserted(move |m| is_tile_flat(m, t, x, y))
     }
     /// `IsTileFlat(tile, &h)`: the tile's height if it is flat, else `None`.
     #[inline]
     pub(crate) fn tile_flat_height(&self, t: TileIndex) -> Option<i32> {
         let (x, y) = self.size();
-        let (flat, height) = self.asserted(|m| is_tile_flat_height(m, t, x, y));
+        let (flat, height) = self.asserted(move |m| is_tile_flat_height(m, t, x, y));
         flat.then_some(height)
     }
     /// `GetTileMaxPixelZ`.
@@ -466,7 +474,7 @@ impl crate::map_func::World<'_> {
     #[inline(always)]
     pub(crate) fn tile_max_pixel_z(&self, t: TileIndex) -> i32 {
         let (x, y) = self.size();
-        self.asserted(|m| get_tile_max_pixel_z(m, t, x, y))
+        self.asserted(move |m| get_tile_max_pixel_z(m, t, x, y))
     }
 }
 
@@ -707,7 +715,7 @@ mod tests {
     /// `GetTropicZone` through the entry's assertion handler: past the map it asserts
     /// `tile < Map::Size()` once, then reads the bits.
     fn tropic_zone(w: &World<'_>, t: u32) -> [i32; 2] {
-        let zone = w.asserted(|m| super::get_tropic_zone(m, TileIndex::from_base(t)));
+        let zone = w.asserted(move |m| super::get_tropic_zone(m, TileIndex::from_base(t)));
         [zone.to_underlying().into(), 0]
     }
 

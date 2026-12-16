@@ -518,7 +518,7 @@ impl<'a> CYapfRoad<'a> {
                 }
 
                 TileType::MP_STATION => {
-                    if self.world.asserted(|m| is_road_waypoint(m, tile)) {
+                    if self.world.asserted(move |m| is_road_waypoint(m, tile)) {
                         return cost;
                     }
 
@@ -760,7 +760,7 @@ impl<'a> CYapfRoad<'a> {
         if self.dest_station != StationID::INVALID {
             return self.world.kind(tile) == TileType::MP_STATION
                 && self.world.get_station_index(tile) == self.dest_station
-                && (self.station_type == self.world.asserted(|m| get_station_type(m, tile)))
+                && (self.station_type == self.world.asserted(move |m| get_station_type(m, tile)))
                 && (self.non_artic || self.world.is_drive_through_stop_tile(tile));
         }
 

@@ -229,21 +229,21 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_water_tile_type(&self, t: TileIndex) -> WaterTileType {
-        self.asserted(|m| get_water_tile_type(m, t))
+        self.asserted(move |m| get_water_tile_type(m, t))
     }
 
     /// `HasTileWaterClass`: checks whether the tile has an waterclass associated.
     /// You can then subsequently call `GetWaterClass`.
     #[inline]
     pub(crate) fn has_tile_water_class(&self, t: TileIndex) -> bool {
-        self.asserted(|m| has_tile_water_class(m, t))
+        self.asserted(move |m| has_tile_water_class(m, t))
     }
 
     /// `GetWaterClass`: get the water class at a tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn get_water_class(&self, t: TileIndex) -> WaterClass {
-        self.asserted(|m| get_water_class(m, t))
+        self.asserted(move |m| get_water_class(m, t))
     }
 
     /// `IsTileOnWater`: tests if the tile was built on water.
@@ -255,25 +255,25 @@ impl World<'_> {
     /// `IsWater`: is it a plain water tile?
     #[inline]
     pub(crate) fn is_water(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_water(m, t))
+        self.asserted(move |m| is_water(m, t))
     }
 
     /// `IsSea`: is it a sea water tile?
     #[inline]
     pub(crate) fn is_sea(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_sea(m, t))
+        self.asserted(move |m| is_sea(m, t))
     }
 
     /// `IsCanal`: is it a canal tile?
     #[inline]
     pub(crate) fn is_canal(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_canal(m, t))
+        self.asserted(move |m| is_canal(m, t))
     }
 
     /// `IsRiver`: is it a river water tile?
     #[inline]
     pub(crate) fn is_river(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_river(m, t))
+        self.asserted(move |m| is_river(m, t))
     }
 
     /// `IsWaterTile`: is it a water tile with plain water?
@@ -285,7 +285,7 @@ impl World<'_> {
     /// `IsCoast`: is it a coast tile?
     #[inline]
     pub(crate) fn is_coast(&self, t: TileIndex) -> bool {
-        self.asserted(|m| is_coast(m, t))
+        self.asserted(move |m| is_coast(m, t))
     }
 
     /// `IsCoastTile`: is it a coast tile?

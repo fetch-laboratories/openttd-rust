@@ -446,7 +446,7 @@ impl<'a> Ctx<'a> {
     /// `SetRoadside`.
     fn set_roadside(&self, tile: TileIndex, s: Roadside) {
         self.world
-            .asserted(|m| crate::road_map::set_roadside(m, tile, s));
+            .asserted(move |m| crate::road_map::set_roadside(m, tile, s));
     }
     /// `CheckOwnership(owner, tile)` into `out`.
     fn check_ownership(&self, out: Cost<'_>, owner: Owner, tile: TileIndex) {

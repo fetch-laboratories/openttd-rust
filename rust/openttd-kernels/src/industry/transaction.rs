@@ -170,7 +170,7 @@ impl Engine<'_> {
     }
     fn tropic_zone(&self, tile: TileIndex) -> TropicZone {
         crate::map_func::World::new(self.s.shared())
-            .asserted(|m| crate::tile_map::get_tropic_zone(m, tile))
+            .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
     }
     fn editor(&self) -> bool {
         (self.g.environment.editor)()
