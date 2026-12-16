@@ -15,7 +15,7 @@ use crate::animated_tile_map::AnimatedTileState;
 use crate::framerate_type::{PerformanceAccumulator, PerformanceElement};
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 use crate::tile_cmd::may_animate_tile;
 use crate::tile_type::{TileIndex, TileType};
 use crate::{
@@ -260,7 +260,7 @@ pub(crate) fn animate_tile(a: &Services, map: &World<'_>, tile: TileIndex) {
         TileType::MP_OBJECT => crate::objects::animate_tile_object(tile),
         TileType::MP_STATION => crate::station_lifecycle::animate_tile_station(map, tile),
         // `assert(proc != nullptr)`: no other tile type has an animation proc.
-        kind => native_check!(crate::tile_cmd::has_animate_tile_proc(kind)),
+        kind => native_assert!(crate::tile_cmd::has_animate_tile_proc(kind)),
     }
 }
 

@@ -10,7 +10,7 @@
 //! policy; valid inputs cross no boundary and asserts-off keeps the original computation.
 //! No Rust debug/release assertion setting is consulted.
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, DiagDirections, DirDiff, Direction};
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 
 /// `IsValidDiagDirection`: checks if an integer value is a valid `DiagDirection`.
 pub fn is_valid_diag_direction(d: DiagDirection) -> bool {
@@ -26,19 +26,19 @@ pub fn is_valid_axis(d: Axis) -> bool {
 }
 /// `IsDiagonalDirection`: checks if a given `Direction` is diagonal.
 pub fn is_diagonal_direction(dir: Direction) -> bool {
-    native_check!(is_valid_direction(dir));
+    native_assert!(is_valid_direction(dir));
     (dir.to_underlying() & 1) != 0
 }
 /// `ReverseDir`: return the reverse of a direction.
 pub fn reverse_dir(d: Direction) -> Direction {
-    native_check!(is_valid_direction(d));
+    native_assert!(is_valid_direction(d));
     Direction::from_underlying(4 ^ d.to_underlying())
 }
 /// `DirDifference`: calculate the difference between two directions; how the
 /// second direction drifts of the first one.
 pub fn dir_difference(d0: Direction, d1: Direction) -> DirDiff {
-    native_check!(is_valid_direction(d0));
-    native_check!(is_valid_direction(d1));
+    native_assert!(is_valid_direction(d0));
+    native_assert!(is_valid_direction(d1));
     /* Cast to uint so compiler can use bitmask. If the difference is negative
      * and we used int instead of uint, further "+ 8" would have to be added. */
     DirDiff::from_underlying(
@@ -59,7 +59,7 @@ pub const fn change_dir_diff(d: DirDiff, delta: DirDiff) -> DirDiff {
 /// This functions returns a new direction of the given direction
 /// which is rotated by the given difference.
 pub fn change_dir(d: Direction, delta: DirDiff) -> Direction {
-    native_check!(is_valid_direction(d));
+    native_assert!(is_valid_direction(d));
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
     Direction::from_underlying(
         ((u32::from(d.to_underlying()) + u32::from(delta.to_underlying())) % 8) as u8,
@@ -67,7 +67,7 @@ pub fn change_dir(d: Direction, delta: DirDiff) -> Direction {
 }
 /// `ReverseDiagDir`: returns the reverse direction of the given `DiagDirection`.
 pub fn reverse_diag_dir(d: DiagDirection) -> DiagDirection {
-    native_check!(is_valid_diag_direction(d));
+    native_assert!(is_valid_diag_direction(d));
     DiagDirection::from_underlying(2 ^ d.to_underlying())
 }
 /// `ChangeDiagDir`: applies a difference on a `DiagDirection`.
@@ -75,7 +75,7 @@ pub fn reverse_diag_dir(d: DiagDirection) -> DiagDirection {
 /// This function applies a difference on a `DiagDirection` and returns
 /// the new `DiagDirection`.
 pub fn change_diag_dir(d: DiagDirection, delta: DiagDirDiff) -> DiagDirection {
-    native_check!(is_valid_diag_direction(d));
+    native_assert!(is_valid_diag_direction(d));
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
     DiagDirection::from_underlying(
         ((u32::from(d.to_underlying()) + u32::from(delta.to_underlying())) % 4) as u8,
@@ -84,8 +84,8 @@ pub fn change_diag_dir(d: DiagDirection, delta: DiagDirDiff) -> DiagDirection {
 /// `DiagDirDifference`: calculate the difference between two `DiagDirection` values; how
 /// the second direction drifts of the first one.
 pub fn diag_dir_difference(d0: DiagDirection, d1: DiagDirection) -> DiagDirDiff {
-    native_check!(is_valid_diag_direction(d0));
-    native_check!(is_valid_diag_direction(d1));
+    native_assert!(is_valid_diag_direction(d0));
+    native_assert!(is_valid_diag_direction(d1));
     /* Cast to uint so compiler can use bitmask. Result can never be negative. */
     DiagDirDiff::from_underlying(
         (u32::from(d0.to_underlying()).wrapping_sub(u32::from(d1.to_underlying())) % 4) as u8,
@@ -97,7 +97,7 @@ pub fn diag_dir_difference(d0: DiagDirection, d1: DiagDirection) -> DiagDirDiff 
 /// the 4-way `DiagDirection`. If the direction cannot be mapped its
 /// "rounded clockwise". So `DIR_N` becomes `DIAGDIR_NE`.
 pub fn dir_to_diag_dir(dir: Direction) -> DiagDirection {
-    native_check!(is_valid_direction(dir));
+    native_assert!(is_valid_direction(dir));
     DiagDirection::from_underlying(dir.to_underlying() >> 1)
 }
 /// `DiagDirToDir`: convert a `DiagDirection` to a `Direction`.
@@ -106,7 +106,7 @@ pub fn dir_to_diag_dir(dir: Direction) -> DiagDirection {
 /// to the 8-way `Direction`. As 4-way are less than 8-way not all
 /// possible directions can be calculated.
 pub fn diag_dir_to_dir(dir: DiagDirection) -> Direction {
-    native_check!(is_valid_diag_direction(dir));
+    native_assert!(is_valid_diag_direction(dir));
     Direction::from_underlying(dir.to_underlying().wrapping_mul(2).wrapping_add(1))
 }
 /// `XYNSToDiagDir`: convert an axis and a flag for north/south into a `DiagDirection`.
@@ -116,7 +116,7 @@ pub fn diag_dir_to_dir(dir: DiagDirection) -> Direction {
     reason = "XYNSToDiagDir's (DiagDirection) cast of the promoted uint"
 )]
 pub fn xyns_to_diag_dir(xy: Axis, ns: u32) -> DiagDirection {
-    native_check!(is_valid_axis(xy));
+    native_assert!(is_valid_axis(xy));
     // `(DiagDirection)(xy * 3 ^ ns * 2)`, in the promoted `uint`.
     DiagDirection::from_underlying(
         (u32::from(xy.to_underlying()).wrapping_mul(3) ^ ns.wrapping_mul(2)) as u8,
@@ -126,7 +126,7 @@ pub fn xyns_to_diag_dir(xy: Axis, ns: u32) -> DiagDirection {
 ///
 /// This is basically the not-operator for the axis.
 pub fn other_axis(a: Axis) -> Axis {
-    native_check!(is_valid_axis(a));
+    native_assert!(is_valid_axis(a));
     Axis::from_underlying(a.to_underlying() ^ 1)
 }
 /// `DiagDirToAxis`: convert a `DiagDirection` to the axis.
@@ -135,7 +135,7 @@ pub fn other_axis(a: Axis) -> Axis {
 /// `DiagDirection`. The axis X belongs to the `DiagDirection`
 /// north-east and south-west.
 pub fn diag_dir_to_axis(d: DiagDirection) -> Axis {
-    native_check!(is_valid_diag_direction(d));
+    native_assert!(is_valid_diag_direction(d));
     Axis::from_underlying(d.to_underlying() & 1)
 }
 /// `AxisToDiagDir`: converts an `Axis` to a `DiagDirection`.
@@ -145,7 +145,7 @@ pub fn diag_dir_to_axis(d: DiagDirection) -> Axis {
 /// this function returns the one which points to south,
 /// either south-west (on X axis) or south-east (on Y axis).
 pub fn axis_to_diag_dir(a: Axis) -> DiagDirection {
-    native_check!(is_valid_axis(a));
+    native_assert!(is_valid_axis(a));
     DiagDirection::from_underlying(2_u8.wrapping_sub(a.to_underlying()))
 }
 /// `AxisToDiagDirs`: converts an `Axis` to `DiagDirections`.
@@ -153,7 +153,7 @@ pub fn axis_to_diag_dir(a: Axis) -> DiagDirection {
 /// This function returns both `DiagDirections` which
 /// belong to the axis.
 pub fn axis_to_diag_dirs(a: Axis) -> DiagDirections {
-    native_check!(is_valid_axis(a));
+    native_assert!(is_valid_axis(a));
     if a == Axis::AXIS_X {
         DiagDirections::from_element(DiagDirection::DIAGDIR_NE)
             | DiagDirections::from_element(DiagDirection::DIAGDIR_SW)

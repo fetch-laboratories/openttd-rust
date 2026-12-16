@@ -187,7 +187,6 @@ pub(crate) use native_assert;
 /// An `assert(EXPR)` whose predicate the Rust evaluates in every build: only a failure
 /// crosses, with this site, and the native entry applies the build's policy to it.
 /// - `native_check!(EXPR)` crosses on every failure;
-/// - `native_check!(POLICY => EXPR)` evaluates `EXPR`, then crosses only under `POLICY`;
 /// - `native_check!(in READER, EXPR)` is a map reader's check: it yields `None` where the
 ///   reader does not report, so that the caller probes or retries.
 macro_rules! native_check {
@@ -197,12 +196,6 @@ macro_rules! native_check {
             $crate::services_assert::assertion_site!($predicate),
         )
     };
-    ($policy:expr => $predicate:expr $(,)?) => {{
-        let holds = $predicate;
-        if $policy && !holds {
-            $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
-        }
-    }};
     ($predicate:expr $(,)?) => {
         if !($predicate) {
             $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
@@ -693,13 +686,12 @@ mod tests {
         );
     }
 
-    /// Test 5: the gated forms. `native_check!(POLICY => EXPR)` evaluates with the gate off and
-    /// does not cross; `native_assert!(POLICY => EXPR)` does not evaluate. With the gate on,
-    /// both cross.
+    /// Test 5: the gated form. `native_assert!(POLICY => EXPR)` does not evaluate with the
+    /// gate off, and crosses with the gate on.
     #[test]
-    fn gated_forms_keep_their_evaluation_and_their_gate() {
+    fn gated_form_evaluates_only_under_its_gate() {
         if super::isolate_test_record(
-            "services_assert::tests::gated_forms_keep_their_evaluation_and_their_gate",
+            "services_assert::tests::gated_form_evaluates_only_under_its_gate",
         ) {
             return;
         }
@@ -708,13 +700,10 @@ mod tests {
             evaluated.set(evaluated.get() + 1);
             false
         };
-        native_check!(false => fails());
-        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
         native_assert!(false => fails());
-        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
-        native_check!(true => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (0, 0));
         native_assert!(true => fails());
-        assert_eq!((evaluated.get(), super::failure_count()), (3, 2));
+        assert_eq!((evaluated.get(), super::failure_count()), (1, 1));
     }
 
     /// `NOT_REACHED` reports its Rust caller's file and line to the bound slot (#997).

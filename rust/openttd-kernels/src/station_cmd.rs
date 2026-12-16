@@ -5114,7 +5114,7 @@ impl Ctx<'_> {
     /// `FindDockLandPart`: find the part of a dock that is land-based.
     fn find_dock_land_part(&self, t: TileIndex) -> TileIndex {
         let world = crate::map_func::World::new(self.shared);
-        native_check!(world.is_dock_tile(t));
+        native_assert!(world.is_dock_tile(t));
         let gfx = world.get_station_gfx(t);
         if gfx.base() < GFX_DOCK_BASE_WATER_PART {
             return t;

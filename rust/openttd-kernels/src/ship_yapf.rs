@@ -663,8 +663,8 @@ impl<'v> CYapfShip<'v> {
     #[inline]
     fn curve_cost(&self, td1: Trackdir, td2: Trackdir) -> i32 {
         let v = self.v();
-        native_check!(is_valid_trackdir(td1));
-        native_check!(is_valid_trackdir(td2));
+        native_assert!(is_valid_trackdir(td1));
+        native_assert!(is_valid_trackdir(td2));
 
         if has_trackdir(trackdir_crosses_trackdirs(td1), td2) {
             /* 90-deg curve penalty. */
@@ -1033,7 +1033,7 @@ pub(crate) fn choose_ship_track(
             }
             node = parent;
         }
-        native_check!(items[node].key.tile == TileIndex::from_base(v.input.tile));
+        native_assert!(items[node].key.tile == TileIndex::from_base(v.input.tile));
 
         /* Return INVALID_TRACKDIR to trigger a ship reversal if that is the best option. */
         *best_origin_dir = items[node].key.td;
@@ -1450,7 +1450,7 @@ pub(crate) fn find_water_region_path(
         }
     }
 
-    native_check!(!path.is_empty());
+    native_assert!(!path.is_empty());
     path
 }
 

@@ -27,7 +27,7 @@
 use crate::bitmath_func::{gb, has_bit};
 use crate::debug::debug;
 use crate::game_state::GameState;
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use std::ffi::c_void;
 
@@ -661,7 +661,7 @@ fn write_simple_gamma(i: usize) {
             if i >= 1 << 21 {
                 if i >= 1 << 28 {
                     // We can only support 32 bits for now.
-                    native_check!(u32::try_from(i).is_ok());
+                    native_assert!(u32::try_from(i).is_ok());
                     write_byte(0xF0);
                     write_byte((i >> 24) as u8);
                 } else {
@@ -704,7 +704,7 @@ fn iterate_array(services: &OpenTTDSaveLoadServices) -> Result<i32, OpenTTDRustS
     loop {
         let mut length = read_simple_gamma(services)?;
         if length == 0 {
-            native_check!(!shared(|s| s.expect_table_header));
+            native_assert!(!shared(|s| s.expect_table_header));
             shared(|s| s.next_offs = 0);
             return Ok(-1);
         }
@@ -770,7 +770,7 @@ fn skip_array(services: &OpenTTDSaveLoadServices) -> Status {
 /// array. This lets us load an object or an array of arbitrary size.
 fn set_length(services: &OpenTTDSaveLoadServices, length: usize) {
     let (action, need_length) = shared(|s| (s.action, s.need_length));
-    native_check!(SaveLoadAction(action) == SaveLoadAction::SLA_SAVE);
+    native_assert!(SaveLoadAction(action) == SaveLoadAction::SLA_SAVE);
 
     match NeedLength(need_length) {
         NeedLength::NL_WANTLENGTH => {
@@ -969,19 +969,19 @@ unsafe fn save_load_conv(
             // Write the value to the file and check if its value is in the desired range.
             match file_type(conv) {
                 VarTypes::SLE_FILE_I8 => {
-                    native_check!((-128..=127).contains(&x));
+                    native_assert!((-128..=127).contains(&x));
                     write_byte(x as u8);
                 }
                 VarTypes::SLE_FILE_U8 => {
-                    native_check!((0..=255).contains(&x));
+                    native_assert!((0..=255).contains(&x));
                     write_byte(x as u8);
                 }
                 VarTypes::SLE_FILE_I16 => {
-                    native_check!((-32768..=32767).contains(&x));
+                    native_assert!((-32768..=32767).contains(&x));
                     write_uint16(x as u16);
                 }
                 VarTypes::SLE_FILE_STRINGID | VarTypes::SLE_FILE_U16 => {
-                    native_check!((0..=65535).contains(&x));
+                    native_assert!((0..=65535).contains(&x));
                     write_uint16(x as u16);
                 }
                 VarTypes::SLE_FILE_I32 | VarTypes::SLE_FILE_U32 => write_uint32(x as u32),
@@ -1196,7 +1196,7 @@ fn reference_to_int(
     obj: *const c_void,
     rt: SLRefType,
 ) -> usize {
-    native_check!(action() == SaveLoadAction::SLA_SAVE);
+    native_assert!(action() == SaveLoadAction::SLA_SAVE);
 
     if obj.is_null() {
         return 0;
@@ -1233,7 +1233,7 @@ fn int_to_reference(
     mut index: usize,
     mut rt: SLRefType,
 ) -> Result<*mut c_void, OpenTTDRustSaveLoadStatus> {
-    native_check!(action() == SaveLoadAction::SLA_PTRS);
+    native_assert!(action() == SaveLoadAction::SLA_PTRS);
 
     // Record references follow the vehicle encoding, then resolve to the shell's record.
     let record = matches!(
@@ -1499,7 +1499,7 @@ fn get_struct_list_length(
 
 /// `SlAutolength`.
 fn autolength(services: &OpenTTDSaveLoadServices, proc_: *const c_void, arg: i32) -> Status {
-    native_check!(action() == SaveLoadAction::SLA_SAVE);
+    native_assert!(action() == SaveLoadAction::SLA_SAVE);
 
     // Tell it to calculate the length.
     shared(|s| {

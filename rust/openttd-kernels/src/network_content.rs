@@ -23,7 +23,7 @@ use crate::network_config::{
 use crate::network_tcp::{self as tcp, NetworkTCPSocketHandler, Packet};
 use crate::packet::{self, State as PacketState};
 use crate::services::ByteSpan;
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::string_services::append;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
@@ -807,7 +807,7 @@ fn on_failure(s: &Services) {
 }
 
 fn on_receive_data(s: &Services, data: &[u8], has_data: bool) {
-    native_check!(!has_data || !data.is_empty());
+    native_assert!(!has_data || !data.is_empty());
     /* Ignore any latent data coming from a connection we closed. */
     let index = with(|c| c.http_response_index);
     if index == -2 {

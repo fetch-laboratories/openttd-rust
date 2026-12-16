@@ -9,7 +9,9 @@
 #![allow(unsafe_code)]
 use crate::direction_type::{Axis, DiagDirection, Direction};
 use crate::map_type::{TileIndexDiff, TileIndexDiffC};
-use crate::services_assert::{Site, native_check};
+#[cfg(any(feature = "native-debug", test))]
+use crate::services_assert::native_check;
+use crate::services_assert::{Site, native_assert};
 use crate::tile_type::{TileIndex, TileType};
 use std::panic::Location;
 
@@ -252,7 +254,7 @@ impl Map {
     #[must_use]
     #[inline]
     pub fn offs_by_axis(self, axis: Axis) -> TileIndexDiff {
-        native_check!(crate::direction_func::is_valid_axis(axis));
+        native_assert!(crate::direction_func::is_valid_axis(axis));
         self.to_tile_index_diff(TILEOFFS_BY_AXIS[usize::from(axis.to_underlying())])
     }
     /// `DiagdirBetweenTiles`: direction from `from` towards `to`, or invalid
@@ -417,14 +419,14 @@ const TILEOFFS_BY_DIR: [TileIndexDiffC; Direction::DIR_END.to_underlying() as us
 #[must_use]
 #[inline]
 pub fn tile_index_diff_c_by_diag_dir(dir: DiagDirection) -> TileIndexDiffC {
-    native_check!(crate::direction_func::is_valid_diag_direction(dir));
+    native_assert!(crate::direction_func::is_valid_diag_direction(dir));
     TILEOFFS_BY_DIAGDIR[usize::from(dir.to_underlying())]
 }
 /// `TileIndexDiffCByDir`: returns the `TileIndexDiffC` offset from a `Direction`.
 #[must_use]
 #[inline]
 pub fn tile_index_diff_c_by_dir(dir: Direction) -> TileIndexDiffC {
-    native_check!(crate::direction_func::is_valid_direction(dir));
+    native_assert!(crate::direction_func::is_valid_direction(dir));
     TILEOFFS_BY_DIR[usize::from(dir.to_underlying())]
 }
 

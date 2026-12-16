@@ -58,7 +58,7 @@ use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::native_assert;
 use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
@@ -2724,10 +2724,8 @@ impl Engine<'_> {
         house: HouseID,
         c: HouseConstruction,
     ) {
-        native_check!(
-            self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile)
-                .success
-        );
+        let cc = self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile);
+        native_assert!(cc.success);
         let class = (self.leaves.house_class)(house);
         // SAFETY: Entry resolved the live town once. Count borrows end here,
         // before map writes or callbacks can reenter and mutate the owner.

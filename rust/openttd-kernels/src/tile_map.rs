@@ -525,7 +525,7 @@ impl crate::map_func::World<'_> {
 pub(crate) fn tile_height_in(w: &crate::map_func::World<'_>, t: TileIndex) -> u32 {
     tile_height(&w.types, t).map_or_else(
         || {
-            native_check!(t < w.types.count());
+            native_assert!(t < w.types.count());
             0
         },
         |height| height as u32,
@@ -538,7 +538,7 @@ pub(crate) fn is_inner_tile(
     t: TileIndex,
     freeform_edges: impl FnOnce() -> bool,
 ) -> bool {
-    native_check!(t < w.types.count());
+    native_assert!(t < w.types.count());
     let map = w.dimensions;
     let x = map.tile_x(t);
     let y = map.tile_y(t);
@@ -549,7 +549,7 @@ pub(crate) fn is_inner_tile(
 /// `SetTileHeight`.
 #[allow(clippy::cast_possible_truncation)] // `tile.height() = height` stores the low byte.
 pub(crate) fn set_tile_height(w: &crate::map_func::World<'_>, t: TileIndex, height: u32) {
-    native_check!(t < w.types.count());
+    native_assert!(t < w.types.count());
     native_check!(height <= crate::tile_type::MAX_TILE_HEIGHT);
     let _ = w.types.set_height(t, height as u8);
 }
@@ -561,7 +561,7 @@ pub(crate) fn set_tile_type(
     kind: TileType,
     freeform_edges: impl FnOnce() -> bool,
 ) {
-    native_check!(t < w.types.count());
+    native_assert!(t < w.types.count());
     /* VOID tiles (and no others) are exactly allowed at the lower left and right
      * edges of the map. If _settings_game.construction.freeform_edges is true,
      * the upper edges of the map are also VOID tiles. */

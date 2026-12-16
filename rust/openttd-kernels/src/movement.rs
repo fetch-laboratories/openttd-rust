@@ -34,7 +34,7 @@ use crate::road_map::RoadTileType;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType};
 use crate::roadveh::{RVC_DEPOT_STOP_FRAME, RoadVehicleStates};
 use crate::services::{FoundationSlope, Services};
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 use crate::slope_func::{
     flattening_foundation, get_highest_slope_corner, halftile_foundation,
     is_slope_with_one_corner_raised, is_slope_with_three_corners_raised, is_steep_slope,
@@ -1230,7 +1230,7 @@ impl MovementServices {
         } else if FRACTCOORDS_ENTER[usize::from(dir.to_underlying())] == fract_coord {
             /* Entering depot. */
             w::hit(w::MOVE_TRAIN_DEPOT_ENTER_0 + usize::from(dir.to_underlying()));
-            native_check!(diag_dir_to_dir(reverse_diag_dir(dir)) == direction);
+            native_assert!(diag_dir_to_dir(reverse_diag_dir(dir)) == direction);
             h.train.set_track(TrackBits::TRACK_BIT_DEPOT);
             v.set_hidden(true);
             v.set_direction(reverse_dir(direction));
@@ -1488,7 +1488,7 @@ impl MovementServices {
                     /* We're at the tunnel exit ?? */
                     v.set_tile(tile);
                     t.set_track(diag_dir_to_diag_track_bits(vdir));
-                    native_check!(t.track() != TrackBits::TRACK_BIT_NONE);
+                    native_assert!(t.track() != TrackBits::TRACK_BIT_NONE);
                     w::hit(w::MOVE_TRAIN_TUNNEL_EXIT);
                     w::hit(w::MOVE_TRAIN_TUNNEL_EXIT_0 + usize::from(dir.to_underlying()));
                     v.set_hidden(false);
@@ -1507,7 +1507,7 @@ impl MovementServices {
                     if frame == visibility_frame {
                         w::hit(w::MOVE_ROAD_TUNNEL_ENTER);
                         /* Frame should be equal to the next frame number in the RV's movement */
-                        native_check!(
+                        native_assert!(
                             i32::from(frame) == i32::from(unsafe { crate::road::frame(rv) }) + 1
                         );
                         v.set_tile(tile);

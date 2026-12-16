@@ -11,7 +11,7 @@ use crate::direction_func::{is_valid_axis, is_valid_diag_direction};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::Price;
 use crate::road_type::{RoadBits, RoadType};
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::native_assert;
 
 /// `IsValidRoadBits`: whether the given value is a valid `RoadBits`.
 #[inline]
@@ -22,28 +22,28 @@ pub fn is_valid_road_bits(r: RoadBits) -> bool {
 /// `MirrorRoadBits`: calculate the mirrored `RoadBits`. Requires `IsValidRoadBits(r)`.
 #[inline]
 pub fn mirror_road_bits(r: RoadBits) -> RoadBits {
-    native_check!(is_valid_road_bits(r));
+    native_assert!(is_valid_road_bits(r));
     RoadBits::from_underlying(gb_u8(r.to_underlying(), 0, 2) << 2 | gb_u8(r.to_underlying(), 2, 2))
 }
 
 /// `ComplementRoadBits`: calculate the complement of a `RoadBits` value.
 #[inline]
 pub fn complement_road_bits(r: RoadBits) -> RoadBits {
-    native_check!(is_valid_road_bits(r));
+    native_assert!(is_valid_road_bits(r));
     RoadBits::ROAD_ALL ^ r
 }
 
 /// `IsStraightRoad`: check if we've got a straight road.
 #[inline]
 pub fn is_straight_road(r: RoadBits) -> bool {
-    native_check!(is_valid_road_bits(r));
+    native_assert!(is_valid_road_bits(r));
     r == RoadBits::ROAD_X || r == RoadBits::ROAD_Y
 }
 
 /// `DiagDirToRoadBits`: create the road-part which belongs to the given `DiagDirection`.
 #[inline]
 pub fn diag_dir_to_road_bits(d: DiagDirection) -> RoadBits {
-    native_check!(is_valid_diag_direction(d));
+    native_assert!(is_valid_diag_direction(d));
     RoadBits::from_underlying(
         (u32::from(RoadBits::ROAD_NW.to_underlying())
             .wrapping_shl(u32::from(3 ^ d.to_underlying()))
@@ -54,7 +54,7 @@ pub fn diag_dir_to_road_bits(d: DiagDirection) -> RoadBits {
 /// `AxisToRoadBits`: create the road-part which belongs to the given `Axis`.
 #[inline]
 pub(crate) fn axis_to_road_bits(a: Axis) -> RoadBits {
-    native_check!(is_valid_axis(a));
+    native_assert!(is_valid_axis(a));
     if a == Axis::AXIS_X {
         RoadBits::ROAD_X
     } else {

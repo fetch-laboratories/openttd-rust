@@ -24,7 +24,7 @@
 
 use crate::bitmath_func::{gb, gb_u64, gb_usize};
 use crate::network_crypto_internal::X25519Mac;
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::string_type::StringValidationSettings;
 use std::convert::Infallible;
 use std::mem::ManuallyDrop;
@@ -155,7 +155,7 @@ impl State {
         /* Allocate space for the size so we can write it just before sending,
          * and space for the message authentication code of the encryption. */
         let initial = encoded_length_of_packet_size().wrapping_add(mac);
-        native_check!(result.can_write(initial));
+        native_assert!(result.can_write(initial));
         result.resize(initial);
         result.send_uint8(packet_type);
         result
@@ -212,7 +212,7 @@ impl State {
     }
 
     fn send_integer<const N: usize>(&mut self, data: [u8; N]) {
-        native_check!(self.can_write(N));
+        native_assert!(self.can_write(N));
         self.append(&data);
     }
 
@@ -260,14 +260,14 @@ impl State {
 
     /// Send the original string bytes plus a NUL terminator; no size byte is sent.
     pub fn send_string(&mut self, value: &[u8]) {
-        native_check!(self.can_write(value.len().wrapping_add(1)));
+        native_assert!(self.can_write(value.len().wrapping_add(1)));
         self.append(value);
         self.append(&[0]);
     }
 
     /// Send a narrowed 16-bit size prefix followed by all input bytes.
     pub fn send_buffer(&mut self, value: &[u8]) {
-        native_check!(self.can_write(value.len().wrapping_add(size_of::<u16>())));
+        native_assert!(self.can_write(value.len().wrapping_add(size_of::<u16>())));
         self.send_uint16(prefix(value.len()));
         self.append(value);
     }
@@ -307,7 +307,7 @@ impl State {
         // SAFETY: Sending requires the original two reserved header bytes.
         unsafe {
             /* Prevent this being called twice or for packets that have been received. */
-            native_check!(*self.data == 0 && *self.data.add(1) == 0);
+            native_assert!(*self.data == 0 && *self.data.add(1) == 0);
             *self.data = gb_usize(self.size, 0, 8).to_le_bytes()[0];
             *self.data.add(1) = gb_usize(self.size, 8, 8).to_le_bytes()[0];
         }
@@ -403,7 +403,7 @@ pub unsafe fn transfer_out_with_limit<E>(
         }
         let (position, size) = (usize::from((*packet).position), (*packet).size);
         native_check!(position < size);
-        native_check!(position.wrapping_add(amount) <= size);
+        native_assert!(position.wrapping_add(amount) <= size);
         let bytes = transfer_function((*packet).data.add(position), amount)?;
         (*packet).transfer_commit(bytes);
         Ok(bytes)
@@ -427,7 +427,7 @@ pub unsafe fn transfer_in<E>(
         }
         let (position, size) = (usize::from((*packet).position), (*packet).size);
         native_check!(position < size);
-        native_check!(position.wrapping_add(amount) <= size);
+        native_assert!(position.wrapping_add(amount) <= size);
         let bytes = transfer_function((*packet).data.add(position), amount)?;
         (*packet).transfer_commit(bytes);
         Ok(bytes)
@@ -637,7 +637,7 @@ pub unsafe fn new_outgoing(
 /// Same live record and service contract as `prepare_to_send`.
 pub unsafe fn get_type(state: *const State, services: &Services) -> PacketType {
     unsafe {
-        native_check!(
+        native_assert!(
             (*state).size >= encoded_length_of_packet_size() + encoded_length_of_packet_type()
         );
         let socket = (*state).socket;

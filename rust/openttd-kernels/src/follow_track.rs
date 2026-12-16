@@ -16,7 +16,7 @@ use crate::pbs::Pbs;
 use crate::rail_type::RailTypes;
 use crate::road_type::{RoadBits, RoadTramType, RoadTypes};
 use crate::services::Services;
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
     diagdir_reaches_trackdirs, reverse_trackdir, set_track_bit_iterator,
@@ -144,7 +144,7 @@ impl CFollowTrackT {
         railtype_override: RailTypes,
         allow90: bool,
     ) -> Self {
-        native_check!(
+        native_assert!(
             mode != RAIL
                 || v.is_some_and(|v| {
                     v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
@@ -193,7 +193,7 @@ impl CFollowTrackT {
         tile: TileIndex,
         road: Option<&RoadContext>,
     ) -> DiagDirection {
-        native_check!(self.is_tram(w, road)); // this function shouldn't be called in other cases
+        native_assert!(self.is_tram(w, road)); // this function shouldn't be called in other cases
 
         if w.is_normal_road_tile(tile) {
             let rb = w.get_road_bits(tile, RoadTramType::RTT_TRAM);
@@ -374,7 +374,7 @@ impl CFollowTrackT {
                 ) as i32;
                 return;
             }
-            native_check!(reverse_diag_dir(enterdir) == self.exitdir);
+            native_assert!(reverse_diag_dir(enterdir) == self.exitdir);
         }
 
         /* normal or station tile, do one step */

@@ -2773,7 +2773,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 v.pos(),
                 i32::from(nofelements) - 1
             );
-            native_check!(v.pos() < nofelements);
+            native_assert!(v.pos() < nofelements);
         }
 
         let mut current = self.layout(apc, v.pos());
@@ -2927,7 +2927,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// it. `i` is the first terminal to examine and `last_terminal` the terminal number to
     /// stop examining. Returns whether a terminal or helipad has been found and assigned.
     fn free_terminal(&self, v: Vehicle, mut i: u8, last_terminal: u8) -> bool {
-        native_check!(usize::from(last_terminal) <= AIRPORT_TERMINAL_MAPPING.len());
+        native_assert!(usize::from(last_terminal) <= AIRPORT_TERMINAL_MAPPING.len());
         let st = Self::station_get(v.targetairport());
         while i < last_terminal {
             let mapping = &AIRPORT_TERMINAL_MAPPING[usize::from(i)];
@@ -3177,7 +3177,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `v->target_airport` is a valid station with airport, null if invalid.
     fn get_target_airport_if_valid(&self, v: Vehicle) -> *const Station {
         target_airport_if_valid(
-            || native_check!(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT),
+            || native_assert!(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT),
             || self.station_get_if_valid(v.targetairport()),
             |st| self.airport_tile(st),
         )
@@ -3204,7 +3204,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
             if !is_normal_aircraft(v.base().subtype()) || v.targetairport() != index {
                 continue;
             }
-            native_check!(v.state() == AirportMovementStates::FLYING.to_underlying());
+            native_assert!(v.state() == AirportMovementStates::FLYING.to_underlying());
 
             /* The aircraft is heading to a hangar, but the new station doesn't have one,
              * or the aircraft can't land on the new station. Cancel current order. */

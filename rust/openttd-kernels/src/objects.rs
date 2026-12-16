@@ -1958,7 +1958,7 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
                 ptr::null_mut(),
                 0,
             );
-            native_check!(tile < map.types.count());
+            native_assert!(tile < map.types.count());
             crate::witness::hit(crate::witness::OBJECT_LIGHTHOUSE);
             return true;
         }

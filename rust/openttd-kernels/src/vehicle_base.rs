@@ -893,14 +893,14 @@ impl crate::vehicle::VehicleRef {
     ///
     /// Precondition: the vehicle is a `GroundVehicle`.
     pub(crate) fn ground_vehicle_flags(self) -> u16 {
-        native_check!(is_ground_vehicle(self.vehicle_type()));
+        native_assert!(is_ground_vehicle(self.vehicle_type()));
         read_field!(self.ground(), flags)
     }
     /// Store through `Vehicle::GetGroundVehicleFlags`.
     ///
     /// Precondition: the vehicle is a `GroundVehicle`.
     pub(crate) fn set_ground_vehicle_flags(self, value: u16) {
-        native_check!(is_ground_vehicle(self.vehicle_type()));
+        native_assert!(is_ground_vehicle(self.vehicle_type()));
         write_field!(self.ground(), flags, value);
     }
     /// `v->vehstatus.Set(VehState::Hidden)` or `.Reset(VehState::Hidden)`.
