@@ -801,7 +801,9 @@ struct StationHandle {
 impl StationHandle {
     /// `st->index`, through the shared station index reader.
     fn index(self) -> StationID {
-        crate::newgrf_airport::runtime().index(self.base())
+        crate::newgrf_airport::runtime()
+            .commands()
+            .index(self.base())
     }
     /// The station as its `BaseStation`.
     fn base(self) -> *mut crate::station::BaseStation {
@@ -3175,7 +3177,9 @@ fn get_current_max_speed<'w, 'a: 'w>(
     world: impl Fn() -> &'w World<'a>,
     v: Part,
 ) -> i32 {
-    let cached_max_track_speed = || i32::from(v.v.gcache().cached_max_track_speed());
+    // The bridge bindings in the loop only read the bridge spec; the cache stays this part's.
+    let gcache = v.v.gcache();
+    let cached_max_track_speed = || i32::from(gcache.cached_max_track_speed());
     let mut max_speed = cached_max_track_speed();
 
     /* Limit speed to 50% while reversing, 75% in curves. */

@@ -1315,8 +1315,10 @@ impl Game<'_> {
     /// `Train::GetCurrentMaxSpeed`: calculates the maximum speed of the vehicle under its
     /// current conditions.
     fn get_current_max_speed(&self, this: Handle) -> i32 {
+        // No call below replaces the front's ground owner; its cache is resolved once.
+        let gcache = this.vehicle().gcache();
         let mut max_speed = if self.train_acceleration_model() == AccelerationModel::AM_ORIGINAL {
-            i32::from(this.vehicle().gcache().cached_max_track_speed())
+            i32::from(gcache.cached_max_track_speed())
         } else {
             i32::from(this.cached_max_curve_speed())
         };
@@ -1370,7 +1372,7 @@ impl Game<'_> {
         }
 
         max_speed = max_speed.min(i32::from(this.vehicle().current_order().max_speed()));
-        max_speed.min(i32::from(this.vehicle().gcache().cached_max_track_speed()))
+        max_speed.min(i32::from(gcache.cached_max_track_speed()))
     }
 
     /// `MarkTrainAsStuck`: mark a train as stuck and stop it if it isn't stopped right now.
