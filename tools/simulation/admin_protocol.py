@@ -674,7 +674,7 @@ def rcon_console(run: Session) -> None:
     )
     console.until(
         lambda: any(
-            p[0] == CONSOLE and console_text(p) == RCON_DEBUG
+            p[0] == CONSOLE and strings(p, 1, 2)[0] == RCON_DEBUG
             for p in console.packets[console.taken :]
         ),
         "the rcon line from the debug drain",
@@ -893,8 +893,8 @@ QUIET = {f"{kind:02x}" for kind in (PROTOCOL, WELCOME, PONG)}
 # every step the session runs and no other: `label:type` a packet of that
 # type, `label:type*n` at least n of them, `label:open` or `label:closed` a
 # connection's state at the step's end, `label:silent` an open admin that
-# received nothing but its login and its pongs, `label:pongs` nothing but its
-# pongs, `label:a,b` a packet of type a followed later by one of type b, and
+# received nothing but its login and its pongs, `label:pongs` nothing but the
+# one pong that ends the step, `label:a,b` a packet of type a followed later by one of type b, and
 # `line:text` a server line.
 REQUIRED: dict[str, tuple[str, ...]] = {
     "login": ("monitor:103", "monitor:104"),
@@ -983,7 +983,11 @@ CHATS = (
     f"has changed their name to {SELF_NAME}",
 )
 UNKNOWN_CLIENT, INVALID_COMPANY = 0x3E7, 7
-RCON_DEBUG = f"net: [admin] Rcon command from 'monitor' ({VERSION}): echo rcon574"
+# The RCON line as the debug drain sends it: its category, then its text.
+RCON_DEBUG = [
+    b"net",
+    f"[admin] Rcon command from 'monitor' ({VERSION}): echo rcon574".encode(),
+]
 
 
 def holds(record: Step, need: str) -> bool:
@@ -996,9 +1000,8 @@ def holds(record: Step, need: str) -> bool:
     if value == SILENT:
         return label in record["open"] and all(p[:2] in QUIET for p in packets)
     if value == PONGS:
-        return label in record["open"] and all(
-            p.startswith(f"{PONG:02x}") for p in packets
-        )
+        # Exactly the pong that ends the step.
+        return label in record["open"] and [p[:2] for p in packets] == [f"{PONG:02x}"]
     if "," in value:
         first, then = (f"{int(kind):02x}" for kind in value.split(","))
         kinds = [p[:2] for p in packets]
@@ -1024,22 +1027,36 @@ def pushed(record: Step) -> list[str]:
     return absent
 
 
-def joined_client_info(steps: dict[str, Step]) -> list[str]:
-    """The poll of the joined client answers with that client's own info: the
-    ID its CLIENT_JOIN carried. A step that did not run is reported as such."""
-    if "client-join" not in steps or "poll-1-client" not in steps:
+def joined_client(steps: dict[str, Step]) -> list[str]:
+    """The joined client's own packets carry the ID its CLIENT_JOIN carried:
+    its poll answers with one CLIENT_INFO for it beside the step's pong, and
+    it quits, then errs, under that ID. A step that did not run is reported
+    as such."""
+    if any(
+        step not in steps for step in ("client-join", "poll-1-client", "client-quit")
+    ):
         return []
     joins = [
         p[2:10]
         for p in steps["client-join"]["packets"].get("events", [])
         if p.startswith(f"{CLIENT_JOIN:02x}")
     ]
+    if len(joins) != 1:
+        return [f"client-join: {len(joins)} client joins"]
+    client = joins[0]
+    absent = []
     replies = steps["poll-1-client"]["packets"].get("polls", [])
-    if len(joins) != 1 or not any(
-        p.startswith(f"{CLIENT_INFO:02x}{joins[0]}") for p in replies
-    ):
-        return ["poll-1-client: no info for the joined client"]
-    return []
+    answers = [p for p in replies if not p.startswith(f"{PONG:02x}")]
+    if len(answers) != 1 or not answers[0].startswith(f"{CLIENT_INFO:02x}{client}"):
+        absent.append("poll-1-client: not one info for the joined client")
+    departure = [
+        p[:10]
+        for p in steps["client-quit"]["packets"].get("events", [])
+        if p[:2] in (f"{CLIENT_QUIT:02x}", f"{CLIENT_ERROR:02x}")
+    ]
+    if departure != [f"{CLIENT_QUIT:02x}{client}", f"{CLIENT_ERROR:02x}{client}"]:
+        absent.append("client-quit: not the joined client's quit, then its error")
+    return absent
 
 
 def missing(observed: Observation) -> list[str]:
@@ -1055,7 +1072,7 @@ def missing(observed: Observation) -> list[str]:
         absent += [f"{step}: {need}" for need in needs if not holds(record, need)]
     if "pushes" in steps:
         absent += pushed(steps["pushes"])
-    absent += joined_client_info(steps)
+    absent += joined_client(steps)
     log = " ".join(observed["chat"])
     absent += [f"client chat: {chat}" for chat in CHATS if chat not in log]
     return absent

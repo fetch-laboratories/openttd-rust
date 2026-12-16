@@ -18,6 +18,12 @@ def date_packet(day: datetime.date) -> str:
     return (bytes([admin.DATE]) + struct.pack("<I", day.toordinal() + 365)).hex()
 
 
+CLIENT = "02000000"
+PONG = f"{admin.PONG:02x}01000000"
+QUIT_PACKET = f"{admin.CLIENT_QUIT:02x}{CLIENT}"
+ERROR_PACKET = f"{admin.CLIENT_ERROR:02x}{CLIENT}03"
+
+
 def complete() -> admin.Observation:
     """A run holding exactly what REQUIRED, the pushes and the chats need."""
     steps: dict[str, admin.Step] = {}
@@ -42,10 +48,15 @@ def complete() -> admin.Observation:
                     [f"{int(kind):02x}"] * int(count or 1)
                 )
         steps[step] = record
-    # The joined client is ID 2, in its join and in the poll's reply.
+    # The joined client is ID 2: in its join, the poll's reply, its quit and
+    # its error (3, connection lost).
     events = steps["client-join"]["packets"]["events"]
-    events[events.index(f"{admin.CLIENT_JOIN:02x}")] += "02000000"
-    steps["poll-1-client"]["packets"]["polls"] = [f"{admin.CLIENT_INFO:02x}02000000"]
+    events[events.index(f"{admin.CLIENT_JOIN:02x}")] += CLIENT
+    steps["poll-1-client"]["packets"]["polls"] = [
+        f"{admin.CLIENT_INFO:02x}{CLIENT}",
+        PONG,
+    ]
+    steps["client-quit"]["packets"]["events"] = [QUIT_PACKET, ERROR_PACKET]
     weekly = [f"{admin.COMPANY_ECONOMY:02x}", f"{admin.COMPANY_STATS:02x}"]
     steps["pushes"]["packets"]["pushes"] = [
         date_packet(datetime.date(1950, 1, 29)),
@@ -101,22 +112,36 @@ class Check(unittest.TestCase):
         run["steps"]["poll-2-7"]["packets"]["polls"].insert(0, "72")
         self.assertEqual(admin.missing(run), ["poll-2-7: polls:pongs"])
 
-    def test_a_poll_of_an_unknown_id_must_send_only_the_pong(self) -> None:
-        run = complete()
-        run["steps"]["poll-1-3e7"]["packets"]["polls"].insert(0, "67")
-        self.assertEqual(admin.missing(run), ["poll-1-3e7: polls:pongs"])
+    def test_a_poll_of_an_unknown_id_must_send_only_one_pong(self) -> None:
+        for polls in (["67", PONG], [], [PONG, PONG]):
+            run = complete()
+            run["steps"]["poll-1-3e7"]["packets"]["polls"] = polls
+            self.assertEqual(admin.missing(run), ["poll-1-3e7: polls:pongs"])
 
-    def test_the_joined_client_poll_must_answer_with_its_id(self) -> None:
-        run = complete()
-        run["steps"]["poll-1-client"]["packets"]["polls"] = ["6d01000000"]
-        self.assertEqual(
-            admin.missing(run), ["poll-1-client: no info for the joined client"]
-        )
+    def test_the_joined_client_poll_must_answer_once_with_its_id(self) -> None:
+        server = f"{admin.CLIENT_INFO:02x}01000000"
+        for polls in (
+            [server, PONG],
+            [server, f"{admin.CLIENT_INFO:02x}{CLIENT}", PONG],
+        ):
+            run = complete()
+            run["steps"]["poll-1-client"]["packets"]["polls"] = polls
+            self.assertEqual(
+                admin.missing(run),
+                ["poll-1-client: not one info for the joined client"],
+            )
 
-    def test_the_quit_must_come_before_the_error(self) -> None:
+    def test_the_joined_client_must_quit_then_err(self) -> None:
+        wrong = "client-quit: not the joined client's quit, then its error"
         run = complete()
-        run["steps"]["client-quit"]["packets"]["events"] = ["70", "6f"]
-        self.assertEqual(admin.missing(run), ["client-quit: events:111,112"])
+        run["steps"]["client-quit"]["packets"]["events"] = [ERROR_PACKET, QUIT_PACKET]
+        self.assertEqual(admin.missing(run), ["client-quit: events:111,112", wrong])
+        run = complete()
+        run["steps"]["client-quit"]["packets"]["events"] = [
+            QUIT_PACKET,
+            f"{admin.CLIENT_ERROR:02x}0100000003",
+        ]
+        self.assertEqual(admin.missing(run), [wrong])
 
     def test_pushes_need_weekly_and_monthly_packets(self) -> None:
         run = complete()
