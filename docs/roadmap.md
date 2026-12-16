@@ -322,8 +322,9 @@ Waiting, in this order:
 3. **#1190 M3**, then **#1190 M2**, each alone (M2 closes #734, #735, #892 and #500).
 4. **#1221** (merge-203+ tools batch: whole-crate residue gate, `port-metrics.py`, and steering 43's `deep.py`, `continuation.py`, `background-wait-guard.py`, `job-stop-guard.py`, `compile-check.py`, `generate-abi.py` and `preflight.py` fixes), in the second slot beside #1223 and the closure parts, since it edits tools files and no game code; it must merge before #893.
 5. **Quiet speed pass** (re-anchors all seven scenarios including the four #1219-changed Padhattan rows on the post-M2 tip), then **#893** (small-member `deep --continue` smoke, then coverage, seeded-fault pilot and all-member deep check with implementers paused).
+6. **#1199's evidence PR** (the admin-protocol scenario; it ports nothing), in a slot that no cleanup item can use, and merged before #893's runs ([ruling](https://github.com/fetch-laboratories/openttd-rust/issues/1199)).
 
-Planned for phase 3, dispatched after #893's report ([After cleanup](#after-cleanup)): the first PR of each of **#1192**, **#730**, **#573** and **#1194**, then **#1199**'s evidence PR, **#1200**, **#1201** and **#668** as their predecessors merge, plus F2, afterload's no-pool part, and A5's first-wave part opened at dispatch. Their plans cite bodies by file and function and are read again at the base they start from.
+Planned for phase 3, dispatched after #893's report ([After cleanup](#after-cleanup)): the first PR of each of **#1192**, **#730**, **#573** and **#1194**, then **#1200**, **#1201** and **#668** as their predecessors merge, plus F2, afterload's no-pool part, and A5's first-wave part opened at dispatch. Their plans cite bodies by file and function and are read again at the base they start from.
 
 Root plans the next entry when a dispatch leaves the queue without a planned one ([team](team.md#ready-queue-and-pipelining)).
 
