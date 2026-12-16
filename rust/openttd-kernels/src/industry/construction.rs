@@ -34,7 +34,6 @@ use crate::newgrf_callbacks::CALLBACK_FAILED;
 use crate::newgrf_callbacks::{CallbackID, IndustryCallbackMask, IndustryCallbackMasks};
 use crate::tile_type::TileIndex;
 use crate::tilearea::TileArea;
-use std::ffi::c_void;
 
 /// One `IndustrySpec::layouts` entry, read in place.
 pub use crate::industrytype::Layout as LayoutHandle;
@@ -76,7 +75,7 @@ pub struct ConstructionRequest {
 }
 #[repr(C)]
 pub struct ConstructionServices {
-    pub set_town: unsafe extern "C" fn(*mut c_void, *const TownHandle),
+    pub set_town: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle, *const TownHandle),
     pub clear_tile: unsafe extern "C" fn(u32, u16),
     pub make_industry: unsafe extern "C" fn(u32, u16, u16, u32, u8),
     pub set_construction_counter: unsafe extern "C" fn(u32, u8),
@@ -85,7 +84,7 @@ pub struct ConstructionServices {
 }
 /// `PopulateStationsNearby`: populate an industry's list of nearby stations, and the
 /// stations' lists of nearby industries.
-fn populate(industry: *mut c_void, id: IndustryID, owner: *mut Industry, s: &Services) {
+fn populate(industry: *mut crate::industry::tile::ShellHandle, id: IndustryID, owner: *mut Industry, s: &Services) {
     let cc = crate::station::Ctx::from_shared(s.shared());
     let shell = industry.cast::<crate::industry::tile::ShellHandle>();
     let neutral = (cc.c.industry_neutral)(shell);
@@ -118,7 +117,7 @@ fn populate(industry: *mut c_void, id: IndustryID, owner: *mut Industry, s: &Ser
 /// `DoCreateNewIndustry` calls.
 fn industry_callback(
     r: &super::resolver::ResolverServices,
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     callback: CallbackID,
     param1: u32,
@@ -146,7 +145,7 @@ fn industry_callback(
     reason = "DoCreateNewIndustry's cargo-type callbacks keep the original's implicit C++ integer conversions"
 )]
 fn cargo_callbacks(
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     indspec: *const SpecHandle,
     lists: &CargoLists,
@@ -281,7 +280,7 @@ fn cargo_callbacks(
     reason = "DoCreateNewIndustry is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
 pub(crate) unsafe fn do_create_new_industry(
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     request: &ConstructionRequest,
     context: &TransactionContext,

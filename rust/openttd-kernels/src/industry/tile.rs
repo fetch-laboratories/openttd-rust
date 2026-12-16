@@ -37,7 +37,7 @@ use crate::slope_type::Slope;
 use crate::sound_type::{SoundFx, SoundID};
 use crate::strings_type::StringID;
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
-use std::{ffi::c_void, ptr};
+use std::ptr;
 
 /// The native `Industry` pool shell.
 pub use crate::industry_type::Industry as ShellHandle;
@@ -546,7 +546,7 @@ pub(crate) unsafe fn tile_loop(
         super::trigger_industry_tile_randomisation(
             tile,
             IndustryRandomTrigger::TileLoop,
-            industry.shell.cast::<c_void>(),
+            industry.shell,
             industry.owner,
             prod,
             life,

@@ -83,7 +83,7 @@ fn record(entry: [u32; 4]) {
 /// The native `Industry` shell the probe's stubs pass through.
 static SHELL: u8 = 0;
 
-fn shell() -> *mut c_void {
+fn shell() -> *mut crate::industry::tile::ShellHandle {
     (&raw const SHELL).cast_mut().cast()
 }
 

@@ -21,7 +21,6 @@ use crate::strings_type::StringParameterData::Integer;
 use crate::table::strings::{STR_LAST_STRINGID, STR_TOWN_NAME};
 use crate::tile_type::{TileIndex, TileType};
 use crate::vehicle_type::VehicleType;
-use std::ffi::c_void;
 
 /// The result of `WhoCanServiceIndustry`: 0 if nobody can service the industry, 2 if the
 /// local company can service the industry, and 1 otherwise (only competitors can service the
@@ -36,7 +35,7 @@ pub enum Servicing {
 /// by the industry?
 fn can_cargo_service_industry(
     cargo: CargoType,
-    shell: *mut c_void,
+    shell: *mut crate::industry::tile::ShellHandle,
     ind: *mut Industry,
     s: &Services,
     c_accepts: &mut bool,
@@ -63,7 +62,7 @@ fn can_cargo_service_industry(
 /// Here, 'can service' means that they have trains and stations close enough
 /// to the industry with the right cargo type and the right orders (ie has the
 /// technical means).
-pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) -> Servicing {
+pub(super) fn servicing(shell: *mut crate::industry::tile::ShellHandle, ind: *mut Industry, s: &Services) -> Servicing {
     if unsafe { (*super::stations_near(ind)).entries().is_empty() } {
         return Servicing::Nobody; // No stations found at all => nobody services
     }
@@ -154,7 +153,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
     result
 }
 /// The shell of `Industry::GetRandom`, or null when there is no industry.
-pub(crate) fn random_industry(s: &Services) -> *mut c_void {
+pub(crate) fn random_industry(s: &Services) -> *mut crate::industry::tile::ShellHandle {
     random_entry(s).industry
 }
 /// `Industry::GetRandom` with the canonical owner: return a random valid industry.
@@ -234,7 +233,7 @@ pub unsafe extern "C" fn openttd_rust_industry_forest_abi(tile: u32, s: *const S
 }
 /// Original `AdvertiseIndustryOpening`: the news item and script events announcing a new
 /// industry.
-pub(super) fn advertise(ind: *mut c_void, s: &Services) {
+pub(super) fn advertise(ind: *mut crate::industry::tile::ShellHandle, s: &Services) {
     let catchment = crate::station::Ctx::from_shared(s.shared());
     let ind_spc =
         crate::industrytype::get_industry_spec(crate::industry_type::IndustryType::from_base(

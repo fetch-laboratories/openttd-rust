@@ -24,7 +24,7 @@ use crate::newgrf_spritegroup::{ResolverObjectMethods, VarSpriteGroupScope};
 use crate::tile_type::{TileIndex, TileType};
 use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::{ffi::c_void, ptr};
+use std::ptr;
 
 #[repr(C)]
 pub struct CleanupTile {
@@ -39,13 +39,13 @@ pub struct RandomisationSpec {
 }
 #[repr(C)]
 pub struct LifecycleServices {
-    pub neutral_station: unsafe extern "C" fn(*mut c_void) -> *mut super::StationHandle,
+    pub neutral_station: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut super::StationHandle,
     pub cleanup_tile: unsafe extern "C" fn(u32) -> CleanupTile,
     pub restoration: *const crate::water::RestorationServices,
     pub clear_docking: unsafe extern "C" fn(u32),
     pub industry_field: unsafe extern "C" fn(u32, u16) -> bool,
     pub disassociate_field: unsafe extern "C" fn(u32),
-    pub delete_storage: unsafe extern "C" fn(*mut c_void),
+    pub delete_storage: unsafe extern "C" fn(*mut crate::industry::tile::ShellHandle),
     pub subsidies: extern "C" fn() -> *const crate::subsidy::Services,
     /// The cargo packet table, for `CargoPacket::InvalidateAllFrom`.
     pub cargo: *const crate::cargo_storage::Services,
@@ -79,7 +79,7 @@ pub(super) fn tiles(area: TileArea, size_x: u32, mut operation: impl FnMut(TileI
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn openttd_rust_industry_cleanup(
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     builder: *mut Builder,
     id: u16,
@@ -102,7 +102,7 @@ pub unsafe extern "C" fn openttd_rust_industry_cleanup(
 /// registry, index, whether the pool is being cleaned, and the map dimensions.
 #[derive(Clone, Copy)]
 pub(crate) struct IndustryDestruct {
-    pub industry: *mut c_void,
+    pub industry: *mut crate::industry::tile::ShellHandle,
     pub owner: *mut Industry,
     pub builder: *mut Builder,
     pub id: IndustryID,
@@ -234,7 +234,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
 unsafe fn do_trigger_industry_tile_randomisation(
     tile: TileIndex,
     trigger: IndustryRandomTrigger,
-    ind: *mut c_void,
+    ind: *mut crate::industry::tile::ShellHandle,
     s: &Services,
     w: &LifecycleServices,
 ) -> u32 {
@@ -302,7 +302,7 @@ unsafe fn do_reseed_industry(ind: *mut Industry, reseed: u32, s: &Services) {
 pub(crate) unsafe fn trigger_industry_tile_randomisation(
     tile: TileIndex,
     trigger: IndustryRandomTrigger,
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     s: &Services,
     w: &LifecycleServices,
@@ -319,7 +319,7 @@ pub(crate) unsafe fn trigger_industry_tile_randomisation(
 pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
     tile: u32,
     trigger: u8,
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     services: *const Services,
     lifecycle: *const LifecycleServices,
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn openttd_rust_industry_randomise_tile(
 /// # Safety
 /// Live industry and map with valid original trigger; tables outlive this call.
 pub(crate) unsafe fn trigger_industry_randomisation(
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     id: IndustryID,
     trigger: IndustryRandomTrigger,
@@ -363,7 +363,7 @@ pub(crate) unsafe fn trigger_industry_randomisation(
 /// As `trigger_industry_randomisation`; the tables are live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_randomise(
-    industry: *mut c_void,
+    industry: *mut crate::industry::tile::ShellHandle,
     owner: *mut Industry,
     id: u16,
     trigger: u8,

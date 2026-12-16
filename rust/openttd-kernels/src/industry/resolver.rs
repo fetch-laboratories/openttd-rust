@@ -42,7 +42,7 @@ use std::{ffi::c_void, ptr};
 #[repr(C)]
 pub struct ResolverContext {
     pub owner: *mut Industry,
-    pub industry: *mut c_void,
+    pub industry: *mut ShellHandle,
     pub town: *mut TownHandle,
     pub tile: u32,
     pub random_bits: u32,
@@ -85,11 +85,11 @@ pub struct ResolverServices {
     pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
     /// `Industry::psa`.
     pub psa: unsafe extern "C" fn(
-        *mut c_void,
+        *mut ShellHandle,
     ) -> *mut crate::newgrf_storage::PersistentStorageArray<256>,
     /// `Industry::psa = psa`.
     pub set_psa:
-        unsafe extern "C" fn(*mut c_void, *mut crate::newgrf_storage::BasePersistentStorageArray),
+        unsafe extern "C" fn(*mut ShellHandle, *mut crate::newgrf_storage::BasePersistentStorageArray),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -159,7 +159,7 @@ impl ResolverServices {
     ///
     /// # Safety
     /// `industry` is a live industry, whose storage stays live while the handle is used.
-    unsafe fn psa(&self, industry: *mut c_void) -> Option<PersistentStorageRef> {
+    unsafe fn psa(&self, industry: *mut ShellHandle) -> Option<PersistentStorageRef> {
         // SAFETY: the caller's contract.
         unsafe { PersistentStorageRef::of((self.psa)(industry)) }
     }
@@ -889,7 +889,7 @@ pub(crate) fn industry_tile_get_variable(
                 Axis::INVALID_AXIS,
             );
             if s.is_industry_tile(tile)
-                && unsafe { (s.tile().industry)(tile.base()).shell.cast::<c_void>() } == c.industry
+                && unsafe { (s.tile().industry)(tile.base()).shell } == c.industry
             {
                 u32::from(s.get_animation_frame(tile))
             } else {
@@ -1878,7 +1878,7 @@ pub unsafe extern "C" fn openttd_rust_industry_probability(
 /// Live owner and original accepted-cargo assertion, checked by the native facade.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
-    industry: *mut c_void,
+    industry: *mut ShellHandle,
     owner: *mut Industry,
     cargo: u8,
     s: *const ResolverServices,
@@ -1893,7 +1893,7 @@ pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
 /// SAFETY: live owner/shell, caller has established an accepted cargo slot.
 /// Action2 may reenter; owner observations end before every native call.
 pub(crate) unsafe fn industry_temporarily_refuses_cargo(
-    industry: *mut c_void,
+    industry: *mut ShellHandle,
     owner: *mut Industry,
     cargo_type: CargoType,
     s: &ResolverServices,
@@ -1961,7 +1961,6 @@ mod tests {
     use crate::newgrf_storage::evidence_tests::fixture;
     use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
     use std::cell::Cell;
-    use std::ffi::c_void;
     use std::ptr;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1979,12 +1978,12 @@ mod tests {
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.load(Ordering::SeqCst)
     }
-    extern "C" fn psa(_: *mut c_void) -> *mut PersistentStorageArray<256> {
+    extern "C" fn psa(_: *mut ShellHandle) -> *mut PersistentStorageArray<256> {
         PSA_READS.set(PSA_READS.get() + 1);
         PSA.get()
     }
     extern "C" fn set_psa(
-        _: *mut c_void,
+        _: *mut ShellHandle,
         shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
     ) {
         PSA.set(fixture::array_of(shell));
