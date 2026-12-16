@@ -144,6 +144,8 @@ class Level:
 REDIRECTIONS = ("&>", ">&", "<&")
 # A file descriptor before a redirection operator.
 DESCRIPTOR = re.compile(r"[0-9]+")
+# Bash reads a larger number before a redirection as a word (an int overflows).
+DESCRIPTOR_MAX = 2**31 - 1
 # Every redirection operator but a here-document's, longest first.
 REDIRECTION_OPERATORS = ("&>>", "<<<", "&>", ">>", ">|", ">&", "<&", "<>", ">", "<")
 
@@ -225,9 +227,14 @@ class Scanner:
         """An unquoted redirection ends the word before it (`pkill<<<x`,
         `pkill>/dev/null`). A file descriptor before an operator that takes
         one (`2>&1`, not `&>`) is no word: ASCII digits, unquoted, with any
-        line continuation between them. `'123'>x` keeps its word."""
+        line continuation between them, that fit Bash's int. `'123'>x` keeps its word."""
         raw = self.text[level.start : self.i].replace("\\\n", "")
-        if level.word is not None and descriptor and DESCRIPTOR.fullmatch(raw):
+        if (
+            level.word is not None
+            and descriptor
+            and DESCRIPTOR.fullmatch(raw)
+            and int(raw) <= DESCRIPTOR_MAX
+        ):
             level.word = None
         level.finish_word()
 
