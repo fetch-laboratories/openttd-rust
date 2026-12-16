@@ -44,7 +44,7 @@ thread_local! {
     /// The vehicle pool's descriptor, which the scheduler table names.
     static VEHICLE_POOL: Cell<*mut crate::pool::PoolDescriptor> = const { Cell::new(ptr::null_mut()) };
     /// The group the last guard row's `CmdAddVehicleGroup` returned.
-    static ADDED: Cell<GroupID> = const { Cell::new(GroupID::INVALID) };
+    static ADDED: Cell<GroupID> = const { Cell::new(GroupID::Invalid) };
     /// The company's liveries.
     static LIVERIES: RefCell<[Livery; 1]> = RefCell::new([Livery::default()]);
 }
@@ -95,7 +95,7 @@ extern "C" fn group_can_allocate() -> bool {
 }
 extern "C" fn group_new(owner: Owner, vt: VehicleType) -> GroupRecord {
     call(format!("new {} {}", owner.base(), vt.to_underlying()));
-    let index = add_group(owner, vt, GroupID::INVALID);
+    let index = add_group(owner, vt, GroupID::Invalid);
     record(index.base())
 }
 #[allow(unsafe_code, reason = "the fixture's owners, built and read in place")]
@@ -401,7 +401,7 @@ fn add_group(owner: Owner, vt: VehicleType, parent: GroupID) -> GroupID {
         p.push(Some(slot));
         GroupID::from_base(u16::try_from(p.len() - 1).unwrap())
     });
-    if parent != GroupID::INVALID {
+    if parent != GroupID::Invalid {
         let parent = POOL.with_borrow(|p| p[usize::from(parent.base())].unwrap());
         // SAFETY: The parent's live owner.
         unsafe { Group::insert_child(parent.group.cast(), index) };
@@ -430,7 +430,7 @@ impl World {
         add_group(
             CompanyID::from_base(0),
             VehicleType::VEH_ROAD,
-            GroupID::INVALID,
+            GroupID::Invalid,
         );
         add_group(
             CompanyID::from_base(0),
@@ -440,12 +440,12 @@ impl World {
         add_group(
             CompanyID::from_base(1),
             VehicleType::VEH_ROAD,
-            GroupID::INVALID,
+            GroupID::Invalid,
         );
         add_group(
             CompanyID::from_base(0),
             VehicleType::VEH_TRAIN,
-            GroupID::INVALID,
+            GroupID::Invalid,
         );
         take();
         calls();
@@ -589,10 +589,10 @@ fn group_command_windows() {
         };
         let _world = World::new();
 
-        let mut id = GroupID::INVALID;
+        let mut id = GroupID::Invalid;
         let create = CmdCreateGroup {
             vt: VehicleType::VEH_ROAD,
-            parent_group: GroupID::INVALID,
+            parent_group: GroupID::Invalid,
         };
         assert_eq!(
             run(|cost| id = cmd_create_group(w, cost, flags, create)),
@@ -603,7 +603,7 @@ fn group_command_windows() {
             if executed {
                 GroupID::from_base(4)
             } else {
-                GroupID::INVALID
+                GroupID::Invalid
             }
         );
         assert_eq!(
@@ -622,7 +622,7 @@ fn group_command_windows() {
         let rename = CmdAlterGroup {
             mode: AlterGroupMode::Rename,
             group_id: GroupID::from_base(0),
-            parent_id: GroupID::INVALID,
+            parent_id: GroupID::Invalid,
             text: b"Express",
         };
         assert_eq!(run(|cost| cmd_alter_group(w, cost, flags, rename)), None);
@@ -631,7 +631,7 @@ fn group_command_windows() {
         let set_parent = CmdAlterGroup {
             mode: AlterGroupMode::SetParent,
             group_id: GroupID::from_base(1),
-            parent_id: GroupID::INVALID,
+            parent_id: GroupID::Invalid,
             text: b"",
         };
         assert_eq!(
@@ -788,7 +788,7 @@ fn group_command_guards() {
     let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
     let w = table();
     let invalid = GroupID::from_base(9);
-    let none = GroupID::INVALID;
+    let none = GroupID::Invalid;
     let road = VehicleType::VEH_ROAD;
     let effect = VehicleType::VEH_EFFECT;
     let (rename, set_parent) = (AlterGroupMode::Rename, AlterGroupMode::SetParent);
@@ -997,14 +997,14 @@ fn group_command_guards() {
         ),
         (
             "add rejected list",
-            Command::Add(GroupID::DEFAULT_GROUP, VehicleID::INVALID, shared_list),
+            Command::Add(GroupID::DEFAULT_GROUP, VehicleID::Invalid, shared_list),
             false,
             ERROR,
             None,
         ),
         (
             "add empty list",
-            Command::Add(GroupID::DEFAULT_GROUP, VehicleID::INVALID, ship_list),
+            Command::Add(GroupID::DEFAULT_GROUP, VehicleID::Invalid, ship_list),
             false,
             ERROR,
             None,
@@ -1012,7 +1012,7 @@ fn group_command_guards() {
         // A command that ignored the list and looked up the invalid vehicle would fail.
         (
             "add shared list",
-            Command::Add(GroupID::from_base(0), VehicleID::INVALID, own_list),
+            Command::Add(GroupID::from_base(0), VehicleID::Invalid, own_list),
             false,
             None,
             None,
@@ -1172,10 +1172,10 @@ fn group_command_guards() {
         if let Some(order) = order {
             assert_eq!(calls, order, "{name}");
         }
-        // The returned group: `GroupID::INVALID` for each error, and the target otherwise.
+        // The returned group: `GroupID::Invalid` for each error, and the target otherwise.
         if let Command::Add(group_id, ..) = command {
             let expected = if result.is_some() {
-                GroupID::INVALID
+                GroupID::Invalid
             } else {
                 group_id
             };
@@ -1195,7 +1195,7 @@ fn group_command_guards() {
         run(|cost| cmd_alter_group(w, cost, execute(), set_root)),
         None
     );
-    assert_eq!(GroupRef::of(record(1)).unwrap().parent(), GroupID::INVALID);
+    assert_eq!(GroupRef::of(record(1)).unwrap().parent(), GroupID::Invalid);
     assert!(GroupRef::of(record(0)).unwrap().children().next().is_none());
 }
 

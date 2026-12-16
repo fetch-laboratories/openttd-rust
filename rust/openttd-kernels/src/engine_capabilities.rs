@@ -578,7 +578,7 @@ pub(crate) fn get_next_articulated_part(
         crate::newgrf_spritegroup::RegisterSpan::EMPTY,
     );
     if callback == CALLBACK_FAILED {
-        return EngineID::INVALID;
+        return EngineID::Invalid;
     }
 
     let grf = grf_of(s, front_engine);
@@ -586,7 +586,7 @@ pub(crate) fn get_next_articulated_part(
         /* 8 bits, bit 7 for mirroring */
         callback = gb_u16(callback, 0, 8);
         if callback == 0xFF {
-            return EngineID::INVALID;
+            return EngineID::Invalid;
         }
         if let Some(mirrored) = mirrored {
             *mirrored = has_bit(callback, 7);
@@ -595,7 +595,7 @@ pub(crate) fn get_next_articulated_part(
     } else {
         /* 15 bits, bit 14 for mirroring */
         if callback == 0x7FFF {
-            return EngineID::INVALID;
+            return EngineID::Invalid;
         }
         if let Some(mirrored) = mirrored {
             *mirrored = has_bit(callback, 14);
@@ -675,7 +675,7 @@ pub(crate) fn count_articulated_parts(
 
     let mut i = 1;
     while i < MAX_ARTICULATED_PARTS {
-        if get_next_articulated_part(s, i, engine_type, v, None) == EngineID::INVALID {
+        if get_next_articulated_part(s, i, engine_type, v, None) == EngineID::Invalid {
             break;
         }
         i += 1;
@@ -754,7 +754,7 @@ pub(crate) fn get_capacity_of_articulated_parts(s: &Services, engine: EngineID) 
 
     for i in 1..MAX_ARTICULATED_PARTS {
         let artic_engine = get_next_articulated_part(s, i, engine, None, None);
-        if artic_engine == EngineID::INVALID {
+        if artic_engine == EngineID::Invalid {
             break;
         }
 
@@ -792,7 +792,7 @@ pub(crate) fn get_cargo_types_of_articulated_parts(s: &Services, engine: EngineI
 
     for i in 1..MAX_ARTICULATED_PARTS {
         let artic_engine = get_next_articulated_part(s, i, engine, None, None);
-        if artic_engine == EngineID::INVALID {
+        if artic_engine == EngineID::Invalid {
             break;
         }
 
@@ -827,7 +827,7 @@ pub(crate) fn is_articulated_vehicle_refittable(s: &Services, engine: EngineID) 
 
     for i in 1..MAX_ARTICULATED_PARTS {
         let artic_engine = get_next_articulated_part(s, i, engine, None, None);
-        if artic_engine == EngineID::INVALID {
+        if artic_engine == EngineID::Invalid {
             break;
         }
 
@@ -871,7 +871,7 @@ pub(crate) fn get_articulated_refit_masks(
 
     for i in 1..MAX_ARTICULATED_PARTS {
         let artic_engine = get_next_articulated_part(s, i, engine, None, None);
-        if artic_engine == EngineID::INVALID {
+        if artic_engine == EngineID::Invalid {
             break;
         }
 

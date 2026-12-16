@@ -242,13 +242,17 @@ impl ExpensesType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoPaymentID(u32);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (economy_type.h)"
+)]
 impl CargoPaymentID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(1_044_480);
+    pub const End: Self = Self(1_044_480);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(1_048_575);
+    pub const Invalid: Self = Self(1_048_575);
 }
 
 impl Price {

@@ -22,7 +22,7 @@ pub struct Result {
 impl Default for Result {
     fn default() -> Self {
         Self {
-            id: crate::vehicle_type::VehicleID::INVALID.base(),
+            id: crate::vehicle_type::VehicleID::Invalid.base(),
             capacity: refit::Capacity::default(),
         }
     }

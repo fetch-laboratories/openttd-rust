@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/yapf_type.rs | impl EndSegmentReason > const LOOK_AHEAD_END | allow dead_code",
+    "to": "rust/openttd-kernels/src/yapf_type.rs | impl EndSegmentReason > const LookAheadEnd | allow dead_code"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/yapf_type.rs | impl EndSegmentReason > const TARGET_REACHED | allow dead_code",
+    "to": "rust/openttd-kernels/src/yapf_type.rs | impl EndSegmentReason > const TargetReached | allow dead_code"
+  }
+]

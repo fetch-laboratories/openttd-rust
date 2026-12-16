@@ -538,11 +538,11 @@ impl<'v> CYapfShip<'v> {
     fn new(v: &'v Vehicle<'v>, max_nodes: i32) -> Self {
         Self {
             base: CYapfBaseT::new(v, max_nodes),
-            dest_tile: TileIndex::INVALID,
+            dest_tile: TileIndex::INVALID_TILE,
             dest_trackdirs: TrackdirBits::TRACKDIR_BIT_NONE,
-            dest_station: StationID::INVALID,
+            dest_station: StationID::Invalid,
             has_intermediate_dest: false,
-            intermediate_dest_tile: TileIndex::INVALID,
+            intermediate_dest_tile: TileIndex::INVALID_TILE,
             intermediate_dest_region_patch: WaterRegionPatchDesc {
                 x: 0,
                 y: 0,
@@ -603,7 +603,7 @@ impl<'v> CYapfShip<'v> {
             );
             self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         } else {
-            self.dest_station = StationID::INVALID;
+            self.dest_station = StationID::Invalid;
             self.dest_tile = TileIndex::from_base(v.input.dest_tile);
             self.dest_trackdirs = track_status_to_trackdir_bits(
                 crate::movement::table(v.s).get_tile_track_status_in_world(
@@ -638,7 +638,7 @@ impl<'v> CYapfShip<'v> {
             return v.get_water_region_patch_info(tile) == self.intermediate_dest_region_patch;
         }
 
-        if self.dest_station != StationID::INVALID {
+        if self.dest_station != StationID::Invalid {
             return v.world.is_docking_tile(tile)
                 && is_ship_destination_tile(&v.world, tile, self.dest_station);
         }
@@ -1001,7 +1001,7 @@ pub(crate) fn choose_ship_track(
             return create_random_path(v, path_cache, SHIP_LOST_PATH_LENGTH);
         };
         let items = &pf.base.nodes.items;
-        if pf.dest_station != StationID::INVALID
+        if pf.dest_station != StationID::Invalid
             && !is_intermediate_destination
             && items[node].key.tile != pf.dest_tile
         {

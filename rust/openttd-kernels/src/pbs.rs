@@ -75,7 +75,7 @@ impl Default for PBSTileInfo {
     /// `PBSTileInfo()`: an invalid path.
     fn default() -> Self {
         Self {
-            tile: TileIndex::INVALID,
+            tile: TileIndex::INVALID_TILE,
             trackdir: Trackdir::INVALID_TRACKDIR,
             okay: false,
         }

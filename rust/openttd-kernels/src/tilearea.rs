@@ -67,7 +67,7 @@ impl OrthogonalTileArea {
         reason = "OrthogonalTileArea::Add narrows the uint extents to uint16_t w and h"
     )]
     pub fn add(&mut self, to_add: TileIndex, map: Map) {
-        if self.tile == TileIndex::INVALID {
+        if self.tile == TileIndex::INVALID_TILE {
             self.tile = to_add;
             self.w = 1;
             self.h = 1;
@@ -162,7 +162,7 @@ impl OrthogonalTileArea {
     pub fn tiles(self, map: Map) -> impl Iterator<Item = TileIndex> + use<> {
         let mut iter = OrthogonalTileIterator::new(self);
         std::iter::from_fn(move || {
-            if iter.tile == TileIndex::INVALID {
+            if iter.tile == TileIndex::INVALID_TILE {
                 return None;
             }
             let tile = iter.tile;
@@ -190,7 +190,7 @@ impl OrthogonalTileIterator {
     pub fn new(ta: TileArea) -> Self {
         Self {
             tile: if ta.w == 0 || ta.h == 0 {
-                TileIndex::INVALID
+                TileIndex::INVALID_TILE
             } else {
                 ta.tile
             },
@@ -203,7 +203,7 @@ impl OrthogonalTileIterator {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub fn advance(&mut self, map: Map) {
-        native_check!(self.tile != TileIndex::INVALID);
+        native_check!(self.tile != TileIndex::INVALID_TILE);
         self.step(map);
     }
     /// The body of `operator++` after its assertion, which cannot fail inside a range-`for`.
@@ -218,7 +218,7 @@ impl OrthogonalTileIterator {
                 self.x = self.w;
                 self.tile += map.diff(1 - self.w, 1);
             } else {
-                self.tile = TileIndex::INVALID;
+                self.tile = TileIndex::INVALID_TILE;
             }
         }
     }
@@ -335,7 +335,7 @@ impl DiagonalTileIterator {
         reason = "DiagonalTileIterator::operator++ adds the int half-offsets to the uint base"
     )]
     pub fn advance(&mut self, map: Map, size: u32) {
-        native_check!(self.tile != TileIndex::INVALID);
+        native_check!(self.tile != TileIndex::INVALID_TILE);
         let size_y = size >> map.log_x;
         // Determine the next tile, while clipping at map borders.
         loop {
@@ -383,7 +383,7 @@ impl DiagonalTileIterator {
                 .wrapping_add((self.b_cur.wrapping_add(self.a_cur) / 2) as u32);
             // Prevent wrapping around the map's borders.
             self.tile = if x >= map.size_x() || y >= size_y {
-                TileIndex::INVALID
+                TileIndex::INVALID_TILE
             } else {
                 map.tile_xy(x, y)
             };
@@ -392,7 +392,7 @@ impl DiagonalTileIterator {
             }
         }
         if self.b_max == self.b_cur {
-            self.tile = TileIndex::INVALID;
+            self.tile = TileIndex::INVALID_TILE;
         }
     }
 }
@@ -570,7 +570,7 @@ mod tests {
             assert_eq!((area.tile, area.a, area.b), (start, a, b));
             let mut iter = TileIterator::create(MAP, SIZE, start, end, true);
             let mut seen = Vec::new();
-            while iter.tile() != TileIndex::INVALID {
+            while iter.tile() != TileIndex::INVALID_TILE {
                 seen.push(iter.tile().base());
                 iter.advance(MAP, SIZE);
             }
@@ -589,12 +589,12 @@ mod tests {
         // Reversed corners iterate x-fast from the north corner.
         let mut iter = TileIterator::create(MAP, SIZE, MAP.tile_xy(3, 2), MAP.tile_xy(2, 1), false);
         let mut seen = Vec::new();
-        while iter.tile() != TileIndex::INVALID {
+        while iter.tile() != TileIndex::INVALID_TILE {
             seen.push(iter.tile().base());
             iter.advance(MAP, SIZE);
         }
         assert_eq!(seen, [18, 19, 34, 35]);
-        let mut b = TileArea::new(TileIndex::INVALID, 0, 0);
+        let mut b = TileArea::new(TileIndex::INVALID_TILE, 0, 0);
         for (x, y) in [(9, 3), (4, 6), (6, 1)] {
             b.add(MAP.tile_xy(x, y), MAP);
         }

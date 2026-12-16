@@ -149,7 +149,7 @@ unsafe fn cmd_clone_vehicle(
     let c = r.common;
     let b = c.base;
     let total = Cost(out, b.cost);
-    let invalid = VehicleID::INVALID.base();
+    let invalid = VehicleID::Invalid.base();
     (b.cost.expense_money)(out, ExpensesType::EXPENSES_NEW_VEHICLES.to_underlying(), 0);
     let Some(handle) = crate::orders::vehicle_get_if_valid(veh_id, b.groups.vehicles.orders())
     else {

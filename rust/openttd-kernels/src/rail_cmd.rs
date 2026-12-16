@@ -751,7 +751,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     if !(self.s.crossing_with_competitor)()
-                        && self.current_company() != Owner::DEITY
+                        && self.current_company() != Owner::OWNER_DEITY
                     {
                         ret.tile_ownership(self.command, tile);
                         if !ret.ok() {
@@ -809,7 +809,7 @@ impl<'a> Ctx<'a> {
                             if (self.shared.company_valid)(tram_owner.base())
                                 && has_exactly_one_bit(tram.to_underlying())
                             {
-                                ret.ownership(self.command, tram_owner, TileIndex::INVALID);
+                                ret.ownership(self.command, tram_owner, TileIndex::INVALID_TILE);
                                 if !ret.ok() {
                                     return cost.take(ret);
                                 }
@@ -1008,7 +1008,7 @@ impl<'a> Ctx<'a> {
          * Also, in case of floods, _current_company != owner
          * There may be invalid tiletype even in exec run (when removing long track),
          * so do not call GetTileOwner(tile) in any case here */
-        let mut owner = Owner::INVALID;
+        let mut owner = Owner::INVALID_OWNER;
 
         let mut v = Handle::NONE;
 
@@ -1020,7 +1020,7 @@ impl<'a> Ctx<'a> {
                     return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
 
-                if self.current_company() != Owner::WATER {
+                if self.current_company() != Owner::OWNER_WATER {
                     ret.tile_ownership(self.command, tile);
                     if !ret.ok() {
                         return cost.take(ret);
@@ -1090,7 +1090,7 @@ impl<'a> Ctx<'a> {
                     return cost.error(STR_ERROR_THERE_IS_NO_RAILROAD_TRACK);
                 }
 
-                if self.current_company() != Owner::WATER {
+                if self.current_company() != Owner::OWNER_WATER {
                     ret.tile_ownership(self.command, tile);
                     if !ret.ok() {
                         return cost.take(ret);
@@ -1843,7 +1843,7 @@ impl<'a> Ctx<'a> {
             TRACKDELTA[usize::from(trackdir.to_underlying())],
             self.world.size_y(),
         );
-        if *tile == TileIndex::INVALID {
+        if *tile == TileIndex::INVALID_TILE {
             return false;
         }
 
@@ -2018,7 +2018,7 @@ impl<'a> Ctx<'a> {
         let mut signal_ctr = 0_i32;
         let mut last_used_ctr = signal_density.wrapping_neg(); // to force signal at first tile
         let mut last_suitable_ctr = 0_i32;
-        let mut last_suitable_tile = TileIndex::INVALID;
+        let mut last_suitable_tile = TileIndex::INVALID_TILE;
         let mut last_suitable_trackdir = Trackdir::INVALID_TRACKDIR;
         last_error.error(StringID::INVALID_STRING_ID);
         let mut had_success = false;
@@ -2096,7 +2096,7 @@ impl<'a> Ctx<'a> {
                  * position and use it if current gap exceeds required signal density. */
 
                 if signal_ctr > last_used_ctr.wrapping_add(signal_density)
-                    && last_suitable_tile != TileIndex::INVALID
+                    && last_suitable_tile != TileIndex::INVALID_TILE
                 {
                     /* We overshot so build a signal in last good location. */
                     if build_signal(
@@ -2105,7 +2105,7 @@ impl<'a> Ctx<'a> {
                         false,
                         signal_ctr,
                     ) {
-                        last_suitable_tile = TileIndex::INVALID;
+                        last_suitable_tile = TileIndex::INVALID_TILE;
                         last_used_ctr = last_suitable_ctr;
                     }
                 }
@@ -2114,7 +2114,7 @@ impl<'a> Ctx<'a> {
                     /* Current gap matches the required density, build a signal.  */
                     if build_signal(tile, trackdir, false, signal_ctr) {
                         last_used_ctr = signal_ctr;
-                        last_suitable_tile = TileIndex::INVALID;
+                        last_suitable_tile = TileIndex::INVALID_TILE;
                     }
                 } else {
                     /* Test tile for a potential signal spot. */
@@ -2216,7 +2216,7 @@ impl<'a> Ctx<'a> {
         if !remove
             && minimise_gaps
             && signal_ctr > last_used_ctr.wrapping_add(signal_density)
-            && last_suitable_tile != TileIndex::INVALID
+            && last_suitable_tile != TileIndex::INVALID_TILE
         {
             build_signal(
                 last_suitable_tile,
@@ -2254,7 +2254,7 @@ impl<'a> Ctx<'a> {
         }
 
         /* Only water can remove signals from anyone */
-        if self.current_company() != Owner::WATER {
+        if self.current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
             if !cost.ok() {
                 return;
@@ -2382,7 +2382,7 @@ impl<'a> Ctx<'a> {
         );
         loop {
             let tile = iter.tile();
-            if tile == TileIndex::INVALID {
+            if tile == TileIndex::INVALID_TILE {
                 break;
             }
             // Each `break 'tile` is the original's `continue`: the iterator still advances.
@@ -2719,7 +2719,7 @@ impl<'a> Ctx<'a> {
 
     /// `RemoveTrainDepot`.
     fn remove_train_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
-        if self.current_company() != Owner::WATER {
+        if self.current_company() != Owner::OWNER_WATER {
             cost.tile_ownership(self.command, tile);
             if !cost.ok() {
                 return;
@@ -2852,7 +2852,7 @@ impl<'a> Ctx<'a> {
             return;
         }
 
-        if new_owner == Owner::INVALID {
+        if new_owner == Owner::INVALID_OWNER {
             w::hit(w::RAIL_CMD_OWNER_CLEAR);
             self.landscape_clear(
                 ret,
@@ -3092,7 +3092,7 @@ impl<'a> Ctx<'a> {
             if to_remove != TrackBits::TRACK_BIT_NONE {
                 let company = self.company();
                 let cur_company = self.current_company();
-                (company.finance.set_current_company)(Owner::WATER.base());
+                (company.finance.set_current_company)(Owner::OWNER_WATER.base());
                 flooded = self.with_cost(|ret| {
                     self.remove_single_rail_command(
                         ret,

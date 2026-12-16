@@ -81,7 +81,7 @@ pub(crate) fn check_town_road_types(leaves: &Leaves) -> bool {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     } else {
         show_error_message(
@@ -94,7 +94,7 @@ pub(crate) fn check_town_road_types(leaves: &Leaves) -> bool {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
     false

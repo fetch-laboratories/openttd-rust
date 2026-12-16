@@ -156,7 +156,7 @@ pub(crate) fn deallocate(native: *const Services, st: *mut BaseStation, index: u
     let area = crate::newgrf_station::get_rail_tile_area(
         unsafe { &*s.shared },
         st,
-        crate::tile_type::TileIndex::INVALID,
+        crate::tile_type::TileIndex::INVALID_TILE,
         crate::newgrf_station::TriggerArea::TA_WHOLE,
     );
     let shared = unsafe { &*s.shared };

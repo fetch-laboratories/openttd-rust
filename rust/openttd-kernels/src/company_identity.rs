@@ -356,7 +356,7 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
     (s.shared.screen_dirty)();
     crate::ai::broadcast_new_text_event(
         &ScriptTextEvent::company_renamed((s.index)(c), &name),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
     crate::game::new_text_event(&ScriptTextEvent::company_renamed((s.index)(c), &name));
 
@@ -701,7 +701,7 @@ pub(crate) fn cmd_rename_company(
         let new_name = get_string(STR_COMPANY_NAME, [Integer(u64::from((s.index)(c).base()))]);
         crate::ai::broadcast_new_text_event(
             &ScriptTextEvent::company_renamed((s.index)(c), &new_name),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
         crate::game::new_text_event(&ScriptTextEvent::company_renamed((s.index)(c), &new_name));
     }
@@ -788,7 +788,7 @@ pub(crate) fn cmd_rename_president(
         );
         crate::ai::broadcast_new_text_event(
             &ScriptTextEvent::president_renamed((s.index)(c), &new_name),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
         crate::game::new_text_event(&ScriptTextEvent::president_renamed((s.index)(c), &new_name));
     }
@@ -798,7 +798,7 @@ pub(crate) fn cmd_rename_president(
 
 /// Determines the `LiveryScheme` for a vehicle.
 /// `engine_type` is the engine of the vehicle, `parent_engine_type` the engine of the front
-/// vehicle, `EngineID::INVALID` if the vehicle is at front itself, and `v` the vehicle,
+/// vehicle, `EngineID::Invalid` if the vehicle is at front itself, and `v` the vehicle,
 /// `None` if in purchase list etc. Returns the livery scheme to use.
 #[allow(
     clippy::too_many_lines,
@@ -827,7 +827,7 @@ pub(crate) fn get_engine_livery_scheme(
     match EngineRef::of(e).r#type() {
         VehicleType::VEH_TRAIN => {
             if let Some(v) = v
-                && parent_engine_type != EngineID::INVALID
+                && parent_engine_type != EngineID::Invalid
                 && (crate::newgrf_vehicle::uses_wagon_override(resolver, v)
                     || (v.is_articulated_part()
                         && EngineRef::of(e).rail_veh_info().railveh_type()
@@ -851,7 +851,7 @@ pub(crate) fn get_engine_livery_scheme(
             if EngineRef::of(e).rail_veh_info().railveh_type() == RailVehicleTypes::RAILVEH_WAGON {
                 if (s.is_freight)(cargo_type) {
                     LiveryScheme::LS_FREIGHT_WAGON
-                } else if parent_engine_type == EngineID::INVALID {
+                } else if parent_engine_type == EngineID::Invalid {
                     LiveryScheme::LS_PASSENGER_WAGON_STEAM
                 } else {
                     let p = EngineRef::of((s.capabilities().engine)(parent_engine_type.base()));
@@ -909,7 +909,7 @@ pub(crate) fn get_engine_livery_scheme(
         VehicleType::VEH_ROAD => {
             // Always use the livery of the front
             if let Some(v) = v
-                && parent_engine_type != EngineID::INVALID
+                && parent_engine_type != EngineID::Invalid
             {
                 engine_type = parent_engine_type;
                 e = (s.capabilities().engine)(engine_type.base());

@@ -346,7 +346,7 @@ fn placed(owner: Owner) -> Record {
 /// editor, else the current company, then `UpdateVirtCoord`, then the sign list is
 /// invalidated with data 0.
 fn check_place(s: &Services, editor: bool) {
-    let actor = if editor { Owner::DEITY } else { COMPANY };
+    let actor = if editor { Owner::OWNER_DEITY } else { COMPANY };
     let before = placed(OTHER);
     RECORD.set(before);
     let cmd = CmdPlaceSign {

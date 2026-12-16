@@ -281,7 +281,7 @@ pub(crate) fn convert_rail_type(
 /// `ScriptRail::GetRailDepotFrontTile`: gets the tile in front of a rail depot.
 pub(crate) fn get_rail_depot_front_tile(w: &World<'_>, depot: TileIndex) -> TileIndex {
     if !is_rail_depot_tile(w, depot) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     depot

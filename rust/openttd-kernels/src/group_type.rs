@@ -13,13 +13,17 @@
 pub struct GroupID(u16);
 crate::strong_typedef_type::impl_base!(GroupID, u16);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (group_type.h)"
+)]
 impl GroupID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(65535);
+    pub const Invalid: Self = Self(65535);
     /// Sentinel for a to-be-created group.
     pub const NEW_GROUP: Self = Self(0xFFFC);
     /// All vehicles are in this group.

@@ -6,13 +6,17 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SignID(u16);
 crate::strong_typedef_type::impl_base!(SignID, u16; #[cfg(test)] base, from_base);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (signs_type.h)"
+)]
 impl SignID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `INVALID`.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 /// Opaque native `Sign`; valid only while its native pool shell lives.
 #[repr(C)]

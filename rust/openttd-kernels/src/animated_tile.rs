@@ -311,7 +311,7 @@ pub extern "C" fn openttd_rust_animation_afterload_set_state() {
     /* Set animated flag for all valid animated tiles. */
     with_animated_tiles(|list| {
         for &tile in list.iter() {
-            if tile != TileIndex::INVALID {
+            if tile != TileIndex::INVALID_TILE {
                 map.set_animated_tile_state(tile, AnimatedTileState::Animated);
             }
         }

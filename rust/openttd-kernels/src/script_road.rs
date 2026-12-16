@@ -733,7 +733,7 @@ pub(crate) fn get_neighbour_road_count(w: &World<'_>, tile: TileIndex) -> i64 {
 /// `ScriptRoad::GetRoadDepotFrontTile`: gets the tile in front of a road depot.
 pub(crate) fn get_road_depot_front_tile(w: &World<'_>, depot: TileIndex) -> TileIndex {
     if !is_road_depot_tile(w, depot) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     depot
@@ -744,7 +744,7 @@ pub(crate) fn get_road_depot_front_tile(w: &World<'_>, depot: TileIndex) -> Tile
 /// `ScriptRoad::GetRoadStationFrontTile`: gets the tile in front of a road station.
 pub(crate) fn get_road_station_front_tile(w: &World<'_>, station: TileIndex) -> TileIndex {
     if !is_road_station_tile(w, station) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     if w.is_bay_road_stop_tile(station) {
@@ -762,7 +762,7 @@ pub(crate) fn get_road_station_front_tile(w: &World<'_>, station: TileIndex) -> 
 /// road station.
 pub(crate) fn get_drive_through_back_tile(w: &World<'_>, station: TileIndex) -> TileIndex {
     if !is_drive_through_road_station_tile(w, station) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     station

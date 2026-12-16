@@ -387,7 +387,7 @@ impl LinkGraph {
     pub(crate) fn init(&mut self, size: u32) {
         native_assert!(self.size() == NodeID::from_base(0));
         self.nodes.resize_with(size as usize, || {
-            BaseNode::new(TileIndex::INVALID, StationID::INVALID, 0)
+            BaseNode::new(TileIndex::INVALID_TILE, StationID::Invalid, 0)
         });
     }
 
@@ -946,7 +946,7 @@ pub(crate) unsafe fn station_supply(
 ) {
     let mut lg = std::ptr::null_mut();
     let id = LinkGraphID::from_base((services.graph_id)(st, cargo.base()));
-    if id == LinkGraphID::INVALID {
+    if id == LinkGraphID::Invalid {
         if (services.available)() {
             lg = (services.allocate)(cargo.base());
             crate::linkgraph_schedule::queue(schedule, lg);

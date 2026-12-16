@@ -6,13 +6,17 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectID(u32);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (object_type.h)"
+)]
 impl ObjectID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(16_711_680);
+    pub const End: Self = Self(16_711_680);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(4_294_967_295);
+    pub const Invalid: Self = Self(4_294_967_295);
 }
 
 /// Native `ObjectAnimationTrigger`, retaining every underlying `u8` value.

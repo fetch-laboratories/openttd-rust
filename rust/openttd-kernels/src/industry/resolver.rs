@@ -555,7 +555,7 @@ pub(crate) fn industries_get_variable(
             )
         }
         // Manhattan distance of closes dry/water tile
-        0x43 if c.tile() != TileIndex::INVALID => s.get_closest_water_distance(
+        0x43 if c.tile() != TileIndex::INVALID_TILE => s.get_closest_water_distance(
             c.tile(),
             !spec_behaviour(indspec).test(IndustryBehaviour::BuiltOnWater),
         ),
@@ -585,7 +585,7 @@ pub(crate) fn industries_get_variable(
             s,
         ),
         // Get random tile bits at offset param
-        0x61 if c.tile() != TileIndex::INVALID => {
+        0x61 if c.tile() != TileIndex::INVALID_TILE => {
             let tile = get_nearby_tile(
                 &World::new(s.shared()),
                 parameter as u8,
@@ -600,16 +600,16 @@ pub(crate) fn industries_get_variable(
             }
         }
         // Land info of nearby tiles
-        0x62 if c.tile() != TileIndex::INVALID => get_nearby_industry_tile_information(
+        0x62 if c.tile() != TileIndex::INVALID_TILE => get_nearby_industry_tile_information(
             parameter as u8,
             c.tile(),
-            IndustryID::INVALID,
+            IndustryID::Invalid,
             false,
             s.resolver_grffile(ro).grf_version() >= 8,
             s,
         ),
         // Animation stage of nearby tiles
-        0x63 if c.tile() != TileIndex::INVALID => {
+        0x63 if c.tile() != TileIndex::INVALID_TILE => {
             let tile = get_nearby_tile(
                 &World::new(s.shared()),
                 parameter as u8,
@@ -624,7 +624,7 @@ pub(crate) fn industries_get_variable(
             }
         }
         // Distance of nearest industry of given type
-        0x64 if c.tile() != TileIndex::INVALID => {
+        0x64 if c.tile() != TileIndex::INVALID_TILE => {
             let kind =
                 map_new_grf_industry_type(IndustryType::from_base(parameter as u8), unsafe {
                     (*indspec).grf_prop.grfid
@@ -636,7 +636,7 @@ pub(crate) fn industries_get_variable(
             }
         }
         // Get town zone and Manhattan distance of closest town
-        0x65 if c.tile() != TileIndex::INVALID => {
+        0x65 if c.tile() != TileIndex::INVALID_TILE => {
             let tile = get_nearby_tile(
                 &World::new(s.shared()),
                 parameter as u8,
@@ -659,7 +659,7 @@ pub(crate) fn industries_get_variable(
                     .min(u32::from(u16::MAX))
         }
         // Get square of Euclidean distance of closest town
-        0x66 if c.tile() != TileIndex::INVALID => {
+        0x66 if c.tile() != TileIndex::INVALID_TILE => {
             let tile = get_nearby_tile(
                 &World::new(s.shared()),
                 parameter as u8,
@@ -943,7 +943,7 @@ pub(crate) unsafe fn store_psa(
 ) {
     // SAFETY: the catchment table lives for the process, and the industry for the call.
     let index = unsafe { ((*(s.shared().station_catchment)()).industry_id)(c.industry.cast()) };
-    if index == IndustryID::INVALID {
+    if index == IndustryID::Invalid {
         return;
     }
 
@@ -1036,7 +1036,7 @@ impl ResolverContext {
         let map = crate::map_func::World::new(s.shared());
         native_assert!(!self.industry.is_null() && map.is_valid_tile(self.tile()));
         native_assert!(
-            self.index() == IndustryID::INVALID
+            self.index() == IndustryID::Invalid
                 || map.is_tile_type(self.tile(), crate::tile_type::TileType::MP_INDUSTRY)
         );
     }
@@ -1044,7 +1044,7 @@ impl ResolverContext {
     pub(crate) fn tile_random_bits(&self, s: &ResolverServices) -> u32 {
         self.assert_tile(s);
 
-        if self.index() == IndustryID::INVALID {
+        if self.index() == IndustryID::Invalid {
             0
         } else {
             u32::from(s.get_industry_random_bits(self.tile()))
@@ -1053,7 +1053,7 @@ impl ResolverContext {
     /// `IndustryTileScopeResolver::GetRandomTriggers`.
     pub(crate) fn tile_random_triggers(&self, s: &ResolverServices) -> u32 {
         self.assert_tile(s);
-        if self.index() == IndustryID::INVALID {
+        if self.index() == IndustryID::Invalid {
             0
         } else {
             u32::from(unsafe { ((*s.lifecycle).random_triggers)(self.tile().base()) })
@@ -1105,7 +1105,7 @@ impl ResolverContext {
         s: &ResolverServices,
     ) -> (*mut Industry, *mut TownHandle, IndustryID) {
         if industry.is_null() {
-            return (ptr::null_mut(), ptr::null_mut(), IndustryID::INVALID);
+            return (ptr::null_mut(), ptr::null_mut(), IndustryID::Invalid);
         }
         (
             (s.catchment().industry_owner)(industry),
@@ -1222,7 +1222,7 @@ unsafe fn industries_resolver_object_body(
     // SAFETY: A spec lives for the process.
     let grf_prop = unsafe { &(*get_industry_spec(kind)).grf_prop };
     let group =
-        grf_prop.sprite_group(!indus.is_null() && s.industry_id(indus) != IndustryID::INVALID);
+        grf_prop.sprite_group(!indus.is_null() && s.industry_id(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
 }
@@ -1252,7 +1252,7 @@ unsafe fn industry_tile_resolver_object_body(
     witness::hit(witness::INDUSTRY_RESOLVER_TILE_ROOT);
     // SAFETY: A spec lives for the process.
     let grf_prop = unsafe { &(*get_industry_tile_spec(gfx)).grf_prop };
-    let group = grf_prop.sprite_group(s.industry_id(indus) != IndustryID::INVALID);
+    let group = grf_prop.sprite_group(s.industry_id(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
 }
@@ -1441,8 +1441,8 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     };
     if !industry.is_null() {
         t = s.town(industry).cast_mut();
-        readonly = s.industry_id(industry) == IndustryID::INVALID;
-    } else if tile != TileIndex::INVALID {
+        readonly = s.industry_id(industry) == IndustryID::Invalid;
+    } else if tile != TileIndex::INVALID_TILE {
         t = crate::town::spatial::closest_town_from_tile(s.shared(), tile, u32::MAX)
             .cast_mut()
             .cast();
@@ -1694,7 +1694,7 @@ pub(crate) fn get_industry_tile_callback(
     let (industry, tile) = (args.indus, args.tile);
     native_assert!(!industry.is_null() && map.is_valid_tile(tile));
     native_assert!(
-        s.industry_id(industry) == IndustryID::INVALID
+        s.industry_id(industry) == IndustryID::Invalid
             || map.is_tile_type(tile, crate::tile_type::TileType::MP_INDUSTRY)
     );
 
@@ -1834,7 +1834,7 @@ pub(crate) fn get_industry_probability_callback(
             &IndustriesResolverArgs {
                 callback: CallbackID::CBID_INDUSTRY_PROBABILITY,
                 callback_param2: u32::from(creation_type.to_underlying()),
-                ..IndustriesResolverArgs::new(TileIndex::INVALID, ptr::null_mut(), kind)
+                ..IndustriesResolverArgs::new(TileIndex::INVALID_TILE, ptr::null_mut(), kind)
             },
             RegisterSpan::EMPTY,
         );
@@ -2116,7 +2116,7 @@ mod tests {
         );
         for (index, readonly) in [
             (IndustryID::from_base(4), false),
-            (IndustryID::INVALID, true),
+            (IndustryID::Invalid, true),
         ] {
             INDEX.set(index);
             let mut object = IndustriesResolverObject::new(
@@ -2207,7 +2207,7 @@ mod tests {
         // the fixture creates lives for the process.
         // A scope that captured a valid index, of an industry whose index is now invalid.
         let four = IndustryID::from_base(4);
-        INDEX.set(IndustryID::INVALID);
+        INDEX.set(IndustryID::Invalid);
         unsafe {
             store_psa(&s, &fixture::STORAGE, context(four), 15, 7);
         }

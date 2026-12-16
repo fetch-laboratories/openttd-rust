@@ -204,7 +204,7 @@ pub(crate) fn new_company(shared: &crate::services::Services, client: ClientID) 
         shared,
         CmdCompanyCtrl {
             cca: CompanyCtrlAction::CCA_NEW,
-            company_id: CompanyID::INVALID,
+            company_id: CompanyID::Invalid,
             reason: CompanyRemoveReason::CRR_NONE,
             client_id: client,
         },

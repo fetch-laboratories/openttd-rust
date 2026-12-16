@@ -369,6 +369,10 @@ struct TTDPAircraftMovementStates(u8);
     dead_code,
     reason = "newgrf_engine.cpp's whole enum; the mapping names some"
 )]
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum TTDPAircraftMovementStates` (newgrf_engine.cpp)"
+)]
 impl TTDPAircraftMovementStates {
     const AMS_TTDP_HANGAR: Self = Self(0);
     const AMS_TTDP_TO_HANGAR: Self = Self(1);
@@ -436,19 +440,19 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
             /* This condition only occurs for helicopters, during descent,
              * to a landing by the hangar of an international airport. */
-            if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
+            if amdflag.test(AirportMovingDataFlag::HeliLower) {
                 return S::AMS_TTDP_HELI_LAND_AIRPORT;
             }
 
             /* This condition only occurs for helicopters, before starting descent,
              * to a landing by the hangar of an international airport. */
-            if amdflag.test(AirportMovingDataFlag::SLOW_TURN) {
+            if amdflag.test(AirportMovingDataFlag::SlowTurn) {
                 return S::AMS_TTDP_FLIGHT_TO_TOWER;
             }
 
             /* The final two conditions apply to helicopters or aircraft.
              * Has reached hangar? */
-            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+            if amdflag.test(AirportMovingDataFlag::ExactPosition) {
                 return S::AMS_TTDP_HANGAR;
             }
 
@@ -457,14 +461,14 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         }
 
         M::TERM1 => {
-            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+            if amdflag.test(AirportMovingDataFlag::ExactPosition) {
                 return S::AMS_TTDP_TO_PAD1;
             }
             S::AMS_TTDP_TO_JUNCTION
         }
 
         M::TERM2 => {
-            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+            if amdflag.test(AirportMovingDataFlag::ExactPosition) {
                 return S::AMS_TTDP_TO_PAD2;
             }
             S::AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
@@ -472,7 +476,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         M::TERM3 | M::TERM4 | M::TERM5 | M::TERM6 | M::TERM7 | M::TERM8 => {
             /* TTDPatch only has 3 terminals, so treat these states the same */
-            if amdflag.test(AirportMovingDataFlag::EXACT_POSITION) {
+            if amdflag.test(AirportMovingDataFlag::ExactPosition) {
                 return S::AMS_TTDP_TO_PAD3;
             }
             S::AMS_TTDP_TO_ENTRY_2_AND_3_AND_H
@@ -480,10 +484,10 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         M::HELIPAD1 | M::HELIPAD2 | M::HELIPAD3 => {
             /* Will only occur for helicopters.*/
-            if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
+            if amdflag.test(AirportMovingDataFlag::HeliLower) {
                 return S::AMS_TTDP_HELI_LAND_AIRPORT; // Descending.
             }
-            if amdflag.test(AirportMovingDataFlag::SLOW_TURN) {
+            if amdflag.test(AirportMovingDataFlag::SlowTurn) {
                 return S::AMS_TTDP_FLIGHT_TO_TOWER; // Still hasn't started descent.
             }
             S::AMS_TTDP_TO_JUNCTION // On the ground.
@@ -501,7 +505,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         // Helicopter is moving to take off position.
         M::HELITAKEOFF => {
             if leaves.airport_delta_z(afc) == 0 {
-                if amdflag.test(AirportMovingDataFlag::HELI_RAISE) {
+                if amdflag.test(AirportMovingDataFlag::HeliRaise) {
                     S::AMS_TTDP_HELI_TAKEOFF_AIRPORT
                 } else {
                     S::AMS_TTDP_TO_JUNCTION
@@ -512,7 +516,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
         }
 
         M::FLYING => {
-            if amdflag.test(AirportMovingDataFlag::HOLD) {
+            if amdflag.test(AirportMovingDataFlag::Hold) {
                 S::AMS_TTDP_FLIGHT_APPROACH
             } else {
                 S::AMS_TTDP_FLIGHT_TO_TOWER
@@ -524,7 +528,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         // On the runway braking
         M::ENDLANDING => {
-            if amdflag.test(AirportMovingDataFlag::BRAKE) {
+            if amdflag.test(AirportMovingDataFlag::Brake) {
                 return S::AMS_TTDP_BRAKING;
             }
             /* Landed - moving off runway */
@@ -533,7 +537,7 @@ fn map_aircraft_movement_state(s: &Services, v: VehicleRef) -> TTDPAircraftMovem
 
         // Helicoptor is descending.
         M::HELILANDING | M::HELIENDLANDING => {
-            if amdflag.test(AirportMovingDataFlag::HELI_LOWER) {
+            if amdflag.test(AirportMovingDataFlag::HeliLower) {
                 if leaves.airport_delta_z(afc) == 0 {
                     S::AMS_TTDP_HELI_LAND_AIRPORT
                 } else {
@@ -753,7 +757,7 @@ fn livery_helper(
                 (s.get_engine_livery)(
                     engine.base(),
                     company,
-                    EngineID::INVALID.base(),
+                    EngineID::Invalid.base(),
                     ptr::null_mut(),
                 )
             }
@@ -775,7 +779,7 @@ fn livery_helper(
                 (s.get_engine_livery)(
                     v.engine_type().base(),
                     v.owner().base(),
-                    EngineID::INVALID.base(),
+                    EngineID::Invalid.base(),
                     v.0.as_ptr(),
                 )
             }
@@ -1115,7 +1119,8 @@ unsafe fn vehicle_get_variable(
             let leaves = s.aircraft();
             let st = crate::aircraft::get_target_airport_if_valid(leaves, v);
 
-            if !st.is_null() && leaves.airport_tile(st) != crate::tile_type::TileIndex::INVALID {
+            if !st.is_null() && leaves.airport_tile(st) != crate::tile_type::TileIndex::INVALID_TILE
+            {
                 let airports = crate::newgrf_airport::runtime();
                 airporttype = (airports.ttd_airport_type)(
                     crate::station_base::station_airport_get_spec(st.cast(), airports),
@@ -1542,12 +1547,12 @@ unsafe fn vehicle_get_variable(
                 }
             }
             if v.vehicle_flags()
-                .test(crate::base_consist::VehicleFlag::CARGO_UNLOADING)
+                .test(crate::base_consist::VehicleFlag::CargoUnloading)
             {
                 set_bit16(&mut modflags, 1);
             }
             if v.vehicle_flags()
-                .test(crate::base_consist::VehicleFlag::BUILT_AS_PROTOTYPE)
+                .test(crate::base_consist::VehicleFlag::BuiltAsPrototype)
             {
                 set_bit16(&mut modflags, 10);
             }
@@ -1804,7 +1809,7 @@ unsafe fn vehicle_get_variable(
         }
         0x5A => {
             return match v.next() {
-                None => VehicleID::INVALID,
+                None => VehicleID::Invalid,
                 Some(next) => next.index(s),
             }
             .base();
@@ -2010,7 +2015,7 @@ pub(crate) unsafe fn get_variable(
             }
             0xC6 => return u32::from(engine().grf_prop().local_id()),
             0xC7 => return gb(u32::from(engine().grf_prop().local_id()), 8, 8),
-            0xDA => return VehicleID::INVALID.base(), // Next vehicle
+            0xDA => return VehicleID::Invalid.base(), // Next vehicle
             0xF2 => return 0,                         // Cargo subtype
             _ => {}
         }

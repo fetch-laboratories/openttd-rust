@@ -648,7 +648,7 @@ impl<'a> Ctx<'a> {
     fn remove_lock(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         let world = &self.world;
         let done = self.with_cost(|ret| {
-            if world.owner(tile) != Owner::NONE {
+            if world.owner(tile) != Owner::OWNER_NONE {
                 self.check_tile_ownership(ret, tile);
                 if !ret.ok() {
                     cost.take(ret);
@@ -763,7 +763,7 @@ impl<'a> Ctx<'a> {
 
         let map = self.map();
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
-        while iter.tile() != TileIndex::INVALID {
+        while iter.tile() != TileIndex::INVALID_TILE {
             let current_tile = iter.tile();
             let failed = self.with_cost(|ret| {
                 let slope = world.tile_slope(current_tile);
@@ -781,7 +781,7 @@ impl<'a> Ctx<'a> {
                     && world.is_canal(current_tile)
                     && !Self::game_mode_editor()
                     && (world.is_tile_owner(current_tile, self.current_company())
-                        || world.is_tile_owner(current_tile, Owner::NONE))
+                        || world.is_tile_owner(current_tile, Owner::OWNER_NONE))
                 {
                     w::hit(w::WATER_CMD_SKIP);
                     return false;
@@ -882,7 +882,7 @@ impl<'a> Ctx<'a> {
                     }
 
                     let owner = world.owner(tile);
-                    if owner != Owner::WATER && owner != Owner::NONE {
+                    if owner != Owner::OWNER_WATER && owner != Owner::OWNER_NONE {
                         self.check_tile_ownership(ret, tile);
                         if !ret.ok() {
                             cost.take(ret);
@@ -948,7 +948,7 @@ impl<'a> Ctx<'a> {
                 if flags.test(DoCommandFlag::Auto) {
                     return cost.error(STR_ERROR_BUILDING_MUST_BE_DEMOLISHED);
                 }
-                if self.current_company() == Owner::WATER {
+                if self.current_company() == Owner::OWNER_WATER {
                     return cmd_error(cost);
                 }
                 /* move to the middle tile.. */
@@ -984,7 +984,7 @@ impl<'a> Ctx<'a> {
         if is_lock_middle {
             self.add_water_infrastructure_of(&old, (3 * LOCK_DEPOT_TILE_FACTOR).wrapping_neg()); // Lock has three parts.
         }
-        if new_owner != Owner::INVALID {
+        if new_owner != Owner::INVALID_OWNER {
             if is_lock_middle {
                 self.add_water_infrastructure_of(&new, 3 * LOCK_DEPOT_TILE_FACTOR); // Lock has three parts.
             }
@@ -1021,7 +1021,7 @@ impl<'a> Ctx<'a> {
             if world.get_water_class(tile) == WaterClass::Canal && !is_lock_middle {
                 self.add_water_infrastructure_of(&old, u32::MAX);
             }
-            self.set_tile_owner(tile, Owner::NONE);
+            self.set_tile_owner(tile, Owner::OWNER_NONE);
         }
         w::hit(w::WATER_CMD_OWNER);
     }

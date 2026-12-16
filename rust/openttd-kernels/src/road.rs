@@ -473,7 +473,7 @@ impl Default for OpenTTDRoadState {
             overtaking_ctr: 0,
             crashed_ctr: 0,
             reverse_ctr: 0,
-            disaster_vehicle: VehicleID::INVALID,
+            disaster_vehicle: VehicleID::Invalid,
         }
     }
 }
@@ -1058,7 +1058,7 @@ impl<'a> Game<'a> {
 
             /* Update the 'first engine' */
             let first_engine = if v.v == u {
-                EngineID::INVALID
+                EngineID::Invalid
             } else {
                 v.v.engine_type()
             };
@@ -1306,7 +1306,7 @@ impl<'a> Game<'a> {
             NewsType::AccidentOther
         };
 
-        add_tile_news_item(&headline, newstype, v.v.tile(), StationID::INVALID);
+        add_tile_news_item(&headline, newstype, v.v.tile(), StationID::Invalid);
 
         crate::station::spatial::modify_station_rating_around(
             self.ss,
@@ -2188,7 +2188,7 @@ impl<'a> Game<'a> {
                 r,
                 rt,
                 crate::road_type::DisallowedRoadDirections::DRD_NONE,
-                crate::town_type::TownID::INVALID,
+                crate::town_type::TownID::Invalid,
             );
 
             self.restore_current_company(cur_company);

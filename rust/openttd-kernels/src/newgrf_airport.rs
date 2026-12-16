@@ -809,7 +809,7 @@ pub(crate) unsafe fn get_town(
     let mut t: *mut TownHandle = ptr::null_mut();
     if !st.is_null() {
         t = (s.commands().station_town)(st.cast()).cast_mut();
-    } else if tile != TileIndex::INVALID {
+    } else if tile != TileIndex::INVALID_TILE {
         t = crate::town::spatial::closest_town_from_tile(s.shared(), tile, u32::MAX).cast_mut();
     }
     if t.is_null() {
@@ -1123,7 +1123,7 @@ impl AirportTileScopeResolver {
             0
         } else {
             u32::from((station.random_bits)(st.cast()))
-        }) | if tile == TileIndex::INVALID {
+        }) | if tile == TileIndex::INVALID_TILE {
             0
         } else {
             u32::from((station.get_station_tile_random_bits)(tile.base())) << 16
@@ -1476,7 +1476,7 @@ pub(crate) fn trigger_airport_animation(
     let commands = s.commands();
     let airport = (commands.airport_area)(st);
     // SAFETY: The binding addresses the live station's airport area; one field-sized load.
-    if unsafe { ptr::addr_of!((*airport).tile).read() } == TileIndex::INVALID {
+    if unsafe { ptr::addr_of!((*airport).tile).read() } == TileIndex::INVALID_TILE {
         return false;
     }
 
@@ -1883,7 +1883,7 @@ mod tests {
         let file: *const crate::newgrf::GRFFile = (&raw const own).cast();
         let st: *mut Station = ptr::dangling_mut();
         let store = |st: *mut Station, file: *const crate::newgrf::GRFFile, pos, value| {
-            let scope = AirportScopeResolver::new(TileIndex::INVALID, st, ptr::null(), 0);
+            let scope = AirportScopeResolver::new(TileIndex::INVALID_TILE, st, ptr::null(), 0);
             let ro = ResolverObject::new(file, CallbackID::CBID_NO_CALLBACK, 0, 0);
             // SAFETY: The station stand-in reaches only the leaves above, and the file is
             // live.

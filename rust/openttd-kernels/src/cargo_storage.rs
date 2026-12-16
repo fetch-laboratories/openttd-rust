@@ -60,11 +60,11 @@ impl Default for CargoPacket {
         };
         Self {
             feeder_share: 0,
-            source_xy: crate::tile_type::TileIndex::INVALID.base(),
+            source_xy: crate::tile_type::TileIndex::INVALID_TILE.base(),
             count: 0,
             periods_in_transit: 0,
-            first_station: StationID::INVALID.base(),
-            next_hop: StationID::INVALID.base(),
+            first_station: StationID::Invalid.base(),
+            next_hop: StationID::Invalid.base(),
             source_id: source.id.base(),
             travelled_x: 0,
             travelled_y: 0,
@@ -395,7 +395,7 @@ impl CargoList {
     )]
     unsafe fn front_first_station(&self, s: &Services) -> StationID {
         if self.fields.count == 0 {
-            StationID::INVALID
+            StationID::Invalid
         } else {
             // SAFETY: A list with cargo has a live front packet.
             StationID::from_base(unsafe {
@@ -495,7 +495,7 @@ impl CargoPacket {
         tile: TileIndex,
     ) {
         if crate::tile_type::TileIndex::from_base(self.source_xy)
-            == crate::tile_type::TileIndex::INVALID
+            == crate::tile_type::TileIndex::INVALID_TILE
         {
             self.source_xy = tile.base();
         }
@@ -585,7 +585,7 @@ impl CargoPacket {
     ) -> u32 {
         native_assert!(
             crate::tile_type::TileIndex::from_base(self.source_xy)
-                != crate::tile_type::TileIndex::INVALID
+                != crate::tile_type::TileIndex::INVALID_TILE
         );
         native_assert!(self.in_vehicle != 0);
         let world = crate::map_func::World::new(shared);
@@ -645,7 +645,7 @@ impl CargoPacket {
             // SAFETY: As in `invalidate_all_from_source`.
             let cp = unsafe { &mut *cp };
             if cp.get_first_station() == sid {
-                cp.first_station = StationID::INVALID.base();
+                cp.first_station = StationID::Invalid.base();
             }
             shell = (s.packet_next)(shell);
         }
@@ -1339,7 +1339,7 @@ impl VehicleCargoList {
         accepted: bool,
         next_station: &[StationID],
     ) -> MoveToAction {
-        if cargo_next == StationID::INVALID {
+        if cargo_next == StationID::Invalid {
             if accepted && cp.get_first_station() != current_station {
                 MoveToAction::MTA_DELIVER
             } else {
@@ -1400,7 +1400,7 @@ impl VehicleCargoList {
             unsafe { (*this).erase(current.token) };
             let cp = current.shell;
             let cp_state = CargoPacket::of(s, cp);
-            let mut cargo_next = StationID::INVALID;
+            let mut cargo_next = StationID::Invalid;
             let mut action;
             if force_keep {
                 action = MoveToAction::MTA_KEEP;
@@ -1425,17 +1425,17 @@ impl VehicleCargoList {
                         new_shares.change_share(station, i32::MIN);
                     }
                     cargo_next = if new_shares.get_shares().is_empty() {
-                        StationID::INVALID
+                        StationID::Invalid
                     } else {
                         new_shares.get_via(|limit| s.random_range(limit))
                     };
                 } else {
-                    cargo_next = StationID::INVALID;
+                    cargo_next = StationID::Invalid;
                 }
             } else {
                 // Rewrite an invalid source station to some random other one to avoid keeping
                 // the cargo in the vehicle forever.
-                if unsafe { (*cp_state).get_first_station() } == StationID::INVALID
+                if unsafe { (*cp_state).get_first_station() } == StationID::Invalid
                     && let Some(first) = flows.and_then(FlowStatMap::begin)
                 {
                     unsafe { (*cp_state).first_station = first.base() };
@@ -1443,7 +1443,7 @@ impl VehicleCargoList {
                 let mut restricted = false;
                 let flow_it =
                     flows.and_then(|flows| flows.find(unsafe { (*cp_state).get_first_station() }));
-                cargo_next = flow_it.map_or(StationID::INVALID, |flow| {
+                cargo_next = flow_it.map_or(StationID::Invalid, |flow| {
                     flow.get_via_with_restricted(&mut restricted, |limit| s.random_range(limit))
                 });
                 action = Self::choose_action(
@@ -1562,7 +1562,7 @@ impl VehicleCargoList {
                     }));
                     unsafe { (*this).insert(it, cp_split) };
                 }
-                unsafe { (*cp).set_next_hop(StationID::INVALID) };
+                unsafe { (*cp).set_next_hop(StationID::Invalid) };
             }
         }
         unsafe {
@@ -1955,7 +1955,7 @@ impl StationCargoList {
             }
         }
         if include_invalid && action.max_move() > 0 {
-            unsafe { Self::shift_cargo_next(this, &mut action, StationID::INVALID) };
+            unsafe { Self::shift_cargo_next(this, &mut action, StationID::Invalid) };
         }
         max_move - action.max_move()
     }
@@ -2153,7 +2153,7 @@ impl StationCargoList {
             }
         }
         // Packets for StationID::Invalid() can go anywhere.
-        self.0.keys.contains(&StationID::INVALID)
+        self.0.keys.contains(&StationID::Invalid)
     }
     /// `StationCargoList::GetFirstStation`: returns first station of the first cargo packet in
     /// this list.
@@ -2904,7 +2904,7 @@ pub(crate) mod tests {
             count,
             periods_in_transit: 2,
             first_station: first,
-            next_hop: StationID::INVALID.base(),
+            next_hop: StationID::Invalid.base(),
             source_id: 9,
             travelled_x: 5,
             travelled_y: 0,
@@ -3251,7 +3251,7 @@ pub(crate) mod tests {
                         vehicle(rerouted),
                         5,
                         StationID::from_base(70),
-                        StationID::INVALID,
+                        StationID::Invalid,
                         std::ptr::null_mut(),
                     );
                 }),
@@ -3310,8 +3310,8 @@ pub(crate) mod tests {
         // SAFETY: this test owns the live packet until its final destruction.
         let observed = unsafe { *packet };
         assert_eq!(observed.source_xy, u32::MAX);
-        assert_eq!(observed.first_station, StationID::INVALID.base());
-        assert_eq!(observed.next_hop, StationID::INVALID.base());
+        assert_eq!(observed.first_station, StationID::Invalid.base());
+        assert_eq!(observed.next_hop, StationID::Invalid.base());
         assert_eq!(observed.source_id, Source::Invalid.base());
         assert_eq!(observed.count, 0);
         assert_eq!(observed.periods_in_transit, 0);
@@ -3731,7 +3731,7 @@ pub(crate) mod tests {
                         10,
                         station(st),
                         StationID::from_base(70),
-                        StationID::INVALID,
+                        StationID::Invalid,
                         flows.cast()
                     ),
                     10
@@ -3760,7 +3760,7 @@ pub(crate) mod tests {
                     3,
                     vehicle(veh),
                     StationID::from_base(70),
-                    StationID::INVALID,
+                    StationID::Invalid,
                     flows.cast()
                 ),
                 3
@@ -4037,7 +4037,7 @@ pub(crate) mod tests {
                 (*station(st))
                     .has_cargo_for(&[StationID::from_base(200), StationID::from_base(100)])
             );
-            openttd_rust_cargo_list_insert(st, StationID::INVALID.base(), std::ptr::null_mut());
+            openttd_rust_cargo_list_insert(st, StationID::Invalid.base(), std::ptr::null_mut());
             assert_eq!(openttd_rust_cargo_list_key_count(st), 3);
             assert!((*station(st)).has_cargo_for(&[]));
             openttd_rust_cargo_list_clear(st);

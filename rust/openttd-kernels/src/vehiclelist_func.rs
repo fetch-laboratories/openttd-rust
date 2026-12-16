@@ -28,7 +28,7 @@ pub(crate) fn find_vehicles_with_order(
     // SAFETY: The links' vehicle resolver is installed for every entry that holds the links.
     let orders = unsafe { &*links.vehicle_resolver }.vehicle.orders();
     // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
-    for id in (OrderListID::BEGIN.base()..OrderListID::END.base())
+    for id in (OrderListID::Begin.base()..OrderListID::End.base())
         .take((links.order_pool_size)())
         .map(OrderListID::from_base)
     {

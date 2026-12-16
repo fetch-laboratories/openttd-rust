@@ -278,7 +278,7 @@ const THIN_FLAGS: NewsFlags = NewsFlags::new(&[NewsFlag::NoTransparency, NewsFla
 
 /// `station == StationID::Invalid() ? NewsReference{} : station`.
 fn station_reference(station: StationID) -> NewsReference {
-    if station == StationID::INVALID {
+    if station == StationID::Invalid {
         NewsReference::None
     } else {
         NewsReference::Station(station)
@@ -286,7 +286,7 @@ fn station_reference(station: StationID) -> NewsReference {
 }
 
 /// `AddVehicleNewsItem`: adds a newsitem referencing a vehicle; pass
-/// `StationID::INVALID` for the original's default `station`.
+/// `StationID::Invalid` for the original's default `station`.
 ///
 /// The `DParams` may not reference the vehicle due to autoreplace stuff. See
 /// [`add_vehicle_advice_news_item`] for how that can be done.
@@ -323,7 +323,7 @@ pub(crate) fn add_vehicle_advice_news_item(
     });
 }
 
-/// `AddTileNewsItem`; pass `StationID::INVALID` for the original's default `station`.
+/// `AddTileNewsItem`; pass `StationID::Invalid` for the original's default `station`.
 pub(crate) fn add_tile_news_item(
     headline: &EncodedString,
     r#type: NewsType,
@@ -719,7 +719,7 @@ pub(crate) mod testing {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: crate::company_type::CompanyID::INVALID.base(),
+            company: crate::company_type::CompanyID::Invalid.base(),
         }
     }
     static NEWS: Services = Services {
@@ -857,7 +857,7 @@ mod tests {
             &headline(),
             NewsType::ArrivalCompany,
             VehicleID::from_base(5),
-            StationID::INVALID,
+            StationID::Invalid,
         );
         super::add_vehicle_advice_news_item(
             AdviceType::VehicleWaiting,
@@ -874,7 +874,7 @@ mod tests {
             &headline(),
             NewsType::IndustryOpen,
             TileIndex::from_base(78),
-            StationID::INVALID,
+            StationID::Invalid,
         );
         super::add_industry_news_item(
             &headline(),

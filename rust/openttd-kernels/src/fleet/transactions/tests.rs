@@ -379,7 +379,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
     ));
     assert_eq!(calls(), ["engine_if_valid 2"]);
 
-    // `EngineID::INVALID` removes the rule through the company's renewal list.
+    // `EngineID::Invalid` removes the rule through the company's renewal list.
     let aircraft = WindowNumber::from_base(i32::from(VehicleType::VEH_AIRCRAFT.to_underlying()));
     // `VehicleListIdentifier(VL_GROUP_LIST, AIRCRAFT, 0).ToWindowNumber()`.
     let group_list = Effect::SetWindowDirty(
@@ -398,7 +398,7 @@ fn cmd_set_auto_replace_guards_and_windows() {
             flags,
             GroupID::ALL_GROUP,
             EngineID::from_base(1),
-            EngineID::INVALID,
+            EngineID::Invalid,
         );
         let effects = calls()
             .into_iter()
@@ -468,7 +468,7 @@ fn get_new_engine_type_rear_head() {
         }),
         None
     );
-    assert_eq!(e, EngineID::INVALID);
+    assert_eq!(e, EngineID::Invalid);
 }
 
 /// Evidence 2: `GetNewEngineType` on an articulated part of a train fails its assertion.

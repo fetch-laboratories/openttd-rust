@@ -586,8 +586,8 @@ pub(crate) fn set_local_company(s: &Services, new_company: CompanyID) {
     // company could also be COMPANY_SPECTATOR or OWNER_NONE
     native_assert!(
         (s.shared.company_valid)(new_company.base())
-            || new_company == CompanyID::SPECTATOR
-            || new_company == CompanyID::NONE
+            || new_company == CompanyID::COMPANY_SPECTATOR
+            || new_company == CompanyID::OWNER_NONE
     );
 
     // If actually changing to another company, several windows need closing
@@ -903,7 +903,7 @@ pub(crate) fn update_landscaping_limits(s: &Services) {
 /// current company, else a failed command.
 pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: TileIndex) {
     native_assert!(owner < Owner::OWNER_END);
-    native_assert!(owner != Owner::TOWN || tile != 0);
+    native_assert!(owner != Owner::OWNER_TOWN || tile != 0);
 
     if owner == CompanyID::from_base((s.shared.current_company)()) {
         out.zero();
@@ -913,7 +913,7 @@ pub(crate) fn check_ownership(s: &Services, out: Cost<'_>, owner: Owner, tile: T
     out.error(STR_ERROR_OWNED_BY);
     if is_local_company(s.shared) {
         (out.1.encode_owned_by)(out.0, owner, tile);
-        if owner != Owner::TOWN {
+        if owner != Owner::OWNER_TOWN {
             (out.1.error_owner)(out.0, owner);
         }
     }
@@ -1014,8 +1014,8 @@ pub(crate) fn do_startup_new_company(s: &Services, frame: &mut Startup) -> bool 
     // we have to generate colour before this company is valid
     let colour = crate::company_identity::generate_company_colour(s.identity);
 
-    let c = if frame.company == CompanyID::INVALID {
-        (s.allocate_company)(CompanyID::INVALID, frame.is_ai)
+    let c = if frame.company == CompanyID::Invalid {
+        (s.allocate_company)(CompanyID::Invalid, frame.is_ai)
     } else {
         if (s.shared.company_valid)(frame.company.base()) {
             return false;
@@ -1431,7 +1431,7 @@ pub(crate) fn economy_companies_yearly(s: &Services) {
     let settings = s.shared.settings();
     let local_company = CompanyID::from_base((s.shared.local_company)());
     // SAFETY: The catalog's addresses of live settings.
-    if unsafe { settings.show_finances.read() } && local_company != CompanyID::SPECTATOR {
+    if unsafe { settings.show_finances.read() } && local_company != CompanyID::COMPANY_SPECTATOR {
         (s.show_company_finances)(local_company);
         let c = CompanyRef::get(s.identity, local_company).finances;
         if read_field!(c, num_valid_stat_ent) > 5
@@ -1519,7 +1519,7 @@ impl Control {
             args,
             flags: flags.base(),
             stage: CONTROL_BEGIN,
-            startup: Startup::new(true, CompanyID::INVALID),
+            startup: Startup::new(true, CompanyID::Invalid),
         }
     }
 }
@@ -1582,7 +1582,7 @@ pub(crate) fn cmd_company_ctrl(
                 );
 
                 // A human company never asks for `AI::StartNew`.
-                let mut startup = Startup::new(false, CompanyID::INVALID);
+                let mut startup = Startup::new(false, CompanyID::Invalid);
                 do_startup_new_company(s, &mut startup);
 
                 // A new company could not be created, revert to being a spectator
@@ -1592,7 +1592,10 @@ pub(crate) fn cmd_company_ctrl(
                     if (s.network_server)() && !ci.is_null() {
                         let f = network_frame(s);
                         let lifecycle = f.lifecycle;
-                        (lifecycle.set_info_company)(ci.as_ptr(), CompanyID::SPECTATOR.base());
+                        (lifecycle.set_info_company)(
+                            ci.as_ptr(),
+                            CompanyID::COMPANY_SPECTATOR.base(),
+                        );
                         // SAFETY: `ci` is not null here, and the pool's record of the client.
                         let client_id = unsafe { ci.client_id(f.connection) };
                         (lifecycle.update_client_info)(client_id.to_underlying());
@@ -1610,7 +1613,7 @@ pub(crate) fn cmd_company_ctrl(
                     if client_id == crate::network_client::own_client_id(f.client) {
                         native_assert!(
                             CompanyID::from_base((s.shared.local_company)())
-                                == CompanyID::SPECTATOR
+                                == CompanyID::COMPANY_SPECTATOR
                         );
                         set_local_company(s, index);
 
@@ -1632,14 +1635,14 @@ pub(crate) fn cmd_company_ctrl(
 
             // Make a new AI company
             CompanyCtrlAction::CCA_NEW_AI => {
-                if company_id != CompanyID::INVALID && company_id >= MAX_COMPANIES {
+                if company_id != CompanyID::Invalid && company_id >= MAX_COMPANIES {
                     crate::command_func::cmd_error(out);
                     return false;
                 }
 
                 // For network games, company deletion is delayed.
                 if !(s.finance.networking)()
-                    && company_id != CompanyID::INVALID
+                    && company_id != CompanyID::Invalid
                     && (s.shared.company_valid)(company_id.base())
                 {
                     crate::command_func::cmd_error(out);
@@ -1653,7 +1656,7 @@ pub(crate) fn cmd_company_ctrl(
 
                 // For network game, just assume deletion happened.
                 native_assert!(
-                    company_id == CompanyID::INVALID
+                    company_id == CompanyID::Invalid
                         || !(s.shared.company_valid)(company_id.base())
                 );
 
@@ -1694,7 +1697,7 @@ pub(crate) fn cmd_company_ctrl(
                 add_company_news_item(&headline, cni);
 
                 // Remove the company
-                change_ownership_of_company_items(s, ownership, c.index, Owner::INVALID);
+                change_ownership_of_company_items(s, ownership, c.index, Owner::INVALID_OWNER);
                 if (s.identity.is_ai)(c.company) {
                     (s.ai_stop)(c.index);
                 }
@@ -1703,7 +1706,7 @@ pub(crate) fn cmd_company_ctrl(
                 (s.delete_company)(c.company);
                 crate::ai::broadcast_new_event(
                     &ScriptEvent::company_bankrupt(c_index),
-                    CompanyID::INVALID,
+                    CompanyID::Invalid,
                 );
                 crate::game::new_event(&ScriptEvent::company_bankrupt(c_index));
                 (s.company_admin_remove)(c_index, reason);
@@ -2017,7 +2020,7 @@ pub(crate) fn get_first_playable_company_id(s: &Services) -> CompanyID {
     }
 
     if (s.can_allocate_company)() {
-        let mut c = CompanyID::BEGIN;
+        let mut c = CompanyID::Begin;
         while c < MAX_COMPANIES {
             if !(s.shared.company_valid)(c.base()) {
                 return c;
@@ -2026,7 +2029,7 @@ pub(crate) fn get_first_playable_company_id(s: &Services) -> CompanyID {
         }
     }
 
-    CompanyID::BEGIN
+    CompanyID::Begin
 }
 
 /// `GetFirstPlayableCompanyID`, for the native function.
@@ -2424,7 +2427,7 @@ pub(crate) fn change_ownership_of_company_items(
     // Temporarily increase the company's money, to be sure that removing their property
     // doesn't fail because of lack of money. Not too drastically though, because it could
     // overflow
-    if new_owner == Owner::INVALID {
+    if new_owner == Owner::INVALID_OWNER {
         // `Money`'s constructor converts the `uint64_t` to `int64_t`.
         write_field!(
             CompanyRef::get(s.identity, old_owner).finances,
@@ -2448,7 +2451,7 @@ pub(crate) fn change_ownership_of_company_items(
         let t = (s.shared.town_owner_by_id)(id);
         let old = usize::from(old_owner.base());
         // If a company takes over, give the ratings to that company.
-        if new_owner != Owner::INVALID {
+        if new_owner != Owner::INVALID_OWNER {
             let new = usize::from(new_owner.base());
             let mut have_ratings = CompanyMask::from_base(read_field!(t, simulation.have_ratings));
             if have_ratings.test(old_owner) {
@@ -2479,9 +2482,9 @@ pub(crate) fn change_ownership_of_company_items(
         if read_field!(t, simulation.exclusive_counter) > 0
             && CompanyID::from_base(read_field!(t, simulation.exclusivity)) == old_owner
         {
-            if new_owner == Owner::INVALID {
+            if new_owner == Owner::INVALID_OWNER {
                 write_field!(t, simulation.exclusive_counter, 0);
-                write_field!(t, simulation.exclusivity, CompanyID::INVALID.base());
+                write_field!(t, simulation.exclusivity, CompanyID::Invalid.base());
             } else {
                 write_field!(t, simulation.exclusivity, new_owner.base());
             }
@@ -2493,7 +2496,7 @@ pub(crate) fn change_ownership_of_company_items(
     {
         vehicles(s, |v| {
             if v.owner() == old_owner && is_company_buildable_vehicle_type(v.vehicle_type()) {
-                if new_owner == Owner::INVALID {
+                if new_owner == Owner::INVALID_OWNER {
                     if v.previous().is_none() {
                         (vehicle.destroy)(v);
                     }
@@ -2520,7 +2523,7 @@ pub(crate) fn change_ownership_of_company_items(
         );
     }
 
-    if new_owner == Owner::INVALID {
+    if new_owner == Owner::INVALID_OWNER {
         crate::fleet::remove_all_groups_for_company(groups, old_owner);
     } else {
         let c = (s.identity.company)(new_owner);
@@ -2533,7 +2536,8 @@ pub(crate) fn change_ownership_of_company_items(
     }
 
     {
-        let new_company = (new_owner != Owner::INVALID).then(|| (s.identity.company)(new_owner));
+        let new_company =
+            (new_owner != Owner::INVALID_OWNER).then(|| (s.identity.company)(new_owner));
         let settings = (s.settings)();
 
         // Override company settings to new company defaults in case we need to convert them.
@@ -2573,7 +2577,7 @@ pub(crate) fn change_ownership_of_company_items(
         let r = vehicle.newgrf();
         vehicles(s, |v| {
             if v.owner() == old_owner && is_company_buildable_vehicle_type(v.vehicle_type()) {
-                native_assert!(new_owner != Owner::INVALID);
+                native_assert!(new_owner != Owner::INVALID_OWNER);
                 let Some(new_company) = new_company else {
                     return;
                 };
@@ -2641,7 +2645,7 @@ pub(crate) fn change_ownership_of_company_items(
             }
         });
 
-        if new_owner != Owner::INVALID {
+        if new_owner != Owner::INVALID_OWNER {
             crate::fleet::update_autoreplace(groups, new_owner);
         }
     }
@@ -2667,7 +2671,7 @@ pub(crate) fn change_ownership_of_company_items(
             rail: commands.rail_map,
             native: commands.signals,
         };
-        if new_owner != Owner::INVALID {
+        if new_owner != Owner::INVALID_OWNER {
             // Update all signals because there can be new segment that was owned by two
             // companies and signals were not propagated
             // Similar with crossings - it is needed to bar crossings that weren't before
@@ -2706,7 +2710,7 @@ pub(crate) fn change_ownership_of_company_items(
     }
 
     // Add airport infrastructure count of the old company to the new one.
-    if new_owner != Owner::INVALID {
+    if new_owner != Owner::INVALID_OWNER {
         // The compound assignment evaluates the old company's count before the new one's.
         let airport = read_field!(
             crate::company_base::CompanyInfrastructure::get(s.shared, old_owner),
@@ -2720,8 +2724,8 @@ pub(crate) fn change_ownership_of_company_items(
         );
     }
 
-    let replacement = if new_owner == Owner::INVALID {
-        Owner::NONE
+    let replacement = if new_owner == Owner::INVALID_OWNER {
+        Owner::OWNER_NONE
     } else {
         new_owner
     };
@@ -2785,7 +2789,7 @@ pub(crate) fn change_ownership_of_company_items(
     });
 
     // Change colour of existing windows
-    if new_owner != Owner::INVALID {
+    if new_owner != Owner::INVALID_OWNER {
         (s.change_window_owner)(old_owner, new_owner);
     }
 
@@ -2849,7 +2853,7 @@ fn company_check_bankrupt(s: &Services, c: CompanyRef) {
             add_company_news_item(&headline, cni);
             crate::ai::broadcast_new_event(
                 &ScriptEvent::company_in_trouble(c.index),
-                CompanyID::INVALID,
+                CompanyID::Invalid,
             );
             crate::game::new_event(&ScriptEvent::company_in_trouble(c.index));
         }
@@ -3411,8 +3415,8 @@ pub(crate) fn initialize_economy() {
     let e = economy();
     write_field!(e, inflation_prices, 1 << 16);
     write_field!(e, inflation_payment, 1 << 16);
-    crate::cargomonitor::clear_cargo_pickup_monitoring(Owner::INVALID);
-    crate::cargomonitor::clear_cargo_delivery_monitoring(Owner::INVALID);
+    crate::cargomonitor::clear_cargo_pickup_monitoring(Owner::INVALID_OWNER);
+    crate::cargomonitor::clear_cargo_delivery_monitoring(Owner::INVALID_OWNER);
 }
 
 /// `InitializeEconomy`, for the native function.
@@ -3480,7 +3484,7 @@ fn do_acquire_company(
     add_company_news_item(&headline, cni);
     crate::ai::broadcast_new_event(
         &ScriptEvent::company_merger(ci, current),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
     crate::game::new_event(&ScriptEvent::company_merger(ci, current));
 
@@ -3644,11 +3648,11 @@ pub(crate) fn cmd_increase_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
 
     let loan = match cmd {
         // Take some extra loan
-        LoanCommand::INTERVAL => i64::from(LOAN_INTERVAL),
+        LoanCommand::Interval => i64::from(LOAN_INTERVAL),
         // Take a loan as big as possible
-        LoanCommand::MAX => max_loan.saturating_sub(read_field!(c, current_loan)),
+        LoanCommand::Max => max_loan.saturating_sub(read_field!(c, current_loan)),
         // Take the given amount of loan
-        LoanCommand::AMOUNT => {
+        LoanCommand::Amount => {
             let loan = amount;
             if loan < i64::from(LOAN_INTERVAL)
                 || read_field!(c, current_loan).saturating_add(loan) > max_loan
@@ -3702,9 +3706,9 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
     let interval = i64::from(LOAN_INTERVAL);
     let loan = match cmd {
         // Pay back one step
-        LoanCommand::INTERVAL => read_field!(c, current_loan).min(interval),
+        LoanCommand::Interval => read_field!(c, current_loan).min(interval),
         // Pay back as much as possible
-        LoanCommand::MAX => {
+        LoanCommand::Max => {
             let mut loan = read_field!(c, current_loan)
                 .min(get_available_money(s.shared, s.finance, current))
                 .max(interval);
@@ -3712,7 +3716,7 @@ pub(crate) fn cmd_decrease_loan(s: &Services, out: Cost<'_>, flags: DoCommandFla
             loan
         }
         // Repay the given amount of loan
-        LoanCommand::AMOUNT => {
+        LoanCommand::Amount => {
             let loan = amount;
             if loan % interval != 0 || loan < interval || loan > read_field!(c, current_loan) {
                 // Invalid amount to loan
@@ -3814,7 +3818,7 @@ pub(crate) fn cmd_set_company_max_loan(
         company,
         mut amount,
     } = args;
-    if CompanyID::from_base((s.shared.current_company)()) != Owner::DEITY {
+    if CompanyID::from_base((s.shared.current_company)()) != Owner::OWNER_DEITY {
         crate::command_func::cmd_error(out);
         return;
     }
@@ -3898,7 +3902,7 @@ pub(crate) fn cmd_change_bank_balance(
         return;
     }
     let current = (s.shared.current_company)();
-    if CompanyID::from_base(current) != Owner::DEITY {
+    if CompanyID::from_base(current) != Owner::OWNER_DEITY {
         crate::command_func::cmd_error(out);
         return;
     }

@@ -40,13 +40,17 @@ impl NetworkRecvStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClientPoolID(u16);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (network/network_type.h)"
+)]
 impl ClientPoolID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(256);
+    pub const End: Self = Self(256);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(65535);
+    pub const Invalid: Self = Self(65535);
 }
 
 /// Native `AdminID`, retaining every underlying `u8` value.
@@ -54,13 +58,17 @@ impl ClientPoolID {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AdminID(u8);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (network/network_type.h)"
+)]
 impl AdminID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(16);
+    pub const End: Self = Self(16);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(255);
+    pub const Invalid: Self = Self(255);
 }
 
 /// Native `NetworkVehicleType`, retaining every underlying `u8` value.

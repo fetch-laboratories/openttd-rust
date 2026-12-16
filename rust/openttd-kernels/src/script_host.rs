@@ -223,8 +223,8 @@ impl Owner {
                 ticks: 0,
                 delay: 1,
                 last_error: ScriptErrorType::ERR_NONE,
-                company: crate::company_type::Owner::INVALID,
-                root_company: crate::company_type::Owner::INVALID,
+                company: crate::company_type::Owner::INVALID_OWNER,
+                root_company: crate::company_type::Owner::INVALID_OWNER,
                 road_type: RoadType::INVALID_ROADTYPE,
                 rail_type: RailType::INVALID_RAILTYPE,
                 mode: MODE_NONE,
@@ -521,7 +521,7 @@ fn continue_(h: &mut Host) {
 /// `ScriptObject::SetCompany`: set the current company to execute commands for or request
 /// information about.
 fn set_company(h: &mut Host, s: &Services, company: CompanyID) {
-    if h.root_company == crate::company_type::Owner::INVALID {
+    if h.root_company == crate::company_type::Owner::INVALID_OWNER {
         h.root_company = company;
     }
     h.company = company;

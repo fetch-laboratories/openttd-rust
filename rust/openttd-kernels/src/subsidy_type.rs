@@ -55,11 +55,15 @@ crate::base_bitset_type::impl_bitset_ops!(PartsOfSubsidy);
 pub struct SubsidyID(u16);
 crate::strong_typedef_type::impl_base!(SubsidyID, u16);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (subsidy_type.h)"
+)]
 impl SubsidyID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(256);
+    pub const End: Self = Self(256);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(65535);
+    pub const Invalid: Self = Self(65535);
 }

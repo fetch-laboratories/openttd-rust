@@ -20,7 +20,7 @@ pub(crate) fn new_event(company: CompanyID, event: &ScriptEvent) {
 }
 
 /// `AI::BroadcastNewEvent(new ScriptEvent...(...), skip_company)`: broadcast a new event to
-/// all active AIs; pass `CompanyID::INVALID` for the original's default `skip_company`.
+/// all active AIs; pass `CompanyID::Invalid` for the original's default `skip_company`.
 pub(crate) fn broadcast_new_event(event: &ScriptEvent, skip_company: CompanyID) {
     crate::script_event::ai_broadcast(event, skip_company);
 }

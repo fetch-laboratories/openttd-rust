@@ -170,7 +170,7 @@ fn show_setting_error(summary_msg: crate::strings_type::StringID) {
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 }
 

@@ -163,8 +163,8 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
     let first_id = (l.graphs.graph_id)(st, cargo);
     let second_id = (l.graphs.graph_id)(st2, cargo);
     let mut lg = std::ptr::null_mut();
-    if LinkGraphID::from_base(first_id) == LinkGraphID::INVALID {
-        if LinkGraphID::from_base(second_id) == LinkGraphID::INVALID {
+    if LinkGraphID::from_base(first_id) == LinkGraphID::Invalid {
+        if LinkGraphID::from_base(second_id) == LinkGraphID::Invalid {
             if (l.graphs.available)() {
                 witness::hit(witness::VISITS_GRAPH_NEW);
                 lg = (l.graphs.allocate)(cargo);
@@ -182,7 +182,7 @@ pub(crate) fn increase_stats(s: &Services, a: IncreaseStats) {
             // SAFETY: As above.
             unsafe { live::join(lg, st, l.graphs) };
         }
-    } else if LinkGraphID::from_base(second_id) == LinkGraphID::INVALID {
+    } else if LinkGraphID::from_base(second_id) == LinkGraphID::Invalid {
         lg = link_graph_get(LinkGraphID::from_base(first_id));
         witness::hit(witness::VISITS_GRAPH_JOIN);
         // SAFETY: The station's live graph.
@@ -551,7 +551,7 @@ impl Refresher {
                 .to_station_id(),
         );
         if st.is_null()
-            || next_station == StationID::INVALID
+            || next_station == StationID::Invalid
             || next_station == crate::base_station_base::index(s.links.graphs, st)
         {
             return;
@@ -795,7 +795,7 @@ pub(crate) fn refresh_links(v: VehicleRef, allow_merge: bool, is_full_loading: b
     let mut seen_hops = HopSet::new();
     let mut refresher = Refresher::new(v, allow_merge, is_full_loading, s);
 
-    let flags = if v.last_loading_station(s) == StationID::INVALID {
+    let flags = if v.last_loading_station(s) == StationID::Invalid {
         RefreshFlags::default()
     } else {
         RefreshFlags::from(RefreshFlag::HasCargo)
@@ -884,7 +884,7 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
         max = max.wrapping_add(i32::from(v.cargo_cap()));
         if v.cargo_cap() != 0 && colour.is_some() {
             unloading = unloading.wrapping_add(i32::from(
-                v.vehicle_flags().test(VehicleFlag::CARGO_UNLOADING),
+                v.vehicle_flags().test(VehicleFlag::CargoUnloading),
             ));
             loading |= !order_no_load
                 && (order_full_load
@@ -892,8 +892,8 @@ pub(crate) fn percent_filled(front: VehicleRef, colour: Option<&mut StringID>, s
                         *service.get_or_insert_with(|| (s.station.owner)(st)),
                         v.cargo_type(r),
                     ))
-                && !front.vehicle_flags().test(VehicleFlag::LOADING_FINISHED)
-                && !front.vehicle_flags().test(VehicleFlag::STOP_LOADING);
+                && !front.vehicle_flags().test(VehicleFlag::LoadingFinished)
+                && !front.vehicle_flags().test(VehicleFlag::StopLoading);
             cars = cars.wrapping_add(1);
         }
         part = v.next();
@@ -960,7 +960,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     let o = s.orders();
     crate::orders::begin_loading(v, o);
 
-    if v.last_loading_station(s) != StationID::INVALID
+    if v.last_loading_station(s) != StationID::Invalid
         && v.last_loading_station(s) != v.last_station_visited()
         && (v.current_order().load_type() != OrderLoadType::NoLoad
             || v.current_order().unload_type() != OrderUnloadType::NoUnload)
@@ -1021,7 +1021,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
         || v.current_order().unload_type() != OrderUnloadType::NoUnload
     {
         if v.current_order()
-            .can_leave_with_cargo(v.last_loading_station(s) != StationID::INVALID)
+            .can_leave_with_cargo(v.last_loading_station(s) != StationID::Invalid)
         {
             witness::hit(witness::VISITS_LEAVE_LOADED);
             /* Refresh next hop stats to make sure we've done that at least once
@@ -1037,13 +1037,13 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
             /* if the vehicle couldn't load and had to unload or transfer everything
              * set the last loading station to invalid as it will leave empty. */
             witness::hit(witness::VISITS_LEAVE_EMPTY);
-            v.set_last_loading_station(s, StationID::INVALID);
+            v.set_last_loading_station(s, StationID::Invalid);
         }
     }
 
     crate::orders::make_leave_station(v);
     let st = (s.station.station)(v.last_station_visited().base());
-    cancel_reservation(v, StationID::INVALID, st.native, s);
+    cancel_reservation(v, StationID::Invalid, st.native, s);
     // SAFETY: The live station's queue owner; the vehicle shell is its key.
     unsafe { crate::station_service::loading_vehicles_remove(st.state, v.shell().cast()) };
 
@@ -1111,7 +1111,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
 
             /* Not the first call for this tick, or still loading */
             if mode
-                || !v.vehicle_flags().test(VehicleFlag::LOADING_FINISHED)
+                || !v.vehicle_flags().test(VehicleFlag::LoadingFinished)
                 || v.current_order_time() < wait_time
             {
                 return;
@@ -1308,7 +1308,7 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
     /* Invalidate last_loading_station. As the link from the station
      * before the stop to the station after the stop can't be predicted
      * we shouldn't construct it when the vehicle visits the next stop. */
-    v.set_last_loading_station(s, StationID::INVALID);
+    v.set_last_loading_station(s, StationID::Invalid);
 
     /* Clear unbunching data. */
     crate::orders::reset_depot_unbunching(v);

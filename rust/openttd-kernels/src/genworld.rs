@@ -808,7 +808,7 @@ pub(crate) fn generate_world(
             .set(CompanyID::from_base((parent.shared().local_company)()));
 
         /* This disables some commands and stuff */
-        crate::company::set_local_company(parent.company(), CompanyID::SPECTATOR);
+        crate::company::set_local_company(parent.company(), CompanyID::COMPANY_SPECTATOR);
 
         if !(s.initialize)(setup, info.size_x.get(), info.size_y.get(), reset_settings) {
             break 'setup false;
@@ -1207,7 +1207,10 @@ mod tests {
             assert_eq!(seed.get(), 0x8765_4321);
             assert_eq!(DRAWS.get(), 1);
             assert_eq!(GenWorldInfo::get().lc.get(), CompanyID::from_base(3));
-            assert_eq!(CompanyID::from_base(LOCAL.get()), CompanyID::SPECTATOR);
+            assert_eq!(
+                CompanyID::from_base(LOCAL.get()),
+                CompanyID::COMPANY_SPECTATOR
+            );
         }
         crate::window_func::testing::take();
     }

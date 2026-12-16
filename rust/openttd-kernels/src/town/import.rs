@@ -76,7 +76,7 @@ impl ImportServices {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
     fn format_error() {
@@ -87,7 +87,7 @@ impl ImportServices {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 
@@ -149,7 +149,7 @@ impl ImportServices {
             map.size_x(),
             size_y,
         );
-        let mut town_id = TownID::INVALID; // The TownID of the town in OpenTTD. Not imported, but set during the founding process and stored here for convenience.
+        let mut town_id = TownID::Invalid; // The TownID of the town in OpenTTD. Not imported, but set during the founding process and stored here for convenience.
         // Try founding on the target tile, and if that doesn't work, find the nearest suitable tile up to 16 tiles away.
         // The target might be on water, blocked somehow, or on a steep slope that can't be terraformed by the founding command.
         while !spiral.is_end() {
@@ -164,7 +164,7 @@ impl ImportServices {
                 0,
             ));
             // Check if the command succeeded.
-            if town_id != TownID::INVALID {
+            if town_id != TownID::Invalid {
                 break;
             }
             spiral = spiral.advance(map.size_x(), size_y);
@@ -218,7 +218,7 @@ impl ImportServices {
             // Find the target tile for the town.
             let target_tile = self.target(rotation, feature.x, feature.y);
             let town_id = self.found(frame, target_tile, &feature);
-            if town_id == TownID::INVALID {
+            if town_id == TownID::Invalid {
                 // If we still fail to found the town, we'll create a sign at the intended location and tell the player how many towns we failed to create in an error message.
                 // This allows the player to diagnose a heightmap misalignment, if towns end up in the sea, or place towns manually, if in rough terrain.
                 (self.place_sign)(target_tile.base(), frame);
@@ -243,7 +243,7 @@ impl ImportServices {
                 0,
                 0,
                 &EncodedString::default(),
-                CompanyID::INVALID,
+                CompanyID::Invalid,
             );
         }
         // Now that we've created the towns, let's grow them to their target populations.

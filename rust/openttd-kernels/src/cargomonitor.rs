@@ -162,7 +162,7 @@ pub fn monitor_monitors_industry(num: CargoMonitorID) -> bool {
 )]
 pub fn decode_monitor_industry(num: CargoMonitorID) -> IndustryID {
     if !monitor_monitors_industry(num) {
-        return IndustryID::INVALID;
+        return IndustryID::Invalid;
     }
     IndustryID::from_base(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
 }
@@ -175,7 +175,7 @@ pub fn decode_monitor_industry(num: CargoMonitorID) -> IndustryID {
 )]
 pub fn decode_monitor_town(num: CargoMonitorID) -> TownID {
     if monitor_monitors_industry(num) {
-        return TownID::INVALID;
+        return TownID::Invalid;
     }
     TownID::from_base(gb(num.0, CCB_TOWN_IND_NUMBER_START, CCB_TOWN_IND_NUMBER_LENGTH) as u16)
 }
@@ -191,7 +191,7 @@ fn clear_cargo_monitoring(cargo_monitor_map: &GameState<CargoMonitorMap>, compan
     // SAFETY: The game-state mutex serialises every access; this borrow is the map's only one
     // and ends with the function, which calls no leaf.
     let cargo_monitor_map = unsafe { &mut *cargo_monitor_map.get() };
-    if company == Owner::INVALID {
+    if company == Owner::INVALID_OWNER {
         cargo_monitor_map.clear();
         return;
     }

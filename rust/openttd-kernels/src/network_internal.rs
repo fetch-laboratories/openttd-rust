@@ -66,7 +66,7 @@ pub(crate) fn show_network_error(error_string: StringID) {
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 }
 

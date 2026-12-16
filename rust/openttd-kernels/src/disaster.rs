@@ -392,7 +392,7 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
     match world.kind(tile) {
         TileType::MP_RAILWAY => {
             if is_human_id(t.identity(), world.owner(tile)) && !world.is_rail_depot(tile) {
-                landscape_clear_as(t, tile, Owner::WATER);
+                landscape_clear_as(t, tile, Owner::OWNER_WATER);
 
                 /* update signals in buffer */
                 crate::signal::context(t.shared).update_signals_in_buffer();
@@ -400,7 +400,7 @@ fn disaster_clear_square(t: &Tables<'_>, tile: TileIndex) {
         }
 
         TileType::MP_HOUSE => {
-            landscape_clear_as(t, tile, Owner::NONE);
+            landscape_clear_as(t, tile, Owner::OWNER_NONE);
         }
 
         TileType::MP_TREES | TileType::MP_CLEAR => {
@@ -555,7 +555,7 @@ fn disaster_vehicle_new(
     v.set_tile(world.dimensions.tile_virt_xy(x as u32, y as u32));
     v.set_subtype(subtype.to_underlying());
     (t.vehicles.update_delta)(v);
-    v.set_owner(Owner::NONE);
+    v.set_owner(Owner::OWNER_NONE);
     this.set_image_override(0);
     this.set_state(0);
 
@@ -672,7 +672,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
                 ),
                 NewsType::Accident,
                 v.v.tile(),
-                StationID::INVALID,
+                StationID::Invalid,
             );
             crate::ai::new_event(
                 world.owner(v.v.tile()),
@@ -757,8 +757,8 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
 
 /// `{AirportBlock::Zeppeliner, AirportBlock::RunwayIn}`.
 fn zeppeliner_runway() -> AirportBlocks {
-    *AirportBlocks::from_element(AirportBlock::ZEPPELINER)
-        .set(AirportBlocks::from_element(AirportBlock::RUNWAY_IN))
+    *AirportBlocks::from_element(AirportBlock::Zeppeliner)
+        .set(AirportBlocks::from_element(AirportBlock::RunwayIn))
 }
 
 /// `Station::GetByTile(tile)`.
@@ -839,7 +839,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
                 let road = u.road();
                 // SAFETY: A live road vehicle's owner; one scalar access each.
                 if unsafe { crate::road::crashed_ctr(road) } != 0
-                    || unsafe { crate::road::disaster_vehicle(road) } != VehicleID::INVALID
+                    || unsafe { crate::road::disaster_vehicle(road) } != VehicleID::Invalid
                 {
                     /* Targetted vehicle is crashed or already a target, destroy the UFO. */
                     t.delete(ufo.v);
@@ -898,13 +898,13 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
             // SAFETY: `road` is the road owner `target`'s record names.
             let victims = unsafe { crate::road::crash(t.road(), target, road, false) };
             // SAFETY: As above.
-            unsafe { crate::road::set_disaster_vehicle(road, VehicleID::INVALID) };
+            unsafe { crate::road::set_disaster_vehicle(road, VehicleID::Invalid) };
 
             add_tile_news_item(
                 &get_encoded_string(STR_NEWS_DISASTER_SMALL_UFO, &[]),
                 NewsType::Accident,
                 target.tile(),
-                StationID::INVALID,
+                StationID::Invalid,
             );
 
             crate::ai::new_event(
@@ -1176,7 +1176,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             ),
             NewsType::Accident,
             v.v.tile(),
-            StationID::INVALID,
+            StationID::Invalid,
         );
 
         if !(t.vehicles.can_allocate)(2) {
@@ -1197,7 +1197,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             v.v.y_pos(),
             Direction::DIR_SW,
             DisasterSubType::ST_BIG_UFO_DESTROYER_SHADOW,
-            VehicleID::INVALID,
+            VehicleID::Invalid,
         );
         set_next(u, w);
     } else if v.state() == 0 {
@@ -1317,7 +1317,7 @@ fn disaster_tick_big_ufo_destroyer(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             for dx in -3..3 {
                 let freeform_edges = (t.environment().freeform_edges)();
                 let tile = map.tile_add_wrap(v.v.tile(), dx, dy, world.size_y(), freeform_edges);
-                if tile != TileIndex::INVALID {
+                if tile != TileIndex::INVALID_TILE {
                     disaster_clear_square(t, tile);
                 }
             }
@@ -1426,10 +1426,10 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
     let mut x = (map.tile_x(t.random_tile(&world)) * TILE_SIZE + TILE_SIZE / 2) as i32;
 
     let catchment = crate::station::Ctx::from_shared(t.shared);
-    let mut st = (catchment.c.next_station)(u32::from(StationID::BEGIN.base()));
+    let mut st = (catchment.c.next_station)(u32::from(StationID::Begin.base()));
     while !st.is_null() {
         let station = st.cast_const().cast::<crate::station::Station>();
-        if t.aircraft().airport_tile(station) != TileIndex::INVALID
+        if t.aircraft().airport_tile(station) != TileIndex::INVALID_TILE
             && (t.aircraft().airport_type(station) == AirportTypes::AT_SMALL
                 || t.aircraft().airport_type(station) == AirportTypes::AT_LARGE)
         {
@@ -1445,7 +1445,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
         0,
         Direction::DIR_SE,
         DisasterSubType::ST_ZEPPELINER,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     /* Allocate shadow */
     let u = disaster_vehicle_new(
@@ -1454,7 +1454,7 @@ fn disaster_zeppeliner_init(t: &Tables<'_>) {
         0,
         Direction::DIR_SE,
         DisasterSubType::ST_ZEPPELINER_SHADOW,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     set_next(v, u);
 }
@@ -1475,7 +1475,7 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
         0,
         Direction::DIR_SE,
         DisasterSubType::ST_SMALL_UFO,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     v.v.set_dest_tile(map.tile_xy(map.size_x() / 2, world.size_y() / 2));
 
@@ -1486,7 +1486,7 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
         0,
         Direction::DIR_SE,
         DisasterSubType::ST_SMALL_UFO_SHADOW,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     set_next(v, u);
 }
@@ -1496,7 +1496,7 @@ fn disaster_small_ufo_init(t: &Tables<'_>) {
 #[allow(unsafe_code)]
 fn industries<'a>(t: &Tables<'a>) -> impl Iterator<Item = crate::industry::Entry> + use<'a> {
     let services = t.industry();
-    let mut from = u32::from(IndustryID::BEGIN.base());
+    let mut from = u32::from(IndustryID::Begin.base());
     std::iter::from_fn(move || {
         // SAFETY: The process-lifetime industry table's walk.
         let e = unsafe { (services.next_tick)(from) };
@@ -1547,7 +1547,7 @@ fn disaster_airplane_init(t: &Tables<'_>) {
         y,
         Direction::DIR_NE,
         DisasterSubType::ST_AIRPLANE,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     let u = disaster_vehicle_new(
         t,
@@ -1555,7 +1555,7 @@ fn disaster_airplane_init(t: &Tables<'_>) {
         y,
         Direction::DIR_NE,
         DisasterSubType::ST_AIRPLANE_SHADOW,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     set_next(v, u);
 }
@@ -1598,7 +1598,7 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
         y,
         Direction::DIR_SW,
         DisasterSubType::ST_HELICOPTER,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     let u = disaster_vehicle_new(
         t,
@@ -1606,7 +1606,7 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
         y,
         Direction::DIR_SW,
         DisasterSubType::ST_HELICOPTER_SHADOW,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     set_next(v, u);
 
@@ -1616,7 +1616,7 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
         y,
         Direction::DIR_SW,
         DisasterSubType::ST_HELICOPTER_ROTORS,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     set_next(u, w);
 }
@@ -1643,7 +1643,7 @@ fn disaster_big_ufo_init(t: &Tables<'_>) {
         y,
         Direction::DIR_NW,
         DisasterSubType::ST_BIG_UFO,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     v.v.set_dest_tile(map.tile_xy(map.size_x() / 2, world.size_y() / 2));
 
@@ -1654,7 +1654,7 @@ fn disaster_big_ufo_init(t: &Tables<'_>) {
         y,
         Direction::DIR_NW,
         DisasterSubType::ST_BIG_UFO_SHADOW,
-        VehicleID::INVALID,
+        VehicleID::Invalid,
     );
     set_next(v, u);
 }
@@ -1687,7 +1687,7 @@ fn disaster_submarine_init(t: &Tables<'_>, subtype: DisasterSubType) {
         return;
     }
 
-    disaster_vehicle_new(t, x, y, dir, subtype, VehicleID::INVALID);
+    disaster_vehicle_new(t, x, y, dir, subtype, VehicleID::Invalid);
 }
 
 /// `Disaster_Small_Submarine_Init`: curious submarine #1, just floats around
@@ -1726,7 +1726,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
                     NewsType::Accident,
                     // SAFETY: The owner of an industry `Industry::Get` or the industry walk returned.
                     unsafe { crate::industry::location_tile(i.owner) } + map.diff(1, 1),
-                    StationID::INVALID,
+                    StationID::Invalid,
                 ); // keep the news, even when the mine closes
 
                 {
@@ -1910,7 +1910,7 @@ pub(crate) fn release_disaster_vehicle(t: &Tables<'_>, v: DisasterVehicle) {
 pub extern "C" fn openttd_rust_disaster_state_create() -> *mut State {
     Box::into_raw(Box::new(State {
         image_override: 0,
-        big_ufo_destroyer_target: VehicleID::INVALID.base(),
+        big_ufo_destroyer_target: VehicleID::Invalid.base(),
         state: 0,
         flags: 0,
     }))

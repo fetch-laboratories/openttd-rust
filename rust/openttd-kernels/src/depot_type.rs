@@ -7,13 +7,17 @@
 pub struct DepotID(u16);
 crate::strong_typedef_type::impl_base!(DepotID, u16);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (depot_type.h)"
+)]
 impl DepotID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(65535);
+    pub const Invalid: Self = Self(65535);
 }
 
 /// Opaque native `Depot`; valid only while its native pool shell lives.

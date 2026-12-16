@@ -733,7 +733,7 @@ fn show_not_writable() {
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 }
 
@@ -781,7 +781,7 @@ fn after_download(s: &Services) {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 }

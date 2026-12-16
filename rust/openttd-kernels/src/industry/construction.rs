@@ -131,7 +131,7 @@ fn industry_callback(
             callback_param1: param1,
             callback_param2: param2,
             ..super::resolver::IndustriesResolverArgs::new(
-                TileIndex::INVALID,
+                TileIndex::INVALID_TILE,
                 industry.cast(),
                 super::industry_type(owner),
             )
@@ -355,7 +355,7 @@ pub(crate) unsafe fn do_create_new_industry(
     }
     unsafe {
         (cons.set_town)(industry, req.town);
-        (*owner).metadata.owner = Owner::NONE.base();
+        (*owner).metadata.owner = Owner::OWNER_NONE.base();
     }
     let random = prod.shared().random() as u16;
     let state = fields(owner);
@@ -384,8 +384,8 @@ pub(crate) unsafe fn do_create_new_industry(
         // Adding 1 here makes it conform to specs of var44 of varaction2 for industries:
         // 0 = created prior of newindustries, else chosen layout + 1.
         (*owner).metadata.selected_layout = req.layout_index.wrapping_add(1) as u8;
-        (*owner).metadata.exclusive_supplier = Owner::INVALID.base();
-        (*owner).metadata.exclusive_consumer = Owner::INVALID.base();
+        (*owner).metadata.exclusive_supplier = Owner::INVALID_OWNER.base();
+        (*owner).metadata.exclusive_consumer = Owner::INVALID_OWNER.base();
         (*state).prod_level = super::PRODLEVEL_DEFAULT;
     }
     // Call callbacks after the regular fields got initialised.

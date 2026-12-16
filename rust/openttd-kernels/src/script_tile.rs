@@ -135,7 +135,7 @@ pub(crate) fn is_buildable(w: &World<'_>, tile: TileIndex) -> bool {
             ) {
                 return false;
             }
-            if w.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::TOWN) {
+            if w.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_TOWN) {
                 return true;
             }
             if w.is_road_owner(tile, RoadTramType::RTT_ROAD, script_host::get_company()) {
@@ -479,17 +479,17 @@ pub(crate) fn plant_tree_rectangle(
     height: i64,
 ) -> TileIndex {
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
     if !enforce_precondition((1..=20).contains(&width)) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
     if !enforce_precondition((1..=20).contains(&height)) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
     let end_tile = tile_add_wrap(w, tile, width - 1, height - 1);
     if !enforce_precondition(w.is_valid_tile(end_tile)) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     end_tile

@@ -451,7 +451,7 @@ impl World<'_> {
 
             let allows_desert = |offset: &crate::map_type::TileIndexDiffC| {
                 let t = map.add_tile_index_diff_c_wrap(tile, *offset, size_y);
-                t == TileIndex::INVALID
+                t == TileIndex::INVALID_TILE
                     || (tile_height_in(&view, t) < desert_tropic_line
                         && !view.is_tile_type(t, TileType::MP_WATER))
             };
@@ -492,7 +492,7 @@ impl World<'_> {
 
             let allows_rainforest = |offset: &crate::map_type::TileIndexDiffC| {
                 let t = map.add_tile_index_diff_c_wrap(tile, *offset, size_y);
-                t == TileIndex::INVALID
+                t == TileIndex::INVALID_TILE
                     || !view.is_tile_type(t, TileType::MP_CLEAR)
                     || !ClearTile::new(&view, t).is_clear_ground(ClearGround::CLEAR_DESERT)
             };
@@ -538,7 +538,7 @@ impl World<'_> {
         for dx in -1..=1 {
             for dy in -1..=1 {
                 let t = tile_add_wrap(dx, dy);
-                if t != TileIndex::INVALID && view.tile_max_z(t) > reference_height {
+                if t != TileIndex::INVALID_TILE && view.tile_max_z(t) > reference_height {
                     num += 1;
                 }
             }
@@ -552,7 +552,7 @@ impl World<'_> {
         for dx in -16..=16 {
             for dy in -16..=16 {
                 let t = tile_add_wrap(dx, dy);
-                if t != TileIndex::INVALID && view.tile_max_z(t) > reference_height + 2 {
+                if t != TileIndex::INVALID_TILE && view.tile_max_z(t) > reference_height + 2 {
                     return false;
                 }
             }

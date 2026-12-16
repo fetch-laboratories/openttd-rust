@@ -346,7 +346,7 @@ type TownOwner = std::cell::OnceCell<*mut crate::town::State>;
 /// `CanConvertUnownedRoadType`: checks the tile and returns whether the current player is
 /// allowed to convert the roadtype to another roadtype without taking ownership.
 fn can_convert_unowned_road_type(owner: Owner, rtt: RoadTramType) -> bool {
-    owner == Owner::NONE || (owner == Owner::TOWN && rtt == RoadTramType::RTT_ROAD)
+    owner == Owner::OWNER_NONE || (owner == Owner::OWNER_TOWN && rtt == RoadTramType::RTT_ROAD)
 }
 
 /// One synchronous road command entry: its tables and map descriptor.
@@ -689,7 +689,7 @@ impl<'a> Ctx<'a> {
         /* Water can always flood and towns can always remove "normal" road pieces.
          * Towns are not be allowed to remove non "normal" road pieces, like tram
          * tracks as that would result in trams that cannot turn. */
-        if self.current_company() == Owner::WATER
+        if self.current_company() == Owner::OWNER_WATER
             || (rtt == RoadTramType::RTT_ROAD && !self.company_is_valid_id(self.current_company()))
         {
             return out.zero();
@@ -697,8 +697,8 @@ impl<'a> Ctx<'a> {
 
         /* Only do the special processing if the road is owned
          * by a town */
-        if owner != Owner::TOWN {
-            if owner == Owner::NONE {
+        if owner != Owner::OWNER_TOWN {
+            if owner == Owner::OWNER_NONE {
                 return out.zero();
             }
             return self.check_ownership(out, owner, TileIndex::from_base(0));
@@ -899,7 +899,7 @@ impl<'a> Ctx<'a> {
                      * to the owner of the other roadtype, unless the bridge owner is a town. */
                     let other_owner = self.world.get_road_owner(tile, other_road_tram_type(rtt));
                     if !self.world.is_tile_owner(tile, other_owner)
-                        && !self.world.is_tile_owner(tile, Owner::TOWN)
+                        && !self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
                     {
                         self.set_tile_owner(tile, other_owner);
                         self.set_tile_owner(other_end, other_owner);
@@ -946,7 +946,7 @@ impl<'a> Ctx<'a> {
                 let other = self.world.get_road_bits(tile, other_road_tram_type(rtt));
                 let f = get_road_foundation(tileh, present);
 
-                if self.world.has_road_works(tile) && self.current_company() != Owner::WATER {
+                if self.world.has_road_works(tile) && self.current_company() != Owner::OWNER_WATER {
                     return cost.error(STR_ERROR_ROAD_WORKS_IN_PROGRESS);
                 }
 
@@ -986,7 +986,7 @@ impl<'a> Ctx<'a> {
                 if flags.test(DoCommandFlag::Execute) {
                     if self.world.has_road_works(tile) {
                         /* flooding tile with road works, don't forget to remove the effect vehicle too */
-                        native_assert!(self.world.assertions() => self.current_company() == Owner::WATER);
+                        native_assert!(self.world.assertions() => self.current_company() == Owner::OWNER_WATER);
                         w::hit(w::ROAD_COMMANDS_FLOOD_WORKS);
                         self.delete_effect_vehicles_on(tile);
                     }
@@ -1010,7 +1010,7 @@ impl<'a> Ctx<'a> {
                             crate::ground::do_clear_square(tile, self.shared);
                         } else {
                             if rtt == RoadTramType::RTT_ROAD
-                                && self.world.is_road_owner(tile, rtt, Owner::TOWN)
+                                && self.world.is_road_owner(tile, rtt, Owner::OWNER_TOWN)
                             {
                                 /* Update nearest-town index */
                                 let town = crate::town::spatial::calc_closest_town_from_tile(
@@ -1021,7 +1021,7 @@ impl<'a> Ctx<'a> {
                                 self.set_town_index(
                                     tile,
                                     if town.is_null() {
-                                        TownID::INVALID
+                                        TownID::Invalid
                                     } else {
                                         self.authority.index(town)
                                     },
@@ -1256,27 +1256,27 @@ impl<'a> Ctx<'a> {
 
         /* Road pieces are max 4 bitset values (NE, NW, SE, SW) and town can only be non-zero
          * if a non-company is building the road */
-        if (self.company_is_valid_id(company) && town_id != TownID::INVALID)
-            || (company == Owner::TOWN && !(self.s.town_valid)(town_id.base()))
-            || (company == Owner::DEITY && town_id != TownID::INVALID)
+        if (self.company_is_valid_id(company) && town_id != TownID::Invalid)
+            || (company == Owner::OWNER_TOWN && !(self.s.town_valid)(town_id.base()))
+            || (company == Owner::OWNER_DEITY && town_id != TownID::Invalid)
         {
             return cmd_error(cost);
         }
-        if company != Owner::TOWN {
+        if company != Owner::OWNER_TOWN {
             let town =
                 crate::town::spatial::calc_closest_town_from_tile(self.shared, tile, u32::MAX);
             town_id = if town.is_null() {
-                TownID::INVALID
+                TownID::Invalid
             } else {
                 self.authority.index(town)
             };
 
-            if company == Owner::DEITY {
-                company = Owner::TOWN;
+            if company == Owner::OWNER_DEITY {
+                company = Owner::OWNER_TOWN;
 
                 /* If we are not within a town, we are not owned by the town */
                 if town.is_null() || self.is_beyond_town_edge(tile, town) {
-                    company = Owner::NONE;
+                    company = Owner::OWNER_NONE;
                 }
             }
         }
@@ -1327,7 +1327,7 @@ impl<'a> Ctx<'a> {
                             {
                                 w::hit(w::ROAD_COMMANDS_ONEWAY);
                                 let owner = self.world.get_road_owner(tile, rtt);
-                                if owner != Owner::NONE {
+                                if owner != Owner::OWNER_NONE {
                                     self.check_ownership(ret, owner, tile);
                                     if !ret.ok() {
                                         return cost.take(ret);
@@ -1413,8 +1413,8 @@ impl<'a> Ctx<'a> {
                     }
 
                     if !(self.r.crossing_with_competitor)()
-                        && company != Owner::TOWN
-                        && company != Owner::DEITY
+                        && company != Owner::OWNER_TOWN
+                        && company != Owner::OWNER_DEITY
                     {
                         self.check_tile_ownership(ret, tile);
                         if !ret.ok() {
@@ -1892,7 +1892,7 @@ impl<'a> Ctx<'a> {
                         pieces: bits,
                         rt,
                         toggle_drd: drd,
-                        town_id: TownID::INVALID,
+                        town_id: TownID::Invalid,
                     },
                 );
                 if !is_ai && ret.message() == STR_ERROR_ALREADY_BUILT {
@@ -2180,7 +2180,7 @@ impl<'a> Ctx<'a> {
     /// `RemoveRoadDepot`.
     fn remove_road_depot(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         w::hit(w::ROAD_COMMANDS_DEPOT_REMOVE);
-        if self.current_company() != Owner::WATER {
+        if self.current_company() != Owner::OWNER_WATER {
             self.check_tile_ownership(cost, tile);
             if !cost.ok() {
                 return;
@@ -2316,7 +2316,7 @@ impl<'a> Ctx<'a> {
                 && !self.world.is_road_depot(t)
                 && !self.world.has_town_owned_road(t)
             {
-                let mut tid = TownID::INVALID;
+                let mut tid = TownID::Invalid;
                 if !invalidate {
                     let town =
                         crate::town::spatial::calc_closest_town_from_tile(self.shared, t, u32::MAX);
@@ -2342,7 +2342,7 @@ impl<'a> Ctx<'a> {
         let new_company = CompanyRef::new(new_owner);
         if self.world.is_road_depot(tile) {
             if self.world.owner(tile) == old_owner {
-                if new_owner == Owner::INVALID {
+                if new_owner == Owner::INVALID_OWNER {
                     self.landscape_clear(
                         ret,
                         DoCommandFlags::from_element(DoCommandFlag::Execute)
@@ -2384,7 +2384,7 @@ impl<'a> Ctx<'a> {
                             .count_ones()
                     };
                     self.add_road_infrastructure(&old_company, rt, num_bits.wrapping_neg());
-                    if new_owner != Owner::INVALID {
+                    if new_owner != Owner::INVALID_OWNER {
                         self.add_road_infrastructure(&new_company, rt, num_bits);
                     }
                 }
@@ -2392,8 +2392,8 @@ impl<'a> Ctx<'a> {
                 self.set_road_owner(
                     tile,
                     rtt,
-                    if new_owner == Owner::INVALID {
-                        Owner::NONE
+                    if new_owner == Owner::INVALID_OWNER {
+                        Owner::OWNER_NONE
                     } else {
                         new_owner
                     },
@@ -2402,7 +2402,7 @@ impl<'a> Ctx<'a> {
         }
 
         if self.world.is_level_crossing(tile) && self.world.owner(tile) == old_owner {
-            if new_owner == Owner::INVALID {
+            if new_owner == Owner::INVALID_OWNER {
                 self.remove_single_rail_command(
                     ret,
                     DoCommandFlags::from_element(DoCommandFlag::Execute)
@@ -2529,11 +2529,11 @@ impl<'a> Ctx<'a> {
         }
 
         /* We can't get a company from invalid owners but we can get ownership of roads without an owner */
-        if owner >= MAX_COMPANIES && owner != Owner::NONE {
+        if owner >= MAX_COMPANIES && owner != Owner::OWNER_NONE {
             return;
         }
 
-        if owner == Owner::NONE {
+        if owner == Owner::OWNER_NONE {
             self.set_road_owner(tile, get_road_tram_type(to_type), self.current_company());
             self.update_company_road_infrastructure(
                 to_type,
@@ -2553,7 +2553,7 @@ impl<'a> Ctx<'a> {
     fn owned_by_town(&self, error: Cost<'_>, tile: TileIndex) {
         error.make_error(STR_ERROR_OWNED_BY);
         if crate::company::is_local_company(self.command.shared) {
-            (self.cost.encode_owned_by)(error.0, Owner::TOWN, tile);
+            (self.cost.encode_owned_by)(error.0, Owner::OWNER_TOWN, tile);
         }
     }
 
@@ -2611,7 +2611,7 @@ impl<'a> Ctx<'a> {
         let mut iter = TileIterator::create(self.map(), size, area_start, area_end, diagonal);
         loop {
             let tile = iter.tile();
-            if tile == TileIndex::INVALID {
+            if tile == TileIndex::INVALID_TILE {
                 break;
             }
             'next: {
@@ -2667,7 +2667,7 @@ impl<'a> Ctx<'a> {
 
                 /* Base the ability to replace town roads and bridges on the town's
                  * acceptance of destructive actions. */
-                if owner == Owner::TOWN {
+                if owner == Owner::OWNER_TOWN {
                     let t = crate::town::spatial::closest_town_from_tile(
                         self.shared,
                         tile,
@@ -2700,7 +2700,7 @@ impl<'a> Ctx<'a> {
                             break 'next;
                         }
 
-                        if rtt == RoadTramType::RTT_ROAD && owner == Owner::TOWN {
+                        if rtt == RoadTramType::RTT_ROAD && owner == Owner::OWNER_TOWN {
                             self.owned_by_town(error, tile);
                             break 'next;
                         }
@@ -2791,7 +2791,7 @@ impl<'a> Ctx<'a> {
                             break 'next;
                         }
 
-                        if rtt == RoadTramType::RTT_ROAD && owner == Owner::TOWN {
+                        if rtt == RoadTramType::RTT_ROAD && owner == Owner::OWNER_TOWN {
                             self.owned_by_town(error, tile);
                             break 'next;
                         }

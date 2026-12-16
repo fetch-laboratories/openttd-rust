@@ -72,7 +72,7 @@ fn record(r#type: VehicleType) -> Lifecycle {
     e.info.climates = LandscapeTypes::from_element(LandscapeType::Temperate).base();
     e.info.string_id = 0;
     // The original's tables start every engine with no parent variant.
-    e.info.variant_id = EngineID::INVALID;
+    e.info.variant_id = EngineID::Invalid;
     e
 }
 
@@ -341,7 +341,7 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
             engine: 2,
             ..ScriptEvent::of(ScriptEventType::ET_ENGINE_AVAILABLE)
         },
-        CompanyID::INVALID.base(),
+        CompanyID::Invalid.base(),
     ));
     let toolbar = Call::Window(Window::InvalidateWindowData(
         WindowClass::WC_BUILD_TOOLBAR,
@@ -445,7 +445,7 @@ fn check_engines_reports_the_earliest_introduction_or_none() {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: CompanyID::INVALID.base(),
+            company: CompanyID::Invalid.base(),
         })
     };
     check_engines(s);
@@ -513,7 +513,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     let e = engine(EngineID::from_base(1));
     let offer = || {
         e.set_flags(EngineFlags::from_element(EngineFlag::ExclusivePreview));
-        e.set_preview_company(CompanyID::INVALID);
+        e.set_preview_company(CompanyID::Invalid);
         e.set_preview_asked(CompanyMask::default());
         calendar_engines_daily(s);
         assert_eq!(e.preview_company(), CompanyID::from_base(1));
@@ -544,7 +544,7 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
     // The offer runs out.
     e.set_preview_wait(1);
     calendar_engines_daily(s);
-    assert_eq!(e.preview_company(), CompanyID::INVALID);
+    assert_eq!(e.preview_company(), CompanyID::Invalid);
     assert_eq!(
         calls(),
         [Call::Window(Window::CloseWindowById(
@@ -569,7 +569,7 @@ fn clear_last_variant_resets_only_same_type_engines_naming_the_engine() {
     clear_last_variant(s, EngineID::from_base(0), VehicleType::VEH_TRAIN);
     assert_eq!(
         engine(EngineID::from_base(1)).display_last_variant(),
-        EngineID::INVALID
+        EngineID::Invalid
     );
     assert_eq!(
         engine(EngineID::from_base(2)).display_last_variant(),
@@ -621,7 +621,7 @@ fn is_variant_hidden_tests_each_parents_display_variant() {
     assert!(!is_variant_hidden(
         s,
         engine(EngineID::from_base(2)),
-        CompanyID::SPECTATOR
+        CompanyID::COMPANY_SPECTATOR
     ));
     assert!(is_variant_hidden(s, engine(EngineID::from_base(2)), c));
     finish();

@@ -1010,7 +1010,7 @@ pub(crate) fn receive_identify(
 
     /* join another company does not affect these values */
     match playas {
-        CompanyID::NEW_COMPANY => {
+        CompanyID::COMPANY_NEW_COMPANY => {
             // New company
             if (f.command.company.company_count)()
                 >= usize::from(f.command.company.shared.settings().max_companies())
@@ -1025,7 +1025,7 @@ pub(crate) fn receive_identify(
                 );
             }
         }
-        CompanyID::SPECTATOR => {} // Spectator
+        CompanyID::COMPANY_SPECTATOR => {} // Spectator
         _ => {
             // Join another company (companies 1..MAX_COMPANIES (index 0..(MAX_COMPANIES-1)))
             if !(f.command.company.shared.company_human)(playas.base()) {
@@ -1041,7 +1041,7 @@ pub(crate) fn receive_identify(
 
             if !(s.company_allows_client)(playas.base(), socket::server(socket)) {
                 /* When we're not authorized, just bump us to a spectator. */
-                playas = CompanyID::SPECTATOR;
+                playas = CompanyID::COMPANY_SPECTATOR;
             }
         }
     }

@@ -126,7 +126,7 @@ impl Map {
         let y = self.tile_y(tile).wrapping_add_signed(i32::from(diff.y));
         // A negative value becomes a large positive value after the unsigned cast.
         if x >= self.size_x() || y >= size_y {
-            TileIndex::INVALID
+            TileIndex::INVALID_TILE
         } else {
             self.tile_xy(x, y)
         }
@@ -157,11 +157,11 @@ impl Map {
         let y = self.tile_y(tile).wrapping_add_signed(dy);
         // Disallow void tiles at the north border.
         if (x == 0 || y == 0) && freeform {
-            return TileIndex::INVALID;
+            return TileIndex::INVALID_TILE;
         }
         // Are we about to wrap?
         if x >= self.max_x() || y >= Self::max_y(size_y) {
-            return TileIndex::INVALID;
+            return TileIndex::INVALID_TILE;
         }
         self.tile_xy(x, y)
     }

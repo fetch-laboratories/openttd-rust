@@ -31,7 +31,7 @@ pub struct IndustryCommandServices {
 fn deity(s: &IndustryCommandServices) -> bool {
     // SAFETY: The shared table is immutable for the process lifetime.
     crate::company_type::CompanyID::from_base((unsafe { &*s.shared }.current_company)())
-        == crate::company_type::Owner::DEITY
+        == crate::company_type::Owner::OWNER_DEITY
 }
 /// `CmdIndustrySetFlags`'s arguments.
 #[derive(Clone, Copy)]
@@ -217,9 +217,9 @@ pub(crate) fn cmd_industry_set_exclusivity(
         return false;
     }
     let company_id = args.company_id;
-    if company_id != Owner::NONE
-        && company_id != Owner::INVALID
-        && company_id != Owner::DEITY
+    if company_id != Owner::OWNER_NONE
+        && company_id != Owner::INVALID_OWNER
+        && company_id != Owner::OWNER_DEITY
         && !unsafe { (s.valid_company)(company_id.base()) }
     {
         return false;
@@ -323,8 +323,8 @@ pub(crate) unsafe fn change_tile_owner_industry(
     unsafe {
         // If the founder merges, the industry was created by the merged company
         if CompanyID::from_base((*owner).metadata.founder) == old_owner {
-            (*owner).metadata.founder = if new_owner == Owner::INVALID {
-                Owner::NONE
+            (*owner).metadata.founder = if new_owner == Owner::INVALID_OWNER {
+                Owner::OWNER_NONE
             } else {
                 new_owner
             }

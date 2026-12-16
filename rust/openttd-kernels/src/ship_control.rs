@@ -633,7 +633,7 @@ pub(crate) fn get_order_station_location(
     station: StationID,
 ) -> TileIndex {
     if station == v.v.last_station_visited() {
-        v.v.set_last_station_visited(StationID::INVALID);
+        v.v.set_last_station_visited(StationID::Invalid);
     }
 
     let runtime = crate::newgrf_airport::runtime();
@@ -1420,8 +1420,8 @@ pub(crate) unsafe fn cmd_build_ship(
         v.v.set_cargo_cap(svi.capacity());
         v.v.set_refit_cap(0);
 
-        v.v.set_last_station_visited(StationID::INVALID);
-        v.v.set_last_loading_station(tables.vs.visits(), StationID::INVALID);
+        v.v.set_last_station_visited(StationID::Invalid);
+        v.v.set_last_loading_station(tables.vs.visits(), StationID::Invalid);
         v.v.set_engine_type(crate::engine_capabilities::index(
             refit.capabilities,
             engine,

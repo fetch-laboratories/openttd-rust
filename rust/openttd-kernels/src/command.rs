@@ -387,7 +387,7 @@ impl CompanyBackup {
 /// `InternalExecuteProcessResult`: "Make sure we're not messing things up here."
 fn company_unchanged(s: &CommandServices, execution: &Execution) -> bool {
     if execution.cmd_flags.any(server_or_spectator()) {
-        CompanyID::from_base((s.shared.current_company)()) == CompanyID::SPECTATOR
+        CompanyID::from_base((s.shared.current_company)()) == CompanyID::COMPANY_SPECTATOR
     } else {
         execution.cur_company.verify(s)
     }
@@ -412,13 +412,15 @@ fn internal_execute_prep_test(s: &CommandServices, execution: &Execution) -> boo
     if crate::session::game_mode() == GameMode::GM_NORMAL
         && !exec_as_spectator
         && !(s.shared.company_valid)(current_company.base())
-        && (current_company != Owner::DEITY || !execution.cmd_flags.test(CommandFlag::Deity))
+        && (current_company != Owner::OWNER_DEITY || !execution.cmd_flags.test(CommandFlag::Deity))
     {
         return false;
     }
 
     if exec_as_spectator {
-        execution.cur_company.change(s, CompanyID::SPECTATOR);
+        execution
+            .cur_company
+            .change(s, CompanyID::COMPANY_SPECTATOR);
     }
 
     /* Enter test mode. */
@@ -705,7 +707,7 @@ fn internal_post_before(
             tile_pixel(map.tile_x(tile)),
             tile_pixel(map.tile_y(tile)),
             &crate::strings_type::EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
         (true, estimate_only, only_sending)
     } else {

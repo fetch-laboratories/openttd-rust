@@ -584,11 +584,15 @@ pub(crate) mod evidence_tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistentStorageID(u32);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_storage.h)"
+)]
 impl PersistentStorageID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(0xFF000);
+    pub const End: Self = Self(0xFF000);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(0xFFFFF);
+    pub const Invalid: Self = Self(0xFFFFF);
 }

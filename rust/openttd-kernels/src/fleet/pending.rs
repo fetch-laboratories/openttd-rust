@@ -273,7 +273,7 @@ mod tests {
                     add(VehicleID::from_base(5), false);
                 }
                 if id == VehicleID::from_base(9) {
-                    add(VehicleID::INVALID, false);
+                    add(VehicleID::Invalid, false);
                 }
             });
         }

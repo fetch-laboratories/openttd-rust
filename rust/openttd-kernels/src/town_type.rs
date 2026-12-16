@@ -84,9 +84,13 @@ pub struct TownHandle {
     _private: [u8; 0],
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"
+)]
 impl TownID {
     /// Native `TownID::Invalid()`.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 
 /// Native `TownExpandMode` bit positions, retaining every underlying byte.
@@ -140,11 +144,15 @@ impl std::ops::BitOr for TownExpandMode {
     }
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (town_type.h)"
+)]
 impl TownID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
 }
 
 /// The maximum length of a town name in characters including '\0'.

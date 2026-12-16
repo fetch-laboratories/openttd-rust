@@ -160,7 +160,7 @@ pub(crate) fn close_connection(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
 
         return specialized_close(

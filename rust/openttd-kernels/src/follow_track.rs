@@ -122,9 +122,9 @@ impl CFollowTrackT {
             veh: v,
             veh_owner: o,
             /* don't worry, all is inlined so compiler should remove unnecessary initializations */
-            old_tile: TileIndex::INVALID,
+            old_tile: TileIndex::INVALID_TILE,
             old_td: Trackdir::INVALID_TRACKDIR,
-            new_tile: TileIndex::INVALID,
+            new_tile: TileIndex::INVALID_TILE,
             new_td_bits: TrackdirBits::TRACKDIR_BIT_NONE,
             exitdir: DiagDirection::INVALID_DIAGDIR,
             is_station: false,
@@ -150,7 +150,7 @@ impl CFollowTrackT {
                     v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
                 })
         );
-        let o = v.map_or(Owner::INVALID, crate::vehicle::VehicleRef::owner);
+        let o = v.map_or(Owner::INVALID_OWNER, crate::vehicle::VehicleRef::owner);
         let railtypes = if mode == RAIL && railtype_override == RailTypes::INVALID_RAILTYPES {
             crate::train::Handle::from_vehicle(deref_veh(v)).compatible_railtypes()
         } else {

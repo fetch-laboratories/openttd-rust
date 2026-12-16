@@ -574,7 +574,7 @@ pub(crate) fn free_train_track_reservation(g: &Game, v: Handle) {
     let station_id = if g.is_rail_station_tile(v.vehicle().tile()) {
         g.get_station_index(v.vehicle().tile())
     } else {
-        StationID::INVALID
+        StationID::Invalid
     };
 
     /* Can't be holding a reservation if we enter a depot. */
@@ -973,7 +973,7 @@ pub(crate) fn choose_train_track(
     let mut best_track = Track::INVALID_TRACK;
     let mut do_track_reservation = g.reserve_paths() || force_res;
     let mut changed_signal = false;
-    let mut final_dest = TileIndex::INVALID;
+    let mut final_dest = TileIndex::INVALID_TILE;
 
     native_assert!(tracks & !TrackBits::TRACK_BIT_MASK == TrackBits::TRACK_BIT_NONE);
 
@@ -1014,7 +1014,7 @@ pub(crate) fn choose_train_track(
     let mut dest_enterdir = enterdir;
     if do_track_reservation {
         res_dest = extend_train_reservation(g, v, &mut tracks, &mut dest_enterdir);
-        if res_dest.tile == TileIndex::INVALID {
+        if res_dest.tile == TileIndex::INVALID_TILE {
             /* Reservation failed? */
             if mark_stuck {
                 g.mark_train_as_stuck(v);
@@ -1091,14 +1091,14 @@ pub(crate) fn choose_train_track(
         orders.switch_to_next_order(true);
     }
 
-    if res_dest.tile != TileIndex::INVALID && !res_dest.okay {
+    if res_dest.tile != TileIndex::INVALID_TILE && !res_dest.okay {
         /* Pathfinders are able to tell that route was only 'guessed'. */
         let mut path_found = true;
         let new_tile = res_dest.tile;
 
         /* `DoTrainPathfind`: initialise the final destination, then perform the
          * pathfinding. */
-        final_dest = TileIndex::INVALID;
+        final_dest = TileIndex::INVALID_TILE;
         let next_track = crate::rail_yapf::yapf_train_choose_track(
             g.services,
             v,
@@ -1122,7 +1122,7 @@ pub(crate) fn choose_train_track(
     }
 
     /* A path was found, but could not be reserved. */
-    if res_dest.tile != TileIndex::INVALID && !res_dest.okay {
+    if res_dest.tile != TileIndex::INVALID_TILE && !res_dest.okay {
         if mark_stuck {
             g.mark_train_as_stuck(v);
         }
@@ -1131,7 +1131,7 @@ pub(crate) fn choose_train_track(
     }
 
     /* No possible reservation target found, we are probably lost. */
-    if res_dest.tile == TileIndex::INVALID {
+    if res_dest.tile == TileIndex::INVALID_TILE {
         /* Try to find any safe destination. */
         let origin = g.follow_train_reservation(v, None);
         if g.try_reserve_safe_track(v, origin.tile, origin.trackdir, false) {
@@ -1192,7 +1192,7 @@ pub(crate) fn choose_train_track(
                     dest: None,
                 },
             );
-            if cur_dest.tile != TileIndex::INVALID {
+            if cur_dest.tile != TileIndex::INVALID_TILE {
                 res_dest = cur_dest;
                 if res_dest.okay {
                     continue;
@@ -1236,7 +1236,7 @@ pub(crate) fn choose_train_track(
             .current_order()
             .depot_action_flags()
             .test(OrderDepotActionFlag::NearestDepot)
-        && final_dest != TileIndex::INVALID
+        && final_dest != TileIndex::INVALID_TILE
         && g.is_rail_depot_tile(final_dest)
     {
         crate::orders::current_order(v.vehicle()).set_destination(DestinationID::from_base(
@@ -1366,7 +1366,7 @@ pub(crate) fn check_reverse_train(g: &Game, v: Handle) -> bool {
 /// `station` is the next station to visit. Returns the location of the new station.
 fn get_order_station_location(g: &Game, this: Handle, station: StationID) -> TileIndex {
     if station == this.vehicle().last_station_visited() {
-        this.vehicle().set_last_station_visited(StationID::INVALID);
+        this.vehicle().set_last_station_visited(StationID::Invalid);
     }
 
     let (st, stations) = g.station_get(station);
@@ -1796,7 +1796,7 @@ mod tests {
         let mut tracks = TrackBits::TRACK_BIT_NONE;
         let mut dir = DiagDirection::INVALID_DIAGDIR;
         let result = extend_train_reservation(&line.game(), h, &mut tracks, &mut dir);
-        assert_eq!(result.tile, TileIndex::INVALID);
+        assert_eq!(result.tile, TileIndex::INVALID_TILE);
         assert_eq!(
             m.log,
             vec![
@@ -1817,7 +1817,7 @@ mod tests {
         let mut tracks = TrackBits::TRACK_BIT_NONE;
         let mut dir = DiagDirection::INVALID_DIAGDIR;
         let result = extend_train_reservation(&line.game(), h, &mut tracks, &mut dir);
-        assert_eq!(result.tile, TileIndex::INVALID);
+        assert_eq!(result.tile, TileIndex::INVALID_TILE);
         assert_eq!(
             m.log,
             vec![
@@ -2143,7 +2143,7 @@ mod tests {
                 location
             );
             assert_eq!(STATION_LOOKUPS.get(), 1);
-            assert_eq!(m.record.last_station_visited, StationID::INVALID);
+            assert_eq!(m.record.last_station_visited, StationID::Invalid);
             assert_eq!((m.consist.cur_real_order_index, m.log.clone()), (real, log));
         }
     }

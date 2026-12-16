@@ -239,7 +239,7 @@ static STATE: GameState<State> = GameState::new(State {
         crate::witness::SIGNAL_GLOBAL_OVERFLOW,
         DiagDirection::INVALID_DIAGDIR,
     ),
-    last_owner: Owner::INVALID,
+    last_owner: Owner::INVALID_OWNER,
 });
 fn access<T>(f: impl FnOnce(&mut State) -> T) -> T {
     // SAFETY: caller holds the native game-state mutex; closure never reenters.
@@ -266,27 +266,31 @@ fn add_to_set<Tdir: SetDir, const ITEMS: usize>(
 #[repr(transparent)]
 #[derive(Clone, Copy)]
 struct SigFlag(u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class SigFlag` (signal.cpp)"
+)]
 impl SigFlag {
     /// Train found in segment.
-    const TRAIN: Self = Self(0);
+    const Train: Self = Self(0);
     /// Exitsignal found.
-    const EXIT: Self = Self(1);
+    const Exit: Self = Self(1);
     /// Two or more exits found.
-    const MULTI_EXIT: Self = Self(2);
+    const MultiExit: Self = Self(2);
     /// Green exitsignal found.
-    const GREEN: Self = Self(3);
+    const Green: Self = Self(3);
     /// Two or more green exits found.
-    const MULTI_GREEN: Self = Self(4);
+    const MultiGreen: Self = Self(4);
     /// Some of buffers was full, do not continue.
-    const FULL: Self = Self(5);
+    const Full: Self = Self(5);
     /// PBS signal found.
-    const PBS: Self = Self(6);
+    const Pbs: Self = Self(6);
     /// Track merge/split found.
-    const SPLIT: Self = Self(7);
+    const Split: Self = Self(7);
     /// Signal entering the block found.
-    const ENTER: Self = Self(8);
+    const Enter: Self = Self(8);
     /// Two or more signals entering the block found.
-    const MULTI_ENTER: Self = Self(9);
+    const MultiEnter: Self = Self(9);
 }
 /// Original `EnumBitSet<SigFlag, uint16_t>`, including unnamed bits.
 #[repr(transparent)]
@@ -294,9 +298,9 @@ impl SigFlag {
 struct SigFlags(u16);
 impl SigFlags {
     const NONE: Self = Self(0);
-    const FULL: Self = Self::from_flag(SigFlag::FULL);
-    const SPLIT: Self = Self::from_flag(SigFlag::SPLIT);
-    const MULTI_ENTER: Self = Self::from_flag(SigFlag::MULTI_ENTER);
+    const FULL: Self = Self::from_flag(SigFlag::Full);
+    const SPLIT: Self = Self::from_flag(SigFlag::Split);
+    const MULTI_ENTER: Self = Self::from_flag(SigFlag::MultiEnter);
 
     /// The set holding one element.
     const fn from_flag(flag: SigFlag) -> Self {
@@ -349,14 +353,14 @@ impl<'a> Signals<'a> {
     }
     /// `if (!flags.Test(SigFlag::Train) && HasVehicleOnTile(tile, IsTrainAndNotInDepot)) flags.Set(SigFlag::Train);`
     fn train_on_tile(&self, tile: TileIndex, flags: &mut SigFlags) {
-        if !flags.test(SigFlag::TRAIN)
+        if !flags.test(SigFlag::Train)
             && crate::vehicle_func::has_vehicle_on_tile(
                 self.shared.map(),
                 tile,
                 is_train_and_not_in_depot,
             )
         {
-            flags.set(SigFlag::TRAIN);
+            flags.set(SigFlag::Train);
             crate::witness::hit(crate::witness::SIGNAL_TRAIN);
         }
     }
@@ -461,7 +465,7 @@ impl<'a> Signals<'a> {
                             // there is exactly one incidating track, no need to check
                             tracks = tracks_masked;
                             // If no train detected yet, and there is not no train -> there is a train -> set the flag
-                            if !flags.test(SigFlag::TRAIN)
+                            if !flags.test(SigFlag::Train)
                                 && crate::vehicle::occupancy::ensure_no_train_on_track_bits(
                                     self.shared.map(),
                                     tile,
@@ -469,7 +473,7 @@ impl<'a> Signals<'a> {
                                 )
                                 .is_some()
                             {
-                                flags.set(SigFlag::TRAIN);
+                                flags.set(SigFlag::Train);
                                 crate::witness::hit(crate::witness::SIGNAL_TRAIN);
                             }
                         } else {
@@ -481,7 +485,7 @@ impl<'a> Signals<'a> {
 
                         // Is this a track merge or split?
                         if !has_at_most_one_bit(u64::from(tracks.to_underlying())) {
-                            flags.set(SigFlag::SPLIT);
+                            flags.set(SigFlag::Split);
                             crate::witness::hit(crate::witness::SIGNAL_SPLIT);
                         }
 
@@ -506,14 +510,14 @@ impl<'a> Signals<'a> {
                                 // (if it is a presignal EXIT and it changes, it will be added to 'to-be-done' set later)
                                 if map.has_signal_on_trackdir(tile, reversedir) {
                                     if is_pbs_signal(sig) {
-                                        flags.set(SigFlag::PBS);
+                                        flags.set(SigFlag::Pbs);
                                         crate::witness::hit(crate::witness::SIGNAL_PBS);
                                     }
-                                    if flags.test(SigFlag::ENTER) {
-                                        flags.set(SigFlag::MULTI_ENTER);
+                                    if flags.test(SigFlag::Enter) {
+                                        flags.set(SigFlag::MultiEnter);
                                         crate::witness::hit(crate::witness::SIGNAL_MULTI_ENTER);
                                     }
-                                    flags.set(SigFlag::ENTER);
+                                    flags.set(SigFlag::Enter);
 
                                     if !add_to_set(|s| &mut s.tbuset, tile, reversedir) {
                                         return flags | SigFlags::FULL;
@@ -522,30 +526,30 @@ impl<'a> Signals<'a> {
                                 if map.has_signal_on_trackdir(tile, trackdir)
                                     && !map.is_oneway_signal(tile, track)
                                 {
-                                    flags.set(SigFlag::PBS);
+                                    flags.set(SigFlag::Pbs);
                                 }
 
                                 // if it is a presignal EXIT in OUR direction and we haven't found 2 green exits yes, do special check
-                                if !flags.test(SigFlag::MULTI_GREEN)
+                                if !flags.test(SigFlag::MultiGreen)
                                     && map.is_presignal_exit(tile, track)
                                     && map.has_signal_on_trackdir(tile, trackdir)
                                 {
                                     // found presignal exit
-                                    if flags.test(SigFlag::EXIT) {
-                                        flags.set(SigFlag::MULTI_EXIT); // found two (or more) exits
+                                    if flags.test(SigFlag::Exit) {
+                                        flags.set(SigFlag::MultiExit); // found two (or more) exits
                                         crate::witness::hit(crate::witness::SIGNAL_MULTI_EXIT);
                                     }
-                                    flags.set(SigFlag::EXIT); // found at least one exit - allow for compiler optimizations
+                                    flags.set(SigFlag::Exit); // found at least one exit - allow for compiler optimizations
                                     crate::witness::hit(crate::witness::SIGNAL_EXIT);
                                     if map.get_signal_state_by_trackdir(tile, trackdir)
                                         == SignalState::SIGNAL_STATE_GREEN
                                     {
                                         // found green presignal exit
-                                        if flags.test(SigFlag::GREEN) {
-                                            flags.set(SigFlag::MULTI_GREEN);
+                                        if flags.test(SigFlag::Green) {
+                                            flags.set(SigFlag::MultiGreen);
                                             crate::witness::hit(crate::witness::SIGNAL_MULTI_GREEN);
                                         }
-                                        flags.set(SigFlag::GREEN);
+                                        flags.set(SigFlag::Green);
                                         crate::witness::hit(crate::witness::SIGNAL_GREEN_EXIT);
                                     }
                                 }
@@ -675,7 +679,7 @@ impl<'a> Signals<'a> {
             }
 
             // determine whether the new state is red
-            if flags.test(SigFlag::TRAIN) {
+            if flags.test(SigFlag::Train) {
                 // train in the segment
                 newstate = SignalState::SIGNAL_STATE_RED;
             } else if is_pbs_signal(sig) && flags.any(SigFlags::SPLIT | SigFlags::MULTI_ENTER) {
@@ -687,19 +691,19 @@ impl<'a> Signals<'a> {
                 // is it a bidir combo? - then do not count its other signal direction as exit
                 crate::witness::hit(crate::witness::SIGNAL_COMBO);
                 // at least one more exit
-                if flags.test(SigFlag::MULTI_EXIT)
+                if flags.test(SigFlag::MultiExit)
                     // no green exit
-                    && (!flags.test(SigFlag::GREEN)
+                    && (!flags.test(SigFlag::Green)
                         // only one green exit, and it is this one - so all other exits are red
-                        || (!flags.test(SigFlag::MULTI_GREEN)
+                        || (!flags.test(SigFlag::MultiGreen)
                             && map.get_signal_state_by_trackdir(tile, reverse_trackdir(trackdir)) == SignalState::SIGNAL_STATE_GREEN))
                 {
                     newstate = SignalState::SIGNAL_STATE_RED;
                     crate::witness::hit(crate::witness::SIGNAL_COMBO_RED);
                 }
             } else if map.is_presignal_entry(tile, trackdir_to_track(trackdir))
-                && flags.test(SigFlag::EXIT)
-                && !flags.test(SigFlag::GREEN)
+                && flags.test(SigFlag::Exit)
+                && !flags.test(SigFlag::Green)
             {
                 // entry, at least one exit, no green exit
                 newstate = SignalState::SIGNAL_STATE_RED;
@@ -803,18 +807,18 @@ impl<'a> Signals<'a> {
             if first {
                 first = false;
                 // SIGSEG_FREE is set by default
-                if flags.test(SigFlag::PBS) {
+                if flags.test(SigFlag::Pbs) {
                     state = SigSegState::SIGSEG_PBS;
-                } else if flags.test(SigFlag::TRAIN)
-                    || (flags.test(SigFlag::EXIT) && !flags.test(SigFlag::GREEN))
-                    || flags.test(SigFlag::FULL)
+                } else if flags.test(SigFlag::Train)
+                    || (flags.test(SigFlag::Exit) && !flags.test(SigFlag::Green))
+                    || flags.test(SigFlag::Full)
                 {
                     state = SigSegState::SIGSEG_FULL;
                 }
             }
 
             // do not do anything when some buffer was full
-            if flags.test(SigFlag::FULL) {
+            if flags.test(SigFlag::Full) {
                 reset_sets(); // free all sets
                 crate::witness::hit(crate::witness::SIGNAL_RESET);
                 break;
@@ -830,7 +834,7 @@ impl<'a> Signals<'a> {
     fn update_signals_in_buffer(&self) {
         if access(|s| !s.globset.is_empty()) {
             self.update_signals_in_buffer_owner(access(|s| s.last_owner));
-            access(|s| s.last_owner = Owner::INVALID); // invalidate
+            access(|s| s.last_owner = Owner::INVALID_OWNER); // invalidate
         }
     }
 
@@ -873,7 +877,7 @@ impl<'a> Signals<'a> {
             // too many items, force update
             crate::witness::hit(crate::witness::SIGNAL_FORCED_FLUSH);
             self.update_signals_in_buffer_owner(access(|s| s.last_owner));
-            access(|s| s.last_owner = Owner::INVALID);
+            access(|s| s.last_owner = Owner::INVALID_OWNER);
         }
     }
 
@@ -890,7 +894,7 @@ impl<'a> Signals<'a> {
             // too many items, force update
             crate::witness::hit(crate::witness::SIGNAL_FORCED_FLUSH);
             self.update_signals_in_buffer_owner(access(|s| s.last_owner));
-            access(|s| s.last_owner = Owner::INVALID);
+            access(|s| s.last_owner = Owner::INVALID_OWNER);
         }
     }
 
@@ -1429,12 +1433,12 @@ mod tests {
         };
         access(|s| {
             s.globset.reset();
-            s.last_owner = Owner::INVALID;
+            s.last_owner = Owner::INVALID_OWNER;
         });
         context.update_signals_in_buffer();
         access(|s| {
             assert!(s.globset.is_empty());
-            assert_eq!(s.last_owner, Owner::INVALID);
+            assert_eq!(s.last_owner, Owner::INVALID_OWNER);
         });
         context.add_track_to_signal_buffer(
             TileIndex::from_base(1234),
@@ -1462,7 +1466,7 @@ mod tests {
                 Some(item(TileIndex::from_base(1234), DiagDirection::DIAGDIR_NE))
             );
             assert!(s.globset.is_empty());
-            s.last_owner = Owner::INVALID;
+            s.last_owner = Owner::INVALID_OWNER;
         });
     }
 
@@ -1486,7 +1490,7 @@ mod tests {
         })
         .join()
         .unwrap();
-        access(|s| s.last_owner = Owner::INVALID);
+        access(|s| s.last_owner = Owner::INVALID_OWNER);
     }
 
     /// `_enterdir_to_trackdirbits` as `signal.cpp` writes it, with the `TrackdirBits` values of

@@ -77,7 +77,7 @@ impl VehicleListIdentifier {
     )]
     pub fn to_window_number(&self) -> WindowNumber {
         const _: () = assert!(VehicleListType::VLT_END.0 <= (1 << 3));
-        let c: u8 = if self.company == Owner::NONE {
+        let c: u8 = if self.company == Owner::OWNER_NONE {
             0xF
         } else {
             self.company.base()

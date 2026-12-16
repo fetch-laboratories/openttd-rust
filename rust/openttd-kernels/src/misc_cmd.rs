@@ -12,11 +12,15 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoanCommand(u8);
 crate::enum_type::impl_underlying!(LoanCommand, u8; from_underlying);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class LoanCommand` (misc_cmd.h)"
+)]
 impl LoanCommand {
     /// One `LOAN_INTERVAL`.
-    pub const INTERVAL: Self = Self(0);
+    pub const Interval: Self = Self(0);
     /// As much as possible.
-    pub const MAX: Self = Self(1);
+    pub const Max: Self = Self(1);
     /// The amount the command gives.
-    pub const AMOUNT: Self = Self(2);
+    pub const Amount: Self = Self(2);
 }

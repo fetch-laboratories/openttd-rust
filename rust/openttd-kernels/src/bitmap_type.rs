@@ -36,7 +36,7 @@ impl BitmapTileArea {
     pub const fn new() -> Self {
         Self {
             area: TileArea {
-                tile: TileIndex::INVALID,
+                tile: TileIndex::INVALID_TILE,
                 w: 0,
                 h: 0,
             },
@@ -57,7 +57,7 @@ impl BitmapTileArea {
     /// `Reset`.
     pub fn reset(&mut self) {
         self.area = TileArea {
-            tile: TileIndex::INVALID,
+            tile: TileIndex::INVALID_TILE,
             w: 0,
             h: 0,
         };
@@ -138,7 +138,7 @@ impl BitmapTileIterator {
     pub unsafe fn advance(&mut self, bitmap: *const BitmapTileArea, map: Map) {
         self.iter.advance(map);
         // SAFETY: Caller contract; each membership read is an immediate borrow.
-        while self.iter.tile != TileIndex::INVALID
+        while self.iter.tile != TileIndex::INVALID_TILE
             && !unsafe { (*bitmap).has_tile(self.iter.tile, map) }
         {
             self.iter.advance(map);
@@ -253,7 +253,7 @@ mod tests {
         b.reset();
         assert_eq!(
             (b.area.tile, b.area.w, b.area.h),
-            (TileIndex::INVALID, 0, 0)
+            (TileIndex::INVALID_TILE, 0, 0)
         );
         assert!(!b.has_tile(m.tile_xy(4, 5), m));
     }
@@ -275,7 +275,7 @@ mod tests {
         // SAFETY: the module contract: `b` is live and unborrowed.
         let mut it = unsafe { BitmapTileIterator::new(ptr, m) };
         let mut seen = Vec::new();
-        while it.tile() != TileIndex::INVALID {
+        while it.tile() != TileIndex::INVALID_TILE {
             seen.push(it.tile());
             // Setting a later tile during iteration shows it, as the native pointer does.
             // SAFETY: the module contract: `b` is live and no borrow of it is active.
@@ -302,7 +302,7 @@ mod tests {
         let b = BitmapTileArea::new();
         // SAFETY: the module contract: `b` is live and unborrowed.
         let it = unsafe { BitmapTileIterator::new(&raw const b, m) };
-        assert_eq!(it.tile(), TileIndex::INVALID);
+        assert_eq!(it.tile(), TileIndex::INVALID_TILE);
         assert_eq!(crate::services_assert::failure_count(), 1);
     }
 }

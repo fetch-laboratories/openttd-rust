@@ -54,25 +54,29 @@ impl AirportTypes {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportMovingDataFlag(u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class AirportMovingDataFlag` (airport.h)"
+)]
 impl AirportMovingDataFlag {
     /// No speed restrictions.
-    pub const NO_SPEED_CLAMP: Self = Self(0);
+    pub const NoSpeedClamp: Self = Self(0);
     /// Takeoff movement.
-    pub const TAKEOFF: Self = Self(1);
+    pub const Takeoff: Self = Self(1);
     /// Turn slowly (mostly used in the air).
-    pub const SLOW_TURN: Self = Self(2);
+    pub const SlowTurn: Self = Self(2);
     /// Landing onto landing strip.
-    pub const LAND: Self = Self(3);
+    pub const Land: Self = Self(3);
     /// Go exactly to the destination coordinates.
-    pub const EXACT_POSITION: Self = Self(4);
+    pub const ExactPosition: Self = Self(4);
     /// Taxiing at the airport.
-    pub const BRAKE: Self = Self(5);
+    pub const Brake: Self = Self(5);
     /// Helicopter take-off.
-    pub const HELI_RAISE: Self = Self(6);
+    pub const HeliRaise: Self = Self(6);
     /// Helicopter landing.
-    pub const HELI_LOWER: Self = Self(7);
+    pub const HeliLower: Self = Self(7);
     /// Holding pattern movement (above the airport).
-    pub const HOLD: Self = Self(8);
+    pub const Hold: Self = Self(8);
 }
 
 /// Native `AirportMovingDataFlags`: the `uint16_t` set of `AirportMovingDataFlag`.
@@ -158,43 +162,47 @@ impl AirportMovementStates {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportBlock(u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class AirportBlock` (airport.h)"
+)]
 impl AirportBlock {
     /// Block belonging to terminal 1.
-    pub const TERM1: Self = Self(0);
+    pub const Term1: Self = Self(0);
     /// Block belonging to terminal 2.
-    pub const TERM2: Self = Self(1);
+    pub const Term2: Self = Self(1);
     /// Block belonging to terminal 3.
-    pub const TERM3: Self = Self(2);
+    pub const Term3: Self = Self(2);
     /// Block belonging to terminal 4.
-    pub const TERM4: Self = Self(3);
+    pub const Term4: Self = Self(3);
     /// Block belonging to terminal 5.
-    pub const TERM5: Self = Self(4);
+    pub const Term5: Self = Self(4);
     /// Block belonging to terminal 6.
-    pub const TERM6: Self = Self(5);
+    pub const Term6: Self = Self(5);
     /// Block belonging to helipad 1.
-    pub const HELIPAD1: Self = Self(6);
+    pub const Helipad1: Self = Self(6);
     /// Block belonging to helipad 2.
-    pub const HELIPAD2: Self = Self(7);
+    pub const Helipad2: Self = Self(7);
     /// `RunwayInOut`.
-    pub const RUNWAY_IN_OUT: Self = Self(8);
+    pub const RunwayInOut: Self = Self(8);
     /// `RunwayIn`.
-    pub const RUNWAY_IN: Self = Self(8);
+    pub const RunwayIn: Self = Self(8);
     /* blocks for new airports */
     /// Block belonging to terminal 7.
-    pub const TERM7: Self = Self(22);
+    pub const Term7: Self = Self(22);
     /// Block belonging to terminal 8.
-    pub const TERM8: Self = Self(23);
+    pub const Term8: Self = Self(23);
     /// Block belonging to helipad 3.
-    pub const HELIPAD3: Self = Self(24);
+    pub const Helipad3: Self = Self(24);
     /// `RunwayIn2`.
-    pub const RUNWAY_IN2: Self = Self(29);
+    pub const RunwayIn2: Self = Self(29);
     /* end of new blocks */
     /// `Nothing`.
-    pub const NOTHING: Self = Self(30);
+    pub const Nothing: Self = Self(30);
     /// Block for the zeppeliner disaster vehicle.
-    pub const ZEPPELINER: Self = Self(62);
+    pub const Zeppeliner: Self = Self(62);
     /// Dummy block for indicating a closed airport.
-    pub const AIRPORT_CLOSED: Self = Self(63);
+    pub const AirportClosed: Self = Self(63);
 }
 
 /// Native `AirportBlocks`: the `uint64_t` set of `AirportBlock`.
@@ -318,13 +326,17 @@ pub(crate) fn rotate_airport_moving_data(
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AirportFTAClassFlag(u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class AirportFTAClass::Flag` (airport.h)"
+)]
 impl AirportFTAClassFlag {
     /// Can planes land on this airport type?
-    pub const AIRPLANES: Self = Self(0);
+    pub const Airplanes: Self = Self(0);
     /// Can helicopters land on this airport type?
-    pub const HELICOPTERS: Self = Self(1);
+    pub const Helicopters: Self = Self(1);
     /// This airport has a short landing strip, dangerous for fast aircraft.
-    pub const SHORT_STRIP: Self = Self(2);
+    pub const ShortStrip: Self = Self(2);
 }
 
 /// Native `AirportFTAClass::Flags`: the `uint8_t` set of `AirportFTAClass::Flag`.
