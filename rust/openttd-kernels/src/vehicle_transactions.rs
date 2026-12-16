@@ -462,8 +462,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
             /* Add all vehicles from this vehicle's shared order list */
             let orders = s.vehicles.orders();
             let v = crate::orders::vehicle_get_if_valid(vli.to_vehicle_id(), orders);
-            let Some(v) = v.filter(|v| v.r#type() == vli.vtype && v.is_primary_vehicle())
-            else {
+            let Some(v) = v.filter(|v| v.r#type() == vli.vtype && v.is_primary_vehicle()) else {
                 return false;
             };
 
@@ -492,10 +491,7 @@ pub(crate) fn generate_list<F: FnMut(VehicleRef)>(
 
         VehicleListType::VL_GROUP_LIST | VehicleListType::VL_STANDARD => {
             for v in vehicles() {
-                if v.r#type() == vli.vtype
-                    && v.owner() == vli.company
-                    && v.is_primary_vehicle()
-                {
+                if v.r#type() == vli.vtype && v.owner() == vli.company && v.is_primary_vehicle() {
                     emit(v);
                 }
             }

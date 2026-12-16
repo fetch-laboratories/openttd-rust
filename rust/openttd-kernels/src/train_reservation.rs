@@ -461,7 +461,10 @@ pub(crate) fn check_next_train_tile(g: &Game, v: Handle) {
             /* If we reached our waypoint, make sure we see that. */
             if g.is_rail_waypoint_tile(v.vehicle().tile())
                 && g.get_station_index(v.vehicle().tile())
-                    == v.vehicle().current_order().get_destination().to_station_id()
+                    == v.vehicle()
+                        .current_order()
+                        .get_destination()
+                        .to_station_id()
             {
                 g.process_orders(v);
             }
@@ -904,7 +907,9 @@ impl<'g, 'a> VehicleOrderSaver<'g, 'a> {
             let goto = match view.get_type() {
                 /* Skip service in depot orders when the train doesn't need service. */
                 OrderType::OT_GOTO_DEPOT
-                    if view.get_depot_order_type().test(OrderDepotTypeFlag::Service)
+                    if view
+                        .get_depot_order_type()
+                        .test(OrderDepotTypeFlag::Service)
                         && !g.needs_servicing(v) =>
                 {
                     false
@@ -1082,7 +1087,10 @@ pub(crate) fn choose_train_track(
                 .is_type(OrderType::OT_GOTO_STATION)
             {
                 g.is_rail_station_tile(v.vehicle().tile())
-                    && v.vehicle().current_order().get_destination().to_station_id()
+                    && v.vehicle()
+                        .current_order()
+                        .get_destination()
+                        .to_station_id()
                         == g.get_station_index(v.vehicle().tile())
             } else {
                 v.vehicle().tile() == v.vehicle().dest_tile()

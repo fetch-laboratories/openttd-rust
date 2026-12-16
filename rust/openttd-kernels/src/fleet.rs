@@ -897,12 +897,10 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
 fn update_num_engine_group(w: &GroupServices, v: VehicleRef, old_g: GroupID, new_g: GroupID) {
     if old_g != new_g {
         /* Decrease the num engines in the old group */
-        group_statistics_get(w, v.owner(), old_g, v.r#type())
-            .add_num_engines(v.engine_type(), -1);
+        group_statistics_get(w, v.owner(), old_g, v.r#type()).add_num_engines(v.engine_type(), -1);
 
         /* Increase the num engines in the new group */
-        group_statistics_get(w, v.owner(), new_g, v.r#type())
-            .add_num_engines(v.engine_type(), 1);
+        group_statistics_get(w, v.owner(), new_g, v.r#type()).add_num_engines(v.engine_type(), 1);
     }
 }
 
@@ -928,8 +926,7 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
     if reset_cache {
         /* Company colour data is indirectly cached. */
         for v in vehicles(w) {
-            if v.group_id(w) == g.index()
-                && (!is_ground_vehicle(v.r#type()) || v.is_front_engine())
+            if v.group_id(w) == g.index() && (!is_ground_vehicle(v.r#type()) || v.is_front_engine())
             {
                 let mut u = Some(v);
                 while let Some(part) = u {

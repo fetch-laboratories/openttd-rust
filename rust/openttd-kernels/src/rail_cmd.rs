@@ -1337,7 +1337,10 @@ impl<'a> Ctx<'a> {
                     },
                 );
             }
-            if !remove && !fail_on_obstacle && last_error.get_error_message() == STR_ERROR_ALREADY_BUILT {
+            if !remove
+                && !fail_on_obstacle
+                && last_error.get_error_message() == STR_ERROR_ALREADY_BUILT
+            {
                 had_success = true;
             }
 
@@ -2978,9 +2981,7 @@ impl<'a> Ctx<'a> {
 
             /* Allow clearing the water only if there is no ship */
             if was_water
-                && has_vehicle_on_tile(self.map(), tile, |v| {
-                    v.r#type() == VehicleType::VEH_SHIP
-                })
+                && has_vehicle_on_tile(self.map(), tile, |v| v.r#type() == VehicleType::VEH_SHIP)
             {
                 return cost.error(STR_ERROR_SHIP_IN_THE_WAY);
             }

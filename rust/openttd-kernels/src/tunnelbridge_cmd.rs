@@ -948,7 +948,8 @@ impl<'a> Ctx<'a> {
             }
             cost.take(ret);
 
-            if terraform_cost_north.failed() || (terraform_cost_north.get_cost() != 0 && !allow_on_slopes)
+            if terraform_cost_north.failed()
+                || (terraform_cost_north.get_cost() != 0 && !allow_on_slopes)
             {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }
@@ -962,7 +963,8 @@ impl<'a> Ctx<'a> {
             cost.add_cost(ret.get_cost());
 
             /* false - end tile slope check */
-            if terraform_cost_south.failed() || (terraform_cost_south.get_cost() != 0 && !allow_on_slopes)
+            if terraform_cost_south.failed()
+                || (terraform_cost_south.get_cost() != 0 && !allow_on_slopes)
             {
                 return cost.error(STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION);
             }

@@ -21,7 +21,7 @@ use crate::industry_type::{
 };
 use crate::industrytype::{
     INDUSTRYLIFE_BLACK_HOLE, IndustryBehaviour, IndustryBehaviours, IndustryLifeType,
-    IndustryLifeTypes, IndustrySpec, get_industry_spec, behaviour, callback_mask,
+    IndustryLifeTypes, IndustrySpec, behaviour, callback_mask, get_industry_spec,
 };
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,

@@ -395,8 +395,7 @@ unsafe fn cmd_clone_vehicle(
                         total.add_cost((b.cost.money)(part));
                     }
                 }
-                if crate::vehicle_base::is_ground_vehicle(cw.r#type())
-                    && cw.has_articulated_part()
+                if crate::vehicle_base::is_ground_vehicle(cw.r#type()) && cw.has_articulated_part()
                 {
                     w = cw.get_next_articulated_part();
                 } else {
@@ -425,8 +424,7 @@ unsafe fn cmd_clone_vehicle(
                     total.add_cost_from(Cost(part, b.cost));
                 }
             }
-            if crate::vehicle_base::is_ground_vehicle(v.r#type()) && v.has_articulated_part()
-            {
+            if crate::vehicle_base::is_ground_vehicle(v.r#type()) && v.has_articulated_part() {
                 // `HasArticulatedPart()` has just found the part.
                 v = v.get_next_articulated_part().unwrap();
             } else {

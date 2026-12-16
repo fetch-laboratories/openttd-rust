@@ -1188,7 +1188,11 @@ impl Game<'_> {
             .vehicle()
             .current_order()
             .is_type(OrderType::OT_GOTO_STATION)
-            && v.vehicle().current_order().get_destination().to_station_id() == station_id
+            && v.vehicle()
+                .current_order()
+                .get_destination()
+                .to_station_id()
+                == station_id
         {
             osl = v.vehicle().current_order().stop_location();
         }
@@ -3422,9 +3426,7 @@ impl Game<'_> {
             /* If there are still crashed vehicles on the tile, give the track reservation to them */
             let mut remaining_trackbits = TrackBits::TRACK_BIT_NONE;
             crate::vehicle_func::vehicles_on_tile(self.map(), tile, |u| {
-                if u.r#type() != VehicleType::VEH_TRAIN
-                    || !u.vehstatus().test(VehState::Crashed)
-                {
+                if u.r#type() != VehicleType::VEH_TRAIN || !u.vehstatus().test(VehState::Crashed) {
                     return;
                 }
                 let train_tbits = Handle::from_vehicle(u).track();
@@ -3937,7 +3939,10 @@ impl Game<'_> {
                         .get_non_stop_type()
                         .test(OrderNonStopFlag::NoDestination)
                     && self.is_tile_type(v.vehicle().tile(), TileType::MP_STATION)
-                    && v.vehicle().current_order().get_destination().to_station_id()
+                    && v.vehicle()
+                        .current_order()
+                        .get_destination()
+                        .to_station_id()
                         == self.get_station_index(v.vehicle().tile())
                 {
                     crate::orders::process_orders(v.vehicle(), self.vs.orders());
@@ -4144,8 +4149,12 @@ impl Game<'_> {
                 .current_order()
                 .is_type(OrderType::OT_GOTO_STATION)
             {
-                let st =
-                    self.station_get(this.vehicle().current_order().get_destination().to_station_id());
+                let st = self.station_get(
+                    this.vehicle()
+                        .current_order()
+                        .get_destination()
+                        .to_station_id(),
+                );
                 // SAFETY: The shared table names the immutable station command table.
                 let commands = unsafe { &*(self.services.station_commands)() };
                 let tile = (commands.tile_area)(st, StationType::Rail.to_underlying()).tile;

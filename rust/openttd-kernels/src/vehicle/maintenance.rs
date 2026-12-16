@@ -176,8 +176,7 @@ fn needs_autorenewing<const C: bool>(
     }
 
     // Only engines need renewing.
-    if v.r#type() == VehicleType::VEH_TRAIN && !crate::ground_vehicle::is_engine(v.subtype())
-    {
+    if v.r#type() == VehicleType::VEH_TRAIN && !crate::ground_vehicle::is_engine(v.subtype()) {
         return false;
     }
 
@@ -417,7 +416,9 @@ fn needs_automatic_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleSe
         return false;
     }
     if current_order.is_type(OrderType::OT_GOTO_DEPOT)
-        && !current_order.get_depot_order_type().test(OrderDepotTypeFlag::Service)
+        && !current_order
+            .get_depot_order_type()
+            .test(OrderDepotTypeFlag::Service)
     {
         return false;
     }
@@ -559,8 +560,8 @@ fn handle_breakdown_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) -
                 v.set_cur_speed(0);
 
                 if !svc!(C, base.play_vehicle_sound, v, SoundEvent::VSE_BREAKDOWN) {
-                    let train_or_ship = v.r#type() == VehicleType::VEH_TRAIN
-                        || v.r#type() == VehicleType::VEH_SHIP;
+                    let train_or_ship =
+                        v.r#type() == VehicleType::VEH_TRAIN || v.r#type() == VehicleType::VEH_SHIP;
                     let landscape = Services::of(base).shared().settings().landscape();
                     let sound = if landscape != LandscapeType::Toyland {
                         if train_or_ship {
@@ -679,8 +680,7 @@ fn age_vehicle_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) {
     }
 
     if !v.is_primary_vehicle()
-        && (v.r#type() != VehicleType::VEH_TRAIN
-            || !crate::ground_vehicle::is_engine(v.subtype()))
+        && (v.r#type() != VehicleType::VEH_TRAIN || !crate::ground_vehicle::is_engine(v.subtype()))
     {
         return;
     }

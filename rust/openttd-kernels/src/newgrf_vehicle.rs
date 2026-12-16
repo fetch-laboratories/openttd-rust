@@ -2316,9 +2316,7 @@ unsafe fn vehicle_resolver_object_body(
             /* For trains we always use cached value, except for callbacks because the override spriteset
              * to use may be different than the one cached. It happens for callback 0x15 (refit engine),
              * as v->cargo_type is temporary changed to the new type */
-            if wagon_override == WagonOverride::WO_CACHED
-                && v.r#type() == VehicleType::VEH_TRAIN
-            {
+            if wagon_override == WagonOverride::WO_CACHED && v.r#type() == VehicleType::VEH_TRAIN {
                 set_root(crate::train::Handle::from_vehicle(v).cached_override(s));
             } else {
                 set_root(crate::engine::bindings::get_wagon_override_sprite_set(

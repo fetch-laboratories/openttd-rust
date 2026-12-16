@@ -535,7 +535,10 @@ fn view_getters_decode_the_original_bit_layout() {
     let view = view(&order);
     assert_eq!(view.get_type(), OrderType::from_underlying(6));
     assert_eq!(view.get_non_stop_type(), OrderNonStopFlags::from_base(2));
-    assert_eq!(view.get_depot_order_type(), OrderDepotTypeFlags::from_base(2));
+    assert_eq!(
+        view.get_depot_order_type(),
+        OrderDepotTypeFlags::from_base(2)
+    );
     assert_eq!(
         view.get_depot_action_type(),
         OrderDepotActionFlags::from_base(11)

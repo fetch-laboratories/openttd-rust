@@ -49,7 +49,7 @@ use crate::effect::{create_effect_vehicle_above, create_effect_vehicle_rel};
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::gfx_type::SpriteID;
 use crate::industry_type::IndustryID;
-use crate::industrytype::{IndustryBehaviour, get_industry_spec, behaviour};
+use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
 use crate::math::{clamp, delta};
 use crate::news_func::{add_industry_news_item, add_tile_news_item};

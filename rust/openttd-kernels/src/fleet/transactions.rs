@@ -488,12 +488,7 @@ fn get_new_engine_type(
     /* Autoreplace, if engine is available */
     let engines = w.engines();
     if e != EngineID::Invalid
-        && crate::engine::is_engine_buildable(
-            engines,
-            e,
-            v.r#type(),
-            groups.current_company(),
-        )
+        && crate::engine::is_engine_buildable(engines, e, v.r#type(), groups.current_company())
     {
         cost.zero();
         return e;
@@ -506,12 +501,7 @@ fn get_new_engine_type(
 
     /* Nothing to do or all is fine? */
     if e == EngineID::Invalid
-        || crate::engine::is_engine_buildable(
-            engines,
-            e,
-            v.r#type(),
-            groups.current_company(),
-        )
+        || crate::engine::is_engine_buildable(engines, e, v.r#type(), groups.current_company())
     {
         cost.zero();
         return e;
@@ -1209,7 +1199,8 @@ fn replace_chain(
             }
 
             /* When wagon removal is enabled and the new engines without any wagons are already longer than the old, we have to fail */
-            if cost.succeeded() && wagon_removal && cached_total_length(new_head) > old_total_length {
+            if cost.succeeded() && wagon_removal && cached_total_length(new_head) > old_total_length
+            {
                 cost.error(STR_ERROR_TRAIN_TOO_LONG_AFTER_REPLACEMENT);
             }
 

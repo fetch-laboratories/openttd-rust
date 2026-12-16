@@ -521,7 +521,10 @@ fn internal_execute_process_result(
      * i.e. cost and error state are the same. */
     let test_and_exec_can_differ = execution.cmd_flags.test(CommandFlag::NoTest);
     if !test_and_exec_can_differ {
-        native_assert!(res_test.get_cost() == res_exec.get_cost() && res_test.succeeded() == res_exec.succeeded()); // sanity check
+        native_assert!(
+            res_test.get_cost() == res_exec.get_cost()
+                && res_test.succeeded() == res_exec.succeeded()
+        ); // sanity check
     } else if res_exec.failed() {
         return;
     }

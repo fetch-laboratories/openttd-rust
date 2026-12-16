@@ -1215,9 +1215,7 @@ pub(crate) unsafe fn cmd_sell_rail_wagon(
         restore_train_backup(x, &original);
         return (cost.error)(out, error.base());
     }
-    if crate::vehicle_base::orders(first).is_null()
-        && (x.c.orders.list_can_allocate_item)() == 0
-    {
+    if crate::vehicle_base::orders(first).is_null() && (x.c.orders.list_can_allocate_item)() == 0 {
         /* Restore the train we had. */
         restore_train_backup(x, &original);
         return (cost.error)(out, STR_ERROR_NO_MORE_SPACE_FOR_ORDERS.base());

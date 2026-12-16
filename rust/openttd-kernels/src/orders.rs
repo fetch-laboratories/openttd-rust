@@ -1020,7 +1020,9 @@ impl OrderView<'_> {
         }
         if !self.is_wait_timetabled()
             && self.is_type(OrderType::OT_GOTO_STATION)
-            && !self.get_non_stop_type().test(OrderNonStopFlag::NoDestination)
+            && !self
+                .get_non_stop_type()
+                .test(OrderNonStopFlag::NoDestination)
         {
             return false;
         }
@@ -1067,13 +1069,19 @@ impl OrderView<'_> {
                 if self.is_full_load() {
                     crate::bitmath_func::set_bit16(&mut order, 6);
                 }
-                if self.get_non_stop_type().test(OrderNonStopFlag::NoIntermediate) {
+                if self
+                    .get_non_stop_type()
+                    .test(OrderNonStopFlag::NoIntermediate)
+                {
                     crate::bitmath_func::set_bit16(&mut order, 7);
                 }
                 order |= gb_u16(self.get_destination().base(), 0, 8) << 8;
             }
             OrderType::OT_GOTO_DEPOT => {
-                if !self.get_depot_order_type().test(OrderDepotTypeFlag::PartOfOrders) {
+                if !self
+                    .get_depot_order_type()
+                    .test(OrderDepotTypeFlag::PartOfOrders)
+                {
                     crate::bitmath_func::set_bit16(&mut order, 6);
                 }
                 crate::bitmath_func::set_bit16(&mut order, 7);
@@ -1119,7 +1127,9 @@ impl OrderView<'_> {
     /// `Order::CanLoadOrUnload`.
     pub(crate) fn can_load_or_unload(self) -> bool {
         (self.is_type(OrderType::OT_GOTO_STATION) || self.is_type(OrderType::OT_IMPLICIT))
-            && !self.get_non_stop_type().test(OrderNonStopFlag::NoDestination)
+            && !self
+                .get_non_stop_type()
+                .test(OrderNonStopFlag::NoDestination)
             && (self.load_type() != OrderLoadType::NoLoad
                 || self.unload_type() != OrderUnloadType::NoUnload)
     }
@@ -1698,7 +1708,8 @@ impl OrderListRef {
             if order.is_type(OrderType::OT_GOTO_STATION)
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT)
             {
-                let bs = (s.base_station_get_if_valid)(order.get_destination().to_station_id().base());
+                let bs =
+                    (s.base_station_get_if_valid)(order.get_destination().to_station_id().base());
                 if !bs.is_null() && base_station_owner(bs, s) == Owner::OWNER_NONE {
                     invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
                     break;
@@ -2237,7 +2248,8 @@ fn has_conditional_order(list: Option<OrderListRef>) -> bool {
 fn has_unbunching_order(list: Option<OrderListRef>) -> bool {
     any_order_in(list, |o| {
         o.is_type(OrderType::OT_GOTO_DEPOT)
-            && o.get_depot_action_type().test(OrderDepotActionFlag::Unbunch)
+            && o.get_depot_action_type()
+                .test(OrderDepotActionFlag::Unbunch)
     })
 }
 
@@ -2966,11 +2978,7 @@ pub(crate) fn insert_order(v: VehicleRef, new_o: Order, sel_ord: VehicleOrderID,
     }
 
     /* Make sure to rebuild the whole list */
-    invalidate_window_classes_data(
-        get_window_class_for_vehicle_type(v.r#type()),
-        0,
-        false,
-    );
+    invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 0, false);
 }
 
 /// `DecloneOrder`: declone an order-list. `dst` is the vehicle whose orders are deleted.
@@ -2982,11 +2990,7 @@ fn declone_order(dst: VehicleRef, flags: DoCommandFlags, s: &Leaves) {
             VehicleInvalidateWindowData::VIWD_REMOVE_ALL_ORDERS.to_underlying(),
             s,
         );
-        invalidate_window_classes_data(
-            get_window_class_for_vehicle_type(dst.r#type()),
-            0,
-            false,
-        );
+        invalidate_window_classes_data(get_window_class_for_vehicle_type(dst.r#type()), 0, false);
     }
 }
 
@@ -3098,11 +3102,7 @@ pub(crate) fn delete_order(v: VehicleRef, sel_ord: VehicleOrderID, s: &Leaves) {
         }
     }
 
-    invalidate_window_classes_data(
-        get_window_class_for_vehicle_type(v.r#type()),
-        0,
-        false,
-    );
+    invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 0, false);
 }
 
 /// `DeleteVehicleOrders`: delete all orders from a vehicle. With `keep_orderlist` the order
@@ -3537,7 +3537,9 @@ pub(crate) fn update_order_dest(
         }
 
         OrderType::OT_GOTO_DEPOT => {
-            if order.get_depot_order_type().test(OrderDepotTypeFlag::Service)
+            if order
+                .get_depot_order_type()
+                .test(OrderDepotTypeFlag::Service)
                 && !crate::vehicle::maintenance::needs_servicing(v, s.base)
             {
                 native_assert!(!pbs_look_ahead);
@@ -3619,7 +3621,9 @@ pub(crate) fn update_order_dest(
         OrderType::OT_GOTO_WAYPOINT => {
             crate::vehicle_base::set_dest_tile(
                 v,
-                crate::base_station_base::xy((s.shared().base_station)(order.get_destination().base())),
+                crate::base_station_base::xy((s.shared().base_station)(
+                    order.get_destination().base(),
+                )),
             );
             return true;
         }
@@ -3803,9 +3807,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
 
     /* If no order, do nothing. */
     let order = match order {
-        Some(order)
-            if v.r#type() != VehicleType::VEH_AIRCRAFT || check_for_valid_orders(list) =>
-        {
+        Some(order) if v.r#type() != VehicleType::VEH_AIRCRAFT || check_for_valid_orders(list) => {
             order
         }
         _ => {
@@ -3826,11 +3828,11 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
 
     /* If it is unchanged, keep it. */
     if order.equals(v.current_order())
-        && (v.r#type() == VehicleType::VEH_AIRCRAFT
-            || v.dest_tile() != TileIndex::from_base(0))
+        && (v.r#type() == VehicleType::VEH_AIRCRAFT || v.dest_tile() != TileIndex::from_base(0))
         && (v.r#type() != VehicleType::VEH_SHIP
             || !order.is_type(OrderType::OT_GOTO_STATION)
-            || ship_station_tile(order.get_destination().to_station_id(), s) != TileIndex::INVALID_TILE)
+            || ship_station_tile(order.get_destination().to_station_id(), s)
+                != TileIndex::INVALID_TILE)
     {
         return false;
     }
@@ -4095,7 +4097,9 @@ pub(crate) fn cmd_insert_order(
             }
 
             /* Vehicles cannot have a "service if needed" order that also has a depot action. */
-            if new_order.get_depot_order_type().test(OrderDepotTypeFlag::Service)
+            if new_order
+                .get_depot_order_type()
+                .test(OrderDepotTypeFlag::Service)
                 && new_order.get_depot_action_type().any_of(
                     OrderDepotActionFlags::from_element(OrderDepotActionFlag::Halt).with(
                         OrderDepotActionFlags::from_element(OrderDepotActionFlag::Unbunch),
@@ -4484,11 +4488,7 @@ pub(crate) fn cmd_move_order(
         }
 
         /* Make sure to rebuild the whole list */
-        invalidate_window_classes_data(
-            get_window_class_for_vehicle_type(v.r#type()),
-            0,
-            false,
-        );
+        invalidate_window_classes_data(get_window_class_for_vehicle_type(v.r#type()), 0, false);
     }
 }
 
@@ -4801,7 +4801,10 @@ pub(crate) fn cmd_modify_order(
                 match OrderDepotAction::from_underlying(byte) {
                     OrderDepotAction::AlwaysGo => {
                         order.set_depot_order_type(
-                            order.view().get_depot_order_type().reset(OrderDepotTypeFlag::Service),
+                            order
+                                .view()
+                                .get_depot_order_type()
+                                .reset(OrderDepotTypeFlag::Service),
                         );
                         order.set_depot_action_type(
                             order
@@ -4813,7 +4816,10 @@ pub(crate) fn cmd_modify_order(
 
                     OrderDepotAction::Service => {
                         order.set_depot_order_type(
-                            order.view().get_depot_order_type().set(OrderDepotTypeFlag::Service),
+                            order
+                                .view()
+                                .get_depot_order_type()
+                                .set(OrderDepotTypeFlag::Service),
                         );
                         order.set_depot_action_type(
                             order
@@ -4826,7 +4832,10 @@ pub(crate) fn cmd_modify_order(
 
                     OrderDepotAction::Stop => {
                         order.set_depot_order_type(
-                            order.view().get_depot_order_type().reset(OrderDepotTypeFlag::Service),
+                            order
+                                .view()
+                                .get_depot_order_type()
+                                .reset(OrderDepotTypeFlag::Service),
                         );
                         order.set_depot_action_type(
                             order
@@ -4840,7 +4849,10 @@ pub(crate) fn cmd_modify_order(
 
                     OrderDepotAction::Unbunch => {
                         order.set_depot_order_type(
-                            order.view().get_depot_order_type().reset(OrderDepotTypeFlag::Service),
+                            order
+                                .view()
+                                .get_depot_order_type()
+                                .reset(OrderDepotTypeFlag::Service),
                         );
                         order.set_depot_action_type(
                             order
@@ -5244,8 +5256,12 @@ pub(crate) fn cmd_order_refit(
 
         /* Make the depot order an 'always go' order. */
         if cargo != CargoType::CARGO_NO_REFIT && order.view().is_type(OrderType::OT_GOTO_DEPOT) {
-            order
-                .set_depot_order_type(order.view().get_depot_order_type().reset(OrderDepotTypeFlag::Service));
+            order.set_depot_order_type(
+                order
+                    .view()
+                    .get_depot_order_type()
+                    .reset(OrderDepotTypeFlag::Service),
+            );
             order.set_depot_action_type(
                 order
                     .view()
@@ -5734,10 +5750,10 @@ fn vehicle_timetable_sorter(a: VehicleRef, b: VehicleRef, s: &Leaves) -> bool {
     let j = i32::from(b_order.base()) - i32::from(a_order.base());
 
     /* Are we currently at an ordered station (un)loading? */
-    let a_load =
-        a.current_order().is_type(OrderType::OT_LOADING) && a.current_order().get_non_stop_type().any();
-    let b_load =
-        b.current_order().is_type(OrderType::OT_LOADING) && b.current_order().get_non_stop_type().any();
+    let a_load = a.current_order().is_type(OrderType::OT_LOADING)
+        && a.current_order().get_non_stop_type().any();
+    let b_load = b.current_order().is_type(OrderType::OT_LOADING)
+        && b.current_order().get_non_stop_type().any();
 
     /* If the current order is not loading at the ordered station, decrease the order index by one since we have
      * not yet arrived at the station (and thus the timetable entry; still in the travelling of the previous one).

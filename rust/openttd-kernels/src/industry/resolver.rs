@@ -12,8 +12,7 @@ use crate::direction_type::Axis;
 use crate::history_type::{LAST_MONTH, THIS_MONTH};
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryRandomTriggers, IndustryType};
 use crate::industrytype::{
-    IndustryBehaviour, get_industry_spec, get_industry_tile_spec, behaviour,
-    callback_mask,
+    IndustryBehaviour, behaviour, callback_mask, get_industry_spec, get_industry_tile_spec,
 };
 use crate::map_func::World;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature};
@@ -1221,8 +1220,7 @@ unsafe fn industries_resolver_object_body(
     witness::hit(witness::INDUSTRY_RESOLVER_ROOT);
     // SAFETY: A spec lives for the process.
     let grf_prop = unsafe { &(*get_industry_spec(kind)).grf_prop };
-    let group =
-        grf_prop.sprite_group(!indus.is_null() && s.index(indus) != IndustryID::Invalid);
+    let group = grf_prop.sprite_group(!indus.is_null() && s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
     unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
 }

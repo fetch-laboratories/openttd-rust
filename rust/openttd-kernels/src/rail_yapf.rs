@@ -1548,8 +1548,11 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             {
                 let order = v.current_order();
                 if order.get_type() == OrderType::OT_GOTO_WAYPOINT
-                    && self.world.get_station_index(cur.tile) == order.get_destination().to_station_id()
-                    && !(self.s.waypoint_is_single_tile)(order.get_destination().to_station_id().base())
+                    && self.world.get_station_index(cur.tile)
+                        == order.get_destination().to_station_id()
+                    && !(self.s.waypoint_is_single_tile)(
+                        order.get_destination().to_station_id().base(),
+                    )
                 {
                     /* This waypoint is our destination; maybe this isn't an unreserved
                      * one, so check that and if so see that as the last signal being
