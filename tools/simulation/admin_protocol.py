@@ -528,9 +528,24 @@ def session_steps(
     run.record("login")
     before_login(run)
     dispatch(run)
+    events = subscribe(run)
+    client = start_client(binary, folder / "client", run.game_port, timeout, env)
+    run.peers.append(client)
+    client_id = client_join(run, events)
+    polls = poll(run, events, client_id)
+    rcon_console(run)
+    chat(run, events, client_id)
+    game_script(run, events)
+    pushes(run, polls)
+    company_events(run, events, client, client_id)
+    secure(run)
+    newgame_and_exit(run)
+    run.steps["client-chat"] = {"log": chat_log(folder / "client")}
 
-    # A game client joins and founds a company, seen by two company admins:
-    # one registered for Automatic alone and one for Poll and Automatic.
+
+def subscribe(run: Session) -> Admin:
+    """The client and company admins: one registered for Automatic company
+    info alone, one for Poll and Automatic."""
     events = run.admin(
         "events",
         (U_CLIENT, AUTOMATIC),
@@ -540,11 +555,14 @@ def session_steps(
     )
     run.admin("poll-and-automatic", (U_COMPANY, POLL_F | AUTOMATIC))
     run.record("subscribe")
-    client = start_client(binary, folder / "client", run.game_port, timeout, env)
-    run.peers.append(client)
-    # The founding, the move into the company, then the client's own
-    # commands: its key on the company's allow list and its president's name,
-    # each followed by a company update.
+    return events
+
+
+def client_join(run: Session, events: Admin) -> int:
+    """The client, started after `subscribe`, joins and founds a company: the
+    founding, the move into the company, then the client's own commands (its
+    key on the company's allow list and its president's name), each followed
+    by a company update. Returns the client's ID."""
     events.expect(COMPANY_INFO)
     events.expect(CLIENT_UPDATE)
     events.expect(CMD_LOGGING, 3)
@@ -553,8 +571,11 @@ def session_steps(
         "<I", next(p for p in events.packets if p[0] == CLIENT_JOIN), 1
     )[0]
     run.record("client-join")
+    return client_id
 
-    # Polls, while a raw game-port connection holds a socket with no info.
+
+def poll(run: Session, events: Admin, client_id: int) -> Admin:
+    """Polls, while a raw game-port connection holds a socket with no info."""
     raw = socket.create_connection((HOST, run.game_port), timeout=STEP_LIMIT)
     run.lines("[server] Client connected from")
     polls = run.admin("polls")
@@ -580,9 +601,12 @@ def session_steps(
     pinger = run.admin("ping")
     pinger.ping(0xDEADBEEF)
     run.record("ping")
+    return polls
 
-    # RCON replies only to the issuing admin; a typed command reaches the
-    # console admin, and so does a debug line when the game loop drains it.
+
+def rcon_console(run: Session) -> None:
+    """RCON replies only to the issuing admin; a typed command reaches the
+    console admin, and so does a debug line when the game loop drains it."""
     console = run.admin("console", (U_CONSOLE, AUTOMATIC))
     run.rcon("echo rcon574")
     run.console("echo stdin574")
@@ -602,7 +626,11 @@ def session_steps(
     run.quit(console)
     run.record("console-quit")
 
-    # Chat: the admin's own chat reaches the client and not the chat admin.
+
+def chat(run: Session, events: Admin, client_id: int) -> None:
+    """The admin's own chat reaches the client and not the chat admin."""
+    monitor = run.monitor
+    assert monitor is not None
     for action, dest_type, dest in ((3, 0, 0), (5, 2, client_id), (4, 1, 0), (2, 0, 0)):
         monitor.send(
             CHAT, u8(action) + u8(dest_type) + u32(dest) + text(f"chat574 {action}")
@@ -625,7 +653,9 @@ def session_steps(
         (EXTERNAL_CHAT, text("source574") + u16(255) + text("user574", "colour")),
     )
 
-    # Game Script: an echo, and a rename the company admin sees.
+
+def game_script(run: Session, events: Admin) -> None:
+    """An echo, and a rename the company admin sees."""
     script = run.admin("script", (U_SCRIPT, AUTOMATIC))
     script.send(GAMESCRIPT, text('{"echo": 574}'))
     script.expect(SERVER_GAMESCRIPT)
@@ -634,9 +664,8 @@ def session_steps(
     events.expect(COMPANY_UPDATE)
     run.record("game-script")
 
-    pushes(run, polls)
 
-    # Client and company events.
+def company_events(run: Session, events: Admin, client: Peer, client_id: int) -> None:
     run.console(f"client_name {client_id} Renamed574")
     events.expect(CLIENT_UPDATE)
     run.record("client-rename")
@@ -652,9 +681,9 @@ def session_steps(
         raise RuntimeError("client: failed exit")
     run.record("client-quit")
 
-    secure(run)
 
-    # A new game, then the server's exit.
+def newgame_and_exit(run: Session) -> None:
+    server = run.server
     active = [a for a in run.admins if a.active and not a.closed]
     run.console(f"newgame {NEW_SEED}")
     for admin in active:
@@ -674,7 +703,6 @@ def session_steps(
         "open": [],
         "lines": [d for line in server.lines[run.mark :] if (d := debug_line(line))],
     }
-    run.steps["client-chat"] = {"log": chat_log(folder / "client")}
 
 
 def pushes(run: Session, polls: Admin) -> None:
