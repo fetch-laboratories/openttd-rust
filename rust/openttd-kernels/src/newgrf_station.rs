@@ -988,10 +988,11 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
+            let commands = commands(shared);
 
             let grfid = (s.speclist_grfid)(
                 st,
-                usize::from(get_custom_station_spec_index(commands(shared), this_tile)),
+                usize::from(get_custom_station_spec_index(commands, this_tile)),
             );
             let perpendicular =
                 world.get_rail_station_axis(this_tile) != world.get_rail_station_axis(nearby_tile);
@@ -1001,10 +1002,9 @@ pub(crate) unsafe fn get_variable(
                 | u32::from(perpendicular) << 11
                 | u32::from(same_station) << 10;
 
-            if is_custom_station_spec_index(commands(shared), nearby_tile) {
+            if is_custom_station_spec_index(commands, nearby_tile) {
                 let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
-                let index =
-                    usize::from(get_custom_station_spec_index(commands(shared), nearby_tile));
+                let index = usize::from(get_custom_station_spec_index(commands, nearby_tile));
                 let sm_grfid = (s.speclist_grfid)(base, index);
                 let sm_localidx = (s.speclist_localidx)(base, index);
                 res |= 1 << if sm_grfid == grfid { 8 } else { 9 }
@@ -1021,14 +1021,15 @@ pub(crate) unsafe fn get_variable(
             if !world.has_station_tile_rail(nearby_tile) {
                 return 0xFFFF_FFFF;
             }
-            if !is_custom_station_spec_index(commands(shared), nearby_tile) {
+            let commands = commands(shared);
+            if !is_custom_station_spec_index(commands, nearby_tile) {
                 return 0;
             }
 
             let base = crate::base_station_base::get_by_tile(shared, nearby_tile);
             (s.speclist_grfid)(
                 base,
-                usize::from(get_custom_station_spec_index(commands(shared), nearby_tile)),
+                usize::from(get_custom_station_spec_index(commands, nearby_tile)),
             )
         }
 
