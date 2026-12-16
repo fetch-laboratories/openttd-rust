@@ -149,7 +149,7 @@ pub(crate) fn set_wagon_override_sprites(
     overrides.push(WagonOverride {
         engines: NativeVec::from_vec(engine_ids.to_vec()),
         cargo: cargo.base(),
-        group: group,
+        group,
     });
 }
 

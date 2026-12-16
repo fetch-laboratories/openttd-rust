@@ -1069,7 +1069,7 @@ impl ResolverContext {
         let (owner, town, id) = Self::shell(industry, s);
         Self {
             owner,
-            industry: industry,
+            industry,
             town,
             tile: tile.base(),
             random_bits,
@@ -1087,7 +1087,7 @@ impl ResolverContext {
         let (owner, town, id) = Self::shell(industry, s);
         Self {
             owner,
-            industry: industry,
+            industry,
             town,
             tile: tile.base(),
             random_bits: 0,

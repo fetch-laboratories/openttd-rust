@@ -39,7 +39,6 @@ use crate::sprites::{
 };
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::{VehicleRef, VehicleServices};
-use std::ffi::c_void;
 
 /// The members `EffectVehicle` adds to `Vehicle` (`effectvehicle_base.h`).
 #[derive(Default)]
@@ -1062,6 +1061,7 @@ mod tests {
     use crate::vehicle_base::VehicleRecord;
     use crate::vehicle_type::VehicleType;
     use std::cell::{Cell, RefCell};
+    use std::ffi::c_void;
 
     /// What one test's services observed.
     #[derive(Default)]
