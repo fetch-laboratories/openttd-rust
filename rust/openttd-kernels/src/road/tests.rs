@@ -721,11 +721,11 @@ mod controller {
         // SAFETY: Set for the test's duration, before any entry.
         unsafe { &*BAY.get() }
     }
-    fn shell() -> *mut std::ffi::c_void {
+    fn shell() -> *mut crate::vehicle_base::OpenTTDVehicleShell {
         (&raw const SHELL).cast_mut().cast()
     }
     extern "C" fn record_from_shell(
-        shell_ptr: *mut std::ffi::c_void,
+        shell_ptr: *mut crate::vehicle_base::OpenTTDVehicleShell,
     ) -> *mut crate::vehicle_base::VehicleRecord {
         assert_eq!(shell_ptr, shell());
         RECORD.get().cast()

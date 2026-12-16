@@ -1484,7 +1484,7 @@ mod tests {
     use std::cell::Cell;
     use std::ffi::c_void;
 
-    extern "C" fn resolve_record(shell: *mut c_void) -> *mut crate::vehicle_base::VehicleRecord {
+    extern "C" fn resolve_record(shell: *mut crate::vehicle_base::OpenTTDVehicleShell) -> *mut crate::vehicle_base::VehicleRecord {
         // SAFETY: Test handles retain their exclusive stack Mock for each query.
         unsafe { &raw mut *(*shell.cast::<Mock>()).record }
     }
@@ -2042,7 +2042,7 @@ mod tests {
         check_reverse_train(&Game::new(&TRAIN_LEAVES, &shared), h);
     }
 
-    unsafe extern "C" fn invalidate_vehicle_order(shell: *mut c_void, data: i32) {
+    unsafe extern "C" fn invalidate_vehicle_order(shell: *mut crate::vehicle_base::OpenTTDVehicleShell, data: i32) {
         // SAFETY: Test handles retain their exclusive stack Mock for each query.
         unsafe {
             (*shell.cast::<Mock>())

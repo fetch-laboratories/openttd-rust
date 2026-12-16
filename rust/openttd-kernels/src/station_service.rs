@@ -60,7 +60,6 @@ use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::ptr::NonNull;
 /// `GoodsEntry::ConvertState`.
 #[unsafe(no_mangle)]
@@ -356,14 +355,14 @@ pub unsafe extern "C" fn openttd_rust_station_queue_size(state: *const Service) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_push(
     state: *mut Service,
-    vehicle: *mut c_void,
+    vehicle: *mut crate::vehicle_base::OpenTTDVehicleShell,
 ) {
     unsafe { loading_vehicles_push_back(state, vehicle.cast()) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_remove(
     state: *mut Service,
-    vehicle: *mut c_void,
+    vehicle: *mut crate::vehicle_base::OpenTTDVehicleShell,
 ) {
     unsafe { loading_vehicles_remove(state, vehicle.cast()) };
 }
@@ -385,7 +384,7 @@ pub unsafe extern "C" fn openttd_rust_station_queue_next(
     unsafe { loading_vehicles_next(entry) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_value(entry: *const QueueEntry) -> *mut c_void {
+pub unsafe extern "C" fn openttd_rust_station_queue_value(entry: *const QueueEntry) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
     unsafe { loading_vehicles_value(entry) }.cast()
 }
 #[unsafe(no_mangle)]

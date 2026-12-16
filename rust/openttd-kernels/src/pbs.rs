@@ -57,7 +57,7 @@ pub struct PbsServices {
     pub rail90: extern "C" fn(u8, u8, bool) -> bool,
     pub blocking: extern "C" fn(u32, u8) -> bool,
     pub has_pbs: extern "C" fn(u32, u8) -> bool,
-    pub index: extern "C" fn(*const std::ffi::c_void) -> u32,
+    pub index: extern "C" fn(*const crate::vehicle_base::OpenTTDVehicleShell) -> u32,
 }
 
 /// The end of a followed reservation (`pbs.h`).

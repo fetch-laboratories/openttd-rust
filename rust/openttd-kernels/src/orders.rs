@@ -62,7 +62,7 @@ use crate::timer_game_economy::EconomyDate;
 use crate::timer_game_economy::EconomyTime;
 use crate::timer_game_tick::{DAY_TICKS, INVALID_TICKS, TICKS_PER_SECOND, TickCounter, Ticks};
 use crate::vehicle::{VehicleRef, VehicleServices};
-use crate::vehicle_base::{VehState, VehStates};
+use crate::vehicle_base::{OpenTTDVehicleShell, VehState, VehStates};
 use crate::vehicle_gui::{VehicleInvalidateWindowData, get_window_class_for_vehicle_type};
 use crate::vehicle_type::{VehicleID, VehicleType};
 use crate::vehiclelist::{VehicleListIdentifier, VehicleListType};
@@ -78,6 +78,12 @@ use std::ptr;
 /// Opaque live native `OrderList` shell; never dereferenced by Rust.
 #[repr(C)]
 pub struct NativeOrderList {
+    _private: [u8; 0],
+}
+
+/// Opaque live native `OrderBackup` shell; never dereferenced by Rust.
+#[repr(C)]
+pub struct NativeOrderBackup {
     _private: [u8; 0],
 }
 
@@ -132,11 +138,11 @@ pub struct VehicleOrders {
     /// The current order (+ status, like: loading).
     pub current_order: MaybeUninit<Order>,
     /// Pointer to the order list for this vehicle: a native `OrderList` shell or null.
-    pub orders: *mut c_void,
+    pub orders: *mut NativeOrderList,
     /// Pointer to the next vehicle that shares the order: a native `Vehicle` shell or null.
-    pub next_shared: *mut c_void,
+    pub next_shared: *mut OpenTTDVehicleShell,
     /// Pointer to the previous vehicle that shares the order: a native `Vehicle` shell or null.
-    pub previous_shared: *mut c_void,
+    pub previous_shared: *mut OpenTTDVehicleShell,
 }
 
 /// `OrderList`'s members, besides its orders.
@@ -147,7 +153,7 @@ pub struct List {
     /// NOSAVE: Number of vehicles that share this order list.
     pub num_vehicles: u32,
     /// NOSAVE: Pointer to the first vehicle in the shared order chain, a native shell.
-    pub first_shared: *mut c_void,
+    pub first_shared: *mut OpenTTDVehicleShell,
     /// NOSAVE: Total timetabled duration of the order list.
     pub timetable_duration: i32,
     /// NOSAVE: Total (timetabled or not) duration of the order list.
@@ -164,7 +170,7 @@ pub struct Backup {
     /// The group the vehicle was part of.
     pub group: u16,
     /// Vehicle this vehicle was a clone of: a native `Vehicle` shell or null.
-    pub clone: *const c_void,
+    pub clone: *const OpenTTDVehicleShell,
 }
 
 /// `std::vector<Order>`: an order list's or backup's orders, in storage C++ constructs and
@@ -511,43 +517,43 @@ pub unsafe extern "C" fn openttd_rust_order_vector_assign(
 pub struct Leaves {
     // Pool operations and the owners of C++ shells, until the order pools move (#906).
     /// `new OrderList()`.
-    pub allocate_list: extern "C" fn() -> *mut c_void,
+    pub allocate_list: extern "C" fn() -> *mut NativeOrderList,
     /// The `Backup` owner of a live `OrderBackup` shell.
-    pub backup: unsafe extern "C" fn(*mut c_void) -> *mut Backup,
+    pub backup: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Backup,
     /// `OrderBackup::CanAllocateItem()`.
     pub backup_can_allocate_item: extern "C" fn() -> u8,
     /// The `Consist` owner of a live `OrderBackup` shell.
-    pub backup_consist: unsafe extern "C" fn(*mut c_void) -> *mut Consist,
+    pub backup_consist: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Consist,
     /// The `Vector` owner of a live `OrderBackup` shell.
-    pub backup_vector: unsafe extern "C" fn(*mut c_void) -> *mut Vector,
+    pub backup_vector: unsafe extern "C" fn(*mut NativeOrderBackup) -> *mut Vector,
     /// `new OrderBackup(v, user)`, whose constructor runs this file's body.
-    pub create_backup: unsafe extern "C" fn(v: *mut c_void, user: u32) -> *mut c_void,
+    pub create_backup: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, user: u32) -> *mut NativeOrderBackup,
     /// `delete ob`.
-    pub delete_backup: unsafe extern "C" fn(*mut c_void),
+    pub delete_backup: unsafe extern "C" fn(*mut NativeOrderBackup),
     /// `delete list`.
-    pub delete_list: unsafe extern "C" fn(*mut c_void),
+    pub delete_list: unsafe extern "C" fn(*mut NativeOrderList),
     /// The `List` owner of a live `OrderList` shell.
-    pub list: unsafe extern "C" fn(*mut c_void) -> *mut List,
+    pub list: unsafe extern "C" fn(*mut NativeOrderList) -> *mut List,
     /// `OrderList::CanAllocateItem()`.
     pub list_can_allocate_item: extern "C" fn() -> u8,
     /// `OrderBackup::Iterate()`'s next backup at or after `*cursor`, advancing it, or null.
-    pub next_backup: unsafe extern "C" fn(cursor: *mut u32) -> *mut c_void,
+    pub next_backup: unsafe extern "C" fn(cursor: *mut u32) -> *mut NativeOrderBackup,
     /// The `Vector` owner of a live `OrderList` shell.
-    pub vector: unsafe extern "C" fn(*mut c_void) -> *mut Vector,
+    pub vector: unsafe extern "C" fn(*mut NativeOrderList) -> *mut Vector,
 
     // Members still stored in C++ shells: one reader or writer each.
     /// `ob->name.clear()`.
-    pub backup_clear_name: unsafe extern "C" fn(backup: *mut c_void),
+    pub backup_clear_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup),
     /// `ob->name`'s bytes.
-    pub backup_name: unsafe extern "C" fn(backup: *const c_void) -> crate::services::ByteSpan,
+    pub backup_name: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> crate::services::ByteSpan,
     /// `ob->service_interval`.
-    pub backup_service_interval: unsafe extern "C" fn(backup: *const c_void) -> u16,
+    pub backup_service_interval: unsafe extern "C" fn(backup: *const NativeOrderBackup) -> u16,
     /// `ob->name = v->name`.
-    pub backup_set_name: unsafe extern "C" fn(backup: *mut c_void, v: *const c_void),
+    pub backup_set_name: unsafe extern "C" fn(backup: *mut NativeOrderBackup, v: *const OpenTTDVehicleShell),
     /// `ob->service_interval = interval`.
-    pub backup_set_service_interval: unsafe extern "C" fn(backup: *mut c_void, interval: u16),
+    pub backup_set_service_interval: unsafe extern "C" fn(backup: *mut NativeOrderBackup, interval: u16),
     /// `v->name = ob->name`.
-    pub vehicle_set_name: unsafe extern "C" fn(v: *mut c_void, backup: *const c_void),
+    pub vehicle_set_name: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, backup: *const NativeOrderBackup),
 
     // Lookups still stored in C++ pools (#634, #638).
     /// `BaseStation::GetIfValid(index)`, null where invalid.
@@ -557,12 +563,12 @@ pub struct Leaves {
 
     // Unported bodies.
     /// `OrderList::DebugCheckSanity()`, under `WITH_ASSERT`.
-    pub debug_check_sanity: unsafe extern "C" fn(list: *mut c_void),
+    pub debug_check_sanity: unsafe extern "C" fn(list: *mut NativeOrderList),
     /// `GetVehicleCannotUseStationReason(v, st)`.
     pub get_vehicle_cannot_use_station_reason:
-        unsafe extern "C" fn(v: *mut c_void, st: *const crate::station::BaseStation) -> u32,
+        unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, st: *const crate::station::BaseStation) -> u32,
     /// `InvalidateVehicleOrder(v, data)`.
-    pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut c_void, data: i32),
+    pub invalidate_vehicle_order: unsafe extern "C" fn(v: *mut OpenTTDVehicleShell, data: i32),
 
     // Commands and the C++ vector the export of `GetNextStoppingStation` fills.
     /// `next_station.push_back(station)` on the export's output vector.
@@ -643,13 +649,13 @@ pub(crate) fn vehicle_get_if_valid(index: VehicleID, s: &Leaves) -> Option<Vehic
 
 /// The record of a live non-null vehicle shell.
 #[allow(unsafe_code)]
-fn record(shell: *mut c_void, s: &Leaves) -> VehicleRef {
+fn record(shell: *mut OpenTTDVehicleShell, s: &Leaves) -> VehicleRef {
     // SAFETY: Each caller passes a live non-null `Vehicle` shell of the serialized game.
     unsafe { VehicleRef::from_shell(shell, s.base) }
 }
 
 /// The record of a vehicle shell, `None` for null.
-fn record_if(shell: *mut c_void, s: &Leaves) -> Option<VehicleRef> {
+fn record_if(shell: *mut OpenTTDVehicleShell, s: &Leaves) -> Option<VehicleRef> {
     (!shell.is_null()).then(|| record(shell, s))
 }
 
@@ -1382,7 +1388,7 @@ pub(crate) fn current_order(v: VehicleRef) -> OrderRef {
 /// after a call that can replace the vehicle's list.
 #[derive(Clone, Copy)]
 pub(crate) struct OrderListRef {
-    shell: *mut c_void,
+    shell: *mut NativeOrderList,
     list: *mut List,
     vector: *mut Vector,
 }
@@ -1390,7 +1396,7 @@ pub(crate) struct OrderListRef {
 #[allow(unsafe_code)]
 impl OrderListRef {
     /// The live `OrderList` shell `shell` and its owners.
-    pub(crate) fn of(shell: *mut c_void, s: &Leaves) -> Self {
+    pub(crate) fn of(shell: *mut NativeOrderList, s: &Leaves) -> Self {
         // SAFETY: Each caller passes a live non-null `OrderList` shell.
         let (list, vector) = unsafe { ((s.list)(shell), (s.vector)(shell)) };
         Self {
@@ -1400,7 +1406,7 @@ impl OrderListRef {
         }
     }
     /// The native shell.
-    pub(crate) fn shell(self) -> *mut c_void {
+    pub(crate) fn shell(self) -> *mut NativeOrderList {
         self.shell
     }
     /// The number of stored orders: `GetOrders().size()`, without the `VehicleOrderID`
@@ -1482,10 +1488,10 @@ impl OrderListRef {
     pub(crate) fn get_first_shared_vehicle(self, s: &Leaves) -> Option<VehicleRef> {
         record_if(read_field!(self.list, first_shared), s)
     }
-    fn first_shared_shell(self) -> *mut c_void {
+    fn first_shared_shell(self) -> *mut OpenTTDVehicleShell {
         read_field!(self.list, first_shared)
     }
-    fn set_first_shared(self, v: *mut c_void) {
+    fn set_first_shared(self, v: *mut OpenTTDVehicleShell) {
         write_field!(self.list, first_shared, v);
     }
     /// `OrderList::GetNumVehicles`: return the number of vehicles that share this orders list.
@@ -1545,7 +1551,7 @@ impl OrderListRef {
 /// An `OrderBackup` shell with its three Rust owners, resolved once per backup visited.
 #[derive(Clone, Copy)]
 struct OrderBackupRef {
-    shell: *mut c_void,
+    shell: *mut NativeOrderBackup,
     backup: *mut Backup,
     vector: *mut Vector,
     consist: ConsistRef,
@@ -1554,7 +1560,7 @@ struct OrderBackupRef {
 #[allow(unsafe_code)]
 impl OrderBackupRef {
     /// The live `OrderBackup` shell `shell` and its owners.
-    fn of(shell: *mut c_void, s: &Leaves) -> Self {
+    fn of(shell: *mut NativeOrderBackup, s: &Leaves) -> Self {
         // SAFETY: Each caller passes a live non-null `OrderBackup` shell.
         let (backup, vector, consist) = unsafe {
             (
@@ -1592,10 +1598,10 @@ impl OrderBackupRef {
         write_field!(self.backup, group, value.base());
     }
     /// `clone`, a native `Vehicle` shell or null.
-    fn clone_shell(self) -> *mut c_void {
+    fn clone_shell(self) -> *mut OpenTTDVehicleShell {
         read_field!(self.backup, clone).cast_mut()
     }
-    fn set_clone(self, value: *mut c_void) {
+    fn set_clone(self, value: *mut OpenTTDVehicleShell) {
         write_field!(self.backup, clone, value.cast_const());
     }
     /// `orders.size()`.
@@ -6667,20 +6673,20 @@ pub extern "C" fn openttd_rust_order_distance(
 /// `OrderList::Initialize`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_init(list: *mut c_void, v: VehicleRef, s: &'static Leaves) {
+pub extern "C" fn openttd_rust_list_init(list: *mut NativeOrderList, v: VehicleRef, s: &'static Leaves) {
     OrderListRef::of(list, s).initialize(v, s);
 }
 /// `OrderList::RecalculateTimetableDuration`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_recalculate(list: *mut c_void, s: &'static Leaves) {
+pub extern "C" fn openttd_rust_list_recalculate(list: *mut NativeOrderList, s: &'static Leaves) {
     OrderListRef::of(list, s).recalculate_timetable_duration();
 }
 /// `OrderList::FreeChain`, which deletes the list unless `keep_orderlist` is set.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_free(
-    list: *mut c_void,
+    list: *mut NativeOrderList,
     keep_orderlist: u8,
     s: &'static Leaves,
 ) {
@@ -6690,7 +6696,7 @@ pub extern "C" fn openttd_rust_list_free(
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_stopping(
-    list: *mut c_void,
+    list: *mut NativeOrderList,
     next_station: *mut c_void,
     v: VehicleRef,
     first: u8,
@@ -6709,7 +6715,7 @@ pub extern "C" fn openttd_rust_list_stopping(
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_list_insert(
-    list: *mut c_void,
+    list: *mut NativeOrderList,
     order: *const Order,
     index: u8,
     s: &'static Leaves,
@@ -6723,7 +6729,7 @@ pub extern "C" fn openttd_rust_list_insert(
 /// `OrderList::IsCompleteTimetable`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_list_complete(list: *mut c_void, s: &'static Leaves) -> u8 {
+pub extern "C" fn openttd_rust_list_complete(list: *mut NativeOrderList, s: &'static Leaves) -> u8 {
     u8::from(OrderListRef::of(list, s).is_complete_timetable())
 }
 
@@ -6746,7 +6752,7 @@ pub extern "C" fn openttd_rust_delete_implicit(v: VehicleRef, s: &'static Leaves
 /// `Vehicle::LeaveUnbunchingDepot`, for the orders console's direct call of the Rust body.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_leave_unbunching(v: *mut c_void, s: &'static Leaves) {
+pub extern "C" fn openttd_rust_leave_unbunching(v: *mut OpenTTDVehicleShell, s: &'static Leaves) {
     leave_unbunching_depot(record(v, s), s);
 }
 /// `Vehicle::IsWaitingForUnbunching`, after the facade's `assert(this->IsInDepot())`.
@@ -7110,7 +7116,7 @@ pub extern "C" fn openttd_rust_timetable_autofill(
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_capture_backup(
-    ob: *mut c_void,
+    ob: *mut NativeOrderBackup,
     v: VehicleRef,
     user: u32,
     s: &'static Leaves,

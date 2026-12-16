@@ -999,7 +999,7 @@ mod bodies {
         }
         /// The shell is the record itself.
         extern "C" fn record_from_shell(
-            shell: *mut std::ffi::c_void,
+            shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
         ) -> *mut crate::vehicle_base::VehicleRecord {
             shell.cast()
         }

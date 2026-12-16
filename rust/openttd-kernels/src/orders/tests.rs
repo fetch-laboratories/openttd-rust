@@ -63,7 +63,7 @@ fn slot(index: usize) -> PoolSlot {
     // SAFETY: The thread's live fixture pool; one slot copied out.
     unsafe { *(*POOL.get()).slots.as_mut_ptr().add(index) }
 }
-extern "C" fn record_from_shell(shell: *mut c_void) -> *mut VehicleRecord {
+extern "C" fn record_from_shell(shell: *mut crate::vehicle_base::OpenTTDVehicleShell) -> *mut VehicleRecord {
     slot(shell.addr() - 1).record.cast()
 }
 unsafe extern "C" fn vehicle_id(v: *mut crate::vehicle_base::VehicleRecord) -> u32 {
@@ -74,17 +74,17 @@ extern "C" fn newgrf() -> *const crate::newgrf_vehicle::Services {
         crate::newgrf_vehicle::TEST_TABLE.with_index(vehicle_id);
     ptr::from_ref(&TABLE)
 }
-unsafe extern "C" fn list(_: *mut c_void) -> *mut List {
+unsafe extern "C" fn list(_: *mut crate::orders::NativeOrderList) -> *mut List {
     LIST.get()
 }
-unsafe extern "C" fn vector(_: *mut c_void) -> *mut Vector {
+unsafe extern "C" fn vector(_: *mut crate::orders::NativeOrderList) -> *mut Vector {
     VECTOR.get()
 }
-unsafe extern "C" fn invalidate_vehicle_order(v: *mut c_void, data: i32) {
+unsafe extern "C" fn invalidate_vehicle_order(v: *mut crate::vehicle_base::OpenTTDVehicleShell, data: i32) {
     let index = u32::try_from(v.addr() - 1).unwrap();
     INVALIDATED.with_borrow_mut(|i| i.push((index, data)));
 }
-unsafe extern "C" fn debug_check_sanity(_: *mut c_void) {}
+unsafe extern "C" fn debug_check_sanity(_: *mut crate::orders::NativeOrderList) {}
 extern "C" fn tick_counter() -> u64 {
     TICK.get()
 }

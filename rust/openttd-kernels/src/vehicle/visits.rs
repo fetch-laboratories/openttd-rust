@@ -120,7 +120,7 @@ impl Services {
 }
 
 /// `v->orders`, the vehicle's order list or null, read in place.
-fn orders(v: VehicleRef) -> *mut std::ffi::c_void {
+fn orders(v: VehicleRef) -> *mut crate::orders::NativeOrderList {
     crate::vehicle_base::orders(v.0.as_ptr())
 }
 

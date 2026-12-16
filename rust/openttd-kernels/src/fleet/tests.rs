@@ -271,7 +271,7 @@ pub(super) const SHARED_TABLE: crate::services::Services = crate::services::Serv
 };
 
 // The orders table, for `Vehicle::GetIfValid` over an empty vehicle pool and the backups.
-extern "C" fn no_backup(_: *mut u32) -> *mut std::ffi::c_void {
+extern "C" fn no_backup(_: *mut u32) -> *mut crate::orders::NativeOrderBackup {
     ptr::null_mut()
 }
 fn vehicles() -> &'static VehicleServices {
