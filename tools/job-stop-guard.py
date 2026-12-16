@@ -84,6 +84,7 @@ class Command:
     """One simple command: its words, its substitutions and the operator before it."""
 
     words: list[str] = field(default_factory=list)
+    # Command and process substitutions, and those in redirection targets.
     substitutions: list[list[Command]] = field(default_factory=list)
     after: str = ""
 
@@ -108,6 +109,7 @@ class Level:
 
     commands: list[Command] = field(default_factory=lambda: [Command()])
     word: list[str] | None = None
+    start: int = 0  # where the word being read starts in the text
     # Here-documents whose bodies start after the line's newline.
     pending: list[HereDocument] = field(default_factory=list)
 
@@ -200,23 +202,28 @@ class Scanner:
                 for document in level.pending:
                     self.here_body(document)
                 level.pending.clear()
-        elif self.text.startswith(("<(", ">("), self.i):
-            # A process substitution: `(` then reads its commands.
-            level.finish_word()
-            self.i += 1
         elif self.redirecting():
             self.redirection(level)
         else:
+            if level.word is None:
+                level.start = self.i
             self.word_part(level.part(), level.commands[-1])
 
     def redirecting(self) -> bool:
-        return self.peek() in "<>" or self.text.startswith("&>", self.i)
+        """Whether a redirection starts at the cursor; `<(` and `>(` are
+        process substitutions."""
+        return (
+            self.peek() in "<>" or self.text.startswith("&>", self.i)
+        ) and not self.process_substituting()
 
-    @staticmethod
-    def end_before_redirection(level: Level) -> None:
+    def process_substituting(self) -> bool:
+        return self.text.startswith(("<(", ">("), self.i)
+
+    def end_before_redirection(self, level: Level) -> None:
         """An unquoted redirection ends the word before it (`pkill<<<x`,
-        `pkill>/dev/null`); a file descriptor before it (`2>&1`) is no word."""
-        if level.word is not None and "".join(level.word).isdigit():
+        `pkill>/dev/null`); a file descriptor before it (`2>&1`), written as
+        unquoted digits, is no word, but `'123'>x` keeps its word."""
+        if level.word is not None and self.text[level.start : self.i].isdigit():
             level.word = None
         level.finish_word()
 
@@ -315,6 +322,11 @@ class Scanner:
             self.double_quoted(word, command)
         elif self.substituting():
             word.append(self.substitution(command))
+        elif self.process_substituting():
+            # `<(...)` or `>(...)`: its commands run, so they join this one.
+            self.i += 2
+            command.substitutions.append(self.commands(")"))
+            word.append("<(...)")
         else:
             size = 2 if self.text.startswith(REDIRECTIONS, self.i) else 1
             word.append(self.text[self.i : self.i + size])
@@ -459,10 +471,13 @@ def short_options(
     return found
 
 
-def parse(args: Sequence[str], grammar: Grammar) -> tuple[dict[str, str], list[str]]:
-    """A command's options, with their values, and its operands, in getopt's
-    way: options anywhere, and every word after `--` an operand."""
-    options: dict[str, str] = {}
+Options = list[tuple[str, str]]
+
+
+def parse(args: Sequence[str], grammar: Grammar) -> tuple[Options, list[str]]:
+    """A command's options in order, with their values, and its operands, in
+    getopt's way: options anywhere, and every word after `--` an operand."""
+    options: Options = []
     operands: list[str] = []
     words = iter(args)
     for word in words:
@@ -472,9 +487,9 @@ def parse(args: Sequence[str], grammar: Grammar) -> tuple[dict[str, str], list[s
             name, equals, value = word.partition("=")
             if not equals and name in grammar.long:
                 value = next(words, "")
-            options[name] = value
+            options.append((name, value))
         elif word.startswith("-") and word != "-":
-            options.update(short_options(word[1:], grammar.short, words))
+            options.extend(short_options(word[1:], grammar.short, words))
         else:
             operands.append(word)
     return options, operands
@@ -502,23 +517,27 @@ def du_starts(args: list[str]) -> list[str]:
 
 def ls_starts(args: list[str]) -> list[str]:
     options, operands = parse(args, LS)
-    return operands if options.keys() & {"-R", "--recursive"} else []
+    recursive = any(name in ("-R", "--recursive") for name, _ in options)
+    return operands if recursive else []
 
 
-def without_pattern(options: dict[str, str], operands: list[str]) -> list[str]:
+def without_pattern(options: Options, operands: list[str]) -> list[str]:
     """The operands past the pattern, unless an option gave the pattern."""
-    given = options.keys() & {"-e", "-f", "--regexp", "--file", "--files"}
-    return operands if given else operands[1:]
+    given = {"-e", "-f", "--regexp", "--file", "--files"}
+    return operands if any(name in given for name, _ in options) else operands[1:]
 
 
 def grep_starts(args: list[str]) -> list[str]:
+    """Recursive grep's operands. `-r` and `-R` set the directory action to
+    recurse, `-d ACTION` sets it, and the last one counts; GNU grep takes an
+    unambiguous prefix of `recurse` (`rec`), but not `r` or `re` (`read`)."""
     options, operands = parse(args, GREP)
-    recursive = options.keys() & {
-        "-r",
-        "-R",
-        "--recursive",
-        "--dereference-recursive",
-    } or "recurse" in (options.get("-d"), options.get("--directories"))
+    recursive = False
+    for name, value in options:
+        if name in ("-r", "-R", "--recursive", "--dereference-recursive"):
+            recursive = True
+        elif name in ("-d", "--directories"):
+            recursive = len(value) >= 3 and "recurse".startswith(value)
     return without_pattern(options, operands) if recursive else []
 
 
