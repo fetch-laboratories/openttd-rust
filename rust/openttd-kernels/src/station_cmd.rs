@@ -3903,7 +3903,7 @@ impl Ctx<'_> {
                 let town =
                     crate::town::spatial::closest_town_from_tile(self.shared, cur_tile, u32::MAX);
                 let authority = unsafe { &*self.s.authority };
-                let town = (authority.town_index)(town);
+                let town = authority.index(town).base();
                 (self.rail().make_road)(
                     cur_tile.base(),
                     crate::rail_cmd::CrossingRoad {
@@ -4214,7 +4214,7 @@ impl Ctx<'_> {
             }
             let xy = unsafe { crate::town::position((self.shared.town_owner)(t)) }.base();
             let dist = map.distance_manhattan(TileIndex::from_base(xy), cur_tile);
-            if dist == mindist && (authority.town_index)(t) < (authority.town_index)(nearest) {
+            if dist == mindist && authority.index(t) < authority.index(nearest) {
                 nearest = t;
             }
             if dist < mindist {
@@ -4510,7 +4510,7 @@ impl Ctx<'_> {
             (self.cost.error_param)(
                 cost.0,
                 authority_refuse_message.base(),
-                u64::from((authority.town_index)(authority_refuse_town)),
+                u64::from(authority.index(authority_refuse_town).base()),
             );
             return;
         }

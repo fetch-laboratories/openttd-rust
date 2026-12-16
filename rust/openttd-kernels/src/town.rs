@@ -858,6 +858,12 @@ pub struct AuthorityServices {
     pub bulldozer: extern "C" fn() -> bool,
     pub town_index: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
 }
+impl AuthorityServices {
+    /// `t->index` of the live town `town`.
+    pub(crate) fn index(&self, town: *const crate::town_type::TownHandle) -> TownID {
+        TownID::from_base((self.town_index)(town))
+    }
+}
 
 /// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
 pub(crate) fn council_tolerance(s: &Services) -> u8 {
@@ -907,7 +913,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         (c.error_param)(
             result,
             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-            u64::from((a.town_index)(town)),
+            u64::from(a.index(town).base()),
         );
     }
 }
@@ -1037,7 +1043,7 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
         (c.error_param)(
             result,
             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-            u64::from((a.town_index)(town)),
+            u64::from(a.index(town).base()),
         );
     } else {
         (c.zero)(result);

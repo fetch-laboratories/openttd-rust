@@ -453,7 +453,7 @@ impl<'a> Ctx<'a> {
                 self.shared,
                 RatedTown {
                     state: *owner.get_or_init(|| (self.shared.town_owner)(t)),
-                    id: self.town_index(t),
+                    id: self.authority.index(t),
                     shell: t,
                 },
                 RatingChange {
@@ -562,10 +562,6 @@ impl<'a> Ctx<'a> {
     /// `SetTownIndex`.
     fn set_town_index(&self, tile: TileIndex, index: TownID) {
         (self.s.set_town)(tile.base(), index.base());
-    }
-    /// `town->index`.
-    fn town_index(&self, town: *const TownHandle) -> TownID {
-        TownID::from_base((self.authority.town_index)(town))
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
@@ -774,7 +770,7 @@ impl<'a> Ctx<'a> {
                 return (self.cost.error_param)(
                     out.0,
                     STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-                    u64::from(self.town_index(t).base()),
+                    u64::from(self.authority.index(t).base()),
                 );
             }
             rating_decrease = RATING_ROAD_DOWN_STEP_INNER;
@@ -1027,7 +1023,7 @@ impl<'a> Ctx<'a> {
                                     if town.is_null() {
                                         TownID::INVALID
                                     } else {
-                                        self.town_index(town)
+                                        self.authority.index(town)
                                     },
                                 );
                             }
@@ -1272,7 +1268,7 @@ impl<'a> Ctx<'a> {
             town_id = if town.is_null() {
                 TownID::INVALID
             } else {
-                self.town_index(town)
+                self.authority.index(town)
             };
 
             if company == Owner::DEITY {
@@ -2325,7 +2321,7 @@ impl<'a> Ctx<'a> {
                     let town =
                         crate::town::spatial::calc_closest_town_from_tile(self.shared, t, u32::MAX);
                     if !town.is_null() {
-                        tid = self.town_index(town);
+                        tid = self.authority.index(town);
                     }
                 }
                 self.set_town_index(t, tid);

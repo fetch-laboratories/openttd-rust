@@ -457,8 +457,8 @@ impl<'a> Ctx<'a> {
     }
     /// `SetWindowDirty(WC_TOWN_AUTHORITY, t->index)`.
     fn dirty_town_authority(self, t: *mut TownHandle) {
-        let index = (self.authority().town_index)(t);
-        (table(self.s.towns).dirty_authority)(u32::from(index));
+        let index = self.authority().index(t);
+        (table(self.s.towns).dirty_authority)(u32::from(index.base()));
     }
     /// `&t->statues` of the town `t`.
     #[allow(unsafe_code, reason = "the address of a live town owner's field")]

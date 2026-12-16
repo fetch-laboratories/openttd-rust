@@ -1003,7 +1003,7 @@ impl TownScope {
             id: if t.is_null() {
                 0
             } else {
-                (unsafe { &*(*(*s.towns).houses).authority }.town_index)(t)
+                unsafe { &*(*(*s.towns).houses).authority }.index(t).base()
             },
             readonly,
         }
