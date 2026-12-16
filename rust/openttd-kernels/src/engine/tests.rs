@@ -221,7 +221,7 @@ fn fixture(engines: Vec<Lifecycle>, companies: u32) -> (&'static Services, &'sta
         never_expire_vehicles: Cell::new(false),
     }));
     let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        climate: values.climate.as_ptr(),
+        landscape: values.climate.as_ptr(),
         max_trains: values.max_trains.as_ptr(),
         max_roadveh: values.max_roadveh.as_ptr(),
         max_ships: values.max_ships.as_ptr(),

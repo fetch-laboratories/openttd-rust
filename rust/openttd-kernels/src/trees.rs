@@ -1851,11 +1851,11 @@ pub(crate) mod tests {
 
     fn settings() -> &'static crate::settings_type::SettingAddresses {
         Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            climate: CLIMATE.with(Cell::as_ptr).cast_const(),
+            landscape: CLIMATE.with(Cell::as_ptr).cast_const(),
             tree_placer: PLACER.with(Cell::as_ptr).cast_const(),
             extra_tree_placement: EXTRA.with(Cell::as_ptr).cast_const(),
             freeform_edges: FREEFORM.with(Cell::as_ptr).cast_const(),
-            height_limit: HEIGHT_LIMIT.with(Cell::as_ptr).cast_const(),
+            map_height_limit: HEIGHT_LIMIT.with(Cell::as_ptr).cast_const(),
             dist_local_authority: AUTHORITY.with(Cell::as_ptr).cast_const(),
             snow_line_height: SNOW_LINE.with(Cell::as_ptr).cast_const(),
             ..crate::settings_type::SettingAddresses::NULL

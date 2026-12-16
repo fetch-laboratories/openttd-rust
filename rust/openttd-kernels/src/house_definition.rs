@@ -281,7 +281,7 @@ pub(crate) fn town_house_change_info(
                 // Negative goods acceptance means food, or fizzy drinks in toyland.
                 // Nonnegative values mean goods, or candy in toyland.
                 let toyland = LandscapeType::from_underlying(unsafe {
-                    (*s.resolver).shared().settings().climate.read()
+                    (*s.resolver).shared().settings().landscape.read()
                 }) == LandscapeType::Toyland;
                 let label = if goods >= 0 {
                     if toyland {
@@ -737,7 +737,7 @@ pub fn finalise(s: &Services) {
     }
     let climate_mask =
         crate::house::get_climate_mask_for_landscape(LandscapeType::from_underlying(unsafe {
-            (*s.resolver).shared().settings().climate.read()
+            (*s.resolver).shared().settings().landscape.read()
         }));
     for climate in climate_mask.iter() {
         for zone in HouseZones::HZ_ZONE_ALL.iter() {

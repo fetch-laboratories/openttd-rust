@@ -855,7 +855,7 @@ fn update_landscaping_limit(limit: u32, per_64k_frames: u64, burst: u64) -> u32 
 /// `UpdateLandscapingLimits`: update the landscaping limits per company.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn update_landscaping_limits(s: &Services) {
-    let limits = s.shared.settings().construction_limits;
+    let limits = s.shared.settings().limits;
     companies(s, |c| {
         let c = c.finances;
         write_field!(
@@ -1130,7 +1130,7 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     {
         return false;
     }
-    if unsafe { settings.competitor_interval.read() } == 0 {
+    if unsafe { settings.competitors_interval.read() } == 0 {
         return false;
     }
 
@@ -1142,7 +1142,7 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
         }
     });
 
-    if n >= unsafe { settings.max_competitors.read() } {
+    if n >= unsafe { settings.max_no_competitors.read() } {
         return false;
     }
 
@@ -1337,7 +1337,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             && (s.ai_can_start_new)()
         {
             // SAFETY: The catalog's address of a live setting, here and below.
-            t.timeout = i32::from(unsafe { settings.competitor_interval.read() })
+            t.timeout = i32::from(unsafe { settings.competitors_interval.read() })
                 .wrapping_mul(60)
                 .wrapping_mul(TICKS_PER_SECOND);
             t.stage = TICK_RESET;
@@ -1364,7 +1364,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         // the caller posts between them; the increment of a resumed iteration has run before
         // this check.
         'iteration: {
-            if t.i >= i32::from(unsafe { settings.max_competitors.read() }) {
+            if t.i >= i32::from(unsafe { settings.max_no_competitors.read() }) {
                 break 'iteration;
             }
             if (s.finance.networking)() {
@@ -1376,7 +1376,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             }
             let num_ais = t.num_ais;
             t.num_ais = num_ais.wrapping_add(1);
-            if num_ais >= unsafe { settings.max_competitors.read() } {
+            if num_ais >= unsafe { settings.max_no_competitors.read() } {
                 break 'iteration;
             }
             t.i += 1;

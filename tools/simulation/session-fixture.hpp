@@ -84,11 +84,11 @@ struct SessionFixture {
 	SessionFixture()
 	{
 		active = this;
-		settings.construction_limits = &limits;
-		settings.climate = &climate;
+		settings.limits = &limits;
+		settings.landscape = &climate;
 		settings.max_companies = &max_companies;
-		settings.max_competitors = &max_competitors;
-		settings.competitor_interval = &competitor_interval;
+		settings.max_no_competitors = &max_competitors;
+		settings.competitors_interval = &competitor_interval;
 		settings.ambient = &ambient;
 		settings.industry_cargo_scale = &industry_cargo_scale;
 		settings.recalc_interval = &recalc_interval;

@@ -55,9 +55,9 @@ static void Trees()
 	static const uint8_t climate = 1, placer = 1, height_limit = 15;
 	static const bool freeform_edges = true;
 	OpenTTDSettingAddresses settings{};
-	settings.climate = &climate;
+	settings.landscape = &climate;
 	settings.freeform_edges = &freeform_edges;
-	settings.height_limit = &height_limit;
+	settings.map_height_limit = &height_limit;
 	settings.tree_placer = &placer;
 	shared.settings = &settings;
 

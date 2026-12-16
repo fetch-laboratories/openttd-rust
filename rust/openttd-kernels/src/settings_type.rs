@@ -42,13 +42,11 @@ crate::abi::shared_records! {
         pub amount_of_rivers: *const u8,
         pub bytes_per_frame: *const u16,
         pub bytes_per_frame_burst: *const u16,
-        pub climate: *const u8,
         pub command_pause_level: *const u8,
         pub commands_per_frame: *const u16,
         pub commands_per_frame_server: *const u16,
-        pub competitor_interval: *const u16,
+        pub competitors_interval: *const u16,
         pub construction_cost: *const u8,
-        pub construction_limits: *const ConstructionLimits,
         pub crossing_tunnels: *const bool,
         pub custom_industry_number: *const u16,
         pub custom_sea_level: *const u8,
@@ -70,7 +68,6 @@ crate::abi::shared_records! {
         pub give_money: *const bool,
         pub gradual_loading: *const bool,
         pub has_2cc: *mut bool,
-        pub height_limit: *const u8,
         pub heightmap_height: *const u8,
         pub heightmap_rotation: *const u8,
         pub improved_load: *const bool,
@@ -82,9 +79,12 @@ crate::abi::shared_records! {
         pub infrastructure_maintenance: *const bool,
         pub initial_interest: *const u8,
         pub land_generator: *const u8,
+        pub landscape: *const u8,
+        pub limits: *const ConstructionLimits,
         pub line_reverse_mode: *const bool,
         pub loading_indicators: *const u8,
         pub lost_vehicle_warn: *const bool,
+        pub map_height_limit: *const u8,
         pub map_x: *const u8,
         pub map_y: *const u8,
         pub max_aircraft: *const u16,
@@ -93,12 +93,12 @@ crate::abi::shared_records! {
         pub max_clients: *const u8,
         pub max_commands_in_queue: *const u16,
         pub max_companies: *const u8,
-        pub max_competitors: *const u8,
         pub max_download_time: *const u16,
         pub max_init_time: *const u16,
         pub max_join_time: *const u16,
         pub max_lag_time: *const u16,
         pub max_loan: *const u32,
+        pub max_no_competitors: *const u8,
         pub max_password_time: *const u16,
         pub max_roadveh: *const u16,
         pub max_search_nodes: *const u32,
@@ -163,8 +163,7 @@ crate::abi::shared_records! {
         pub roadveh_acceleration_model: *const u8,
         pub roadveh_queue: *const bool,
         pub se_flat_world_height: *const u8,
-        pub secondary_colour: *const u8,
-        pub select_goods: *const bool,
+        pub selectgoods: *const bool,
         pub server_admin_port: *const u16,
         pub server_game_type: *const u8,
         pub server_port: *const u16,
@@ -176,8 +175,9 @@ crate::abi::shared_records! {
         pub snow_coverage: *const u8,
         pub snow_line_height: *const u8,
         pub starting_colour: *const u8,
+        pub starting_colour_secondary: *const u8,
         pub starting_year: *const i32,
-        pub station_noise: *const bool,
+        pub station_noise_level: *const bool,
         pub sync_freq: *const u16,
         pub terrain_type: *const u8,
         pub tgen_smoothness: *const u8,
@@ -279,7 +279,7 @@ impl SettingAddresses {
     /// `_settings_game.economy.station_noise_level`; one field-sized load.
     pub(crate) fn station_noise_level(&self) -> bool {
         // SAFETY: The catalog names the canonical setting for the process.
-        unsafe { self.station_noise.read() }
+        unsafe { self.station_noise_level.read() }
     }
 
     /// `_settings_client.sound.ambient`; one field-sized load.
@@ -297,7 +297,7 @@ impl SettingAddresses {
     /// `_settings_game.game_creation.landscape`; one field-sized load.
     pub(crate) fn landscape(&self) -> crate::landscape_type::LandscapeType {
         // SAFETY: As `road_side`.
-        crate::landscape_type::LandscapeType::from_underlying(unsafe { self.climate.read() })
+        crate::landscape_type::LandscapeType::from_underlying(unsafe { self.landscape.read() })
     }
     /// `_settings_game.difficulty.disasters`; one field-sized load.
     pub(crate) fn disasters(&self) -> bool {
@@ -347,14 +347,14 @@ impl SettingAddresses {
     /// `_settings_game.construction.map_height_limit`; one field-sized load.
     pub(crate) fn map_height_limit(&self) -> u8 {
         // SAFETY: As `road_side`.
-        unsafe { self.height_limit.read() }
+        unsafe { self.map_height_limit.read() }
     }
     /// `_settings_game.construction.map_height_limit = height`; one field-sized store, as
     /// `set_snow_line_height`.
     pub(crate) fn set_map_height_limit(&self, height: u8) {
         // SAFETY: The catalog addresses the process-wide setting, serialized by the
         // game-state mutex; no reference to the setting is live.
-        unsafe { self.height_limit.cast_mut().write(height) }
+        unsafe { self.map_height_limit.cast_mut().write(height) }
     }
     /// `_settings_game.game_creation.custom_sea_level`; one field-sized load.
     pub(crate) fn custom_sea_level(&self) -> u8 {
@@ -476,7 +476,7 @@ impl SettingAddresses {
     /// `_settings_client.gui.starting_colour_secondary`; one field-sized load.
     pub(crate) fn starting_colour_secondary(&self) -> crate::gfx_type::Colours {
         // SAFETY: As `road_side`.
-        crate::gfx_type::Colours::from_underlying(unsafe { self.secondary_colour.read() })
+        crate::gfx_type::Colours::from_underlying(unsafe { self.starting_colour_secondary.read() })
     }
     /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
     pub(crate) fn used_liveries(&self) -> u64 {
@@ -709,13 +709,11 @@ impl SettingAddresses {
         amount_of_rivers: std::ptr::null(),
         bytes_per_frame: std::ptr::null(),
         bytes_per_frame_burst: std::ptr::null(),
-        climate: std::ptr::null(),
         command_pause_level: std::ptr::null(),
         commands_per_frame: std::ptr::null(),
         commands_per_frame_server: std::ptr::null(),
-        competitor_interval: std::ptr::null(),
+        competitors_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
-        construction_limits: std::ptr::null(),
         crossing_tunnels: std::ptr::null(),
         custom_industry_number: std::ptr::null(),
         custom_sea_level: std::ptr::null(),
@@ -737,7 +735,6 @@ impl SettingAddresses {
         give_money: std::ptr::null(),
         gradual_loading: std::ptr::null(),
         has_2cc: std::ptr::null_mut(),
-        height_limit: std::ptr::null(),
         heightmap_height: std::ptr::null(),
         heightmap_rotation: std::ptr::null(),
         improved_load: std::ptr::null(),
@@ -749,9 +746,12 @@ impl SettingAddresses {
         infrastructure_maintenance: std::ptr::null(),
         initial_interest: std::ptr::null(),
         land_generator: std::ptr::null(),
+        landscape: std::ptr::null(),
+        limits: std::ptr::null(),
         line_reverse_mode: std::ptr::null(),
         loading_indicators: std::ptr::null(),
         lost_vehicle_warn: std::ptr::null(),
+        map_height_limit: std::ptr::null(),
         map_x: std::ptr::null(),
         map_y: std::ptr::null(),
         max_aircraft: std::ptr::null(),
@@ -760,12 +760,12 @@ impl SettingAddresses {
         max_clients: std::ptr::null(),
         max_commands_in_queue: std::ptr::null(),
         max_companies: std::ptr::null(),
-        max_competitors: std::ptr::null(),
         max_download_time: std::ptr::null(),
         max_init_time: std::ptr::null(),
         max_join_time: std::ptr::null(),
         max_lag_time: std::ptr::null(),
         max_loan: std::ptr::null(),
+        max_no_competitors: std::ptr::null(),
         max_password_time: std::ptr::null(),
         max_roadveh: std::ptr::null(),
         max_search_nodes: std::ptr::null(),
@@ -830,8 +830,7 @@ impl SettingAddresses {
         roadveh_acceleration_model: std::ptr::null(),
         roadveh_queue: std::ptr::null(),
         se_flat_world_height: std::ptr::null(),
-        secondary_colour: std::ptr::null(),
-        select_goods: std::ptr::null(),
+        selectgoods: std::ptr::null(),
         server_admin_port: std::ptr::null(),
         server_game_type: std::ptr::null(),
         server_port: std::ptr::null(),
@@ -843,8 +842,9 @@ impl SettingAddresses {
         snow_coverage: std::ptr::null(),
         snow_line_height: std::ptr::null(),
         starting_colour: std::ptr::null(),
+        starting_colour_secondary: std::ptr::null(),
         starting_year: std::ptr::null(),
-        station_noise: std::ptr::null(),
+        station_noise_level: std::ptr::null(),
         sync_freq: std::ptr::null(),
         terrain_type: std::ptr::null(),
         tgen_smoothness: std::ptr::null(),

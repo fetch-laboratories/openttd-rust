@@ -1238,7 +1238,7 @@ mod tests {
             static SETTINGS: Settings = const { Settings::new() };
             static TABLE: &'static services::Services = leak(services::Services {
                 settings: leak(crate::settings_type::SettingAddresses {
-                    climate: SETTINGS.with(|s| s.climate.as_ptr()),
+                    landscape: SETTINGS.with(|s| s.climate.as_ptr()),
                     no_servicing_if_no_breakdowns: SETTINGS.with(|s| s.no_service.as_ptr()),
                     old_vehicle_warn: SETTINGS.with(|s| s.warn.as_ptr()),
                     vehicle_breakdowns: SETTINGS.with(|s| s.breakdowns.as_ptr()),

@@ -475,7 +475,7 @@ impl World {
     /// `_settings_game.order.selectgoods`, from the settings catalog.
     fn select_goods(&self) -> bool {
         // SAFETY: The catalog addresses the process-wide setting; one field-sized load.
-        unsafe { (*self.shared).settings().select_goods.read() }
+        unsafe { (*self.shared).settings().selectgoods.read() }
     }
 }
 // Field-sized operations avoid owner borrows while C++ aliases are live. A copied

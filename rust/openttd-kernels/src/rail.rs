@@ -754,7 +754,7 @@ mod tests {
             }
         });
         let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-            climate: &raw const TEMPERATE,
+            landscape: &raw const TEMPERATE,
             ..crate::settings_type::SettingAddresses::NULL
         }));
         let shared = Box::leak(Box::new(Shared {
