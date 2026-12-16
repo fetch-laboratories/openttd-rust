@@ -652,9 +652,12 @@ class DeepCall:
         command = member.command(
             self.root, self.record["jobs"], self.record["selectors"]
         )
-        if member.continues and "scenarios" not in state:
-            state["scenarios"] = self.listing(command)
-            self.save()
+        # An empty listing (timeout, budget, failed driver) is not stored, so a
+        # later call lists again, a run that stored [] included (#1221).
+        if member.continues and not state.get("scenarios"):
+            if listed := self.listing(command):
+                state["scenarios"] = listed
+                self.save()
         before = source_state(self.root)
         progress_before, _ = scenario_progress(state["run_dir"])
         self.begun = time.monotonic()
@@ -745,6 +748,13 @@ class DeepCall:
             # The child never recorded its list: the build or the sanitized
             # Cargo tests outlasted both calls. The driver listed it.
             left = state.get("scenarios", [])
+            if not left:
+                result.problems.append(
+                    "no progress in two calls: the scenario list could not be "
+                    "read, from the child's record or the driver's listing"
+                )
+                self.done(attempt, result)
+                return "done"
         result.problems.append(
             f"no progress in two calls: {len(left)} scenarios never ran to a "
             f"result: {', '.join(left)}"
