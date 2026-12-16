@@ -165,5 +165,19 @@
     "existing_alternatives": "Keeping the duplicate airport slot for the probe, which the design-fault rule forbids; or dropping the probe's index and pointer check, which loses its observation.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the road ABI probe, when the road controller's station lookups are Rust's."
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/admin_protocol.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      7
+    ],
+    "operation": "admin_protocol.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
+    "reason": "#1230's reviewer accepted this exception at e717d58412 in #1230's own record, but the row was left out of migration/ruff-debt.json, so every later base fails the ratchet; this PR adds the row at root's direction. A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row (content_protocol.py, aircraft.py, cargo_storage.py among them).",
+    "retiring_owner": "#1199",
+    "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
   }
 ]
