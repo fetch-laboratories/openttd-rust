@@ -387,46 +387,43 @@ impl crate::map_func::World<'_> {
     fn asserted_retry<T>(&self, read: impl FnOnce(&TileTypeAccess) -> Option<T>) -> T {
         self.types.asserted_retry(self.shared, read)
     }
-    /// [`Self::asserted`] for a reader of the map's size, `Map::SizeX()` and `Map::SizeY()`,
-    /// which it takes as arguments rather than captures. A closure that also captured them
-    /// would be too large to reach the retry in registers, and its captures would be stored
-    /// on the successful path.
-    #[allow(clippy::inline_always)]
-    #[inline(always)]
-    fn asserted_sized<T>(
-        &self,
-        read: impl Fn(&TileTypeAccess, u32, u32) -> Option<T> + Copy + 'static,
-    ) -> T {
-        let (x, y) = self.size();
-        match read(&self.types, x, y) {
-            Some(value) => value,
-            None => self.asserted_sized_retry(read),
-        }
-    }
-    /// [`Self::asserted_sized`]'s retry, which reads the size again: nothing between the
-    /// two reads writes it.
+    /// The retry of a reader of the map's size, `Map::SizeX()` and `Map::SizeY()`: each such
+    /// reader calls its helper directly with the size, and hands only the helper and `at`,
+    /// the tile or coordinates, to this retry, which reads the size again (nothing between
+    /// the two reads writes it). A closure that captured the size would be too large to reach
+    /// the retry in registers, so its captures would be stored on the successful path; a
+    /// helper called through a generic parameter loses its own inline attribute.
     #[cold]
     #[inline(never)]
-    fn asserted_sized_retry<T>(
+    fn asserted_sized_retry<A, T>(
         &self,
-        read: impl FnOnce(&TileTypeAccess, u32, u32) -> Option<T>,
+        at: A,
+        read: impl FnOnce(&TileTypeAccess, A, u32, u32) -> Option<T>,
     ) -> T {
         let (x, y) = self.size();
-        self.asserted_retry(move |m| read(m, x, y))
+        self.asserted_retry(move |m| read(m, at, x, y))
     }
     /// `GetTilePixelSlope`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope(&self, t: TileIndex) -> (Slope, i32) {
-        self.asserted_sized(move |m, x, y| get_tile_pixel_slope(m, t, x, y))
+        let (x, y) = self.size();
+        match get_tile_pixel_slope(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, get_tile_pixel_slope),
+        }
     }
     /// `GetTilePixelSlopeOutsideMap`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_pixel_slope_outside_map(&self, x: i32, y: i32) -> (Slope, i32) {
-        self.asserted_sized(move |m, width, height| {
-            get_tile_pixel_slope_outside_map(m, x, y, width, height)
-        })
+        let (width, height) = self.size();
+        match get_tile_pixel_slope_outside_map(&self.types, x, y, width, height) {
+            Some(value) => value,
+            None => self.asserted_sized_retry((x, y), |m, (x, y), width, height| {
+                get_tile_pixel_slope_outside_map(m, x, y, width, height)
+            }),
+        }
     }
     /// `GetTileSlopeZ`.
     #[allow(clippy::inline_always)]
@@ -457,17 +454,29 @@ impl crate::map_func::World<'_> {
     #[cold]
     #[inline(never)]
     fn tile_slope_z_outside(&self, t: TileIndex) -> (Slope, i32) {
-        self.asserted_sized(move |m, x, y| get_tile_slope_z(m, t, x, y))
+        let (x, y) = self.size();
+        match get_tile_slope_z(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, get_tile_slope_z),
+        }
     }
     /// `GetTileZ`.
     #[inline]
     pub(crate) fn tile_z(&self, t: TileIndex) -> i32 {
-        self.asserted_sized(move |m, x, y| get_tile_z(m, t, x, y))
+        let (x, y) = self.size();
+        match get_tile_z(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, get_tile_z),
+        }
     }
     /// `GetTileMaxZ`.
     #[inline]
     pub(crate) fn tile_max_z(&self, t: TileIndex) -> i32 {
-        self.asserted_sized(move |m, x, y| get_tile_max_z(m, t, x, y))
+        let (x, y) = self.size();
+        match get_tile_max_z(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, get_tile_max_z),
+        }
     }
     /// `GetTileSlope`.
     #[allow(clippy::inline_always)]
@@ -483,19 +492,31 @@ impl crate::map_func::World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_flat(&self, t: TileIndex) -> bool {
-        self.asserted_sized(move |m, x, y| is_tile_flat(m, t, x, y))
+        let (x, y) = self.size();
+        match is_tile_flat(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, is_tile_flat),
+        }
     }
     /// `IsTileFlat(tile, &h)`: the tile's height if it is flat, else `None`.
     #[inline]
     pub(crate) fn tile_flat_height(&self, t: TileIndex) -> Option<i32> {
-        let (flat, height) = self.asserted_sized(move |m, x, y| is_tile_flat_height(m, t, x, y));
+        let (x, y) = self.size();
+        let (flat, height) = match is_tile_flat_height(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, is_tile_flat_height),
+        };
         flat.then_some(height)
     }
     /// `GetTileMaxPixelZ`.
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn tile_max_pixel_z(&self, t: TileIndex) -> i32 {
-        self.asserted_sized(move |m, x, y| get_tile_max_pixel_z(m, t, x, y))
+        let (x, y) = self.size();
+        match get_tile_max_pixel_z(&self.types, t, x, y) {
+            Some(value) => value,
+            None => self.asserted_sized_retry(t, get_tile_max_pixel_z),
+        }
     }
 }
 
