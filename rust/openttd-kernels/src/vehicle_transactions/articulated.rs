@@ -62,7 +62,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
         }
         crate::witness::hit(crate::witness::VT_ARTICULATED);
         let gcache = v.get_ground_vehicle_cache();
-        crate::raw_field::write_field!(gcache, first_engine, v.engine_type().base()); // Needs to be set before first callback
+        gcache.set_first_engine(v.engine_type()); // Needs to be set before first callback
         let e_artic = crate::engine_capabilities::get(r.capabilities, engine_type);
         match kind {
             VehicleType::VEH_TRAIN => {
@@ -100,11 +100,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
                 v = t;
                 v.set_subtype(0);
                 // Callback is called when the consist is finished
-                crate::raw_field::write_field!(
-                    gcache,
-                    cached_veh_length,
-                    crate::vehicle_type::VEHICLE_LENGTH as u8
-                );
+                gcache.set_cached_veh_length(crate::vehicle_type::VEHICLE_LENGTH as u8);
                 unsafe {
                     crate::road::set_state(
                         v.road(),

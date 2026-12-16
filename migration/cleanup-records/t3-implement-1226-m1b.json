@@ -1,0 +1,183 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2.rs | fn reset_callbacks | allow unsafe_code",
+    "operation": "newgrf_act2::reset_callbacks",
+    "source_contract": "The loader runs under the game-state mutex, and the static is a process-wide GameState that only the serialized loader reaches",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out borrows checked by its type rather than a GameState cell."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act3/loading.rs | fn last_engines_resize | allow unsafe_code",
+    "operation": "newgrf_act3::loading::last_engines_resize",
+    "source_contract": "The loader runs under the game-state mutex, and the static is a process-wide GameState that only the serialized loader reaches",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out borrows checked by its type rather than a GameState cell."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act3/loading.rs | fn last_engines_set | allow unsafe_code",
+    "operation": "newgrf_act3::loading::last_engines_set",
+    "source_contract": "The loader runs under the game-state mutex, and the static is a process-wide GameState that only the serialized loader reaches",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out borrows checked by its type rather than a GameState cell."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act3/loading.rs | fn vehicle_map_sprite_group | allow unsafe_code",
+    "operation": "newgrf_act3::loading::vehicle_map_sprite_group",
+    "source_contract": "The loader runs under the game-state mutex, and the static is a process-wide GameState that only the serialized loader reaches; SetWagonOverrideSprites copies the list it is lent without reaching the static",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. Its three borrows are the size read and the two lists lent to SetWagonOverrideSprites.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out borrows checked by its type rather than a GameState cell."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act3/loading.rs | mod tests > fn last_engines_serialized_threads_and_resize | allow unsafe_code",
+    "operation": "newgrf_act3::loading::tests::last_engines_serialized_threads_and_resize",
+    "source_contract": "The spawning thread waits on each serialized thread, so one thread at a time runs the loader's operations",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. The test reads the list in place, beside the production resize and store it drives.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out borrows checked by its type rather than a GameState cell."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | fn slot | allow unsafe_code",
+    "operation": "newgrf_act2::evidence_tests::slot",
+    "source_contract": "Each test holds GLOBAL_LOCK, and no parse runs while the fixture reads `_cur_gps`",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. The deleted `gps()` accessor's uses read or write `_cur_gps` in place.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the act2 evidence fixture, when `_cur_gps` is a Rust owner that hands out checked borrows."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | fn skip_sprites | allow unsafe_code",
+    "operation": "newgrf_act2::evidence_tests::skip_sprites",
+    "source_contract": "Each test holds GLOBAL_LOCK, and no parse runs while the fixture reads `_cur_gps`",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. The deleted `gps()` accessor's uses read or write `_cur_gps` in place.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the act2 evidence fixture, when `_cur_gps` is a Rust owner that hands out checked borrows."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | fn clear_skip_sprites | allow unsafe_code",
+    "operation": "newgrf_act2::evidence_tests::clear_skip_sprites",
+    "source_contract": "Each test holds GLOBAL_LOCK, and no parse runs while the fixture writes `_cur_gps`",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. The deleted `gps()` accessor's uses read or write `_cur_gps` in place.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the act2 evidence fixture, when `_cur_gps` is a Rust owner that hands out checked borrows."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | impl Fixture > fn new | allow unsafe_code",
+    "operation": "newgrf_act2::evidence_tests::Fixture::new",
+    "source_contract": "Each test holds GLOBAL_LOCK, and the fixture sets `_cur_gps` before any parse",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. The deleted `gps()` accessor's uses read or write `_cur_gps` in place.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the act2 evidence fixture, when `_cur_gps` is a Rust owner that hands out checked borrows."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/newgrf_act2/evidence_tests.rs | impl Drop for Fixture > fn drop | allow unsafe_code",
+    "operation": "newgrf_act2::evidence_tests::Fixture::drop",
+    "source_contract": "Each test holds GLOBAL_LOCK, and the fixture resets `_cur_gps` after its parses",
+    "reason": "#1226 (#1190 1188-F1): the accessor that returned an unbounded `&mut` into the static is deleted; this item borrows the static in its own `unsafe` block for one operation, so no borrow crosses a leaf or outlives its statement. The deleted `gps()` accessor's uses read or write `_cur_gps` in place.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires with the act2 evidence fixture, when `_cur_gps` is a Rust owner that hands out checked borrows."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/services_assert.rs | fn bind_test_failed | allow unsafe_code",
+    "operation": "services_assert::bind_test_failed",
+    "source_contract": "An isolated child binds the failure entry before its test body; `report` passes byte spans that meet `Failed`'s contract",
+    "reason": "#1226 (#1190 M1-2): the safe test binders take a safe `Check`; `record`, which reads the spans it is passed, binds through this private `unsafe fn`, whose caller vouches that the entry needs only `Failed`'s contract.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when no Rust test binds a native assertion entry: when the entry's C++ policy is Rust's and `services_assert` records failures without crossing a C ABI."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/services_assert.rs | fn isolate_test_record | allow unsafe_code",
+    "operation": "services_assert::isolate_test_record",
+    "source_contract": "`record` reads each span as `Failed`'s contract allows",
+    "reason": "#1226 (#1190 M1-2): `isolate_test_check` now takes a safe `Check`, which `record` is not; this item calls the private unsafe binder for it.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when no Rust test binds a native assertion entry: when the entry's C++ policy is Rust's and `services_assert` records failures without crossing a C ABI."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/services_assert.rs | fn publish_shared | allow unsafe_code",
+    "operation": "services_assert::publish_shared",
+    "source_contract": "Under Rust unit tests a published table's map statics stay valid through every later assertion, as `bind`'s contract requires",
+    "reason": "#1226 (#1190 M1-2): `bind_test_table` publishes only the table, leaving the entry the isolating spawn bound; `bind` and it share this one store, which moved out of `bind` with its existing allow's reason.",
+    "retiring_owner": "#734",
+    "retirement_condition": "Retires when the unit tests' `asserting()` no longer reads a bound table's map statics."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/migration/windows-abi/road.inc": 8
+    },
+    "reason": "#1226 (#1190 M1b, decision 7): the airport table's `station_id` slot, a second binding of `st->index`, is deleted, so the road ABI probe reaches the bay's index as the game does, through the airport table's shared table, the station command table, its station table and the link-graph binding. The chain is four tables and their links, assigned member by member as the probe assigns its other tables, and an include, in place of one slot line.",
+    "existing_alternatives": "Keeping the duplicate airport slot for the probe, which the design-fault rule forbids; or dropping the probe's index and pointer check, which loses its observation.",
+    "retiring_owner": "#736",
+    "retirement_condition": "Retires with the road ABI probe, when the road controller's station lookups are Rust's."
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/admin_protocol.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      7
+    ],
+    "operation": "admin_protocol.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
+    "reason": "#1230's reviewer accepted this exception at e717d58412 in #1230's own record, but the row was left out of migration/ruff-debt.json, so every later base fails the ratchet; this PR adds the row at root's direction. A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row (content_protocol.py, aircraft.py, cargo_storage.py among them).",
+    "retiring_owner": "#1199",
+    "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
+  }
+]

@@ -56,7 +56,6 @@ const OpenTTDAirportResolverServices &GetAirportResolverServices() noexcept
 		.rotated_offset = [](const BaseStation *st, TileIndexDiffC offset, const AirportSpec *spec) noexcept { return Station::From(st)->airport.GetRotatedTileFromOffset(offset, spec).base(); },
 		.set_airport_psa = RustStationSetAirportPSA,
 		.shared = &GetRustSharedServices(),
-		.station_id = RustBaseStationID<const BaseStation>,
 		.storage = &GetRustStorageServices(),
 		.tile_spec = RustAirportTileSpec<const AirportTileSpec *>,
 		.ttd_airport_type = RustAirportTTDType,

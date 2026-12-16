@@ -256,11 +256,7 @@ mod tests {
             return;
         }
         for asserting in [false, true] {
-            crate::services_assert::bind_test_table(
-                crate::services_assert::record,
-                unused_not_reached,
-                asserting,
-            );
+            crate::services_assert::bind_test_table(unused_not_reached, asserting);
             crate::services_assert::clear_failures();
             let fract = super::DateFract::try_from(super::DAY_TICKS).unwrap();
             // A fraction left by the other policy's call cannot stand in for this one's store.

@@ -17,6 +17,7 @@
 #include "rust/road_yapf_ffi.h"
 #include "tests/effect_protocol.hpp"
 #include "rust/airport_resolver_ffi.h"
+#include "rust/linkgraph_table.h"
 #include "vehicle-callbacks.hpp"
 
 #include "vehicle_tables.inc"
@@ -270,10 +271,18 @@ static void RoadBoundary()
 	road_abi_vehicle.z_pos = 10; road_abi_vehicle.direction = 1;
 	t.shared.movement = &movement;
 	t.shared.map = &map.statics;
-	/* At the stopping frame Station::GetByTile resolves the bay's station 55 once. */
+	/* At the stopping frame Station::GetByTile resolves the bay's station 55 once; the station table's link-graph binding gives its index. */
+	static OpenTTDLiveGraphServices bay_graphs{};
+	bay_graphs.station_id = [](const BaseStation *st) noexcept { CHECK(st == reinterpret_cast<BaseStation *>(&road_abi_stop)); return uint16_t{55}; };
+	static OpenTTDStationServices bay_station_table{};
+	bay_station_table.graphs = &bay_graphs;
+	static OpenTTDStationCommandServices bay_commands{};
+	bay_commands.station = &bay_station_table;
+	static OpenTTDSharedServices bay_shared{};
+	bay_shared.station_commands = []() noexcept -> const OpenTTDStationCommandServices * { return &bay_commands; };
 	static OpenTTDAirportResolverServices bay_stations{};
 	bay_stations.by_tile = [](uint32_t tile) noexcept { CHECK(tile == 100); return reinterpret_cast<Station *>(&road_abi_stop); };
-	bay_stations.station_id = [](const BaseStation *st) noexcept { CHECK(st == reinterpret_cast<BaseStation *>(&road_abi_stop)); return uint16_t{55}; };
+	bay_stations.shared = &bay_shared;
 	auto previous_stations = openttd_rust_airport_exchange(&bay_stations);
 
 	CHECK(!openttd_rust_road_individual(v, probe.state, nullptr, nullptr, &t.leaves, nullptr));

@@ -15,7 +15,7 @@ use crate::bitmath_func::gb;
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::native_assert;
 use crate::signal_func::{signal_along_trackdir, signal_on_track};
 use crate::signal_type::{SignalState, SignalType};
 use crate::tile_type::{TileIndex, TileType};
@@ -231,7 +231,7 @@ impl World<'_> {
     /// track on the given rail tile.
     #[inline]
     pub(crate) fn has_signal_on_track(&self, tile: TileIndex, track: Track) -> bool {
-        native_check!(is_valid_track(track));
+        native_assert!(is_valid_track(track));
         self.get_rail_tile_type(tile) == RailTileType::Signals
             && (self.get_present_signals(tile) & u32::from(signal_on_track(track))) != 0
     }
@@ -243,7 +243,7 @@ impl World<'_> {
     /// signal that is facing us (for which we stop when it's red).
     #[inline]
     pub(crate) fn has_signal_on_trackdir(&self, tile: TileIndex, trackdir: Trackdir) -> bool {
-        native_check!(is_valid_trackdir(trackdir));
+        native_assert!(is_valid_trackdir(trackdir));
         self.get_rail_tile_type(tile) == RailTileType::Signals
             && self.get_present_signals(tile) & u32::from(signal_along_trackdir(trackdir)) != 0
     }
@@ -258,7 +258,7 @@ impl World<'_> {
         tile: TileIndex,
         trackdir: Trackdir,
     ) -> SignalState {
-        native_check!(is_valid_trackdir(trackdir));
+        native_assert!(is_valid_trackdir(trackdir));
         native_assert!(self.assertions() => self.has_signal_on_track(tile, trackdir_to_track(trackdir)));
         if self.get_signal_states(tile) & u32::from(signal_along_trackdir(trackdir)) != 0 {
             SignalState::SIGNAL_STATE_GREEN

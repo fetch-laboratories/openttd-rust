@@ -105,14 +105,44 @@ mod controller {
         INDEX_READS.set(INDEX_READS.get() + 1);
         STATION.base()
     }
-    /// The airport services table holding [`station_id`], installed until dropped.
+    /// The station command table whose station table's link-graph binding is
+    /// [`station_id`], once built.
+    static STATION_COMMANDS: std::sync::atomic::AtomicPtr<
+        crate::station_cmd::CommandServicesTable,
+    > = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+    /// `_shared.station_commands()`: [`STATION_COMMANDS`].
+    extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
+        STATION_COMMANDS.load(std::sync::atomic::Ordering::Acquire)
+    }
+    /// An airport table that reaches `st->index` as the game does: its shared table names
+    /// the station command table, whose station table's link-graph binding is [`station_id`].
+    fn station_index_table() -> crate::newgrf_airport::Services {
+        let graphs = Box::leak(Box::new(crate::linkgraph::live::Services {
+            station_id,
+            ..crate::test_tables::LINK_GRAPHS
+        }));
+        let world = Box::leak(Box::new(crate::station_service::World {
+            graphs,
+            ..crate::test_tables::STATION_WORLD
+        }));
+        let commands = Box::leak(Box::new(crate::station_cmd::CommandServicesTable {
+            station: world,
+            ..crate::test_tables::STATION_COMMANDS
+        }));
+        STATION_COMMANDS.store(commands, std::sync::atomic::Ordering::Release);
+        crate::newgrf_airport::Services::with_shared(Box::leak(Box::new(
+            crate::services::Services {
+                station_commands,
+                ..SHARED
+            },
+        )))
+    }
+    /// The airport services table of [`station_index_table`], installed until dropped.
     struct StationIndexReader(*const crate::newgrf_airport::Services);
     impl StationIndexReader {
         fn install() -> Self {
             // Serialized by the game-state test lock the caller holds; restored on drop.
-            let table = Box::leak(Box::new(crate::newgrf_airport::Services::with_station_id(
-                station_id,
-            )));
+            let table = Box::leak(Box::new(station_index_table()));
             Self(crate::newgrf_airport::exchange(table))
         }
     }
@@ -865,7 +895,7 @@ mod controller {
             );
             (base, extended)
         };
-        let mut stations = crate::newgrf_airport::Services::with_station_id(station_id);
+        let mut stations = station_index_table();
         stations.by_tile = by_tile;
         let stations = Box::leak(Box::new(stations));
         // Serialized by the game-state test lock; restored below.

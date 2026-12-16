@@ -28,7 +28,7 @@ use crate::vehicle_type::VehicleType;
 /// `TranslateGRFStrings`: Action 0x13.
 #[allow(
     unsafe_code,
-    reason = "the loader's error record and the text table (the module's contract)"
+    reason = "borrows the reader's string, live sprite data while the action runs"
 )]
 pub(crate) fn translate_grf_strings(
     s: &Services,
@@ -121,7 +121,7 @@ pub(crate) fn translate_grf_strings(
 /// `FeatureNewName`: Action 0x04.
 #[allow(
     unsafe_code,
-    reason = "the loader's current config and sprite data (the module's contract)"
+    reason = "borrows the reader's string and reads the loader's current config; reads and writes spec records through C++ pointers (the module's contract)"
 )]
 #[allow(
     clippy::too_many_lines,

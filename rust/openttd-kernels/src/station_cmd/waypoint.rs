@@ -627,7 +627,7 @@ impl Ctx<'_> {
             self.shared,
             CompanyID::from_base((self.world().station_owner)(wp)),
         );
-        let id = (self.links().graphs.station_id)(wp);
+        let id = crate::base_station_base::index(self.links().graphs, wp);
         let world = crate::map_func::World::new(self.shared);
         let mut tile = start_tile;
         for i in 0..count {
@@ -654,7 +654,7 @@ impl Ctx<'_> {
             (self.s.make_rail_waypoint)(
                 tile.base(),
                 owner.base(),
-                id,
+                id.base(),
                 axis.to_underlying(),
                 gfx,
                 world.get_rail_type(tile),
@@ -814,7 +814,7 @@ impl Ctx<'_> {
             (self.s.waypoint_default_name)(wp);
         }
         (self.s.virtual_coord)(wp);
-        let id = (self.links().graphs.station_id)(wp);
+        let id = crate::base_station_base::index(self.links().graphs, wp);
         let world = crate::map_func::World::new(self.shared);
         let replacement_spec_index = i32::from(specindex);
         /* Check every tile in the area. */
@@ -881,7 +881,7 @@ impl Ctx<'_> {
                 owner.base(),
                 road_owner.base(),
                 tram_owner.base(),
-                id,
+                id.base(),
                 StationType::RoadWaypoint.to_underlying(),
                 road_rt.to_underlying(),
                 tram_rt.to_underlying(),
@@ -970,7 +970,7 @@ impl Ctx<'_> {
         }
         (self.s.make_buoy)(
             tile.base(),
-            (self.links().graphs.station_id)(wp),
+            crate::base_station_base::index(self.links().graphs, wp).base(),
             world.get_water_class(tile),
         );
         self.check_for_docking_tile(tile);
@@ -993,7 +993,7 @@ impl Ctx<'_> {
         let world = crate::map_func::World::new(self.shared);
         let wp = (self.world().get)(world.get_station_index(tile).base());
         if self.has_station_in_use(
-            StationID::from_base((self.links().graphs.station_id)(wp)),
+            crate::base_station_base::index(self.links().graphs, wp),
             false,
             CompanyID::from_base((self.shared.current_company)()),
         ) {

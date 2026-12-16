@@ -552,7 +552,7 @@ impl Refresher {
         );
         if st.is_null()
             || next_station == StationID::INVALID
-            || next_station == StationID::from_base((s.links.graphs.station_id)(st))
+            || next_station == crate::base_station_base::index(s.links.graphs, st)
         {
             return;
         }
@@ -612,7 +612,7 @@ impl Refresher {
             };
             if self.is_full_loading
                 && !orders(v).is_null()
-                && StationID::from_base((s.links.graphs.station_id)(st)) == v.last_station_visited()
+                && crate::base_station_base::index(s.links.graphs, st) == v.last_station_visited()
                 && span.get_total_duration() > v.current_order_time()
             {
                 let effective_capacity =

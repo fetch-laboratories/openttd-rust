@@ -64,7 +64,7 @@
 #include "rust/newgrf_storage_ffi.h"
 #include "rust/services_map.h"
 #include "rust/service_table_check.hpp"
-#include "rust/town_data_ffi.h"
+#include "rust/town_data_table.h"
 #include "abi-visit-OpenTTDTownDataServices.hpp"
 #include "abi-visit-OpenTTDWorldServices.hpp"
 
@@ -249,16 +249,16 @@ static uint8_t TownDataFeature(OpenTTDTownDataFrame *frame, size_t index, OpenTT
 static const OpenTTDTownDataServices &GetRustTownDataServices() noexcept
 {
 	static const OpenTTDTownDataServices services{
-		.shared = &GetRustSharedServices(),
-		.founding = &GetRustTownFoundingServices(),
-		.load = TownDataLoad,
+		.expand = [](uint16_t town, uint32_t amount, uint8_t modes) noexcept { Command<CMD_EXPAND_TOWN>::Post(TownID(town), amount, TownExpandModes(modes)); },
 		.feature = TownDataFeature,
-		.name = [](const OpenTTDTownDataFrame *frame) noexcept -> OpenTTDByteSpan { return {reinterpret_cast<const uint8_t *>(frame->name.data()), frame->name.size()}; },
 		.found = [](const OpenTTDTownDataFrame *frame, uint32_t tile, TownSize size, bool city, TownLayout layout, bool random, uint32_t parts) noexcept {
 			return std::get<TownID>(Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, TileIndex(tile), size, city, layout, random, parts, frame->name)).base();
 		},
+		.founding = &GetRustTownFoundingServices(),
+		.load = TownDataLoad,
+		.name = [](const OpenTTDTownDataFrame *frame) noexcept -> OpenTTDByteSpan { return {reinterpret_cast<const uint8_t *>(frame->name.data()), frame->name.size()}; },
 		.place_sign = [](uint32_t tile, const OpenTTDTownDataFrame *frame) noexcept { Command<CMD_PLACE_SIGN>::Post(TileIndex(tile), frame->name); },
-		.expand = [](uint16_t town, uint32_t amount, uint8_t modes) noexcept { Command<CMD_EXPAND_TOWN>::Post(TownID(town), amount, TownExpandModes(modes)); },
+		.shared = &GetRustSharedServices(),
 	};
 	return services;
 }

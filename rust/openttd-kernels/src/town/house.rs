@@ -52,7 +52,7 @@ use crate::tile_map::is_tile_type;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town_type::TownHandle;
 use crate::town_type::{
-    RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes, TownID,
+    RATING_HOUSE_MINIMUM, RATING_MAXIMUM, TownCargoGenMode, TownExpandMode, TownExpandModes,
 };
 use crate::witness;
 use std::cell::{OnceCell, RefCell};
@@ -1276,7 +1276,7 @@ impl<'a> House<'a> {
                 }
             }
             let town = crate::town::spatial::closest_town_from_tile(self.s, tile, u32::MAX);
-            let id = TownID::from_base((self.authority().town_index)(town));
+            let id = self.authority().index(town);
             let house_completed = PlaceHouses::from_underlying((self.h.place_houses)())
                 == PlaceHouses::PH_ALLOWED_CONSTRUCTED;
             // `BuildTownHouse` takes `uint8_t random_bits`.

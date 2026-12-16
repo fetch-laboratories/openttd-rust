@@ -112,11 +112,7 @@ mod tests {
         ) {
             return;
         }
-        crate::services_assert::bind_test_table(
-            fails,
-            crate::test_tables::SHARED.not_reached,
-            false,
-        );
+        crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         assert!(chance16_i(1, 0, 0xffff));
         assert!(!chance16_i(0, 0, 0xffff));
     }

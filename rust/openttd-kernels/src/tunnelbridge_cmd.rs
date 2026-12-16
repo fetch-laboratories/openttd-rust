@@ -292,7 +292,7 @@ impl<'a> Ctx<'a> {
                     id: if t.is_null() {
                         TownID::INVALID
                     } else {
-                        self.town_index(t)
+                        self.authority.index(t)
                     },
                     shell: t,
                 },
@@ -414,10 +414,6 @@ impl<'a> Ctx<'a> {
     /// `_settings_game.construction.max_bridge_height`.
     fn max_bridge_height(&self) -> u8 {
         self.shared.settings().max_bridge_height()
-    }
-    /// `town->index`.
-    fn town_index(&self, town: *const TownHandle) -> TownID {
-        TownID::from_base((self.authority.town_index)(town))
     }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
@@ -889,7 +885,7 @@ impl<'a> Ctx<'a> {
                         return self.command_cost_with_param(
                             cost,
                             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS,
-                            u64::from(self.town_index(t).base()),
+                            u64::from(self.authority.index(t).base()),
                         );
                     }
                     self.change_town_rating(

@@ -40,7 +40,7 @@ use crate::window_func::close_window_by_id;
 use crate::window_type::{WindowClass, WindowNumber};
 
 use crate::industrytype::{self, IndustrySpec};
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 #[repr(C)]
 pub struct Services {
     pub shared: &'static Shared,
@@ -78,7 +78,7 @@ struct NameInformation {
 }
 impl NameInformation {
     fn is_available(&self, str: StringID) -> bool {
-        native_check!(is_inside_mm(
+        native_assert!(is_inside_mm(
             str.base() as usize,
             STR_SV_STNAME.base() as usize,
             STR_SV_STNAME_FALLBACK.base() as usize,
@@ -86,7 +86,7 @@ impl NameInformation {
         !self.used_names[(str.base() - STR_SV_STNAME.base()) as usize]
     }
     fn set_used(&mut self, str: StringID) {
-        native_check!(is_inside_mm(
+        native_assert!(is_inside_mm(
             str.base() as usize,
             STR_SV_STNAME.base() as usize,
             STR_SV_STNAME_FALLBACK.base() as usize,

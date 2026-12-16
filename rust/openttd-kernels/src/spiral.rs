@@ -10,7 +10,7 @@
 use crate::direction_type::{DiagDirection, Direction};
 use crate::map_func::{tile_index_diff_c_by_diag_dir, tile_index_diff_c_by_dir};
 use crate::map_type::TileIndexDiffC;
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 
 /// Copyable traversal state, with all original unsigned arithmetic at 32 bits.
 #[repr(C)]
@@ -66,7 +66,7 @@ impl SpiralState {
     /// `SpiralTileIterator::Increment`: advance the internal state to the next
     /// potential tile. The tile may be outside the map though.
     fn increment(&mut self) {
-        native_check!(!self.is_end());
+        native_assert!(!self.is_end());
         /* Special value for first tile in areas with odd diameter */
         if DiagDirection::from_underlying(self.direction) == DiagDirection::INVALID_DIAGDIR {
             self.west();

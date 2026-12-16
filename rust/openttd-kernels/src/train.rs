@@ -456,7 +456,7 @@ impl Handle {
     }
     /// `GroundVehicleCache::cached_total_length`.
     pub(crate) fn cached_total_length(self) -> u16 {
-        read_field!(self.vehicle().ground_cache(), cached_total_length)
+        self.vehicle().gcache().cached_total_length()
     }
     /// `Train::IsInDepot`.
     fn is_in_depot(self) -> bool {
@@ -880,7 +880,7 @@ impl Game<'_> {
         } else {
             EngineID::INVALID
         };
-        write_field!(this.vehicle().ground_cache(), cached_total_length, 0);
+        this.vehicle().gcache().set_cached_total_length(0);
         this.set_compatible_railtypes(RailTypes::EMPTY);
 
         let mut train_can_tilt = true;
@@ -894,16 +894,11 @@ impl Game<'_> {
             native_assert!(u.first() == this);
 
             /* update the 'first engine' */
-            write_field!(
-                u.vehicle().ground_cache(),
-                first_engine,
-                if this == u {
-                    EngineID::INVALID
-                } else {
-                    first_engine
-                }
-                .base()
-            );
+            u.vehicle().gcache().set_first_engine(if this == u {
+                EngineID::INVALID
+            } else {
+                first_engine
+            });
             u.set_railtypes(rvi_u.rail_veh_info().railtypes());
 
             if u.is_engine() {
@@ -1074,7 +1069,7 @@ impl Game<'_> {
 
             if allowed_changes.test(ConsistChangeFlag::Length) {
                 /* Update vehicle length. */
-                write_field!(u.vehicle().ground_cache(), cached_veh_length, veh_len);
+                u.vehicle().gcache().set_cached_veh_length(veh_len);
             } else {
                 /* Verify length hasn't changed. */
                 if veh_len != u.cached_veh_length() {
@@ -1082,11 +1077,11 @@ impl Game<'_> {
                 }
             }
 
-            write_field!(
-                this.vehicle().ground_cache(),
-                cached_total_length,
-                this.cached_total_length()
-                    .wrapping_add(u16::from(u.cached_veh_length()))
+            let cache = this.vehicle().gcache();
+            cache.set_cached_total_length(
+                cache
+                    .cached_total_length()
+                    .wrapping_add(u16::from(u.cached_veh_length())),
             );
             crate::newgrf_vehicle::invalidate_newgrf_cache(this.vehicle());
             crate::newgrf_vehicle::invalidate_newgrf_cache(u.vehicle());
@@ -1320,11 +1315,11 @@ impl Game<'_> {
     /// `Train::GetCurrentMaxSpeed`: calculates the maximum speed of the vehicle under its
     /// current conditions.
     fn get_current_max_speed(&self, this: Handle) -> i32 {
+        // No call below writes the front's cache (the platform and bridge bindings only read),
+        // so the original's two reads of `gcache.cached_max_track_speed` share this one.
+        let cached_max_track_speed = i32::from(this.vehicle().gcache().cached_max_track_speed());
         let mut max_speed = if self.train_acceleration_model() == AccelerationModel::AM_ORIGINAL {
-            i32::from(read_field!(
-                this.vehicle().ground_cache(),
-                cached_max_track_speed
-            ))
+            cached_max_track_speed
         } else {
             i32::from(this.cached_max_curve_speed())
         };
@@ -1378,10 +1373,7 @@ impl Game<'_> {
         }
 
         max_speed = max_speed.min(i32::from(this.vehicle().current_order().max_speed()));
-        max_speed.min(i32::from(read_field!(
-            this.vehicle().ground_cache(),
-            cached_max_track_speed
-        )))
+        max_speed.min(cached_max_track_speed)
     }
 
     /// `MarkTrainAsStuck`: mark a train as stuck and stop it if it isn't stopped right now.
@@ -2005,8 +1997,9 @@ fn is_train(v: VehicleRef) -> bool {
 pub(crate) fn update_acceleration(this: Handle) {
     native_assert!(this.is_front_engine() || this.is_free_wagon());
 
-    let power: u32 = read_field!(this.vehicle().ground_cache(), cached_power);
-    let weight: u32 = read_field!(this.vehicle().ground_cache(), cached_weight);
+    let gcache = this.vehicle().gcache();
+    let power: u32 = gcache.cached_power();
+    let weight: u32 = gcache.cached_weight();
     native_assert!(weight != 0);
     // Clamp(int, int, int): the uint product converts to int first.
     let acceleration = crate::math::clamp((power / weight).wrapping_mul(4) as i32, 1, 255);
@@ -2273,7 +2266,7 @@ impl Game<'_> {
         }
 
         /* if the train got no power, then keep it in the depot */
-        if read_field!(v.vehicle().ground_cache(), cached_power) == 0 {
+        if v.vehicle().gcache().cached_power() == 0 {
             v.vehicle()
                 .set_vehstatus(v.vehicle().vehstatus().set(VehState::Stopped));
             set_window_dirty(
@@ -2528,7 +2521,7 @@ impl Game<'_> {
             );
         } else {
             let spd = cur_speed.wrapping_add(u16::from(asp.z_down));
-            if spd <= read_field!(v.vehicle().ground_cache(), cached_max_track_speed) {
+            if spd <= v.vehicle().gcache().cached_max_track_speed() {
                 v.vehicle().set_cur_speed(spd);
             }
         }

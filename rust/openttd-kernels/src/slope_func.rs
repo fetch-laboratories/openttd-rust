@@ -12,7 +12,7 @@
 pub use crate::slope_type::*;
 
 use crate::direction_type::{Axis, DiagDirection};
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::native_assert;
 
 /// `IsValidCorner`: rangecheck for `Corner` enumeration.
 #[must_use]
@@ -54,7 +54,7 @@ pub fn get_halftile_slope_corner(s: Slope) -> Corner {
 /// slope is a slope with raised corner which aren't raised in the given
 /// slope. The slope must be neither steep nor a halftile slope.
 pub fn complement_slope(s: Slope) -> Slope {
-    native_check!(!(is_steep_slope(s) || is_halftile_slope(s)));
+    native_assert!(!(is_steep_slope(s) || is_halftile_slope(s)));
     s ^ Slope::SLOPE_ELEVATED
 }
 /// `IsSlopeWithOneCornerRaised`: tests if a specific slope has exactly one corner raised.
@@ -64,7 +64,7 @@ pub fn is_slope_with_one_corner_raised(s: Slope) -> bool {
 }
 /// `SlopeWithOneCornerRaised`: returns the slope with a specific corner raised.
 pub fn slope_with_one_corner_raised(corner: Corner) -> Slope {
-    native_check!(is_valid_corner(corner));
+    native_assert!(is_valid_corner(corner));
     Slope::from_underlying((1_u32.wrapping_shl(u32::from(corner.to_underlying())) & 0xff) as u8)
 }
 /// `HasSlopeHighestCorner`: tests if a slope has a highest corner (i.e. one
@@ -186,7 +186,7 @@ pub fn inclined_foundation(axis: Axis) -> Foundation {
 /// `HalftileFoundation`: returns the halftile foundation for single
 /// horizontal/vertical track.
 pub fn halftile_foundation(corner: Corner) -> Foundation {
-    native_check!(is_valid_corner(corner));
+    native_assert!(is_valid_corner(corner));
     Foundation::from_underlying(
         Foundation::FOUNDATION_HALFTILE_W
             .to_underlying()
@@ -196,7 +196,7 @@ pub fn halftile_foundation(corner: Corner) -> Foundation {
 /// `SpecialRailFoundation`: returns the special rail foundation for single
 /// horizontal/vertical track.
 pub fn special_rail_foundation(corner: Corner) -> Foundation {
-    native_check!(is_valid_corner(corner));
+    native_assert!(is_valid_corner(corner));
     Foundation::from_underlying(
         Foundation::FOUNDATION_RAIL_W
             .to_underlying()

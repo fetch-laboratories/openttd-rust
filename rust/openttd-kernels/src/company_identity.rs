@@ -367,7 +367,7 @@ pub(crate) fn generate_company_name(s: &Services, c: *mut OpenTTDCompany) {
             STR_NEWS_COMPANY_LAUNCH_DESCRIPTION,
             &[
                 StringParameterData::String(&company_name),
-                Integer(u64::from((s.authority.town_index)(t))),
+                Integer(u64::from(s.authority.index(t).base())),
             ],
         );
         add_news_item(&AddNewsItemArgs {

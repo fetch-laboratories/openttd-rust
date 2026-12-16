@@ -578,11 +578,7 @@ mod tests {
         if crate::services_assert::isolate_test_check(NAME, fails) {
             return;
         }
-        crate::services_assert::bind_test_table(
-            fails,
-            crate::test_tables::SHARED.not_reached,
-            false,
-        );
+        crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         let mut visited = 0;
         tree(&[0, 3]).contained([5, 6], [5, 5], &corner, |_| visited += 1);
         assert_eq!(visited, 0);
@@ -631,7 +627,8 @@ mod tests {
         ) {
             return;
         }
-        crate::services_assert::bind_test_table(holds, not_reached, true);
+        crate::services_assert::bind_test_check(holds);
+        crate::services_assert::bind_test_table(not_reached, true);
         tree(&[0, 0]).nearest([0, 0], &corner);
         unreachable!("two equal candidates reach the unreachable binding");
     }

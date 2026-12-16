@@ -32,7 +32,7 @@ use crate::industry_type::IndustryID;
 use crate::industrytype::NativeVec;
 use crate::map_func::Map;
 use crate::services::Services;
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::station_service::Service;
 use crate::station_type::StationID;
 use crate::station_type::{
@@ -197,8 +197,8 @@ impl StationRect {
     pub fn after_remove_rect(&mut self, id: StationID, ta: TileArea, c: &Ctx<'_>) -> bool {
         let x = c.map.tile_x(ta.tile);
         let y = c.map.tile_y(ta.tile);
-        native_check!(self.pt_in_extended_rect(x as i32, y as i32, 0));
-        native_check!(self.pt_in_extended_rect(
+        native_assert!(self.pt_in_extended_rect(x as i32, y as i32, 0));
+        native_assert!(self.pt_in_extended_rect(
             (x + u32::from(ta.w)).wrapping_sub(1) as i32,
             (y + u32::from(ta.h)).wrapping_sub(1) as i32,
             0,
@@ -508,7 +508,7 @@ fn tile_catchment_radius(
     st: *mut BaseStation,
     c: &Ctx<'_>,
 ) -> u32 {
-    native_check!(world.is_tile_type(tile, TileType::MP_STATION));
+    native_assert!(world.is_tile_type(tile, TileType::MP_STATION));
     let kind = world.get_station_type(tile);
     if (c.c.modified_catchment)() {
         match kind {
@@ -573,7 +573,7 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
 fn catchment_rect(st: *mut BaseStation, state: *mut Service, c: &Ctx<'_>) -> StationRect {
     // SAFETY: Live owner; immediate copy.
     let r = unsafe { *rect(state) };
-    native_check!(!r.is_empty());
+    native_assert!(!r.is_empty());
     let radius = catchment_radius(st, c) as i32;
     /* Compute acceptance rectangle */
     StationRect {
@@ -1304,7 +1304,7 @@ pub(crate) fn get_platform_length_in_direction(
 ) -> u32 {
     let start_tile = tile;
     let mut length: u32 = 0;
-    native_check!(w.is_rail_station_tile(tile));
+    native_assert!(w.is_rail_station_tile(tile));
     native_check!(dir < crate::direction_type::DiagDirection::DIAGDIR_END);
 
     loop {

@@ -58,7 +58,7 @@ use crate::road::RoadTypeFlag;
 use crate::road_func::diag_dir_to_road_bits;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
 use crate::services::Services;
-use crate::services_assert::{native_assert, native_check};
+use crate::services_assert::native_assert;
 use crate::slope_func::{
     complement_slope, inclined_slope, is_slope_with_one_corner_raised, is_steep_slope,
 };
@@ -858,6 +858,12 @@ pub struct AuthorityServices {
     pub bulldozer: extern "C" fn() -> bool,
     pub town_index: extern "C" fn(*const crate::town_type::TownHandle) -> u16,
 }
+impl AuthorityServices {
+    /// `t->index` of the live town `town`.
+    pub(crate) fn index(&self, town: *const crate::town_type::TownHandle) -> TownID {
+        TownID::from_base((self.town_index)(town))
+    }
+}
 
 /// `_settings_game.difficulty.town_council_tolerance`, from the settings catalog.
 pub(crate) fn council_tolerance(s: &Services) -> u8 {
@@ -907,7 +913,7 @@ pub(crate) unsafe fn check_if_authority_allows_new_station(
         (c.error_param)(
             result,
             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-            u64::from((a.town_index)(town)),
+            u64::from(a.index(town).base()),
         );
     }
 }
@@ -1037,7 +1043,7 @@ pub(crate) unsafe fn check_for_town_rating_resolving(
         (c.error_param)(
             result,
             STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS.base(),
-            u64::from((a.town_index)(town)),
+            u64::from(a.index(town).base()),
         );
     } else {
         (c.zero)(result);
@@ -2724,10 +2730,8 @@ impl Engine<'_> {
         house: HouseID,
         c: HouseConstruction,
     ) {
-        native_check!(
-            self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile)
-                .success
-        );
+        let cc = self.cmd_landscape_clear(DC_EXECUTE_AUTO_NO_WATER, tile);
+        native_assert!(cc.success);
         let class = (self.leaves.house_class)(house);
         // SAFETY: Entry resolved the live town once. Count borrows end here,
         // before map writes or callbacks can reenter and mutate the owner.
@@ -5296,8 +5300,11 @@ mod protocol_tests {
     }
 
     /// The fixture's 64x64 map: flat, empty clear ground, installed for this thread from
-    /// mutable pointers, since the fixture writes its centre road into it.
-    fn fixture_map() -> (
+    /// mutable pointers, since the fixture writes its centre road into it. Its readers
+    /// assert where `assertions` is set.
+    fn fixture_map(
+        assertions: bool,
+    ) -> (
         Vec<crate::map_func::BaseTileLayout>,
         Vec<crate::map_func::ExtendedTileLayout>,
     ) {
@@ -5324,7 +5331,7 @@ mod protocol_tests {
                 base: base.as_mut_ptr().cast_const(),
                 extended: extended.as_mut_ptr().cast_const(),
                 count: 4096,
-                assertions: true,
+                assertions,
             },
             6,
         );
@@ -5877,6 +5884,31 @@ mod protocol_tests {
 
     #[test]
     fn protocol_matches_fixture_checks() {
+        protocol_checks(true);
+    }
+
+    /// A build without assertions runs the same protocol to the same state: in particular
+    /// `ClearMakeHouseTile` executes its `CMD_LANDSCAPE_CLEAR` before, not inside, the
+    /// assertion of its success, so `check_placement` still sees the four clears.
+    #[test]
+    fn protocol_matches_fixture_checks_without_assertions() {
+        if crate::services_assert::isolate_test_check(
+            "town::protocol_tests::protocol_matches_fixture_checks_without_assertions",
+            evaluated_and_failed,
+        ) {
+            return;
+        }
+        protocol_checks(false);
+    }
+
+    /// The failure entry of a build without assertions, where none may be evaluated.
+    extern "C" fn evaluated_and_failed(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+        panic!("an assertion was evaluated and failed");
+    }
+
+    /// The fixture's protocol checks in order, each from the state the previous left, with the
+    /// map and, where `assertions` is unset, the process-wide policy asserting as it says.
+    fn protocol_checks(assertions: bool) {
         let _temp_store = crate::newgrf_spritegroup::temp_store_lock();
         let _guard = super::tests::GLOBAL_LOCK.lock().unwrap();
         // Commands the protocol reaches run nested, without the top-level money steps.
@@ -5901,7 +5933,10 @@ mod protocol_tests {
             saved
         };
         // The tile arrays stay allocated until the test ends.
-        let _map = fixture_map();
+        let _map = fixture_map(assertions);
+        if !assertions {
+            crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
+        }
         let owner = fixture_owner();
         let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
         install_water(regions);

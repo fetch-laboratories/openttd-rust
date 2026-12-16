@@ -3,7 +3,7 @@
 #![allow(unsafe_code)]
 use crate::industry::tile::ShellHandle;
 use crate::industry_type::{IndustryGfx, IndustryID, IndustryType};
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::{TileIndex, TileType};
 
 /// `GetIndustryIndex`: get the industry ID of the given tile, including its tile-type
@@ -48,7 +48,7 @@ pub(crate) fn get_industry_type(
     get: extern "C" fn(IndustryID) -> *mut ShellHandle,
     owner: extern "C" fn(*mut ShellHandle) -> *mut crate::industry::Industry,
 ) -> IndustryType {
-    native_check!(m.read(tile) == TileType::MP_INDUSTRY);
+    native_assert!(m.read(tile) == TileType::MP_INDUSTRY);
     let ind = get_industry_by_tile(m, tile, get);
     native_check!(!ind.is_null());
     crate::industry::industry_type(owner(ind))

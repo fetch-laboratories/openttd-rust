@@ -16,7 +16,7 @@ use crate::direction_func::{
     change_diag_dir, dir_to_diag_dir, is_valid_axis, is_valid_diag_direction, is_valid_direction,
 };
 use crate::direction_type::{Axis, DiagDirDiff, DiagDirection, Direction};
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::slope_func::{is_valid_corner, remove_halftile_slope};
 use crate::slope_type::{Corner, Slope};
 use crate::track_type::{Track, TrackBits, TrackStatus, Trackdir, TrackdirBits};
@@ -58,7 +58,7 @@ pub fn is_valid_trackdir(trackdir: Trackdir) -> bool {
 /// `AxisToTrack`: convert an Axis to the corresponding Track. `AXIS_X` -> `TRACK_X`,
 /// `AXIS_Y` -> `TRACK_Y`. Uses the fact that they share the same internal encoding.
 pub fn axis_to_track(a: Axis) -> Track {
-    native_check!(is_valid_axis(a));
+    native_assert!(is_valid_axis(a));
     Track::from_underlying(a.to_underlying())
 }
 
@@ -68,7 +68,7 @@ pub fn axis_to_track(a: Axis) -> Track {
     reason = "TrackToTrackBits' (TrackBits) cast of the promoted shift"
 )]
 pub fn track_to_track_bits(track: Track) -> TrackBits {
-    native_check!(is_valid_track(track));
+    native_assert!(is_valid_track(track));
     TrackBits::from_underlying(1_u32.wrapping_shl(u32::from(track.to_underlying())) as u8)
 }
 
@@ -87,7 +87,7 @@ pub fn corner_to_track_bits(corner: Corner) -> TrackBits {
         TrackBits::TRACK_BIT_RIGHT,
         TrackBits::TRACK_BIT_UPPER,
     ];
-    native_check!(is_valid_corner(corner));
+    native_assert!(is_valid_corner(corner));
     CORNER_TO_TRACKBITS[usize::from(corner.to_underlying())]
 }
 
@@ -97,7 +97,7 @@ pub fn corner_to_track_bits(corner: Corner) -> TrackBits {
     reason = "TrackdirToTrackdirBits' (TrackdirBits) cast of the promoted shift"
 )]
 pub fn trackdir_to_trackdir_bits(trackdir: Trackdir) -> TrackdirBits {
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     TrackdirBits::from_underlying(1_u32.wrapping_shl(u32::from(trackdir.to_underlying())) as u16)
 }
 
@@ -109,12 +109,11 @@ pub fn trackdir_to_trackdir_bits(trackdir: Trackdir) -> TrackdirBits {
 /// possible tracks on a tile until the parameter becomes `TRACK_BIT_NONE`.
 pub fn remove_first_track(tracks: &mut TrackBits) -> Track {
     if *tracks != TrackBits::TRACK_BIT_NONE {
-        native_check!(*tracks & !TrackBits::TRACK_BIT_MASK == TrackBits::TRACK_BIT_NONE);
+        native_assert!(*tracks & !TrackBits::TRACK_BIT_MASK == TrackBits::TRACK_BIT_NONE);
         let first = Track::from_underlying(find_first_bit(u64::from(tracks.to_underlying())));
-        *tracks = TrackBits::from_underlying(clr_bit8(
-            &mut tracks.to_underlying(),
-            first.to_underlying(),
-        ));
+        let mut remaining = tracks.to_underlying();
+        clr_bit8(&mut remaining, first.to_underlying());
+        *tracks = TrackBits::from_underlying(remaining);
         return first;
     }
     Track::INVALID_TRACK
@@ -131,14 +130,13 @@ pub fn remove_first_trackdir(trackdirs: &mut TrackdirBits) -> Trackdir {
     if *trackdirs != TrackdirBits::TRACKDIR_BIT_NONE
         && *trackdirs != TrackdirBits::INVALID_TRACKDIR_BIT
     {
-        native_check!(
+        native_assert!(
             *trackdirs & !TrackdirBits::TRACKDIR_BIT_MASK == TrackdirBits::TRACKDIR_BIT_NONE
         );
         let first = Trackdir::from_underlying(find_first_bit(u64::from(trackdirs.to_underlying())));
-        *trackdirs = TrackdirBits::from_underlying(clr_bit16(
-            &mut trackdirs.to_underlying(),
-            first.to_underlying(),
-        ));
+        let mut remaining = trackdirs.to_underlying();
+        clr_bit16(&mut remaining, first.to_underlying());
+        *trackdirs = TrackdirBits::from_underlying(remaining);
         return first;
     }
     Trackdir::INVALID_TRACKDIR
@@ -161,7 +159,7 @@ pub fn find_first_track(tracks: TrackBits) -> Track {
 /// `TRACK_LOWER` -> `TRACK_UPPER` and vice versa, likewise for left/right.
 /// `TRACK_X` is mapped to `TRACK_Y` and reversed.
 pub fn track_to_opposite_track(t: Track) -> Track {
-    native_check!(is_valid_track(t));
+    native_assert!(is_valid_track(t));
     Track::from_underlying(t.to_underlying() ^ 1)
 }
 
@@ -170,7 +168,7 @@ pub fn track_to_opposite_track(t: Track) -> Track {
 /// This function converts a `TrackBits` value to a Track value. As it is not possible to
 /// convert two or more tracks to one track the parameter must contain only one track.
 pub fn track_bits_to_track(tracks: TrackBits) -> Track {
-    native_check!(
+    native_assert!(
         tracks != TrackBits::TRACK_BIT_NONE
             && TrackBits::from_underlying(kill_first_bit(
                 (tracks & TrackBits::TRACK_BIT_MASK).to_underlying(),
@@ -205,7 +203,7 @@ pub fn find_first_trackdir(trackdirs: TrackdirBits) -> Trackdir {
 /// Returns the reverse trackdir of a Trackdir value. The reverse trackdir is the same track
 /// with the other direction on it.
 pub fn reverse_trackdir(trackdir: Trackdir) -> Trackdir {
-    native_check!(is_valid_trackdir_for_road_vehicle(trackdir));
+    native_assert!(is_valid_trackdir_for_road_vehicle(trackdir));
     Trackdir::from_underlying(trackdir.to_underlying() ^ 8)
 }
 
@@ -214,7 +212,7 @@ pub fn reverse_trackdir(trackdir: Trackdir) -> Trackdir {
 /// This function filters the Track which is used in the Trackdir value and returns it as a
 /// Track value.
 pub fn trackdir_to_track(trackdir: Trackdir) -> Track {
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     Track::from_underlying(trackdir.to_underlying() & 0x7)
 }
 
@@ -224,7 +222,7 @@ pub fn trackdir_to_track(trackdir: Trackdir) -> Track {
 /// NE and S. Note that the actual implementation is quite futile, but this might change in
 /// the future.
 pub fn track_to_trackdir(track: Track) -> Trackdir {
-    native_check!(is_valid_track(track));
+    native_assert!(is_valid_track(track));
     Trackdir::from_underlying(track.to_underlying())
 }
 
@@ -258,13 +256,13 @@ pub const fn track_bits_to_trackdir_bits(bits: TrackBits) -> TrackdirBits {
 
 /// `HasTrack`: checks whether a `TrackBits` has a given Track.
 pub fn has_track(tracks: TrackBits, track: Track) -> bool {
-    native_check!(is_valid_track(track));
+    native_assert!(is_valid_track(track));
     has_bit(tracks.to_underlying(), track.to_underlying())
 }
 
 /// `HasTrackdir`: checks whether a `TrackdirBits` has a given Trackdir.
 pub fn has_trackdir(trackdirs: TrackdirBits, trackdir: Trackdir) -> bool {
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     has_bit(trackdirs.to_underlying(), trackdir.to_underlying())
 }
 
@@ -331,7 +329,7 @@ pub fn next_trackdir(trackdir: Trackdir) -> Trackdir {
         Trackdir::from_underlying(0),
         Trackdir::from_underlying(0),
     ];
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     NEXT_TRACKDIR[usize::from(trackdir.to_underlying())]
 }
 
@@ -350,7 +348,7 @@ pub fn track_crosses_tracks(track: Track) -> TrackBits {
         TrackBits::TRACK_BIT_HORZ, // TRACK_LEFT
         TrackBits::TRACK_BIT_HORZ, // TRACK_RIGHT
     ];
-    native_check!(is_valid_track(track));
+    native_assert!(is_valid_track(track));
     TRACK_CROSSES_TRACKS[usize::from(track.to_underlying())]
 }
 
@@ -382,7 +380,7 @@ pub fn trackdir_to_exitdir(trackdir: Trackdir) -> DiagDirection {
         DiagDirection::from_underlying(0),
         DiagDirection::from_underlying(0),
     ];
-    native_check!(is_valid_trackdir_for_road_vehicle(trackdir));
+    native_assert!(is_valid_trackdir_for_road_vehicle(trackdir));
     TRACKDIR_TO_EXITDIR[usize::from(trackdir.to_underlying())]
 }
 
@@ -409,8 +407,8 @@ pub fn track_enterdir_to_trackdir(track: Track, diagdir: DiagDirection) -> Track
         [Trackdir::TRACKDIR_LEFT_N, Trackdir::TRACKDIR_LEFT_S, I, I],
         [I, I, Trackdir::TRACKDIR_RIGHT_S, Trackdir::TRACKDIR_RIGHT_N],
     ];
-    native_check!(is_valid_track(track));
-    native_check!(is_valid_diag_direction(diagdir));
+    native_assert!(is_valid_track(track));
+    native_assert!(is_valid_diag_direction(diagdir));
     TRACK_ENTERDIR_TO_TRACKDIR[usize::from(track.to_underlying())]
         [usize::from(diagdir.to_underlying())]
 }
@@ -483,8 +481,8 @@ pub fn track_direction_to_trackdir(track: Track, dir: Direction) -> Trackdir {
             I,
         ],
     ];
-    native_check!(is_valid_track(track));
-    native_check!(is_valid_direction(dir));
+    native_assert!(is_valid_track(track));
+    native_assert!(is_valid_direction(dir));
     TRACK_DIRECTION_TO_TRACKDIR[usize::from(track.to_underlying())]
         [usize::from(dir.to_underlying())]
 }
@@ -492,14 +490,14 @@ pub fn track_direction_to_trackdir(track: Track, dir: Direction) -> Trackdir {
 /// `DiagDirToDiagTrack`: maps a (4-way) direction to the diagonal track incidating with
 /// that diagdir.
 pub fn diag_dir_to_diag_track(diagdir: DiagDirection) -> Track {
-    native_check!(is_valid_diag_direction(diagdir));
+    native_assert!(is_valid_diag_direction(diagdir));
     Track::from_underlying(diagdir.to_underlying() & 1)
 }
 
 /// `DiagDirToDiagTrackBits`: maps a (4-way) direction to the diagonal track bits
 /// incidating with that diagdir.
 pub fn diag_dir_to_diag_track_bits(diagdir: DiagDirection) -> TrackBits {
-    native_check!(is_valid_diag_direction(diagdir));
+    native_assert!(is_valid_diag_direction(diagdir));
     track_to_track_bits(diag_dir_to_diag_track(diagdir))
 }
 
@@ -513,7 +511,7 @@ pub fn diag_dir_to_diag_trackdir(diagdir: DiagDirection) -> Trackdir {
         Trackdir::TRACKDIR_X_SW,
         Trackdir::TRACKDIR_Y_NW,
     ];
-    native_check!(is_valid_diag_direction(diagdir));
+    native_assert!(is_valid_diag_direction(diagdir));
     DIR_TO_DIAG_TRACKDIR[usize::from(diagdir.to_underlying())]
 }
 
@@ -542,7 +540,7 @@ const EXITDIR_REACHES_TRACKDIRS: [TrackdirBits;
 /// This will obviously include 90 degree turns, since no information is available about the
 /// exact angle of entering.
 pub fn diagdir_reaches_trackdirs(diagdir: DiagDirection) -> TrackdirBits {
-    native_check!(is_valid_diag_direction(diagdir));
+    native_assert!(is_valid_diag_direction(diagdir));
     EXITDIR_REACHES_TRACKDIRS[usize::from(diagdir.to_underlying())]
 }
 
@@ -558,7 +556,7 @@ pub fn diagdir_reaches_tracks(diagdir: DiagDirection) -> TrackBits {
 /// `TrackdirReachesTrackdirs`: maps a trackdir to the trackdirs that can be reached from it
 /// (ie, when entering the next tile). This will include 90 degree turns!
 pub fn trackdir_reaches_trackdirs(trackdir: Trackdir) -> TrackdirBits {
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     /* Note that there is no direct table for this function (there used to be),
      * but it uses two simpler tables to achieve the result */
     EXITDIR_REACHES_TRACKDIRS[usize::from(trackdir_to_exitdir(trackdir).to_underlying())]
@@ -595,19 +593,19 @@ pub fn trackdir_crosses_trackdirs(trackdir: Trackdir) -> TrackdirBits {
             .union(B::TRACKDIR_BIT_LOWER_W)
             .union(B::TRACKDIR_BIT_LOWER_E), // TRACK_RIGHT
     ];
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     TRACK_CROSSES_TRACKDIRS[usize::from(trackdir_to_track(trackdir).to_underlying())]
 }
 
 /// `IsDiagonalTrack`: checks if a given Track is diagonal.
 pub fn is_diagonal_track(track: Track) -> bool {
-    native_check!(is_valid_track(track));
+    native_assert!(is_valid_track(track));
     track == Track::TRACK_X || track == Track::TRACK_Y
 }
 
 /// `IsDiagonalTrackdir`: checks if a given Trackdir is diagonal.
 pub fn is_diagonal_trackdir(trackdir: Trackdir) -> bool {
-    native_check!(is_valid_trackdir(trackdir));
+    native_assert!(is_valid_trackdir(trackdir));
     is_diagonal_track(trackdir_to_track(trackdir))
 }
 
@@ -639,13 +637,13 @@ pub fn track_overlaps_tracks(tracks: TrackBits, track: Track) -> bool {
 
 /// `IsReversingRoadTrackdir`: checks whether the trackdir means that we are reversing.
 pub fn is_reversing_road_trackdir(dir: Trackdir) -> bool {
-    native_check!(is_valid_trackdir_for_road_vehicle(dir));
+    native_assert!(is_valid_trackdir_for_road_vehicle(dir));
     (dir.to_underlying() & 0x07) >= 6
 }
 
 /// `IsStraightRoadTrackdir`: checks whether the given trackdir is a straight road.
 pub fn is_straight_road_trackdir(dir: Trackdir) -> bool {
-    native_check!(is_valid_trackdir_for_road_vehicle(dir));
+    native_assert!(is_valid_trackdir_for_road_vehicle(dir));
     (dir.to_underlying() & 0x06) == 0
 }
 
@@ -689,7 +687,7 @@ pub fn is_uphill_trackdir(slope: Slope, dir: Trackdir) -> bool {
         B::TRACKDIR_BIT_X_NE.union(B::TRACKDIR_BIT_Y_NW), // 29 SLOPE_STEEP_N -> inclined for diagonal track
         B::TRACKDIR_BIT_X_NE.union(B::TRACKDIR_BIT_Y_SE), // 30 SLOPE_STEEP_E -> inclined for diagonal track
     ];
-    native_check!(is_valid_trackdir_for_road_vehicle(dir));
+    native_assert!(is_valid_trackdir_for_road_vehicle(dir));
     has_bit(
         UPHILL_TRACKDIRS[usize::from(remove_halftile_slope(slope).to_underlying())].to_underlying(),
         dir.to_underlying(),
@@ -928,6 +926,62 @@ mod tests {
         );
     }
 
+    /// The first failure each helper with a nested assertion reports is its own: this file,
+    /// its own predicate, and not the line the nested helper reports alone on the same input.
+    #[test]
+    fn a_helper_reports_its_own_assertion_before_its_callee() {
+        if crate::services_assert::isolate_test_record(
+            "track_func::tests::a_helper_reports_its_own_assertion_before_its_callee",
+        ) {
+            return;
+        }
+        let first = |f: &dyn Fn()| {
+            crate::services_assert::clear_failures();
+            f();
+            crate::services_assert::failures().into_iter().next()
+        };
+        // Trackdir 16 fails `IsValidTrackdir` in `TrackdirCrossesTrackdirs` and again in
+        // `TrackdirToTrack`, whose track 0 the table read takes.
+        let td16 = Trackdir::from_underlying(16);
+        let rvrev = Trackdir::TRACKDIR_RVREV_NE;
+        let check = |name: &str, outer: &dyn Fn(), nested: &dyn Fn()| {
+            let site = first(outer).unwrap_or_else(|| panic!("{name} reports no failure"));
+            assert!(site.file.ends_with("track_func.rs"), "{name}: {site:?}");
+            assert_eq!(site.expression, "is_valid_trackdir(trackdir)", "{name}");
+            if let Some(inner) = first(nested) {
+                assert_ne!(site.line, inner.line, "{name}: the callee's site");
+            }
+        };
+        check(
+            "trackdir_crosses_trackdirs",
+            &|| {
+                let _ = trackdir_crosses_trackdirs(td16);
+            },
+            &|| {
+                let _ = trackdir_to_track(td16);
+            },
+        );
+        check(
+            "is_diagonal_trackdir",
+            &|| {
+                let _ = is_diagonal_trackdir(rvrev);
+            },
+            &|| {
+                let _ = trackdir_to_track(rvrev);
+            },
+        );
+        // `TrackdirToExitdir` takes the road reversal, so only the outer site fails.
+        check(
+            "trackdir_reaches_trackdirs",
+            &|| {
+                let _ = trackdir_reaches_trackdirs(rvrev);
+            },
+            &|| {
+                let _ = trackdir_to_exitdir(rvrev);
+            },
+        );
+    }
+
     #[test]
     fn diagdir_reaches_follow_the_original_table_and_assert_the_direction() {
         if crate::services_assert::isolate_test_record(
@@ -1135,6 +1189,43 @@ mod tests {
         track_direction_to_trackdir_stops_at_its_direction_assertion: track_direction_to_trackdir(Track::from_underlying(0), Direction::from_underlying(8));
         track_enterdir_to_trackdir_stops_at_its_track_assertion: track_enterdir_to_trackdir(Track::INVALID_TRACK, DiagDirection::from_underlying(0));
         track_enterdir_to_trackdir_stops_at_its_direction_assertion: track_enterdir_to_trackdir(Track::TRACK_X, DiagDirection::INVALID_DIAGDIR);
-        trackdir_reaches_trackdirs_stops_at_its_assertion: trackdir_reaches_trackdirs(Trackdir::INVALID_TRACKDIR);
+    }
+
+    /// On `INVALID_TRACKDIR`, which `TrackdirReachesTrackdirs` and `TrackdirToExitdir` both
+    /// reject, the first failure is the outer site, before the inner helper or the table
+    /// lookup: the line the road reversal, which only the outer guard rejects, reports there.
+    #[test]
+    fn trackdir_reaches_trackdirs_stops_at_its_own_assertion_first() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        const EXIT: i32 = 88;
+        const MARKER: &str = "track_func test: the outer site failed first";
+        static OUTER: AtomicU32 = AtomicU32::new(0);
+        extern "C" fn remember(_: *const u8, _: usize, _: *const u8, _: usize, line: u32) {
+            OUTER.store(line, Ordering::SeqCst);
+        }
+        extern "C" fn stop(_: *const u8, _: usize, _: *const u8, _: usize, line: u32) {
+            if line == OUTER.load(Ordering::SeqCst) {
+                eprintln!("{MARKER}");
+                std::process::exit(EXIT);
+            }
+            std::process::exit(EXIT + 1);
+        }
+        if crate::services_assert::isolate_test_ends(
+            "track_func::tests::trackdir_reaches_trackdirs_stops_at_its_own_assertion_first",
+            EXIT,
+            MARKER,
+        ) {
+            return;
+        }
+        crate::services_assert::bind_test_check(remember);
+        let _ = trackdir_reaches_trackdirs(Trackdir::TRACKDIR_RVREV_NE);
+        assert_ne!(
+            OUTER.load(Ordering::SeqCst),
+            0,
+            "the outer guard rejects the reversal"
+        );
+        crate::services_assert::bind_test_check(stop);
+        let _ = trackdir_reaches_trackdirs(Trackdir::INVALID_TRACKDIR);
+        unreachable!("an invalid trackdir fails an assertion");
     }
 }

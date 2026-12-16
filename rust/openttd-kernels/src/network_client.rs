@@ -14,7 +14,7 @@ use crate::network_socket as socket;
 use crate::network_type::{ClientID, NetworkAction, NetworkErrorCode, NetworkRecvStatus};
 use crate::openttd::{GameMode, SwitchMode};
 use crate::packet::{self, State as PacketState};
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_encoded_string;
 use crate::strings_type::{EncodedString, StringID, StringParameterData};
@@ -918,7 +918,7 @@ pub(crate) fn close_connection(
         return status;
     }
 
-    native_check!((f.tcp.valid)(socket::tcp(game)));
+    native_assert!((f.tcp.valid)(socket::tcp(game)));
 
     if !crate::network_frame::socket_has_quit(f, game) {
         debug!(

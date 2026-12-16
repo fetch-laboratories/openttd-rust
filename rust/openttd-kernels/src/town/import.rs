@@ -4,7 +4,7 @@
 //! each feature's typed extraction stay native; Rust asks for one feature at a
 //! time, so a malformed later feature leaves earlier towns founded and unexpanded.
 use super::State;
-use super::founding::{FoundingServices, Tile, TownLayout, TownSize};
+use super::founding::{FoundingServices, TownLayout, TownSize};
 use crate::company_type::CompanyID;
 use crate::error::{WarningLevel, show_error_message};
 use crate::heightmap::HeightmapRotation;
@@ -47,19 +47,19 @@ pub const FEATURE_NAMED_MALFORMED: u8 = 3;
 
 #[repr(C)]
 pub struct ImportServices {
-    pub shared: *const Services,
+    /// `Command<CMD_EXPAND_TOWN>::Post`.
+    pub expand: extern "C" fn(u16, u32, u8),
+    pub feature: extern "C" fn(*mut Frame, usize, *mut Feature) -> u8,
+    /// `Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...)`, returning the town ID.
+    pub found: extern "C" fn(*const Frame, u32, TownSize, bool, TownLayout, bool, u32) -> u16,
     pub founding: *const FoundingServices,
     /// Read and parse `_file_to_saveload`; false for any file, parse or non-array failure.
     pub load: extern "C" fn(*mut Frame) -> bool,
-    pub feature: extern "C" fn(*mut Frame, usize, *mut Feature) -> u8,
     /// The current feature's `name`, which the frame keeps until the next feature call.
     pub name: extern "C" fn(*const Frame) -> crate::services::ByteSpan,
-    /// `Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...)`, returning the town ID.
-    pub found: extern "C" fn(*const Frame, Tile, TownSize, bool, TownLayout, bool, u32) -> TownID,
     /// `Command<CMD_PLACE_SIGN>::Post`.
-    pub place_sign: extern "C" fn(Tile, *const Frame),
-    /// `Command<CMD_EXPAND_TOWN>::Post`.
-    pub expand: extern "C" fn(TownID, u32, u8),
+    pub place_sign: extern "C" fn(u32, *const Frame),
+    pub shared: *const Services,
 }
 
 impl ImportServices {
@@ -154,15 +154,15 @@ impl ImportServices {
         // The target might be on water, blocked somehow, or on a steep slope that can't be terraformed by the founding command.
         while !spiral.is_end() {
             let tile = map.tile_xy(spiral.x, spiral.y);
-            town_id = (self.found)(
+            town_id = TownID::from_base((self.found)(
                 frame,
-                tile,
+                tile.base(),
                 TownSize::TSZ_SMALL,
                 feature.city,
                 layout,
                 false,
                 0,
-            );
+            ));
             // Check if the command succeeded.
             if town_id != TownID::INVALID {
                 break;
@@ -221,7 +221,7 @@ impl ImportServices {
             if town_id == TownID::INVALID {
                 // If we still fail to found the town, we'll create a sign at the intended location and tell the player how many towns we failed to create in an error message.
                 // This allows the player to diagnose a heightmap misalignment, if towns end up in the sea, or place towns manually, if in rough terrain.
-                (self.place_sign)(target_tile, frame);
+                (self.place_sign)(target_tile.base(), frame);
                 failed_towns = failed_towns.wrapping_add(1);
                 continue;
             }
@@ -260,7 +260,7 @@ impl ImportServices {
                 // SAFETY: The founded town's owner lives through expansion; each read ends before Post.
                 let before = unsafe { super::num_houses(state) };
                 (self.expand)(
-                    town_id,
+                    town_id.base(),
                     HOUSES_TO_GROW,
                     (TownExpandMode::Buildings | TownExpandMode::Roads).base(),
                 );
@@ -296,5 +296,5 @@ pub unsafe extern "C" fn openttd_rust_load_town_data(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTownDataFeature" ["genworld"] => Feature { population, x, y, city, };
-    "OpenTTDTownDataServices" ["genworld"] => ImportServices { shared, founding, load, feature, name, found, place_sign, expand, };
+    "OpenTTDTownDataServices" ["genworld"] => ImportServices { expand, feature, found, founding, load, name, place_sign, shared, };
 }

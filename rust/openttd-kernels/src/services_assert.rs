@@ -24,10 +24,15 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 ///
 /// # Safety
 /// Each pointer addresses its length of initialized bytes, readable for the call; `report`
-/// passes the `static` text of a [`Site`] or of a caller's `Location`. This is the whole
-/// contract: an entry may require nothing more of its arguments (no terminating NUL, no
-/// lifetime past the call), so every binder, safe or not, may publish any `Failed`.
+/// passes the `static` text of a [`Site`] or of a caller's `Location`. An entry may require
+/// nothing more of its arguments (no terminating NUL, no lifetime past the call). A binder
+/// that publishes a `Failed` it is given relies on its caller for that, so only the native
+/// export does; a safe test binder takes a [`Check`], which can require nothing at all.
 pub type Failed = unsafe extern "C" fn(*const u8, usize, *const u8, usize, u32);
+/// A failure entry a Rust test binds: a safe function, which reads none of its arguments'
+/// bytes, or reads them only as safe code can.
+#[cfg(test)]
+pub(crate) type Check = extern "C" fn(*const u8, usize, *const u8, usize, u32);
 /// The native `NOT_REACHED` at a Rust site: the file as pointer and length, and the line.
 pub type NotReached = extern "C" fn(*const u8, usize, u32);
 
@@ -82,8 +87,21 @@ pub unsafe extern "C" fn openttd_rust_assert_bind(
     reason = "Publishes a table whose raw map pointer a unit test's asserting() reads"
 )]
 unsafe fn bind(failed: Failed, shared: &'static crate::services::Services) {
-    SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
+    // SAFETY: This function's contract is `publish_shared`'s.
+    unsafe { publish_shared(shared) };
     bind_failed(failed);
+}
+
+/// Publish `shared` as the process's shared table, leaving the failure entry.
+///
+/// # Safety
+/// As [`bind`]'s.
+#[allow(
+    unsafe_code,
+    reason = "Publishes a table whose raw map pointer a unit test's asserting() reads"
+)]
+unsafe fn publish_shared(shared: &'static crate::services::Services) {
+    SHARED.store(std::ptr::from_ref(shared).cast_mut(), Ordering::Release);
 }
 
 /// Replace only the failure entry, preserving the fatal binding.
@@ -187,7 +205,6 @@ pub(crate) use native_assert;
 /// An `assert(EXPR)` whose predicate the Rust evaluates in every build: only a failure
 /// crosses, with this site, and the native entry applies the build's policy to it.
 /// - `native_check!(EXPR)` crosses on every failure;
-/// - `native_check!(POLICY => EXPR)` evaluates `EXPR`, then crosses only under `POLICY`;
 /// - `native_check!(in READER, EXPR)` is a map reader's check: it yields `None` where the
 ///   reader does not report, so that the caller probes or retries.
 macro_rules! native_check {
@@ -197,12 +214,6 @@ macro_rules! native_check {
             $crate::services_assert::assertion_site!($predicate),
         )
     };
-    ($policy:expr => $predicate:expr $(,)?) => {{
-        let holds = $predicate;
-        if $policy && !holds {
-            $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
-        }
-    }};
     ($predicate:expr $(,)?) => {
         if !($predicate) {
             $crate::services_assert::failed($crate::services_assert::assertion_site!($predicate));
@@ -277,7 +288,22 @@ fn require_isolated_child() {
 
 /// Replace only the failure entry for a Rust test; retain fatal dispatch.
 #[cfg(test)]
-pub(crate) fn bind_test_check(failed: Failed) {
+pub(crate) fn bind_test_check(failed: Check) {
+    require_isolated_child();
+    bind_failed(failed);
+}
+
+/// [`bind_test_check`] of [`record`], whose reads need [`Failed`]'s contract.
+///
+/// # Safety
+/// `failed` requires nothing of its arguments beyond [`Failed`]'s contract, which `report`
+/// meets.
+#[cfg(test)]
+#[allow(
+    unsafe_code,
+    reason = "publishes an entry whose caller vouches for its contract"
+)]
+unsafe fn bind_test_failed(failed: Failed) {
     require_isolated_child();
     bind_failed(failed);
 }
@@ -352,8 +378,13 @@ pub(crate) fn clear_failures() {
 
 /// Run a test in an isolated child that binds [`record`]; see [`isolate_test_check`].
 #[cfg(test)]
+#[allow(
+    unsafe_code,
+    reason = "binds `record`, which reads the text it is passed"
+)]
 pub(crate) fn isolate_test_record(name: &str) -> bool {
-    isolate_test_check(name, record)
+    // SAFETY: `record` reads each span as `Failed`'s contract allows, and nothing more.
+    isolate_test_with(name, || unsafe { bind_test_failed(record) })
 }
 
 /// Bind the assertion callback and the shared table for a Rust test. The binding
@@ -361,9 +392,10 @@ pub(crate) fn isolate_test_record(name: &str) -> bool {
 /// and every later `assert_with` reads `shared.map`, so the binder refuses a null map.
 ///
 /// # Safety
-/// `shared.map` points to valid map statics whose `assertions` flag is initialized at
-/// every assertion through the child process's last, and the test serializes any write
-/// to them against those reads.
+/// `failed` requires nothing of its arguments beyond [`Failed`]'s contract. `shared.map`
+/// points to valid map statics whose `assertions` flag is initialized at every assertion
+/// through the child process's last, and the test serializes any write to them against
+/// those reads.
 #[cfg(test)]
 #[allow(
     unsafe_code,
@@ -379,16 +411,16 @@ pub(crate) unsafe fn bind_test_policy(failed: Failed, shared: &'static crate::se
     unsafe { bind(failed, shared) };
 }
 
-/// Bind `failed` and a test shared table whose `NOT_REACHED` service is `not_reached` and whose
-/// map statics hold `assertions`: with it false, `assert_with` evaluates nothing, a Rust test's
-/// view of a build without assertions. The table and its statics are leaked for the rest of
-/// the process.
+/// Bind a test shared table whose `NOT_REACHED` service is `not_reached` and whose map statics
+/// hold `assertions`: with it false, `native_assert!` evaluates nothing, a Rust test's view of
+/// a build without assertions. The failure entry stays as the isolating spawn bound it. The
+/// table and its statics are leaked for the rest of the process.
 #[cfg(test)]
 #[allow(
     unsafe_code,
     reason = "Copies this thread's map statics into a leaked table that is never written"
 )]
-pub(crate) fn bind_test_table(failed: Failed, not_reached: NotReached, assertions: bool) {
+pub(crate) fn bind_test_table(not_reached: NotReached, assertions: bool) {
     let on = crate::map_func::fixture::statics();
     // SAFETY: This thread's fixture statics live for the thread.
     let statics = unsafe {
@@ -406,8 +438,9 @@ pub(crate) fn bind_test_table(failed: Failed, not_reached: NotReached, assertion
         not_reached,
         ..crate::test_tables::SHARED
     }));
+    require_isolated_child();
     // SAFETY: The leaked statics are never written, so every read sees `assertions` set.
-    unsafe { bind_test_policy(failed, shared) };
+    unsafe { publish_shared(shared) };
 }
 
 /// Run a test with its native assertion policy in a separate process, so binding
@@ -417,10 +450,16 @@ pub(crate) fn bind_test_table(failed: Failed, not_reached: NotReached, assertion
 /// libtest exits successfully when `name` matches no test, so the parent also
 /// reads the child's summary: a renamed test must fail, not pass having run nothing.
 #[cfg(test)]
-pub(crate) fn isolate_test_check(name: &str, failed: Failed) -> bool {
+pub(crate) fn isolate_test_check(name: &str, failed: Check) -> bool {
+    isolate_test_with(name, || bind_test_check(failed))
+}
+
+/// [`isolate_test_check`], whose child runs `bind`.
+#[cfg(test)]
+fn isolate_test_with(name: &str, bind: impl FnOnce()) -> bool {
     const CHILD: &str = "OPENTTD_ASSERT_TEST_CHILD";
     if std::env::var(CHILD).ok().as_deref() == Some(name) {
-        bind_test_check(failed);
+        bind();
         return false;
     }
     let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -637,7 +676,7 @@ mod tests {
         ) {
             return;
         }
-        super::bind_test_table(super::record, unused_not_reached, false);
+        super::bind_test_table(unused_not_reached, false);
         let evaluated = std::cell::Cell::new(0);
         let fails = || {
             evaluated.set(evaluated.get() + 1);
@@ -646,7 +685,7 @@ mod tests {
         native_assert!(fails());
         native_assert!(false => fails());
         assert_eq!((evaluated.get(), super::failure_count()), (0, 0));
-        super::bind_test_table(super::record, unused_not_reached, true);
+        super::bind_test_table(unused_not_reached, true);
         native_assert!(fails());
         native_assert!(true => fails());
         assert_eq!((evaluated.get(), super::failure_count()), (2, 2));
@@ -661,7 +700,7 @@ mod tests {
         ) {
             return;
         }
-        super::bind_test_table(super::record, unused_not_reached, false);
+        super::bind_test_table(unused_not_reached, false);
         let evaluated = std::cell::Cell::new(0);
         let holds = |value| {
             evaluated.set(evaluated.get() + 1);
@@ -693,13 +732,12 @@ mod tests {
         );
     }
 
-    /// Test 5: the gated forms. `native_check!(POLICY => EXPR)` evaluates with the gate off and
-    /// does not cross; `native_assert!(POLICY => EXPR)` does not evaluate. With the gate on,
-    /// both cross.
+    /// Test 5: the gated form. `native_assert!(POLICY => EXPR)` does not evaluate with the
+    /// gate off, and crosses with the gate on.
     #[test]
-    fn gated_forms_keep_their_evaluation_and_their_gate() {
+    fn gated_form_evaluates_only_under_its_gate() {
         if super::isolate_test_record(
-            "services_assert::tests::gated_forms_keep_their_evaluation_and_their_gate",
+            "services_assert::tests::gated_form_evaluates_only_under_its_gate",
         ) {
             return;
         }
@@ -708,13 +746,10 @@ mod tests {
             evaluated.set(evaluated.get() + 1);
             false
         };
-        native_check!(false => fails());
-        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
         native_assert!(false => fails());
-        assert_eq!((evaluated.get(), super::failure_count()), (1, 0));
-        native_check!(true => fails());
+        assert_eq!((evaluated.get(), super::failure_count()), (0, 0));
         native_assert!(true => fails());
-        assert_eq!((evaluated.get(), super::failure_count()), (3, 2));
+        assert_eq!((evaluated.get(), super::failure_count()), (1, 1));
     }
 
     /// `NOT_REACHED` reports its Rust caller's file and line to the bound slot (#997).
@@ -732,7 +767,7 @@ mod tests {
         ) {
             return;
         }
-        super::bind_test_table(super::record, write_not_reached, true);
+        super::bind_test_table(write_not_reached, true);
         super::not_reached();
     }
 }

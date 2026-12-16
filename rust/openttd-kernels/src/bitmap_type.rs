@@ -14,7 +14,7 @@
 
 use crate::geometry_type::{rect_height, rect_width};
 use crate::map_func::Map;
-use crate::services_assert::native_check;
+use crate::services_assert::native_assert;
 use crate::tile_type::TileIndex;
 use crate::tilearea::{OrthogonalTileIterator, TileArea};
 
@@ -85,7 +85,7 @@ impl BitmapTileArea {
     }
     /// `SetTile`, asserting containment.
     pub fn set_tile(&mut self, tile: TileIndex, map: Map) {
-        native_check!(self.area.contains(tile, map));
+        native_assert!(self.area.contains(tile, map));
         let index = self.index(tile, map);
         self.data[index] = true;
     }

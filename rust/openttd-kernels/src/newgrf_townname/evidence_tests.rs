@@ -157,11 +157,9 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// The loader's table. The shared, text and engine tables it points at are leaked for the
+/// test process, so none lies inside the fixture that `load_all` borrows mutably.
 struct Fixture {
-    shared: crate::services::Services,
-    text: crate::newgrf_text::Services,
-    /// Its own allocation, so that the loader's pointer to it outlives the fixture's borrows.
-    engine: Box<crate::engine_loading::Services>,
     loading: LoadingServices,
 }
 impl Fixture {
@@ -169,15 +167,16 @@ impl Fixture {
         let mut shared = SHARED;
         shared.grf_file_id = grf_file_id;
         shared.grf_file_version = grf_file_version;
+        let shared: &'static crate::services::Services = Box::leak(Box::new(shared));
+        let text: &'static crate::newgrf_text::Services =
+            Box::leak(Box::new(crate::newgrf_text::test_services()));
+        let engine = Box::leak(Box::new(crate::engine_loading::TEST_TABLE));
+        engine.shared = shared;
         let mut f = Box::new(Self {
-            shared,
-            text: crate::newgrf_text::test_services(),
-            engine: Box::new(crate::engine_loading::TEST_TABLE),
             loading: TEST_TABLE,
         });
-        f.engine.shared = &raw const f.shared;
-        f.loading.engine = &raw const *f.engine;
-        f.loading.text = &raw const f.text;
+        f.loading.engine = engine;
+        f.loading.text = text;
         f.loading.set_status = set_status;
         f.loading.errors_find = errors_find;
         f.loading.errors_emplace_back = errors_emplace_back;
