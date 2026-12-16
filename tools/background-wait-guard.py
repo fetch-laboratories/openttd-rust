@@ -237,6 +237,8 @@ class TurnEnd:
     moment: str
     jobs: list[str]
     refused: bool = False
+    # The assistant message it ended; its later streamed chunks keep it open.
+    message: str = ""
 
 
 @dataclass(frozen=True)
@@ -265,12 +267,15 @@ def audit(path: str, since: str = "") -> list[Row]:
             last.refused = True
         if entry.kind != "assistant":
             continue
-        last = None
+        # A message streams in several entries: only another message ends the
+        # turn end's wait for its refusal (#1221).
+        if last is not None and entry.message != last.message:
+            last = None
         if entry.stop_reason == "end_turn" and entry.message not in seen:
             seen.add(entry.message)
             unheld = jobs.unheld()
             if unheld and entry.moment >= since:
-                last = TurnEnd(entry.moment, unheld)
+                last = TurnEnd(entry.moment, unheld, message=entry.message)
                 ends.append(last)
     session = os.path.basename(path)[:8]
     return [
