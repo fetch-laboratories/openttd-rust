@@ -202,7 +202,7 @@ SEEDS = {
 
 
 class ResidueGateTests(unittest.TestCase):
-    """#901: growth of a residue class in a finished file fails; elsewhere it passes."""
+    """#901, #1221: growth of a residue class in a crate file fails; elsewhere it passes."""
 
     def test_each_class_is_found_outside_tests_and_export_shims(self) -> None:
         source = """
@@ -230,16 +230,17 @@ mod tests {
             },
         )
 
-    def gate(self, finished: bool, base: str, head: str) -> int:
+    def gate(self, present: bool, base: str | None, head: str) -> int:
+        """The gate over RUST, present in the crate at head or not, with no list."""
+
         def show(revision: str, path: str) -> str | None:
-            if path == INVENTORY.FINISHED:
-                return RUST + "\n" if finished else "# Nothing finished.\n"
             if path != RUST:
                 return None
             return base if revision == "base" else head
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
+            patch.object(INVENTORY, "crate_files", return_value=[RUST] if present else []),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
@@ -247,20 +248,7 @@ mod tests {
         ):
             return INVENTORY.gate("origin/rust-migration", "head")
 
-    def test_a_listed_file_missing_at_head_fails(self) -> None:
-        def show(revision: str, path: str) -> str | None:
-            return RUST + "\n" if path == INVENTORY.FINISHED else None
-
-        with (
-            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
-            patch.object(INVENTORY, "show", side_effect=show),
-            patch.object(INVENTORY, "renamed_from", return_value={}),
-            patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
-            patch("builtins.print"),
-        ):
-            self.assertEqual(INVENTORY.gate("origin/rust-migration", "head"), 1)
-
-    def test_seeded_violation_fails_only_in_a_finished_file(self) -> None:
+    def test_seeded_violation_fails_in_every_crate_file(self) -> None:
         for kind, line in SEEDS.items():
             seeded = FINISHED_BASE.replace(
                 "    slope_raw(tile);\n", "    slope_raw(tile);\n" + line
@@ -280,11 +268,45 @@ mod tests {
         self.assertEqual(self.gate(True, typed, long), 1)
         self.assertEqual(self.gate(False, typed, long), 0)
 
+    def test_a_new_file_named_in_no_list_fails_on_each_class(self) -> None:
+        """#1221: a file absent at the base is compared with empty text."""
+        for kind, line in SEEDS.items():
+            seeded = FINISHED_BASE.replace(
+                "    slope_raw(tile);\n", "    slope_raw(tile);\n" + line
+            )
+            with self.subTest(kind=kind):
+                self.assertEqual(self.gate(True, None, seeded), 1)
+        self.assertEqual(self.gate(True, None, "fn plain() {}\n"), 0)
+
+    def test_crate_files_are_the_tracked_rust_files_under_the_crate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            git = partial(subprocess.run, cwd=root, check=True, capture_output=True)
+            git(["git", "init", "-q"])
+            for path in (
+                f"{INVENTORY.RUST}/a.rs",
+                f"{INVENTORY.RUST}/deep/b.rs",
+                f"{INVENTORY.RUST}/notes.txt",
+                "rust/openttd-kernels/build.rs",
+                "rust/openttd-strgen/src/main.rs",
+            ):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text("fn f() {}\n")
+            git(["git", "add", "."])
+            git(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]
+            )
+            with patch.object(INVENTORY, "ROOT", root):
+                self.assertEqual(
+                    INVENTORY.crate_files("HEAD"),
+                    [f"{INVENTORY.RUST}/a.rs", f"{INVENTORY.RUST}/deep/b.rs"],
+                )
+
     def kept_gate(
         self,
         head: str | None,
         fixture: bool,
-        finished: bool = True,
+        present: bool = True,
         base: str = FINISHED_BASE,
     ) -> tuple[int, list[str]]:
         """The gate over RUST with one kept-fixture entry for `openttd_rust_kept`."""
@@ -293,8 +315,6 @@ mod tests {
         )
 
         def show(revision: str, path: str) -> str | None:
-            if path == INVENTORY.FINISHED:
-                return RUST + "\n" if finished else "# Nothing finished.\n"
             if path == entry.fixture:
                 return "// fixture\n" if fixture else None
             if path != RUST:
@@ -303,6 +323,7 @@ mod tests {
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
+            patch.object(INVENTORY, "crate_files", return_value=[RUST] if present else []),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
@@ -336,8 +357,8 @@ mod tests {
         gone, lines = self.kept_gate(kept, fixture=False)
         self.assertEqual(gone, 1)
         self.assertTrue(any("is gone" in line for line in lines))
-        # The calling file gone and off the finished list: the entry still expires.
-        removed, lines = self.kept_gate(None, fixture=True, finished=False)
+        # The calling file gone from the crate: the entry still expires.
+        removed, lines = self.kept_gate(None, fixture=True, present=False)
         self.assertEqual(removed, 1)
         self.assertTrue(any("matches no call" in line for line in lines))
 
@@ -788,8 +809,6 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         printed: list[str] = []
 
         def show(revision: str, path: str) -> str | None:
-            if path == INVENTORY.FINISHED:
-                return "".join(f"{p}\n" for p in trees.get(f"{revision}-list", {}))
             return trees[revision].get(path)
 
         def archive(revision: str, *_paths: str) -> dict[str, bytes]:
@@ -871,56 +890,62 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
             ],
         )
 
-    def test_finished_files_are_selected_by_change_and_paired_through_renames(
+    def test_crate_files_are_selected_by_change_and_paired_through_renames(
         self,
     ) -> None:
         crate = INVENTORY.RUST
         same, new, moved = f"{crate}/same.rs", f"{crate}/new.rs", f"{crate}/moved.rs"
-        old = f"{crate}/old.rs"
+        old, changed = f"{crate}/old.rs", f"{crate}/changed.rs"
+        outside = "rust/openttd-strgen/src/main.rs"
         trees = {
-            "base": {same: self.BASE, new: self.BASE, old: self.BASE},
+            "base": {same: self.BASE, old: self.BASE, changed: self.BASE},
             "head": {
                 same: self.BASE,
                 new: self.BASE,
                 moved: self.BASE + "fn x_raw() {}\n",
+                changed: self.BASE + "fn more() {}\n",
+                outside: "fn main() {}\n",
             },
-            "base-list": {same: ""},
-            "head-list": {same: "", new: "", moved: ""},
         }
         lines = self.compare(trees, renames={moved: old})
         self.assertIn(f"- {moved} (at the base {old})", lines)
         self.assertIn(f"- {new}", lines)
+        self.assertIn(f"- {changed}", lines)
         self.assertNotIn(f"- {same}", lines)
-        self.assertEqual(self.changed(lines), [])
+        self.assertNotIn(f"- {outside}", lines)
+        # Only the new file's rows are new: the renamed one pairs with its old text.
+        self.assertTrue(self.changed(lines))
+        self.assertTrue(all(row.startswith(f"{new}:") for row in self.changed(lines)))
         lines = self.compare(trees, [same], renames={moved: old})
         self.assertEqual(
             [line for line in lines if line.startswith("- ")], [f"- {same}"]
         )
 
-    def test_a_module_unsafe_allow_is_listed_in_a_file_the_branch_finishes(
+    def test_a_module_unsafe_allow_is_listed_in_a_file_the_branch_adds(
         self,
     ) -> None:
-        """The allow is listed though the base had it: the pass keeps it (#1073)."""
+        """A new file's allow is listed; a changed or renamed file's is not (#1221)."""
         crate = INVENTORY.RUST
-        finishing, finished = f"{crate}/finishing.rs", f"{crate}/finished.rs"
+        added, kept = f"{crate}/added.rs", f"{crate}/kept.rs"
+        moved, old = f"{crate}/moved.rs", f"{crate}/old.rs"
         allowed = (
             "//! Module.\n#![allow(\n    unsafe_code,\n    clippy::cast_sign_loss\n)]\n"
         )
         trees = {
-            "base": {finishing: allowed + self.BASE, finished: allowed + self.BASE},
+            "base": {kept: allowed + self.BASE, old: allowed + self.BASE},
             "head": {
-                finishing: allowed + self.BASE + "fn more() {}\n",
-                finished: allowed + self.BASE + "fn more() {}\n",
+                added: allowed + self.BASE,
+                kept: allowed + self.BASE + "fn more() {}\n",
+                moved: allowed + self.BASE + "fn more() {}\n",
             },
-            "base-list": {finished: ""},
-            "head-list": {finished: "", finishing: ""},
         }
-        lines = self.compare(trees)
+        lines = self.compare(trees, renames={moved: old})
         self.assertIn(
-            "1 module-scope `unsafe_code` allows in files this branch finishes:", lines
+            "1 module-scope `unsafe_code` allows in files this branch adds:", lines
         )
-        self.assertIn(f"{finishing}:2: module unsafe_code allow", lines)
-        self.assertNotIn(f"{finished}:2: module unsafe_code allow", lines)
+        self.assertIn(f"{added}:2: module unsafe_code allow", lines)
+        self.assertNotIn(f"{kept}:2: module unsafe_code allow", lines)
+        self.assertNotIn(f"{moved}:2: module unsafe_code allow", lines)
 
     def test_only_a_file_level_allow_attribute_is_a_module_allow(self) -> None:
         source = (
@@ -949,8 +974,6 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
         trees = {
             "base": {tests: "fn kept() {}\n"},
             "head": {tests: "fn kept() {}\n" + allowed},
-            "base-list": {tests: ""},
-            "head-list": {tests: ""},
         }
         lines = self.compare(trees)
         self.assertIn("| unsafe_code allow on a safe item | 0 | 1 |", lines)
@@ -965,9 +988,11 @@ impl B { fn update(a: u8, b: u8, c: u8, d: u8, e: u8, f: u8, g: u8, h: u8) {} }
 
     def test_no_selected_file_prints_the_notice(self) -> None:
         trees = {"base": {RUST: self.BASE}, "head": {RUST: self.BASE}}
-        trees["base-list"] = trees["head-list"] = {RUST: ""}
         lines = self.compare(trees)
-        self.assertEqual(lines, ["No finished file changed between base and head."])
+        self.assertEqual(
+            lines,
+            [f"No Rust file under {INVENTORY.RUST} changed between base and head."],
+        )
 
 
 class UnsafeAllowTests(unittest.TestCase):
@@ -1056,104 +1081,6 @@ class UnsafeAllowTests(unittest.TestCase):
         self.assertEqual(
             self.rows(source), [("unsafe_code allow on a safe item", "quoted")]
         )
-
-
-class WorksetTests(unittest.TestCase):
-    """--worksets: #734's count over a seeded manifest, finished list and tree."""
-
-    SRC = INVENTORY.RUST
-    MANIFEST = (
-        "# Worksets\n\nA sentence about the file.\n\n"
-        "- **01 Town**: `town.rs`, `town/names.rs`\n"
-        "- **02 Cargo**: `cargo.rs`, `gone.rs`, `town.rs`\n"
-    )
-    TREE = {
-        f"{SRC}/town.rs": "a\nb\n",
-        f"{SRC}/town/names.rs": "a\n",
-        f"{SRC}/cargo.rs": "a\nb\nc\n",
-        f"{SRC}/done_alone.rs": "a\nb\nc\nd\n",
-        f"{SRC}/loose.rs": "a\nb\nc\nd\ne\n",
-        f"{SRC}/README.md": "not counted\n",
-    }
-    FINISHED = [f"{SRC}/town.rs", f"{SRC}/town/names.rs", f"{SRC}/done_alone.rs"]
-
-    def worksets(self, manifest: str | None, root: Path | None = None) -> list[str]:
-        printed: list[str] = []
-
-        def show(revision: str, path: str) -> str | None:
-            self.assertEqual(revision, "head")
-            if path == INVENTORY.FINISHED:
-                return "# comment\n" + "".join(f"{p}\n" for p in self.FINISHED)
-            self.assertEqual(path, INVENTORY.WORKSETS)
-            return manifest
-
-        def archive(revision: str, *paths: str) -> dict[str, bytes]:
-            self.assertEqual((revision, paths), ("head", (INVENTORY.RUST,)))
-            return {p: t.encode() for p, t in self.TREE.items()}
-
-        with (
-            patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
-            patch.object(INVENTORY, "show", side_effect=show),
-            patch.object(INVENTORY, "archive", side_effect=archive),
-            patch.object(INVENTORY, "ROOT", root or Path("/nonexistent")),
-            patch("builtins.print", side_effect=lambda *a, **_: printed.append(*a)),
-        ):
-            self.assertEqual(INVENTORY.worksets("head"), 0)
-        return "\n".join(printed).splitlines()
-
-    def test_totals_and_rows_for_a_finished_and_an_unfinished_workset(self) -> None:
-        lines = self.worksets(self.MANIFEST)
-        self.assertEqual(
-            lines[0],
-            "Worksets at head: 3 entries, 2 finished with 3 lines, "
-            "3 lines left in the other 1, 6 together",
-        )
-        self.assertIn("| 01 Town | 2 | 2 | 3 | 0 |  |", lines)
-        self.assertIn("| 02 Cargo | 1 | 0 | 0 | 3 | cargo.rs (3) |", lines)
-
-    def test_files_outside_the_worksets_and_bad_entries_have_their_own_lists(
-        self,
-    ) -> None:
-        lines = self.worksets(self.MANIFEST)
-        tail = lines[lines.index("Finished files in no workset: 1, 4 lines") :]
-        self.assertEqual(
-            tail,
-            [
-                "Finished files in no workset: 1, 4 lines",
-                f"  {self.SRC}/done_alone.rs (4)",
-                "Rust files in no workset and not finished: 1, 5 lines",
-                f"  {self.SRC}/loose.rs (5)",
-                "Manifest entries without a file: 1",
-                "  02 Cargo: gone.rs",
-                "Manifest entries listed twice: 1",
-                "  02 Cargo: town.rs",
-            ],
-        )
-
-    def test_a_revision_without_a_manifest_reads_the_checkouts(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "docs").mkdir()
-            (root / INVENTORY.WORKSETS).write_text(self.MANIFEST)
-            lines = self.worksets(None, root)
-        self.assertEqual(
-            lines[0], f"{INVENTORY.WORKSETS} is not at head; reading the checkout's"
-        )
-        self.assertTrue(lines[1].startswith("Worksets at head: 3 entries"))
-
-    def test_a_malformed_line_is_reported_with_its_number(self) -> None:
-        manifest = (
-            self.MANIFEST + "- **03 Broken** town.rs\n- **04 Joined**: `a.rs``b.rs`\n"
-        )
-        lines = self.worksets(manifest)
-        self.assertEqual(
-            lines[:2],
-            [
-                f"{INVENTORY.WORKSETS}:7: not a workset line: - **03 Broken** town.rs",
-                f"{INVENTORY.WORKSETS}:8: not a workset line: - **04 Joined**: `a.rs``b.rs`",
-            ],
-        )
-        self.assertTrue(lines[2].startswith("Worksets at head: 3 entries"))
 
 
 if __name__ == "__main__":

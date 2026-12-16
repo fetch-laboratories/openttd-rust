@@ -140,7 +140,7 @@ The agents are Claude Code and Codex sessions under the T3 Code orchestration ho
 **Rule.** Give parallel implementers areas with no call dependency between them. Order passes so callees finish before callers (by fan-in, the number of outside files that reference a unit).
 **Why.** Three chains ran through two worksets that call each other: "four of the six passes needed a reviewed base update … and accessors that two passes had both added stayed duplicated" (steering 38, 808f67a6d7). A semantic conflict Git did not see failed a queue run: one PR retired a slot another's new test tables still set (#860). Passing callers first creates temporary adapters and touches each caller twice.
 **Cost.** Less parallelism.
-*Active · general · [planning.md](../planning.md#sizing), [worksets.md](../worksets.md), 808f67a6d7*
+*Active · general · [planning.md](../planning.md#sizing), 808f67a6d7*
 
 ### 2.9 A fresh agent for each task; close it when done; leave the host's state alone
 **Rule.** Spawn a fresh agent per task, named for it; the name is its attribution. Each review round gets a fresh reviewer that reads the earlier reports. Close agents when their task ends and never reuse a finished one. Never archive threads or edit the host's databases to free slots.

@@ -14,8 +14,8 @@ in a header under `src/rust/`, whose members a change leaves out of name order (
 A blank or comment-only line ends a group; members sort within a group. Against the
 merge base with --base-ref, a table is refused when it is new and unsorted, when an
 out-of-order pair has a member that is new to it or that moved past the other, when a
-line newly holds two members, or when it is unsorted and laid out in a Rust file the
-change adds to `migration/finished-files.txt`.
+line newly holds two members, or when it is unsorted and laid out in a Rust file under
+`rust/openttd-kernels/src/` that the merge base lacks (#1221).
 
 Against the same merge base it refuses a service table that grows in a header a core
 header reaches, unless that header is a table header (#1183): a table new to its header
@@ -61,7 +61,7 @@ POINTER_NAME = re.compile(r"\(\s*(?:\w+\s+)?\*\s*(\w+)\s*\)")
 # A comment, which becomes its own line breaks so that line numbers survive.
 COMMENT = re.compile(r"//[^\n]*|/\*.*?\*/", re.S)
 LAYOUT = re.compile(r'"(OpenTTD\w*(?:Services|Leaves))"\s*\[')
-FINISHED = "migration/finished-files.txt"
+CRATE = "rust/openttd-kernels/src"
 # A table's groups, each a list of its lines' member names.
 Groups = list[list[tuple[str, ...]]]
 # Translation phases 2 and 3: a comment becomes one space. Header names after `#include`,
@@ -333,23 +333,21 @@ def laid_out(rust: Iterable[str]) -> set[str]:
 def unsorted(
     head: Mapping[PurePosixPath, str],
     base: Mapping[PurePosixPath, str],
-    finishing: Mapping[PurePosixPath, str],
+    added: Mapping[PurePosixPath, str],
 ) -> list[str]:
     """One line per service table the change leaves less sorted than its base.
 
-    head and base map headers to their text; finishing maps each Rust file the
-    change adds to the finished list to its text at the head."""
+    head and base map headers to their text; added maps each Rust file the
+    change adds under CRATE to its text at the head."""
     before = {name: groups for name, (_, groups) in service_tables(base).items()}
-    finished = {
-        name: path for path, text in finishing.items() for name in laid_out([text])
-    }
+    new = {name: path for path, text in added.items() for name in laid_out([text])}
     hits = []
     for name, (header, groups) in service_tables(head).items():
-        absolute = name not in before or name in finished
+        absolute = name not in before or name in new
         for fault in table_faults(groups, before.get(name), absolute):
             reason = (
-                f"laid out in {finished[name]}, which this change finishes"
-                if name in finished
+                f"laid out in {new[name]}, which this change adds"
+                if name in new
                 else "new table"
                 if name not in before
                 else "new or moved member"
@@ -370,14 +368,6 @@ def tree(root: Path) -> dict[PurePosixPath, str]:
 
 def git(root: Path, *arguments: str) -> str:
     return vcs.git(*arguments, cwd=root, errors="replace")
-
-
-def listed(text: str) -> set[str]:
-    return {
-        line.strip()
-        for line in text.splitlines()
-        if line.strip() and not line.startswith("#")
-    }
 
 
 def revision_headers(
@@ -421,17 +411,14 @@ def table_growth_hits(root: Path, base_ref: str) -> list[str]:
 def sort_hits(root: Path, base_ref: str) -> list[str]:
     """The sort check against the merge base of base_ref and HEAD."""
     base = merge_base(root, base_ref)
-    try:
-        base_finished = listed(git(root, "show", f"{base}:{FINISHED}"))
-    except subprocess.CalledProcessError:
-        base_finished = set()
-    head_finished = listed((root / FINISHED).read_text())
-    finishing = {
-        PurePosixPath(name): (root / name).read_text(errors="replace")
-        for name in sorted(head_finished - base_finished)
-        if (root / name).is_file()
+    known = set(git(root, "ls-tree", "-r", "--name-only", base, CRATE).splitlines())
+    added = {
+        name: path.read_text(errors="replace")
+        for path in sorted((root / CRATE).rglob("*.rs"))
+        if path.is_file()
+        and str(name := PurePosixPath(path.relative_to(root).as_posix())) not in known
     }
-    return unsorted(tree(root), revision_headers(root, base), finishing)
+    return unsorted(tree(root), revision_headers(root, base), added)
 
 
 def main() -> int:
