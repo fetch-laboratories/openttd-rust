@@ -65,6 +65,47 @@ class Suppression(TypedDict):
     retirement_condition: str
 
 
+class LintException(TypedDict):
+    """A lint exception proposal of the cleanup records."""
+
+    kind: str
+    tool: str
+    site: str
+    before: list[int]
+    after: list[int]
+    operation: str
+    source_contract: str
+    reason: str
+    retiring_owner: str
+    retirement_condition: str
+
+
+class Span(TypedDict):
+    """A compiler diagnostic's span, as Cargo's JSON gives it."""
+
+    is_primary: bool
+    file_name: str
+    byte_start: int
+    byte_end: int
+
+
+class Code(TypedDict):
+    code: str
+
+
+class Diagnostic(TypedDict):
+    code: Code
+    message: str
+    spans: list[Span]
+
+
+class CompilerMessage(TypedDict):
+    """One line of Cargo's JSON output."""
+
+    reason: str
+    message: Diagnostic
+
+
 class GrowthDelta(TypedDict):
     counter: str
     old: int
@@ -1248,7 +1289,7 @@ class CarryTests(unittest.TestCase):
         self,
         previous: dict[str, list[int]],
         head: dict[str, list[int]],
-        *carries: dict,
+        *carries: Mapping[str, object],
         recorded: dict[str, list[int]] | None = None,
         at_base: set[Item] | None = None,
         at_head: set[Item] | None = None,
@@ -1287,7 +1328,7 @@ class CarryTests(unittest.TestCase):
         return {"kind": "carry", "tool": tool, "from": old, "to": new}
 
     @staticmethod
-    def exception(tool: str, site: str, after: list[int]) -> dict[str, object]:
+    def exception(tool: str, site: str, after: list[int]) -> LintException:
         return {
             "kind": "lint",
             "tool": tool,
@@ -1544,25 +1585,22 @@ class CarryTests(unittest.TestCase):
             text = "fn curve_limit" + signature
             (root / "rust/a.rs").write_text(text)
             commit(root)
-            span = {
+            span: Span = {
                 "is_primary": True,
                 "file_name": "rust/a.rs",
                 "byte_start": 0,
                 "byte_end": len(text.encode()),
             }
+            diagnostic: CompilerMessage = {
+                "reason": "compiler-message",
+                "message": {
+                    "code": {"code": "clippy::too_many_arguments"},
+                    "message": "this function has too many arguments (8/7)",
+                    "spans": [span],
+                },
+            }
             replay = root / "clippy.json"
-            replay.write_text(
-                json.dumps(
-                    {
-                        "reason": "compiler-message",
-                        "message": {
-                            "code": {"code": "clippy::too_many_arguments"},
-                            "message": "this function has too many arguments (8/7)",
-                            "spans": [span],
-                        },
-                    }
-                )
-            )
+            replay.write_text(json.dumps(diagnostic))
             argv = ["lint-ratchet.py", "clippy", "--base-ref", base, "--input"]
             contract = (
                 "/impl",
