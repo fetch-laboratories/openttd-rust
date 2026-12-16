@@ -221,6 +221,43 @@ def module_texts(
     yield module, "".join(own), "".join(masked)
 
 
+def module_level(code: str, pattern: re.Pattern[str]) -> Iterator[str]:
+    """The first group of each match of `pattern` outside any brace in a module's
+    masked code: a `use` in a function body binds nothing at module level (#1221)."""
+    depth, position = 0, 0
+    for match in pattern.finditer(code):
+        before = code[position : match.start()]
+        depth += before.count("{") - before.count("}")
+        position = match.start()
+        if depth == 0:
+            yield match[1]
+
+
+def comment_mask(text: str) -> str:
+    """`text` with each comment blanked, literals kept, offsets kept."""
+    out, position = [], 0
+    for start, end in literal_spans(text):
+        if text.startswith(("//", "/*"), start):
+            out.append(text[position:start])
+            out.append(re.sub(r"[^\n]", " ", text[start:end]))
+            position = end
+    out.append(text[position:])
+    return "".join(out)
+
+
+LAYOUTS = re.compile(r"\blayouts!\s*\{")
+
+
+def layout_bodies(source: str) -> Iterator[str]:
+    """Each `layouts!` invocation's body, found in masked code so none in a comment
+    or literal counts, with its comments blanked and its strings kept (#1221)."""
+    code = code_mask(source)
+    uncommented = comment_mask(source)
+    for match in LAYOUTS.finditer(code):
+        close = closing_brace(code, match.end() - 1)
+        yield uncommented[match.end() : close]
+
+
 class _Cycle(Exception):
     """A module binding reached again while it is being followed."""
 
@@ -244,7 +281,7 @@ class Scalars:
                 for name, inner in TRANSPARENT.findall(code) + ALIAS.findall(code):
                     self.types[module][name] = inner
                     self.modules[name].append(module)
-                for tree in USE.findall(code):
+                for tree in module_level(code, USE):
                     for local, full in use_tree("", re.sub(r"\s+", " ", tree)):
                         self.imports[module][local] = (module, full)
 
@@ -521,8 +558,12 @@ def declarations(root: Path = ROOT) -> Iterator[Declaration]:
         source = path.read_text(encoding="utf-8")
         if "layouts! {" not in source:
             continue
-        source = RECORDS.sub("", strip_comments(source))
-        for name, group, rust, body, width, width_type in DECLARATION.findall(source):
+        entries = [
+            entry
+            for body in layout_bodies(source)
+            for entry in DECLARATION.findall(body)
+        ]
+        for name, group, rust, body, width, width_type in entries:
             if name in seen:
                 raise ValueError(f"duplicate ABI type: {name}")
             seen.add(name)

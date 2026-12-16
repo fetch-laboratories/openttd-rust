@@ -629,9 +629,13 @@ class GeneratedAbiTests(unittest.TestCase):
         hidden = (
             "/* shared_records! { fn abi_record;\n"
             '"Hidden" ["probe"] => pub struct Hidden {\npub x: u8,\n    }\n}\n */\n'
-            'const TEXT: &str = "shared_records! { fn abi_record;\n'
-            '\\"Quoted\\" [\\"probe\\"] => pub struct Quoted {\npub y: u8,\n    }\n}\n";\n'
+            # A raw string holding a whole, otherwise valid block: only the masked
+            # search keeps it out (review of #1229, finding 3).
+            'const TEXT: &str = r#"shared_records! { fn abi_record;\n'
+            '"Quoted" ["probe"] => pub struct Quoted {\npub y: u8,\n    }\n}"#;\n'
             '/* layouts! { "Commented" ["probe"] => Commented {}; } */\n'
+            # Layout entry text in a string is no declaration (finding 2).
+            'const GHOST: &str = r#"// "Ghost" ["probe"] => Ghost {};"#;\n'
         )
         header = self.probe_header({"probe.rs": hidden + self.RECORD})
         self.assertIn("struct Probe", header)
@@ -675,6 +679,20 @@ class GeneratedAbiTests(unittest.TestCase):
             with self.subTest(case=name):
                 header = self.probe_header({"probe.rs": text + record})
                 self.assertIn("\tuint8_t value;\n", header)
+        # A function-local `use` binds nothing at module level, so the module's
+        # own import of `rail` (whose `T` is u16) stands (review of #1229, finding 1).
+        imported = (
+            "pub mod rail {\n    pub type T = u16;\n"
+            "    pub mod rail { pub type T = u8; }\n}\n"
+        )
+        local = (
+            "use crate::imported::rail;\n"
+            "fn scope() {\n    use rail::rail;\n    let _: rail::T = 0;\n}\n"
+        )
+        header = self.probe_header(
+            {"imported.rs": imported, "probe.rs": local + record}
+        )
+        self.assertIn("\tuint16_t value;\n", header)
 
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
