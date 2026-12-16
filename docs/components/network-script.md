@@ -7,15 +7,15 @@
 - Rust owns: Single and combined authentication handlers, method selection and fallback, X25519 sessions, key derivation, packet encryption streams, UID/file hashing and plugin signature verification. Pinned maintained crates supply X25519, BLAKE2b, ChaCha20, Poly1305 and SHA-512; Rust composes Monocypher 4 incremental rekeying and cofactored Ed25519 verification.
 - C++ keeps: Native virtual facades, password/authorized-key providers and UI callbacks, file reads, UID clock/formatting and secret-key string validation. Packet operations use the integrated Rust packet owner directly.
 - Checks: Rust known-answer tests from the pinned original, the `auth::evidence_tests` Rust test over the original-only `auth/endpoints-oracle.txt`, the `packet::comparison_tests` Rust tests and the packet section of `python3 tools/core-boundary-comparison.py`.
-- Limits: Mixed multiplayer modes are opt-in diagnostics; default public-endpoint comparisons cover the selected authentication paths. Live admin/RCON delivery and plugin-manifest file integration remain coverage gaps in #156. Original packet short-source preconditions remain in #41. Cryptographic security and complete secret erasure are not established by these checks.
+- Limits: Mixed multiplayer modes are opt-in diagnostics; default public-endpoint comparisons cover the selected authentication paths. The default `admin-protocol` scenario observes the admin port's plain login and RCON over a live connection, and its secure login up to the authentication requests and failed responses; a successful secure admin login, RCON after it, and plugin-manifest file integration remain coverage gaps in #156. Original packet short-source preconditions remain in #41. Cryptographic security and complete secret erasure are not established by these checks.
 - PRs: #43, #52, #57, #61, #642.
 
 ## Paired Script Admin conversion
 
 - Rust owns: Both Script Admin VM/JSON conversion directions and their control flow.
 - C++ keeps: `ScriptAdminMakeJSON` and `ScriptEventAdminPort::GetObject` interfaces, VM, JSON objects, network framing and exception cleanup.
-- Checks: `python3 tools/admin-conversion-comparison.py`.
-- Limits: Game-log storage, arbitrary depths, network simulation and complete script equivalence are outside the comparison.
+- Checks: `python3 tools/admin-conversion-comparison.py`, and the `admin-protocol` scenario's Game Script step, which sends two JSON tables through the admin port and receives them back from a Game Script's `GSAdmin.Send`.
+- Limits: Game-log storage, arbitrary depths and complete script equivalence are outside the comparison.
 - PRs: #45.
 
 ## ScriptList storage and iteration
