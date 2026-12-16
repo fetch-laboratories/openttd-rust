@@ -130,28 +130,51 @@ def use_tree(prefix: str, tree: str) -> Iterator[tuple[str, str]]:
 
 
 INLINE_MOD = re.compile(r"\bmod\s+(\w+)\s*\{")
-# A comment or literal, whose braces, `mod` and `use` are not code: a line comment, a
-# block comment, a raw string, a (byte) string or a char literal (not a lifetime).
+# A comment or literal, whose braces, `mod` and `use` are not code: a line comment, the
+# start of a block comment (literal_spans finds its balanced end, since Rust nests them),
+# a raw string, a (byte) string or a char literal (not a lifetime).
 LITERAL = re.compile(
-    r"//[^\n]*|/\*.*?\*/|\bb?r(#*)\".*?\"\1|\bb?\"(?:[^\"\\]|\\.)*\"|\"(?:[^\"\\]|\\.)*\""
+    r"//[^\n]*|/\*|\bb?r(#*)\".*?\"\1|\bb?\"(?:[^\"\\]|\\.)*\"|\"(?:[^\"\\]|\\.)*\""
     r"|\bb?'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'"
     r"|'(?:\\(?:u\{[0-9a-fA-F]+\}|x[0-9a-fA-F]{2}|.)|[^\\'\n])'",
     re.S,
 )
 
 
+def block_comment_end(text: str, start: int) -> int:
+    """The end of the block comment opening at `start`, nested ones included; an
+    unterminated one runs to the end of the text."""
+    depth, position = 0, start
+    while marker := BLOCK_MARKER.search(text, position):
+        depth += 1 if marker[0] == "/*" else -1
+        position = marker.end()
+        if depth == 0:
+            return position
+    return len(text)
+
+
+BLOCK_MARKER = re.compile(r"/\*|\*/")
+
+
 def literal_spans(text: str) -> Iterator[tuple[int, int]]:
-    """Each comment and literal of a Rust text, as (start, end)."""
-    for match in LITERAL.finditer(text):
-        yield match.span()
+    """Each comment and literal of a Rust text, as (start, end). The search restarts
+    after each, so a quote inside a nested block comment opens no string (#1221)."""
+    position = 0
+    while match := LITERAL.search(text, position):
+        start, end = match.span()
+        if match[0] == "/*":
+            end = block_comment_end(text, start)
+        yield start, end
+        position = end
 
 
 def strip_comments(text: str) -> str:
-    """`text` without its line comments, the literals and block comments kept."""
+    """`text` without its comments, each block comment leaving a space; literals kept."""
     out, position = [], 0
     for start, end in literal_spans(text):
-        if text.startswith("//", start):
+        if text.startswith(("//", "/*"), start):
             out.append(text[position:start])
+            out.append(" " if text.startswith("/*", start) else "")
             position = end
     out.append(text[position:])
     return "".join(out)
@@ -198,6 +221,10 @@ def module_texts(
     yield module, "".join(own), "".join(masked)
 
 
+class _Cycle(Exception):
+    """A module binding reached again while it is being followed."""
+
+
 class Scalars:
     """Scalar wrappers and aliases by defining module, resolved as rustc resolves a field type.
 
@@ -221,9 +248,18 @@ class Scalars:
                     for local, full in use_tree("", re.sub(r"\s+", " ", tree)):
                         self.imports[module][local] = (module, full)
 
-    def absolute(self, module: str, path: str) -> tuple[str, str]:
+    def absolute(
+        self,
+        module: str,
+        path: str,
+        following: frozenset[tuple[str, str]] = frozenset(),
+    ) -> tuple[str, str]:
         """The module and name a path written in `module` names, before any reexport of
-        the name; each module segment follows its binding, a module `use` included."""
+        the name; each module segment follows its binding, a module `use` included.
+
+        A binding reached again while it is being followed (`use rail::rail;` beside
+        `mod rail`, importing a function or written in a function body) is no module
+        binding: the segment names the module itself, as rustc reads it (#1221)."""
         *segments, name = path.split("::")
         parts = module.split("::") if module else []
         if segments and segments[0] == "crate":
@@ -236,7 +272,20 @@ class Scalars:
             if segment == "super":
                 parts = parts[:-1]
             elif segment != "self" and segment in self.imports[current]:
-                parts = list(self.absolute(*self.imports[current][segment]))
+                key = (current, segment)
+                if key in following:
+                    raise _Cycle(key)
+                try:
+                    parts = list(
+                        self.absolute(
+                            *self.imports[current][segment], following | {key}
+                        )
+                    )
+                except _Cycle as cycle:
+                    if cycle.args[0] != key:
+                        raise
+                    parts = [*parts, segment]
+                    continue
                 parts = [part for part in "::".join(parts).split("::") if part]
             elif segment != "self":
                 parts = [*parts, segment]
@@ -292,6 +341,13 @@ class Scalars:
         return rust
 
 
+def record_blocks(text: str, code: str) -> Iterator[str]:
+    """Each `shared_records!` block's body: found in the masked code, so none in a
+    comment or literal counts, and read from the text, whose strings RECORD needs."""
+    for match in RECORDS.finditer(code):
+        yield text[match.start(1) : match.end(1)]
+
+
 def shared_records(
     root: Path = ROOT,
 ) -> list[SharedRecord]:
@@ -308,8 +364,8 @@ def shared_records(
         for path, source in sources
         for pair in module_texts(source, module_path(path, src))
     ]
-    for module, text, _ in texts:
-        for block in RECORDS.findall(text):
+    for module, text, code in texts:
+        for block in record_blocks(text, code):
             block = re.sub(r"#\[[^\]]*\]", "", block)
             found += [
                 (cpp, group, rust, body, kind, module)
@@ -459,7 +515,7 @@ def declarations(root: Path = ROOT) -> Iterator[Declaration]:
         source = path.read_text(encoding="utf-8")
         if "layouts! {" not in source:
             continue
-        source = RECORDS.sub("", re.sub(r"//[^\n]*", "", source))
+        source = RECORDS.sub("", strip_comments(source))
         for name, group, rust, body, width, width_type in DECLARATION.findall(source):
             if name in seen:
                 raise ValueError(f"duplicate ABI type: {name}")
