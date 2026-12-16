@@ -179,14 +179,15 @@ class PortMetricsTests(unittest.TestCase):
         self.assertEqual(evidence["tracked"], 3)
         self.assertEqual(evidence["generated"], 2)
         self.assertEqual(evidence["candidate_shared"], 3)
-        self.assertEqual(evidence["reference_only"], 1)
-        self.assertEqual(evidence["unresolved"], 1)
+        # Version 5 (#1221): the retired generator's name earns no exclusion.
+        self.assertNotIn("reference_only", evidence)
+        self.assertEqual(evidence["unresolved"], 2)
         self.assertEqual(after["evidence_cpp"]["generated"], 3)
         self.assertEqual(before["original_total"], 4)
         self.assertEqual(before["compiled_cpp"], 6)  # Four original + header + record.
         self.assertEqual(sum(r["compiled"] for r in before["areas"].values()), 6)
         self.assertEqual(before["fork_cpp"], 11)
-        self.assertEqual(before["candidate_cpp_upper_bound"], 10)
+        self.assertEqual(before["candidate_cpp_upper_bound"], 11)
         self.assertEqual(len({r["path"] for r in evidence["files"]}), 5)
         self.assertFalse(any("abi-record" in r["path"] for r in evidence["files"]))
 
@@ -544,10 +545,31 @@ class PortMetricsTests(unittest.TestCase):
         head = self.commit()
         first, _ = self.run_main("--whole-fork", "--head", head)
         (stored,) = self.cache.glob("*.json")
+        whole = json.loads(stored.read_text())
         nested = json.loads(stored.read_text())
         del nested["all_lines"]["whole_fork_percent"]
-        for incomplete in ("{}", json.dumps({"all_lines": {}}), json.dumps(nested)):
-            with self.subTest(incomplete=incomplete):
+        broken = [{}, {"all_lines": {}}, nested]
+        # #1221: each sub-key main reads, on both sides, misses when it is gone.
+        area = METRICS.AREAS[0]
+        for path in (
+            ("areas", area),
+            ("areas", area, "compiled"),
+            ("totals", "remaining"),
+            ("evidence_cpp", "unresolved"),
+            ("embedded_cpp", "strings"),
+            ("embedded_cpp", "candidate_shared"),
+            ("boundary", "callback_slots"),
+            ("rust_code",),
+        ):
+            for side in ((), ("all_lines",)):
+                truncated = json.loads(json.dumps(whole))
+                parent = truncated
+                for key in (*side, *path[:-1]):
+                    parent = parent[key]
+                del parent[path[-1]]
+                broken.append(truncated)
+        for incomplete in map(json.dumps, broken):
+            with self.subTest(incomplete=incomplete[:80]):
                 stored.write_text(incomplete)
                 again, notice = self.run_main("--whole-fork", "--head", head)
                 self.assertEqual(again, first)
@@ -555,6 +577,31 @@ class PortMetricsTests(unittest.TestCase):
         self.assertIn(
             "from the cache", self.run_main("--whole-fork", "--head", head)[1]
         )
+
+    def test_a_truncated_function_row_is_computed_again(self) -> None:
+        """#1221: function rows sit on the code-line side; a whole one is a hit."""
+        self.write("src/town_gui.cpp", "int gui = 2;\n")
+        head = self.commit()
+        first, _ = self.run_main("--functions", "--head", head)
+        (stored,) = self.cache.glob("*.json")
+        whole = json.loads(stored.read_text())
+        self.assertTrue(whole["functions"])
+        self.assertNotIn("functions", whole["all_lines"])
+        self.assertIn("from the cache", self.run_main("--functions", "--head", head)[1])
+        for key in METRICS.FUNCTION_FIELDS:
+            truncated = json.loads(json.dumps(whole))
+            del truncated["functions"][0][key]
+            with self.subTest(key=key):
+                stored.write_text(json.dumps(truncated))
+                again, notice = self.run_main("--functions", "--head", head)
+                self.assertEqual(again, first)
+                self.assertNotIn("from the cache", notice)
+        # The same whole result serves a run without --functions.
+        stored.write_text(json.dumps(whole))
+        with mock.patch.object(METRICS, "cache_key", return_value=stored.stem):
+            self.assertIn(
+                "from the cache", self.run_main("--whole-fork", "--head", head)[1]
+            )
 
     def test_a_big_file_threshold_does_not_change_the_hunks(self) -> None:
         """Review finding 9: the setting no key holds reaches no count."""
@@ -672,12 +719,52 @@ class PortMetricsTests(unittest.TestCase):
                 "strings": {"tools/simulation/stations.py:COMMAND_SOURCE": 2},
                 "recipes": {"tools/oracle-recipes/case.patch": 1},
                 "extraction_sites": {"tools/simulation/stations.py": 2},
+                "candidate_shared": 2,
+                "reference_only": 1,
             },
         )
         self.assertEqual(
             METRICS.embedded_cpp(head, all_lines=True)["strings"],
             {"tools/simulation/stations.py:COMMAND_SOURCE": 4},
         )
+
+    def test_candidate_strings_raise_the_bound_and_rust_splits_by_kind(self) -> None:
+        """#1221: a `*_SOURCE` string joins the upper bound and fork_cpp stays; a
+        recipe joins neither; `rust` counts .rs, .txt and .toml apart."""
+        crate = self.root / "rust/openttd-kernels"
+        (crate / "src").mkdir(parents=True)
+        (self.root / "tools/oracle-recipes").mkdir(parents=True)
+        (crate / "src/lib.rs").write_text("fn one() {}\nfn two() {}\n")
+        (crate / "src/oracle.txt").write_text("int a = 1;\n")
+        (crate / "Cargo.toml").write_text('[package]\nname = "k"\nversion = "1"\n')
+        without = self.commit()
+        (self.root / "tools/stations.py").write_text(
+            'COMMAND_SOURCE = """\nint a = 1;\nint b = 2;\n"""\n'
+        )
+        self.write(
+            "tools/oracle-recipes/case.patch",
+            "--- a/c\n+++ b/c\n@@ -1 +1,2 @@\n int e;\n+int f = 5;\n",
+        )
+        head = self.commit()
+        before = METRICS.metrics(METRICS.BASELINE, without, whole_fork=True)
+        after = METRICS.metrics(METRICS.BASELINE, head, whole_fork=True)
+        self.assertEqual(after["fork_cpp"], before["fork_cpp"])
+        self.assertEqual(
+            after["candidate_cpp_upper_bound"],
+            before["candidate_cpp_upper_bound"] + 2,
+        )
+        self.assertEqual(after["embedded_cpp"]["reference_only"], 1)
+        self.assertEqual((after["rust_code"], after["rust_text"]), (2, 1))
+        self.assertEqual(after["rust"] - after["rust_code"] - after["rust_text"], 3)
+        lines = METRICS.metrics(METRICS.BASELINE, head, all_lines=True)
+        self.assertEqual((lines["rust_code"], lines["rust_text"]), (2, 1))
+        printed, _ = self.run_main("--whole-fork", "--head", head)
+        self.assertIn("(.rs 2, .txt 1)", printed)
+        self.assertIn("rust_code: 2 | rust_text: 1", printed)
+        self.assertIn(
+            "candidate-compiled Python strings 2 (in the upper bound)", printed
+        )
+        self.assertIn("reference-only oracle recipes 1", printed)
 
     def test_simulation_inventory(self) -> None:
         for path in (
