@@ -160,14 +160,8 @@ fn engine_road_types(s: &Services, company: Option<CompanyID>, introduces: bool)
     {
         // SAFETY: The availability table points at the process-lifetime shared table.
         let shared = unsafe { &*s.shared };
-        let climate = unsafe { shared.settings().landscape.read() };
-        if !engine
-            .info()
-            .climates()
-            .test(crate::landscape_type::LandscapeType::from_underlying(
-                climate,
-            ))
-        {
+        let climate = shared.settings().landscape();
+        if !engine.info().climates().test(climate) {
             continue;
         }
         if let Some(company) = company
