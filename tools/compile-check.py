@@ -260,7 +260,10 @@ def child(
     try:
         if comparison:
             sys.argv = [comparison]
-            runpy.run_path(comparison, run_name="__main__")
+            # Under the shared lock, as adapters and probes build: a concurrent
+            # build must not replace the archive a comparison links (#1221).
+            with migration.candidate_lock(BUILD, shared=True):
+                runpy.run_path(comparison, run_name="__main__")
         elif probes:
             build_probes(probes)
         else:

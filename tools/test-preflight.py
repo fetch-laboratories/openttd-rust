@@ -2508,7 +2508,12 @@ class CompileCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             seeded = Path(directory) / "seeded-comparison.py"
             seeded.write_text(f"open({str(Path(directory) / 'gen.hpp')!r})\n")
-            with patch("sys.stderr"), patch.object(sys, "addaudithook"):
+            with (
+                patch("sys.stderr"),
+                patch.object(sys, "addaudithook"),
+                # The scratch tree's lock, not the worktree's real builds' (#1221).
+                patch.object(check, "BUILD", Path(directory)),
+            ):
                 self.assertEqual(check.child(str(seeded), None), check.MISSING)
             done = [("seeded", check.MISSING, Path(directory) / "log")]
             with (
@@ -2526,6 +2531,33 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertEqual(check.check("base"), 0)
             lines = [call.args[0] for call in printed.call_args_list]
             self.assertTrue(any(line.startswith("SKIP seeded") for line in lines))
+
+    def test_a_comparison_runs_under_the_shared_candidate_lock(self) -> None:
+        """#1221: a concurrent build waits for a comparison that links its archive."""
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory) / "build-rust"
+            build.mkdir()
+            seen = Path(directory) / "seen"
+            seeded = Path(directory) / "seeded-comparison.py"
+            seeded.write_text(
+                "import fcntl\n"
+                f"lock = open({str(build / '.migration.lock')!r}, 'a+b')\n"
+                "try:\n"
+                "    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                "    held = 'free'\n"
+                "except BlockingIOError:\n"
+                "    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)\n"
+                "    held = 'shared'\n"
+                f"open({str(seen)!r}, 'w').write(held)\n"
+            )
+            with (
+                patch("sys.stderr"),
+                patch.object(sys, "addaudithook"),
+                patch.object(check, "BUILD", build),
+            ):
+                self.assertEqual(check.child(str(seeded), None), 0)
+            self.assertEqual(seen.read_text(), "shared")
 
     def test_clang_fails_a_missing_initializer_only_behind_a_touched_file(self) -> None:
         # #933: GCC does not report -Wmissing-field-initializers here (#885, #929).
