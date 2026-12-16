@@ -71,25 +71,32 @@ fn is_valid_group_id(groupid: u16, function: &str) -> bool {
 /// is a wagon override.
 static LAST_ENGINES: GameState<Vec<EngineID>> = GameState::new(Vec::new());
 
-/// `last_engines`, borrowed until the caller's next engine lookup or loader call.
-#[allow(unsafe_code, reason = "the serialized loader's static")]
-fn last_engines<'a>() -> &'a mut Vec<EngineID> {
-    // SAFETY: The module's contract: the game-state mutex serializes the loader, and each
-    // borrow ends before a call that could reach the static.
-    unsafe { &mut *LAST_ENGINES.get() }
-}
-
 /// `last_engines.resize(idcount)`: new IDs are value-initialized.
+#[allow(
+    unsafe_code,
+    reason = "borrows the serialized loader's static for one operation"
+)]
 fn last_engines_resize(idcount: u8) {
-    last_engines().resize(usize::from(idcount), EngineID::from_base(0));
+    // SAFETY: The module's contract: the game-state mutex serializes the loader; the borrow
+    // ends with the operation.
+    unsafe { (*LAST_ENGINES.get()).resize(usize::from(idcount), EngineID::from_base(0)) };
 }
 
 /// `last_engines[i] = engine`.
+#[allow(
+    unsafe_code,
+    reason = "borrows the serialized loader's static for one operation"
+)]
 fn last_engines_set(i: usize, engine: EngineID) {
-    last_engines()[i] = engine;
+    // SAFETY: As `last_engines_resize`.
+    unsafe { (&mut *LAST_ENGINES.get())[i] = engine };
 }
 
 /// `VehicleMapSpriteGroup`.
+#[allow(
+    unsafe_code,
+    reason = "borrows the serialized loader's static for one operation at a time"
+)]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "idcount = GB(idcount, 0, 7) stores to the uint8_t"
@@ -108,7 +115,8 @@ fn vehicle_map_sprite_group(
         // Strip off the flag
         idcount = gb(u32::from(idcount), 0, 7) as u8;
 
-        let size = last_engines().len();
+        // SAFETY: The module's contract; the borrow ends with the read.
+        let size = unsafe { (*LAST_ENGINES.get()).len() };
         if size == 0 {
             grf_msg!(
                 0,
@@ -185,8 +193,10 @@ fn vehicle_map_sprite_group(
             );
 
             if wagover {
-                // The callee copies the list and does not reach the static.
-                set_wagon_override_sprites(e, cargo_type, spritegroup(groupid), last_engines());
+                let group = spritegroup(groupid);
+                // SAFETY: The module's contract: the callee copies the list and does not reach
+                // the static, so the borrow ends with the call.
+                set_wagon_override_sprites(e, cargo_type, group, unsafe { &*LAST_ENGINES.get() });
             } else {
                 set_custom_engine_sprites(e, engine, cargo_type, spritegroup(groupid));
             }
@@ -202,12 +212,11 @@ fn vehicle_map_sprite_group(
 
     for &(e, engine) in &engines {
         if wagover {
-            set_wagon_override_sprites(
-                e,
-                CargoGRFFileProps::SG_DEFAULT,
-                spritegroup(groupid),
-                last_engines(),
-            );
+            let group = spritegroup(groupid);
+            // SAFETY: As above.
+            set_wagon_override_sprites(e, CargoGRFFileProps::SG_DEFAULT, group, unsafe {
+                &*LAST_ENGINES.get()
+            });
         } else {
             set_custom_engine_sprites(
                 e,
@@ -923,6 +932,7 @@ mod tests {
     /// `last_engines`' resize keeps the leading IDs and fills new slots with zero, on
     /// whichever serialized thread runs the loader.
     #[test]
+    #[allow(unsafe_code, reason = "reads the loader's static in place")]
     fn last_engines_serialized_threads_and_resize() {
         last_engines_resize(0);
         std::thread::spawn(|| {
@@ -935,7 +945,8 @@ mod tests {
         std::thread::spawn(|| {
             last_engines_resize(3);
             assert_eq!(
-                last_engines().as_slice(),
+                // SAFETY: The spawning thread waits; this thread alone runs the loader.
+                unsafe { (*LAST_ENGINES.get()).as_slice() },
                 &[
                     EngineID::from_base(42),
                     EngineID::from_base(99),
@@ -945,7 +956,8 @@ mod tests {
             last_engines_resize(1);
             last_engines_resize(2);
             assert_eq!(
-                last_engines().as_slice(),
+                // SAFETY: The spawning thread waits; this thread alone runs the loader.
+                unsafe { (*LAST_ENGINES.get()).as_slice() },
                 &[EngineID::from_base(42), EngineID::from_base(0)]
             );
         })

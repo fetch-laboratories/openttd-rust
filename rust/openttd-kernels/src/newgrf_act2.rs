@@ -715,24 +715,26 @@ type CachedCallback = (u16, SpriteGroupID);
 /// `_cached_callback_groups`: sorted list of cached callback result spritegroups.
 static CACHED_CALLBACK_GROUPS: GameState<Vec<CachedCallback>> = GameState::new(Vec::new());
 
-/// `_cached_callback_groups`, borrowed until the caller's next leaf call.
-#[allow(unsafe_code, reason = "the serialized loader's static")]
-fn cached_callback_groups<'a>() -> &'a mut Vec<CachedCallback> {
-    // SAFETY: The module's contract: the game-state mutex serializes the loader, and no leaf
-    // reaches the static.
-    unsafe { &mut *CACHED_CALLBACK_GROUPS.get() }
-}
-
 /// `ResetCallbacks`.
+#[allow(
+    unsafe_code,
+    reason = "borrows the serialized loader's static for one operation"
+)]
 pub(crate) fn reset_callbacks(r#final: bool) {
-    cached_callback_groups().clear();
+    // SAFETY: The module's contract: the game-state mutex serializes the loader; the borrow
+    // ends with the operation.
+    unsafe { (*CACHED_CALLBACK_GROUPS.get()).clear() };
     if r#final {
-        cached_callback_groups().shrink_to_fit();
+        // SAFETY: As above.
+        unsafe { (*CACHED_CALLBACK_GROUPS.get()).shrink_to_fit() };
     }
 }
 
 /// `GetCallbackResultGroup`.
-#[allow(unsafe_code, reason = "the pool's constructor and lookup leaves")]
+#[allow(
+    unsafe_code,
+    reason = "the pool's constructor and lookup leaves, and the serialized loader's static"
+)]
 fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const SpriteGroup {
     let a2 = s.action2();
     // Old style callback results (only valid for version < 8) have the highest byte 0xFF to
@@ -745,8 +747,13 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
     }
 
     // Find position for value within the cached callback list.
-    let it = cached_callback_groups().partition_point(|entry| entry.0 < value);
-    let found = cached_callback_groups().get(it).copied();
+    // SAFETY: The module's contract: the game-state mutex serializes the loader; the borrow
+    // ends before the leaf calls below.
+    let (it, found) = unsafe {
+        let groups = &*CACHED_CALLBACK_GROUPS.get();
+        let it = groups.partition_point(|entry| entry.0 < value);
+        (it, groups.get(it).copied())
+    };
     if let Some((first, second)) = found
         && first == value
     {
@@ -759,7 +766,8 @@ fn get_callback_result_group(s: &LoadingServices, mut value: u16) -> *const Spri
     let group = unsafe { (a2.callback_result_sprite_group_new)(value) };
     // SAFETY: The module's contract.
     let index = SpriteGroupID::from_base(unsafe { (a2.index)(group) });
-    cached_callback_groups().insert(it, (value, index));
+    // SAFETY: As above; no borrow of the static is live across the leaves.
+    unsafe { (*CACHED_CALLBACK_GROUPS.get()).insert(it, (value, index)) };
     group
 }
 

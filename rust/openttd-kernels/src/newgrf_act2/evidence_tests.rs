@@ -64,24 +64,19 @@ struct World {
     error_data: Vec<Vec<u8>>,
     statuses: Vec<u8>,
 }
-static WORLD: GameState<World> = GameState::new(World {
+static WORLD: GameState<RefCell<World>> = GameState::new(RefCell::new(World {
     nodes: Vec::new(),
     errors: Vec::new(),
     error_data: Vec::new(),
     statuses: Vec::new(),
-});
+}));
 static VERSION: AtomicU8 = AtomicU8::new(8);
 
+/// The test's pool, borrowed through its `RefCell`, which refuses a second live borrow.
 #[allow(unsafe_code, reason = "the test's serialized pool")]
-fn world<'a>() -> &'a mut World {
-    // SAFETY: Each test holds GLOBAL_LOCK, and no borrow outlives a leaf call.
-    unsafe { &mut *WORLD.get() }
-}
-/// `_cur_gps`, borrowed between parses only.
-#[allow(unsafe_code, reason = "the loader's state, which the test serializes")]
-fn gps<'a>() -> &'a mut crate::newgrf_loading::GrfProcessingState {
-    // SAFETY: Each test holds GLOBAL_LOCK, and no borrow lives across a parse.
-    unsafe { &mut *cur_gps() }
+fn world() -> std::cell::RefMut<'static, World> {
+    // SAFETY: Each test holds GLOBAL_LOCK; every access goes through the `RefCell`.
+    unsafe { &*WORLD.get() }.borrow_mut()
 }
 /// The group of pool index `index`.
 fn handle(index: usize) -> *const SpriteGroup {
@@ -341,6 +336,10 @@ struct Fixture {
     action: fn(&LoadingServices, &mut ByteReader) -> Result<(), OTTDByteReaderSignal>,
 }
 impl Fixture {
+    #[allow(
+        unsafe_code,
+        reason = "sets the loader's state in place before any parse"
+    )]
     fn new() -> Box<Self> {
         let mut shared = SHARED;
         crate::cargo_registry::stub_test_label_file(&mut shared);
@@ -369,11 +368,14 @@ impl Fixture {
         world().error_data.clear();
         world().statuses.clear();
         VERSION.store(8, Ordering::SeqCst);
-        let state = gps();
-        state.grffile = (&raw mut *f.file).cast();
-        state.nfo_line = 485;
-        state.skip_sprites = 0;
-        state.spritegroups.fill(ptr::null());
+        // SAFETY: The test holds GLOBAL_LOCK; the borrow ends before any parse.
+        unsafe {
+            let state = &mut *cur_gps();
+            state.grffile = (&raw mut *f.file).cast();
+            state.nfo_line = 485;
+            state.skip_sprites = 0;
+            state.spritegroups.fill(ptr::null());
+        }
         reset_callbacks(false);
         f
     }
@@ -386,24 +388,46 @@ impl Fixture {
     }
 }
 impl Drop for Fixture {
+    #[allow(
+        unsafe_code,
+        reason = "resets the loader's state in place after the parses"
+    )]
     fn drop(&mut self) {
         reset_callbacks(true);
-        let state = gps();
-        state.grffile = ptr::null_mut();
-        state.nfo_line = 0;
-        state.skip_sprites = 0;
-        state.spritegroups.fill(ptr::null());
+        // SAFETY: As in `new`; no parse runs.
+        unsafe {
+            let state = &mut *cur_gps();
+            state.grffile = ptr::null_mut();
+            state.nfo_line = 0;
+            state.skip_sprites = 0;
+            state.spritegroups.fill(ptr::null());
+        }
         world().nodes.clear();
     }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads the loader's state in place between parses"
+)]
 fn slot(id: usize) -> *const SpriteGroup {
-    gps().spritegroups[id]
+    // SAFETY: The test holds GLOBAL_LOCK, and no parse runs during the read.
+    unsafe { (*cur_gps()).spritegroups[id] }
 }
+#[allow(
+    unsafe_code,
+    reason = "reads the loader's state in place between parses"
+)]
 fn skip_sprites() -> i32 {
-    gps().skip_sprites
+    // SAFETY: As `slot`.
+    unsafe { (*cur_gps()).skip_sprites }
 }
+#[allow(
+    unsafe_code,
+    reason = "writes the loader's state in place between parses"
+)]
 fn clear_skip_sprites() {
-    gps().skip_sprites = 0;
+    // SAFETY: As `slot`.
+    unsafe { (*cur_gps()).skip_sprites = 0 };
 }
 fn count() -> usize {
     world().nodes.len()
