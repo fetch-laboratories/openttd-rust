@@ -2545,7 +2545,7 @@ class SpeedPassTests(unittest.TestCase):
             env: dict[str, str],
             reference: bool,
             details: ir.IdentityDetails | None = None,
-        ) -> tuple[list[str], dict[str, Any]]:
+        ) -> tuple[list[str], ir.StocktakeRecord]:
             calls.append((binary, reference))
             # As instructions.prepare: details are collected always.
             found = details if details is not None else cast(ir.IdentityDetails, {})
@@ -2553,7 +2553,14 @@ class SpeedPassTests(unittest.TestCase):
             identity: dict[str, Any] = {"compatible": binary, "executable": binary}
             if not reference:
                 identity["entries"] = ["candidate"]
-            return command, {"identity": identity, "details": found}
+            unused = Path("unused")
+            return command, ir.StocktakeRecord(
+                identity=identity,
+                cached=None,
+                cache=unused,
+                counts=unused,
+                details=found,
+            )
 
         scenario = {"name": "play-a", "kind": "play", "seed": 1, "ticks": 1}
         roles = cast(dict[str, Path], {role: role for role in speed.ROLES})
@@ -3676,9 +3683,7 @@ class InputViewportTests(unittest.TestCase):
             for role, plan in profiled.items():
                 with self.subTest(role=role):
                     self.assertTrue((plan["dir"] / "input-viewport.sav").exists(), role)
-                    recorded = dict(
-                        cast(dict[str, Any], plan["instructions"])["identity"]
-                    )
+                    recorded = dict(ir.stocktake_record(plan)["identity"])
                     if role == "candidate":
                         # Combined with the reference's, as instructions.finish does.
                         recorded["compatible"] = ir.digest(

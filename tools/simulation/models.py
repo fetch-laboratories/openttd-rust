@@ -2,7 +2,10 @@
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Literal, NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, cast
+
+if TYPE_CHECKING:
+    from .instructions import StocktakeRecord
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,7 +52,7 @@ class Plan(TypedDict):
     build: Path
     timeout: int
     isolate: bool
-    instructions: dict[str, Any] | None
+    instructions: "StocktakeRecord | None"
     native_threads: bool
 
 
@@ -60,7 +63,7 @@ class Executed(TypedDict):
     exit: int | Literal["timeout"]
     seconds: float
     command: list[str]
-    instructions: dict[str, Any] | None
+    instructions: "StocktakeRecord | None"
 
 
 class Run(Executed):

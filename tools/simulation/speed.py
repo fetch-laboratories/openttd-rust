@@ -207,7 +207,7 @@ def prepare_inputs(
                     False,
                     instructions=instructions.Profiling.STOCKTAKE,
                 )
-                record = cast(dict[str, Any], plan["instructions"])
+                record = instructions.stocktake_record(plan)
                 if details is not None:
                     details[name][role] = record["details"]
                 identity[role] = record["identity"]

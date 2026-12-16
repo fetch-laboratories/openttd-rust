@@ -16,7 +16,7 @@ from . import reference_counts
 
 if TYPE_CHECKING:
     from .core import Result, Role, Run, Scenario
-    from .models import Plan
+    from .models import Executed, Plan
 
 ENTRIES = ("StateGameLoop()", "_GenerateWorld()")
 # The Rust entries of `StateGameLoop`, which the native facade's export and Rust's own
@@ -382,6 +382,17 @@ def identity(
     return result
 
 
+class StocktakeRecord(TypedDict):
+    """A stocktake role's instruction record (prepare), which its Plan and Run carry."""
+
+    identity: dict[str, Any]
+    # The reference's count served from the cache, or None when the game is profiled.
+    cached: int | None
+    cache: Path
+    counts: Path
+    details: IdentityDetails
+
+
 def prepare(
     scenario: "Scenario",
     command: list[str],
@@ -391,7 +402,7 @@ def prepare(
     env: dict[str, str],
     reference: bool,
     details: IdentityDetails | None = None,
-) -> tuple[list[str], dict[str, Any]]:
+) -> tuple[list[str], StocktakeRecord]:
     import migration
 
     valgrind = select_valgrind(env)
@@ -408,8 +419,17 @@ def prepare(
         command = profiled(
             scenario, command, valgrind, folder, None if reference else binary
         )
-    info = dict(identity=measurement, cached=cached, cache=cache, counts=entry)
-    return command, dict(info, details=details)
+    return command, StocktakeRecord(
+        identity=measurement, cached=cached, cache=cache, counts=entry, details=details
+    )
+
+
+def stocktake_record(launch: "Plan | Executed") -> StocktakeRecord:
+    """A stocktake launch's instruction record, which prepare_role always sets."""
+    record = launch["instructions"]
+    if record is None:
+        raise ValueError(f"{launch['dir']} has no stocktake instruction record")
+    return record
 
 
 def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
@@ -419,7 +439,7 @@ def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
         )
     measurements: dict[str, dict[str, Any]] = {}
     for role, run in runs.items():
-        info = cast(dict[str, Any], run["instructions"])
+        info = stocktake_record(run)
         value = info["cached"]
         if value is None:
             value = count(run["dir"] / "callgrind.out")
@@ -429,7 +449,7 @@ def finish(runs: Mapping["Role", "Run"], result: "Result") -> dict[str, Any]:
         [candidate["compatible"], measurements["reference"]["identity"]]
     )
     changed = changed_identity(runs, result, measurements)
-    info = cast(dict[str, Any], runs["reference"]["instructions"])
+    info = stocktake_record(runs["reference"])
     reference = measurements["reference"]
     reference.update(
         reference_counts.confirm(
@@ -448,9 +468,7 @@ def changed_identity(
     """Record this profile's components and name what changed a role's digest."""
     import migration
 
-    infos = {
-        role: cast(dict[str, Any], run["instructions"]) for role, run in runs.items()
-    }
+    infos = {role: stocktake_record(run) for role, run in runs.items()}
     if not all(info.get("details") for info in infos.values()):
         return {}
     changed = reference_counts.record(
