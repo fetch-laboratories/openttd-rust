@@ -5935,11 +5935,7 @@ mod protocol_tests {
         // The tile arrays stay allocated until the test ends.
         let _map = fixture_map(assertions);
         if !assertions {
-            crate::services_assert::bind_test_table(
-                evaluated_and_failed,
-                crate::test_tables::SHARED.not_reached,
-                false,
-            );
+            crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
         }
         let owner = fixture_owner();
         let regions = Box::into_raw(Box::new(crate::water_regions::Regions::new(64, 64)));
