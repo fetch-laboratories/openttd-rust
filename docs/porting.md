@@ -138,5 +138,5 @@ A pass owns the faults in the files it finishes, and every call those files make
 ## Tests
 
 - A test fails when its named behavior breaks: run production code against an independent expectation (original, fixture or table). Do not match substrings of source, workflow or documentation text, count incidental structure or check results at fixed historical commits.
-- `cfg(test)` does not change a production layout or body. A test observes the production path through a recording mock of its service, not a trap compiled into the body.
+- `cfg(test)` does not change a production layout or body. A test observes the production path through a recording mock of its service, not a trap compiled into the body. A function that only reports a build-time choice of the original, such as `_DEBUG` (`map_func::native_debug`) or whether `assert` is compiled (`services_assert::asserting`), may under `cfg(test)` return the value the test binds, if it can return nothing but the values the builds compile and a native test runs the production form: one test binary then covers each build.
 - A test of serialized-thread state distinguishes process-wide from thread-local storage.
