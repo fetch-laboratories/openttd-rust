@@ -84,6 +84,15 @@ pub(crate) fn xy(st: *const BaseStation) -> TileIndex {
     TileIndex::from_base((services().xy)(st))
 }
 
+/// `BaseStation::index` of the live native shell `st`, through the link-graph table's
+/// binding, which serves the station, link-graph and vehicle code.
+pub(crate) fn index(
+    graphs: &crate::linkgraph::live::Services,
+    st: *const BaseStation,
+) -> crate::station_type::StationID {
+    crate::station_type::StationID::from_base((graphs.station_id)(st))
+}
+
 /// `BaseStation::GetByTile`: get the base station belonging to the tile `tile`, through the
 /// PBS table's binding.
 pub(crate) fn get_by_tile(shared: &crate::services::Services, tile: TileIndex) -> *mut BaseStation {

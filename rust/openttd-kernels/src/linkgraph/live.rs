@@ -567,7 +567,7 @@ impl LinkGraph {
         // SAFETY: The module's contract; one field-sized read.
         let cargo = unsafe { (*graph).cargo };
         let xy = crate::base_station_base::xy(st);
-        let index = StationID::from_base((services.station_id)(st));
+        let index = crate::base_station_base::index(services, st);
         let owner = (services.station().owner)(st);
         // SAFETY: The live station's owner; one field-sized read of its goods entry.
         let acceptance = unsafe {

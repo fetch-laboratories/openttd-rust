@@ -549,7 +549,7 @@ impl<'a> Flood<'a> {
         if self.world.is_airport_tile(tile) {
             let runtime = crate::newgrf_airport::runtime();
             let st = crate::station_map::station_get_by_tile(tile, runtime);
-            let index = runtime.station_index(st.cast());
+            let index = runtime.index(st.cast());
             for airport_tile in
                 WaterServices::airport_area(self.shared(), st).tiles(self.world.dimensions)
             {

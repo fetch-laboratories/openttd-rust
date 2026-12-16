@@ -45,8 +45,8 @@ use crate::station::BaseStation;
 use crate::station_cmd::RoadSpec;
 use crate::station_map::get_custom_road_stop_spec_index;
 use crate::station_type::{
-    StationAnimationTrigger, StationAnimationTriggers, StationID, StationRandomTrigger,
-    StationRandomTriggers, StationType,
+    StationAnimationTrigger, StationAnimationTriggers, StationRandomTrigger, StationRandomTriggers,
+    StationType,
 };
 use crate::table::strings::{STR_STATION_CLASS_DFLT, STR_STATION_CLASS_WAYP};
 use crate::tile_type::TileIndex;
@@ -356,7 +356,7 @@ pub(crate) unsafe fn get_variable(
     };
     // SAFETY: The caller's contract: a resolver's file is live while it resolves.
     let grffile = || unsafe { GRFFileRef::of(shared, (*ro).grffile) };
-    let station_index = || StationID::from_base((stations(shared).graphs.station_id)(st));
+    let station_index = || crate::base_station_base::index(stations(shared).graphs, st);
 
     let get_road_type_variable = |rtt: RoadTramType| -> u32 {
         let rt = if this_tile == TileIndex::INVALID {

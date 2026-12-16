@@ -625,7 +625,7 @@ impl<'w, 'a> RailStationTiles<'w, 'a> {
         Self {
             world,
             waypoint: !(w.is_station)(st),
-            index: crate::station_type::StationID::from_base((w.graphs.station_id)(st)),
+            index: crate::base_station_base::index(w.graphs, st),
         }
     }
 

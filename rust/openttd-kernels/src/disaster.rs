@@ -708,7 +708,9 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             unsafe { t.aircraft().airport_blocks_reset(st, zeppeliner_runway()) };
             crate::ai::new_event(
                 world.owner(v.v.tile()),
-                &ScriptEvent::disaster_zeppeliner_cleared(station_index(t, st)),
+                &ScriptEvent::disaster_zeppeliner_cleared(
+                    airport_services(t).index(st.cast_const().cast()),
+                ),
             );
         }
 
@@ -769,11 +771,6 @@ fn station_get_by_tile(t: &Tables<'_>, tile: TileIndex) -> *mut crate::station::
 fn airport_services<'a>(t: &Tables<'a>) -> &'a crate::newgrf_airport::Services {
     // SAFETY: The catchment table names the process-lifetime airport table.
     unsafe { &*crate::station::Ctx::from_shared(t.shared).c.airport }
-}
-
-/// `st->index`.
-fn station_index(t: &Tables<'_>, st: *mut crate::station::Station) -> StationID {
-    airport_services(t).station_index(st.cast_const().cast())
 }
 
 /// `DisasterTick_Ufo`: (Small) Ufo handling, `v->state` states:

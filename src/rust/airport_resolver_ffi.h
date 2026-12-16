@@ -39,7 +39,6 @@ struct OpenTTDAirportResolverServices {
 	uint32_t (*rotated_offset)(const BaseStation *, TileIndexDiffC, const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(rotated_offset);
 	void (*set_airport_psa)(BaseStation *, BasePersistentStorageArray *) noexcept OPENTTD_SERVICE_DEFAULT(set_airport_psa);
 	const OpenTTDSharedServices *shared;
-	uint16_t (*station_id)(const BaseStation *) noexcept OPENTTD_SERVICE_DEFAULT(station_id);
 	const OpenTTDStorageServices *storage;
 	const AirportTileSpec *(*tile_spec)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(tile_spec);
 	TTDPAirportType (*ttd_airport_type)(const AirportSpec *) noexcept OPENTTD_SERVICE_DEFAULT(ttd_airport_type);

@@ -154,8 +154,6 @@ pub struct Services {
         extern "C" fn(*mut BaseStation, *mut crate::newgrf_storage::BasePersistentStorageArray),
     /// The shared table.
     shared: *const crate::services::Services,
-    /// `st->index`, for the callers of [`Services::station_index`].
-    station_id: extern "C" fn(*const BaseStation) -> u16,
     /// The persistent storage table.
     storage: *const crate::newgrf_storage::Services,
     /// `&AirportTileSpec::tiles[gfx]`, named as `base_spec` while `airport_definitions.rs`
@@ -175,10 +173,8 @@ pub struct AirportTileSpec {
 static REGISTRY: GameState<*const Services> = GameState::new(ptr::null());
 #[cfg(test)]
 impl Services {
-    /// A table whose only reachable entry is `st->index`.
-    pub(crate) const fn with_station_id(
-        station_id: extern "C" fn(*const BaseStation) -> u16,
-    ) -> Self {
+    /// A table whose only reachable entry is `shared`, the shared table.
+    pub(crate) const fn with_shared(shared: *const crate::services::Services) -> Self {
         use crate::test_tables::{unreachable1, unreachable2, unreachable3};
         Self {
             airport_psa: unreachable1,
@@ -204,8 +200,7 @@ impl Services {
             min_year: unreachable1,
             rotated_offset: unreachable3,
             set_airport_psa: unreachable2,
-            shared: ptr::null(),
-            station_id,
+            shared,
             storage: ptr::null(),
             tile_spec: unreachable1,
             ttd_airport_type: unreachable1,
@@ -244,10 +239,6 @@ impl Services {
     fn animation_triggers(&self, ats: *const AirportTileSpec) -> AirportAnimationTriggers {
         AirportAnimationTriggers::from_base((self.animation_triggers)(ats))
     }
-    /// `st->index`.
-    pub(crate) fn station_index(&self, st: *const BaseStation) -> StationID {
-        StationID::from_base((self.station_id)(st))
-    }
     /// The shared table.
     #[allow(unsafe_code, reason = "the process-lifetime shared table")]
     pub(crate) fn shared(&self) -> &crate::services::Services {
@@ -281,12 +272,12 @@ impl Services {
         // SAFETY: C++ points it at the process-lifetime vehicle table.
         unsafe { &*self.vehicles }.newgrf().capabilities
     }
-    /// `st->index`, through the station records' binding.
+    /// `st->index`, through the station table's link-graph binding.
     #[allow(unsafe_code, reason = "the process-lifetime station table")]
-    fn index(&self, st: *const Station) -> StationID {
+    pub(crate) fn index(&self, st: *const BaseStation) -> StationID {
         // SAFETY: The command table points at the process-lifetime station table.
         let stations = unsafe { &*self.commands().station };
-        StationID::from_base((stations.graphs.station_id)(st.cast()))
+        crate::base_station_base::index(stations.graphs, st)
     }
 }
 
@@ -948,7 +939,8 @@ fn get_airport_tile_id_at_offset(
 ) -> u32 {
     let shared = s.shared();
     // The proof's window holds only the index comparison and the gfx load.
-    let Some(airport_tile) = crate::station_base::airport_tile_of(world, s.index(st), tile) else {
+    let Some(airport_tile) = crate::station_base::airport_tile_of(world, s.index(st.cast()), tile)
+    else {
         return 0xFFFF;
     };
 
@@ -1073,7 +1065,7 @@ impl AirportTileScopeResolver {
                 &world(),
                 parameter as u8,
                 this_tile,
-                s.index(st),
+                s.index(st.cast()),
                 grffile().grf_version() >= 8,
             ),
 
@@ -1082,7 +1074,7 @@ impl AirportTileScopeResolver {
                 let world = world();
                 let tile =
                     get_nearby_tile(&world, parameter as u8, this_tile, true, Axis::INVALID_AXIS);
-                if crate::station_base::tile_belongs_to_airport(&world, s.index(st), tile) {
+                if crate::station_base::tile_belongs_to_airport(&world, s.index(st.cast()), tile) {
                     return u32::from(world.get_animation_frame(tile));
                 }
                 u32::MAX
@@ -1492,7 +1484,7 @@ pub(crate) fn trigger_airport_animation(
     let mut ret = true;
     let mut random = shared.random();
     let world = World::new(shared);
-    let index = s.index(st);
+    let index = s.index(st.cast());
     // SAFETY: As above; the loop's range is read where the original's range-for reads it.
     let area = unsafe { airport.read() };
     for tile in area.tiles(shared.map()) {
@@ -1628,7 +1620,6 @@ crate::abi::layouts! {
         rotated_offset,
         set_airport_psa,
         shared,
-        station_id,
         storage,
         tile_spec,
         ttd_airport_type,
@@ -1814,11 +1805,10 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         Services {
-            shared,
             storage: &raw const fixture::STORAGE,
             airport_psa,
             set_airport_psa,
-            ..Services::with_station_id(crate::test_tables::unreachable1)
+            ..Services::with_shared(shared)
         }
     }
 
@@ -1862,9 +1852,8 @@ mod tests {
             ..crate::test_tables::SHARED
         }));
         let s = Services {
-            shared,
             tile_spec,
-            ..Services::with_station_id(crate::test_tables::unreachable1)
+            ..Services::with_shared(shared)
         };
         for (gfx, spec, calls) in [(41, 41, 1), (40, 41, 2), (42, 42, 1)] {
             TILE_SPEC_CALLS.set(0);

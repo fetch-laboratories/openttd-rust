@@ -952,7 +952,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
 
         /* only goto depot if the target airport has a depot */
         if Self::airport_has_hangar(st) && Self::can_vehicle_use_station(v, st) {
-            let index = Self::call(|| crate::newgrf_airport::runtime().station_index(st.cast()));
+            let index = Self::call(|| crate::newgrf_airport::runtime().index(st.cast()));
             crate::orders::current_order(v.base()).make_go_to_depot(
                 crate::order_type::DestinationID::from(index),
                 OrderDepotTypeFlags::from_element(OrderDepotTypeFlag::Service),

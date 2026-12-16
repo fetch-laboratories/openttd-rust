@@ -753,7 +753,7 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
 /// `ShipArrivesAt`: ship arrives at a dock. If it is the first time, send out a news item.
 #[allow(unsafe_code)]
 fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut crate::station::BaseStation) {
-    let index = crate::newgrf_airport::runtime().station_index(st);
+    let index = crate::newgrf_airport::runtime().index(st);
     // The live station's field, resolved in this serialized entry; byte-sized loads and
     // stores below.
     let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st.cast());
@@ -990,7 +990,7 @@ pub(crate) fn is_ship_destination_tile(
         if world.kind(t) == TileType::MP_INDUSTRY {
             let runtime = crate::newgrf_airport::runtime();
             let neutral_station = (runtime.commands().neutral_for_tile)(t.base());
-            if !neutral_station.is_null() && runtime.station_index(neutral_station) == station {
+            if !neutral_station.is_null() && runtime.index(neutral_station) == station {
                 return true;
             }
         }
@@ -1192,7 +1192,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                                 runtime,
                             )
                             .cast::<crate::station::BaseStation>();
-                            let index = runtime.station_index(st);
+                            let index = runtime.index(st);
                             // SAFETY: The live station's docking area, read in place.
                             let docking_station = unsafe { *(runtime.commands().docking_area)(st) };
                             if docking_station.contains(gp.new_tile, t.map())

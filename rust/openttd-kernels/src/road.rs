@@ -801,7 +801,7 @@ struct StationHandle {
 impl StationHandle {
     /// `st->index`, through the shared station index reader.
     fn index(self) -> StationID {
-        crate::newgrf_airport::runtime().station_index(self.base())
+        crate::newgrf_airport::runtime().index(self.base())
     }
     /// The station as its `BaseStation`.
     fn base(self) -> *mut crate::station::BaseStation {

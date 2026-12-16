@@ -619,7 +619,7 @@ fn show_reject_or_accept_news(st: *mut BaseStation, cargoes: CargoTypes, reject:
     } else {
         STR_NEWS_STATION_NOW_ACCEPTS_CARGO_LIST
     };
-    let index = StationID::from_base((w.graphs.station_id)(st));
+    let index = crate::base_station_base::index(w.graphs, st);
     let headline = get_encoded_string(
         msg,
         &[Integer(u64::from(index.base())), Integer(cargoes.base())],
@@ -1059,7 +1059,7 @@ unsafe fn update_station_waiting(
     );
     set_window_dirty(
         WindowClass::WC_STATION_VIEW,
-        WindowNumber::from(StationID::from_base((w.graphs.station_id)(st))),
+        WindowNumber::from(crate::base_station_base::index(w.graphs, st)),
     );
     (w.mark_tiles)(st, true);
     amount
@@ -1348,8 +1348,8 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     /* Have all vehicles refresh their next hops before deciding to
                      * remove the node. */
                     let mut vehicles = Vec::new();
-                    let from_id = StationID::from_base((l.graphs.station_id)(from));
-                    let to_id = StationID::from_base((l.graphs.station_id)(to));
+                    let from_id = crate::base_station_base::index(l.graphs, from);
+                    let to_id = crate::base_station_base::index(l.graphs, to);
                     // SAFETY: The links' vehicle resolver is installed for every entry that
                     // holds the links.
                     let orders = unsafe { &*l.vehicle_resolver }.vehicle.orders();
@@ -1435,7 +1435,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     /* If it's still considered dead remove it. */
                     crate::witness::hit(crate::witness::STATION_STALE_REMOVE);
                     to_remove.push((l.graphs.node)(to, cargo.base()));
-                    let to_index = StationID::from_base((l.graphs.station_id)(to));
+                    let to_index = crate::base_station_base::index(l.graphs, to);
                     let ge = (l.goods_entry)(from, cargo.base());
                     let flows = (l.storage().flow_map)(ge.cast());
                     unsafe {
@@ -1446,7 +1446,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                             from,
                             cargo,
                             to_index,
-                            StationID::from_base((l.graphs.station_id)(from)),
+                            crate::base_station_base::index(l.graphs, from),
                             w,
                             l,
                         );
@@ -1458,7 +1458,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                 if unrestricted != EconomyTime::INVALID_DATE && date - unrestricted > timeout {
                     crate::witness::hit(crate::witness::STATION_STALE_RESTRICT);
                     unsafe { &mut *lg }.nodes[usize::from(node)].edges[index].restrict();
-                    let to_index = StationID::from_base((l.graphs.station_id)(to));
+                    let to_index = crate::base_station_base::index(l.graphs, to);
                     let ge = (l.goods_entry)(from, cargo.base());
                     let flows = (l.storage().flow_map)(ge.cast());
                     unsafe {
@@ -1469,7 +1469,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                             from,
                             cargo,
                             to_index,
-                            StationID::from_base((l.graphs.station_id)(from)),
+                            crate::base_station_base::index(l.graphs, from),
                             w,
                             l,
                         );
@@ -2268,7 +2268,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         let tile = front.tile();
         let world = crate::map_func::World::new(unsafe { &*w.shared });
         !world.is_tile_type(tile, crate::tile_type::TileType::MP_STATION)
-            || world.get_station_index(tile) != StationID::from_base((w.graphs.station_id)(st.base))
+            || world.get_station_index(tile) != crate::base_station_base::index(w.graphs, st.base)
     } {
         /* The train reversed in the station. Take the "easy" way
          * out and let the train just leave as it always did. */
@@ -2713,7 +2713,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
         (w.mark_tiles)(st.base, true);
         set_window_dirty(
             WindowClass::WC_STATION_VIEW,
-            WindowNumber::from(StationID::from_base((w.graphs.station_id)(st.base))),
+            WindowNumber::from(crate::base_station_base::index(w.graphs, st.base)),
         );
         set_window_dirty(
             WindowClass::WC_STATION_LIST,
