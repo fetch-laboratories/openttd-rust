@@ -1068,9 +1068,7 @@ def gate(base_ref: str, head: str) -> int:
             else:
                 failures.append(site)
     for site in failures:
-        print(
-            f"{site.path}:{site.line}: new {site.kind}: {site.detail}"
-        )
+        print(f"{site.path}:{site.line}: new {site.kind}: {site.detail}")
     expired = kept_fixture_problems(head)
     for problem in expired:
         print(problem)
@@ -1086,9 +1084,7 @@ def kept_fixture_problems(head: str) -> list[str]:
     there does not hold exactly one call of its callee."""
     problems = []
     for call in KEPT_FIXTURE_CALLS:
-        where = (
-            f"{KEPT}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
-        )
+        where = f"{KEPT}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
         if show(head, call.fixture) is None:
             problems.append(
                 f"{where}: fixture {call.fixture} is gone; delete the entry"
@@ -1705,8 +1701,7 @@ def compared_files(
     return sorted(
         path
         for path, source in after.items()
-        if path.startswith(f"{RUST}/")
-        and before.get(renames.get(path, path)) != source
+        if path.startswith(f"{RUST}/") and before.get(renames.get(path, path)) != source
     )
 
 

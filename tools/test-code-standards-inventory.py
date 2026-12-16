@@ -240,7 +240,9 @@ mod tests {
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", ()),
-            patch.object(INVENTORY, "crate_files", return_value=[RUST] if present else []),
+            patch.object(
+                INVENTORY, "crate_files", return_value=[RUST] if present else []
+            ),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
@@ -294,7 +296,16 @@ mod tests {
                 (root / path).write_text("fn f() {}\n")
             git(["git", "add", "."])
             git(
-                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]
+                [
+                    "git",
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@t",
+                    "commit",
+                    "-qm",
+                    "x",
+                ]
             )
             with patch.object(INVENTORY, "ROOT", root):
                 self.assertEqual(
@@ -323,7 +334,9 @@ mod tests {
 
         with (
             patch.object(INVENTORY, "KEPT_FIXTURE_CALLS", (entry,)),
-            patch.object(INVENTORY, "crate_files", return_value=[RUST] if present else []),
+            patch.object(
+                INVENTORY, "crate_files", return_value=[RUST] if present else []
+            ),
             patch.object(INVENTORY, "show", side_effect=show),
             patch.object(INVENTORY, "renamed_from", return_value={}),
             patch.object(INVENTORY.subprocess, "check_output", return_value="base\n"),
