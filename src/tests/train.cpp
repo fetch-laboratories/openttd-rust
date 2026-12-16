@@ -29,15 +29,18 @@ TEST_CASE("PBS depot early return does not read or write train_on_res")
 
 namespace {
 unsigned _reservation_assert_failures;
-/* The assertion policy keeps the table it is bound to, so the binding's is static. */
-OpenTTDMapStatics _reservation_assert_map{};
-OpenTTDSharedServices _reservation_assert_shared{};
+/* The archive asserts exactly where this build does (cargo feature native-assert). */
+#if !defined(NDEBUG) || defined(WITH_ASSERT)
+constexpr bool _reservation_asserts = true;
+#else
+constexpr bool _reservation_asserts = false;
+#endif
 }
 
 TEST_CASE("Train reservation - native front-engine assertion precedes depot return")
 {
-	for (bool assertions : {false, true}) for (bool front : {false, true}) {
-		CAPTURE(assertions, front);
+	for (bool front : {false, true}) {
+		CAPTURE(front);
 		FollowerFixture map;
 		map.Tile(23, MP_RAILWAY, (3 << 6) | DIAGDIR_SW); // A rail depot facing away from the train.
 		map.record.subtype = front ? 1 : 0;
@@ -45,12 +48,11 @@ TEST_CASE("Train reservation - native front-engine assertion precedes depot retu
 		map.record.direction = DIR_NE;
 		(map.state.get())->track = TRACK_BIT_X;
 		_reservation_assert_failures = 0;
-		_reservation_assert_map.assertions = assertions;
-		_reservation_assert_shared.map = &_reservation_assert_map;
-		openttd_rust_assert_bind([](const char *, size_t, const char *, size_t, uint32_t) noexcept { ++_reservation_assert_failures; }, &_reservation_assert_shared);
+		/* A null table replaces only the failure entry. */
+		openttd_rust_assert_bind([](const char *, size_t, const char *, size_t, uint32_t) noexcept { ++_reservation_assert_failures; }, nullptr);
 		openttd_rust_train_reservation_free({map.Vehicle(), map.state.get()}, &map.train, &map.shared);
 		openttd_rust_assert_bind(RustAssertFailed, &GetRustSharedServices());
-		CHECK(_reservation_assert_failures == unsigned(assertions && !front));
+		CHECK(_reservation_assert_failures == unsigned(_reservation_asserts && !front));
 	}
 }
 
