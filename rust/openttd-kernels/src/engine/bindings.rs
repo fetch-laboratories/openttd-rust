@@ -25,7 +25,7 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy)]
     "OpenTTDEngineCargoBinding" ["engine"] => pub struct CargoBinding {
         pub cargo: u8 => "CargoType",
-        pub group: *const c_void => "const SpriteGroup *",
+        pub group: *const crate::newgrf_spritegroup::SpriteGroup => "const SpriteGroup *",
     }
     /// Engine-local GRF identity and sorted bindings.
     #[derive(Clone, Default)]
@@ -40,7 +40,7 @@ crate::abi::shared_records! {
     "OpenTTDEngineWagonOverride" ["engine"] => pub struct WagonOverride {
         pub engines: NativeVec<EngineID> => "RustVector<EngineID>",
         pub cargo: u8 => "CargoType",
-        pub group: *const c_void => "const SpriteGroup *",
+        pub group: *const crate::newgrf_spritegroup::SpriteGroup => "const SpriteGroup *",
     }
     /// Engine-owned containers; native readers borrow the generated layout.
     #[derive(Clone, Default)]
@@ -100,7 +100,7 @@ impl GrfPropsRef {
         let spritegroups = unsafe { &(*self.0).spritegroups }.as_slice();
         let it = spritegroups.partition_point(|entry| entry.cargo < index.base());
         match spritegroups.get(it) {
-            Some(entry) if entry.cargo == index.base() => entry.group.cast(),
+            Some(entry) if entry.cargo == index.base() => entry.group,
             _ => std::ptr::null(),
         }
     }
@@ -115,11 +115,11 @@ impl GrfPropsRef {
                     it,
                     CargoBinding {
                         cargo: index.base(),
-                        group: spritegroup.cast(),
+                        group: spritegroup,
                     },
                 );
             } else {
-                spritegroups[it].group = spritegroup.cast();
+                spritegroups[it].group = spritegroup;
             }
         });
     }
@@ -149,7 +149,7 @@ pub(crate) fn set_wagon_override_sprites(
     overrides.push(WagonOverride {
         engines: NativeVec::from_vec(engine_ids.to_vec()),
         cargo: cargo.base(),
-        group: group.cast(),
+        group,
     });
 }
 
@@ -167,7 +167,7 @@ pub(crate) fn get_wagon_override_sprite_set(
             continue;
         }
         if wo.engines.as_slice().contains(&overriding_engine) {
-            return wo.group.cast();
+            return wo.group;
         }
     }
     std::ptr::null()

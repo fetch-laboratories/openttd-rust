@@ -369,8 +369,8 @@ impl Handle {
         crate::ground_vehicle::is_engine(self.vehicle().subtype())
     }
     /// The native shell of this train part.
-    pub(crate) fn shell(self) -> *mut std::ffi::c_void {
-        VehicleRef::shell_from_record(self.record).cast()
+    pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
+        VehicleRef::shell_from_record(self.record)
     }
 
     /// `Train::flags`.

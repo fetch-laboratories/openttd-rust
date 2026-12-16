@@ -131,13 +131,12 @@ pub(crate) fn cmd_industry_set_production(
         /* Show news message if requested. */
         let current = unsafe { (*owner).fields.prod_level };
         if args.show_news && args.prod_level != current {
-            let nt =
-                super::servicing_news_type(super::policy::servicing(ind.cast(), owner, production));
+            let nt = super::servicing_news_type(super::policy::servicing(ind, owner, production));
 
             /* Set parameters of news string */
             // SAFETY: The command's text argument lives through the synchronous command.
             let custom_news = unsafe { args.custom_news.bytes() };
-            let index = super::industry_index(ind.cast(), production);
+            let index = super::industry_index(ind, production);
             let headline = if custom_news.is_empty() {
                 let spec = super::spec_of(owner);
                 let str = StringID::from_base(if args.prod_level > current {
@@ -150,7 +149,7 @@ pub(crate) fn cmd_industry_set_production(
                         str,
                         &[
                             Integer(u64::from(STR_TOWN_NAME.base())),
-                            Integer(u64::from(super::town_index(ind.cast(), production).base())),
+                            Integer(u64::from(super::town_index(ind, production).base())),
                             Integer(u64::from(unsafe { (*spec).name })),
                         ],
                     )

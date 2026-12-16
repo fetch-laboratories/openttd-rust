@@ -91,7 +91,7 @@ impl Ctx {
     }
     /// Native shell of a nullable record, for shell-keyed leaves.
     fn sh(v: R) -> *mut () {
-        VehicleRef::shell_from_record(v)
+        VehicleRef::shell_from_record(v).cast()
     }
     /// Canonical record of a nullable shell returned by a native leaf.
     fn rec(self, shell: *mut ()) -> R {

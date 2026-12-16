@@ -3071,7 +3071,7 @@ mod evidence_tests {
         crate::group_type::GroupID::DEFAULT_GROUP
     }
     extern "C" fn record_from_shell(
-        shell: *mut std::ffi::c_void,
+        shell: *mut crate::vehicle_base::OpenTTDVehicleShell,
     ) -> *mut crate::vehicle_base::VehicleRecord {
         trace(format!("resolve {}", shell_index(shell.cast())));
         SHELLS.with_borrow(|s| s[shell_index(shell.cast())].0.cast())

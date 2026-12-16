@@ -535,7 +535,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         }
         let vehicle = unsafe {
             VehicleRef::from_shell(
-                crate::station_service::loading_vehicles_value(front).cast(),
+                crate::station_service::loading_vehicles_value(front),
                 visits.vehicles(),
             )
         };

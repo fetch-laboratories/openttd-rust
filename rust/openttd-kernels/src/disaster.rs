@@ -942,7 +942,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
 #[allow(unsafe_code)]
 fn destruct_industry(t: &Tables<'_>, i: *mut crate::industry::tile::ShellHandle) {
     let world = t.world();
-    let index = crate::industry::industry_index(i.cast(), t.industry());
+    let index = crate::industry::industry_index(i, t.industry());
     // SAFETY: The industry table names the process-lifetime resolver table.
     let tiles = unsafe { (*t.industry().resolver).tile() };
     for tile in Map::iterate(world.types.count()) {
@@ -1026,11 +1026,11 @@ fn disaster_tick_aircraft(
                 &get_encoded_string(
                     news_message,
                     &[Integer(u64::from(
-                        crate::industry::town_index(i.cast(), t.industry()).base(),
+                        crate::industry::town_index(i, t.industry()).base(),
                     ))],
                 ),
                 NewsType::Accident,
-                crate::industry::industry_index(i.cast(), t.industry()),
+                crate::industry::industry_index(i, t.industry()),
             );
             if (t.shared.disaster_sound)() {
                 (t.shared.play_sound)(

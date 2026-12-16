@@ -42,7 +42,7 @@ use std::{ffi::c_void, ptr};
 #[repr(C)]
 pub struct ResolverContext {
     pub owner: *mut Industry,
-    pub industry: *mut c_void,
+    pub industry: *mut ShellHandle,
     pub town: *mut TownHandle,
     pub tile: u32,
     pub random_bits: u32,
@@ -85,11 +85,13 @@ pub struct ResolverServices {
     pub founder_info: unsafe extern "C" fn(u8) -> FounderInfo,
     /// `Industry::psa`.
     pub psa: unsafe extern "C" fn(
-        *mut c_void,
+        *mut ShellHandle,
     ) -> *mut crate::newgrf_storage::PersistentStorageArray<256>,
     /// `Industry::psa = psa`.
-    pub set_psa:
-        unsafe extern "C" fn(*mut c_void, *mut crate::newgrf_storage::BasePersistentStorageArray),
+    pub set_psa: unsafe extern "C" fn(
+        *mut ShellHandle,
+        *mut crate::newgrf_storage::BasePersistentStorageArray,
+    ),
     pub unhandled: unsafe extern "C" fn(u8, bool, bool, u16),
     /// `IndustriesResolverObject::town_scope.has_value()` of a C++-built object: the scope, or
     /// null.
@@ -159,7 +161,7 @@ impl ResolverServices {
     ///
     /// # Safety
     /// `industry` is a live industry, whose storage stays live while the handle is used.
-    unsafe fn psa(&self, industry: *mut c_void) -> Option<PersistentStorageRef> {
+    unsafe fn psa(&self, industry: *mut ShellHandle) -> Option<PersistentStorageRef> {
         // SAFETY: the caller's contract.
         unsafe { PersistentStorageRef::of((self.psa)(industry)) }
     }
@@ -889,7 +891,7 @@ pub(crate) fn industry_tile_get_variable(
                 Axis::INVALID_AXIS,
             );
             if s.is_industry_tile(tile)
-                && unsafe { (s.tile().industry)(tile.base()).shell.cast::<c_void>() } == c.industry
+                && unsafe { (s.tile().industry)(tile.base()).shell } == c.industry
             {
                 u32::from(s.get_animation_frame(tile))
             } else {
@@ -937,7 +939,7 @@ pub(crate) unsafe fn store_psa(
     value: i32,
 ) {
     // SAFETY: the catchment table lives for the process, and the industry for the call.
-    let index = unsafe { ((*(s.shared().station_catchment)()).industry_id)(c.industry.cast()) };
+    let index = unsafe { ((*(s.shared().station_catchment)()).industry_id)(c.industry) };
     if index == IndustryID::Invalid {
         return;
     }
@@ -1067,7 +1069,7 @@ impl ResolverContext {
         let (owner, town, id) = Self::shell(industry, s);
         Self {
             owner,
-            industry: industry.cast(),
+            industry,
             town,
             tile: tile.base(),
             random_bits,
@@ -1085,7 +1087,7 @@ impl ResolverContext {
         let (owner, town, id) = Self::shell(industry, s);
         Self {
             owner,
-            industry: industry.cast(),
+            industry,
             town,
             tile: tile.base(),
             random_bits: 0,
@@ -1218,7 +1220,7 @@ unsafe fn industries_resolver_object_body(
     let grf_prop = unsafe { &(*get_industry_spec(kind)).grf_prop };
     let group = grf_prop.sprite_group(!indus.is_null() && s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
-    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 /// The body of `IndustriesResolverObject`'s constructor, for the C++ object.
 ///
@@ -1248,7 +1250,7 @@ unsafe fn industry_tile_resolver_object_body(
     let grf_prop = unsafe { &(*get_industry_tile_spec(gfx)).grf_prop };
     let group = grf_prop.sprite_group(s.index(indus) != IndustryID::Invalid);
     // SAFETY: The caller's contract.
-    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 /// The body of `IndustryTileResolverObject`'s constructor, for the C++ object.
 ///
@@ -1427,12 +1429,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let mut t: *mut TownHandle = ptr::null_mut();
     let mut readonly = true;
     // SAFETY: The caller's contract.
-    let (industry, tile) = unsafe {
-        (
-            (*industries_scope).industry.cast::<ShellHandle>(),
-            (*industries_scope).tile(),
-        )
-    };
+    let (industry, tile) = unsafe { ((*industries_scope).industry, (*industries_scope).tile()) };
     if !industry.is_null() {
         t = s.town(industry).cast_mut();
         readonly = s.index(industry) == IndustryID::Invalid;
@@ -1878,7 +1875,7 @@ pub unsafe extern "C" fn openttd_rust_industry_probability(
 /// Live owner and original accepted-cargo assertion, checked by the native facade.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
-    industry: *mut c_void,
+    industry: *mut ShellHandle,
     owner: *mut Industry,
     cargo: u8,
     s: *const ResolverServices,
@@ -1893,7 +1890,7 @@ pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
 /// SAFETY: live owner/shell, caller has established an accepted cargo slot.
 /// Action2 may reenter; owner observations end before every native call.
 pub(crate) unsafe fn industry_temporarily_refuses_cargo(
-    industry: *mut c_void,
+    industry: *mut ShellHandle,
     owner: *mut Industry,
     cargo_type: CargoType,
     s: &ResolverServices,
@@ -1911,7 +1908,7 @@ pub(crate) unsafe fn industry_temporarily_refuses_cargo(
             &IndustriesResolverArgs {
                 callback: CallbackID::CBID_INDUSTRY_REFUSE_CARGO,
                 callback_param2: u32::from(parameter),
-                ..IndustriesResolverArgs::new(tile, industry.cast(), kind)
+                ..IndustriesResolverArgs::new(tile, industry, kind)
             },
             RegisterSpan::EMPTY,
         );
@@ -1961,7 +1958,6 @@ mod tests {
     use crate::newgrf_storage::evidence_tests::fixture;
     use crate::test_tables::{unreachable1, unreachable2, unreachable3, unreachable4};
     use std::cell::Cell;
-    use std::ffi::c_void;
     use std::ptr;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -1979,12 +1975,12 @@ mod tests {
     extern "C" fn station_catchment() -> *const crate::station::CatchmentServices {
         CATCHMENT.load(Ordering::SeqCst)
     }
-    extern "C" fn psa(_: *mut c_void) -> *mut PersistentStorageArray<256> {
+    extern "C" fn psa(_: *mut ShellHandle) -> *mut PersistentStorageArray<256> {
         PSA_READS.set(PSA_READS.get() + 1);
         PSA.get()
     }
     extern "C" fn set_psa(
-        _: *mut c_void,
+        _: *mut ShellHandle,
         shell: *mut crate::newgrf_storage::BasePersistentStorageArray,
     ) {
         PSA.set(fixture::array_of(shell));

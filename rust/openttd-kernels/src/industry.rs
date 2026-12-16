@@ -485,7 +485,7 @@ pub struct Map {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Entry {
-    pub industry: *mut c_void,
+    pub industry: *mut ShellHandle,
     pub owner: *mut Industry,
     pub id: u16,
 }
@@ -503,21 +503,21 @@ pub struct FarmTile {
 pub struct Services {
     pub shared: *const crate::services::Services,
     pub next_tick: unsafe extern "C" fn(u32) -> Entry,
-    pub tick_trigger: unsafe extern "C" fn(*mut c_void),
+    pub tick_trigger: unsafe extern "C" fn(*mut ShellHandle),
     pub scale_cargo: unsafe extern "C" fn(u32) -> u32,
     pub environment: *const crate::services::EnvironmentServices,
     pub farm_tile: unsafe extern "C" fn(u32) -> FarmTile,
     pub make_field: unsafe extern "C" fn(u32, u8, u8, u16),
     pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
-    pub tile_completed: unsafe extern "C" fn(*mut c_void, u32) -> bool,
+    pub tile_completed: unsafe extern "C" fn(*mut ShellHandle, u32) -> bool,
     pub harvest: unsafe extern "C" fn(u32),
     /// Shared text owner services for `MapGRFStringID`.
     pub text: *const crate::newgrf_text::Services,
-    pub set_dirty: unsafe extern "C" fn(*mut c_void),
-    pub destroy: unsafe extern "C" fn(*mut c_void),
-    pub create: unsafe extern "C" fn(u8, u8) -> *mut c_void,
+    pub set_dirty: unsafe extern "C" fn(*mut ShellHandle),
+    pub destroy: unsafe extern "C" fn(*mut ShellHandle),
+    pub create: unsafe extern "C" fn(u8, u8) -> *mut ShellHandle,
     pub num_items: unsafe extern "C" fn() -> u32,
-    pub get: unsafe extern "C" fn(u16) -> *mut c_void,
+    pub get: unsafe extern "C" fn(u16) -> *mut ShellHandle,
     pub resolver: *const resolver::ResolverServices,
     /// The transaction table, whose `industry` the disasters read.
     pub transaction: *const TransactionServices,
@@ -856,7 +856,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
                     callback_param2: parameter,
                     ..resolver::IndustriesResolverArgs::new(
                         unsafe { location_tile(owner) },
-                        i.cast(),
+                        i,
                         industry_type(owner),
                     )
                 },
@@ -949,7 +949,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
 /// As `transport_industry_goods`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_transport_abi(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     minimal_cargo: u8,
     recession: bool,
@@ -967,7 +967,7 @@ pub unsafe extern "C" fn openttd_rust_industry_transport_abi(
     reason = "TransportIndustryGoods keeps the original's implicit C++ integer conversions"
 )]
 unsafe fn transport_industry_goods(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     minimal_cargo: u8,
     recession: bool,
@@ -996,7 +996,7 @@ unsafe fn transport_industry_goods(
                 .wrapping_add(cw as u16);
         }
         let c = catchment.get_or_insert_with(|| crate::station::Ctx::from_shared(s.shared()));
-        let source = crate::source_type::Source::industry((c.c.industry_id)(i.cast()));
+        let source = crate::source_type::Source::industry((c.c.industry_id)(i));
         // SAFETY: Live owner; the station set is re-read between observations.
         let am = unsafe {
             crate::station::move_goods_to_station(
@@ -1121,7 +1121,7 @@ const PERCENT_TRANSPORTED_80: u32 = 204;
     reason = "ChangeIndustryProduction is ported as the original's single body; its length is tracked in the Clippy debt ledger"
 )]
 fn change_industry_production(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     builder: *const Builder,
     svc: &Services,
@@ -1159,7 +1159,7 @@ fn change_industry_production(
                 callback_param2: random,
                 ..resolver::IndustriesResolverArgs::new(
                     unsafe { location_tile(owner) },
-                    i.cast(),
+                    i,
                     industry_type(owner),
                 )
             },
@@ -1423,7 +1423,7 @@ fn change_industry_production(
 /// The tail of `ChangeIndustryProduction`: compute the news category, set the parameters of
 /// the news string `str` and report the news to the user.
 fn change_industry_production_news(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     str: StringID,
     closeit: bool,
@@ -1481,19 +1481,19 @@ pub(super) fn servicing_news_type(servicing: Servicing) -> NewsType {
     }
 }
 /// `i->index` of a live industry.
-pub(crate) fn industry_index(shell: *mut c_void, svc: &Services) -> IndustryID {
-    (crate::station::Ctx::from_shared(svc.shared()).c.industry_id)(shell.cast())
+pub(crate) fn industry_index(shell: *mut ShellHandle, svc: &Services) -> IndustryID {
+    (crate::station::Ctx::from_shared(svc.shared()).c.industry_id)(shell)
 }
 /// `i->town->index` of a live industry.
-pub(crate) fn town_index(shell: *mut c_void, svc: &Services) -> crate::town_type::TownID {
+pub(crate) fn town_index(shell: *mut ShellHandle, svc: &Services) -> crate::town_type::TownID {
     let resolver = svc.resolver();
-    resolver::index(resolver.town(shell.cast()), resolver)
+    resolver::index(resolver.town(shell), resolver)
 }
 /// Original `ReportNewsProductionChangeIndustry`: report news that industry production has
 /// changed significantly. `percent` is the percentage of change (>0 means increase, <0 means
 /// decrease).
 fn report_news_production_change_industry(
-    ind: *mut c_void,
+    ind: *mut ShellHandle,
     owner: *mut Industry,
     cargo: CargoType,
     percent: i32,
@@ -1708,7 +1708,7 @@ fn place_industry(
     creation_type: IndustryAvailabilityCallType,
     try_hard: bool,
     s: &Services,
-) -> *mut c_void {
+) -> *mut ShellHandle {
     for _ in 0..if try_hard { 10000 } else { 2000 } {
         // CreateNewIndustry(RandomTile(), type, creation_type)
         let ind = unsafe { (s.create)(kind.base(), creation_type.to_underlying()) };
@@ -2157,7 +2157,7 @@ pub unsafe extern "C" fn openttd_rust_industry_farm(
     reason = "ChopLumberMillTrees keeps the original's implicit C++ integer conversions"
 )]
 fn chop_lumber_mill_trees(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     map: Map,
     s: &Services,
@@ -2232,9 +2232,9 @@ pub(crate) unsafe fn trigger_industry_production(
         || cbm.test(IndustryCallbackMask::Production256Ticks)
     {
         if cbm.test(IndustryCallbackMask::ProductionCargoArrival) {
-            industry_production_callback(shell.cast(), owner, 0, services);
+            industry_production_callback(shell, owner, 0, services);
         } else {
-            unsafe { (services.set_dirty)(shell.cast()) };
+            unsafe { (services.set_dirty)(shell) };
         }
     } else {
         for ita in 0..accepted_count(owner) {
@@ -2262,7 +2262,7 @@ pub(crate) unsafe fn trigger_industry_production(
     }
     unsafe {
         trigger_industry_randomisation(
-            shell.cast(),
+            shell,
             owner,
             id,
             IndustryRandomTrigger::CargoReceived,
@@ -2372,7 +2372,7 @@ fn invalid_cargo_production_callback_error(
 /// `i` is a live industry whose canonical owner is `owner`, and `services` the industry table.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_production_callback(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     reason: i32,
     services: *const Services,
@@ -2388,7 +2388,7 @@ pub unsafe extern "C" fn openttd_rust_industry_production_callback(
     reason = "IndustryProductionCallback keeps the original's implicit C++ integer conversions"
 )]
 pub(crate) fn industry_production_callback(
-    i: *mut c_void,
+    i: *mut ShellHandle,
     owner: *mut Industry,
     reason: i32,
     s: &Services,
@@ -2399,7 +2399,7 @@ pub(crate) fn industry_production_callback(
         s.resolver(),
         &resolver::IndustriesResolverArgs::new(
             unsafe { location_tile(owner) },
-            i.cast(),
+            i,
             industry_type(owner),
         ),
     );
@@ -3150,13 +3150,13 @@ mod production_policy_tests {
         RNG.set(value + 1);
         value
     }
-    extern "C" fn dirty(_: *mut c_void) {
+    extern "C" fn dirty(_: *mut ShellHandle) {
         DIRTY.set(DIRTY.get() + 1);
     }
     extern "C" fn unexpected_next_tick(_: u32) -> Entry {
         unreachable!("unexpected Services::next_tick")
     }
-    extern "C" fn unexpected_tick_trigger(_: *mut c_void) {
+    extern "C" fn unexpected_tick_trigger(_: *mut ShellHandle) {
         unreachable!("unexpected Services::tick_trigger")
     }
     extern "C" fn unexpected_scale_cargo(_: u32) -> u32 {
@@ -3171,22 +3171,22 @@ mod production_policy_tests {
     extern "C" fn unexpected_fence_wanted(_: u32, _: u8) -> bool {
         unreachable!("unexpected Services::fence_wanted")
     }
-    extern "C" fn unexpected_tile_completed(_: *mut c_void, _: u32) -> bool {
+    extern "C" fn unexpected_tile_completed(_: *mut ShellHandle, _: u32) -> bool {
         unreachable!("unexpected Services::tile_completed")
     }
     extern "C" fn unexpected_harvest(_: u32) {
         unreachable!("unexpected Services::harvest")
     }
-    extern "C" fn unexpected_destroy(_: *mut c_void) {
+    extern "C" fn unexpected_destroy(_: *mut ShellHandle) {
         unreachable!("unexpected Services::destroy")
     }
-    extern "C" fn unexpected_create(_: u8, _: u8) -> *mut c_void {
+    extern "C" fn unexpected_create(_: u8, _: u8) -> *mut ShellHandle {
         unreachable!("unexpected Services::create")
     }
     extern "C" fn unexpected_num_items() -> u32 {
         unreachable!("unexpected Services::num_items")
     }
-    extern "C" fn unexpected_get(_: u16) -> *mut c_void {
+    extern "C" fn unexpected_get(_: u16) -> *mut ShellHandle {
         unreachable!("unexpected Services::get")
     }
     extern "C" fn unexpected_company_none() -> u8 {
@@ -3830,7 +3830,12 @@ mod production_policy_tests {
     }
     /// The fields of the borrowed spec the corpus sets: its behaviour, file and default and
     /// purchase groups.
-    type CorpusSpec = (u32, *const c_void, *const c_void, *const c_void);
+    type CorpusSpec = (
+        u32,
+        *const c_void,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+        *const crate::newgrf_spritegroup::SpriteGroup,
+    );
     /// Replace the borrowed spec's corpus fields in place; return the previous ones and the
     /// spec's name.
     #[allow(

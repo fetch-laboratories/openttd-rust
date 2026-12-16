@@ -260,10 +260,7 @@ fn deliver_goods_to_industry(
 
             /* Check if industry temporarily refuses acceptance */
             if crate::industry::resolver::industry_temporarily_refuses_cargo(
-                ind.cast(),
-                owner,
-                cargo_type,
-                resolver,
+                ind, owner, cargo_type, resolver,
             ) {
                 return true;
             }

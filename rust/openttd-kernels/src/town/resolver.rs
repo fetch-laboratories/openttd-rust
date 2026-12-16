@@ -13,7 +13,7 @@ use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_commons::get_nearby_tile;
 use crate::newgrf_spritegroup::{
     RandomTriggersBase, RegisterSpan, ResolverClass, ResolverObject, ResolverObjectMethods,
-    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject, SpriteGroup,
+    ResolverScopes, ScopeClass, ScopeData, ScopeResolver, SpecializedResolverObject,
     VarSpriteGroupScope, get_register,
 };
 use crate::newgrf_storage::{self, PersistentStorageRef};
@@ -1196,7 +1196,7 @@ unsafe fn house_resolver_object_body(
     let spec = HouseSpec::get(s.shared(), house_id);
     let group = (s.house_specs().standard().get_sprite_group)(spec, !not_yet_constructed);
     // SAFETY: The caller's contract.
-    unsafe { (*ro).root_spritegroup = group.cast::<SpriteGroup>() };
+    unsafe { (*ro).root_spritegroup = group };
 }
 /// The body of `HouseResolverObject`'s constructor, for the C++ object.
 ///

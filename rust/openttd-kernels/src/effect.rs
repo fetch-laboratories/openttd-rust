@@ -39,7 +39,6 @@ use crate::sprites::{
 };
 use crate::tile_type::{TILE_SIZE, TileIndex, TileType};
 use crate::vehicle::{VehicleRef, VehicleServices};
-use std::ffi::c_void;
 
 /// The members `EffectVehicle` adds to `Vehicle` (`effectvehicle_base.h`).
 #[derive(Default)]
@@ -153,7 +152,7 @@ impl EffectVehicle {
         )
     }
     /// The effect vehicle's native shell.
-    pub(crate) fn shell(self) -> *mut c_void {
+    pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
         self.record.shell()
     }
     /// `EffectVehicle::Tick`.
@@ -895,13 +894,18 @@ pub(crate) fn create_effect_vehicle_rel(
 }
 
 /// The shell of a created effect vehicle, or null.
-fn shell_or_null(v: Option<EffectVehicle>) -> *mut c_void {
+fn shell_or_null(v: Option<EffectVehicle>) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
     v.map_or(std::ptr::null_mut(), EffectVehicle::shell)
 }
 /// `CreateEffectVehicle`, for `src/effectvehicle.cpp`.
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_effect_create(x: i32, y: i32, z: i32, r#type: u8) -> *mut c_void {
+pub extern "C" fn openttd_rust_effect_create(
+    x: i32,
+    y: i32,
+    z: i32,
+    r#type: u8,
+) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
     shell_or_null(create_effect_vehicle(
         x,
         y,
@@ -917,7 +921,7 @@ pub extern "C" fn openttd_rust_effect_create_above(
     y: i32,
     z: i32,
     r#type: u8,
-) -> *mut c_void {
+) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
     shell_or_null(create_effect_vehicle_above(
         x,
         y,
@@ -934,7 +938,7 @@ pub extern "C" fn openttd_rust_effect_create_rel(
     y: i32,
     z: i32,
     r#type: u8,
-) -> *mut c_void {
+) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
     shell_or_null(create_effect_vehicle_rel(
         v,
         x,
@@ -1057,6 +1061,7 @@ mod tests {
     use crate::vehicle_base::VehicleRecord;
     use crate::vehicle_type::VehicleType;
     use std::cell::{Cell, RefCell};
+    use std::ffi::c_void;
 
     /// What one test's services observed.
     #[derive(Default)]
@@ -1328,7 +1333,7 @@ mod tests {
         }));
         openttd_rust_effect_bind(creation);
         let v = create_effect_vehicle(1, 2, 3, EffectVehicleType::EV_ELECTRIC_SPARK).unwrap();
-        assert_eq!(v.shell(), shell.cast());
+        assert_eq!(v.shell(), shell);
         v.set_animation_state(0xBEEF);
         v.set_animation_substate(0xA5);
         // SAFETY: The owner the allocation returned, live for the rest of the test.

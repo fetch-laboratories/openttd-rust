@@ -47,7 +47,7 @@ use crate::{
     },
     timer_game_calendar::CalendarTime,
 };
-use std::{ffi::c_void, ptr};
+use std::ptr;
 /// `Subsidy`'s fields, shared in place with the native pool shell.
 #[repr(C)]
 pub struct State {
@@ -78,8 +78,9 @@ pub struct Services {
     pub shared: *const crate::services::Services,
     pub town: *const crate::town::Leaves,
     pub industry: *const crate::industry::Services,
-    pub industry_owner: extern "C" fn(*mut c_void) -> *mut crate::industry::Industry,
-    pub industry_id: extern "C" fn(*mut c_void) -> u16,
+    pub industry_owner:
+        extern "C" fn(*mut crate::industry::tile::ShellHandle) -> *mut crate::industry::Industry,
+    pub industry_id: extern "C" fn(*mut crate::industry::tile::ShellHandle) -> u16,
     pub next_industry: extern "C" fn(u32) -> u32,
     pub has_source_flag: extern "C" fn(Source, PartOfSubsidy) -> bool,
     pub set_source_flag: extern "C" fn(Source, PartOfSubsidy),

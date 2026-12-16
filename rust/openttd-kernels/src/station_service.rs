@@ -60,7 +60,6 @@ use crate::vehicle_gui::get_window_class_for_vehicle_type;
 use crate::vehicle_type::VehicleType;
 use crate::window_func::set_window_dirty;
 use crate::window_type::{WindowClass, WindowNumber};
-use std::ffi::c_void;
 use std::ptr::NonNull;
 /// `GoodsEntry::ConvertState`.
 #[unsafe(no_mangle)]
@@ -356,16 +355,16 @@ pub unsafe extern "C" fn openttd_rust_station_queue_size(state: *const Service) 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_push(
     state: *mut Service,
-    vehicle: *mut c_void,
+    vehicle: *mut crate::vehicle_base::OpenTTDVehicleShell,
 ) {
-    unsafe { loading_vehicles_push_back(state, vehicle.cast()) };
+    unsafe { loading_vehicles_push_back(state, vehicle) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_remove(
     state: *mut Service,
-    vehicle: *mut c_void,
+    vehicle: *mut crate::vehicle_base::OpenTTDVehicleShell,
 ) {
-    unsafe { loading_vehicles_remove(state, vehicle.cast()) };
+    unsafe { loading_vehicles_remove(state, vehicle) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_clear(state: *mut Service) {
@@ -385,8 +384,10 @@ pub unsafe extern "C" fn openttd_rust_station_queue_next(
     unsafe { loading_vehicles_next(entry) }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_station_queue_value(entry: *const QueueEntry) -> *mut c_void {
-    unsafe { loading_vehicles_value(entry) }.cast()
+pub unsafe extern "C" fn openttd_rust_station_queue_value(
+    entry: *const QueueEntry,
+) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
+    unsafe { loading_vehicles_value(entry) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_station_queue_erase_node(
@@ -1282,9 +1283,8 @@ pub(crate) unsafe fn reroute_cargo(
     // is loading.
     let resolver = unsafe { &*l.vehicle_resolver };
     while !node.is_null() {
-        let mut u = NonNull::new(unsafe { loading_vehicles_value(node) }).map(|shell| unsafe {
-            VehicleRef::from_shell(shell.as_ptr().cast(), resolver.vehicle)
-        });
+        let mut u = NonNull::new(unsafe { loading_vehicles_value(node) })
+            .map(|shell| unsafe { VehicleRef::from_shell(shell.as_ptr(), resolver.vehicle) });
         while let Some(vehicle) = u {
             if vehicle.cargo_type(resolver) == cargo {
                 unsafe {
@@ -1363,7 +1363,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                         if shell.is_null() {
                             continue;
                         }
-                        let list = OrderListRef::of(shell.cast(), orders);
+                        let list = OrderListRef::of(shell, orders);
                         let mut found_from = false;
                         let mut found_to = false;
                         for index in 0..list.len() {
@@ -2143,7 +2143,7 @@ fn show_or_update_filling_percent(
 pub(crate) fn prepare_unload(front_v: VehicleRef, w: &World, l: &Loading, links: &Links) {
     let curr_station = (w.station)(front_v.last_station_visited().base());
     unsafe {
-        loading_vehicles_push_back(curr_station.state, front_v.shell().cast());
+        loading_vehicles_push_back(curr_station.state, front_v.shell());
     }
     /* At this moment loading cannot be finished */
     (l.set_loading_finished)(front_v, false);
@@ -2781,7 +2781,7 @@ unsafe fn load_unload_station_queue(
     let mut last_loading = None;
     /* Check if anything will be loaded at all. Otherwise we don't need to reserve either. */
     while !node.is_null() {
-        let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node).cast(), &*l.vehicle) };
+        let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), &*l.vehicle) };
         if !v.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),
@@ -2810,7 +2810,7 @@ unsafe fn load_unload_station_queue(
     }
     node = unsafe { loading_vehicles_begin(state) };
     while !node.is_null() {
-        let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node).cast(), &*l.vehicle) };
+        let v = unsafe { VehicleRef::from_shell(loading_vehicles_value(node), &*l.vehicle) };
         if !v.vehstatus().any(
             VehStates::from_element(VehState::Stopped)
                 .with(VehStates::from_element(VehState::Crashed)),

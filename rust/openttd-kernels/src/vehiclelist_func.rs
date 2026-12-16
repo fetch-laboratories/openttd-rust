@@ -36,7 +36,7 @@ pub(crate) fn find_vehicles_with_order(
         if shell.is_null() {
             continue;
         }
-        let orderlist = OrderListRef::of(shell.cast(), orders);
+        let orderlist = OrderListRef::of(shell, orders);
 
         /* We assume all vehicles sharing an order list match the condition. */
         // SAFETY: A live order list has a first shared vehicle, which the original passes on

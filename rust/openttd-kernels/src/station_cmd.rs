@@ -5396,7 +5396,7 @@ impl Ctx<'_> {
             if shell.is_null() {
                 continue;
             }
-            let orderlist = crate::orders::OrderListRef::of(shell.cast(), orders);
+            let orderlist = crate::orders::OrderListRef::of(shell, orders);
             let v = orderlist.get_first_shared_vehicle(orders);
             native_check!(v.is_some());
             // Past a returning assertion the original dereferences null; stop natively.

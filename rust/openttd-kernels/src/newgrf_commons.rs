@@ -6,7 +6,6 @@ use crate::cargo_type::CargoType;
 use crate::direction_type::Axis;
 use crate::map_func::World;
 use crate::tile_type::TileIndex;
-use std::ffi::c_void;
 
 /// `TileLayoutFlags`: flags to enable register usage in sprite layouts.
 #[repr(transparent)]
@@ -191,8 +190,8 @@ pub(crate) fn get_company_info(
 /// is the props' key type and `get` its `GetSpriteGroup`, called in the order of `indices`.
 pub(crate) fn get_first_sprite_group_of<Tkey: Copy, const N: usize>(
     indices: [Tkey; N],
-    mut get: impl FnMut(Tkey) -> *const c_void,
-) -> *const c_void {
+    mut get: impl FnMut(Tkey) -> *const crate::newgrf_spritegroup::SpriteGroup,
+) -> *const crate::newgrf_spritegroup::SpriteGroup {
     for key in indices {
         let result = get(key);
         if !result.is_null() {
