@@ -585,6 +585,19 @@ def growth_inventory(head: str) -> dict[str, dict[str, int]]:
     return result
 
 
+def count_added(result: Metrics, path: str, lines: int) -> None:
+    """Count lines added to a file under rust/ or tools/: `rust` also splits
+    into its `.rs` code and `.txt` oracle text (#1221)."""
+    if not path.startswith("rust/"):
+        result["tooling"] += lines
+        return
+    result["rust"] += lines
+    if path.endswith(".rs"):
+        result["rust_code"] += lines
+    elif path.endswith(".txt"):
+        result["rust_text"] += lines
+
+
 def source_metrics(
     base: str,
     head: str = "HEAD",
@@ -632,10 +645,7 @@ def source_metrics(
         # Lines of `new` that do not come from `old` (all of them for an added file).
         numbers = added_lines(diff)
         if new.startswith(("rust/", "tools/")) and status != "D":
-            added = len(set(numbers) & after_code)
-            result["rust" if new.startswith("rust/") else "tooling"] += added
-            if new.startswith("rust/") and new.endswith((".rs", ".txt")):
-                result["rust_code" if new.endswith(".rs") else "rust_text"] += added
+            count_added(result, new, len(set(numbers) & after_code))
         if not (old.startswith("src/") or new.startswith("src/")) or not new.endswith(
             sources
         ):
@@ -1135,7 +1145,8 @@ NESTED: dict[str, Callable[[object], bool]] = {
     "totals": lambda totals: counts(totals, AREA_COUNTS),
     "evidence_cpp": lambda evidence: counts(evidence, EVIDENCE_COUNTS),
     "embedded_cpp": lambda embedded: (
-        counts(embedded, ("candidate_shared", "reference_only"))
+        isinstance(embedded, dict)
+        and counts(embedded, ("candidate_shared", "reference_only"))
         and all(
             integers(embedded.get(key))
             for key in ("strings", "recipes", "extraction_sites")

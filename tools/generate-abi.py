@@ -272,24 +272,30 @@ class Scalars:
             if segment == "super":
                 parts = parts[:-1]
             elif segment != "self" and segment in self.imports[current]:
-                key = (current, segment)
-                if key in following:
-                    raise _Cycle(key)
-                try:
-                    parts = list(
-                        self.absolute(
-                            *self.imports[current][segment], following | {key}
-                        )
-                    )
-                except _Cycle as cycle:
-                    if cycle.args[0] != key:
-                        raise
-                    parts = [*parts, segment]
-                    continue
-                parts = [part for part in "::".join(parts).split("::") if part]
+                parts = self.through(current, segment, parts, following)
             elif segment != "self":
                 parts = [*parts, segment]
         return "::".join(parts), name
+
+    def through(
+        self,
+        current: str,
+        segment: str,
+        parts: list[str],
+        following: frozenset[tuple[str, str]],
+    ) -> list[str]:
+        """The module parts a segment's `use` binding names; one reached again while
+        it is followed names the module itself."""
+        key = (current, segment)
+        if key in following:
+            raise _Cycle(key)
+        try:
+            found = self.absolute(*self.imports[current][segment], following | {key})
+        except _Cycle as cycle:
+            if cycle.args[0] != key:
+                raise
+            return [*parts, segment]
+        return [part for part in "::".join(found).split("::") if part]
 
     def definition(self, module: str, rust: str) -> tuple[str, str] | None:
         """The defining module and name of a type written in `module`, through imports and
