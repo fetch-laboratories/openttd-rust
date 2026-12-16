@@ -369,10 +369,6 @@ struct TTDPAircraftMovementStates(u8);
     dead_code,
     reason = "newgrf_engine.cpp's whole enum; the mapping names some"
 )]
-#[allow(
-    non_upper_case_globals,
-    reason = "the enumerators of `enum TTDPAircraftMovementStates` (newgrf_engine.cpp)"
-)]
 impl TTDPAircraftMovementStates {
     const AMS_TTDP_HANGAR: Self = Self(0);
     const AMS_TTDP_TO_HANGAR: Self = Self(1);
