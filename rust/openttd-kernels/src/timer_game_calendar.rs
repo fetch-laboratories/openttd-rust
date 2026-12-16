@@ -263,6 +263,8 @@ mod tests {
             );
             crate::services_assert::clear_failures();
             let fract = super::DateFract::try_from(super::DAY_TICKS).unwrap();
+            // A fraction left by the other policy's call cannot stand in for this one's store.
+            super::common::set_calendar_date_fract(0);
             super::set_date(super::CalendarDate(3), fract);
             assert_eq!(super::common::calendar_date_fract(), fract);
             let failures = crate::services_assert::failures();
