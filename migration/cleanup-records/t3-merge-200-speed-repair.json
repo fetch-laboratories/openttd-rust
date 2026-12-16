@@ -1,0 +1,14 @@
+[
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "site": "rust/openttd-kernels/src/tile_map.rs | impl crate::map_func::World<'_> > fn asserted_sized | allow clippy::inline_always",
+    "before": 0,
+    "after": 1,
+    "operation": "World::asserted_sized",
+    "source_contract": "The original's `GetTileZ`, `GetTileMaxZ`, `GetTilePixelSlope`, `GetTilePixelSlopeOutsideMap`, `GetTileMaxPixelZ` and `IsTileFlat` (src/tile_map.h, src/tile_map.cpp) are inline header or file-local reads of `Map::SizeX()`, `Map::SizeY()` and the tile's heights; `asserted_sized` is the first read of each, with its retry out of line, as `World::asserted` is beside it under the same allowance at base.",
+    "reason": "#1223's repair: the readers that capture the tile and both map dimensions passed a closure too large for registers to the retry, so get_slope_pixel_z stored it on the successful path. `asserted_sized` takes the size as arguments and must inline with its caller like `asserted`: with `#[inline]` instead, the release archive keeps out-of-line copies of it for `tile_flat`, `tile_max_z`, `tile_z` and `tile_max_pixel_z` and differs from the forced archive in 15 code object groups, adding a call to each of those reads.",
+    "retiring_owner": "#275",
+    "retirement_condition": "Retires if the compiler inlines every instance without the attribute, or with `World::asserted`'s allowance."
+  }
+]
