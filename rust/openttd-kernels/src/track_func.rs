@@ -926,6 +926,64 @@ mod tests {
         );
     }
 
+    /// The first failure each helper with a nested assertion reports is its own: this file,
+    /// its own predicate, and not the line the nested helper reports alone on the same input.
+    #[test]
+    fn a_helper_reports_its_own_assertion_before_its_callee() {
+        if crate::services_assert::isolate_test_record(
+            "track_func::tests::a_helper_reports_its_own_assertion_before_its_callee",
+        ) {
+            return;
+        }
+        let first = |f: &dyn Fn()| {
+            crate::services_assert::clear_failures();
+            f();
+            crate::services_assert::failures().into_iter().next()
+        };
+        // Trackdir 16 fails `IsValidTrackdir` in `TrackdirCrossesTrackdirs` and again in
+        // `TrackdirToTrack`, whose track 0 the table read takes.
+        let td16 = Trackdir::from_underlying(16);
+        let rvrev = Trackdir::TRACKDIR_RVREV_NE;
+        let cases: [(&str, &dyn Fn(), &dyn Fn()); 3] = [
+            (
+                "trackdir_crosses_trackdirs",
+                &|| {
+                    trackdir_crosses_trackdirs(td16);
+                },
+                &|| {
+                    trackdir_to_track(td16);
+                },
+            ),
+            (
+                "is_diagonal_trackdir",
+                &|| {
+                    is_diagonal_trackdir(rvrev);
+                },
+                &|| {
+                    trackdir_to_track(rvrev);
+                },
+            ),
+            // `TrackdirToExitdir` takes the road reversal, so only the outer site fails.
+            (
+                "trackdir_reaches_trackdirs",
+                &|| {
+                    trackdir_reaches_trackdirs(rvrev);
+                },
+                &|| {
+                    trackdir_to_exitdir(rvrev);
+                },
+            ),
+        ];
+        for (name, outer, nested) in cases {
+            let site = first(outer).unwrap_or_else(|| panic!("{name} reports no failure"));
+            assert!(site.file.ends_with("track_func.rs"), "{name}: {site:?}");
+            assert_eq!(site.expression, "is_valid_trackdir(trackdir)", "{name}");
+            if let Some(inner) = first(nested) {
+                assert_ne!(site.line, inner.line, "{name}: the callee's site");
+            }
+        }
+    }
+
     #[test]
     fn diagdir_reaches_follow_the_original_table_and_assert_the_direction() {
         if crate::services_assert::isolate_test_record(
