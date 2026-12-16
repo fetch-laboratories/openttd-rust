@@ -713,7 +713,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const StationScopeResolver) -> u32 
         0
     } else {
         u32::from((s.random_bits)(st))
-    }) | if tile == TileIndex::INVALID {
+    }) | if tile == TileIndex::INVALID_TILE {
         0
     } else {
         u32::from((s.get_station_tile_random_bits)(tile.base())) << 16
@@ -819,7 +819,7 @@ pub(crate) unsafe fn get_variable(
             0x67 => {
                 // SAFETY: The caller's contract.
                 let axis = unsafe { (*scope).axis };
-                if axis != Axis::INVALID_AXIS && this_tile != TileIndex::INVALID {
+                if axis != Axis::INVALID_AXIS && this_tile != TileIndex::INVALID_TILE {
                     let mut tile = this_tile;
                     if parameter != 0 {
                         // only perform if it is required
@@ -1176,7 +1176,7 @@ unsafe fn station_get_newgrf_variable(
             });
         }
         0xF1 => {
-            return if TileIndex::from_base((c.airport_tile)(st)) == TileIndex::INVALID {
+            return if TileIndex::from_base((c.airport_tile)(st)) == TileIndex::INVALID_TILE {
                 u32::from(crate::newgrf_airport::TTDPAirportType::ATP_TTDP_LARGE.to_underlying())
             } else {
                 // SAFETY: The command table's airport table lives for the process.
@@ -1341,7 +1341,7 @@ fn first_station(st: *mut BaseStation, cargo: CargoType) -> crate::station_type:
     let s = services();
     let list = (s.cargo_owner)(st, cargo.base());
     if list.is_null() {
-        crate::station_type::StationID::INVALID
+        crate::station_type::StationID::Invalid
     } else {
         // SAFETY: A goods entry's list lives while its station does, and the storage table
         // for the process.
@@ -1395,7 +1395,7 @@ unsafe fn waypoint_get_newgrf_variable(
     if (0x8C..=0xEC).contains(&variable) {
         return match gb(u32::from(variable - 0x8C), 0, 3) {
             3 => u32::from(crate::station_base::INITIAL_STATION_RATING),
-            4 => u32::from(crate::station_type::StationID::INVALID.base()),
+            4 => u32::from(crate::station_type::StationID::Invalid.base()),
             _ => 0,
         };
     }
@@ -1677,7 +1677,7 @@ pub(crate) unsafe fn get_town<H: TownHolder>(
     let mut t: *mut TownHandle = ptr::null_mut();
     if !st.is_null() {
         t = (commands(shared).station_town)(st).cast_mut();
-    } else if tile != TileIndex::INVALID {
+    } else if tile != TileIndex::INVALID_TILE {
         t = crate::town::spatial::closest_town_from_tile(shared, tile, u32::MAX).cast_mut();
     }
     if t.is_null() {

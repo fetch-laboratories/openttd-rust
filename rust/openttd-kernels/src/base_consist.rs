@@ -12,25 +12,29 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleFlag(u8);
 crate::enum_type::impl_underlying!(VehicleFlag, u8; #[cfg(test)] to_underlying);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class VehicleFlag` (base_consist.h)"
+)]
 impl VehicleFlag {
     /// Vehicle has finished loading.
-    pub const LOADING_FINISHED: Self = Self(0);
+    pub const LoadingFinished: Self = Self(0);
     /// Vehicle is unloading cargo.
-    pub const CARGO_UNLOADING: Self = Self(1);
+    pub const CargoUnloading: Self = Self(1);
     /// Vehicle is a prototype (accepted as exclusive preview).
-    pub const BUILT_AS_PROTOTYPE: Self = Self(2);
+    pub const BuiltAsPrototype: Self = Self(2);
     /// Whether the vehicle has started running on the timetable yet.
-    pub const TIMETABLE_STARTED: Self = Self(3);
+    pub const TimetableStarted: Self = Self(3);
     /// Whether the vehicle should fill in the timetable automatically.
-    pub const AUTOFILL_TIMETABLE: Self = Self(4);
+    pub const AutofillTimetable: Self = Self(4);
     /// Whether non-destructive auto-fill should preserve waiting times.
-    pub const AUTOFILL_PRESERVE_WAIT_TIME: Self = Self(5);
+    pub const AutofillPreserveWaitTime: Self = Self(5);
     /// Don't load anymore during the next load cycle.
-    pub const STOP_LOADING: Self = Self(6);
+    pub const StopLoading: Self = Self(6);
     /// Service interval is custom.
-    pub const SERVICE_INTERVAL_IS_CUSTOM: Self = Self(8);
+    pub const ServiceIntervalIsCustom: Self = Self(8);
     /// Service interval is percent.
-    pub const SERVICE_INTERVAL_IS_PERCENT: Self = Self(9);
+    pub const ServiceIntervalIsPercent: Self = Self(9);
 }
 
 /// Native `VehicleFlags`: the set of `VehicleFlag`s over `uint16_t`.

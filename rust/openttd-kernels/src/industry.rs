@@ -192,19 +192,19 @@ pub struct Metadata {
 impl Default for Metadata {
     fn default() -> Self {
         Self {
-            tile: TileIndex::INVALID.base(),
+            tile: TileIndex::INVALID_TILE.base(),
             width: 0,
             height: 0,
             construction_date: 0,
             random: 0,
             kind: 0,
-            owner: Owner::INVALID.base(),
+            owner: Owner::INVALID_OWNER.base(),
             random_colour: crate::gfx_type::Colours::COLOUR_BEGIN.to_underlying(),
-            founder: CompanyID::INVALID.base(),
+            founder: Owner::INVALID_OWNER.base(),
             construction_type: 0,
             selected_layout: 0,
-            exclusive_supplier: CompanyID::INVALID.base(),
-            exclusive_consumer: CompanyID::INVALID.base(),
+            exclusive_supplier: Owner::INVALID_OWNER.base(),
+            exclusive_consumer: Owner::INVALID_OWNER.base(),
         }
     }
 }
@@ -925,7 +925,7 @@ pub(crate) unsafe fn on_tick_industry(builder: *mut Builder, services: *const Se
     if crate::session::game_mode() == crate::openttd::GameMode::GM_EDITOR {
         return;
     }
-    let mut from = u32::from(IndustryID::BEGIN.base());
+    let mut from = u32::from(IndustryID::Begin.base());
     loop {
         let e = unsafe { (s.next_tick)(from) };
         if e.industry.is_null() {
@@ -1432,7 +1432,7 @@ fn change_industry_production_news(
     let index = industry_index(i, svc);
     /* Compute news category */
     let nt = if closeit {
-        crate::ai::broadcast_new_event(&ScriptEvent::industry_close(index), CompanyID::INVALID);
+        crate::ai::broadcast_new_event(&ScriptEvent::industry_close(index), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::industry_close(index));
         NewsType::IndustryClose
     } else {
@@ -1466,7 +1466,7 @@ fn change_industry_production_news(
             &headline,
             nt,
             tile + diff,
-            crate::station_type::StationID::INVALID,
+            crate::station_type::StationID::Invalid,
         );
     } else {
         add_industry_news_item(&headline, nt, index);
@@ -1894,7 +1894,7 @@ pub(crate) unsafe fn economy_industries_monthly(builder: *mut Builder, services:
     let s = unsafe { &*services };
     let cur_company = unsafe { (s.company_none)() };
     industry_build_data_economy_monthly_loop(builder, s);
-    let mut from = u32::from(IndustryID::BEGIN.base());
+    let mut from = u32::from(IndustryID::Begin.base());
     loop {
         let e = unsafe { (s.next_tick)(from) };
         if e.industry.is_null() {
@@ -2119,7 +2119,7 @@ fn plant_random_farm_field(
         map.size_y,
         (unsafe { &*s.environment }.freeform_edges)(),
     );
-    if tile != TileIndex::INVALID {
+    if tile != TileIndex::INVALID_TILE {
         plant_farm_field(tile, id, map, s, landscape);
     }
 }
@@ -2328,7 +2328,7 @@ fn show_production_callback_error(spec: *const IndustrySpec, detail: &EncodedStr
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 }
 /// `IndustryProductionCallback`'s error for a callback that repeats endlessly.
@@ -3482,7 +3482,7 @@ mod production_policy_tests {
                         data: None,
                         advice_type: AdviceType::Invalid,
                     },
-                    Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
+                    Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
                     Effect::GameNewEvent(event),
                 ]
             );
@@ -3531,7 +3531,7 @@ mod production_policy_tests {
         assert_eq!(
             take(),
             [
-                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(close, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(close),
                 item(
                     encoded(
@@ -3551,7 +3551,7 @@ mod production_policy_tests {
         assert_eq!(
             take(),
             [
-                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(close, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(close),
                 item(
                     encoded(
@@ -3667,7 +3667,7 @@ mod production_policy_tests {
         assert_eq!(
             BEFORE_DESTROY.with(|b| b.borrow_mut().take()),
             Some(vec![
-                Effect::AiBroadcastNewEvent(close, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(close, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(close),
             ])
         );
@@ -3888,7 +3888,7 @@ mod production_policy_tests {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: CompanyID::INVALID.base(),
+            company: CompanyID::Invalid.base(),
         }
     }
     /// One corpus case: the expected callback parameters `pairs`, the case's limit and amount,

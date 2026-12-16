@@ -553,7 +553,7 @@ fn place_tree_groups(c: &Trees, num_groups: u32) -> bool {
             let y = gb(r, 8, 5).wrapping_sub(GROVE_RADIUS).cast_signed();
             let cur_tile = tile_add_wrap(&w, center_tile, x, y);
 
-            if cur_tile == TileIndex::INVALID {
+            if cur_tile == TileIndex::INVALID_TILE {
                 continue;
             }
             if !can_plant_trees_on_tile(&w, cur_tile, true) {
@@ -583,7 +583,7 @@ fn place_tree_at_same_height(c: &Trees, w: &World, tile: TileIndex, height: i32)
         let x = gb(r, 0, 5).wrapping_sub(16).cast_signed();
         let y = gb(r, 8, 5).wrapping_sub(16).cast_signed();
         let cur_tile = tile_add_wrap(w, tile, x, y);
-        if cur_tile == TileIndex::INVALID {
+        if cur_tile == TileIndex::INVALID_TILE {
             continue;
         }
 
@@ -744,7 +744,7 @@ pub(crate) fn place_tree_group_around_tile(
         let xofs = mkcoord();
         let yofs = mkcoord();
         let tile_to_plant = tile_add_wrap(&w, tile, xofs, yofs);
-        if tile_to_plant != TileIndex::INVALID {
+        if tile_to_plant != TileIndex::INVALID_TILE {
             if w.kind(tile_to_plant) == TileType::MP_TREES
                 && w.asserted(move |m| get_tree_count(m, tile_to_plant)) < 4
             {
@@ -909,7 +909,7 @@ fn cmd_plant_tree(
         TileIndex::from_base(args.start_tile),
         args.diagonal,
     );
-    'tiles: while iter.tile() != TileIndex::INVALID {
+    'tiles: while iter.tile() != TileIndex::INVALID_TILE {
         let current_tile = iter.tile();
         'next: {
             match w.kind(current_tile) {
@@ -2126,7 +2126,7 @@ pub(crate) mod tests {
         let w = World::new(shared());
         assert_eq!(
             tile_add_wrap(&w, TileIndex::from_base(65), -1, 0),
-            TileIndex::INVALID
+            TileIndex::INVALID_TILE
         );
         assert_eq!(
             tile_add_wrap(&w, TileIndex::from_base(65), 1, 1),
@@ -2134,7 +2134,7 @@ pub(crate) mod tests {
         );
         assert_eq!(
             tile_add_wrap(&w, TileIndex::from_base(65), 62, 0),
-            TileIndex::INVALID
+            TileIndex::INVALID_TILE
         );
         FREEFORM.set(false);
         assert_eq!(

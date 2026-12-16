@@ -259,7 +259,7 @@ pub(crate) unsafe fn get_random_bits(scope: *const RoadStopScopeResolver) -> u32
 
     let shared = services().shared();
     let mut bits = u32::from((crate::newgrf_station::services().random_bits)(st));
-    if tile != TileIndex::INVALID && (stations(shared).is_station)(st) {
+    if tile != TileIndex::INVALID_TILE && (stations(shared).is_station)(st) {
         bits |= u32::from((services().get_road_stop_random_bits)(st, tile.base())) << 16;
     }
     bits
@@ -359,7 +359,7 @@ pub(crate) unsafe fn get_variable(
     let station_index = || crate::base_station_base::index(stations(shared).graphs, st);
 
     let get_road_type_variable = |rtt: RoadTramType| -> u32 {
-        let rt = if this_tile == TileIndex::INVALID {
+        let rt = if this_tile == TileIndex::INVALID_TILE {
             if crate::road::get_road_tram_type(this_roadtype) == rtt {
                 this_roadtype
             } else {
@@ -396,7 +396,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Terrain type */
         0x42 => {
-            return if this_tile == TileIndex::INVALID {
+            return if this_tile == TileIndex::INVALID_TILE {
                 0
             } else {
                 u32::from(world.tile_slope(this_tile).to_underlying()) << 8
@@ -412,7 +412,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Town zone and Manhattan distance of closest town */
         0x45 => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return u32::from(HouseZone::TownEdge.to_underlying()) << 16;
             }
             let t = variable_town(shared, st, this_tile);
@@ -436,7 +436,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Get square of Euclidean distance of closest town */
         0x46 => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return 0;
             }
             let t = variable_town(shared, st, this_tile);
@@ -465,7 +465,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Animation frame */
         0x49 => {
-            return if this_tile == TileIndex::INVALID {
+            return if this_tile == TileIndex::INVALID_TILE {
                 0
             } else {
                 u32::from((s.get_road_stop_animation_frame)(st, this_tile.base()))
@@ -475,7 +475,7 @@ pub(crate) unsafe fn get_variable(
         /* Misc info */
         0x50 => {
             let mut result: u32 = 0;
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 crate::bitmath_func::set_bit(&mut result, 4);
             }
             return result;
@@ -486,7 +486,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Animation frame of nearby tile */
         0x66 => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return u32::MAX;
             }
             let mut tile = this_tile;
@@ -510,7 +510,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Land info of nearby tile */
         0x67 => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return 0;
             }
             let mut tile = this_tile;
@@ -529,7 +529,7 @@ pub(crate) unsafe fn get_variable(
 
         /* Road stop info of nearby tiles */
         0x68 => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return 0xFFFF_FFFF;
             }
             let nearby_tile = get_nearby_tile(
@@ -579,7 +579,7 @@ pub(crate) unsafe fn get_variable(
 
         /* GRFID of nearby road stop tiles */
         0x6A => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return 0xFFFF_FFFF;
             }
             let nearby_tile = get_nearby_tile(
@@ -606,7 +606,7 @@ pub(crate) unsafe fn get_variable(
 
         /* 16 bit road stop ID of nearby tiles */
         0x6B => {
-            if this_tile == TileIndex::INVALID {
+            if this_tile == TileIndex::INVALID_TILE {
                 return 0xFFFF_FFFF;
             }
             let nearby_tile = get_nearby_tile(

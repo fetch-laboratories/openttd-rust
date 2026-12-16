@@ -65,7 +65,7 @@ pub struct State {
 impl State {
     /// Tests whether this subsidy has been awarded to someone
     fn is_awarded(&self) -> bool {
-        self.awarded != CompanyID::INVALID
+        self.awarded != CompanyID::Invalid
     }
 }
 #[repr(C)]
@@ -99,11 +99,11 @@ pub struct Services {
     pub assert_destination: extern "C" fn(Source),
 }
 struct RegistryState {
-    slots: [*mut State; SubsidyID::END.base() as usize],
+    slots: [*mut State; SubsidyID::End.base() as usize],
     limit: u16,
 }
 static OWNERS: GameState<RegistryState> = GameState::new(RegistryState {
-    slots: [ptr::null_mut(); SubsidyID::END.base() as usize],
+    slots: [ptr::null_mut(); SubsidyID::End.base() as usize],
     limit: 0,
 });
 fn owner(id: SubsidyID) -> *mut State {
@@ -125,7 +125,7 @@ pub extern "C" fn openttd_rust_subsidy_new(id: u16) -> *mut State {
     let state = Box::into_raw(Box::new(State {
         cargo_type: CargoType::INVALID_CARGO,
         remaining: 0,
-        awarded: CompanyID::INVALID,
+        awarded: CompanyID::Invalid,
         src: Source::default(),
         dst: Source::default(),
     }));
@@ -259,7 +259,7 @@ impl Services {
         Self::add_news_item(&headline, src, dst);
         self.set_part_of_subsidy_flag(src, PartOfSubsidy::Source);
         self.set_part_of_subsidy_flag(dst, PartOfSubsidy::Destination);
-        crate::ai::broadcast_new_event(&ScriptEvent::subsidy_offer(id), CompanyID::INVALID);
+        crate::ai::broadcast_new_event(&ScriptEvent::subsidy_offer(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_offer(id));
         (self.dirty)();
         crate::witness::hit(crate::witness::SUBSIDY_CREATE);
@@ -304,7 +304,7 @@ impl Services {
             &parameters,
         );
         Self::add_news_item(&headline, src, dst);
-        crate::ai::broadcast_new_event(&ScriptEvent::subsidy_awarded(id), CompanyID::INVALID);
+        crate::ai::broadcast_new_event(&ScriptEvent::subsidy_awarded(id), CompanyID::Invalid);
         crate::game::new_event(&ScriptEvent::subsidy_awarded(id));
         (self.dirty)();
         crate::witness::hit(crate::witness::SUBSIDY_AWARD);
@@ -558,7 +558,7 @@ impl Services {
                 Self::add_news_item(&headline, src, dst);
                 crate::ai::broadcast_new_event(
                     &ScriptEvent::subsidy_offer_expired(id),
-                    CompanyID::INVALID,
+                    CompanyID::Invalid,
                 );
                 crate::game::new_event(&ScriptEvent::subsidy_offer_expired(id));
             } else {
@@ -573,7 +573,7 @@ impl Services {
                 }
                 crate::ai::broadcast_new_event(
                     &ScriptEvent::subsidy_expired(id),
-                    CompanyID::INVALID,
+                    CompanyID::Invalid,
                 );
                 crate::game::new_event(&ScriptEvent::subsidy_expired(id));
             }
@@ -637,7 +637,7 @@ impl Services {
             if unsafe { (*state).awarded } != old_owner {
                 return;
             }
-            if new_owner == Owner::INVALID {
+            if new_owner == Owner::INVALID_OWNER {
                 (self.destroy)(id.base());
             } else {
                 unsafe {
@@ -645,7 +645,7 @@ impl Services {
                 }
             }
         });
-        if new_owner == Owner::INVALID {
+        if new_owner == Owner::INVALID_OWNER {
             self.rebuild_subsidised_source_and_destination_cache();
         }
     }
@@ -782,7 +782,7 @@ impl Services {
         if !(self.can_allocate)() {
             return false;
         }
-        if CompanyID::from_base((self.shared().current_company)()) != Owner::DEITY {
+        if CompanyID::from_base((self.shared().current_company)()) != Owner::OWNER_DEITY {
             return false;
         }
         if cargo_type >= CargoType::NUM_CARGO || !(self.cargo_valid)(cargo_type.base()) {
@@ -961,7 +961,7 @@ mod tests {
                         Param::N(2)
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(offer, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(offer, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(offer),
             ]
         );
@@ -1000,7 +1000,7 @@ mod tests {
                         Param::N(2),
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(awarded, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(awarded, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(awarded),
             ]
         );

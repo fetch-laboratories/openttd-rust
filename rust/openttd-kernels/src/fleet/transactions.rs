@@ -449,7 +449,7 @@ fn get_new_cargo_type_for_replace(
 
 /// `GetNewEngineType`: get the `EngineID` of the replacement for the vehicle `v`, whose owner
 /// `c` is forwarded because it's faster than refinding it; `always_replace` replaces even if
-/// not old. Returns `EngineID::INVALID` if no replacement is found, and writes an error to
+/// not old. Returns `EngineID::Invalid` if no replacement is found, and writes an error to
 /// `cost` if the engine to build is not available.
 fn get_new_engine_type(
     w: &Services,
@@ -460,7 +460,7 @@ fn get_new_engine_type(
 ) -> EngineID {
     native_assert!(v.vehicle_type() != VehicleType::VEH_TRAIN || !v.is_articulated_part());
 
-    let mut e = EngineID::INVALID;
+    let mut e = EngineID::Invalid;
 
     if v.vehicle_type() == VehicleType::VEH_TRAIN && is_rear_dualheaded(train_from(v)) {
         /* we build the rear ends of multiheaded trains with the front ones */
@@ -482,12 +482,12 @@ fn get_new_engine_type(
         crate::vehicle::maintenance::needs_autorenewing_counted(v, w.vehicles, c, use_renew_setting)
     };
     if !always_replace && replace_when_old && !needs_autorenewing(false) {
-        e = EngineID::INVALID;
+        e = EngineID::Invalid;
     }
 
     /* Autoreplace, if engine is available */
     let engines = w.engines();
-    if e != EngineID::INVALID
+    if e != EngineID::Invalid
         && crate::engine::is_engine_buildable(
             engines,
             e,
@@ -505,7 +505,7 @@ fn get_new_engine_type(
     }
 
     /* Nothing to do or all is fine? */
-    if e == EngineID::INVALID
+    if e == EngineID::Invalid
         || crate::engine::is_engine_buildable(
             engines,
             e,
@@ -551,7 +551,7 @@ fn build_replacement_vehicle(
     if !cost.ok() {
         return None;
     }
-    if e == EngineID::INVALID {
+    if e == EngineID::Invalid {
         cost.zero();
         return None; // neither autoreplace is set, nor autorenew is triggered
     }
@@ -789,7 +789,7 @@ fn cmd_move_vehicle(
     let newgrf = w.newgrf();
     let cmd = rail::CmdMoveRailVehicle {
         src_veh: v.index(newgrf),
-        dest_veh: after.map_or(VehicleID::INVALID, |after| after.index(newgrf)),
+        dest_veh: after.map_or(VehicleID::Invalid, |after| after.index(newgrf)),
         move_chain: whole_chain,
     };
     // SAFETY: The module's table contract; the live result.
@@ -1554,7 +1554,7 @@ pub(crate) fn cmd_autoreplace_vehicle(
         let Some(e) = e else {
             return;
         };
-        any_replacements |= e != EngineID::INVALID;
+        any_replacements |= e != EngineID::Invalid;
         unit = if !free_wagon && u.vehicle_type() == VehicleType::VEH_TRAIN {
             train_from(u).next_unit()
         } else {
@@ -1707,7 +1707,7 @@ pub(crate) fn cmd_set_auto_replace(
         return cmd_error(cost);
     }
 
-    if new_engine_type == EngineID::INVALID {
+    if new_engine_type == EngineID::Invalid {
         // `RemoveEngineReplacementForCompany(c, ...)`.
         remove_engine_replacement(
             groups,

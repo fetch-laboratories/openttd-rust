@@ -269,7 +269,7 @@ fn deliver_goods_to_industry(
             }
 
             let exclusive_supplier = crate::industry::exclusive_supplier(owner);
-            if exclusive_supplier != Owner::INVALID
+            if exclusive_supplier != Owner::INVALID_OWNER
                 && exclusive_supplier != CompanyID::from_base((stations.station_owner)(st.base))
             {
                 return true;
@@ -360,7 +360,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
         if src.r#type == SourceType::Industry {
             src.to_industry_id()
         } else {
-            IndustryID::INVALID
+            IndustryID::Invalid
         },
         company,
     );
@@ -402,7 +402,7 @@ fn deliver_goods(ctx: &FinalDelivery<'_>, args: DeliverGoods) -> i64 {
         accepted_total - accepted_ind,
         src,
         st,
-        IndustryID::INVALID,
+        IndustryID::Invalid,
     );
 
     /* Modify profit if a subsidy is in effect */
@@ -671,7 +671,7 @@ pub extern "C" fn openttd_rust_cargo_payment_new(front: *mut VehicleRecord) -> *
         Some(front) => CargoPayment::new(VehicleRef(front)),
         None => CargoPayment {
             fields: Fields::default(),
-            current_station: StationID::INVALID,
+            current_station: StationID::Invalid,
         },
     };
     Box::into_raw(Box::new(payment))

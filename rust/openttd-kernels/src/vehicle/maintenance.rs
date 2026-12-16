@@ -322,7 +322,7 @@ fn needs_servicing_impl<const C: bool>(v: VehicleRef, base: &VehicleServices) ->
             );
 
             // Check engine availability.
-            if new_engine == EngineID::INVALID {
+            if new_engine == EngineID::Invalid {
                 break 'check;
             }
             let engine = svc!(C, crate::engine_capabilities::get, capabilities, new_engine);
@@ -1442,7 +1442,7 @@ mod tests {
     extern "C" fn company_finances(id: u8) -> *mut crate::company::Finances {
         read("finances");
         assert_eq!(id, OWNER.get().id.base());
-        if id == CompanyID::SPECTATOR.base() {
+        if id == CompanyID::COMPANY_SPECTATOR.base() {
             return ptr::null_mut();
         }
         FINANCES.with(|f| f[ACTIVE.get()])
@@ -1836,7 +1836,7 @@ mod tests {
         );
         // An invalid company has `INT64_MAX`.
         owner(|o| {
-            o.id = CompanyID::SPECTATOR;
+            o.id = CompanyID::COMPANY_SPECTATOR;
         });
         settings(|s| store(s.infinite_money, false));
         let (due, seen) = servicing(&f);

@@ -88,10 +88,10 @@ impl CYapfRailSegment {
     #[inline]
     fn new() -> Self {
         Self {
-            last_tile: TileIndex::INVALID,
+            last_tile: TileIndex::INVALID_TILE,
             last_td: Trackdir::INVALID_TRACKDIR,
             cost: -1,
-            last_signal_tile: TileIndex::INVALID,
+            last_signal_tile: TileIndex::INVALID_TILE,
             last_signal_td: Trackdir::INVALID_TRACKDIR,
             end_segment_reason: EndSegmentReasons::default(),
         }
@@ -248,7 +248,7 @@ impl NodeList {
         let item = self.items.len();
         self.items.push(CYapfRailNode::set(
             None,
-            TileIndex::INVALID,
+            TileIndex::INVALID_TILE,
             Trackdir::INVALID_TRACKDIR,
             false,
         ));
@@ -462,9 +462,9 @@ struct CYapfDestinationTileOrStationRailT {
 impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOrStationRailT {
     fn new() -> Self {
         Self {
-            dest_tile: TileIndex::INVALID,
+            dest_tile: TileIndex::INVALID_TILE,
             dest_trackdirs: TrackdirBits::TRACKDIR_BIT_NONE,
-            dest_station_id: StationID::INVALID,
+            dest_station_id: StationID::Invalid,
             any_depot: false,
         }
     }
@@ -509,7 +509,7 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
                 pf.dest.any_depot = true;
             }
             pf.dest.dest_tile = v.dest_tile();
-            pf.dest.dest_station_id = StationID::INVALID;
+            pf.dest.dest_station_id = StationID::Invalid;
             pf.dest.dest_trackdirs =
                 track_status_to_trackdir_bits(crate::movement::get_tile_track_status(
                     pf.s,
@@ -523,7 +523,7 @@ impl<T: Types<PfDestination = Self>> PfDestination<T> for CYapfDestinationTileOr
     }
     #[inline]
     fn pf_detect_destination_tile(pf: &CYapfRailT<'_, T>, tile: TileIndex, td: Trackdir) -> bool {
-        if pf.dest.dest_station_id != StationID::INVALID {
+        if pf.dest.dest_station_id != StationID::Invalid {
             return pf.world.has_station_tile_rail(tile)
                 && (pf.world.get_station_index(tile) == pf.dest.dest_station_id)
                 && (pf.world.get_rail_station_track(tile) == trackdir_to_track(td));
@@ -566,7 +566,7 @@ impl TileInfo {
     /// `TILE()`.
     fn invalid() -> Self {
         Self {
-            tile: TileIndex::INVALID,
+            tile: TileIndex::INVALID_TILE,
             td: Trackdir::INVALID_TRACKDIR,
             tile_type: TileType::MP_VOID,
             rail_type: RailType::INVALID_RAILTYPE,
@@ -698,12 +698,12 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             local_cache: Vec::new(),
             compatible_railtypes: RailTypes::EMPTY,
             dest: T::PfDestination::new(),
-            res_dest_tile: TileIndex::INVALID,
+            res_dest_tile: TileIndex::INVALID_TILE,
             res_dest_td: Trackdir::INVALID_TRACKDIR,
             res_dest_node: 0,
-            res_fail_tile: TileIndex::INVALID,
+            res_fail_tile: TileIndex::INVALID_TILE,
             res_fail_td: Trackdir::INVALID_TRACKDIR,
-            origin_tile: TileIndex::INVALID,
+            origin_tile: TileIndex::INVALID_TILE,
             signals_set_to_red: Vec::new(),
         }
     }
@@ -815,12 +815,12 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         reverse_td: Trackdir,
         reverse_penalty: i32,
     ) {
-        if forward_tile != TileIndex::INVALID && forward_td != Trackdir::INVALID_TRACKDIR {
+        if forward_tile != TileIndex::INVALID_TILE && forward_td != Trackdir::INVALID_TRACKDIR {
             let node = self.nodes.create_new_node();
             self.nodes.items[node] = CYapfRailNode::set(None, forward_tile, forward_td, false);
             self.add_startup_node(node);
         }
-        if reverse_tile != TileIndex::INVALID && reverse_td != Trackdir::INVALID_TRACKDIR {
+        if reverse_tile != TileIndex::INVALID_TILE && reverse_td != Trackdir::INVALID_TRACKDIR {
             let node = self.nodes.create_new_node();
             self.nodes.items[node] = CYapfRailNode::set(None, reverse_tile, reverse_td, false);
             self.nodes.items[node].cost = reverse_penalty;
@@ -1224,7 +1224,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             {
                 /* one-way signal in opposite direction */
                 let mut segment = self.segment(n.segment);
-                segment.end_segment_reason.set(EndSegmentReason::DEAD_END);
+                segment.end_segment_reason.set(EndSegmentReason::DeadEnd);
                 self.set_segment(n.segment, segment);
             } else {
                 if has_signal_along {
@@ -1262,7 +1262,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                             /* yes, the first signal is two-way red signal => DEAD END. Prune this branch... */
                             self.prune_intermediate_node_branch(n);
                             let mut segment = self.segment(n.segment);
-                            segment.end_segment_reason.set(EndSegmentReason::DEAD_END);
+                            segment.end_segment_reason.set(EndSegmentReason::DeadEnd);
                             self.set_segment(n.segment, segment);
                             self.stopped_on_first_two_way_signal = true;
                             return -1;
@@ -1472,7 +1472,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                         /* We know also the reason why the segment ends. */
                         end_segment_reason = cached.end_segment_reason;
                         /* We will need also some information about the last signal (if it was red). */
-                        if cached.last_signal_tile != TileIndex::INVALID {
+                        if cached.last_signal_tile != TileIndex::INVALID_TILE {
                             native_assert!(self.world.assertions() => self.world.has_signal_on_trackdir(
                                 cached.last_signal_tile,
                                 cached.last_signal_td,
@@ -1543,7 +1543,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     segment_cost.wrapping_add(self.penalty(|s| s.rail_depot_reverse_penalty));
             } else if self.world.is_rail_depot_tile(cur.tile) {
                 /* We will end in this pass (depot is possible target) */
-                end_segment_reason.set(EndSegmentReason::DEPOT);
+                end_segment_reason.set(EndSegmentReason::Depot);
             } else if cur.tile_type == TileType::MP_STATION && self.world.is_rail_waypoint(cur.tile)
             {
                 let order = v.current_order();
@@ -1610,7 +1610,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     }
                 }
                 /* Waypoint is also a good reason to finish. */
-                end_segment_reason.set(EndSegmentReason::WAYPOINT);
+                end_segment_reason.set(EndSegmentReason::Waypoint);
             } else if is_station {
                 /* Station penalties. */
                 let platform_length = tiles_skipped.cast_unsigned().wrapping_add(1);
@@ -1622,7 +1622,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                         .cast_signed(),
                 );
                 /* We will end in this pass (station is possible target) */
-                end_segment_reason.set(EndSegmentReason::STATION);
+                end_segment_reason.set(EndSegmentReason::Station);
             } else if T::DO_TRACK_MASKING && cur.tile_type == TileType::MP_RAILWAY {
                 /* Searching for a safe tile? */
                 if self.world.has_signal_on_trackdir(cur.tile, cur.td)
@@ -1631,7 +1631,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                             .get_signal_type(cur.tile, trackdir_to_track(cur.td)),
                     )
                 {
-                    end_segment_reason.set(EndSegmentReason::SAFE_TILE);
+                    end_segment_reason.set(EndSegmentReason::SafeTile);
                 }
             }
 
@@ -1677,7 +1677,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     .wrapping_add(segment_cost)
                     > self.max_cost
             {
-                end_segment_reason.set(EndSegmentReason::PATH_TOO_LONG);
+                end_segment_reason.set(EndSegmentReason::PathTooLong);
             }
 
             /* Move to the next tile/trackdir. */
@@ -1693,15 +1693,15 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 native_assert!(self.world.assertions() => follower_local.err != ErrorCode::EC_NONE);
                 /* Can't move to the next tile (EOL?). */
                 if follower_local.err == ErrorCode::EC_RAIL_ROAD_TYPE {
-                    end_segment_reason.set(EndSegmentReason::RAIL_TYPE);
+                    end_segment_reason.set(EndSegmentReason::RailType);
                 } else {
-                    end_segment_reason.set(EndSegmentReason::DEAD_END);
+                    end_segment_reason.set(EndSegmentReason::DeadEnd);
                 }
 
                 if T::DO_TRACK_MASKING
                     && !(self.pbs.0.blocking)(cur.tile.base(), cur.td.to_underlying())
                 {
-                    end_segment_reason.set(EndSegmentReason::SAFE_TILE);
+                    end_segment_reason.set(EndSegmentReason::SafeTile);
                 }
                 break;
             }
@@ -1712,7 +1712,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             )) != TrackdirBits::TRACKDIR_BIT_NONE
             {
                 /* More than one segment will follow. Close this one. */
-                end_segment_reason.set(EndSegmentReason::CHOICE_FOLLOWS);
+                end_segment_reason.set(EndSegmentReason::ChoiceFollows);
                 break;
             }
 
@@ -1733,7 +1733,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     )
                 {
                     /* Possible safe tile. */
-                    end_segment_reason.set(EndSegmentReason::SAFE_TILE);
+                    end_segment_reason.set(EndSegmentReason::SafeTile);
                 } else if self
                     .world
                     .has_signal_on_trackdir(next.tile, reverse_trackdir(next.td))
@@ -1744,8 +1744,8 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 {
                     /* Possible safe tile, but not so good as it's the back of a signal... */
                     end_segment_reason.set_all(EndSegmentReasons::of(&[
-                        EndSegmentReason::SAFE_TILE,
-                        EndSegmentReason::DEAD_END,
+                        EndSegmentReason::SafeTile,
+                        EndSegmentReason::DeadEnd,
                     ]));
                     extra_cost =
                         extra_cost.wrapping_add(self.penalty(|s| s.rail_lastred_exit_penalty));
@@ -1755,13 +1755,13 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             /* Check the next tile for the rail type. */
             if next.rail_type != cur.rail_type {
                 /* Segment must consist from the same rail_type tiles. */
-                end_segment_reason.set(EndSegmentReason::RAIL_TYPE);
+                end_segment_reason.set(EndSegmentReason::RailType);
                 break;
             }
 
             /* Avoid infinite looping. */
             if next.tile == n.key.0.tile && next.td == n.key.0.td {
-                end_segment_reason.set(EndSegmentReason::INFINITE_LOOP);
+                end_segment_reason.set(EndSegmentReason::InfiniteLoop);
                 break;
             }
 
@@ -1769,7 +1769,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                 /* Potentially in the infinite loop (or only very long segment?). We should
                  * not force it to finish prematurely unless we are on a regular tile. */
                 if self.world.kind(follower_local.new_tile) == TileType::MP_RAILWAY {
-                    end_segment_reason.set(EndSegmentReason::SEGMENT_TOO_LONG);
+                    end_segment_reason.set(EndSegmentReason::SegmentTooLong);
                     break;
                 }
             }
@@ -1785,7 +1785,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         }
 
         /* Don't consider path any further it if exceeded max_cost. */
-        if end_segment_reason.test(EndSegmentReason::PATH_TOO_LONG) {
+        if end_segment_reason.test(EndSegmentReason::PathTooLong) {
             return false;
         }
 
@@ -1831,7 +1831,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             }
 
             /* Station platform-length penalty. */
-            if end_segment_reason.test(EndSegmentReason::STATION) {
+            if end_segment_reason.test(EndSegmentReason::Station) {
                 let last_tile = self.get_last_tile(n);
                 native_assert!(self.world.assertions() => !(self.pbs.0.station)(last_tile.base()).is_null());
                 let platform_length = crate::station::get_platform_length_by_tile(
@@ -1971,7 +1971,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
             if self
                 .segment(node.segment)
                 .end_segment_reason
-                .test(EndSegmentReason::CHOICE_FOLLOWS)
+                .test(EndSegmentReason::ChoiceFollows)
             {
                 break;
             }
@@ -2141,7 +2141,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         mut target: Option<&mut PBSTileInfo>,
         origin: TileIndex,
     ) -> bool {
-        self.res_fail_tile = TileIndex::INVALID;
+        self.res_fail_tile = TileIndex::INVALID_TILE;
         self.origin_tile = origin;
 
         if let Some(target) = target.as_deref_mut() {
@@ -2164,7 +2164,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         let mut node = self.res_dest_node;
         while let Some(parent) = self.nodes.items[node].parent {
             self.iterate_tiles(node, Self::reserve_single_track);
-            if self.res_fail_tile != TileIndex::INVALID {
+            if self.res_fail_tile != TileIndex::INVALID_TILE {
                 /* Reservation failed, undo. */
                 let mut fail_node = self.res_dest_node;
                 let stop_tile = self.res_fail_tile;
@@ -2173,7 +2173,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
                     self.res_fail_tile = if fail_node == node {
                         stop_tile
                     } else {
-                        TileIndex::INVALID
+                        TileIndex::INVALID_TILE
                     };
                     self.iterate_tiles(fail_node, Self::unreserve_single_track);
                     if fail_node == node {
@@ -2206,7 +2206,7 @@ impl<'a, T: Types> CYapfRailT<'a, T> {
         }
 
         if self.can_use_global_cache(self.res_dest_node) {
-            yapf_notify_track_layout_change(TileIndex::INVALID, Track::INVALID_TRACK);
+            yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
         }
 
         witness::hit(witness::RAIL_RESERVE_SUCCESS);
@@ -2371,11 +2371,11 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
         dest: Option<&mut TileIndex>,
     ) -> Trackdir {
         if let Some(target) = target.as_deref_mut() {
-            target.tile = TileIndex::INVALID;
+            target.tile = TileIndex::INVALID_TILE;
         }
         let mut dest = dest;
         if let Some(dest) = dest.as_deref_mut() {
-            *dest = TileIndex::INVALID;
+            *dest = TileIndex::INVALID_TILE;
         }
 
         /* set origin and destination nodes */
@@ -2385,7 +2385,7 @@ impl<'a, T: Types<PfDestination = CYapfDestinationTileOrStationRailT>> CYapfRail
         self.set_origin(
             origin.tile,
             origin.trackdir,
-            TileIndex::INVALID,
+            TileIndex::INVALID_TILE,
             Trackdir::INVALID_TRACKDIR,
             1,
         );
@@ -2556,8 +2556,8 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnyDepotRailT>> CYapfRailT<'a,
                     desync,
                     2,
                     "warning: FindNearestDepotTwoWay cache mismatch: {} vs {}",
-                    tf(result1.tile != TileIndex::INVALID),
-                    tf(result2.tile != TileIndex::INVALID)
+                    tf(result1.tile != TileIndex::INVALID_TILE),
+                    tf(result2.tile != TileIndex::INVALID_TILE)
                 );
                 dump_state(&pf1, &pf2);
             }
@@ -2651,7 +2651,13 @@ impl<'a, T: Types<PfDestination = CYapfDestinationAnySafeTileRailT>> CYapfRailT<
         dont_reserve: bool,
     ) -> bool {
         /* Set origin and destination. */
-        self.set_origin(t1, td, TileIndex::INVALID, Trackdir::INVALID_TRACKDIR, 0);
+        self.set_origin(
+            t1,
+            td,
+            TileIndex::INVALID_TILE,
+            Trackdir::INVALID_TRACKDIR,
+            0,
+        );
         self.set_treat_first_red_two_way_signal_as_eol(true);
         CYapfDestinationAnySafeTileRailT::set_destination(self, override_railtype);
 
@@ -2874,7 +2880,7 @@ pub(crate) fn yapf_train_find_nearest_depot(
             YAPF_INFINITE_PENALTY,
         )
     };
-    if result.tile != TileIndex::INVALID {
+    if result.tile != TileIndex::INVALID_TILE {
         witness::hit(witness::RAIL_DEPOT_FOUND);
     }
     result
@@ -3383,7 +3389,7 @@ mod tests {
         assert!(
             pf.segment(n.segment)
                 .end_segment_reason
-                .test(EndSegmentReason::DEAD_END)
+                .test(EndSegmentReason::DeadEnd)
         );
 
         // `PlatformLengthPenalty`: the 40-unit train needs three tiles.
@@ -3521,7 +3527,7 @@ mod tests {
         let before = unsafe { *S_RAIL_CHANGE_COUNTER.get() };
         std::thread::spawn(|| {
             let _f = fixture();
-            yapf_notify_track_layout_change(TileIndex::INVALID, Track::INVALID_TRACK);
+            yapf_notify_track_layout_change(TileIndex::INVALID_TILE, Track::INVALID_TRACK);
         })
         .join()
         .unwrap();
@@ -3611,7 +3617,7 @@ mod tests {
             cache.heap[item].last_td = Trackdir::TRACKDIR_X_NE;
             cache.heap[item]
                 .end_segment_reason
-                .set(EndSegmentReason::CHOICE_FOLLOWS);
+                .set(EndSegmentReason::ChoiceFollows);
         }
         let n = pf.nodes.create_new_node();
         let parent = pf.nodes.items[0];

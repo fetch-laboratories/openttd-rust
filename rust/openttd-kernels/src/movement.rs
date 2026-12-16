@@ -416,7 +416,7 @@ impl MovementServices {
         } else {
             self.with_context(|c| {
                 c.get_slope_pixel_z_proc::<false>(
-                    TileIndex::INVALID,
+                    TileIndex::INVALID_TILE,
                     x as u32,
                     y as u32,
                     TileType::MP_VOID,

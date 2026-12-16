@@ -172,7 +172,7 @@ pub unsafe extern "C" fn openttd_rust_ground_cache_equal(
 pub extern "C" fn openttd_rust_ground_new() -> *mut GroundState {
     Box::into_raw(Box::new(GroundState {
         cache: GroundCache {
-            first_engine: EngineID::INVALID.base(),
+            first_engine: EngineID::Invalid.base(),
             ..GroundCache::default()
         },
         flags: 0,

@@ -661,7 +661,7 @@ fn check_train_attachment(x: Ctx, mut t: R) -> Option<StringID> {
             /* Back up and clear the first_engine data to avoid using wagon override group */
             let cache = Ctx::vref(t).gcache();
             let first_engine = cache.first_engine();
-            cache.set_first_engine(crate::engine_type::EngineID::INVALID);
+            cache.set_first_engine(crate::engine_type::EngineID::Invalid);
             /* We don't want the cache to interfere. head's cache is cleared before
              * the loop and after each callback does not need to be cleared here. */
             (x.s.invalidate_grf)(Ctx::sh(t));
@@ -920,7 +920,7 @@ pub(crate) unsafe fn cmd_move_rail_vehicle(
     }
     /* if nothing is selected as destination, try and find a matching vehicle to drag to. */
     let mut dst;
-    if dest_veh == VehicleID::INVALID {
+    if dest_veh == VehicleID::Invalid {
         dst = if x.is_engine(src) || flags.test(DoCommandFlag::AutoReplace) {
             ptr::null_mut()
         } else {

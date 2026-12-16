@@ -50,6 +50,6 @@ impl FindDepotData {
 impl Default for FindDepotData {
     /// `FindDepotData()`: `INVALID_TILE`, `UINT_MAX` and no reversal.
     fn default() -> Self {
-        Self::new(TileIndex::INVALID, u32::MAX, false)
+        Self::new(TileIndex::INVALID_TILE, u32::MAX, false)
     }
 }

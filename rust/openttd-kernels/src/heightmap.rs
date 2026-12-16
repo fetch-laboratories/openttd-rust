@@ -146,7 +146,7 @@ fn show_error(summary: StringID, detail: StringID) {
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 }
 

@@ -153,7 +153,7 @@ pub(crate) unsafe fn industry_destruct(d: IndustryDestruct, s: &Services, w: &Li
                     &*(shared.water_services)(),
                     &*w.restoration,
                     tile_cur,
-                    Owner::NONE,
+                    Owner::OWNER_NONE,
                 );
             }
         } else if TileType::from_underlying(observation.kind) == TileType::MP_STATION

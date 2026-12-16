@@ -357,7 +357,7 @@ fn is_valid_tile(s: &Services, tile: TileIndex) -> bool {
 /// `InvalidateWindowClassesData(WC_GOALS_LIST)` for a global goal, else
 /// `InvalidateWindowData(WC_GOALS_LIST, company)`.
 fn invalidate_goals_list(company: CompanyID) {
-    if company == CompanyID::INVALID {
+    if company == CompanyID::Invalid {
         invalidate_window_classes_data(WindowClass::WC_GOALS_LIST, 0, false);
     } else {
         invalidate_window_data(
@@ -413,10 +413,10 @@ pub(crate) fn is_valid_goal_destination(
                 return false;
             }
             let story_company = load((s.page_company)(page));
-            if if company == CompanyID::INVALID {
-                story_company != CompanyID::INVALID
+            if if company == CompanyID::Invalid {
+                story_company != CompanyID::Invalid
             } else {
-                story_company != CompanyID::INVALID && story_company != company
+                story_company != CompanyID::Invalid && story_company != company
             } {
                 return false;
             }
@@ -457,20 +457,20 @@ pub(crate) fn cmd_create_goal(
         text,
     } = cmd;
     if !(s.goal_can_allocate)() {
-        return (false, GoalID::INVALID);
+        return (false, GoalID::Invalid);
     }
 
-    if current_company(s) != Owner::DEITY {
-        return (false, GoalID::INVALID);
+    if current_company(s) != Owner::OWNER_DEITY {
+        return (false, GoalID::Invalid);
     }
     if (s.text_empty)(text) {
-        return (false, GoalID::INVALID);
+        return (false, GoalID::Invalid);
     }
-    if company != CompanyID::INVALID && !company_is_valid_id(s, company) {
-        return (false, GoalID::INVALID);
+    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+        return (false, GoalID::Invalid);
     }
     if !is_valid_goal_destination(s, company, r#type, dest) {
-        return (false, GoalID::INVALID);
+        return (false, GoalID::Invalid);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -489,7 +489,7 @@ pub(crate) fn cmd_create_goal(
         return (true, GoalID::from_base(g.index as u16));
     }
 
-    (true, GoalID::INVALID)
+    (true, GoalID::Invalid)
 }
 
 /// Arguments of `CmdRemoveGoal`, in command order.
@@ -502,7 +502,7 @@ pub(crate) struct CmdRemoveGoal {
 /// `CmdRemoveGoal`: remove a goal.
 pub(crate) fn cmd_remove_goal(s: &Services, flags: DoCommandFlags, cmd: CmdRemoveGoal) -> bool {
     let CmdRemoveGoal { goal } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let g = (s.goal)(goal);
@@ -546,7 +546,7 @@ pub(crate) fn cmd_set_goal_destination(
     cmd: CmdSetGoalDestination,
 ) -> bool {
     let CmdSetGoalDestination { goal, r#type, dest } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let g = (s.goal)(goal);
@@ -577,7 +577,7 @@ pub(crate) struct CmdSetGoalText {
 /// `CmdSetGoalText`: update goal text of a goal.
 pub(crate) fn cmd_set_goal_text(s: &Services, flags: DoCommandFlags, cmd: CmdSetGoalText) -> bool {
     let CmdSetGoalText { goal, text } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let g = (s.goal)(goal);
@@ -613,7 +613,7 @@ pub(crate) fn cmd_set_goal_progress(
     cmd: CmdSetGoalProgress,
 ) -> bool {
     let CmdSetGoalProgress { goal, text } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let g = (s.goal)(goal);
@@ -646,7 +646,7 @@ pub(crate) fn cmd_set_goal_completed(
     cmd: CmdSetGoalCompleted,
 ) -> bool {
     let CmdSetGoalCompleted { goal, completed } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let g = (s.goal)(goal);
@@ -694,7 +694,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
 
     button_mask &= (1_u32 << GOAL_QUESTION_BUTTON_COUNT) - 1;
 
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     if (s.text_empty)(text) {
@@ -710,7 +710,7 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
         {
             return false;
         }
-    } else if company != CompanyID::INVALID && !company_is_valid_id(s, company) {
+    } else if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
         return false;
     }
     let min_buttons = u32::from(r#type == GoalQuestionType::GQT_QUESTION);
@@ -729,10 +729,10 @@ pub(crate) fn cmd_goal_question(s: &Services, flags: DoCommandFlags, cmd: CmdGoa
                 return true;
             }
         } else {
-            if company == CompanyID::INVALID && !company_is_valid_id(s, local_company(s)) {
+            if company == CompanyID::Invalid && !company_is_valid_id(s, local_company(s)) {
                 return true;
             }
-            if company != CompanyID::INVALID && company != local_company(s) {
+            if company != CompanyID::Invalid && company != local_company(s) {
                 return true;
             }
         }
@@ -762,7 +762,7 @@ pub(crate) fn cmd_goal_question_answer(
         return false;
     }
 
-    if current_company(s) == Owner::DEITY {
+    if current_company(s) == Owner::OWNER_DEITY {
         /* It has been requested to close this specific question on all clients */
         if flags.test(DoCommandFlag::Execute) {
             close_window_by_id(
@@ -841,8 +841,8 @@ fn verify_element_content_parameters(
                 return false;
             }
             /* Reject company specific goals on global pages */
-            if load((s.page_company)((s.page_get)(page_id))) == CompanyID::INVALID
-                && load((s.goal_company)(g)) != CompanyID::INVALID
+            if load((s.page_company)((s.page_get)(page_id))) == CompanyID::Invalid
+                && load((s.goal_company)(g)) != CompanyID::Invalid
             {
                 return false;
             }
@@ -937,14 +937,14 @@ pub(crate) fn cmd_create_story_page(
 ) -> (bool, StoryPageID) {
     let CmdCreateStoryPage { company, text } = cmd;
     if !(s.page_can_allocate)() {
-        return (false, StoryPageID::INVALID);
+        return (false, StoryPageID::Invalid);
     }
 
-    if current_company(s) != Owner::DEITY {
-        return (false, StoryPageID::INVALID);
+    if current_company(s) != Owner::OWNER_DEITY {
+        return (false, StoryPageID::Invalid);
     }
-    if company != CompanyID::INVALID && !company_is_valid_id(s, company) {
-        return (false, StoryPageID::INVALID);
+    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+        return (false, StoryPageID::Invalid);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -977,7 +977,7 @@ pub(crate) fn cmd_create_story_page(
         return (true, index);
     }
 
-    (true, StoryPageID::INVALID)
+    (true, StoryPageID::Invalid)
 }
 
 /// `CmdCreateStoryPageElement`: create a new story page element.
@@ -998,7 +998,7 @@ pub(crate) fn cmd_create_story_page_element(
         text,
     } = cmd;
     if !(s.element_can_allocate)() {
-        return (false, StoryPageElementID::INVALID);
+        return (false, StoryPageElementID::Invalid);
     }
 
     /* Allow at most 128 elements per page. */
@@ -1009,17 +1009,17 @@ pub(crate) fn cmd_create_story_page_element(
         }
     });
     if element_count >= 128 {
-        return (false, StoryPageElementID::INVALID);
+        return (false, StoryPageElementID::Invalid);
     }
 
-    if current_company(s) != Owner::DEITY {
-        return (false, StoryPageElementID::INVALID);
+    if current_company(s) != Owner::OWNER_DEITY {
+        return (false, StoryPageElementID::Invalid);
     }
     if (s.page)(u32::from(page_id.base())).is_null() {
-        return (false, StoryPageElementID::INVALID);
+        return (false, StoryPageElementID::Invalid);
     }
     if !verify_element_content_parameters(s, page_id, r#type, tile, reference, text) {
-        return (false, StoryPageElementID::INVALID);
+        return (false, StoryPageElementID::Invalid);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -1044,7 +1044,7 @@ pub(crate) fn cmd_create_story_page_element(
         return (true, StoryPageElementID::from_base(pe.index as u16));
     }
 
-    (true, StoryPageElementID::INVALID)
+    (true, StoryPageElementID::Invalid)
 }
 
 /// Arguments of `CmdUpdateStoryPageElement`, in command order.
@@ -1072,7 +1072,7 @@ pub(crate) fn cmd_update_story_page_element(
         reference,
         text,
     } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let pe = (s.element)(page_element_id);
@@ -1115,7 +1115,7 @@ pub(crate) fn cmd_set_story_page_title(
     cmd: CmdSetStoryPageTitle,
 ) -> bool {
     let CmdSetStoryPageTitle { page_id, text } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let p = (s.page)(u32::from(page_id.base()));
@@ -1152,7 +1152,7 @@ pub(crate) fn cmd_set_story_page_date(
     cmd: CmdSetStoryPageDate,
 ) -> bool {
     let CmdSetStoryPageDate { page_id, date } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let p = (s.page)(u32::from(page_id.base()));
@@ -1188,7 +1188,7 @@ pub(crate) fn cmd_show_story_page(
     cmd: CmdShowStoryPage,
 ) -> bool {
     let CmdShowStoryPage { page_id } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let g = (s.page)(u32::from(page_id.base()));
@@ -1198,8 +1198,8 @@ pub(crate) fn cmd_show_story_page(
 
     if flags.test(DoCommandFlag::Execute) {
         let company = load((s.page_company)(g));
-        if (company != CompanyID::INVALID && company == local_company(s))
-            || (company == CompanyID::INVALID && company_is_valid_id(s, local_company(s)))
+        if (company != CompanyID::Invalid && company == local_company(s))
+            || (company == CompanyID::Invalid && company_is_valid_id(s, local_company(s)))
         {
             (s.story_show)(local_company(s), page_id);
         }
@@ -1233,7 +1233,7 @@ pub(crate) fn cmd_remove_story_page(
     cmd: CmdRemoveStoryPage,
 ) -> bool {
     let CmdRemoveStoryPage { page_id } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let p = (s.page)(u32::from(page_id.base()));
@@ -1274,7 +1274,7 @@ pub(crate) fn cmd_remove_story_page_element(
     cmd: CmdRemoveStoryPageElement,
 ) -> bool {
     let CmdRemoveStoryPageElement { page_element_id } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let pe = (s.element)(page_element_id);
@@ -1327,7 +1327,7 @@ pub(crate) fn cmd_story_page_button(
     /* Check the player belongs to the company that owns the page. */
     let sp = (s.page_get)(load((s.element_page)(pe)));
     let sp_company = load((s.page_company)(sp));
-    if sp_company != CompanyID::INVALID && sp_company != current_company(s) {
+    if sp_company != CompanyID::Invalid && sp_company != current_company(s) {
         return false;
     }
 
@@ -1412,14 +1412,14 @@ pub(crate) fn cmd_create_league_table(
         header,
         footer,
     } = cmd;
-    if current_company(s) != Owner::DEITY {
-        return (false, LeagueTableID::INVALID);
+    if current_company(s) != Owner::OWNER_DEITY {
+        return (false, LeagueTableID::Invalid);
     }
     if !(s.table_can_allocate)() {
-        return (false, LeagueTableID::INVALID);
+        return (false, LeagueTableID::Invalid);
     }
     if (s.text_empty)(title) {
-        return (false, LeagueTableID::INVALID);
+        return (false, LeagueTableID::Invalid);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -1427,7 +1427,7 @@ pub(crate) fn cmd_create_league_table(
         return (true, index);
     }
 
-    (true, LeagueTableID::INVALID)
+    (true, LeagueTableID::Invalid)
 }
 
 /// `CmdCreateLeagueTableElement`: create a new element in a league table.
@@ -1445,21 +1445,21 @@ pub(crate) fn cmd_create_league_table_element(
         link_type,
         link_target,
     } = cmd;
-    if current_company(s) != Owner::DEITY {
-        return (false, LeagueTableElementID::INVALID);
+    if current_company(s) != Owner::OWNER_DEITY {
+        return (false, LeagueTableElementID::Invalid);
     }
     if !(s.entry_can_allocate)() {
-        return (false, LeagueTableElementID::INVALID);
+        return (false, LeagueTableElementID::Invalid);
     }
     let link = Link {
         r#type: link_type,
         target: link_target,
     };
     if !is_valid_link(s, link) {
-        return (false, LeagueTableElementID::INVALID);
+        return (false, LeagueTableElementID::Invalid);
     }
-    if company != CompanyID::INVALID && !company_is_valid_id(s, company) {
-        return (false, LeagueTableElementID::INVALID);
+    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
+        return (false, LeagueTableElementID::Invalid);
     }
 
     if flags.test(DoCommandFlag::Execute) {
@@ -1472,7 +1472,7 @@ pub(crate) fn cmd_create_league_table_element(
         );
         return (true, index);
     }
-    (true, LeagueTableElementID::INVALID)
+    (true, LeagueTableElementID::Invalid)
 }
 
 /// Arguments of `CmdUpdateLeagueTableElementData`, in command order.
@@ -1503,14 +1503,14 @@ pub(crate) fn cmd_update_league_table_element_data(
         link_type,
         link_target,
     } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let lte = (s.entry)(element);
     if lte.is_null() {
         return false;
     }
-    if company != CompanyID::INVALID && !company_is_valid_id(s, company) {
+    if company != CompanyID::Invalid && !company_is_valid_id(s, company) {
         return false;
     }
     let link = Link {
@@ -1557,7 +1557,7 @@ pub(crate) fn cmd_update_league_table_element_score(
         rating,
         score,
     } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let lte = (s.entry)(element);
@@ -1592,7 +1592,7 @@ pub(crate) fn cmd_remove_league_table_element(
     cmd: CmdRemoveLeagueTableElement,
 ) -> bool {
     let CmdRemoveLeagueTableElement { element } = cmd;
-    if current_company(s) != Owner::DEITY {
+    if current_company(s) != Owner::OWNER_DEITY {
         return false;
     }
     let lte = (s.entry)(element);

@@ -20,5 +20,5 @@ pub(crate) fn is_valid(shared: &Services) -> bool {
 /// `ScriptCompanyMode::IsDeity`: check whether the company mode is not active, i.e. whether
 /// the script is executing commands as deity.
 pub(crate) fn is_deity() -> bool {
-    script_host::get_company() == Owner::DEITY
+    script_host::get_company() == Owner::OWNER_DEITY
 }

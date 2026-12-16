@@ -267,7 +267,7 @@ pub(crate) fn receive_server_full() -> NetworkRecvStatus {
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_FULL
@@ -285,7 +285,7 @@ pub(crate) fn receive_server_banned() -> NetworkRecvStatus {
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 
     NetworkRecvStatus::NETWORK_RECV_STATUS_SERVER_BANNED
@@ -367,7 +367,7 @@ pub(crate) fn receive_server_error(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     } else {
         show_error_message(
@@ -377,7 +377,7 @@ pub(crate) fn receive_server_error(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 
@@ -422,7 +422,7 @@ pub(crate) fn receive_server_check_newgrfs(
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
     ret
 }
@@ -658,7 +658,7 @@ pub(crate) fn map_loaded(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
         return NetworkRecvStatus::NETWORK_RECV_STATUS_SAVEGAME;
     }
@@ -675,12 +675,12 @@ pub(crate) fn map_loaded(
 
     /* New company/spectator (invalid company) or company we want to join is not active
      * Switch local company to spectator and await the server's judgement */
-    if join_company(s) == CompanyID::NEW_COMPANY
+    if join_company(s) == CompanyID::COMPANY_NEW_COMPANY
         || !(f.command.company.shared.company_valid)(join_company(s).base())
     {
-        crate::company::set_local_company(f.command.company, CompanyID::SPECTATOR);
+        crate::company::set_local_company(f.command.company, CompanyID::COMPANY_SPECTATOR);
 
-        if join_company(s) != CompanyID::SPECTATOR {
+        if join_company(s) != CompanyID::COMPANY_SPECTATOR {
             /* We have arrived and ready to start playing; send a command to make a new company;
              * the server will give us a client-id and let us in */
             debug!(net, 9, "Client::join_status = REGISTERING");
@@ -859,7 +859,7 @@ pub(crate) fn receive_server_shutdown(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 
@@ -895,7 +895,7 @@ pub(crate) fn receive_server_newgame(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 
@@ -1075,7 +1075,7 @@ pub(crate) fn check_connection(
         0,
         0,
         &EncodedString::default(),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
 }
 
@@ -1363,7 +1363,7 @@ mod tests {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: CompanyID::INVALID.base(),
+            company: CompanyID::Invalid.base(),
         };
         // The original's table, in error-code order, then the fallback past its end.
         let expected = [

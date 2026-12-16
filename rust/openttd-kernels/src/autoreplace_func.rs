@@ -16,7 +16,7 @@ use crate::group_type::GroupID;
 /// `EngineReplacementForCompany`: retrieve the engine replacement for the given company and
 /// original engine type. `group` is the group related to this replacement;
 /// `replace_when_old` is set to true if the replacement should be done when old. Returns the
-/// engine type to replace with, or `EngineID::INVALID` if no replacement is in the list.
+/// engine type to replace with, or `EngineID::Invalid` if no replacement is in the list.
 #[allow(unsafe_code, reason = "the renewal list head crosses as a pointer")]
 pub(crate) fn engine_replacement_for_company(
     companies: &Services,
@@ -40,7 +40,7 @@ pub(crate) fn engine_has_replacement_for_company(
     engine: EngineID,
     group: GroupID,
 ) -> bool {
-    engine_replacement_for_company(companies, c, engine, group, None) != EngineID::INVALID
+    engine_replacement_for_company(companies, c, engine, group, None) != EngineID::Invalid
 }
 
 /// `EngineReplacement` over a two-rule renewal list: a group's own rule, the `ALL_GROUP`
@@ -68,7 +68,7 @@ mod tests {
             vehicle_type: 0,
             flags,
             livery: Livery::default(),
-            parent: GroupID::INVALID.base(),
+            parent: GroupID::Invalid.base(),
             number: 0,
         })))
         .cast()
@@ -144,7 +144,7 @@ mod tests {
         );
         assert_eq!(
             engine_has_replacement_for_company(&companies, ptr::null(), engine, group),
-            to != EngineID::INVALID
+            to != EngineID::Invalid
         );
         (to, when_old)
     }
@@ -166,13 +166,13 @@ mod tests {
         assert_eq!(lookup(groups, OLD, OTHER), (OLD, true));
         assert_eq!(lookup(groups, OLD, GroupID::DEFAULT_GROUP), (OLD, true));
         // Replace protection refuses the fallback: not replacing.
-        assert_eq!(lookup(groups, OLD, PROTECTED), (EngineID::INVALID, false));
+        assert_eq!(lookup(groups, OLD, PROTECTED), (EngineID::Invalid, false));
         // A group that is not valid takes no fallback either.
         assert_eq!(
             lookup(groups, OLD, GroupID::from_base(40)),
-            (EngineID::INVALID, false)
+            (EngineID::Invalid, false)
         );
         // No rule for the engine at all.
-        assert_eq!(lookup(groups, NEW, PLAIN), (EngineID::INVALID, false));
+        assert_eq!(lookup(groups, NEW, PLAIN), (EngineID::Invalid, false));
     }
 }

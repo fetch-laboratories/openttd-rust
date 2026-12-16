@@ -247,7 +247,7 @@ impl super::Lifecycle {
         this.r#type = r#type;
         this.bindings.grf_prop.local_id = local_id;
         this.list_position = local_id;
-        this.preview_company = crate::company_type::CompanyID::INVALID.base();
+        this.preview_company = crate::company_type::CompanyID::Invalid.base();
 
         /* Check if this base engine is within the original engine data range */
         if local_id >= u16::from(defaults.counts[usize::from(r#type.to_underlying())]) {
@@ -294,7 +294,7 @@ impl super::Lifecycle {
             /* Set cargo aging period to the default value. */
             this.info.cargo_age_period = crate::timer_game_tick::CARGO_AGING_TICKS as u16;
             /* Not a variant */
-            this.info.variant_id = EngineID::INVALID;
+            this.info.variant_id = EngineID::Invalid;
             return;
         }
 

@@ -39,7 +39,7 @@ impl WarningLevel {
 /// - `y`: world Y position (`TileVirtY`) of the error location. Set both x and y to 0 to
 ///   just center the message when there is no related error tile.
 /// - `extra_msg`: extra error message shown in third line. Can be empty.
-/// - `company`: company belonging to the face being shown; `CompanyID::INVALID` if no face.
+/// - `company`: company belonging to the face being shown; `CompanyID::Invalid` if no face.
 pub(crate) fn show_error_message(
     summary_msg: &EncodedString,
     detailed_msg: &EncodedString,
@@ -88,7 +88,7 @@ mod tests {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
         assert_eq!(
             take(),

@@ -151,12 +151,12 @@ fn get_number_of_industries(s: &Services, g: &GenerationServices) -> u32 {
         s.industry_density()
     };
     if difficulty == IndustryDensity::ID_CUSTOM {
-        u32::from(s.custom_industry_number()).min(u32::from(IndustryID::END.base()))
+        u32::from(s.custom_industry_number()).min(u32::from(IndustryID::End.base()))
     } else {
         s.scale_by_map_size(u32::from(
             NUMOF_INDUSTRY_TABLE[usize::from(difficulty.to_underlying())],
         ))
-        .min(u32::from(IndustryID::END.base()))
+        .min(u32::from(IndustryID::End.base()))
     }
 }
 /// Original `PlaceInitialIndustry`: try to build a industry on the map. `try_hard` tries very
@@ -310,7 +310,7 @@ pub(crate) fn check_industries(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
         count += 1;
         if count >= 3 {

@@ -288,7 +288,7 @@ pub(crate) fn hide_for_tunnel(map: Map, end_tile: TileIndex) -> HiddenArea {
     let index = find_cleared_object(map, tile)
         .unwrap_or_else(|| emplace_cleared_object(tile, TileArea::new(tile, 1, 1)));
     let first_tile = cleared_object_first_tile(index);
-    set_cleared_object_first_tile(index, TileIndex::INVALID);
+    set_cleared_object_first_tile(index, TileIndex::INVALID_TILE);
     HiddenArea { index, first_tile }
 }
 
@@ -679,7 +679,7 @@ pub(crate) fn build_object(
 
     // If nothing owns the object, the colour will be random. Otherwise
     // get the colour from the company's livery settings.
-    if owner == Owner::NONE {
+    if owner == Owner::OWNER_NONE {
         store((s.colour)(o), c.shared.random().to_le_bytes()[0]);
     } else {
         let company = c.company_get(owner).company;
@@ -737,8 +737,8 @@ pub(crate) fn build_object(
         };
         // Update company infrastructure counts for objects build on canals owned by nobody.
         if wc == WaterClass::Canal
-            && owner != Owner::NONE
-            && (map.is_tile_owner(t, Owner::NONE) || map.is_tile_owner(t, Owner::WATER))
+            && owner != Owner::OWNER_NONE
+            && (map.is_tile_owner(t, Owner::OWNER_NONE) || map.is_tile_owner(t, Owner::OWNER_WATER))
         {
             // SAFETY: `Company::Get(owner)->infrastructure` of a live company.
             unsafe {
@@ -805,7 +805,7 @@ fn get_company_hq_size(c: Ctx<'_>, tile: TileIndex) -> u8 {
 /// `tile` is the (northern) tile of the company HQ, or `INVALID_TILE`, and `score` the
 /// current (performance) score of the company.
 pub(crate) fn update_company_hq(s: &ObjectServices, tile: TileIndex, score: u32) {
-    if tile == TileIndex::INVALID {
+    if tile == TileIndex::INVALID_TILE {
         return;
     }
 
@@ -1039,7 +1039,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
     if load((s.flags)(spec)).test(ObjectFlag::OnlyInScenedit)
         && ((!crate::genworld::generating() && crate::session::game_mode() != GameMode::GM_EDITOR)
-            || c.current_company() != Owner::NONE)
+            || c.current_company() != Owner::OWNER_NONE)
     {
         return cost.error(StringID::INVALID_STRING_ID);
     }
@@ -1088,7 +1088,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 if map.is_water_tile(t) {
                     // Can't build on water owned by another company.
                     let o = map.owner(t);
-                    if o != Owner::NONE && o != Owner::WATER {
+                    if o != Owner::OWNER_NONE && o != Owner::OWNER_WATER {
                         tmp.ownership(c.commands(), o, t);
                         cost.add(tmp);
                     }
@@ -1248,13 +1248,13 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         ObjectType::OBJECT_HQ => {
             let company = c.company_get(c.current_company());
             let location_of_hq = (c.company().location_of_hq)(company.company);
-            if load(location_of_hq) != TileIndex::INVALID {
+            if load(location_of_hq) != TileIndex::INVALID_TILE {
                 // Don't relocate HQ on the same location.
                 if load(location_of_hq) == tile {
                     return cost.error(STR_ERROR_ALREADY_BUILT);
                 }
                 // We need to persuade a bit harder to remove the old HQ.
-                (c.company().finance.set_current_company)(Owner::WATER.base());
+                (c.company().finance.set_current_company)(Owner::OWNER_WATER.base());
                 clear_tile_object(c, tmp, aux, load(location_of_hq), flags);
                 (c.company().finance.set_current_company)(company.index.base());
                 cost.add(tmp);
@@ -1295,8 +1295,8 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     }
 
     if flags.test(DoCommandFlag::Execute) {
-        let owner = if c.current_company() == Owner::DEITY {
-            Owner::NONE
+        let owner = if c.current_company() == Owner::OWNER_DEITY {
+            Owner::OWNER_NONE
         } else {
             c.current_company()
         };
@@ -1411,7 +1411,7 @@ fn cmd_build_object_area(
 
     let size = map.types.count();
     let mut iter = TileIterator::create(map.dimensions, size, tile, start_tile, diagonal);
-    while iter.tile() != TileIndex::INVALID {
+    while iter.tile() != TileIndex::INVALID_TILE {
         let t = iter.tile();
         build_object_do(
             c,
@@ -1549,12 +1549,12 @@ fn clear_tile_object(
     }
 
     // Towns can't remove any objects.
-    if c.current_company() == Owner::TOWN {
+    if c.current_company() == Owner::OWNER_TOWN {
         return cost.error(StringID::INVALID_STRING_ID);
     }
 
     // Water can remove everything!
-    if c.current_company() != Owner::WATER {
+    if c.current_company() != Owner::OWNER_WATER {
         if flags.test(DoCommandFlag::NoWater) && map.is_tile_on_water(tile) {
             // There is water under the object, treat it as water tile.
             return cost.error(STR_ERROR_CAN_T_BUILD_ON_WATER);
@@ -1569,7 +1569,7 @@ fn clear_tile_object(
             });
         } else if crate::session::game_mode() == GameMode::GM_EDITOR {
             // No further limitations for the editor.
-        } else if map.owner(tile) == Owner::NONE {
+        } else if map.owner(tile) == Owner::OWNER_NONE {
             // Owned by nobody and unremovable, so we can only remove it with brute force!
             if !c.magic_bulldozer() && load((s.flags)(spec)).test(ObjectFlag::CannotRemove) {
                 return cost.error(StringID::INVALID_STRING_ID);
@@ -1608,7 +1608,7 @@ fn clear_tile_object(
                 // reset HQ position
                 store(
                     (c.company().location_of_hq)(company.company),
-                    TileIndex::INVALID,
+                    TileIndex::INVALID_TILE,
                 );
                 crate::window_func::set_window_dirty(
                     WindowClass::WC_COMPANY,
@@ -1820,7 +1820,7 @@ pub(crate) fn tile_loop_object(s: &ObjectServices, tile: TileIndex) {
                 amt,
                 source,
                 all_stations,
-                Owner::INVALID,
+                Owner::INVALID_OWNER,
                 ctx,
             );
         }
@@ -1954,7 +1954,7 @@ fn try_build_light_house(c: Ctx<'_>) -> bool {
                 c.s,
                 ObjectType::OBJECT_LIGHTHOUSE,
                 tile,
-                Owner::NONE,
+                Owner::OWNER_NONE,
                 ptr::null_mut(),
                 0,
             );
@@ -1988,7 +1988,7 @@ fn try_build_transmitter(c: Ctx<'_>) -> bool {
             c.s,
             ObjectType::OBJECT_TRANSMITTER,
             tile,
-            Owner::NONE,
+            Owner::OWNER_NONE,
             ptr::null_mut(),
             0,
         );
@@ -2174,7 +2174,7 @@ pub(crate) fn change_tile_owner_object(
 
     let r#type = (s.get_object_type)(tile);
     if (r#type == ObjectType::OBJECT_OWNED_LAND || r#type >= ObjectType::NEW_OBJECT_OFFSET)
-        && new_owner != Owner::INVALID
+        && new_owner != Owner::INVALID_OWNER
     {
         (c.shared.set_tile_owner)(tile.base(), new_owner.base());
         if map.get_water_class(tile) == WaterClass::Canal {
@@ -2194,7 +2194,7 @@ pub(crate) fn change_tile_owner_object(
         let t = load((s.town)((s.get_by_tile)(tile)));
         let statues = c.statues(t);
         store(statues, *load(statues).reset(old_owner));
-        if new_owner != Owner::INVALID && !load(statues).test(new_owner) {
+        if new_owner != Owner::INVALID_OWNER && !load(statues).test(new_owner) {
             // Transfer ownership to the new company
             store(statues, *load(statues).set(new_owner));
             (c.shared.set_tile_owner)(tile.base(), new_owner.base());
@@ -2876,7 +2876,7 @@ pub(crate) unsafe fn get_variable(
             parameter as u8,
             scope.tile,
             if scope.obj.is_null() {
-                ObjectID::INVALID
+                ObjectID::Invalid
             } else {
                 load((s.index)(scope.obj))
             },
@@ -3309,7 +3309,7 @@ mod tests {
         let index = emplace_cleared_object(TileIndex::from_base(10), area);
         let industry = snapshot_areas();
         // Tunnel hides its first tile while nested terraform appends/reallocates.
-        set_cleared_object_first_tile(index, TileIndex::INVALID);
+        set_cleared_object_first_tile(index, TileIndex::INVALID_TILE);
         for _ in 0..4096 {
             emplace_cleared_object(TileIndex::from_base(10), area);
         }

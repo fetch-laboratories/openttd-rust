@@ -83,7 +83,7 @@ static FIXTURE: GameState<Fixture> = GameState::new(Fixture {
     command: std::ptr::null(),
     session: std::ptr::null(),
     world: std::ptr::null(),
-    current_company: CompanyID::BEGIN,
+    current_company: CompanyID::Begin,
     networking: false,
 });
 /// No production entry is called while the fixture is borrowed.

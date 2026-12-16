@@ -636,7 +636,7 @@ pub(crate) unsafe fn house_get_variable(
     let l = unsafe { &*s.towns };
     let shared = unsafe { &*s.shared };
     let tile = TileIndex::from_base(scope.tile);
-    if tile == TileIndex::INVALID {
+    if tile == TileIndex::INVALID_TILE {
         // House does not yet exist, nor is it being planned to exist. Provide some default values instead.
         return match variable {
             // Construction stage.
@@ -1190,7 +1190,7 @@ unsafe fn house_resolver_object_body(
     native_assert!(
         (map.is_valid_tile(tile)
             && (not_yet_constructed || map.is_tile_type(tile, TileType::MP_HOUSE)))
-            || (not_yet_constructed && tile == TileIndex::INVALID)
+            || (not_yet_constructed && tile == TileIndex::INVALID_TILE)
     );
 
     let spec = HouseSpec::get(s.shared(), house_id);

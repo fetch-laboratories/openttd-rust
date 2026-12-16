@@ -107,7 +107,7 @@ fn count_map_square_around(
     for dx in -3..=3 {
         for dy in -3..=3 {
             let t = map.tile_add_wrap(tile, dx, dy, size_y, freeform);
-            if t != TileIndex::INVALID && cmp(t) {
+            if t != TileIndex::INVALID_TILE && cmp(t) {
                 num += 1;
             }
         }
@@ -606,10 +606,10 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
         from = VehicleID::from_base(v.index(resolver).base().wrapping_add(1));
         /* Forget about this station if this station is removed */
         if v.last_station_visited() == id {
-            v.set_last_station_visited(StationID::INVALID);
+            v.set_last_station_visited(StationID::Invalid);
         }
         if v.last_loading_station(visits) == id {
-            v.set_last_loading_station(visits, StationID::INVALID);
+            v.set_last_loading_station(visits, StationID::Invalid);
         }
     }
     /* Remove station from industries and towns that reference it. */
@@ -617,7 +617,7 @@ unsafe fn station_destruct(s: &Services, st: *mut BaseStation) {
     crate::station::remove_from_all_nearby_lists(st, (catchment.c.owner)(st), &catchment);
     /* Clear the persistent storage. */
     (c.delete_airport_storage)(st);
-    if CompanyID::from_base((w.station_owner)(st)) == CompanyID::NONE {
+    if CompanyID::from_base((w.station_owner)(st)) == CompanyID::OWNER_NONE {
         /* Invalidate all in case of oil rigs. */
         (c.station_list_classes_invalidate)();
     } else {

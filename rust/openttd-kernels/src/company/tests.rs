@@ -273,7 +273,7 @@ mod financial_command_tests {
 
         fn reset(&self, variant: u8) {
             CURRENT.set(if self.op >= 24 && variant != 0 {
-                Owner::DEITY.base()
+                Owner::OWNER_DEITY.base()
             } else {
                 0
             });
@@ -770,7 +770,7 @@ mod control_tests {
         for id in (0..MAX_COMPANIES).filter(|&id| id != 3) {
             set(CompanyID::from_base(id), Some(true));
         }
-        assert_eq!(select(1), CompanyID::BEGIN.base(), "a full AI pool");
+        assert_eq!(select(1), CompanyID::Begin.base(), "a full AI pool");
         set(CompanyID::from_base(9), Some(false));
         set(CompanyID::from_base(12), Some(false));
         assert_eq!(select(0), 9);
@@ -781,7 +781,7 @@ mod control_tests {
         assert_eq!(select(1), 1);
         // The free slot is taken only when the pool grants the allocation.
         ALLOCATION_ANSWER.set(Some(false));
-        assert_eq!(select(1), CompanyID::BEGIN.base(), "a refused allocation");
+        assert_eq!(select(1), CompanyID::Begin.base(), "a refused allocation");
         ALLOCATION_ANSWER.set(None);
     }
 
@@ -845,13 +845,13 @@ mod control_tests {
     fn ownership_errors() {
         let s = services();
         CURRENT.set(0);
-        for observer in [0, CompanyID::SPECTATOR.base()] {
+        for observer in [0, CompanyID::COMPANY_SPECTATOR.base()] {
             LOCAL.set(observer);
             assert_eq!(
                 check(&s, CompanyID::from_base(0), TileIndex::from_base(1)),
                 ["zero"]
             );
-            for owner in [CompanyID::from_base(3), Owner::NONE] {
+            for owner in [CompanyID::from_base(3), Owner::OWNER_NONE] {
                 let mut expected = vec![format!("error {}", STR_ERROR_OWNED_BY.base())];
                 if observer == 0 {
                     expected.extend([
@@ -881,10 +881,10 @@ mod control_tests {
         }
         let s = services();
         CURRENT.set(0);
-        LOCAL.set(CompanyID::SPECTATOR.base());
+        LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
         for (owner, tile) in [
             (Owner::OWNER_END, TileIndex::from_base(1)),
-            (Owner::TOWN, TileIndex::from_base(0)),
+            (Owner::OWNER_TOWN, TileIndex::from_base(0)),
         ] {
             FAILED.lock().unwrap().clear();
             assert_eq!(
@@ -896,10 +896,10 @@ mod control_tests {
         LOCAL.set(0);
         FAILED.lock().unwrap().clear();
         assert_eq!(
-            check(&s, Owner::TOWN, TileIndex::from_base(0)),
+            check(&s, Owner::OWNER_TOWN, TileIndex::from_base(0)),
             [
                 format!("error {}", STR_ERROR_OWNED_BY.base()),
-                format!("encode {} 0", Owner::TOWN.base()),
+                format!("encode {} 0", Owner::OWNER_TOWN.base()),
             ]
         );
         assert_eq!(*FAILED.lock().unwrap(), [false]);
@@ -1082,11 +1082,14 @@ mod startup_tests {
         let entry = match *effect {
             Effect::InvalidateWindowData(WindowClass::WC_SEND_NETWORK_MSG, number, data, false)
                 if number == WindowNumber::from(crate::network_type::DestType::DESTTYPE_TEAM)
-                    && data == i32::from(CompanyID::SPECTATOR.base()) =>
+                    && data == i32::from(CompanyID::COMPANY_SPECTATOR.base()) =>
             {
                 assert_eq!(
                     (LOCAL.get(), CURRENT.get()),
-                    (CompanyID::SPECTATOR.base(), CompanyID::SPECTATOR.base())
+                    (
+                        CompanyID::COMPANY_SPECTATOR.base(),
+                        CompanyID::COMPANY_SPECTATOR.base()
+                    )
                 );
                 "chat"
             }
@@ -1279,7 +1282,7 @@ mod startup_tests {
         true
     }
     extern "C" fn allocate(index: CompanyID, is_ai: bool) -> *mut OpenTTDCompany {
-        assert_eq!(index, CompanyID::INVALID);
+        assert_eq!(index, CompanyID::Invalid);
         // SAFETY: Plain integer record, freed by `reset`.
         let finances = Box::into_raw(Box::new(unsafe { std::mem::zeroed::<Finances>() }));
         FINANCES.set(finances);
@@ -1501,7 +1504,7 @@ mod startup_tests {
             ),
             CmdCompanyCtrl {
                 cca,
-                company_id: CompanyID::INVALID,
+                company_id: CompanyID::Invalid,
                 reason: crate::company_type::CompanyRemoveReason::CRR_NONE,
                 client_id: client,
             },
@@ -1538,7 +1541,7 @@ mod startup_tests {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         colour_scope(|| {
             let s = services(false, false);
-            let mut abandoned = Startup::new(true, CompanyID::INVALID);
+            let mut abandoned = Startup::new(true, CompanyID::Invalid);
             assert!(do_startup_new_company(s, &mut abandoned));
             assert_eq!(abandoned.index, u32::from(ID));
             let mut expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
@@ -1550,7 +1553,7 @@ mod startup_tests {
             );
 
             let s = services(false, false);
-            let mut resumed = Startup::new(true, CompanyID::INVALID);
+            let mut resumed = Startup::new(true, CompanyID::Invalid);
             let mut starts = 0;
             while do_startup_new_company(s, &mut resumed) {
                 assert_eq!(resumed.index, u32::from(ID));
@@ -1589,7 +1592,7 @@ mod startup_tests {
 
             // A network client starts no AI: the events follow at once.
             let s = services(true, false);
-            let mut client = Startup::new(true, CompanyID::INVALID);
+            let mut client = Startup::new(true, CompanyID::Invalid);
             assert!(!do_startup_new_company(s, &mut client));
             let mut client_expected: Vec<String> = STARTED.iter().map(|&e| e.to_owned()).collect();
             client_expected.extend(["window", "ai event, skip 2", "game event"].map(str::to_owned));
@@ -1606,8 +1609,8 @@ mod startup_tests {
         colour_scope(|| {
             for matching_client in [false, true] {
                 let s = services(true, false);
-                LOCAL.set(CompanyID::SPECTATOR.base());
-                CURRENT.set(CompanyID::SPECTATOR.base());
+                LOCAL.set(CompanyID::COMPANY_SPECTATOR.base());
+                CURRENT.set(CompanyID::COMPANY_SPECTATOR.base());
                 OWN_CLIENT.set(if matching_client { 7 } else { 8 });
                 let mut call =
                     control_frame(CompanyCtrlAction::CCA_NEW, ClientID::from_underlying(7));
@@ -1643,7 +1646,7 @@ mod startup_tests {
                     if matching_client {
                         ID
                     } else {
-                        CompanyID::SPECTATOR.base()
+                        CompanyID::COMPANY_SPECTATOR.base()
                     }
                 );
             }
@@ -2321,7 +2324,7 @@ mod evidence_tests {
                         0,
                         0
                     ),
-                    CompanyID::INVALID.base()
+                    CompanyID::Invalid.base()
                 )),
                 effect(&Effect::GameNewEvent(super::company_event(
                     crate::script_event::ScriptEventType::ET_COMPANY_IN_TROUBLE,
@@ -2397,7 +2400,7 @@ mod evidence_tests {
                         0,
                         0,
                     ),
-                    CompanyID::INVALID.base(),
+                    CompanyID::Invalid.base(),
                 )),
                 effect(&Effect::GameNewEvent(super::company_event(
                     crate::script_event::ScriptEventType::ET_COMPANY_MERGER,
@@ -2556,7 +2559,7 @@ mod evidence_tests {
             &s,
             &ownership(),
             CompanyID::from_base(1),
-            Owner::INVALID,
+            Owner::INVALID_OWNER,
         );
         let towns: Vec<_> = world
             .towns
@@ -2574,7 +2577,7 @@ mod evidence_tests {
         assert_eq!(
             towns,
             [
-                (0b000, 0, initial, CompanyID::INVALID.base(), 0),
+                (0b000, 0, initial, CompanyID::Invalid.base(), 0),
                 (0b001, 100, initial, 2, 5)
             ]
         );
@@ -2588,7 +2591,7 @@ mod evidence_tests {
             ]
             .map(str::to_owned)
         );
-        assert_eq!(STATION_OWNER.get(), Owner::NONE.base());
+        assert_eq!(STATION_OWNER.get(), Owner::OWNER_NONE.base());
         assert_eq!(world.finances[1].money, (u64::MAX >> 2) as i64);
         assert_eq!(world.infrastructure[0].airport, 4);
         drop(world);
@@ -3231,8 +3234,8 @@ mod evidence_tests {
             // SAFETY: Plain integer records.
             let mut consist: Box<crate::orders::Consist> = Box::new(unsafe { std::mem::zeroed() });
             if custom {
-                consist.vehicle_flags = 1
-                    << crate::base_consist::VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM.to_underlying();
+                consist.vehicle_flags =
+                    1 << crate::base_consist::VehicleFlag::ServiceIntervalIsCustom.to_underlying();
             }
             write_field!(v, consist, &raw mut *consist);
             write_field!(v, owner, owner);

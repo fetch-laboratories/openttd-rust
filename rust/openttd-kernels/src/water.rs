@@ -462,7 +462,7 @@ impl<'a> Flood<'a> {
             ),
             NewsType::Accident,
             v.tile(),
-            StationID::INVALID,
+            StationID::Invalid,
         );
         let _ = create_effect_vehicle_rel(v, 4, 4, 8, EffectVehicleType::EV_EXPLOSION_LARGE);
         if (self.shared().disaster_sound)() {
@@ -577,7 +577,7 @@ impl<'a> Flood<'a> {
 
         let mut flooded = false; // Will be set to true if something is changed.
 
-        let cur_company = self.backup_current_company(Owner::WATER);
+        let cur_company = self.backup_current_company(Owner::OWNER_WATER);
 
         let tileh = self.world.tile_slope(target);
         if tileh == Slope::SLOPE_FLAT {
@@ -638,7 +638,7 @@ impl<'a> Flood<'a> {
 
     /// `DoDryUp`: drys a tile up.
     fn do_dry_up(&self, tile: TileIndex) {
-        let cur_company = self.backup_current_company(Owner::WATER);
+        let cur_company = self.backup_current_company(Owner::OWNER_WATER);
 
         match self.world.kind(tile) {
             TileType::MP_RAILWAY => {
@@ -767,7 +767,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                 let dest =
                     map.add_tile_index_diff_c_wrap(tile, tile_index_diff_c_by_dir(dir), size_y);
                 /* Contrary to flooding, drying up does consider MP_VOID tiles. */
-                if dest == TileIndex::INVALID {
+                if dest == TileIndex::INVALID_TILE {
                     continue;
                 }
 

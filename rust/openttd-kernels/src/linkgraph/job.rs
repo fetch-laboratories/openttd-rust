@@ -89,7 +89,7 @@ impl LinkGraphJob {
     pub(crate) fn new_empty(settings: LinkGraphSettings) -> Self {
         Self::with(
             LinkGraph::new_empty(),
-            LinkGraphID::INVALID,
+            LinkGraphID::Invalid,
             settings,
             EconomyTime::INVALID_DATE,
         )

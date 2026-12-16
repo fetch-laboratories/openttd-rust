@@ -117,7 +117,7 @@ fn town_action_road_rebuild_news(minutes: bool, current: CompanyID, town: TownID
     });
     crate::ai::broadcast_new_event(
         &ScriptEvent::road_reconstruction(current, town),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
     crate::game::new_event(&ScriptEvent::road_reconstruction(current, town));
 }
@@ -155,7 +155,7 @@ fn town_action_buy_rights_news(
     });
     crate::ai::broadcast_new_event(
         &ScriptEvent::exclusive_transport_rights(current, town),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     );
     crate::game::new_event(&ScriptEvent::exclusive_transport_rights(current, town));
 }
@@ -225,7 +225,7 @@ impl<'a> Commands<'a> {
         crate::command_func::cmd_error(crate::services::Cost(out, self.cost));
     }
     fn deity(&self, out: *mut CommandCost, id: TownID) -> Option<TownRef> {
-        if self.current_company() != CompanyID::DEITY {
+        if self.current_company() != CompanyID::OWNER_DEITY {
             self.error(out);
             return None;
         }
@@ -254,7 +254,7 @@ impl<'a> Commands<'a> {
         // SAFETY: Immutable table; original Backup scope restores after the command.
         let command = unsafe { &*self.f.command };
         let old = (command.shared.current_company)();
-        (command.finance.set_current_company)(Owner::NONE.base());
+        (command.finance.set_current_company)(Owner::OWNER_NONE.base());
         let okay = self.clear(out, tile, flags);
         (command.finance.set_current_company)(old);
         okay
@@ -264,7 +264,7 @@ impl<'a> Commands<'a> {
     fn get_mask_of_town_actions(&self, cid: CompanyID, t: TownRef) -> TownActions {
         let mut buttons = TownActions::EMPTY;
         // Spectators and unwanted have no options.
-        if cid != CompanyID::SPECTATOR
+        if cid != CompanyID::COMPANY_SPECTATOR
             && !((self.s.bribe)()
                 && unsafe { (*t.state).simulation.unwanted[usize::from(cid.base())] } != 0)
         {
@@ -350,7 +350,7 @@ impl<'a> Commands<'a> {
             self.size_y(),
         );
         // Best position found so far.
-        let mut best_position = TileIndex::INVALID;
+        let mut best_position = TileIndex::INVALID_TILE;
         // Number of tiles tried.
         let mut tile_count = 0;
         while !spiral.is_end() {
@@ -383,14 +383,16 @@ impl<'a> Commands<'a> {
             if tile_count <= STATUE_NUMBER_INNER_TILES {
                 // Save first house in inner circle.
                 if house
-                    && best_position == TileIndex::INVALID
+                    && best_position == TileIndex::INVALID_TILE
                     && self.check_clear_tile(out, tile, DoCommandFlags::EMPTY)
                 {
                     best_position = tile;
                 }
                 // If we have reached the end of the inner circle, and have a saved house,
                 // terminate the search.
-                if tile_count == STATUE_NUMBER_INNER_TILES && best_position != TileIndex::INVALID {
+                if tile_count == STATUE_NUMBER_INNER_TILES
+                    && best_position != TileIndex::INVALID_TILE
+                {
                     break;
                 }
             }
@@ -401,7 +403,7 @@ impl<'a> Commands<'a> {
             best_position = tile;
             break;
         }
-        if best_position == TileIndex::INVALID {
+        if best_position == TileIndex::INVALID_TILE {
             (self.cost.error)(out, STR_ERROR_STATUE_NO_SUITABLE_PLACE.base());
             return false;
         }
@@ -468,7 +470,7 @@ impl<'a> Commands<'a> {
                     0,
                     0,
                     &EncodedString::default(),
-                    CompanyID::INVALID,
+                    CompanyID::Invalid,
                 );
             }
             // Decrease by a lot! ChangeTownRating is only for stuff in demolishing.
@@ -509,10 +511,10 @@ impl<'a> Commands<'a> {
             }
             if CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity }) != company
                 && CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity })
-                    != CompanyID::INVALID
+                    != CompanyID::Invalid
             {
                 unsafe {
-                    (*t.state).simulation.exclusivity = CompanyID::INVALID.base();
+                    (*t.state).simulation.exclusivity = CompanyID::Invalid.base();
                     (*t.state).simulation.exclusive_counter = 0;
                 }
                 w::hit(w::TOWN_COMMAND_RIGHTS_CANCEL);
@@ -525,7 +527,11 @@ impl<'a> Commands<'a> {
     /// ends. If either adjacent tile belongs to the town then it will be assumed that the
     /// town built the bridge.
     fn test_town_owns_bridge(&self, tile: TileIndex, t: TownRef) -> bool {
-        if !crate::tile_map::is_tile_owner(self.shared, tile, crate::company_type::Owner::TOWN) {
+        if !crate::tile_map::is_tile_owner(
+            self.shared,
+            tile,
+            crate::company_type::Owner::OWNER_TOWN,
+        ) {
             return false;
         }
         let adjacent = tile
@@ -536,7 +542,11 @@ impl<'a> Commands<'a> {
                 ));
         let owns = |at: TileIndex| {
             self.tile_type(at) == TileType::MP_ROAD
-                && crate::tile_map::is_tile_owner(self.shared, at, crate::company_type::Owner::TOWN)
+                && crate::tile_map::is_tile_owner(
+                    self.shared,
+                    at,
+                    crate::company_type::Owner::OWNER_TOWN,
+                )
                 && TownID::from_base((self.shared.town_index)(at.base())) == t.id
         };
         if owns(adjacent) {
@@ -730,7 +740,7 @@ pub(crate) unsafe fn cmd_town_cargo_goal(
         goal,
     } = cmd;
     let c = unsafe { Commands::new(s) };
-    if c.current_company() != CompanyID::DEITY {
+    if c.current_company() != CompanyID::OWNER_DEITY {
         c.error(out);
         return;
     }
@@ -972,7 +982,8 @@ pub(crate) unsafe fn cmd_expand_town(
         modes,
     } = cmd;
     let c = unsafe { Commands::new(s) };
-    if (!(unsafe { &*c.f.growth }.environment.editor)() && c.current_company() != CompanyID::DEITY)
+    if (!(unsafe { &*c.f.growth }.environment.editor)()
+        && c.current_company() != CompanyID::OWNER_DEITY)
         || modes.none()
     {
         c.error(out);
@@ -1155,7 +1166,7 @@ impl Commands<'_> {
                 // Check if it's allowed to buy the rights.
                 if !(self.s.exclusive_rights)()
                     || CompanyID::from_base(unsafe { (*t.state).simulation.exclusivity })
-                        != CompanyID::INVALID
+                        != CompanyID::Invalid
                 {
                     self.error(out);
                     return false;
@@ -1398,7 +1409,7 @@ mod news_tests {
                         NewsStyle::Normal,
                         None
                     ),
-                    Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
+                    Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
                     Effect::GameNewEvent(event),
                 ]
             );
@@ -1439,7 +1450,7 @@ mod news_tests {
                         NewsStyle::Company,
                         Some(name.clone())
                     ),
-                    Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
+                    Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
                     Effect::GameNewEvent(event),
                 ]
             );

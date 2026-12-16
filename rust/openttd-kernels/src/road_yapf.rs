@@ -182,9 +182,9 @@ impl<'a> CYapfRoad<'a> {
             settings,
             depot,
             max_cost: 0,
-            dest_tile: TileIndex::INVALID,
+            dest_tile: TileIndex::INVALID_TILE,
             dest_trackdirs: TrackdirBits::TRACKDIR_BIT_NONE,
-            dest_station: StationID::INVALID,
+            dest_station: StationID::Invalid,
             station_type: StationType::from_underlying(0),
             non_artic: false,
             nodes,
@@ -716,7 +716,7 @@ impl<'a> CYapfRoad<'a> {
             self.non_artic = self.settings.articulated == 0;
             self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         } else {
-            self.dest_station = StationID::INVALID;
+            self.dest_station = StationID::Invalid;
             self.dest_tile = TileIndex::from_base(self.settings.dest_tile);
             self.dest_trackdirs = track_status_to_trackdir_bits(
                 crate::movement::table(self.s).get_tile_track_status_in_world(
@@ -735,7 +735,7 @@ impl<'a> CYapfRoad<'a> {
     }
     /// `GetDestinationStation`.
     fn get_destination_station(&self) -> *mut crate::station::BaseStation {
-        if self.dest_station == StationID::INVALID {
+        if self.dest_station == StationID::Invalid {
             return std::ptr::null_mut();
         }
         // SAFETY: The shared table returns the static catchment table.
@@ -757,7 +757,7 @@ impl<'a> CYapfRoad<'a> {
             return self.world.is_road_depot_tile(tile);
         }
 
-        if self.dest_station != StationID::INVALID {
+        if self.dest_station != StationID::Invalid {
             return self.world.kind(tile) == TileType::MP_STATION
                 && self.world.get_station_index(tile) == self.dest_station
                 && (self.station_type == self.world.asserted(move |m| get_station_type(m, tile)))
@@ -949,7 +949,7 @@ impl<'a> CYapfRoad<'a> {
         let best = self.get_best_node().map(|i| self.nodes.items[i]);
         Result {
             tile: best
-                .map_or(TileIndex::INVALID, |n| n.segment_last_tile)
+                .map_or(TileIndex::INVALID_TILE, |n| n.segment_last_tile)
                 .base(),
             cost: best.map_or(0, |n| n.cost),
             direction: direction.to_underlying(),
@@ -1225,7 +1225,7 @@ mod tests {
         _: *const crate::station::BaseStation,
         _: u8,
     ) -> crate::tilearea::TileArea {
-        crate::tilearea::TileArea::new(TileIndex::INVALID, 0, 0)
+        crate::tilearea::TileArea::new(TileIndex::INVALID_TILE, 0, 0)
     }
     extern "C" fn some_station(_: u16) -> *mut crate::station::BaseStation {
         NonNull::dangling().as_ptr()

@@ -6,26 +6,34 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageElementID(u16);
 crate::strong_typedef_type::impl_base!(StoryPageElementID, u16);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (story_type.h)"
+)]
 impl StoryPageElementID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `INVALID`.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 /// ID of a story page
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StoryPageID(u16);
 crate::strong_typedef_type::impl_base!(StoryPageID, u16);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (story_type.h)"
+)]
 impl StoryPageID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `INVALID`.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 /// Opaque native `StoryPageElement`; valid only while its native pool shell lives.
 #[repr(C)]

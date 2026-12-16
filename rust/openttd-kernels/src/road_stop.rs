@@ -803,7 +803,7 @@ pub unsafe extern "C" fn openttd_rust_road_stop_after_load(s: *const Services) {
 fn after_load_road_stops(s: &Services) {
     let t = table(s);
     // Construct the drive-through entries before rebuilding their data.
-    let mut index = u32::from(RoadStopID::BEGIN.base());
+    let mut index = u32::from(RoadStopID::Begin.base());
     loop {
         let rs = (t.pool_next)(index);
         if rs.state.is_null() {
@@ -814,7 +814,7 @@ fn after_load_road_stops(s: &Services) {
         }
         index = rs.index + 1;
     }
-    index = u32::from(RoadStopID::BEGIN.base());
+    index = u32::from(RoadStopID::Begin.base());
     loop {
         let rs = (t.pool_next)(index);
         if rs.state.is_null() {

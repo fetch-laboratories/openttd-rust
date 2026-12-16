@@ -110,8 +110,8 @@ fn tile_pixel_xy(s: &Services, tile: TileIndex) -> (i32, i32) {
 /// `CompanyCanEditSign` (`signs.cpp`): check if the current company can rename or move a given
 /// sign.
 pub(crate) fn company_can_edit_sign(s: &Services, si: *const Sign) -> bool {
-    if load((s.owner)(si)) == Owner::DEITY
-        && current_company(s) != Owner::DEITY
+    if load((s.owner)(si)) == Owner::OWNER_DEITY
+        && current_company(s) != Owner::OWNER_DEITY
         && crate::session::game_mode() != GameMode::GM_EDITOR
     {
         return false;
@@ -146,13 +146,13 @@ pub(crate) fn cmd_place_sign(
     /* Try to locate a new sign */
     if !(s.can_allocate)() {
         out.error(STR_ERROR_TOO_MANY_SIGNS);
-        return SignID::INVALID;
+        return SignID::Invalid;
     }
 
     /* Check sign text length if any */
     if utf8_string_length(s, text) >= MAX_LENGTH_SIGN_NAME_CHARS {
         crate::command_func::cmd_error(out);
-        return SignID::INVALID;
+        return SignID::Invalid;
     }
 
     /* When we execute, really make the sign */
@@ -160,7 +160,7 @@ pub(crate) fn cmd_place_sign(
         let (x, y) = tile_pixel_xy(s, tile);
 
         let owner = if crate::session::game_mode() == GameMode::GM_EDITOR {
-            Owner::DEITY
+            Owner::OWNER_DEITY
         } else {
             current_company(s)
         };
@@ -177,7 +177,7 @@ pub(crate) fn cmd_place_sign(
         return SignID::from_base(si.index as u16);
     }
 
-    SignID::INVALID
+    SignID::Invalid
 }
 
 /// Arguments of `CmdRenameSign`, in command order.

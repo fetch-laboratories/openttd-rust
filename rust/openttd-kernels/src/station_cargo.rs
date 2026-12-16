@@ -38,9 +38,9 @@ impl Collector {
         Self {
             amount: 0,
             previous: 0,
-            last_key: StationID::INVALID.base(),
+            last_key: StationID::Invalid.base(),
             other: other.base(),
-            origin: StationID::INVALID.base(),
+            origin: StationID::Invalid.base(),
             selector: selector.to_underlying() as u8,
             finalized: 0,
         }
@@ -72,7 +72,7 @@ impl Collector {
             CargoSelector::CS_FROM_BY_VIA if from != other => return,
             CargoSelector::CS_BY_VIA | CargoSelector::CS_FROM_BY_VIA => via,
             // `StationID key = StationID::Invalid()`, which no case of the switch replaces.
-            _ => StationID::INVALID,
+            _ => StationID::Invalid,
         };
         if key.base() == self.last_key {
             self.amount = self.amount.wrapping_add(amount);

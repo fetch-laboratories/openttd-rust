@@ -678,7 +678,7 @@ fn default_livery(w: &GroupServices, c: *mut OpenTTDCompany) -> *mut Livery {
 /// `UpdateGroupChildren`: update children list for each group.
 pub(crate) fn update_group_children(w: &GroupServices) {
     for g in groups(w) {
-        if g.parent() == GroupID::INVALID {
+        if g.parent() == GroupID::Invalid {
             continue;
         }
         let pg = group_get_if_valid(w, g.parent());
@@ -696,7 +696,7 @@ pub(crate) fn update_group_children(w: &GroupServices) {
                     g.index().base(),
                     g.parent().base()
                 );
-                g.set_parent(GroupID::INVALID);
+                g.set_parent(GroupID::Invalid);
             }
         }
     }
@@ -908,7 +908,7 @@ fn update_num_engine_group(w: &GroupServices, v: VehicleRef, old_g: GroupID, new
 
 /// `GetParentLivery`: the livery a group inherits, its parent's or its company's default.
 pub(crate) fn get_parent_livery(w: &GroupServices, g: GroupRef) -> *mut Livery {
-    if g.parent() == GroupID::INVALID {
+    if g.parent() == GroupID::Invalid {
         let c = (w.identity().company)(g.owner());
         return default_livery(w, c);
     }
@@ -965,7 +965,7 @@ pub(crate) fn update_company_group_liveries(w: &GroupServices, c: *mut OpenTTDCo
     let index = (w.identity().index)(c);
     let default = default_livery(w, c);
     for g in groups(w) {
-        if g.owner() == index && g.parent() == GroupID::INVALID {
+        if g.owner() == index && g.parent() == GroupID::Invalid {
             let livery = g.livery();
             if !read_field!(livery, in_use).test(LiveryFlag::Primary) {
                 write_field!(livery, colour1, read_field!(default, colour1));
@@ -988,7 +988,7 @@ pub(crate) struct CmdCreateGroup {
 }
 
 /// `CmdCreateGroup`: create a new vehicle group. The cost of this operation or an error is
-/// written to `cost`; returns the new group's ID, or `GroupID::INVALID`.
+/// written to `cost`; returns the new group's ID, or `GroupID::Invalid`.
 #[allow(
     unsafe_code,
     reason = "the module's lifetime contract: field-sized livery accesses"
@@ -1002,12 +1002,12 @@ pub(crate) fn cmd_create_group(
     let CmdCreateGroup { vt, parent_group } = args;
     if !is_company_buildable_vehicle_type(vt) {
         cmd_error(cost);
-        return GroupID::INVALID;
+        return GroupID::Invalid;
     }
 
     if !(w.group_can_allocate)() {
         cmd_error(cost);
-        return GroupID::INVALID;
+        return GroupID::Invalid;
     }
 
     let current_company = w.current_company();
@@ -1015,11 +1015,11 @@ pub(crate) fn cmd_create_group(
     if let Some(pg) = pg {
         if pg.owner() != current_company {
             cmd_error(cost);
-            return GroupID::INVALID;
+            return GroupID::Invalid;
         }
         if pg.vehicle_type() != vt {
             cmd_error(cost);
-            return GroupID::INVALID;
+            return GroupID::Invalid;
         }
     }
 
@@ -1066,7 +1066,7 @@ pub(crate) fn cmd_create_group(
         return g.index();
     }
 
-    GroupID::INVALID
+    GroupID::Invalid
 }
 
 /// `CmdDeleteGroup`'s arguments.
@@ -1146,7 +1146,7 @@ pub(crate) fn cmd_delete_group(
             (tables.release_free_group)(c, g.number());
         }
 
-        if g.parent() != GroupID::INVALID {
+        if g.parent() != GroupID::Invalid {
             let pg = group_get(w, g.parent());
             pg.erase_child(g.index());
         }
@@ -1254,11 +1254,11 @@ pub(crate) fn cmd_alter_group(
         }
 
         if flags.test(DoCommandFlag::Execute) {
-            if g.parent() != GroupID::INVALID {
+            if g.parent() != GroupID::Invalid {
                 group_get(w, g.parent()).erase_child(g.index());
             }
-            g.set_parent(pg.map_or(GroupID::INVALID, GroupRef::index));
-            if g.parent() != GroupID::INVALID {
+            g.set_parent(pg.map_or(GroupID::Invalid, GroupRef::index));
+            if g.parent() != GroupID::Invalid {
                 group_get(w, g.parent()).insert_child(g.index());
             }
 
@@ -1365,7 +1365,7 @@ pub(crate) struct CmdAddVehicleGroup {
 }
 
 /// `CmdAddVehicleGroup`: add a vehicle to a group. The cost of this operation or an error is
-/// written to `cost`; returns the group the vehicles were added to, or `GroupID::INVALID`.
+/// written to `cost`; returns the group the vehicles were added to, or `GroupID::Invalid`.
 pub(crate) fn cmd_add_vehicle_group(
     w: &GroupServices,
     cost: Cost<'_>,
@@ -1384,23 +1384,23 @@ pub(crate) fn cmd_add_vehicle_group(
         && new_g != GroupID::NEW_GROUP
     {
         cmd_error(cost);
-        return GroupID::INVALID;
+        return GroupID::Invalid;
     }
 
     let orders = w.orders();
     let mut list: Vec<VehicleRef> = Vec::new();
-    if veh_id == VehicleID::INVALID && vli.valid() {
+    if veh_id == VehicleID::Invalid && vli.valid() {
         // `GenerateVehicleSortList(&list, vli)`, which empties the new list first.
         let generated =
             crate::vehicle_transactions::generate_list(w.selection(), vli, |v| list.push(v));
         if !generated || list.is_empty() {
             cmd_error(cost);
-            return GroupID::INVALID;
+            return GroupID::Invalid;
         }
     } else {
         let Some(v) = crate::orders::vehicle_get_if_valid(veh_id, orders) else {
             cmd_error(cost);
-            return GroupID::INVALID;
+            return GroupID::Invalid;
         };
         list.push(v);
     }
@@ -1410,7 +1410,7 @@ pub(crate) fn cmd_add_vehicle_group(
     for v in &list {
         if v.owner() != current_company || !v.is_primary_vehicle() {
             cmd_error(cost);
-            return GroupID::INVALID;
+            return GroupID::Invalid;
         }
     }
 
@@ -1418,7 +1418,7 @@ pub(crate) fn cmd_add_vehicle_group(
         let g = group_get(w, new_g);
         if g.owner() != current_company || g.vehicle_type() != vtype {
             cmd_error(cost);
-            return GroupID::INVALID;
+            return GroupID::Invalid;
         }
     }
 
@@ -1430,7 +1430,7 @@ pub(crate) fn cmd_add_vehicle_group(
             flags,
             CmdCreateGroup {
                 vt: vtype,
-                parent_group: GroupID::INVALID,
+                parent_group: GroupID::Invalid,
             },
         );
         if !cost.ok() {
@@ -1916,7 +1916,7 @@ pub(crate) fn group_is_in_group(w: &GroupServices, mut search: GroupID, group: G
             return true;
         }
         search = group_get(w, search).parent();
-        if search == GroupID::INVALID {
+        if search == GroupID::Invalid {
             break;
         }
     }
@@ -1961,7 +1961,7 @@ pub(crate) fn remove_all_engine_replacement(w: &GroupServices, erl: *mut EngineR
 
 /// `EngineReplacement`: retrieve the engine replacement in a given renewlist for an original
 /// engine type. `replace_when_old` is set to whether the replacement should be done when old.
-/// Returns the engine type to replace with, or `EngineID::INVALID` if no replacement is in the
+/// Returns the engine type to replace with, or `EngineID::Invalid` if no replacement is in the
 /// list.
 pub(crate) fn engine_replacement(
     w: &GroupServices,
@@ -1991,7 +1991,7 @@ pub(crate) fn engine_replacement(
             Some(er) => er.replace_when_old(),
         };
     }
-    er.map_or(EngineID::INVALID, EngineRenewRef::to)
+    er.map_or(EngineID::Invalid, EngineRenewRef::to)
 }
 
 /// The rule `AddEngineReplacement` adds: the members of the `EngineRenew` it writes.
@@ -2102,11 +2102,11 @@ pub(crate) fn remove_engine_replacement(
 pub extern "C" fn openttd_rust_fleet_group_create() -> *mut () {
     Box::into_raw(Box::new(Group {
         fields: GroupFields {
-            owner: Owner::INVALID.base(),
+            owner: Owner::INVALID_OWNER.base(),
             vehicle_type: VehicleType::VEH_INVALID.to_underlying(),
             flags: GroupFlags::from_base(0),
             livery: Livery::default(),
-            parent: GroupID::INVALID.base(),
+            parent: GroupID::Invalid.base(),
             number: 0,
         },
         name: Vec::new(),
@@ -2150,10 +2150,10 @@ pub unsafe extern "C" fn openttd_rust_fleet_stats_destroy(p: *mut ()) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_fleet_renew_create() -> *mut () {
     Box::into_raw(Box::new(Renew {
-        from: EngineID::INVALID.base(),
-        to: EngineID::INVALID.base(),
+        from: EngineID::Invalid.base(),
+        to: EngineID::Invalid.base(),
         next: std::ptr::null_mut(),
-        group_id: GroupID::INVALID.base(),
+        group_id: GroupID::Invalid.base(),
         replace_when_old: false,
     }))
     .cast()

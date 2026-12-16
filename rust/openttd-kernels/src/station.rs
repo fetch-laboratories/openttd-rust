@@ -548,20 +548,20 @@ pub(crate) fn catchment_radius(st: *mut BaseStation, c: &Ctx<'_>) -> u32 {
         if f.truck {
             ret = ret.max(CA_TRUCK);
         }
-        if TileIndex::from_base(f.train) != TileIndex::INVALID {
+        if TileIndex::from_base(f.train) != TileIndex::INVALID_TILE {
             ret = ret.max(CA_TRAIN);
         }
-        if TileIndex::from_base(f.ship) != TileIndex::INVALID {
+        if TileIndex::from_base(f.ship) != TileIndex::INVALID_TILE {
             ret = ret.max(CA_DOCK);
         }
-        if TileIndex::from_base(f.airport) != TileIndex::INVALID {
+        if TileIndex::from_base(f.airport) != TileIndex::INVALID_TILE {
             ret = ret.max(airport_catchment(st, c));
         }
     } else if f.bus
         || f.truck
-        || TileIndex::from_base(f.train) != TileIndex::INVALID
-        || TileIndex::from_base(f.ship) != TileIndex::INVALID
-        || TileIndex::from_base(f.airport) != TileIndex::INVALID
+        || TileIndex::from_base(f.train) != TileIndex::INVALID_TILE
+        || TileIndex::from_base(f.ship) != TileIndex::INVALID_TILE
+        || TileIndex::from_base(f.airport) != TileIndex::INVALID_TILE
     {
         ret = CA_UNMODIFIED;
     }
@@ -693,7 +693,7 @@ pub(crate) unsafe fn catchment_covers_town(state: *mut Service, t: TownID, c: &C
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
     let world = crate::map_func::World::new(c.s);
-    while it.tile() != TileIndex::INVALID {
+    while it.tile() != TileIndex::INVALID_TILE {
         let tile = it.tile();
         if world.is_tile_type(tile, TileType::MP_HOUSE) && c.town_index(tile) == t {
             return true;
@@ -795,7 +795,7 @@ pub(crate) fn recompute_catchment(st: *mut BaseStation, no_clear_nearby_lists: b
     // SAFETY: Live owner; the cursor re-reads the bitmap at each step.
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
-    while it.tile() != TileIndex::INVALID {
+    while it.tile() != TileIndex::INVALID_TILE {
         let tile = it.tile();
         let kind = world.kind(tile);
         if kind == TileType::MP_HOUSE {
@@ -823,13 +823,13 @@ pub(crate) fn recompute_catchment_for_all(c: &Ctx<'_>) {
             (*crate::town::stations_near((c.s.town_owner_by_id)(u32::from(town.base())))).clear();
         };
     }
-    let mut industry = (c.c.next_industry)(u32::from(IndustryID::BEGIN.base()));
+    let mut industry = (c.c.next_industry)(u32::from(IndustryID::Begin.base()));
     while !industry.is_null() {
         // SAFETY: Live industry owner; immediate mutation.
         unsafe { (*c.industry_stations(industry)).clear() };
         industry = (c.c.next_industry)(u32::from((c.c.industry_id)(industry).base()) + 1);
     }
-    let mut st = (c.c.next_station)(u32::from(StationID::BEGIN.base()));
+    let mut st = (c.c.next_station)(u32::from(StationID::Begin.base()));
     while !st.is_null() {
         recompute_catchment(st, true, c);
         st = (c.c.next_station)(u32::from((c.c.id)(st).base()) + 1);
@@ -905,7 +905,7 @@ impl StationFinder {
     }
     /// `GetStations`: computed on first use, then the area tile is invalidated.
     pub fn get_stations(&mut self, c: &Ctx<'_>) -> &StationList {
-        if self.area.tile != TileIndex::INVALID {
+        if self.area.tile != TileIndex::INVALID_TILE {
             let tile = self.area.tile;
             if crate::map_func::World::new(c.s).is_tile_type(tile, TileType::MP_HOUSE) {
                 // Only one tile is supported: town nearby stations are
@@ -920,7 +920,7 @@ impl StationFinder {
                     true
                 });
             }
-            self.area.tile = TileIndex::INVALID;
+            self.area.tile = TileIndex::INVALID_TILE;
         }
         &self.stations
     }
@@ -1038,7 +1038,7 @@ pub(crate) unsafe fn get_acceptance_around_station(
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
     let world = crate::map_func::World::new(c.s);
-    while it.tile() != TileIndex::INVALID {
+    while it.tile() != TileIndex::INVALID_TILE {
         crate::tile_cmd::add_accepted_cargo(&world, it.tile(), &mut acceptance, always_accepted, c);
         unsafe { it.advance(bitmap, c.map) };
     }
@@ -1054,7 +1054,7 @@ pub(crate) unsafe fn for_each_catchment_tile(
 ) {
     let bitmap = unsafe { &raw const (*catchment(state)).tiles };
     let mut it = unsafe { BitmapTileIterator::new(bitmap, c.map) };
-    while it.tile() != TileIndex::INVALID {
+    while it.tile() != TileIndex::INVALID_TILE {
         visit(it.tile());
         unsafe { it.advance(bitmap, c.map) };
     }

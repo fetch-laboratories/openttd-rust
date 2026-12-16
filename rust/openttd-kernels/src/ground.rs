@@ -503,7 +503,7 @@ pub(crate) fn tile_loop_clear<const AMBIENT: bool>(c: &TileLoop<'_>, tile: TileI
 
             // `SetClearCounter` wrote `m5`: the field proof is taken again.
             let field = clear.field();
-            if field.get_industry_index_of_field() == IndustryID::INVALID
+            if field.get_industry_index_of_field() == IndustryID::Invalid
                 && field.get_field_type() >= 7
             {
                 /* This farmfield is no longer farmfield, so make it grass again */
@@ -829,7 +829,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
     }
 
     /* Possibly change road type */
-    if w.get_road_owner(tile, RoadTramType::RTT_ROAD) == crate::company_type::Owner::TOWN {
+    if w.get_road_owner(tile, RoadTramType::RTT_ROAD) == crate::company_type::Owner::OWNER_TOWN {
         // SAFETY: the immutable town table is live; road selection borrows no owner.
         let rt = unsafe { crate::town::get_town_road_type(leaves.town, s) };
         if rt != w.get_road_type_road(tile) {

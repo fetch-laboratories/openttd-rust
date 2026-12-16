@@ -223,7 +223,7 @@ pub(crate) fn find_closest_depot(
                 c.aircraft(),
                 crate::aircraft::Vehicle::of(v, id),
             );
-            if station == StationID::INVALID {
+            if station == StationID::Invalid {
                 ClosestDepot::default()
             } else {
                 if st.is_null() {
@@ -268,7 +268,7 @@ impl Default for ClosestDepot {
     /// `ClosestDepot()`: not found.
     fn default() -> Self {
         Self {
-            location: TileIndex::INVALID,
+            location: TileIndex::INVALID_TILE,
             destination: crate::order_type::DestinationID::from_base(0),
             reverse: false,
             found: false,
@@ -541,23 +541,23 @@ impl VehicleRecord {
             hash_tile_next: std::ptr::null_mut(),
             hash_tile_prev: std::ptr::null_mut(),
             hash_tile_current: std::ptr::null_mut(),
-            tile: TileIndex::INVALID,
-            dest_tile: TileIndex::INVALID,
+            tile: TileIndex::INVALID_TILE,
+            dest_tile: TileIndex::INVALID_TILE,
             motion_counter: 0,
             x_pos: 0,
             y_pos: 0,
             z_pos: 0,
-            engine_type: EngineID::INVALID,
+            engine_type: EngineID::Invalid,
             cur_speed: 0,
             cargo_cap: 0,
             refit_cap: 0,
             cargo_age_counter: 1,
-            last_station_visited: StationID::INVALID,
+            last_station_visited: StationID::Invalid,
             cached_max_speed: 0,
             cached_cargo_age_period: 0,
             r#type: kind,
             subtype: 0,
-            owner: CompanyID::INVALID,
+            owner: Owner::INVALID_OWNER,
             direction: Direction::INVALID_DIR,
             sprite_cache_last_direction: Direction::INVALID_DIR,
             vehstatus: VehStates(0),
@@ -1323,13 +1323,13 @@ impl crate::vehicle::VehicleRef {
     #[inline]
     pub(crate) fn service_interval_is_custom(self) -> bool {
         self.vehicle_flags()
-            .test(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+            .test(VehicleFlag::ServiceIntervalIsCustom)
     }
     /// `Vehicle::ServiceIntervalIsPercent`.
     #[inline]
     pub(crate) fn service_interval_is_percent(self) -> bool {
         self.vehicle_flags()
-            .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+            .test(VehicleFlag::ServiceIntervalIsPercent)
     }
     /// `Vehicle::SetServiceIntervalIsCustom`: set or clear the custom flag in place.
     #[inline]
@@ -1338,9 +1338,9 @@ impl crate::vehicle::VehicleRef {
         let flags = consist.vehicle_flags();
         // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
         consist.set_vehicle_flags(if on {
-            flags.set(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+            flags.set(VehicleFlag::ServiceIntervalIsCustom)
         } else {
-            flags.reset(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+            flags.reset(VehicleFlag::ServiceIntervalIsCustom)
         });
     }
     /// `Vehicle::SetServiceIntervalIsPercent`: set or clear the percent flag in place.
@@ -1350,9 +1350,9 @@ impl crate::vehicle::VehicleRef {
         let flags = consist.vehicle_flags();
         // `EnumBitSet::Set(value, on)`: set the flag when on, reset it otherwise.
         consist.set_vehicle_flags(if on {
-            flags.set(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+            flags.set(VehicleFlag::ServiceIntervalIsPercent)
         } else {
-            flags.reset(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+            flags.reset(VehicleFlag::ServiceIntervalIsPercent)
         });
     }
 

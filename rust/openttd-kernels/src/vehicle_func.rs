@@ -75,9 +75,9 @@ pub(crate) fn can_engine_use_station(
                     & AircraftSubTypeBits::AIR_CTOL.to_underlying()
                     != 0
                 {
-                    AirportFTAClassFlag::AIRPLANES
+                    AirportFTAClassFlag::Airplanes
                 } else {
-                    AirportFTAClassFlag::HELICOPTERS
+                    AirportFTAClassFlag::Helicopters
                 };
                 s.aircraft().airport_flags(fta).test(flag)
             }

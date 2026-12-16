@@ -230,7 +230,7 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     let (s, _) = fixture(
         vec![
             engine_only(EngineID::from_base(1)),
-            engine_only(EngineID::INVALID),
+            engine_only(EngineID::Invalid),
             engine_only(EngineID::from_base(3)),
             engine_only(EngineID::from_base(2)),
         ],
@@ -243,7 +243,7 @@ fn finalise_engine_array_folds_each_parent_and_breaks_a_cycle_at_its_first_engin
     assert_eq!(engine(0).info().variant_id(), EngineID::from_base(1));
     assert_eq!(engine(1).display_flags(), both);
     assert_eq!(engine(2).display_flags(), both);
-    assert_eq!(engine(2).info().variant_id(), EngineID::INVALID);
+    assert_eq!(engine(2).info().variant_id(), EngineID::Invalid);
     assert_eq!(engine(3).display_flags(), EngineDisplayFlags::EMPTY);
     assert_eq!(engine(3).info().variant_id(), EngineID::from_base(2));
     clear_mapping();
@@ -269,7 +269,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
                 EngineClass::EC_DIESEL,
                 EngineMiscFlags::EMPTY,
                 temperate,
-                EngineID::INVALID,
+                EngineID::Invalid,
             ),
             bits(&[
                 LiveryScheme::LS_DIESEL,
@@ -283,7 +283,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
                 EngineClass::EC_DIESEL,
                 mu,
                 temperate,
-                EngineID::INVALID,
+                EngineID::Invalid,
             ),
             bits(&[
                 LiveryScheme::LS_DMU,
@@ -297,7 +297,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
                 EngineClass::EC_DIESEL,
                 EngineMiscFlags::EMPTY,
                 temperate,
-                EngineID::INVALID,
+                EngineID::Invalid,
             ),
             0,
         ),
@@ -307,7 +307,7 @@ fn finalise_engine_array_sets_the_liveries_of_each_engine() {
                 EngineClass::EC_DIESEL,
                 EngineMiscFlags::EMPTY,
                 LandscapeTypes::from_element(LandscapeType::Arctic),
-                EngineID::INVALID,
+                EngineID::Invalid,
             ),
             0,
         ),

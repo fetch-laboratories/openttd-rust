@@ -12,45 +12,49 @@
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EndSegmentReason(u8);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerators of `enum class EndSegmentReason` (pathfinder/yapf/yapf_type.hpp)"
+)]
 impl EndSegmentReason {
     /* The following reasons can be saved into cached segment */
     /// Track ends here.
-    pub(crate) const DEAD_END: Self = Self(0);
+    pub(crate) const DeadEnd: Self = Self(0);
     /// The next tile has a different rail type than our tiles.
-    pub(crate) const RAIL_TYPE: Self = Self(1);
+    pub(crate) const RailType: Self = Self(1);
     /// Infinite loop detected.
-    pub(crate) const INFINITE_LOOP: Self = Self(2);
+    pub(crate) const InfiniteLoop: Self = Self(2);
     /// The segment is too long (possible infinite loop).
-    pub(crate) const SEGMENT_TOO_LONG: Self = Self(3);
+    pub(crate) const SegmentTooLong: Self = Self(3);
     /// The next tile contains a choice (the track splits to more than one segments).
-    pub(crate) const CHOICE_FOLLOWS: Self = Self(4);
+    pub(crate) const ChoiceFollows: Self = Self(4);
     /// Stop in the depot (could be a target next time).
-    pub(crate) const DEPOT: Self = Self(5);
+    pub(crate) const Depot: Self = Self(5);
     /// Waypoint encountered (could be a target next time).
-    pub(crate) const WAYPOINT: Self = Self(6);
+    pub(crate) const Waypoint: Self = Self(6);
     /// Station encountered (could be a target next time).
-    pub(crate) const STATION: Self = Self(7);
+    pub(crate) const Station: Self = Self(7);
     /// Safe waiting position found (could be a target).
-    pub(crate) const SAFE_TILE: Self = Self(8);
+    pub(crate) const SafeTile: Self = Self(8);
 
     /* The following reasons are used only internally by PfCalcCost().
      *  They should not be found in the cached segment. */
     /// The path is too long (searching for the nearest depot in the given radius).
-    pub(crate) const PATH_TOO_LONG: Self = Self(9);
+    pub(crate) const PathTooLong: Self = Self(9);
     /// First signal was 2-way and it was red.
-    pub(crate) const FIRST_TWO_WAY_RED: Self = Self(10);
+    pub(crate) const FirstTwoWayRed: Self = Self(10);
     /// We have just passed the last look-ahead signal.
     #[allow(
         dead_code,
         reason = "the original's vocabulary; PfCalcCost never sets it"
     )]
-    pub(crate) const LOOK_AHEAD_END: Self = Self(11);
+    pub(crate) const LookAheadEnd: Self = Self(11);
     /// We have just reached the destination.
     #[allow(
         dead_code,
         reason = "the original's vocabulary; PfCalcCost never sets it"
     )]
-    pub(crate) const TARGET_REACHED: Self = Self(12);
+    pub(crate) const TargetReached: Self = Self(12);
 }
 
 /// `EndSegmentReasons`: `EnumBitSet<EndSegmentReason, uint16_t>`.
@@ -111,31 +115,31 @@ impl std::ops::BitAnd for EndSegmentReasons {
 
 /* What reasons mean that the target can be found and needs to be detected. */
 pub(crate) const ESRF_POSSIBLE_TARGET: EndSegmentReasons = EndSegmentReasons::of(&[
-    EndSegmentReason::DEPOT,
-    EndSegmentReason::WAYPOINT,
-    EndSegmentReason::STATION,
-    EndSegmentReason::SAFE_TILE,
+    EndSegmentReason::Depot,
+    EndSegmentReason::Waypoint,
+    EndSegmentReason::Station,
+    EndSegmentReason::SafeTile,
 ]);
 
 /* What reasons can be stored back into cached segment. */
 pub(crate) const ESRF_CACHED_MASK: EndSegmentReasons = EndSegmentReasons::of(&[
-    EndSegmentReason::DEAD_END,
-    EndSegmentReason::RAIL_TYPE,
-    EndSegmentReason::INFINITE_LOOP,
-    EndSegmentReason::SEGMENT_TOO_LONG,
-    EndSegmentReason::CHOICE_FOLLOWS,
-    EndSegmentReason::DEPOT,
-    EndSegmentReason::WAYPOINT,
-    EndSegmentReason::STATION,
-    EndSegmentReason::SAFE_TILE,
+    EndSegmentReason::DeadEnd,
+    EndSegmentReason::RailType,
+    EndSegmentReason::InfiniteLoop,
+    EndSegmentReason::SegmentTooLong,
+    EndSegmentReason::ChoiceFollows,
+    EndSegmentReason::Depot,
+    EndSegmentReason::Waypoint,
+    EndSegmentReason::Station,
+    EndSegmentReason::SafeTile,
 ]);
 
 /* Reasons to abort pathfinding in this direction. */
 pub(crate) const ESRF_ABORT_PF_MASK: EndSegmentReasons = EndSegmentReasons::of(&[
-    EndSegmentReason::DEAD_END,
-    EndSegmentReason::PATH_TOO_LONG,
-    EndSegmentReason::INFINITE_LOOP,
-    EndSegmentReason::FIRST_TWO_WAY_RED,
+    EndSegmentReason::DeadEnd,
+    EndSegmentReason::PathTooLong,
+    EndSegmentReason::InfiniteLoop,
+    EndSegmentReason::FirstTwoWayRed,
 ]);
 
 #[cfg(test)]

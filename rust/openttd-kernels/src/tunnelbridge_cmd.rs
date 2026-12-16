@@ -290,7 +290,7 @@ impl<'a> Ctx<'a> {
                         *owner.get_or_init(|| (self.shared.town_owner)(t))
                     },
                     id: if t.is_null() {
-                        TownID::INVALID
+                        TownID::Invalid
                     } else {
                         self.authority.index(t)
                     },
@@ -737,14 +737,14 @@ impl<'a> Ctx<'a> {
             _ => return cmd_error(cost),
         }
 
-        if company == Owner::DEITY {
+        if company == Owner::OWNER_DEITY {
             if transport_type != TransportType::TRANSPORT_ROAD {
                 return cmd_error(cost);
             }
             w::hit(w::TB_DEITY);
             let town = self.calc_closest_town_from_tile(tile_start);
 
-            company = Owner::TOWN;
+            company = Owner::OWNER_TOWN;
 
             /* If we are not within a town, we are not owned by the town */
             if town.is_null() || {
@@ -752,7 +752,7 @@ impl<'a> Ctx<'a> {
                 self.map().distance_square(tile_start, Self::town_xy(owner))
                     > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
             } {
-                company = Owner::NONE;
+                company = Owner::OWNER_NONE;
             }
         }
 
@@ -871,7 +871,7 @@ impl<'a> Ctx<'a> {
                 }
 
                 /* Do not replace town bridges with lower speed bridges, unless in scenario editor. */
-                if self.world.is_tile_owner(tile_start, Owner::TOWN)
+                if self.world.is_tile_owner(tile_start, Owner::OWNER_TOWN)
                     && crate::session::game_mode() != GameMode::GM_EDITOR
                 {
                     let t = self.closest_town_from_tile(tile_start, u32::MAX);
@@ -900,8 +900,8 @@ impl<'a> Ctx<'a> {
 
             /* Do not allow replacing another company's bridges. */
             if !self.world.is_tile_owner(tile_start, company)
-                && !self.world.is_tile_owner(tile_start, Owner::TOWN)
-                && !self.world.is_tile_owner(tile_start, Owner::NONE)
+                && !self.world.is_tile_owner(tile_start, Owner::OWNER_TOWN)
+                && !self.world.is_tile_owner(tile_start, Owner::OWNER_NONE)
             {
                 return cost.error(STR_ERROR_AREA_IS_OWNED_BY_ANOTHER);
             }
@@ -914,7 +914,7 @@ impl<'a> Ctx<'a> {
             owner = self.world.owner(tile_start);
 
             /* If bridge belonged to bankrupt company, it has a new owner now */
-            is_new_owner = owner == Owner::NONE;
+            is_new_owner = owner == Owner::OWNER_NONE;
             if is_new_owner {
                 owner = company;
             }
@@ -1088,7 +1088,7 @@ impl<'a> Ctx<'a> {
                             && self.world.get_road_owner(
                                 tile_start,
                                 crate::road_type::RoadTramType::RTT_ROAD,
-                            ) == Owner::NONE
+                            ) == Owner::OWNER_NONE
                         {
                             hasroad = false;
                         }
@@ -1096,7 +1096,7 @@ impl<'a> Ctx<'a> {
                             && self.world.get_road_owner(
                                 tile_start,
                                 crate::road_type::RoadTramType::RTT_TRAM,
-                            ) == Owner::NONE
+                            ) == Owner::OWNER_NONE
                         {
                             hastram = false;
                         }
@@ -1283,14 +1283,14 @@ impl<'a> Ctx<'a> {
             _ => return cmd_error(cost),
         }
 
-        if company == Owner::DEITY {
+        if company == Owner::OWNER_DEITY {
             if transport_type != TransportType::TRANSPORT_ROAD {
                 return cmd_error(cost);
             }
             w::hit(w::TB_DEITY);
             let town = self.calc_closest_town_from_tile(start_tile);
 
-            company = Owner::TOWN;
+            company = Owner::OWNER_TOWN;
 
             /* If we are not within a town, we are not owned by the town */
             if town.is_null() || {
@@ -1298,7 +1298,7 @@ impl<'a> Ctx<'a> {
                 self.map().distance_square(start_tile, Self::town_xy(owner))
                     > Self::squared_town_zone_radius(owner, HouseZone::TownEdge)
             } {
-                company = Owner::NONE;
+                company = Owner::OWNER_NONE;
             }
         }
 
@@ -1505,7 +1505,7 @@ impl<'a> Ctx<'a> {
     /// or bridge may be removed, a failed command otherwise, into `out`.
     fn check_allow_remove_tunnel_bridge(&self, out: Cost<'_>, tile: TileIndex) {
         /* Floods can remove anything as well as the scenario editor */
-        if self.current_company() == Owner::WATER
+        if self.current_company() == Owner::OWNER_WATER
             || crate::session::game_mode() == GameMode::GM_EDITOR
         {
             return out.zero();
@@ -1530,17 +1530,17 @@ impl<'a> Ctx<'a> {
                 }
 
                 /* We can remove unowned road and if the town allows it */
-                if road_owner == Owner::TOWN
-                    && self.current_company() != Owner::TOWN
+                if road_owner == Owner::OWNER_TOWN
+                    && self.current_company() != Owner::OWNER_TOWN
                     && !((self.road.extra_dynamite)() || (self.authority.bulldozer)())
                 {
                     /* Town does not allow */
                     return self.check_tile_ownership(out, tile);
                 }
-                if road_owner == Owner::NONE || road_owner == Owner::TOWN {
+                if road_owner == Owner::OWNER_NONE || road_owner == Owner::OWNER_TOWN {
                     road_owner = self.current_company();
                 }
-                if tram_owner == Owner::NONE {
+                if tram_owner == Owner::OWNER_NONE {
                     tram_owner = self.current_company();
                 }
 
@@ -1557,7 +1557,7 @@ impl<'a> Ctx<'a> {
             TransportType::TRANSPORT_WATER => {
                 /* Always allow to remove aqueducts without owner. */
                 let mut aqueduct_owner = self.world.owner(tile);
-                if aqueduct_owner == Owner::NONE {
+                if aqueduct_owner == Owner::OWNER_NONE {
                     aqueduct_owner = self.current_company();
                 }
                 self.check_ownership(out, aqueduct_owner, TileIndex::from_base(0));
@@ -1595,7 +1595,7 @@ impl<'a> Ctx<'a> {
 
         let mut t = std::ptr::null();
         let town_owner = TownOwner::new();
-        if self.world.is_tile_owner(tile, Owner::TOWN)
+        if self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
             && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             t = self.closest_town_from_tile(tile, u32::MAX); // town penalty rating
@@ -1616,7 +1616,7 @@ impl<'a> Ctx<'a> {
 
         /* checks if the owner is town then decrease town rating by RATING_TUNNEL_BRIDGE_DOWN_STEP until
          * you have a "Poor" (0) town rating */
-        if self.world.is_tile_owner(tile, Owner::TOWN)
+        if self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
             && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             self.change_town_rating(
@@ -1729,7 +1729,7 @@ impl<'a> Ctx<'a> {
 
         let mut t = std::ptr::null();
         let town_owner = TownOwner::new();
-        if self.world.is_tile_owner(tile, Owner::TOWN)
+        if self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
             && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             t = self.closest_town_from_tile(tile, u32::MAX); // town penalty rating
@@ -1750,7 +1750,7 @@ impl<'a> Ctx<'a> {
 
         /* checks if the owner is town then decrease town rating by RATING_TUNNEL_BRIDGE_DOWN_STEP until
          * you have a "Poor" (0) town rating */
-        if self.world.is_tile_owner(tile, Owner::TOWN)
+        if self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
             && crate::session::game_mode() != GameMode::GM_EDITOR
         {
             self.change_town_rating(
@@ -1931,7 +1931,7 @@ impl<'a> Ctx<'a> {
                             rt,
                             num_pieces.wrapping_mul(2).wrapping_neg(),
                         );
-                        if new_owner != Owner::INVALID {
+                        if new_owner != Owner::INVALID_OWNER {
                             Self::add_road_infrastructure(
                                 self.company_get(&new),
                                 rt,
@@ -1943,8 +1943,8 @@ impl<'a> Ctx<'a> {
                     self.set_road_owner(
                         tile,
                         rtt,
-                        if new_owner == Owner::INVALID {
-                            Owner::NONE
+                        if new_owner == Owner::INVALID_OWNER {
+                            Owner::OWNER_NONE
                         } else {
                             new_owner
                         },
@@ -1966,7 +1966,7 @@ impl<'a> Ctx<'a> {
                 self.world.get_rail_type(tile),
                 num_pieces.wrapping_neg(),
             );
-            if new_owner != Owner::INVALID {
+            if new_owner != Owner::INVALID_OWNER {
                 Self::add_rail_infrastructure(
                     self.company_get(&new),
                     self.world.get_rail_type(tile),
@@ -1975,12 +1975,12 @@ impl<'a> Ctx<'a> {
             }
         } else if tt == TransportType::TRANSPORT_WATER {
             Self::add_water_infrastructure(old, num_pieces.wrapping_neg());
-            if new_owner != Owner::INVALID {
+            if new_owner != Owner::INVALID_OWNER {
                 Self::add_water_infrastructure(self.company_get(&new), num_pieces);
             }
         }
 
-        if new_owner != Owner::INVALID {
+        if new_owner != Owner::INVALID_OWNER {
             self.set_tile_owner(tile, new_owner);
         } else if tt == TransportType::TRANSPORT_RAIL {
             /* Since all of our vehicles have been removed, it is safe to remove the rail
@@ -1993,7 +1993,7 @@ impl<'a> Ctx<'a> {
             native_assert!(self.world.assertions() => ret.ok());
         } else {
             /* In any other case, we can safely reassign the ownership to OWNER_NONE. */
-            self.set_tile_owner(tile, Owner::NONE);
+            self.set_tile_owner(tile, Owner::OWNER_NONE);
         }
     }
 

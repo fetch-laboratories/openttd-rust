@@ -521,7 +521,7 @@ pub(crate) fn reconnect(
         session,
         ConnectGame {
             connection_string: (s.last_joined)(),
-            default_company: CompanyID::SPECTATOR,
+            default_company: CompanyID::COMPANY_SPECTATOR,
             join_server_password: password,
             resolved,
         },

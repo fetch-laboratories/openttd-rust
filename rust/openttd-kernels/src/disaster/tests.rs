@@ -143,7 +143,7 @@ fn submarine_leaves_row_zero_without_assertion_under_native_debug() {
     ) {
         return;
     }
-    let _map = install_map(TileType::MP_WATER, Owner::WATER.base());
+    let _map = install_map(TileType::MP_WATER, Owner::OWNER_WATER.base());
     // SAFETY: The small submarine's tick reaches only the shared and vehicle tables and the
     // vehicle table's resolver and maintenance links, which the fixture leaks.
     let t = unsafe { Tables::new(submarine_services()) };
@@ -489,7 +489,7 @@ fn disaster_clear_square_clears_house_and_human_rail_as_its_owner() {
     CLEAR_LIMIT.set(record.clear_limit);
     FINANCES.set(record);
 
-    for (tile, company) in [(house, Owner::NONE), (rail, Owner::WATER)] {
+    for (tile, company) in [(house, Owner::OWNER_NONE), (rail, Owner::OWNER_WATER)] {
         CURRENT.set(saved.base());
         airplane.set_state(1);
         CLEARING.set(tile);

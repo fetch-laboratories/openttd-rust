@@ -35,7 +35,7 @@ pub(crate) fn calc_closest_station_tile(
     let ta = (commands.tile_area)(st, station_type.to_underlying());
 
     /* If the rail station is (temporarily) not present, use the station sign to drive near the station */
-    if ta.tile == TileIndex::INVALID {
+    if ta.tile == TileIndex::INVALID_TILE {
         return crate::base_station_base::xy(st);
     }
 

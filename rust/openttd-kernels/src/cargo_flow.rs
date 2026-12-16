@@ -278,7 +278,7 @@ impl FlowStat {
         if self.unrestricted > 0 {
             self.upper_bound(random_range(self.unrestricted)).unwrap().1
         } else {
-            StationID::INVALID
+            StationID::Invalid
         }
     }
 
@@ -291,7 +291,7 @@ impl FlowStat {
         mut random_range: impl FnMut(u32) -> u32,
     ) -> StationID {
         if self.unrestricted == 0 {
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         native_assert!(!self.shares.is_empty());
         let it = self.upper_bound(random_range(self.unrestricted));
@@ -307,7 +307,7 @@ impl FlowStat {
         let mut begin = self.begin_of(end);
         let mut interval = end.wrapping_sub(begin);
         if interval >= self.unrestricted {
-            return StationID::INVALID; // Only one station in the map.
+            return StationID::Invalid; // Only one station in the map.
         }
         let mut new_max = self.unrestricted.wrapping_sub(interval);
         let rand = random_range(new_max);
@@ -328,7 +328,7 @@ impl FlowStat {
         let mut begin2 = self.begin_of(end2);
         let mut interval2 = end2.wrapping_sub(begin2);
         if interval2 >= new_max {
-            return StationID::INVALID; // Only the two excluded stations in the map.
+            return StationID::Invalid; // Only the two excluded stations in the map.
         }
         new_max = new_max.wrapping_sub(interval2);
         if begin > begin2 {
@@ -542,11 +542,11 @@ impl FlowStatMap {
     pub(crate) fn pass_on_flow(&mut self, origin: StationID, via: StationID, flow: u32) {
         if let Some(prev) = self.find_mut(origin) {
             prev.change_share(via, flow.cast_signed());
-            prev.change_share(StationID::INVALID, flow.cast_signed());
+            prev.change_share(StationID::Invalid, flow.cast_signed());
             native_assert!(!prev.get_shares().is_empty());
         } else {
             let mut fs = FlowStat::new(via, flow, false);
-            fs.append_share(StationID::INVALID, flow, false);
+            fs.append_share(StationID::Invalid, flow, false);
             self.emplace(origin, fs);
         }
     }
@@ -559,15 +559,15 @@ impl FlowStatMap {
     )]
     pub(crate) fn finalize_local_consumption(&mut self, self_station: StationID) {
         for (_, fs) in self.iter_mut() {
-            let mut local = fs.get_share(StationID::INVALID);
+            let mut local = fs.get_share(StationID::Invalid);
             if local > i32::MAX.cast_unsigned() {
                 // make sure it fits in an int
                 fs.change_share(self_station, -i32::MAX);
-                fs.change_share(StationID::INVALID, -i32::MAX);
+                fs.change_share(StationID::Invalid, -i32::MAX);
                 local = local.wrapping_sub(i32::MAX.cast_unsigned());
             }
             fs.change_share(self_station, (local as i32).wrapping_neg());
-            fs.change_share(StationID::INVALID, (local as i32).wrapping_neg());
+            fs.change_share(StationID::Invalid, (local as i32).wrapping_neg());
 
             // If the local share is used up there must be a share for some remote station.
             native_assert!(!fs.get_shares().is_empty());
@@ -1015,7 +1015,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                 live.find_mut(origin).unwrap().invalidate();
                 it = live.next(origin);
             } else {
-                let mut shares = FlowStat::new(StationID::INVALID, 1, false);
+                let mut shares = FlowStat::new(StationID::Invalid, 1, false);
                 {
                     // SAFETY: The station's flows, borrowed until the erase, which ends before
                     // rerouting reads them again.
@@ -1157,7 +1157,7 @@ mod tests {
         };
         assert_eq!(
             flow.get_via_excluded(StationID::from_base(1), StationID::from_base(2), &mut zero),
-            StationID::INVALID
+            StationID::Invalid
         );
         assert_eq!(draws, 2);
         let restricted = FlowStat::new(StationID::from_base(1), 5, true);
@@ -1166,14 +1166,14 @@ mod tests {
             draws += 1;
             0
         };
-        assert_eq!(restricted.get_via(&mut zero), StationID::INVALID);
+        assert_eq!(restricted.get_via(&mut zero), StationID::Invalid);
         assert_eq!(
             restricted.get_via_excluded(
                 StationID::from_base(0),
                 StationID::from_base(0),
                 &mut zero
             ),
-            StationID::INVALID
+            StationID::Invalid
         );
         let mut is_restricted = false;
         assert_eq!(
@@ -1224,7 +1224,7 @@ mod tests {
         );
         // A local share above INT_MAX is subtracted in two steps.
         let mut large = FlowStat::new(StationID::from_base(2), 0x7000_0000, false);
-        large.append_share(StationID::INVALID, 0x8000_0001, false);
+        large.append_share(StationID::Invalid, 0x8000_0001, false);
         large.append_share(StationID::from_base(6), 3, false);
         assert!(map.emplace(StationID::from_base(9), large));
         map.finalize_local_consumption(StationID::from_base(2));
@@ -1295,7 +1295,7 @@ mod tests {
             .is_some();
         let moved = unsafe { crate::cargo_storage::tests::counts_and_keys(CARGO_LIST.get()) }
             .into_iter()
-            .filter(|&(_, key)| key == StationID::INVALID.base())
+            .filter(|&(_, key)| key == StationID::Invalid.base())
             .map(|(count, _)| count)
             .collect();
         record(Event::FlowMap(station, origin_7, moved));

@@ -120,7 +120,7 @@ pub(crate) fn airport_get_spec(
     kind: impl FnOnce() -> u8,
     s: &crate::newgrf_airport::Services,
 ) -> *const crate::station_cmd::AirportSpec {
-    if tile == TileIndex::INVALID {
+    if tile == TileIndex::INVALID_TILE {
         return s.dummy_spec;
     }
     crate::newgrf_airport::airport_spec_get(kind(), s)
@@ -177,11 +177,11 @@ pub(crate) unsafe fn goods_get_via(
     random_range: impl FnMut(u32) -> u32,
 ) -> StationID {
     if flows.is_null() {
-        return StationID::INVALID;
+        return StationID::Invalid;
     }
     // SAFETY: The caller's live flows.
     let Some(flow) = unsafe { &*flows }.find(source) else {
-        return StationID::INVALID;
+        return StationID::Invalid;
     };
     flow.get_via_excluded(excluded, excluded2, random_range)
 }

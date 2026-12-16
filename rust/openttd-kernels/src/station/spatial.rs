@@ -27,7 +27,7 @@ fn coordinate(c: &CatchmentServices, map: crate::map_func::Map, id: StationID, d
 pub(crate) fn rebuild_station_kdtree(s: &Services) {
     let c = table(s);
     let map = s.map();
-    let mut st = (c.next_station)(u32::from(StationID::BEGIN.base()));
+    let mut st = (c.next_station)(u32::from(StationID::Begin.base()));
     let ids = std::iter::from_fn(|| {
         if st.is_null() {
             return None;

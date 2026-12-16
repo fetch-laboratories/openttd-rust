@@ -993,7 +993,7 @@ fn to_window_number_packs_the_original_fields() {
         number(
             VehicleListType::VL_STATION_LIST,
             VehicleType::VEH_TRAIN,
-            crate::company_type::Owner::NONE,
+            crate::company_type::Owner::OWNER_NONE,
             5
         ),
         expected(

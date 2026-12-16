@@ -230,7 +230,7 @@ fn mappings(r#type: VehicleType) -> &'static mut Vec<EngineIDMapping> {
     reason = "the original's `uint` internal_id narrowed into the mapping's `uint16_t` and `uint8_t` members"
 )]
 pub(crate) fn reset_to_default_mapping(s: &Services) {
-    let mut id = EngineID::BEGIN;
+    let mut id = EngineID::Begin;
     let mut r#type = VehicleType::VEH_TRAIN;
     while r#type <= VehicleType::VEH_AIRCRAFT {
         let map = mappings(r#type);
@@ -260,7 +260,7 @@ pub(crate) fn get_id(r#type: VehicleType, grf_local_id: u16, grfid: u32) -> Engi
     let it = map.partition_point(|m| m.own_key() < key);
     match map.get(it) {
         Some(m) if m.own_key() == key => EngineID::from_base(m.engine),
-        _ => EngineID::INVALID,
+        _ => EngineID::Invalid,
     }
 }
 
@@ -278,7 +278,7 @@ pub(crate) fn use_unreserved_id(
     let key = EngineIDMapping::key(INVALID_GRFID, grf_local_id);
     let mut it = map.partition_point(|m| m.own_key() < key);
     if it == map.len() || map[it].own_key() != key {
-        return EngineID::INVALID;
+        return EngineID::Invalid;
     }
 
     if !static_access && grfid != INVALID_GRFID {
@@ -558,7 +558,7 @@ pub(crate) fn get_new_engine(
 
         // Check if the engine is registered in the override manager
         let engine = get_id(r#type, internal_id, scope_grfid);
-        if engine != EngineID::INVALID {
+        if engine != EngineID::Invalid {
             let e = get(s.capabilities, engine);
             if !e.grf_prop().has_grf_file() {
                 e.grf_prop().set_grf_file(shared, file.as_ptr());
@@ -569,7 +569,7 @@ pub(crate) fn get_new_engine(
 
     // Check if there is an unreserved slot
     let engine = use_unreserved_id(r#type, internal_id, scope_grfid, static_access);
-    if engine != EngineID::INVALID {
+    if engine != EngineID::Invalid {
         let e = get(s.capabilities, engine);
 
         if !e.grf_prop().has_grf_file() {
@@ -1372,7 +1372,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
         }
 
         // Do final mapping on variant engine ID.
-        if e.info().variant_id() != EngineID::INVALID {
+        if e.info().variant_id() != EngineID::Invalid {
             e.info().set_variant_id(get_new_engine_id(
                 s,
                 e.get_grf(shared),
@@ -1413,7 +1413,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             let ls = crate::company_identity::get_engine_livery_scheme(
                 s.identity,
                 index(s.capabilities, e),
-                EngineID::INVALID,
+                EngineID::Invalid,
                 None,
             );
             set_used_liveries_bit(s, ls);
@@ -1459,7 +1459,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
         let mut parent = e.info().variant_id();
         let mut parent_slow = parent;
         let mut update_slow = false;
-        while parent != EngineID::INVALID {
+        while parent != EngineID::Invalid {
             parent = get(s.capabilities, parent).info().variant_id();
             if update_slow {
                 parent_slow = get(s.capabilities, parent_slow).info().variant_id();
@@ -1470,7 +1470,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             }
 
             // Engine looped back on itself, so clear the variant.
-            e.info().set_variant_id(EngineID::INVALID);
+            e.info().set_variant_id(EngineID::Invalid);
 
             // The original dereferences `e->GetGRF()` untested, and only where the message
             // prints: an engine with a variant was defined by a loaded file.
@@ -1493,7 +1493,7 @@ pub(crate) fn finalise_engine_array(s: &Services) {
             break;
         }
 
-        if e.info().variant_id() != EngineID::INVALID {
+        if e.info().variant_id() != EngineID::Invalid {
             let variant = get(s.capabilities, e.info().variant_id());
             variant.set_display_flags(
                 variant.display_flags()
@@ -1587,7 +1587,7 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
     // items with no gaps.
     let count = (s.get_num_items)();
     let mut ordering: Vec<EngineID> = Vec::with_capacity(count);
-    let mut id = EngineID::BEGIN;
+    let mut id = EngineID::Begin;
     for _ in 0..count {
         ordering.push(id);
         id.increment();
@@ -1613,7 +1613,7 @@ pub(crate) fn commit_vehicle_list_order_changes(s: &Services) {
             loc.target,
             engine_source.grf_prop().grfid(),
         );
-        if target == EngineID::INVALID {
+        if target == EngineID::Invalid {
             continue;
         }
 

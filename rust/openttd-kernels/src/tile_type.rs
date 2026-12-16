@@ -25,7 +25,7 @@ pub struct TileIndex(u32);
 crate::strong_typedef_type::impl_base!(TileIndex, u32);
 impl TileIndex {
     /// Native invalid sentinel.
-    pub const INVALID: Self = Self(u32::MAX);
+    pub const INVALID_TILE: Self = Self(u32::MAX);
 }
 /// `tile + TileIndexDiff`: the `StrongType` unsigned addition the original writes
 /// by hand, distinct from `TileAdd`'s native `_DEBUG` assertions.

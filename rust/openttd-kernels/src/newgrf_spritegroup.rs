@@ -120,15 +120,19 @@ pub struct NewGRFProfiler {
 pub struct SpriteGroupID(u32);
 crate::strong_typedef_type::impl_base!(SpriteGroupID, u32);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (newgrf_spritegroup.h)"
+)]
 impl SpriteGroupID {
     /// `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// `PoolID::End()`: 2^30 sprite groups. `SPRITE_WIDTH` is 24. ECS has roughly 30 sprite
     /// groups per real sprite. Adding an 'extra' margin would be assuming 64 sprite groups per
     /// real sprite. 64 = 2^6, so 2^30 should be enough (for now).
-    pub const END: Self = Self(1 << 30);
+    pub const End: Self = Self(1 << 30);
     /// `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(0xFFFF_FFFF);
+    pub const Invalid: Self = Self(0xFFFF_FFFF);
 }
 
 /// `CallbackResult`.

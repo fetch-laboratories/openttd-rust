@@ -52,7 +52,7 @@ pub(crate) unsafe fn add_articulated_parts(s: &Services, first: VehicleRef) {
             Some(first),
             Some(&mut flip_image),
         );
-        if engine_type == crate::engine_type::EngineID::INVALID {
+        if engine_type == crate::engine_type::EngineID::Invalid {
             return;
         }
         /* In the (very rare) case the GRF reported wrong number of articulated parts

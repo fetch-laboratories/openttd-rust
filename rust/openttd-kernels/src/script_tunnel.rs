@@ -30,7 +30,7 @@ pub(crate) fn is_tunnel_tile(w: &World<'_>, tile: TileIndex) -> bool {
 /// be) tunnel starting at tile.
 pub(crate) fn get_other_tunnel_end(w: &World<'_>, mut tile: TileIndex) -> TileIndex {
     if !w.is_valid_tile(tile) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     /* If it's a tunnel already, take the easy way out! */
@@ -41,14 +41,14 @@ pub(crate) fn get_other_tunnel_end(w: &World<'_>, mut tile: TileIndex) -> TileIn
     let (start_tileh, start_z) = w.tile_slope_z(tile);
     let direction = crate::slope_func::get_inclined_slope_direction(start_tileh);
     if direction == DiagDirection::INVALID_DIAGDIR {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     let delta = w.dimensions.tile_offs_by_diag_dir(direction);
     loop {
         tile += delta;
         if !w.is_valid_tile(tile) {
-            return TileIndex::INVALID;
+            return TileIndex::INVALID_TILE;
         }
 
         let (_, end_z) = w.tile_slope_z(tile);

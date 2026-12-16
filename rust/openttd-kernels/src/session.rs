@@ -525,7 +525,7 @@ pub extern "C" fn openttd_rust_session_pause_abi(
 
 /// `MakeNewgameSettingsLive`.
 pub(crate) fn make_newgame_settings_live(s: &Services) {
-    let mut c = CompanyID::BEGIN;
+    let mut c = CompanyID::Begin;
     while c < MAX_COMPANIES {
         (s.reset_ai_config)(c.base());
         c.increment();
@@ -633,7 +633,7 @@ impl<'a> Session<'a> {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 
@@ -661,9 +661,9 @@ impl<'a> Session<'a> {
         if result != SaveOrLoadResult::SL_OK {
             // if failed loading, make empty world.
             crate::genworld::generate_world(self, GenWorldMode::GWM_EMPTY, 64, 64, true)?;
-            crate::company::set_local_company(s.company(), CompanyID::SPECTATOR);
+            crate::company::set_local_company(s.company(), CompanyID::COMPANY_SPECTATOR);
         } else {
-            crate::company::set_local_company(s.company(), CompanyID::BEGIN);
+            crate::company::set_local_company(s.company(), CompanyID::Begin);
         }
 
         (s.fix_title_zoom)();
@@ -686,7 +686,7 @@ impl<'a> Session<'a> {
         /* Make sure all industries were built "this year", to avoid too early closures. (#9918) */
         // SAFETY: The module's contract: the process-lifetime table C++ binds.
         let industries = unsafe { &*self.world().industry };
-        let mut from = u32::from(crate::industry_type::IndustryID::BEGIN.base());
+        let mut from = u32::from(crate::industry_type::IndustryID::Begin.base());
         loop {
             // SAFETY: The table's iteration over the live pool.
             let i = unsafe { (industries.next_tick)(from) };
@@ -707,7 +707,7 @@ impl<'a> Session<'a> {
         crate::company::set_local_company(
             s.company(),
             if dedicated_server {
-                CompanyID::SPECTATOR
+                CompanyID::COMPANY_SPECTATOR
             } else {
                 crate::company::get_first_playable_company_id(s.company())
             },
@@ -741,7 +741,7 @@ impl<'a> Session<'a> {
         /* Create a single company */
         crate::company::do_startup_new_company(
             s.company(),
-            &mut crate::company::Startup::new(false, CompanyID::INVALID),
+            &mut crate::company::Startup::new(false, CompanyID::Invalid),
         );
 
         (s.set_company_settings)();
@@ -791,7 +791,7 @@ impl<'a> Session<'a> {
 
     /// `MakeNewEditorWorldDone`.
     pub(crate) fn make_new_editor_world_done(&self) {
-        crate::company::set_local_company(self.s.company(), CompanyID::NONE);
+        crate::company::set_local_company(self.s.company(), CompanyID::OWNER_NONE);
     }
 
     /// `MakeNewGame`.
@@ -1108,7 +1108,7 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_LOAD_HEIGHTMAP => {
                 // Load heightmap from scenario editor
-                crate::company::set_local_company(s.company(), CompanyID::NONE);
+                crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
 
                 set_game_mode(GameMode::GM_EDITOR);
 
@@ -1132,7 +1132,7 @@ impl<'a> Session<'a> {
                     return Err(());
                 };
                 if loaded {
-                    crate::company::set_local_company(s.company(), CompanyID::NONE);
+                    crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
                     (s.generate_id)();
                     s.set_newgame_starting_year(crate::timer_game_common::calendar_year());
                     /* Cancel the saveload pausing */
@@ -1168,7 +1168,7 @@ impl<'a> Session<'a> {
                         0,
                         0,
                         &EncodedString::default(),
-                        CompanyID::INVALID,
+                        CompanyID::Invalid,
                     );
                     (s.set_sound_ini_set)();
                 }
@@ -1214,7 +1214,7 @@ impl<'a> Session<'a> {
 
             SwitchMode::SM_GENRANDLAND => {
                 // Generate random land within scenario editor
-                crate::company::set_local_company(s.company(), CompanyID::NONE);
+                crate::company::set_local_company(s.company(), CompanyID::OWNER_NONE);
                 crate::genworld::generate_world(
                     self,
                     GenWorldMode::GWM_RANDOM,

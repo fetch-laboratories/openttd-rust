@@ -1074,7 +1074,7 @@ fn can_move_goods_to_station(
     w: &World,
 ) -> bool {
     /* Is the station reserved exclusively for somebody else? */
-    if owner != Owner::NONE {
+    if owner != Owner::OWNER_NONE {
         let observed = (w.station_exclusivity)(st);
         if observed.counter > 0 && CompanyID::from_base(observed.exclusive) != owner {
             return false;
@@ -1132,7 +1132,7 @@ pub(crate) unsafe fn move_goods_to_station(
         crate::station::for_each_station(all_stations, |entry| {
             let st = entry.station;
             let owner = CompanyID::from_base((w.station_owner)(st));
-            if exclusivity != Owner::INVALID && exclusivity != owner {
+            if exclusivity != Owner::INVALID_OWNER && exclusivity != owner {
                 return;
             }
             let state = (w.owner)(st);
@@ -1355,7 +1355,7 @@ unsafe fn delete_stale_links(from: *mut BaseStation, w: &World, l: &Links, visit
                     let orders = unsafe { &*l.vehicle_resolver }.vehicle.orders();
                     // `OrderList::Iterate()`: each ID below the pool's size, which is at most
                     // `End()`.
-                    for id in (OrderListID::BEGIN.base()..OrderListID::END.base())
+                    for id in (OrderListID::Begin.base()..OrderListID::End.base())
                         .take((l.order_pool_size)())
                         .map(OrderListID::from_base)
                     {
@@ -1741,7 +1741,7 @@ pub struct LoadingStation {
 /// `MayLoadUnderExclusiveRights`: test whether a vehicle can load cargo at a station even if
 /// exclusive transport rights are present.
 fn may_load_under_exclusive_rights(st: LoadingStation, v: VehicleRef, w: &World) -> bool {
-    if CompanyID::from_base((w.station_owner)(st.base)) != Owner::NONE {
+    if CompanyID::from_base((w.station_owner)(st.base)) != Owner::OWNER_NONE {
         return true;
     }
     let observed = (w.station_exclusivity)(st.base);
@@ -2066,7 +2066,7 @@ fn handle_station_refit(
                     l.storage(),
                     u32::MAX,
                     list,
-                    StationID::INVALID,
+                    StationID::Invalid,
                     part.get_cargo_tile(),
                 );
             }
@@ -2353,7 +2353,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
                                 l.storage(),
                                 new_remaining - cargo_cap,
                                 list,
-                                StationID::INVALID,
+                                StationID::Invalid,
                                 v.get_cargo_tile(),
                             );
                         }
@@ -2682,7 +2682,9 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     if crate::session::game_mode() != crate::openttd::GameMode::GM_MENU && {
         let local_company = CompanyID::from_base((shared.local_company)());
         shared.settings().loading_indicators()
-            > u8::from(front.owner() != local_company && local_company != CompanyID::SPECTATOR)
+            > u8::from(
+                front.owner() != local_company && local_company != CompanyID::COMPANY_SPECTATOR,
+            )
     } {
         let mut percent_up_down = STR_NULL;
         let percent =

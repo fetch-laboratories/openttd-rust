@@ -103,7 +103,7 @@ pub(crate) fn closest_town_from_tile(
             }
             if !world.has_town_owned_road(tile) {
                 let tid = TownID::from_base((s.town_index)(tile.base()));
-                if tid == TownID::INVALID {
+                if tid == TownID::Invalid {
                     // In the case we are generating "many random towns", this value may be
                     // TownID::Invalid().
                     if crate::genworld::generating() {
@@ -134,11 +134,11 @@ pub(crate) fn get_random_town(s: &Services) -> TownRef {
         return TownRef {
             shell: ptr::null_mut(),
             state: ptr::null_mut(),
-            id: TownID::INVALID,
+            id: TownID::Invalid,
         };
     }
     let mut num = s.random_range(u32::from(count as u16));
-    let mut id = (s.town_next_id)(u32::from(TownID::BEGIN.base()));
+    let mut id = (s.town_next_id)(u32::from(TownID::Begin.base()));
     while num != 0 {
         num -= 1;
         id = (s.town_next_id)(id + 1);

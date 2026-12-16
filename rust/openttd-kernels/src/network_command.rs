@@ -612,7 +612,7 @@ fn empty_packet() -> CommandPacket {
         callback: std::ptr::null(),
         frame: 0,
         err_msg: StringID::from_base(0),
-        company: CompanyID::INVALID,
+        company: CompanyID::Invalid,
         cmd: Commands::from_underlying(0),
         my_cmd: false,
     }
@@ -787,7 +787,7 @@ pub(crate) fn receive_client(
     };
     if !(cp.cmd == Commands::CMD_COMPANY_CTRL
         && cca == CompanyCtrlAction::CCA_NEW
-        && client_playas(ci) == CompanyID::NEW_COMPANY)
+        && client_playas(ci) == CompanyID::COMPANY_NEW_COMPANY)
         && client_playas(ci) != cp.company
     {
         // `PoolID::operator+` promotes to `int`, so a spectator prints as 256.
@@ -802,7 +802,7 @@ pub(crate) fn receive_client(
     }
 
     if cp.cmd == Commands::CMD_COMPANY_CTRL {
-        if cca != CompanyCtrlAction::CCA_NEW || cp.company != CompanyID::SPECTATOR {
+        if cca != CompanyCtrlAction::CCA_NEW || cp.company != CompanyID::COMPANY_SPECTATOR {
             return send_error(NetworkErrorCode::NETWORK_ERROR_CHEATER);
         }
 

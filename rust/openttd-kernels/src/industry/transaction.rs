@@ -421,7 +421,7 @@ impl Engine<'_> {
                     }
                     // Clear the tiles as OWNER_TOWN to not affect town rating, and to not
                     // clear protected buildings.
-                    let cur_company = self.swap_company(Owner::TOWN);
+                    let cur_company = self.swap_company(Owner::OWNER_TOWN);
                     unsafe {
                         crate::landscape_cmd::clear_command(
                             &*self.context.command_checks,
@@ -614,7 +614,7 @@ impl Engine<'_> {
         // _current_company is OWNER_NONE for randomly generated industries and in editor, or
         // the company who funded or prospected the industry. Perform terraforming as
         // OWNER_TOWN to disable autoslope and town ratings.
-        let cur_company = self.swap_company(Owner::TOWN);
+        let cur_company = self.swap_company(Owner::OWNER_TOWN);
         for tile_walk in ta.tiles(coordinates) {
             let curh = self.tile_height(tile_walk);
             if curh != h {
@@ -1039,7 +1039,7 @@ pub(crate) unsafe fn cmd_build_industry(
     // industries. Raw material industries are industries that do not accept cargo (at
     // least for now).
     if !e.editor()
-        && e.company() != Owner::DEITY
+        && e.company() != Owner::OWNER_DEITY
         && e.s.raw_industry_construction() == 0
         && unsafe { super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type)) }
     {
@@ -1050,7 +1050,7 @@ pub(crate) unsafe fn cmd_build_industry(
         && unsafe {
             super::resolver::get_industry_probability_callback(
                 it,
-                if e.company() == Owner::DEITY {
+                if e.company() == Owner::OWNER_DEITY {
                     IndustryAvailabilityCallType::IACT_RANDOMCREATION
                 } else {
                     IndustryAvailabilityCallType::IACT_USERCREATION
@@ -1069,11 +1069,11 @@ pub(crate) unsafe fn cmd_build_industry(
     let random_var8f = randomizer.next();
     let num_layouts = unsafe { (*indspec).layouts.len() };
     e.fail(STR_ERROR_SITE_UNSUITABLE);
-    let deity_prospect = e.company() == Owner::DEITY && !fund;
+    let deity_prospect = e.company() == Owner::OWNER_DEITY && !fund;
     let mut ind = ptr::null_mut();
     if deity_prospect
         || (!e.editor()
-            && e.company() != Owner::DEITY
+            && e.company() != Owner::OWNER_DEITY
             && e.s.raw_industry_construction() == 2
             && unsafe {
                 super::is_raw_industry(IndustryLifeTypes::from_base((*indspec).life_type))
@@ -1088,12 +1088,12 @@ pub(crate) unsafe fn cmd_build_industry(
             if prospect_success {
                 // Prospected industries are build as OWNER_TOWN to not e.g. be build on owned
                 // land of the founder.
-                let calltype = if e.company() == Owner::DEITY {
+                let calltype = if e.company() == Owner::OWNER_DEITY {
                     IndustryAvailabilityCallType::IACT_RANDOMCREATION
                 } else {
                     IndustryAvailabilityCallType::IACT_PROSPECTCREATION
                 };
-                let cur_company = e.swap_company(Owner::TOWN);
+                let cur_company = e.swap_company(Owner::OWNER_TOWN);
                 for _ in 0..5000 {
                     // We should not have more than one Random() in a function call because
                     // parameter evaluation order is not guaranteed in the c++ standard.
@@ -1139,7 +1139,7 @@ pub(crate) unsafe fn cmd_build_industry(
                         0,
                         0,
                         &EncodedString::default(),
-                        CompanyID::INVALID,
+                        CompanyID::Invalid,
                     );
                 } else {
                     show_error_message(
@@ -1149,7 +1149,7 @@ pub(crate) unsafe fn cmd_build_industry(
                         0,
                         0,
                         &EncodedString::default(),
-                        CompanyID::INVALID,
+                        CompanyID::Invalid,
                     );
                 }
             }
@@ -1169,7 +1169,7 @@ pub(crate) unsafe fn cmd_build_industry(
                 layout_index: layout,
                 initial_random_bits: random_initial_bits,
                 founder: e.company(),
-                creation_type: if e.company() == Owner::DEITY {
+                creation_type: if e.company() == Owner::OWNER_DEITY {
                     IndustryAvailabilityCallType::IACT_RANDOMCREATION
                 } else {
                     IndustryAvailabilityCallType::IACT_USERCREATION
@@ -1281,7 +1281,7 @@ unsafe fn create_new_industry(
         kind,
         layout_index,
         initial_random_bits: gb(seed2, 0, 16) as u16,
-        founder: Owner::NONE,
+        founder: Owner::OWNER_NONE,
         creation_type,
     };
     let succeeded = e.create_new_industry_helper(

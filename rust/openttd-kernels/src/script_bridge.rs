@@ -186,10 +186,10 @@ pub(crate) fn get_min_length(tb: &TunnelBridgeServices, bridge_type: BridgeType)
 /// starting at tile.
 pub(crate) fn get_other_bridge_end(w: &World<'_>, tile: TileIndex) -> TileIndex {
     if !w.is_valid_tile(tile) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
     if !is_bridge_tile(w, tile) {
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     w.get_other_bridge_end(tile)

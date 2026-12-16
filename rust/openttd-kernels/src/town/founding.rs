@@ -274,7 +274,7 @@ impl<'a> Founding<'a> {
             let at = self.map().tile_xy(coast.x, coast.y);
             // Find nearest land tile.
             if world.is_tile_type(at, TileType::MP_CLEAR) {
-                let mut furthest = TileIndex::INVALID;
+                let mut furthest = TileIndex::INVALID_TILE;
                 let mut max_dist = 0;
                 let mut test = self.spiral(&world, at, 10);
                 while !test.is_end() {
@@ -297,7 +297,7 @@ impl<'a> Founding<'a> {
             coast = coast.advance(self.map().size_x(), world.size_y());
         }
         // If we get here just give up.
-        TileIndex::INVALID
+        TileIndex::INVALID_TILE
     }
     /// Actually create a town (`town_cmd.cpp::DoCreateTown`); `town` is the town.
     #[allow(
@@ -385,7 +385,7 @@ impl<'a> Founding<'a> {
             (*town.state).growth.funding = 0;
             (*town.state).simulation.ratings = [RATING_INITIAL as i16; MAX_COMPANIES as usize];
             (*town.state).simulation.have_ratings = 0;
-            (*town.state).simulation.exclusivity = CompanyID::INVALID.base();
+            (*town.state).simulation.exclusivity = CompanyID::Invalid.base();
             (*town.state).simulation.exclusive_counter = 0;
             (*town.state).simulation.statues = 0;
         }
@@ -457,7 +457,7 @@ impl<'a> Founding<'a> {
             // Otherwise, evaluate the land tile.
             let valid = if world.is_tile_type(tile, TileType::MP_WATER) {
                 tile = self.find_nearest_good_coastal_town_spot(tile, layout);
-                tile != TileIndex::INVALID
+                tile != TileIndex::INVALID_TILE
             } else {
                 self.town_can_be_placed_here(tile, true).is_none()
             };
@@ -484,7 +484,7 @@ impl<'a> Founding<'a> {
                 }
                 w::hit(w::TOWN_ZERO_GROWTH);
                 let cur_company = observed!((self.leaves.exchange_company)(u32::from(
-                    CompanyID::TOWN.base()
+                    CompanyID::OWNER_TOWN.base()
                 )));
                 observed!((self.s.delete_town)(town.id));
                 observed!((self.leaves.exchange_company)(cur_company));
@@ -656,11 +656,11 @@ pub(crate) unsafe fn cmd_found_town(
     if editor {
         w::hit(w::TOWN_EDITOR);
     }
-    if company == CompanyID::DEITY {
+    if company == CompanyID::OWNER_DEITY {
         w::hit(w::TOWN_DEITY);
     }
     // Some things are allowed only in the scenario editor and for game scripts.
-    if !editor && company != CompanyID::DEITY {
+    if !editor && company != CompanyID::OWNER_DEITY {
         let setting = observed!((f.s.found_setting)());
         if setting == TownFounding::TF_FORBIDDEN || size == TownSize::TSZ_LARGE || random_location {
             return;
@@ -669,7 +669,7 @@ pub(crate) unsafe fn cmd_found_town(
         {
             return;
         }
-    } else if company == CompanyID::DEITY && random_location {
+    } else if company == CompanyID::OWNER_DEITY && random_location {
         // Random parameter is not allowed for Game Scripts.
         return;
     }
@@ -785,7 +785,7 @@ pub(crate) unsafe fn cmd_found_town(
 }
 /// `CmdFoundTown`'s news item and script events for `town`, founded at `tile` by `current`.
 fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
-    if current == CompanyID::DEITY {
+    if current == CompanyID::OWNER_DEITY {
         observed!(add_tile_news_item(
             &get_encoded_string(
                 STR_NEWS_NEW_TOWN_UNSPONSORED,
@@ -793,7 +793,7 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
             ),
             NewsType::IndustryOpen,
             tile,
-            StationID::INVALID,
+            StationID::Invalid,
         ));
     } else {
         let company_name = observed!(get_string(
@@ -810,12 +810,12 @@ fn found_town_news(current: CompanyID, town: TownID, tile: Tile) {
             ),
             NewsType::IndustryOpen,
             tile,
-            StationID::INVALID,
+            StationID::Invalid,
         ));
     }
     observed!(crate::ai::broadcast_new_event(
         &ScriptEvent::town_founded(town),
-        CompanyID::INVALID,
+        CompanyID::Invalid,
     ));
     observed!(crate::game::new_event(&ScriptEvent::town_founded(town)));
 }
@@ -870,7 +870,7 @@ pub(crate) unsafe fn generate_towns(
                 .wrapping_add(f.random() & 7),
         ))
     };
-    total = crate::math::clamp(total, 1, u32::from(TownID::END.base()));
+    total = crate::math::clamp(total, 1, u32::from(TownID::End.base()));
     let mut townnameparts = 0;
     let mut town_names = crate::townname_type::TownNames::new();
     w::hit(w::TOWN_ENTRIES);
@@ -958,7 +958,7 @@ pub(crate) unsafe fn generate_towns(
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
     // we are still without a town? we failed, simply
@@ -1111,7 +1111,7 @@ mod news_tests {
         let event = ScriptEvent::town_founded(TownID::from_base(9));
         take();
         found_town_news(
-            CompanyID::DEITY,
+            CompanyID::OWNER_DEITY,
             TownID::from_base(9),
             Tile::from_base(0x1234),
         );
@@ -1122,7 +1122,7 @@ mod news_tests {
                     STR_NEWS_NEW_TOWN_UNSPONSORED.base(),
                     &[Param::N(9)]
                 )),
-                Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(event),
             ]
         );
@@ -1140,7 +1140,7 @@ mod news_tests {
                     STR_NEWS_NEW_TOWN.base(),
                     &[Param::S(&name), Param::N(9)]
                 )),
-                Effect::AiBroadcastNewEvent(event, CompanyID::INVALID.base()),
+                Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
                 Effect::GameNewEvent(event),
             ]
         );

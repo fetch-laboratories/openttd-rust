@@ -19,7 +19,7 @@ fn goal_none_destination_matches_original_matrix_without_callbacks() {
         // aborting default, so any unexpected observation fails.
         let actual = is_valid_goal_destination(
             &services,
-            CompanyID::INVALID,
+            CompanyID::Invalid,
             GoalType::GT_NONE,
             destination,
         );
@@ -30,7 +30,7 @@ fn goal_none_destination_matches_original_matrix_without_callbacks() {
 #[test]
 fn goal_question_matrix_matches_original_without_side_effects() {
     extern "C" fn deity() -> u8 {
-        CompanyID::DEITY.base()
+        CompanyID::OWNER_DEITY.base()
     }
     // This Rust-only mock supplies the original nonempty text observation.
     #[cfg(test)]
@@ -58,7 +58,7 @@ fn goal_question_matrix_matches_original_without_side_effects() {
             // so test mode must not publish a question or an event.
             let cmd = super::CmdGoalQuestion {
                 uniqueid: 42,
-                target: u32::from(CompanyID::INVALID.base()),
+                target: u32::from(CompanyID::Invalid.base()),
                 is_client: false,
                 button_mask: buttons,
                 r#type: GoalQuestionType::from_underlying(kind),

@@ -8,7 +8,7 @@
 //! `company_type.h` owner values. `services.cpp` asserts every value.
 
 /// `MAX_COMPANIES`: `CompanyID::End().base()`.
-pub const MAX_COMPANIES: u8 = CompanyID::END.base();
+pub const MAX_COMPANIES: u8 = CompanyID::End.base();
 
 /// Opaque native `Company`; valid only while its native pool shell lives.
 #[repr(C)]
@@ -33,11 +33,19 @@ pub struct CompanyID(u8);
 crate::strong_typedef_type::impl_base!(CompanyID, u8);
 crate::enum_type::impl_increment!(CompanyID, u8; increment);
 crate::strong_typedef_type::impl_base_compare!(CompanyID, u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (company_type.h)"
+)]
 impl CompanyID {
     /// Native first company ID.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
+    /// `OWNER_BEGIN`: first owner.
+    pub const OWNER_BEGIN: Self = Self::Begin;
     /// Native invalid sentinel.
-    pub const INVALID: Self = Self(u8::MAX);
+    pub const Invalid: Self = Self(u8::MAX);
+    /// `INVALID_OWNER`: an invalid owner.
+    pub const INVALID_OWNER: Self = Self::Invalid;
 }
 
 /// Native `Owner` is the same type as `CompanyID`.
@@ -102,19 +110,19 @@ impl CompanyMask {
 }
 impl CompanyID {
     /// Native `OWNER_TOWN`.
-    pub const TOWN: Self = Self(0x0F);
+    pub const OWNER_TOWN: Self = Self(0x0F);
     /// Native `OWNER_NONE`.
-    pub const NONE: Self = Self(0x10);
+    pub const OWNER_NONE: Self = Self(0x10);
     /// Native `OWNER_WATER`.
-    pub const WATER: Self = Self(0x11);
+    pub const OWNER_WATER: Self = Self(0x11);
     /// Native `OWNER_DEITY`.
-    pub const DEITY: Self = Self(0x12);
+    pub const OWNER_DEITY: Self = Self(0x12);
     /// Native `OWNER_END`: last + 1 owner.
     pub const OWNER_END: Self = Self(0x13);
     /// Native `COMPANY_NEW_COMPANY`: the client wants a new company.
-    pub const NEW_COMPANY: Self = Self(254);
+    pub const COMPANY_NEW_COMPANY: Self = Self(254);
     /// Native `COMPANY_SPECTATOR`.
-    pub const SPECTATOR: Self = Self(0xFF);
+    pub const COMPANY_SPECTATOR: Self = Self(0xFF);
 }
 
 /// Native name limits, including the terminating character.
@@ -175,7 +183,11 @@ impl CompanyAllowListCtrlAction {
     pub const CALCA_END: Self = Self(2);
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (company_type.h)"
+)]
 impl CompanyID {
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(15);
+    pub const End: Self = Self(15);
 }

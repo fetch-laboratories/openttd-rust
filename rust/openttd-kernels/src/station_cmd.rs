@@ -23,7 +23,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::CargoType;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_base::CompanyInfrastructure;
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, Owner};
 use crate::debug::debug;
 use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::{axis_to_diag_dir, is_valid_axis, other_axis};
@@ -1019,7 +1019,7 @@ impl Ctx<'_> {
             }
         };
         let filter = |p| !waypoint || (self.s.road_waypoint)(p) == road;
-        if existing_station != StationID::INVALID {
+        if existing_station != StationID::Invalid {
             if adjacent && existing_station != station_to_join {
                 /* You can't build an adjacent station over the top of one that
                  * already exists. */
@@ -1065,21 +1065,21 @@ impl Ctx<'_> {
                 {
                     continue;
                 }
-                if closest_station == StationID::INVALID {
+                if closest_station == StationID::Invalid {
                     closest_station = t;
                 } else if closest_station != t {
                     out.error(STR_ERROR_ADJOINS_MORE_THAN_ONE_EXISTING);
                     return std::ptr::null_mut();
                 }
             }
-            st = if closest_station == StationID::INVALID {
+            st = if closest_station == StationID::Invalid {
                 std::ptr::null_mut()
             } else {
                 get_if_valid(closest_station)
             };
         }
         /* Distant join */
-        if st.is_null() && station_to_join != StationID::INVALID {
+        if st.is_null() && station_to_join != StationID::Invalid {
             st = get_if_valid(station_to_join);
         }
         out.zero();
@@ -1259,21 +1259,21 @@ impl Ctx<'_> {
         let st = self.full_station(args.station_id);
         if st.is_null() {
             crate::command_func::cmd_error(out);
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         let owner = CompanyID::from_base((self.world().station_owner)(st));
-        if owner != CompanyID::NONE {
+        if owner != CompanyID::OWNER_NONE {
             unsafe {
                 self.command
                     .ownership(out.0, owner, TileIndex::from_base(0));
             }
             if !out.ok() {
-                return StationID::INVALID;
+                return StationID::Invalid;
             }
         }
         if !self.rect_contains(st, tile) {
             out.error(STR_ERROR_SITE_UNSUITABLE);
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         let mut search = SignSearch {
             station: st,
@@ -1286,7 +1286,7 @@ impl Ctx<'_> {
         });
         if search.other {
             out.error(STR_ERROR_SITE_UNSUITABLE);
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::station::spatial::station_move_sign(self.shared, st, tile);
@@ -1309,7 +1309,7 @@ impl Ctx<'_> {
         let owner = CompanyID::from_base((self.world().station_owner)(st));
         if !StationFacilities::from_base((self.world().facilities)(st))
             .test(StationFacility::Airport)
-            || owner == CompanyID::NONE
+            || owner == CompanyID::OWNER_NONE
         {
             return crate::command_func::cmd_error(out);
         }
@@ -1364,7 +1364,7 @@ impl Ctx<'_> {
             /* too small? */
             if ta.w == 0 || ta.h == 0 {
                 return TileArea {
-                    tile: TileIndex::INVALID,
+                    tile: TileIndex::INVALID_TILE,
                     w: 0,
                     h: 0,
                 };
@@ -1563,7 +1563,7 @@ impl Ctx<'_> {
                 i32::from(h) - 1,
                 crate::map_func::World::new(self.shared).size_y(),
                 (self.world().environment.freeform_edges)(),
-            ) != TileIndex::INVALID
+            ) != TileIndex::INVALID_TILE
     }
     /// The path reservation context of the train table.
     fn reservation(&self) -> crate::train_reservation::Game<'_> {
@@ -1741,7 +1741,7 @@ impl Ctx<'_> {
                 return self.auto_clear(cost, tile_cur); // get error message
             }
             let st = world.get_station_index(tile_cur);
-            if *station == StationID::INVALID {
+            if *station == StationID::Invalid {
                 *station = st;
             } else if *station != st {
                 cost.error(STR_ERROR_ADJOINS_MORE_THAN_ONE_EXISTING);
@@ -2031,11 +2031,11 @@ impl Ctx<'_> {
         if !self.first_and_last_tile_valid(tile_org, u16::from(w_org), u16::from(h_org)) {
             return crate::command_func::cmd_error(cost);
         }
-        let reuse = station_to_join != StationID::NEW;
+        let reuse = station_to_join != StationID::NEW_STATION;
         if !reuse {
-            station_to_join = StationID::INVALID;
+            station_to_join = StationID::Invalid;
         }
-        let distant_join = station_to_join != StationID::INVALID;
+        let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
@@ -2052,7 +2052,7 @@ impl Ctx<'_> {
             h: u16::from(h_org),
         };
         /* Make sure the area below consists of clear tiles. (OR tiles belonging to a certain rail station) */
-        let mut est = StationID::INVALID;
+        let mut est = StationID::Invalid;
         let mut affected_vehicles = Vec::new();
         /* Add construction and clearing expenses. */
         self.calculate_rail_station_cost(RailStationCost {
@@ -2096,7 +2096,7 @@ impl Ctx<'_> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        if !st.is_null() && self.s.rail_area(st).tile != TileIndex::INVALID {
+        if !st.is_null() && self.s.rail_area(st).tile != TileIndex::INVALID_TILE {
             new_location = self.can_expand_rail_station(ret, st, new_location);
             if !ret.ok() {
                 return cost.take(ret);
@@ -2140,7 +2140,7 @@ impl Ctx<'_> {
                         0,
                         statspec,
                         std::ptr::null_mut(),
-                        TileIndex::INVALID,
+                        TileIndex::INVALID_TILE,
                         crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                     );
                     if callback != CALLBACK_FAILED && u8::try_from(callback).is_ok() {
@@ -2178,7 +2178,7 @@ impl Ctx<'_> {
                     0,
                     statspec,
                     std::ptr::null_mut(),
-                    TileIndex::INVALID,
+                    TileIndex::INVALID_TILE,
                     crate::newgrf_spritegroup::RegisterSpan::EMPTY,
                 );
                 if cb_res != CALLBACK_FAILED
@@ -2567,7 +2567,7 @@ impl Ctx<'_> {
             if st.is_null() {
                 continue;
             }
-            if CompanyID::from_base((self.shared.current_company)()) != CompanyID::WATER {
+            if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
                 unsafe {
                     self.command.ownership(
                         ret.0,
@@ -2618,7 +2618,7 @@ impl Ctx<'_> {
             (self.s.set_train_area)(st, train_station);
             self.update_station_sign_coord(st);
             /* if we deleted the whole station, delete the train facility. */
-            if train_station.tile == TileIndex::INVALID {
+            if train_station.tile == TileIndex::INVALID_TILE {
                 (self.s.reset_facilities)(
                     st,
                     StationFacilities::from_element(StationFacility::Train).base(),
@@ -2672,7 +2672,7 @@ impl Ctx<'_> {
         }
         /* Do all station specific functions here. */
         for st in affected_stations {
-            if self.s.rail_area(st).tile == TileIndex::INVALID {
+            if self.s.rail_area(st).tile == TileIndex::INVALID_TILE {
                 (self.s.facility_widget)(st, StationType::Rail.to_underlying());
             }
             (self.world().mark_tiles)(st, false);
@@ -2692,7 +2692,7 @@ impl Ctx<'_> {
         waypoint: bool,
     ) {
         /* Current company owns the station? */
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::WATER {
+        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -2746,7 +2746,7 @@ impl Ctx<'_> {
         waypoint: bool,
     ) {
         /* if there is flooding, remove platforms tile by tile */
-        if CompanyID::from_base((self.shared.current_company)()) == CompanyID::WATER {
+        if CompanyID::from_base((self.shared.current_company)()) == CompanyID::OWNER_WATER {
             return self.nested(
                 cost,
                 tile,
@@ -2926,11 +2926,11 @@ impl Ctx<'_> {
         let road_rt = world.get_road_type(cur_tile, RoadTramType::RTT_ROAD);
         if road_rt != RoadType::INVALID_ROADTYPE {
             let road_owner = world.get_road_owner(cur_tile, RoadTramType::RTT_ROAD);
-            if road_owner == CompanyID::TOWN {
+            if road_owner == CompanyID::OWNER_TOWN {
                 if !(self.s.stop_on_town_road)() {
                     return cost.error(STR_ERROR_DRIVE_THROUGH_ON_TOWN_ROAD);
                 }
-            } else if !(self.s.stop_on_competitor_road)() && road_owner != CompanyID::NONE {
+            } else if !(self.s.stop_on_competitor_road)() && road_owner != CompanyID::OWNER_NONE {
                 unsafe {
                     self.command
                         .ownership(ret.0, road_owner, TileIndex::from_base(0));
@@ -2950,8 +2950,8 @@ impl Ctx<'_> {
                 return cost.error(STR_ERROR_NO_SUITABLE_ROAD);
             }
             if world.get_disallowed_road_directions(cur_tile) != DisallowedRoadDirections::DRD_NONE
-                && road_owner != CompanyID::TOWN
-                && road_owner != CompanyID::NONE
+                && road_owner != CompanyID::OWNER_TOWN
+                && road_owner != CompanyID::OWNER_NONE
             {
                 unsafe {
                     self.command
@@ -3072,7 +3072,7 @@ impl Ctx<'_> {
                 return cost.error(STR_ERROR_DRIVE_THROUGH_DIRECTION);
             }
             let st = world.get_station_index(cur_tile);
-            if *station == StationID::INVALID {
+            if *station == StationID::Invalid {
                 *station = st;
             } else if *station != st {
                 cost.error(STR_ERROR_ADJOINS_MORE_THAN_ONE_EXISTING);
@@ -3306,11 +3306,11 @@ impl Ctx<'_> {
         {
             return crate::command_func::cmd_error(cost);
         }
-        let reuse = station_to_join != StationID::NEW;
+        let reuse = station_to_join != StationID::NEW_STATION;
         if !reuse {
-            station_to_join = StationID::INVALID;
+            station_to_join = StationID::Invalid;
         }
-        let distant_join = station_to_join != StationID::INVALID;
+        let distant_join = station_to_join != StationID::Invalid;
         /* Check if the given station class is valid */
         if u32::from(spec_class.to_underlying()) >= RoadStopClass::get_class_count() {
             return crate::command_func::cmd_error(cost);
@@ -3377,7 +3377,7 @@ impl Ctx<'_> {
         } else {
             crate::newgrf_roadstop::get_build_cost(roadstopspec, price)
         };
-        let mut est = StationID::INVALID;
+        let mut est = StationID::Invalid;
         self.calculate_road_stop_cost(RoadStopCost {
             cost,
             ret,
@@ -3443,7 +3443,7 @@ impl Ctx<'_> {
                     param2: 0,
                     roadstopspec,
                     st: std::ptr::null_mut(),
-                    tile: TileIndex::INVALID,
+                    tile: TileIndex::INVALID_TILE,
                     roadtype: rt,
                     r#type: station_type,
                     view: 0,
@@ -3594,7 +3594,7 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let world = crate::map_func::World::new(self.shared);
         let st = self.full_station(world.get_station_index(tile));
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::WATER {
+        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -3764,7 +3764,7 @@ impl Ctx<'_> {
         let road_world = crate::map_func::World::new(self.shared);
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_ROAD_TILE);
         let wp = self.waypoint(road_world.get_station_index(tile));
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::WATER {
+        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -3819,7 +3819,7 @@ impl Ctx<'_> {
                 (self.s.set_road_waypoint_area)(wp, road_waypoint_area);
                 self.update_station_sign_coord(wp);
                 /* if we deleted the whole waypoint, delete the road facility. */
-                if road_waypoint_area.tile == TileIndex::INVALID {
+                if road_waypoint_area.tile == TileIndex::INVALID_TILE {
                     (self.s.reset_facilities)(
                         wp,
                         (StationFacilities::from_element(StationFacility::BusStop)
@@ -3869,7 +3869,7 @@ impl Ctx<'_> {
             /* Save information on to-be-restored roads before the stop is removed. */
             let mut road_bits = RoadBits::ROAD_NONE;
             let mut road_type = [RoadType::INVALID_ROADTYPE; 2];
-            let mut road_owner = [CompanyID::NONE; 2];
+            let mut road_owner = [CompanyID::OWNER_NONE; 2];
             if world.is_drive_through_stop_tile(cur_tile) {
                 for rtt in [RoadTramType::RTT_ROAD, RoadTramType::RTT_TRAM] {
                     let i = usize::from(rtt.to_underlying());
@@ -4298,7 +4298,7 @@ impl Ctx<'_> {
             if st.is_null() {
                 continue;
             }
-            if TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID
+            if TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID_TILE
                 && (self.s.airport_type)(st) != AirportTypes::AT_OILRIG.to_underlying()
             {
                 let (nearest, dist) =
@@ -4426,11 +4426,11 @@ impl Ctx<'_> {
             allow_adjacent,
         } = args;
         crate::witness::hit(crate::witness::STATION_CMD_BUILD_AIRPORT);
-        let reuse = station_to_join != StationID::NEW;
+        let reuse = station_to_join != StationID::NEW_STATION;
         if !reuse {
-            station_to_join = StationID::INVALID;
+            station_to_join = StationID::Invalid;
         }
-        let distant_join = station_to_join != StationID::INVALID;
+        let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
@@ -4521,7 +4521,7 @@ impl Ctx<'_> {
         }
         let mut st = self.find_joining_base_station(JoiningStation {
             out: ret,
-            existing_station: StationID::INVALID,
+            existing_station: StationID::Invalid,
             station_to_join,
             adjacent: allow_adjacent,
             ta: airport_area,
@@ -4548,7 +4548,9 @@ impl Ctx<'_> {
         if !ret.ok() {
             return cost.take(ret);
         }
-        if !st.is_null() && TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID {
+        if !st.is_null()
+            && TileIndex::from_base((self.s.airport_tile)(st)) != TileIndex::INVALID_TILE
+        {
             return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_AIRPORT);
         }
         for _ in self.airport_tiles(spec, layout, tile) {
@@ -4594,7 +4596,7 @@ impl Ctx<'_> {
         crate::witness::hit(crate::witness::STATION_CMD_REMOVE_AIRPORT);
         let world = crate::map_func::World::new(self.shared);
         let st = self.full_station(world.get_station_index(tile));
-        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::WATER {
+        if CompanyID::from_base((self.shared.current_company)()) != CompanyID::OWNER_WATER {
             unsafe {
                 self.command.ownership(
                     cost.0,
@@ -4717,7 +4719,7 @@ pub unsafe extern "C" fn openttd_rust_station_airport_nearest(
         }
         started = true;
         let tile = TileIndex::from_base((c.s.iterator_tile)(iterator));
-        if tile == TileIndex::INVALID {
+        if tile == TileIndex::INVALID_TILE {
             None
         } else {
             Some(tile)
@@ -4858,7 +4860,7 @@ impl Ctx<'_> {
         } else {
             (self.s.industry_area)(industry)
         };
-        if area.tile == TileIndex::INVALID {
+        if area.tile == TileIndex::INVALID_TILE {
             return;
         }
         let map = self.map();
@@ -5007,11 +5009,11 @@ impl Ctx<'_> {
         } = args;
         crate::witness::hit(crate::witness::STATION_CMD_BUILD_DOCK);
         let world = crate::map_func::World::new(self.shared);
-        let reuse = station_to_join != StationID::NEW;
+        let reuse = station_to_join != StationID::NEW_STATION;
         if !reuse {
-            station_to_join = StationID::INVALID;
+            station_to_join = StationID::Invalid;
         }
-        let distant_join = station_to_join != StationID::INVALID;
+        let distant_join = station_to_join != StationID::Invalid;
         if distant_join
             && (!(self.s.distant_join)() || self.full_station(station_to_join).is_null())
         {
@@ -5084,7 +5086,7 @@ impl Ctx<'_> {
         /* middle */
         let mut st = self.find_joining_base_station(JoiningStation {
             out: ret,
-            existing_station: StationID::INVALID,
+            existing_station: StationID::Invalid,
             station_to_join,
             adjacent,
             ta: dock_area,
@@ -5141,7 +5143,7 @@ impl Ctx<'_> {
                 return tile;
             }
         }
-        TileIndex::INVALID
+        TileIndex::INVALID_TILE
     }
     /// `RemoveDock`'s update of all ships going to the station's removed dock.
     fn update_ships_for_removed_dock(&self, st: *mut BaseStation) {
@@ -5200,7 +5202,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(cost);
         }
         let tile1 = self.find_dock_land_part(tile);
-        if tile1 == TileIndex::INVALID {
+        if tile1 == TileIndex::INVALID_TILE {
             return crate::command_func::cmd_error(cost);
         }
         let tile2 = tile1
@@ -5235,11 +5237,11 @@ impl Ctx<'_> {
                 });
             (self.s.set_ship_area)(st, ship_station);
             self.update_station_docking_tiles(st);
-            if ship_station.tile == TileIndex::INVALID {
+            if ship_station.tile == TileIndex::INVALID_TILE {
                 (self.s.set_ship_area)(
                     st,
                     TileArea {
-                        tile: TileIndex::INVALID,
+                        tile: TileIndex::INVALID_TILE,
                         w: 0,
                         h: 0,
                     },
@@ -5302,7 +5304,7 @@ impl Ctx<'_> {
                 .get_water_class(tile)
                 .to_underlying(),
         );
-        (self.s.set_station_owner)(st, CompanyID::NONE.base());
+        (self.s.set_station_owner)(st, CompanyID::OWNER_NONE.base());
         (self.s.set_airport_kind_rotation)(
             st,
             AirportTypes::AT_OILRIG.to_underlying(),
@@ -5357,7 +5359,7 @@ impl Ctx<'_> {
                 &*(self.shared.water_services)(),
                 &*self.s.restoration,
                 tile,
-                CompanyID::NONE,
+                CompanyID::OWNER_NONE,
             );
         }
         /* The oil rig station is not supposed to be shared with anything else */
@@ -5385,7 +5387,7 @@ impl Ctx<'_> {
         // links.
         let orders = unsafe { &*self.links().vehicle_resolver }.vehicle.orders();
         // `OrderList::Iterate()`: each ID below the pool's size, which is at most `End()`.
-        for id in (OrderListID::BEGIN.base()..OrderListID::END.base())
+        for id in (OrderListID::Begin.base()..OrderListID::End.base())
             .take((self.links().order_pool_size)())
             .map(OrderListID::from_base)
         {
@@ -5599,12 +5601,12 @@ impl Ctx<'_> {
     fn can_remove_road_with_stop(&self, cost: Cost<'_>, tile: TileIndex, flags: DoCommandFlags) {
         let road_world = crate::map_func::World::new(self.shared);
         /* Water flooding can always clear road stops. */
-        if CompanyID::from_base((self.shared.current_company)()) == CompanyID::WATER {
+        if CompanyID::from_base((self.shared.current_company)()) == CompanyID::OWNER_WATER {
             return cost.zero();
         }
         if road_world.get_road_type(tile, RoadTramType::RTT_TRAM) != RoadType::INVALID_ROADTYPE {
             let tram_owner = road_world.get_road_owner(tile, RoadTramType::RTT_TRAM);
-            if tram_owner != CompanyID::NONE {
+            if tram_owner != CompanyID::OWNER_NONE {
                 unsafe {
                     self.command
                         .ownership(cost.0, tram_owner, TileIndex::from_base(0));
@@ -5616,7 +5618,7 @@ impl Ctx<'_> {
         }
         if road_world.get_road_type(tile, RoadTramType::RTT_ROAD) != RoadType::INVALID_ROADTYPE {
             let road_owner = road_world.get_road_owner(tile, RoadTramType::RTT_ROAD);
-            if road_owner == CompanyID::TOWN {
+            if road_owner == CompanyID::OWNER_TOWN {
                 let bits = crate::road_map::get_any_road_bits(
                     self.shared,
                     tile,
@@ -5631,7 +5633,7 @@ impl Ctx<'_> {
                     crate::road_cmd::CheckAllowRemoveRoad {
                         tile,
                         remove: bits,
-                        owner: CompanyID::TOWN,
+                        owner: CompanyID::OWNER_TOWN,
                         rtt: RoadTramType::RTT_ROAD,
                         town_check: true,
                     },
@@ -5639,7 +5641,7 @@ impl Ctx<'_> {
                 if !cost.ok() {
                     return;
                 }
-            } else if road_owner != CompanyID::NONE {
+            } else if road_owner != CompanyID::OWNER_NONE {
                 unsafe {
                     self.command
                         .ownership(cost.0, road_owner, TileIndex::from_base(0));
@@ -5828,7 +5830,7 @@ impl Ctx<'_> {
                                 2_u32.wrapping_neg(),
                             );
                         };
-                        if new_owner != CompanyID::INVALID {
+                        if new_owner != Owner::INVALID_OWNER {
                             unsafe {
                                 CompanyInfrastructure::add_road(
                                     {
@@ -5847,8 +5849,8 @@ impl Ctx<'_> {
                     (self.shared.set_road_owner)(
                         tile.base(),
                         u8::from(rtt.to_underlying()),
-                        if new_owner == CompanyID::INVALID {
-                            CompanyID::NONE.base()
+                        if new_owner == Owner::INVALID_OWNER {
+                            CompanyID::OWNER_NONE.base()
                         } else {
                             new_owner.base()
                         },
@@ -5859,7 +5861,7 @@ impl Ctx<'_> {
         if !crate::tile_map::is_tile_owner(self.shared, tile, old_owner) {
             return;
         }
-        if new_owner != CompanyID::INVALID {
+        if new_owner != Owner::INVALID_OWNER {
             /* Update company infrastructure counts. Only do it here
              * if the new owner is valid as otherwise the clear
              * command will do it for us. No need to dirty windows
@@ -5938,7 +5940,7 @@ impl Ctx<'_> {
             if (world.is_tile_type(tile, TileType::MP_WATER) || world.is_buoy_tile(tile))
                 && world.is_tile_owner(tile, old_owner)
             {
-                (self.shared.set_tile_owner)(tile.base(), CompanyID::NONE.base());
+                (self.shared.set_tile_owner)(tile.base(), CompanyID::OWNER_NONE.base());
             }
         }
     }

@@ -225,13 +225,17 @@ impl OrderDepotActionFlags {
 pub struct OrderListID(u16);
 crate::strong_typedef_type::impl_base!(OrderListID, u16);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (order_type.h)"
+)]
 impl OrderListID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(65535);
+    pub const Invalid: Self = Self(65535);
 }
 
 /// Native `DestinationID`: the station or depot an order heads for, retaining

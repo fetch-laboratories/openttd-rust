@@ -274,7 +274,7 @@ impl Default for SimulationFields {
     fn default() -> Self {
         Self {
             valid_history: 0,
-            xy: TileIndex::INVALID.base(),
+            xy: TileIndex::INVALID_TILE.base(),
             num_houses: 0,
             population: 0,
             radius: [0; NUM_HOUSE_ZONES as usize],
@@ -286,7 +286,7 @@ impl Default for SimulationFields {
             statues: 0,
             have_ratings: 0,
             unwanted: [0; MAX_COMPANIES as usize],
-            exclusivity: CompanyID::INVALID.base(),
+            exclusivity: CompanyID::Invalid.base(),
             exclusive_counter: 0,
             larger_town: false,
             layout: 0,
@@ -546,11 +546,11 @@ unsafe fn change_population(
         false,
     );
 }
-/// `Town::Iterate()`: the valid towns in pool order from `TownID::BEGIN`. `next(from)`
+/// `Town::Iterate()`: the valid towns in pool order from `TownID::Begin`. `next(from)`
 /// is the pool's next valid index at or after `from`, or `u32::MAX` past the end; it is
 /// called only when the iteration advances, after the previous town's visit.
 pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = TownID> {
-    let mut from = Some(u32::from(TownID::BEGIN.base()));
+    let mut from = Some(u32::from(TownID::Begin.base()));
     std::iter::from_fn(move || {
         let id = next(from?);
         if id == u32::MAX {
@@ -563,7 +563,7 @@ pub(crate) fn iterate(mut next: impl FnMut(u32) -> u32) -> impl Iterator<Item = 
 }
 /// `Town::Iterate()` over a lookup that resolves each town, ending at a null shell.
 pub(crate) fn iterate_refs(mut next: impl FnMut(u32) -> TownRef) -> impl Iterator<Item = TownRef> {
-    let mut from = Some(u32::from(TownID::BEGIN.base()));
+    let mut from = Some(u32::from(TownID::Begin.base()));
     std::iter::from_fn(move || {
         let town = next(from?);
         if town.shell.is_null() {
@@ -2492,11 +2492,11 @@ impl Engine<'_> {
                 && world.has_tile_road_type(tile, RoadTramType::RTT_ROAD)
             {
                 /* Don't allow building over roads of other cities */
-                if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::TOWN)
+                if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_TOWN)
                     && TownID::from_base((self.services.town_index)(tile.base())) != t
                 {
                     return false;
-                } else if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::NONE)
+                } else if world.is_road_owner(tile, RoadTramType::RTT_ROAD, Owner::OWNER_NONE)
                     && (self.leaves.environment.editor)()
                 {
                     /* If we are in the SE, and this road-piece has no town owner yet, it just found an
@@ -2548,7 +2548,7 @@ impl Engine<'_> {
         // Ordinary shared commands are noexcept; restore the original company on each return.
         // The exchange service carries the saved `CompanyID` in its base integer.
         let cur_company = CompanyID::from_base((self.leaves.exchange_company)(u32::from(
-            Owner::TOWN.base(),
+            Owner::OWNER_TOWN.base(),
         )) as u8);
         let mut tile = self.xy(); // The tile we are working with ATM
 
@@ -3222,13 +3222,13 @@ impl Engine<'_> {
         if state.simulation.exclusive_counter != 0 {
             state.simulation.exclusive_counter -= 1;
             if state.simulation.exclusive_counter == 0 {
-                state.simulation.exclusivity = CompanyID::INVALID.base();
+                state.simulation.exclusivity = CompanyID::Invalid.base();
             }
         }
         /* Check for active failed bribe cooloff periods and decrement them. */
         // Company traversal is external, so this borrow ends before it.
         let mut company = (self.services.next_company)(0);
-        while company != CompanyID::INVALID.base() {
+        while company != CompanyID::Invalid.base() {
             // SAFETY: Live canonical owner; no reference spans the next pool callback.
             unsafe {
                 let unwanted = &mut (*self.owner).simulation.unwanted[usize::from(company)];
@@ -3265,7 +3265,7 @@ impl Engine<'_> {
     fn update_town_rating(&self, t: TownID) {
         /* Increase company ratings if they're low */
         let mut company = (self.services.next_company)(0);
-        while company != CompanyID::INVALID.base() {
+        while company != CompanyID::Invalid.base() {
             // SAFETY: Immediate field update; borrow ends before pool traversal.
             unsafe {
                 let rating = &mut (*self.owner).simulation.ratings[usize::from(company)];

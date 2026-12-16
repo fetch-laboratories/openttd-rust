@@ -38,7 +38,7 @@ pub(crate) fn from_script_company_id(company: CompanyID) -> crate::company_type:
     native_check!(company != CompanyID::COMPANY_SELF && company != CompanyID::COMPANY_SPECTATOR);
 
     if company == CompanyID::COMPANY_INVALID {
-        return crate::company_type::CompanyID::INVALID;
+        return crate::company_type::CompanyID::Invalid;
     }
     crate::company_type::CompanyID::from_base(company.0 as u8)
 }
@@ -46,7 +46,7 @@ pub(crate) fn from_script_company_id(company: CompanyID) -> crate::company_type:
 /// `ScriptCompany::ToScriptCompanyID`: internal helper to convert from the game's internal
 /// company to the script's company.
 pub(crate) fn to_script_company_id(company: crate::company_type::CompanyID) -> CompanyID {
-    if company == crate::company_type::CompanyID::INVALID {
+    if company == crate::company_type::CompanyID::Invalid {
         return CompanyID::COMPANY_INVALID;
     }
     CompanyID(i32::from(company.base()))

@@ -138,7 +138,7 @@ impl Default for Lifecycle {
             duration_phase_2: 0,
             duration_phase_3: 0,
             flags: 0,
-            preview_company: CompanyID::INVALID.base(),
+            preview_company: CompanyID::Invalid.base(),
             preview_wait: 0,
             name: NativeVec::new(),
             info: records::EngineInfo::default(),
@@ -148,7 +148,7 @@ impl Default for Lifecycle {
             r#type: VehicleType::VEH_INVALID,
             list_position: 0,
             display_flags: crate::engine_type::EngineDisplayFlags::EMPTY.base(),
-            display_last_variant: EngineID::INVALID.base(),
+            display_last_variant: EngineID::Invalid.base(),
             bindings: bindings::Bindings::default(),
         }
     }
@@ -299,7 +299,7 @@ pub(crate) fn is_enabled(s: &Services, e: EngineRef) -> bool {
 /// `Engine::GetDisplayVariant`: get the last display variant for an engine.
 fn get_display_variant(s: &Services, e: EngineRef) -> EngineRef {
     let display_last_variant = e.display_last_variant();
-    if display_last_variant == index(s.capabilities, e) || display_last_variant == EngineID::INVALID
+    if display_last_variant == index(s.capabilities, e) || display_last_variant == EngineID::Invalid
     {
         return e;
     }
@@ -323,7 +323,7 @@ pub(crate) fn is_variant_hidden(s: &Services, e: EngineRef, c: CompanyID) -> boo
      * the last display variant rather than the actual parent variant. */
     let mut re = e;
     let mut ve = get_display_variant(s, re);
-    while !ve.is_hidden(c) && re.info().variant_id() != EngineID::INVALID {
+    while !ve.is_hidden(c) && re.info().variant_id() != EngineID::Invalid {
         re = get(s.capabilities, re.info().variant_id());
         ve = get_display_variant(s, re);
     }
@@ -343,7 +343,7 @@ fn is_wagon(s: &Services, index: EngineID) -> bool {
 fn clear_last_variant(s: &Services, engine_id: EngineID, r#type: VehicleType) {
     for e in iterate_type(s.capabilities, r#type) {
         if e.display_last_variant() == engine_id {
-            e.set_display_last_variant(EngineID::INVALID);
+            e.set_display_last_variant(EngineID::Invalid);
         }
     }
 }
@@ -359,7 +359,7 @@ fn clear_last_variant(s: &Services, engine_id: EngineID, r#type: VehicleType) {
 pub(crate) fn calc_engine_reliability(s: &Services, e: EngineRef, new_month: bool) {
     /* Get source engine for reliability age. This is normally our engine unless variant reliability syncing is requested. */
     let mut re = e;
-    while re.info().variant_id() != EngineID::INVALID
+    while re.info().variant_id() != EngineID::Invalid
         && re
             .info()
             .extra_flags()
@@ -543,7 +543,7 @@ pub(crate) fn startup_one_engine(s: &Services, e: EngineRef, aging_ymd: YearMont
 
     /* Get parent variant index for syncing reliability via random seed. */
     let mut re = e;
-    while re.info().variant_id() != EngineID::INVALID
+    while re.info().variant_id() != EngineID::Invalid
         && re
             .info()
             .extra_flags()
@@ -708,7 +708,7 @@ fn accept_engine_preview(s: &Services, eid: EngineID, company: CompanyID, recurs
     });
     let e = get(s.capabilities, eid);
 
-    e.set_preview_company(CompanyID::INVALID);
+    e.set_preview_company(CompanyID::Invalid);
     e.set_preview_asked(*e.preview_asked().set_all());
 
     enable_engine_for_company(s, eid, company);
@@ -743,7 +743,7 @@ fn accept_engine_preview(s: &Services, eid: EngineID, company: CompanyID, recurs
     reason = "field-sized loads of the visited company's finance record"
 )]
 fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
-    let mut best_company = CompanyID::INVALID;
+    let mut best_company = CompanyID::Invalid;
 
     /* For trains the cargomask has no useful meaning, since you can attach other wagons */
     let cargomask = if e.r#type() == VehicleType::VEH_TRAIN {
@@ -834,16 +834,16 @@ pub(crate) fn calendar_engines_daily(s: &Services) {
     for e in iterate(s.capabilities) {
         let i = index(s.capabilities, e);
         if e.flags().test(EngineFlag::ExclusivePreview) {
-            if e.preview_company() != CompanyID::INVALID {
+            if e.preview_company() != CompanyID::Invalid {
                 e.set_preview_wait(e.preview_wait().wrapping_sub(1));
                 if e.preview_wait() == 0 {
                     close_window_by_id(WindowClass::WC_ENGINE_PREVIEW, engine_window(i), true, 0);
-                    e.set_preview_company(CompanyID::INVALID);
+                    e.set_preview_company(CompanyID::Invalid);
                 }
             } else if e.preview_asked().count() < u32::from(MAX_COMPANIES) {
                 e.set_preview_company(get_preview_company(s, e));
 
-                if e.preview_company() == CompanyID::INVALID {
+                if e.preview_company() == CompanyID::Invalid {
                     e.set_preview_asked(*e.preview_asked().set_all());
                     continue;
                 }
@@ -957,7 +957,7 @@ fn cmd_engine_ctrl(s: &Services, out: Cost<'_>, flags: DoCommandFlags, cmd: CmdE
         company_id,
         allow,
     } = cmd;
-    if CompanyID::from_base((s.shared().current_company)()) != CompanyID::DEITY {
+    if CompanyID::from_base((s.shared().current_company)()) != CompanyID::OWNER_DEITY {
         return crate::command_func::cmd_error(out);
     }
 
@@ -1055,7 +1055,7 @@ fn new_vehicle_available(s: &Services, e: EngineRef) {
 
     /* Only broadcast event if AIs are able to build this vehicle type. */
     if !is_vehicle_type_disabled(s, e.r#type(), true) {
-        crate::ai::broadcast_new_event(&ScriptEvent::engine_available(index), CompanyID::INVALID);
+        crate::ai::broadcast_new_event(&ScriptEvent::engine_available(index), CompanyID::Invalid);
     }
 
     /* Only provide the "New Vehicle available" news paper entry, if engine can be built. */
@@ -1146,7 +1146,7 @@ pub(crate) fn calendar_engines_monthly_loop(s: &Services) {
 
                 /* Show preview dialog to one of the companies. */
                 e.set_flags(e.flags() | EngineFlags::from_element(EngineFlag::ExclusivePreview));
-                e.set_preview_company(CompanyID::INVALID);
+                e.set_preview_company(CompanyID::Invalid);
                 e.set_preview_asked(CompanyMask::default());
             }
         }
@@ -1235,7 +1235,7 @@ pub(crate) fn is_engine_buildable(
     }
 
     /* check if it's available ... */
-    if company == CompanyID::DEITY {
+    if company == CompanyID::OWNER_DEITY {
         /* ... for any company (preview does not count) */
         if !e.flags().test(EngineFlag::Available) || e.company_avail().none() {
             return false;
@@ -1251,7 +1251,7 @@ pub(crate) fn is_engine_buildable(
         return false;
     }
 
-    if r#type == VehicleType::VEH_TRAIN && company != CompanyID::DEITY {
+    if r#type == VehicleType::VEH_TRAIN && company != CompanyID::OWNER_DEITY {
         /* Check if the rail type is available to this company */
         let c = company_get(s, company);
         if !get_all_compatible_rail_types(s.shared(), e.rail_veh_info().railtypes()).any_of((s
@@ -1262,7 +1262,7 @@ pub(crate) fn is_engine_buildable(
             return false;
         }
     }
-    if r#type == VehicleType::VEH_ROAD && company != CompanyID::DEITY {
+    if r#type == VehicleType::VEH_ROAD && company != CompanyID::OWNER_DEITY {
         /* Check if the road type is available to this company */
         let c = company_get(s, company);
         if !get_road_type_info(s.types, e.road_veh_info().roadtype())
@@ -1312,7 +1312,7 @@ pub(crate) fn check_engines(s: &Services) {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     } else {
         show_error_message(
@@ -1322,7 +1322,7 @@ pub(crate) fn check_engines(s: &Services) {
             0,
             0,
             &EncodedString::default(),
-            CompanyID::INVALID,
+            CompanyID::Invalid,
         );
     }
 }

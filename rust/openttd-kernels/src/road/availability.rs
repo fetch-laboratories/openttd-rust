@@ -33,8 +33,8 @@ pub extern "C" fn openttd_rust_has_road_type(s: &Services, company: u8, rt: u8) 
 /// `HasRoadTypeAvail`: finds out, whether given company has a given `RoadType` available for
 /// construction.
 pub fn has_road_type_avail(s: &Services, company: CompanyID, roadtype: RoadType) -> bool {
-    if company == Owner::DEITY
-        || company == Owner::TOWN
+    if company == Owner::OWNER_DEITY
+        || company == Owner::OWNER_TOWN
         || (s.environment().editor)()
         || crate::genworld::generating()
     {

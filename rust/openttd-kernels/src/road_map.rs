@@ -241,7 +241,7 @@ pub(crate) fn has_tile_road_type(
 #[inline(never)]
 fn has_town_owned_road_asserted(world: &World<'_>, t: TileIndex) -> bool {
     world.has_tile_road_type(t, RoadTramType::RTT_ROAD)
-        && world.is_road_owner(t, RoadTramType::RTT_ROAD, Owner::TOWN)
+        && world.is_road_owner(t, RoadTramType::RTT_ROAD, Owner::OWNER_TOWN)
 }
 
 impl World<'_> {
@@ -393,7 +393,11 @@ impl World<'_> {
         /* Trams don't need OWNER_TOWN, and remapping OWNER_NONE
          * to OWNER_TOWN makes it use one bit less */
         let o = CompanyID::from_base(gb_u8(Self::byte(self.types.m3(t)), 4, 4));
-        if o == Owner::TOWN { Owner::NONE } else { o }
+        if o == Owner::OWNER_TOWN {
+            Owner::OWNER_NONE
+        } else {
+            o
+        }
     }
 
     /// `IsRoadOwner`: check if a specific road type is owned by an owner. Requires
@@ -431,7 +435,7 @@ impl World<'_> {
             } else {
                 fields.m7()
             };
-            return road_owner_of(owner) == Owner::TOWN;
+            return road_owner_of(owner) == Owner::OWNER_TOWN;
         }
         has_town_owned_road_asserted(self, t)
     }
@@ -851,18 +855,18 @@ mod crossing_tests {
             m5,
         };
         let base: Box<[BaseTileLayout]> = Box::new([
-            tile(Owner::TOWN.base(), 0, 0),
+            tile(Owner::OWNER_TOWN.base(), 0, 0),
             tile(1, 0, 0),
-            tile(Owner::TOWN.base(), invalid, 0),
+            tile(Owner::OWNER_TOWN.base(), invalid, 0),
             tile(1, 0, crossing),
-            tile(Owner::TOWN.base(), 0, 0),
+            tile(Owner::OWNER_TOWN.base(), 0, 0),
         ]);
         // A crossing keeps its road owner in `m7`: tile 3's is the town's, under a company
         // owner in `m1`.
         let extended: Box<[ExtendedTileLayout]> = (0..5)
             .map(|t| ExtendedTileLayout {
                 m6: 0,
-                m7: if t == 3 { Owner::TOWN.base() } else { 1 },
+                m7: if t == 3 { Owner::OWNER_TOWN.base() } else { 1 },
                 m8: 0,
             })
             .collect();
@@ -891,7 +895,7 @@ mod crossing_tests {
         let padded = TileIndex::from_base(4);
         assert!(
             world.has_tile_road_type(padded, RoadTramType::RTT_ROAD)
-                && world.is_road_owner(padded, RoadTramType::RTT_ROAD, Owner::TOWN)
+                && world.is_road_owner(padded, RoadTramType::RTT_ROAD, Owner::OWNER_TOWN)
         );
         let original = take_checks();
         assert!(world.has_town_owned_road(padded));

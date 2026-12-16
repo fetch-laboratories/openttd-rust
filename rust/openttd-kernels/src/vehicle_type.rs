@@ -37,9 +37,13 @@ crate::enum_type::impl_increment!(VehicleType, u8);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleID(u32);
 crate::strong_typedef_type::impl_base!(VehicleID, u32);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (vehicle_type.h)"
+)]
 impl VehicleID {
     /// Native invalid sentinel.
-    pub const INVALID: Self = Self(0xFFFFF);
+    pub const Invalid: Self = Self(0xFFFFF);
 }
 
 impl VehicleType {
@@ -148,11 +152,15 @@ impl VehicleRandomTriggers {
     }
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (vehicle_type.h)"
+)]
 impl VehicleID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(1_044_480);
+    pub const End: Self = Self(1_044_480);
 }
 
 impl DepotCommandFlags {

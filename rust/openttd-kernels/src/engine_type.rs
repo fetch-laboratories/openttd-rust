@@ -69,9 +69,13 @@ pub struct NativeEngine {
 pub struct EngineID(u16);
 crate::strong_typedef_type::impl_base!(EngineID, u16);
 crate::enum_type::impl_increment!(EngineID, u16; increment);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (engine_type.h)"
+)]
 impl EngineID {
     /// Native invalid sentinel.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 
 /// Native `RailVehicleTypes : uint8_t`, with the same unrestricted byte domain.
@@ -241,11 +245,15 @@ impl EngineFlags {
     }
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (engine_type.h)"
+)]
 impl EngineID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
 }
 
 impl ExtraEngineFlags {

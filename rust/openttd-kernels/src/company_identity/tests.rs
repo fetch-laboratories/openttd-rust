@@ -256,7 +256,7 @@ fn news(effect: &News) {
             // A handle's company; a null `other` is the invalid company.
             let id = |c: *const OpenTTDCompany| {
                 if c.is_null() {
-                    usize::from(CompanyID::INVALID.base())
+                    usize::from(CompanyID::Invalid.base())
                 } else {
                     c.addr() - 1
                 }
@@ -743,7 +743,7 @@ fn generate_company_name_launches_an_ai_company() {
                 format!(
                     "CompanyNewsInformation {} 0 {}",
                     STR_NEWS_COMPANY_LAUNCH_TITLE.base(),
-                    CompanyID::INVALID.base()
+                    CompanyID::Invalid.base()
                 ),
                 "AddNewsItem".to_owned(),
             ]);
@@ -859,7 +859,7 @@ fn engine_livery_scheme_reads_the_cargo_classes_through_the_registry() {
             schemes.push(get_engine_livery_scheme(
                 &s,
                 EngineID::from_base(0),
-                EngineID::INVALID,
+                EngineID::Invalid,
                 None,
             ));
         }

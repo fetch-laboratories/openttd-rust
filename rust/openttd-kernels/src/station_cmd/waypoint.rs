@@ -169,7 +169,7 @@ impl Ctx<'_> {
             return crate::command_func::cmd_error(out);
         }
         let owner = CompanyID::from_base((self.world().station_owner)(wp));
-        if owner != CompanyID::NONE {
+        if owner != CompanyID::OWNER_NONE {
             unsafe {
                 self.command
                     .ownership(out.0, owner, TileIndex::from_base(0));
@@ -213,21 +213,21 @@ impl Ctx<'_> {
         let wp = self.waypoint(args.waypoint_id);
         if wp.is_null() {
             crate::command_func::cmd_error(out);
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         let owner = CompanyID::from_base((self.world().station_owner)(wp));
-        if owner != CompanyID::NONE {
+        if owner != CompanyID::OWNER_NONE {
             unsafe {
                 self.command
                     .ownership(out.0, owner, TileIndex::from_base(0));
             }
             if !out.ok() {
-                return StationID::INVALID;
+                return StationID::Invalid;
             }
         }
         if !self.rect_contains(wp, tile) {
             out.error(STR_ERROR_SITE_UNSUITABLE);
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         /* Check if the tile is the base tile of another station */
         let mut search = SignSearch {
@@ -240,7 +240,7 @@ impl Ctx<'_> {
         });
         if search.other {
             out.error(STR_ERROR_SITE_UNSUITABLE);
-            return StationID::INVALID;
+            return StationID::Invalid;
         }
         if flags.test(DoCommandFlag::Execute) {
             crate::station::spatial::station_move_sign(self.shared, wp, tile);
@@ -388,7 +388,7 @@ impl Ctx<'_> {
                 return self.auto_clear(out, tile); // get error message
             }
             let wp = world.get_station_index(tile);
-            if *waypoint == StationID::INVALID {
+            if *waypoint == StationID::Invalid {
                 *waypoint = wp;
             } else if *waypoint != wp {
                 return out.error(STR_ERROR_WAYPOINT_ADJOINS_MORE_THAN_ONE_EXISTING);
@@ -450,12 +450,12 @@ impl Ctx<'_> {
         {
             return None;
         }
-        let reuse = station_to_join != StationID::NEW;
+        let reuse = station_to_join != StationID::NEW_STATION;
         let mut station_to_join = station_to_join;
         if !reuse {
-            station_to_join = StationID::INVALID;
+            station_to_join = StationID::Invalid;
         }
-        let distant_join = station_to_join != StationID::INVALID;
+        let distant_join = station_to_join != StationID::Invalid;
         if distant_join && (!(self.s.distant_join)() || self.waypoint(station_to_join).is_null()) {
             return None;
         }
@@ -508,7 +508,7 @@ impl Ctx<'_> {
             }
         }
         /* Make sure the area below consists of clear tiles. (OR tiles belonging to a certain rail station) */
-        let mut est = StationID::INVALID;
+        let mut est = StationID::Invalid;
         let spec = StationClass::get(spec_class).get_spec(u32::from(args.spec_index));
         (self.s.waypoint_layout_init)(layout, spec, count);
         /* Check whether the tiles we're building on are valid rail or not. */
@@ -561,7 +561,7 @@ impl Ctx<'_> {
                 return cost.error(STR_ERROR_TOO_CLOSE_TO_ANOTHER_WAYPOINT);
             }
             /* Check if we want to expand an already existing waypoint. */
-            if self.s.rail_area(wp).tile != TileIndex::INVALID {
+            if self.s.rail_area(wp).tile != TileIndex::INVALID_TILE {
                 new_location = self.can_expand_rail_station(ret, wp, new_location);
                 if !ret.ok() {
                     return cost.take(ret);
@@ -716,7 +716,7 @@ impl Ctx<'_> {
             )
         };
         let ddir = crate::direction_func::axis_to_diag_dir(axis);
-        let mut est = StationID::INVALID;
+        let mut est = StationID::Invalid;
         self.calculate_road_stop_cost(RoadStopCost {
             cost,
             ret,
@@ -927,8 +927,12 @@ impl Ctx<'_> {
             return cost.error(STR_ERROR_SITE_UNSUITABLE);
         }
         /* Check if there is an already existing, deleted, waypoint close to us that we can reuse. */
-        let mut wp =
-            self.find_deleted_waypoint_close_to(tile, STR_SV_STNAME_BUOY, CompanyID::NONE, false);
+        let mut wp = self.find_deleted_waypoint_close_to(
+            tile,
+            STR_SV_STNAME_BUOY,
+            CompanyID::OWNER_NONE,
+            false,
+        );
         if wp.is_null() && !(self.s.waypoint_available)() {
             return cost.error(STR_ERROR_TOO_MANY_STATIONS_LOADING);
         }
@@ -963,7 +967,7 @@ impl Ctx<'_> {
             wp,
             StationFacilities::from_element(StationFacility::Dock).base(),
         );
-        (self.s.set_station_owner)(wp, CompanyID::NONE.base());
+        (self.s.set_station_owner)(wp, CompanyID::OWNER_NONE.base());
         (self.s.set_build_date)(wp, crate::timer_game_common::calendar_date().base());
         if (self.s.station_town)(wp).is_null() {
             (self.s.waypoint_default_name)(wp);

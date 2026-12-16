@@ -666,7 +666,7 @@ pub(crate) fn invalidate_water_region(regions: &mut Regions, s: &Services, tile:
             tile_index_diff_c_by_diag_dir(side),
             regions.size_y,
         );
-        if adjacent_tile == TileIndex::INVALID {
+        if adjacent_tile == TileIndex::INVALID_TILE {
             continue;
         }
         if get_water_region_index_for_tile(map, adjacent_tile)

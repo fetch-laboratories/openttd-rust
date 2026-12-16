@@ -834,14 +834,14 @@ pub(crate) unsafe fn clear_tile_industry(
     // in editor you can bulldoze industries
     // with magic_bulldozer cheat you can destroy industries
     // (area around OILRIG is water, so water shouldn't flood it
-    if (current_company() != Owner::WATER
+    if (current_company() != Owner::OWNER_WATER
         && !(generation.environment.editor)()
         && !unsafe {
             let commands = &*((*tiles.shared).station_commands)();
             ((*commands.authority).bulldozer)()
         })
         || flags.test(DoCommandFlag::Auto)
-        || (current_company() == Owner::WATER
+        || (current_company() == Owner::OWNER_WATER
             && (IndustryBehaviours::from_base(unsafe { (*indspec).behaviour })
                 .test(IndustryBehaviour::BuiltOnWater)
                 || has_bit(
@@ -865,7 +865,7 @@ pub(crate) unsafe fn clear_tile_industry(
                 .industry_id)(i.shell);
             crate::ai::broadcast_new_event(
                 &crate::script_event_types::ScriptEvent::industry_close(index),
-                CompanyID::INVALID,
+                CompanyID::Invalid,
             );
             crate::game::new_event(&crate::script_event_types::ScriptEvent::industry_close(
                 index,

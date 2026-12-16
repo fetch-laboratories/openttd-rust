@@ -74,7 +74,7 @@ fn check_max_height_level_refuses_below_the_highest_tile() {
             x: 0,
             y: 0,
             extra_msg: Vec::new(),
-            company: crate::company_type::CompanyID::INVALID.base(),
+            company: crate::company_type::CompanyID::Invalid.base(),
         }]
     );
     assert!(super::check_max_height_level(&s, 5));

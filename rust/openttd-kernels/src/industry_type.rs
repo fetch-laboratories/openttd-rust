@@ -17,9 +17,13 @@ pub const INDUSTRY_ORIGINAL_NUM_OUTPUTS: usize = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryID(u16);
 crate::strong_typedef_type::impl_base!(IndustryID, u16);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (industry_type.h)"
+)]
 impl IndustryID {
     /// Native invalid sentinel.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 
 /// Opaque native `Industry`; valid only while its native pool shell lives.
@@ -28,11 +32,15 @@ pub struct Industry {
     _private: [u8; 0],
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (industry_type.h)"
+)]
 impl IndustryID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
 }
 
 /// Native `IndustryType` (`industry_type.h`).

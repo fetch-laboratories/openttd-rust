@@ -94,8 +94,8 @@ pub(crate) unsafe fn cmd_build_road_vehicle(
     ));
     v.set_cargo_cap(u16::from(engine.road_veh_info().capacity()));
     v.set_refit_cap(0);
-    v.set_last_station_visited(StationID::INVALID);
-    v.set_last_loading_station(r.common.vehicles.visits(), StationID::INVALID);
+    v.set_last_station_visited(StationID::Invalid);
+    v.set_last_loading_station(r.common.vehicles.visits(), StationID::Invalid);
     v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
     v.set_reliability(r.common.vehicles, engine.reliability());
     v.set_reliability_spd_dec(
@@ -219,8 +219,8 @@ pub(crate) unsafe fn cmd_build_aircraft(
         u.set_cargo_cap(u16::from(avi.mail_capacity()));
     }
     (b.clear_name)(v_shell);
-    v.set_last_station_visited(StationID::INVALID);
-    v.set_last_loading_station(c.vehicles.visits(), StationID::INVALID);
+    v.set_last_station_visited(StationID::Invalid);
+    v.set_last_loading_station(c.vehicles.visits(), StationID::Invalid);
     v.set_engine_type(crate::engine_capabilities::index(r.capabilities, engine));
     let subtype = if avi.subtype() & AircraftSubTypeBits::AIR_CTOL.to_underlying() != 0 {
         AircraftSubType::AIR_AIRCRAFT.to_underlying()

@@ -20,14 +20,18 @@ pub struct BaseStation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StationID(u16);
 crate::strong_typedef_type::impl_base!(StationID, u16);
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (station_type.h)"
+)]
 impl StationID {
     /// Native invalid sentinel.
-    pub const INVALID: Self = Self(u16::MAX);
+    pub const Invalid: Self = Self(u16::MAX);
 }
 
 impl StationID {
     /// Native `NEW_STATION`.
-    pub const NEW: Self = Self(0xFFFD);
+    pub const NEW_STATION: Self = Self(0xFFFD);
 }
 
 /// Opaque native `Station`, distinct from its station/waypoint pool base.
@@ -298,18 +302,22 @@ impl AirportAnimationTriggers {
 pub struct RoadStopID(u16);
 crate::strong_typedef_type::impl_base!(RoadStopID, u16; base);
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (station_type.h)"
+)]
 impl RoadStopID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
     /// Native `PoolID::Invalid()`.
-    pub const INVALID: Self = Self(65535);
+    pub const Invalid: Self = Self(65535);
 }
 
 impl StationID {
     /// Join an adjacent station.
-    pub const ADJACENT: Self = Self(0xFFFE);
+    pub const ADJACENT_STATION: Self = Self(0xFFFE);
 }
 
 impl StationFacilities {
@@ -401,9 +409,13 @@ impl RoadStopType {
     pub const End: Self = Self(2);
 }
 
+#[allow(
+    non_upper_case_globals,
+    reason = "`PoolID::Begin`, `End` and `Invalid` (station_type.h)"
+)]
 impl StationID {
     /// Native `PoolID::Begin()`.
-    pub const BEGIN: Self = Self(0);
+    pub const Begin: Self = Self(0);
     /// Native `PoolID::End()`.
-    pub const END: Self = Self(64000);
+    pub const End: Self = Self(64000);
 }

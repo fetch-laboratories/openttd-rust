@@ -415,8 +415,8 @@ pub unsafe extern "C" fn openttd_rust_orderlist_delete(p: *mut List) {
 pub extern "C" fn openttd_rust_orderbackup_new() -> *mut Backup {
     Box::into_raw(Box::new(Backup {
         user: 0,
-        tile: TileIndex::INVALID.base(),
-        group: GroupID::INVALID.base(),
+        tile: TileIndex::INVALID_TILE.base(),
+        group: GroupID::Invalid.base(),
         clone: ptr::null(),
     }))
 }
@@ -764,40 +764,40 @@ impl ConsistRef {
         self.set_cur_real_order_index(src.cur_real_order_index());
         self.set_cur_implicit_order_index(src.cur_implicit_order_index());
 
-        if src.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED) {
-            self.set_vehicle_flags(self.vehicle_flags().set(VehicleFlag::TIMETABLE_STARTED));
+        if src.vehicle_flags().test(VehicleFlag::TimetableStarted) {
+            self.set_vehicle_flags(self.vehicle_flags().set(VehicleFlag::TimetableStarted));
         }
-        if src.vehicle_flags().test(VehicleFlag::AUTOFILL_TIMETABLE) {
-            self.set_vehicle_flags(self.vehicle_flags().set(VehicleFlag::AUTOFILL_TIMETABLE));
+        if src.vehicle_flags().test(VehicleFlag::AutofillTimetable) {
+            self.set_vehicle_flags(self.vehicle_flags().set(VehicleFlag::AutofillTimetable));
         }
         if src
             .vehicle_flags()
-            .test(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME)
+            .test(VehicleFlag::AutofillPreserveWaitTime)
         {
             self.set_vehicle_flags(
                 self.vehicle_flags()
-                    .set(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME),
+                    .set(VehicleFlag::AutofillPreserveWaitTime),
             );
         }
         if src
             .vehicle_flags()
-            .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+            .test(VehicleFlag::ServiceIntervalIsPercent)
             != self
                 .vehicle_flags()
-                .test(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT)
+                .test(VehicleFlag::ServiceIntervalIsPercent)
         {
             self.set_vehicle_flags(
                 self.vehicle_flags()
-                    .flip(VehicleFlag::SERVICE_INTERVAL_IS_PERCENT),
+                    .flip(VehicleFlag::ServiceIntervalIsPercent),
             );
         }
         if src
             .vehicle_flags()
-            .test(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM)
+            .test(VehicleFlag::ServiceIntervalIsCustom)
         {
             self.set_vehicle_flags(
                 self.vehicle_flags()
-                    .set(VehicleFlag::SERVICE_INTERVAL_IS_CUSTOM),
+                    .set(VehicleFlag::ServiceIntervalIsCustom),
             );
         }
     }
@@ -1699,7 +1699,7 @@ impl OrderListRef {
                 || order.is_type(OrderType::OT_GOTO_WAYPOINT)
             {
                 let bs = (s.base_station_get_if_valid)(order.destination().to_station_id().base());
-                if !bs.is_null() && base_station_owner(bs, s) == Owner::NONE {
+                if !bs.is_null() && base_station_owner(bs, s) == Owner::OWNER_NONE {
                     invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
                     break;
                 }
@@ -1871,7 +1871,7 @@ impl OrderListRef {
             || new_order.is_type(OrderType::OT_GOTO_WAYPOINT)
         {
             let bs = (s.shared().base_station)(new_order.destination().to_station_id().base());
-            if base_station_owner(bs, s) == Owner::NONE {
+            if base_station_owner(bs, s) == Owner::OWNER_NONE {
                 invalidate_window_classes_data(WindowClass::WC_STATION_LIST, 0, false);
             }
         }
@@ -2742,7 +2742,7 @@ fn order_goes_to_station(v: VehicleRef, o: OrderView<'_>) -> bool {
     o.is_type(OrderType::OT_GOTO_STATION)
         || (v.vehicle_type() == VehicleType::VEH_AIRCRAFT
             && o.is_type(OrderType::OT_GOTO_DEPOT)
-            && o.destination().to_station_id() != StationID::INVALID)
+            && o.destination().to_station_id() != StationID::Invalid)
 }
 
 /// `DeleteOrderWarnings`: delete all news items regarding defective orders about a vehicle.
@@ -2784,9 +2784,9 @@ pub(crate) fn get_location(
         }
         OrderType::OT_GOTO_DEPOT => {
             if order.destination()
-                == DestinationID::from_base(crate::depot_type::DepotID::INVALID.base())
+                == DestinationID::from_base(crate::depot_type::DepotID::Invalid.base())
             {
-                return TileIndex::INVALID;
+                return TileIndex::INVALID_TILE;
             }
             if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
                 crate::base_station_base::xy(
@@ -2800,7 +2800,7 @@ pub(crate) fn get_location(
                 depot_get_xy(order.destination().to_depot_id(), s)
             }
         }
-        _ => TileIndex::INVALID,
+        _ => TileIndex::INVALID_TILE,
     }
 }
 
@@ -2853,7 +2853,7 @@ pub(crate) fn get_order_distance(
 
     let prev_tile = get_location(orders(prev), v, true, s);
     let cur_tile = get_location(orders(cur), v, true, s);
-    if prev_tile == TileIndex::INVALID || cur_tile == TileIndex::INVALID {
+    if prev_tile == TileIndex::INVALID_TILE || cur_tile == TileIndex::INVALID_TILE {
         return 0;
     }
     let map = s.shared().map();
@@ -3248,7 +3248,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                             .airport_flags(crate::station_base::station_airport_get_fta(
                                 st, airports,
                             ))
-                            .test(crate::airport::AirportFTAClassFlag::SHORT_STRIP)
+                            .test(crate::airport::AirportFTAClassFlag::ShortStrip)
                         && !(s.shared().no_jetcrash)()
                         && message == StringID::INVALID_STRING_ID
                     {
@@ -3830,7 +3830,7 @@ pub(crate) fn process_orders(v: VehicleRef, s: &Leaves) -> bool {
             || v.dest_tile() != TileIndex::from_base(0))
         && (v.vehicle_type() != VehicleType::VEH_SHIP
             || !order.is_type(OrderType::OT_GOTO_STATION)
-            || ship_station_tile(order.destination().to_station_id(), s) != TileIndex::INVALID)
+            || ship_station_tile(order.destination().to_station_id(), s) != TileIndex::INVALID_TILE)
     {
         return false;
     }
@@ -3926,7 +3926,7 @@ pub(crate) fn cmd_insert_order(
                 return crate::command_func::cmd_error(cost);
             }
 
-            if base_station_owner(st, s) != Owner::NONE {
+            if base_station_owner(st, s) != Owner::OWNER_NONE {
                 cost.ownership(
                     s.commands(),
                     base_station_owner(st, s),
@@ -4168,7 +4168,7 @@ pub(crate) fn cmd_insert_order(
                     if !facilities.test(crate::station_type::StationFacility::Dock) {
                         return cost.error_extra(STR_ERROR_CAN_T_ADD_ORDER, STR_ERROR_NO_BUOY);
                     }
-                    if base_station_owner(wp, s) != Owner::NONE {
+                    if base_station_owner(wp, s) != Owner::OWNER_NONE {
                         cost.ownership(
                             s.commands(),
                             base_station_owner(wp, s),
@@ -5667,7 +5667,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
 
     /* A vehicle can't be late if its timetable hasn't started.
      * If we're setting all vehicles in the group, we handle that below. */
-    if !apply_to_group && !c.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED) {
+    if !apply_to_group && !c.vehicle_flags().test(VehicleFlag::TimetableStarted) {
         return cost.error(STR_ERROR_TIMETABLE_NOT_STARTED);
     }
 
@@ -5683,7 +5683,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
             while let Some(shared) = u {
                 u = next_shared(shared, s);
                 /* A vehicle can't be late if its timetable hasn't started. */
-                if !c.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED) {
+                if !c.vehicle_flags().test(VehicleFlag::TimetableStarted) {
                     continue;
                 }
 
@@ -5700,7 +5700,7 @@ pub(crate) fn cmd_set_vehicle_on_time(
                 while let Some(shared) = u {
                     u = next_shared(shared, s);
                     /* A vehicle can't be late if its timetable hasn't started. */
-                    if !c.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED) {
+                    if !c.vehicle_flags().test(VehicleFlag::TimetableStarted) {
                         continue;
                     }
 
@@ -5880,7 +5880,7 @@ pub(crate) fn cmd_set_timetable_start(
         for w in vehs {
             let c = consist(w);
             c.set_lateness_counter(0);
-            c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::TIMETABLE_STARTED));
+            c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::TimetableStarted));
             /* Do multiplication, then division to reduce rounding errors. */
             // `TickCounter + int`: the `int` quotient converts to `uint64_t`.
             c.set_timetable_start(
@@ -5941,24 +5941,21 @@ pub(crate) fn cmd_autofill_timetable(
             /* Start autofilling the timetable, which clears the
              * "timetable has started" bit. Times are not cleared anymore, but are
              * overwritten when the order is reached now. */
-            c.set_vehicle_flags(c.vehicle_flags().set(VehicleFlag::AUTOFILL_TIMETABLE));
-            c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::TIMETABLE_STARTED));
+            c.set_vehicle_flags(c.vehicle_flags().set(VehicleFlag::AutofillTimetable));
+            c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::TimetableStarted));
 
             /* Overwrite waiting times only if they got longer */
             if preserve_wait_time {
-                c.set_vehicle_flags(
-                    c.vehicle_flags()
-                        .set(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME),
-                );
+                c.set_vehicle_flags(c.vehicle_flags().set(VehicleFlag::AutofillPreserveWaitTime));
             }
 
             c.set_timetable_start(0);
             c.set_lateness_counter(0);
         } else {
-            c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::AUTOFILL_TIMETABLE));
+            c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::AutofillTimetable));
             c.set_vehicle_flags(
                 c.vehicle_flags()
-                    .reset(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME),
+                    .reset(VehicleFlag::AutofillPreserveWaitTime),
             );
         }
 
@@ -5967,10 +5964,10 @@ pub(crate) fn cmd_autofill_timetable(
             if shared != v {
                 let c2 = consist(shared);
                 /* Stop autofilling; only one vehicle at a time can perform autofill */
-                c2.set_vehicle_flags(c2.vehicle_flags().reset(VehicleFlag::AUTOFILL_TIMETABLE));
+                c2.set_vehicle_flags(c2.vehicle_flags().reset(VehicleFlag::AutofillTimetable));
                 c2.set_vehicle_flags(
                     c2.vehicle_flags()
-                        .reset(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME),
+                        .reset(VehicleFlag::AutofillPreserveWaitTime),
                 );
             }
             set_window_dirty(
@@ -6028,7 +6025,7 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
          * the vehicle last arrived at the first destination, update it to the
          * current time. Otherwise set the late counter appropriately to when
          * the vehicle should have arrived. */
-        just_started = !c.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED);
+        just_started = !c.vehicle_flags().test(VehicleFlag::TimetableStarted);
 
         if c.timetable_start() != 0 {
             // `TickCounter - TickCounter` stored in `Ticks`.
@@ -6038,23 +6035,23 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
             c.set_timetable_start(0);
         }
 
-        c.set_vehicle_flags(c.vehicle_flags().set(VehicleFlag::TIMETABLE_STARTED));
+        c.set_vehicle_flags(c.vehicle_flags().set(VehicleFlag::TimetableStarted));
         set_window_dirty(
             WindowClass::WC_VEHICLE_TIMETABLE,
             WindowNumber::from(v.index(s.newgrf())),
         );
     }
 
-    if !c.vehicle_flags().test(VehicleFlag::TIMETABLE_STARTED) {
+    if !c.vehicle_flags().test(VehicleFlag::TimetableStarted) {
         return;
     }
 
-    let autofilling = c.vehicle_flags().test(VehicleFlag::AUTOFILL_TIMETABLE);
+    let autofilling = c.vehicle_flags().test(VehicleFlag::AutofillTimetable);
     let remeasure_wait_time = !real_current_order.view().is_wait_timetabled()
         || (autofilling
             && !c
                 .vehicle_flags()
-                .test(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME));
+                .test(VehicleFlag::AutofillPreserveWaitTime));
 
     if travelling && remeasure_wait_time {
         /* We just finished travelling and want to remeasure the loading time,
@@ -6110,10 +6107,10 @@ pub(crate) fn update_vehicle_timetable(v: VehicleRef, travelling: bool, s: &Leav
         /* If we just started we would have returned earlier and have not reached
          * this code. So obviously, we have completed our round: So turn autofill
          * off again. */
-        c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::AUTOFILL_TIMETABLE));
+        c.set_vehicle_flags(c.vehicle_flags().reset(VehicleFlag::AutofillTimetable));
         c.set_vehicle_flags(
             c.vehicle_flags()
-                .reset(VehicleFlag::AUTOFILL_PRESERVE_WAIT_TIME),
+                .reset(VehicleFlag::AutofillPreserveWaitTime),
         );
     }
 
@@ -6332,7 +6329,7 @@ pub(crate) fn order_backup_restore(v: VehicleRef, user: u32, s: &Leaves) {
 /// used from the GUI!
 pub(crate) fn order_backup_reset_of_user(tile: TileIndex, user: u32, s: &Leaves) {
     for_each_backup(s, |ob| {
-        if ob.user() == user && (ob.tile() == tile || tile == TileIndex::INVALID) {
+        if ob.user() == user && (ob.tile() == tile || tile == TileIndex::INVALID_TILE) {
             ob.delete(s);
         }
     });
@@ -6359,7 +6356,7 @@ pub(crate) fn cmd_clear_order_backup(
     if flags.test(DoCommandFlag::Execute) {
         order_backup_reset_of_user(
             if tile == TileIndex::from_base(0) {
-                TileIndex::INVALID
+                TileIndex::INVALID_TILE
             } else {
                 tile
             },
@@ -6420,7 +6417,7 @@ pub(crate) fn order_backup_reset(t: TileIndex, from_gui: bool, s: &Leaves) {
             return;
         }
         /* If it's not for our chosen tile either, ignore it. */
-        if t != TileIndex::INVALID && t != ob.tile() {
+        if t != TileIndex::INVALID_TILE && t != ob.tile() {
             return;
         }
 

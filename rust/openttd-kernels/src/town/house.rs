@@ -17,7 +17,7 @@ use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_type::{CargoArray, CargoLabel, CargoType, CargoTypes, is_valid_cargo_type};
 use crate::cargotype::{TOWN_PRODUCTION_DIVISOR, TownProductionEffect};
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
-use crate::company_type::CompanyID;
+use crate::company_type::{CompanyID, Owner};
 use crate::direction_type::DiagDirection;
 use crate::economy_type::ExpensesType;
 use crate::history_type::THIS_MONTH;
@@ -390,8 +390,8 @@ impl<'a> House<'a> {
         // Humans are always allowed to remove buildings, as is water and disasters and
         // anyone using the scenario editor.
         if (self.s.company_human)(company.base())
-            || company == CompanyID::WATER
-            || company == CompanyID::NONE
+            || company == CompanyID::OWNER_WATER
+            || company == CompanyID::OWNER_NONE
             || (self.l.environment.editor)()
             || crate::genworld::generating()
         {
@@ -756,7 +756,7 @@ impl<'a> House<'a> {
                 amount,
                 source,
                 list,
-                CompanyID::INVALID,
+                Owner::INVALID_OWNER,
                 c,
             )
         };
@@ -897,7 +897,7 @@ impl<'a> House<'a> {
                 _ => crate::services_assert::not_reached(),
             }
         }
-        let cur_company = (self.l.exchange_company)(u32::from(CompanyID::TOWN.base()));
+        let cur_company = (self.l.exchange_company)(u32::from(CompanyID::OWNER_TOWN.base()));
         // SAFETY: Immediate owner reads/writes in source short-circuit order;
         // each access ends before the next service.
         let growing =
@@ -1312,7 +1312,7 @@ impl<'a> House<'a> {
         always_accepted.set_bit(cargo);
     }
     /// `AddAcceptedCargoOfHouse`: determine accepted cargo for a house.
-    /// `TileIndex::INVALID` with a null town is a prototype not yet built.
+    /// `TileIndex::INVALID_TILE` with a null town is a prototype not yet built.
     fn add_accepted_cargo_of_house(
         &self,
         tile: TileIndex,
@@ -1323,7 +1323,7 @@ impl<'a> House<'a> {
     ) {
         let hs = (self.h.acceptance)(house);
         let callback_mask = self.callback_mask(house);
-        let not_yet_constructed = tile == TileIndex::INVALID;
+        let not_yet_constructed = tile == TileIndex::INVALID_TILE;
         // Set the initial accepted cargo types.
         let mut accepts = hs.accepts.map(CargoType::from_base);
         // Check for custom accepted cargo types.
@@ -1936,7 +1936,7 @@ pub unsafe extern "C" fn openttd_rust_house_accepted_prototype(
     }
     let mut always = CargoTypes::from_base(0);
     house(leaves, services).add_accepted_cargo_of_house(
-        TileIndex::INVALID,
+        TileIndex::INVALID_TILE,
         id,
         std::ptr::null_mut(),
         unsafe { &mut *acceptance.cast::<CargoArray>() },

@@ -186,11 +186,11 @@ fn terraform_tile_height(
     /* Check range of destination height */
     if height < 0 {
         total_cost.error(STR_ERROR_ALREADY_AT_SEA_LEVEL);
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
     if height > i32::from(w.s.settings().map_height_limit()) {
         total_cost.error(STR_ERROR_TOO_HIGH);
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     /*
@@ -201,7 +201,7 @@ fn terraform_tile_height(
     if height == terraform_get_height_of_tile(&w.map, ts, tile) {
         // CMD_ERROR
         total_cost.error(StringID::INVALID_STRING_ID);
-        return TileIndex::INVALID;
+        return TileIndex::INVALID_TILE;
     }
 
     /* Check "too close to edge of map". Only possible when freeform-edges is off. */
@@ -241,7 +241,7 @@ fn terraform_tile_height(
         let neighbour_tile = map.add_diff_c_wrap(tile, dir, w.map.size_y());
 
         /* Not using IsValidTile as we want to also change MP_VOID tiles, which IsValidTile excludes. */
-        if neighbour_tile == TileIndex::INVALID {
+        if neighbour_tile == TileIndex::INVALID_TILE {
             continue;
         }
 
@@ -273,7 +273,7 @@ fn terraform_tile_height(
         }
     }
 
-    TileIndex::INVALID
+    TileIndex::INVALID_TILE
 }
 
 /// The landscape commands' context: the tables of one entry and its map descriptor.
@@ -697,7 +697,7 @@ impl<'a> World<'a> {
 
         let (map, size) = (self.map.dimensions, self.map.types.count());
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
-        while iter.tile() != TileIndex::INVALID {
+        while iter.tile() != TileIndex::INVALID_TILE {
             let t = iter.tile();
             self.do_landscape_clear(ret, flags.reset(DoCommandFlag::Execute), t);
             if !ret.ok() {
@@ -977,7 +977,7 @@ impl<'a> World<'a> {
                 < ts.tile_to_new_height.len()
         {
             total_cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED);
-            return TileIndex::INVALID;
+            return TileIndex::INVALID_TILE;
         }
 
         if flags.test(DoCommandFlag::Execute) {
@@ -1007,7 +1007,7 @@ impl<'a> World<'a> {
         if total_cost.ok() {
             tile
         } else {
-            TileIndex::INVALID
+            TileIndex::INVALID_TILE
         }
     }
 
@@ -1044,7 +1044,7 @@ impl<'a> World<'a> {
         if start_tile >= self.map.types.count() {
             // CMD_ERROR
             cost.error(StringID::INVALID_STRING_ID);
-            return (0, TileIndex::INVALID);
+            return (0, TileIndex::INVALID_TILE);
         }
 
         /* remember level height */
@@ -1059,7 +1059,7 @@ impl<'a> World<'a> {
             _ => {
                 // CMD_ERROR
                 cost.error(StringID::INVALID_STRING_ID);
-                return (0, TileIndex::INVALID);
+                return (0, TileIndex::INVALID_TILE);
             }
         }
 
@@ -1070,7 +1070,7 @@ impl<'a> World<'a> {
             } else {
                 STR_ERROR_TOO_HIGH
             });
-            return (0, TileIndex::INVALID);
+            return (0, TileIndex::INVALID_TILE);
         }
 
         let mut money =
@@ -1093,13 +1093,13 @@ impl<'a> World<'a> {
         };
         if limit == 0 {
             cost.error(STR_ERROR_TERRAFORM_LIMIT_REACHED);
-            return (0, TileIndex::INVALID);
+            return (0, TileIndex::INVALID_TILE);
         }
 
-        let mut error_tile = TileIndex::INVALID;
+        let mut error_tile = TileIndex::INVALID_TILE;
         let (map, size) = (self.map.dimensions, self.map.types.count());
         let mut iter = TileIterator::create(map, size, tile, start_tile, diagonal);
-        while iter.tile() != TileIndex::INVALID {
+        while iter.tile() != TileIndex::INVALID_TILE {
             let t = iter.tile();
             let mut curh = tile_height_in(&self.map, t);
             while curh != h {
@@ -1411,7 +1411,7 @@ mod tests {
             -1,
         );
 
-        assert_eq!(err_tile, TileIndex::INVALID);
+        assert_eq!(err_tile, TileIndex::INVALID_TILE);
         assert_eq!(
             CALLS.take(),
             [
