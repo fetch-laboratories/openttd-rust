@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import TypedDict, cast
 
 from . import core, multiplayer
 from .network_protocol import Peer, StepExpired, clean_up
@@ -37,6 +37,8 @@ GAME = core.ROOT / "tools/simulation/admin-protocol-game"
 # A public key the server accepts as authorized; no peer holds its secret.
 AUTHORIZED_KEY = "AB" * 32
 MAX_ADMINS = 16
+MONTH_SCRIPT = "client_month.scr"
+CLIENT_CHAT, SELF_NAME = "client574", "Self574"
 # Each wait of a session; the authorisation timeout alone takes ten seconds.
 STEP_LIMIT = 60
 # The game runs at its own speed for about 33 days of 74 ticks of 30 ms.
@@ -63,6 +65,25 @@ REVISION = re.compile(r"Network revision name: (.*)$")
 
 class Scenario(core.Scenario, total=False):
     admin_protocol: bool
+
+
+class Step(TypedDict):
+    """One step's observations: each admin's compared packets, the admins
+    open and closed at its end, and the server's admin lines."""
+
+    packets: dict[str, list[str]]
+    open: list[str]
+    closed: list[str]
+    lines: list[str]
+
+
+class Observation(TypedDict):
+    """One build's run: its steps, the console packets of debug origin each
+    step received (kept, not compared), and the client's chat log."""
+
+    steps: dict[str, Step]
+    debug: dict[str, list[str]]
+    chat: list[str]
 
 
 def text(*parts: str) -> bytes:
@@ -116,13 +137,22 @@ class Admin:
         except TimeoutError:
             return
         except ConnectionResetError:
+            if self.buffer:
+                raise RuntimeError(f"{self.label}: reset inside a frame") from None
             data = b""
         if not data:
+            if self.buffer:
+                raise RuntimeError(
+                    f"{self.label}: closed inside a frame ({self.buffer.hex()})"
+                )
             self.closed = True
             return
         self.buffer += data
         while len(self.buffer) >= 2:
             size = struct.unpack_from("<H", self.buffer)[0]
+            # Packet::ParsePacketSize: a frame holds its size and type.
+            if size < 3:
+                raise RuntimeError(f"{self.label}: frame size {size}")
             if len(self.buffer) < size:
                 break
             self.packets.append(self.buffer[2:size])
@@ -178,6 +208,12 @@ def masked(packet: bytes) -> str | None:
     return packet.hex()
 
 
+def console_text(packet: bytes) -> str:
+    """A console packet as origin and text."""
+    origin, text_ = strings(packet, 1, 2)[0]
+    return f"{origin.decode()}: {text_.decode(errors='replace')}"
+
+
 def debug_line(line: str) -> str | None:
     """A server line of the admin socket, as compared: its level and text,
     with the listener's frame cut."""
@@ -195,11 +231,12 @@ class Session:
     game_port: int
     peers: list[Peer]
     admins: list[Admin] = field(default_factory=list)
-    steps: dict[str, dict[str, Any]] = field(default_factory=dict)
+    steps: dict[str, Step] = field(default_factory=dict)
     debug: dict[str, list[str]] = field(default_factory=dict)
     mark: int = 0
     token: int = 1000
     monitor: Admin | None = None
+    revision: str = ""
 
     def connect(self, label: str, source: str = "127.0.0.1") -> Admin:
         sock = socket.create_connection(
@@ -284,8 +321,9 @@ class Session:
         debug: list[str] = []
         for admin in current:
             new = admin.take()
+            self.check_welcomes(admin, new)
             compared = [m for p in new if (m := masked(p)) is not None]
-            debug += [strings(p, 1, 2)[0][1].decode() for p in new if not masked(p)]
+            debug += [console_text(p) for p in new if masked(p) is None]
             if admin is monitor:
                 compared = [m for m in compared if not m.startswith(f"{PONG:x}")]
             if compared:
@@ -295,8 +333,21 @@ class Session:
         self.steps[step] = {
             "packets": packets,
             "open": sorted(a.label for a in current if not a.closed),
+            "closed": sorted(a.label for a in current if a.closed),
             "lines": [d for line in lines[:end] if (d := debug_line(line))],
         }
+
+    def check_welcomes(self, admin: Admin, packets: list[bytes]) -> None:
+        """Each welcome's masked revision is the one this build's server
+        announced."""
+        for packet in packets:
+            if packet[0] == WELCOME:
+                revision = strings(packet, 1, 2)[0][1].decode()
+                if revision != self.revision:
+                    raise RuntimeError(
+                        f"{admin.label}: welcome revision {revision!r} is not "
+                        f"the server's {self.revision!r}"
+                    )
 
     def refusal(self, step: str, *packets: tuple[int, bytes]) -> None:
         """A fresh connection that sends `packets` and is closed for them. The
@@ -401,6 +452,14 @@ def start_client(
         binary,
         {"client_name": "Client574", "client_secret_key": multiplayer.AUTH_SECRET},
     )
+    # At the first month start after it connects, the client says a line and
+    # renames itself: its own chat and set-name packets, paced by the date.
+    scripts = folder / "scripts"
+    scripts.mkdir()
+    (scripts / "on_client.scr").write_text(
+        f"schedule on-next-calendar-month scripts/{MONTH_SCRIPT}\n"
+    )
+    (scripts / MONTH_SCRIPT).write_text(f'say "{CLIENT_CHAT}"\nname {SELF_NAME}\n')
     arguments = ["-n", f"{HOST}:{port}#254", "-vsdl", "-b32bpp-anim", "-r", "640x480"]
     return launch(binary, folder, [*arguments, "-d", "net=3,desync=1"], timeout, env)
 
@@ -505,10 +564,9 @@ def dispatch(run: Session) -> None:
         (UPDATE_FREQUENCY, u16(U_END) + u16(POLL_F)),
     )
     # The type is read as 16 bits and cast to 8: 0x0100 is the date.
-    cast_type = run.admin("frequency-cast", (0x0100, DAILY))
+    # It stays open until the pushes, whose daily dates show the cast.
+    run.admin("frequency-cast", (0x0100, DAILY))
     run.record("frequency-cast")
-    run.quit(cast_type)
-    run.record("frequency-cast-quit")
     run.refusal(
         "frequency-refused",
         login("refused"),
@@ -520,11 +578,8 @@ def session_steps(
     run: Session, binary: Path, folder: Path, timeout: int, env: dict[str, str]
 ) -> None:
     server = run.server
-    revision = next(m[1] for line in server.lines if (m := REVISION.search(line)))
-    run.monitor = monitor = run.admin("monitor")
-    welcome = next(p for p in monitor.packets if p[0] == WELCOME)
-    if strings(welcome, 1, 2)[0][1].decode() != revision:
-        raise RuntimeError("the welcome's revision is not the server's")
+    run.revision = next(m[1] for line in server.lines if (m := REVISION.search(line)))
+    run.monitor = run.admin("monitor")
     run.record("login")
     before_login(run)
     dispatch(run)
@@ -536,11 +591,11 @@ def session_steps(
     rcon_console(run)
     chat(run, events, client_id)
     game_script(run, events)
-    pushes(run, polls)
-    company_events(run, events, client, client_id)
+    client_moves(run, events, client_id)
+    pushes(run, polls, events)
+    company_events(run, events, client)
     secure(run)
     newgame_and_exit(run)
-    run.steps["client-chat"] = {"log": chat_log(folder / "client")}
 
 
 def subscribe(run: Session) -> Admin:
@@ -576,25 +631,26 @@ def client_join(run: Session, events: Admin) -> int:
 
 def poll(run: Session, events: Admin, client_id: int) -> Admin:
     """Polls, while a raw game-port connection holds a socket with no info."""
-    raw = socket.create_connection((HOST, run.game_port), timeout=STEP_LIMIT)
-    run.lines("[server] Client connected from")
-    polls = run.admin("polls")
-    for kind, d1 in (
-        (U_DATE, 0),
-        (U_CLIENT, ALL),
-        (U_CLIENT, 1),
-        (U_CLIENT, client_id),
-        (U_CLIENT, 999),
-        (U_COMPANY, ALL),
-        (U_COMPANY, 0),
-        (U_COMPANY, 7),
-        (U_ECONOMY, 0),
-        (U_STATS, 0),
-        (U_NAMES, 0),
-    ):
-        polls.send(POLL, u8(kind) + u32(d1))
-        run.record(f"poll-{kind}-{d1:x}")
-    raw.close()
+    with socket.create_connection((HOST, run.game_port), timeout=STEP_LIMIT):
+        run.lines("[server] Client connected from")
+        polls = run.admin("polls")
+        for kind, d1 in (
+            (U_DATE, 0),
+            (U_CLIENT, ALL),
+            (U_CLIENT, 1),
+            (U_CLIENT, client_id),
+            (U_CLIENT, UNKNOWN_CLIENT),
+            (U_COMPANY, ALL),
+            (U_COMPANY, 0),
+            (U_COMPANY, INVALID_COMPANY),
+            (U_ECONOMY, 0),
+            (U_STATS, 0),
+            (U_NAMES, 0),
+        ):
+            polls.send(POLL, u8(kind) + u32(d1))
+            # The joined client's ID differs by nothing between builds, but
+            # the step name stays fixed whatever it is.
+            run.record(f"poll-{kind}-{'client' if d1 == client_id else f'{d1:x}'}")
     events.expect(CLIENT_ERROR)
     run.record("client-error")
     run.refusal("poll-refused", login("refused"), (POLL, u8(U_CHAT) + u32(0)))
@@ -606,7 +662,8 @@ def poll(run: Session, events: Admin, client_id: int) -> Admin:
 
 def rcon_console(run: Session) -> None:
     """RCON replies only to the issuing admin; a typed command reaches the
-    console admin, and so does a debug line when the game loop drains it."""
+    console admin, and so does the RCON line, in the `net` category's debug
+    packet, when the game loop drains it."""
     console = run.admin("console", (U_CONSOLE, AUTOMATIC))
     run.rcon("echo rcon574")
     run.console("echo stdin574")
@@ -617,7 +674,7 @@ def rcon_console(run: Session) -> None:
     )
     console.until(
         lambda: any(
-            p[0] == CONSOLE and b"Rcon command from 'monitor'" in p
+            p[0] == CONSOLE and console_text(p).startswith(RCON_DEBUG)
             for p in console.packets[console.taken :]
         ),
         "the rcon line from the debug drain",
@@ -628,7 +685,8 @@ def rcon_console(run: Session) -> None:
 
 
 def chat(run: Session, events: Admin, client_id: int) -> None:
-    """The admin's own chat reaches the client and not the chat admin."""
+    """The admin's own chat reaches the client and not the chat admin; the
+    server's own `say` reaches both."""
     monitor = run.monitor
     assert monitor is not None
     for action, dest_type, dest in ((3, 0, 0), (5, 2, client_id), (4, 1, 0), (2, 0, 0)):
@@ -665,50 +723,23 @@ def game_script(run: Session, events: Admin) -> None:
     run.record("game-script")
 
 
-def company_events(run: Session, events: Admin, client: Peer, client_id: int) -> None:
+def client_moves(run: Session, events: Admin, client_id: int) -> None:
+    """The server renames the client and moves it to spectators, so that it
+    holds no company while the game runs for the pushes."""
     run.console(f"client_name {client_id} Renamed574")
     events.expect(CLIENT_UPDATE)
     run.record("client-rename")
     run.console(f"move {client_id} 255")
     events.expect(CLIENT_UPDATE)
     run.record("client-move")
-    run.console("reset_company 1")
-    events.expect(COMPANY_REMOVE)
-    run.record("company-remove")
-    client.process.send_signal(signal.SIGTERM)
-    events.expect(CLIENT_QUIT)
-    if client.exited("its quit signal") != 0:
-        raise RuntimeError("client: failed exit")
-    run.record("client-quit")
 
 
-def newgame_and_exit(run: Session) -> None:
-    server = run.server
-    active = [a for a in run.admins if a.active and not a.closed]
-    run.console(f"newgame {NEW_SEED}")
-    for admin in active:
-        admin.expect(NEWGAME)
-        admin.expect(WELCOME)
-    run.record("newgame")
-    run.console("exit")
-    for admin in active:
-        admin.expect(SHUTDOWN)
-        admin.wait_closed()
-    if server.exited("its exit command") != 0:
-        raise RuntimeError("server: failed exit")
-    if not server.joined():
-        raise StepExpired(f"server: log open after exit; last line: {server.last()}")
-    run.steps["shutdown"] = {
-        "packets": {a.label: [m for p in a.take() if (m := masked(p))] for a in active},
-        "open": [],
-        "lines": [d for line in server.lines[run.mark :] if (d := debug_line(line))],
-    }
-
-
-def pushes(run: Session, polls: Admin) -> None:
+def pushes(run: Session, polls: Admin, events: Admin) -> None:
     """The game runs from its paused start to the second day of the next month
     for an admin registered for daily dates and weekly and monthly economy and
-    statistics; the packets before that day's date are compared."""
+    statistics, and for the admin registered by type 0x0100. The packets
+    before that day's date are compared. At the month start the client says
+    its line and renames itself."""
     admin = run.admin(
         "pushes",
         (U_DATE, DAILY),
@@ -716,22 +747,49 @@ def pushes(run: Session, polls: Admin) -> None:
         (U_STATS, WEEKLY | MONTHLY),
     )
     run.record("push-subscribe")
+    cast_type = next(a for a in run.admins if a.label == "frequency-cast")
     start = date(next(p for p in polls.packets if p[0] == DATE))
     second = (start.replace(day=1) + datetime.timedelta(days=32)).replace(day=2)
 
-    def reached() -> int | None:
-        new = admin.packets[admin.taken :]
+    def before(stream: Admin) -> int | None:
+        new = stream.packets[stream.taken :]
         return next(
             (n for n, p in enumerate(new) if p[0] == DATE and date(p) >= second), None
         )
 
     run.console("unpause")
-    admin.until(lambda: reached() is not None, f"the date push of {second}", PUSH_LIMIT)
+    for stream in (admin, cast_type):
+        stream.until(
+            lambda stream=stream: before(stream) is not None,
+            f"the date push of {second}",
+            PUSH_LIMIT,
+        )
+    events.expect(SERVER_CHAT)
+    events.expect(CLIENT_UPDATE)
     run.console("pause")
-    kept = admin.packets[admin.taken : admin.taken + cast(int, reached())]
+    kept = {
+        stream.label: stream.packets[
+            stream.taken : stream.taken + cast(int, before(stream))
+        ]
+        for stream in (admin, cast_type)
+    }
     run.quit(admin)
+    run.quit(cast_type)
     run.record("pushes")
-    run.steps["pushes"]["packets"]["pushes"] = [p.hex() for p in kept]
+    for label, packets in kept.items():
+        run.steps["pushes"]["packets"][label] = [p.hex() for p in packets]
+
+
+def company_events(run: Session, events: Admin, client: Peer) -> None:
+    run.console("reset_company 1")
+    events.expect(COMPANY_REMOVE)
+    run.record("company-remove")
+    client.process.send_signal(signal.SIGTERM)
+    events.expect(CLIENT_QUIT)
+    events.expect(CLIENT_ERROR)
+    if client.exited("its quit signal") != 0:
+        raise RuntimeError("client: failed exit")
+    run.record("client-quit")
 
 
 def secure(run: Session) -> None:
@@ -753,10 +811,36 @@ def secure(run: Session) -> None:
     run.refusal("secure-response-first", (AUTH_RESPONSE, failed))
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind((HOST, 0))
-        return int(probe.getsockname()[1])
+def newgame_and_exit(run: Session) -> None:
+    server = run.server
+    active = [a for a in run.admins if a.active and not a.closed]
+    run.console(f"newgame {NEW_SEED}")
+    for admin in active:
+        admin.expect(NEWGAME)
+        admin.expect(WELCOME)
+    run.record("newgame")
+    run.console("exit")
+    for admin in active:
+        admin.expect(SHUTDOWN)
+        admin.wait_closed()
+    if server.exited("its exit command") != 0:
+        raise RuntimeError("server: failed exit")
+    if not server.joined():
+        raise StepExpired(f"server: log open after exit; last line: {server.last()}")
+    run.steps["shutdown"] = {
+        "packets": {a.label: [m for p in a.take() if (m := masked(p))] for a in active},
+        "open": [],
+        "closed": sorted(a.label for a in active),
+        "lines": [d for line in server.lines[run.mark :] if (d := debug_line(line))],
+    }
+
+
+def free_ports() -> tuple[int, int]:
+    """Two free ports, both probes held while choosing, so they differ."""
+    with socket.socket() as first, socket.socket() as second:
+        first.bind((HOST, 0))
+        second.bind((HOST, 0))
+        return int(first.getsockname()[1]), int(second.getsockname()[1])
 
 
 def close(admins: list[Admin]) -> None:
@@ -766,11 +850,11 @@ def close(admins: list[Admin]) -> None:
 
 def session(
     binary: Path, folder: Path, timeout: int, env: dict[str, str]
-) -> dict[str, Any]:
+) -> Observation:
     """Every step against one build's server; its observations."""
     peers: list[Peer] = []
     admins: list[Admin] = []
-    ports = (free_port(), free_port())
+    ports = free_ports()
     try:
         with core.game_slot():
             server = start_server(binary, folder / "server", ports, timeout, env)
@@ -790,17 +874,26 @@ def session(
     close(admins)
     if problems := clean_up(peers):
         raise StepExpired("cleanup: " + "; ".join(problems))
-    return {"steps": run.steps, "debug": run.debug}
+    return {
+        "steps": run.steps,
+        "debug": run.debug,
+        "chat": chat_log(folder / "client"),
+    }
 
 
-# What each step must hold on every build before the builds are compared:
-# `label:type` a packet of that type, `label:open` or `label:closed` a
-# connection's state, and `line:text` a server line.
+SILENT = "silent"
+QUIET = {f"{kind:02x}" for kind in (PROTOCOL, WELCOME, PONG)}
+# What each step must hold on every build before the builds are compared, for
+# every step the session runs and no other: `label:type` a packet of that
+# type, `label:type*n` at least n of them, `label:open` or `label:closed` a
+# connection's state at the step's end, `label:silent` an open admin that
+# received nothing but its login and its pongs, and `line:text` a server line.
 REQUIRED: dict[str, tuple[str, ...]] = {
     "login": ("monitor:103", "monitor:104"),
     "listener-full": (
         "full:100",
         "full:closed",
+        "held0:closed",
         "line:Client connected from 127.0.0.1",
     ),
     "listener-banned": ("banned:101", "banned:closed", "line:Banned ip tried to join"),
@@ -811,95 +904,148 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "join-twice": ("join-twice:103", "join-twice:closed", "line:made an error"),
     "insecure-off": ("insecure-off:closed", "line:made an error"),
     "insecure-on": ("monitor:125",),
-    "server-type": ("dispatch:open", "line:illegal packet type 107"),
+    "server-type": ("dispatch:silent", "line:illegal packet type 107"),
     "invalid-type": ("dispatch:closed", "line:invalid packet type 200"),
     "quit": ("quit:closed", "line:'quit' (574) has disconnected"),
-    "frequencies": ("frequencies:open",),
+    "frequencies": ("frequencies:silent",),
+    "frequencies-quit": ("frequencies:closed",),
     "frequency-end": ("frequency-end:closed", "line:Not supported update frequency"),
-    "frequency-cast": ("frequency-cast:open",),
+    "frequency-cast": ("frequency-cast:silent",),
     "frequency-refused": ("frequency-refused:closed", "line:Not supported update"),
+    "subscribe": ("events:silent", "poll-and-automatic:silent"),
     "client-join": (
         "events:108",
         "events:109",
+        "events:110",
         "events:113",
         "events:114",
-        "events:127",
+        "events:115*2",
+        "events:127*3",
+        "poll-and-automatic:silent",
     ),
     "poll-0-0": ("polls:107",),
-    "poll-1-ffffffff": ("polls:109",),
+    "poll-1-ffffffff": ("polls:109*2",),
     "poll-1-1": ("polls:109",),
+    "poll-1-client": ("polls:109",),
+    f"poll-1-{0x3E7:x}": ("polls:silent",),
     "poll-2-ffffffff": ("polls:114",),
     "poll-2-0": ("polls:114",),
+    "poll-2-7": ("polls:silent",),
     "poll-3-0": ("polls:117",),
     "poll-4-0": ("polls:118",),
-    "poll-7-0": ("polls:122",),
+    "poll-7-0": ("polls:122*2",),
     "client-error": ("events:112",),
     "poll-refused": ("poll-refused:closed", "line:Not supported poll"),
-    "ping": ("ping:126",),
+    "ping": ("ping:126*2",),
     "rcon-console": ("monitor:120", "monitor:125", "console:121"),
     "console-quit": ("console:closed",),
     "chat": ("events:119",),
     "chat-refused": ("chat-refused:closed", "line:Invalid chat action"),
     "external-chat-refused": ("external-chat-refused:closed", "line:chat colour"),
-    "game-script": ("script:124", "events:115"),
-    "pushes": ("pushes:107", "pushes:117", "pushes:118"),
+    "game-script": ("script:124*2", "events:115", "events:127"),
     "client-rename": ("events:110",),
     "client-move": ("events:110",),
-    "company-remove": ("events:116", "poll-and-automatic:116"),
-    "client-quit": ("events:111",),
+    "push-subscribe": ("pushes:silent",),
+    "pushes": (
+        "pushes:closed",
+        "frequency-cast:107",
+        "frequency-cast:closed",
+        "events:119",
+        "events:110",
+    ),
+    "company-remove": ("events:116", "poll-and-automatic:116", "monitor:116"),
+    "client-quit": ("events:111", "events:112"),
     "secure-empty-name": ("secure-empty-name:closed", "line:made an error"),
     "secure-key-exchange-only": ("secure-key-exchange-only:closed", "line:made an"),
     "secure-password": ("secure-password:128", "secure-password:closed"),
-    "secure-both": ("secure-both:128", "secure-both:closed", "line:trying next"),
+    "secure-both": ("secure-both:128*2", "secure-both:closed", "line:trying next"),
     "secure-response-first": ("secure-response-first:closed", "line:made an error"),
-    "newgame": ("monitor:105", "monitor:104", "events:105"),
-    "shutdown": ("monitor:106", "line:has disconnected"),
+    "newgame": ("monitor:105", "monitor:104", "events:105", "events:104"),
+    "shutdown": ("monitor:106", "monitor:closed", "line:has disconnected"),
 }
+# Every chat the client receives, among them its own line.
+CHATS = (
+    "chat574 2",
+    "chat574 3",
+    "chat574 4",
+    "chat574 5",
+    "external574",
+    "server574",
+    CLIENT_CHAT,
+    f"has changed their name to {SELF_NAME}",
+)
+UNKNOWN_CLIENT, INVALID_COMPANY = 0x3E7, 7
+RCON_DEBUG = "net: [admin] Rcon command from 'monitor'"
 
 
-def missing(steps: dict[str, dict[str, Any]]) -> list[str]:
-    """The requirements of REQUIRED that a run's steps do not hold."""
+def holds(record: Step, need: str) -> bool:
+    label, _, value = need.partition(":")
+    if label == "line":
+        return any(value in line for line in record["lines"])
+    if value in ("open", "closed"):
+        return label in record[value]
+    packets = record["packets"].get(label, [])
+    if value == SILENT:
+        return label in record["open"] and all(p[:2] in QUIET for p in packets)
+    kind, _, count = value.partition("*")
+    return sum(p.startswith(f"{int(kind):02x}") for p in packets) >= int(count or 1)
+
+
+def pushed(record: Step) -> list[str]:
+    """Weekly pushes before the month start and monthly ones on it."""
     absent = []
+    packets = [bytes.fromhex(p) for p in record["packets"].get("pushes", [])]
+    first = next(
+        (n for n, p in enumerate(packets) if p[0] == DATE and date(p).day == 1), None
+    )
+    if first is None:
+        return ["pushes: no date push on a month start"]
+    for kind in (COMPANY_ECONOMY, COMPANY_STATS):
+        if not any(p[0] == kind for p in packets[:first]):
+            absent.append(f"pushes: no weekly packet {kind}")
+        if not any(p[0] == kind for p in packets[first:]):
+            absent.append(f"pushes: no monthly packet {kind}")
+    return absent
+
+
+def missing(observed: Observation) -> list[str]:
+    """What a run lacks of REQUIRED, the pushes and the client's chats, and
+    any step it ran that REQUIRED does not plan."""
+    steps = observed["steps"]
+    absent = [f"{step}: not planned" for step in steps if step not in REQUIRED]
     for step, needs in REQUIRED.items():
         record = steps.get(step)
         if record is None:
             absent.append(f"{step}: did not run")
             continue
-        for need in needs:
-            label, _, value = need.partition(":")
-            if label == "line":
-                held = any(value in line for line in record["lines"])
-            elif value in ("open", "closed"):
-                held = (label in record["open"]) == (value == "open")
-            else:
-                held = any(
-                    p.startswith(f"{int(value):02x}")
-                    for p in record["packets"].get(label, [])
-                )
-            if not held:
-                absent.append(f"{step}: {need}")
-    if "chat574" not in " ".join(steps.get("client-chat", {}).get("log", [])):
-        absent.append("client-chat: the admin's chat in the client's log")
+        absent += [f"{step}: {need}" for need in needs if not holds(record, need)]
+    if "pushes" in steps:
+        absent += pushed(steps["pushes"])
+    log = " ".join(observed["chat"])
+    absent += [f"client chat: {chat}" for chat in CHATS if chat not in log]
     return absent
 
 
 # Not `check`: the scenario runner calls a family's `check` as a hook.
-def compare(observations: dict[str, dict[str, Any]]) -> None:
+def compare(observations: dict[str, Observation]) -> None:
     """Every step ran and held what it provoked on both builds, then the two
-    builds' steps are equal."""
+    builds' steps and client chat logs are equal."""
     for role, observed in observations.items():
-        if absent := missing(observed["steps"]):
+        if absent := missing(observed):
             raise RuntimeError(f"{role}: " + "; ".join(absent[:5]))
-    reference, candidate = (observations[role]["steps"] for role in core.ROLES)
-    if list(reference) != list(candidate):
+    reference, candidate = (observations[role] for role in core.ROLES)
+    if list(reference["steps"]) != list(candidate["steps"]):
         raise RuntimeError("the builds ran different steps")
-    for step, record in reference.items():
-        if record != candidate[step]:
+    for step, record in reference["steps"].items():
+        if record != candidate["steps"][step]:
             first = core.first_difference(
                 json.dumps(record, indent=1).splitlines(),
-                json.dumps(candidate[step], indent=1).splitlines(),
+                json.dumps(candidate["steps"][step], indent=1).splitlines(),
             )
             raise RuntimeError(f"admin protocol differs at step {step}: {first}")
+    if reference["chat"] != candidate["chat"]:
+        first = core.first_difference(reference["chat"], candidate["chat"])
+        raise RuntimeError(f"the client's chat logs differ: {first}")
 
 
 def scenarios(soak: bool) -> list[Scenario]:
@@ -927,7 +1073,7 @@ def prepare(
     if not scenario.get("admin_protocol"):
         return scenario
     folder = out / NAME / "input"
-    observations: dict[str, dict[str, Any]] = {
+    observations: dict[str, Observation] = {
         role: session(binaries[role], folder / role, timeout, env)
         for role in core.ROLES
     }

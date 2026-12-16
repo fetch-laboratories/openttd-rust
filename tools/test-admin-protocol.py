@@ -1,40 +1,55 @@
 #!/usr/bin/env python3
-"""Regression checks for the admin-protocol scenario's masks and its check."""
+"""Regression checks for the admin-protocol scenario's masks, frames and checks."""
 
 import copy
+import datetime
+import socket
 import struct
 import sys
 import unittest
 from pathlib import Path
-from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from simulation import admin_protocol as admin
 
 
-def complete() -> dict[str, dict[str, Any]]:
-    """Steps holding exactly what REQUIRED names."""
-    steps: dict[str, dict[str, Any]] = {}
+def date_packet(day: datetime.date) -> str:
+    return (bytes([admin.DATE]) + struct.pack("<I", day.toordinal() + 365)).hex()
+
+
+def complete() -> admin.Observation:
+    """A run holding exactly what REQUIRED, the pushes and the chats need."""
+    steps: dict[str, admin.Step] = {}
     for step, needs in admin.REQUIRED.items():
-        record: dict[str, Any] = {"packets": {}, "open": [], "lines": []}
+        record: admin.Step = {"packets": {}, "open": [], "closed": [], "lines": []}
         for need in needs:
             label, _, value = need.partition(":")
             if label == "line":
                 record["lines"].append(f"3 [admin] {value}")
-            elif value == "open":
+            elif value in ("open", "closed"):
+                record[value].append(label)
+            elif value == admin.SILENT:
                 record["open"].append(label)
-            elif value != "closed":
-                record["packets"].setdefault(label, []).append(f"{int(value):02x}")
+                record["packets"].setdefault(label, []).append("7e01000000")
+            else:
+                kind, _, count = value.partition("*")
+                record["packets"].setdefault(label, []).extend(
+                    [f"{int(kind):02x}"] * int(count or 1)
+                )
         steps[step] = record
-    steps["client-chat"] = {"log": ["msg: 000ade1f; 00; chat574 3"]}
-    return steps
+    weekly = [f"{admin.COMPANY_ECONOMY:02x}", f"{admin.COMPANY_STATS:02x}"]
+    steps["pushes"]["packets"]["pushes"] = [
+        date_packet(datetime.date(1950, 1, 29)),
+        *weekly,
+        date_packet(datetime.date(1950, 2, 1)),
+        *weekly,
+    ]
+    return {"steps": steps, "debug": {}, "chat": list(admin.CHATS)}
 
 
-def observed(steps: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {
-        role: {"steps": copy.deepcopy(steps)} for role in ("reference", "candidate")
-    }
+def observed(run: admin.Observation) -> dict[str, admin.Observation]:
+    return {role: copy.deepcopy(run) for role in ("reference", "candidate")}
 
 
 class Check(unittest.TestCase):
@@ -42,39 +57,90 @@ class Check(unittest.TestCase):
         self.assertEqual(admin.missing(complete()), [])
         admin.compare(observed(complete()))
 
-    def test_a_step_that_did_not_run_fails(self) -> None:
-        steps = complete()
-        del steps["timeout"]
-        self.assertIn("timeout: did not run", admin.missing(steps))
-        with self.assertRaisesRegex(RuntimeError, "timeout: did not run"):
-            admin.compare(observed(steps))
+    def test_a_step_that_did_not_run_or_was_not_planned_fails(self) -> None:
+        run = complete()
+        del run["steps"]["poll-1-client"]
+        run["steps"]["extra"] = copy.deepcopy(run["steps"]["ping"])
+        self.assertEqual(
+            admin.missing(run),
+            ["extra: not planned", "poll-1-client: did not run"],
+        )
+        with self.assertRaisesRegex(RuntimeError, "poll-1-client: did not run"):
+            admin.compare(observed(run))
 
-    def test_a_missing_packet_state_or_line_fails(self) -> None:
-        steps = complete()
+    def test_a_missing_packet_state_count_or_line_fails(self) -> None:
+        run = complete()
+        steps = run["steps"]
         steps["listener-full"]["packets"]["full"] = []
+        steps["listener-full"]["closed"] = []
         steps["server-type"]["open"] = []
         steps["invalid-type"]["lines"] = []
-        steps["client-chat"]["log"] = []
+        steps["poll-7-0"]["packets"]["polls"] = ["7a"]
         self.assertEqual(
-            admin.missing(steps),
+            admin.missing(run),
             [
                 "listener-full: full:100",
-                "server-type: dispatch:open",
+                "listener-full: full:closed",
+                "listener-full: held0:closed",
+                "server-type: dispatch:silent",
                 "invalid-type: line:invalid packet type 200",
-                "client-chat: the admin's chat in the client's log",
+                "poll-7-0: polls:122*2",
             ],
         )
 
-    def test_a_refused_connection_left_open_fails(self) -> None:
-        steps = complete()
-        steps["poll-first"]["open"] = ["poll-first"]
-        self.assertEqual(admin.missing(steps), ["poll-first: poll-first:closed"])
+    def test_a_reply_to_a_poll_that_sends_nothing_fails(self) -> None:
+        run = complete()
+        run["steps"]["poll-2-7"]["packets"]["polls"].insert(0, "72")
+        self.assertEqual(admin.missing(run), ["poll-2-7: polls:silent"])
+
+    def test_pushes_need_weekly_and_monthly_packets(self) -> None:
+        run = complete()
+        run["steps"]["pushes"]["packets"]["pushes"] = run["steps"]["pushes"]["packets"][
+            "pushes"
+        ][:4]
+        self.assertEqual(
+            admin.missing(run),
+            ["pushes: no monthly packet 117", "pushes: no monthly packet 118"],
+        )
+
+    def test_each_chat_must_reach_the_client(self) -> None:
+        run = complete()
+        run["chat"] = [line for line in run["chat"] if line != admin.CLIENT_CHAT]
+        self.assertEqual(admin.missing(run), [f"client chat: {admin.CLIENT_CHAT}"])
 
     def test_builds_that_differ_fail_at_the_step(self) -> None:
         observations = observed(complete())
         observations["candidate"]["steps"]["chat"]["packets"]["events"].append("7e")
         with self.assertRaisesRegex(RuntimeError, "differs at step chat"):
             admin.compare(observations)
+        observations = observed(complete())
+        observations["candidate"]["chat"].append("msg: extra")
+        with self.assertRaisesRegex(RuntimeError, "chat logs differ"):
+            admin.compare(observations)
+
+
+class Frames(unittest.TestCase):
+    def reader(self, data: bytes) -> admin.Admin:
+        ours, theirs = socket.socketpair()
+        self.addCleanup(ours.close)
+        theirs.sendall(data)
+        theirs.close()
+        return admin.Admin("peer", ours)
+
+    def test_a_close_between_frames_is_a_close(self) -> None:
+        peer = self.reader(bytes((4, 0, admin.PONG, 1)))
+        peer.wait_closed()
+        self.assertEqual(peer.packets, [bytes((admin.PONG, 1))])
+
+    def test_a_close_inside_a_frame_fails(self) -> None:
+        peer = self.reader(bytes((5, 0, admin.PONG)))
+        with self.assertRaisesRegex(RuntimeError, "closed inside a frame"):
+            peer.wait_closed()
+
+    def test_a_frame_shorter_than_its_header_fails(self) -> None:
+        peer = self.reader(bytes((2, 0)))
+        with self.assertRaisesRegex(RuntimeError, "frame size 2"):
+            peer.wait_closed()
 
 
 class Masks(unittest.TestCase):
