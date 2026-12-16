@@ -752,8 +752,13 @@ fn ship_accelerate(t: &Tables<'_>, v: VehicleRef) -> u32 {
 
 /// `ShipArrivesAt`: ship arrives at a dock. If it is the first time, send out a news item.
 #[allow(unsafe_code)]
-fn ship_arrives_at(t: &Tables<'_>, v: VehicleRef, st: *mut crate::station::BaseStation) {
-    let index = crate::newgrf_airport::runtime().commands().index(st);
+fn ship_arrives_at(
+    t: &Tables<'_>,
+    commands: &crate::station_cmd::CommandServicesTable,
+    v: VehicleRef,
+    st: *mut crate::station::BaseStation,
+) {
+    let index = commands.index(st);
     // The live station's field, resolved in this serialized entry; byte-sized loads and
     // stores below.
     let had_vehicle_of_type = (t.ss.station_had_vehicle_of_type_field)(st.cast());
@@ -1203,7 +1208,7 @@ fn ship_controller(t: &Tables<'_>, v: Ship) {
                                 if commands.facilities(st).test(StationFacility::Dock) {
                                     // ugly, ugly workaround for problem with ships able to drop off cargo at wrong stations
                                     crate::witness::hit(crate::witness::SHIP_LOADING);
-                                    ship_arrives_at(t, v.v, st);
+                                    ship_arrives_at(t, commands, v.v, st);
                                     crate::vehicle::visits::begin_loading(v.v, t.vs.visits());
                                 } else {
                                     // leave stations without docks right away
