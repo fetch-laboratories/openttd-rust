@@ -264,8 +264,7 @@ impl World<'_> {
     #[allow(clippy::inline_always)]
     #[inline(always)]
     pub(crate) fn is_normal_road_tile(&self, t: TileIndex) -> bool {
-        self.asserted(move |m| crate::tile_map::get_tile_type(m, t)) == TileType::MP_ROAD
-            && self.is_normal_road(t)
+        self.is_tile_type(t, TileType::MP_ROAD) && self.is_normal_road(t)
     }
 
     /// `IsLevelCrossing`: return whether a tile is a level crossing. Requires

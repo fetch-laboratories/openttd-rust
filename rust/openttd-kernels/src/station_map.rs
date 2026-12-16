@@ -409,7 +409,7 @@ impl crate::map_func::World<'_> {
     }
     /// `IsAnyRoadStopTile`: is tile `t` a road stop station?
     pub(crate) fn is_any_road_stop_tile(&self, t: TileIndex) -> bool {
-        self.kind(t) == TileType::MP_STATION && self.asserted(move |m| is_any_road_stop(m, t))
+        self.is_tile_type(t, TileType::MP_STATION) && self.asserted(move |m| is_any_road_stop(m, t))
     }
     /// `GetRailStationTrack`: get the rail track of a rail station tile.
     pub(crate) fn get_rail_station_track(&self, t: TileIndex) -> Track {
