@@ -159,7 +159,7 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/migration/windows-abi/road.inc": 2
+      "tools/migration/windows-abi/road.inc": 8
     },
     "reason": "#1226 (#1190 M1b, decision 7): the airport table's `station_id` slot, a second binding of `st->index`, is deleted, so the road ABI probe reaches the bay's index as the game does, through the airport table's shared table, the station command table, its station table and the link-graph binding. The chain is four tables and their links, assigned member by member as the probe assigns its other tables, and an include, in place of one slot line.",
     "existing_alternatives": "Keeping the duplicate airport slot for the probe, which the design-fault rule forbids; or dropping the probe's index and pointer check, which loses its observation.",
