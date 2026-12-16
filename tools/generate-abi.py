@@ -251,18 +251,33 @@ def comment_mask(text: str) -> str:
     return "".join(out)
 
 
-# A `layouts!` invocation with any of Rust's three macro delimiters.
-LAYOUTS = re.compile(r"\blayouts!\s*[{(\[]")
+# A `layouts!` invocation in braces: the form `rust/openttd-kernels/build.rs` registers.
+LAYOUTS = re.compile(r"\blayouts!\s*\{")
+DELIMITER = re.compile(r"\blayouts!\s*\{|[{}()\[\]]")
 
 
 def layout_bodies(source: str) -> Iterator[str]:
-    """Each `layouts!` invocation's body, found in masked code so none in a comment
-    or literal counts, with its comments blanked and its strings kept (#1221)."""
+    """Each item-level `layouts!` invocation's body, with its comments blanked and its
+    strings kept: found in masked code, so none in a comment or literal counts, and
+    outside any delimiter but an inline module's, so none in another macro's input
+    or a function body counts (#1221)."""
     code = code_mask(source)
     uncommented = comment_mask(source)
-    for match in LAYOUTS.finditer(code):
-        close = closing_brace(code, match.end() - 1)
-        yield uncommented[match.end() : close]
+    modules = {match.end() - 1 for match in INLINE_MOD.finditer(code)}
+    opaque: list[bool] = []
+    position = 0
+    while match := DELIMITER.search(code, position):
+        position = match.end()
+        if match[0] in "{([":
+            opaque.append(match.start() not in modules)
+        elif match[0] in "})]":
+            if opaque:
+                opaque.pop()
+        else:
+            close = closing_brace(code, match.end() - 1)
+            if not any(opaque):
+                yield uncommented[match.end() : close]
+            position = close + 1
 
 
 class _Cycle(Exception):
@@ -563,7 +578,7 @@ def declarations(root: Path = ROOT) -> Iterator[Declaration]:
     seen = set()
     for path in sorted((root / "rust/openttd-kernels/src").rglob("*.rs")):
         source = path.read_text(encoding="utf-8")
-        if "layouts!" not in source:
+        if "layouts! {" not in source:
             continue
         entries = [
             entry

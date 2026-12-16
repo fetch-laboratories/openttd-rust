@@ -704,12 +704,18 @@ class GeneratedAbiTests(unittest.TestCase):
         )
         self.assertIn("\tuint16_t value;\n", header)
 
-    def test_a_layouts_invocation_with_any_delimiter_is_read(self) -> None:
-        """Re-check of #1229: `layouts!(...)` and `layouts![...]` are invocations too."""
+    def test_only_item_level_braced_layouts_are_declarations(self) -> None:
+        """Closure check of #1229: the generator reads the invocations build.rs
+        registers, braced ones, at item level or in an inline module; layout tokens
+        in another macro's input or in parentheses or brackets are none."""
         source = (
             'layouts! { "Braced" ["probe"] => Braced {}; }\n'
+            'mod inner {\n    crate::abi::layouts! { "Inner" ["probe"] => Inner {}; }\n}\n'
             'crate::abi::layouts!( "Parenthesized" ["probe"] => Parenthesized {}; );\n'
             'layouts![ "Bracketed" ["probe"] => Bracketed {}; ];\n'
+            "macro_rules! discard { ($($t:tt)*) => {}; }\n"
+            'discard!(layouts! { fn abi_layout; "Ghost" ["probe"] => u8 {}; });\n'
+            'discard! { layouts! { fn abi_layout; "Hidden" ["probe"] => u8 {}; } }\n'
         )
         declared = [
             declaration.cpp
@@ -717,7 +723,7 @@ class GeneratedAbiTests(unittest.TestCase):
                 self.tree({"probe.rs": source})
             )
         ]
-        self.assertEqual(declared, ["Braced", "Parenthesized", "Bracketed"])
+        self.assertEqual(declared, ["Braced", "Inner"])
 
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
