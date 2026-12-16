@@ -309,8 +309,8 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 
 Waiting, in this order:
 
-1. **#1236** (the untyped pool-object pointers, the last of #500), alone among the PRs that change game code; merged before #893's exit tip. #1190 is closed at merge 209 with #734, #735 and #892.
-2. **Quiet speed pass** on the first quiet host after merge 209 (re-anchors all seven scenarios; #1236 changes types only), then **#893** (coverage, seeded-fault pilot and all-member deep check, with implementers paused), from the tip that holds #1236 and the new anchors.
+1. **#1238** (a quiet speed pass at merge 210, the cleanup's last game code, with the fix `speed prepare` needs since #1219), alone on the host.
+2. **#893** (coverage, seeded-fault pilot and all-member deep check, with implementers paused), from merge 210 (`5081270663`), once #1238's timed games have run. #1190, #734, #735, #892 and #500 are closed.
 
 Planned for phase 3, dispatched after #893's report ([After cleanup](#after-cleanup)): the first PR of each of **#1192**, **#730**, **#573** and **#1194**, then **#1200**, **#1201** and **#668** as their predecessors merge, plus **#1227** (F2), and afterload's no-pool part and A5's first-wave part, opened at dispatch. Their plans cite bodies by file and function and are read again at the base they start from.
 
