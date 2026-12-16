@@ -13,7 +13,6 @@ use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::BadgeList;
 use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
 use crate::{newgrf_airport::AirportTileSpec, objects::ObjectSpec};
-use std::ffi::c_void;
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -58,9 +57,9 @@ pub struct StandardServices<S> {
     /// `grf_prop.HasSpriteGroups()`.
     pub has_sprite_groups: extern "C" fn(*const S) -> bool,
     /// `grf_prop.SetSpriteGroup` for default/purchase bindings.
-    pub set_sprite_group: extern "C" fn(*mut S, u8, *const c_void),
+    pub set_sprite_group: extern "C" fn(*mut S, u8, *const crate::newgrf_spritegroup::SpriteGroup),
     /// `grf_prop.GetSpriteGroup(entity_exists)`.
-    pub get_sprite_group: extern "C" fn(*const S, bool) -> *const c_void,
+    pub get_sprite_group: extern "C" fn(*const S, bool) -> *const crate::newgrf_spritegroup::SpriteGroup,
 }
 
 /// Leaves of specs carrying `SubstituteGRFFileProps` and an `enabled` flag.
@@ -206,7 +205,7 @@ spec_tables! {
 #[cfg(test)]
 pub(crate) fn house_test_specs(
     grffile: extern "C" fn(*const HouseSpec) -> *const crate::newgrf::GRFFile,
-    get_sprite_group: extern "C" fn(*const HouseSpec, bool) -> *const c_void,
+    get_sprite_group: extern "C" fn(*const HouseSpec, bool) -> *const crate::newgrf_spritegroup::SpriteGroup,
 ) -> &'static Specs {
     use crate::test_tables::{unreachable1, unreachable2, unreachable3};
     let standard = Box::leak(Box::new(StandardServices {

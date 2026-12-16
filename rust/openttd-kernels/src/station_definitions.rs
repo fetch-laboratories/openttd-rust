@@ -25,7 +25,6 @@ use crate::newgrf_loading::Services as LoadingServices;
 use crate::newgrf_roadstop::{RoadStopAvailabilityType, RoadStopClassID, RoadStopDrawModes};
 use crate::newgrf_station::{StationClassID, StationSpecFlags};
 use crate::station_cmd::{RailSpec, RoadSpec};
-use std::ffi::c_void;
 use std::ptr;
 /// `NUM_STATIONS_PER_GRF`: the maximum number of stations a single GRF is
 /// allowed to add.
@@ -41,14 +40,14 @@ pub struct Services {
     station_cargo_triggers: unsafe extern "C" fn(*mut RailSpec, u64) -> (),
     station_callback_mask: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
     station_flags: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
-    station_set_group: unsafe extern "C" fn(*mut RailSpec, u8, *const c_void) -> (),
+    station_set_group: unsafe extern "C" fn(*mut RailSpec, u8, *const crate::newgrf_spritegroup::SpriteGroup) -> (),
     road_class: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
     road_name: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
     road_class_name: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
     road_cargo_triggers: unsafe extern "C" fn(*mut RoadSpec, u64) -> (),
     road_callback_mask: unsafe extern "C" fn(*mut RoadSpec, u8) -> (),
     road_flags: unsafe extern "C" fn(*mut RoadSpec, u32) -> (),
-    road_set_group: unsafe extern "C" fn(*mut RoadSpec, u8, *const c_void) -> (),
+    road_set_group: unsafe extern "C" fn(*mut RoadSpec, u8, *const crate::newgrf_spritegroup::SpriteGroup) -> (),
     station_disallowed_platforms: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
     station_disallowed_lengths: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
     station_cargo_threshold: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
@@ -630,7 +629,7 @@ pub(crate) unsafe fn station_map_specific(
     grffile: GRFFileRef<'_>,
     id: u16,
     cid: u8,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     let s = unsafe { &*s };
     // CargoTypeMapSpriteGroupHandler uses GSF_STATIONS for both native spec types.
@@ -656,7 +655,7 @@ pub(crate) unsafe fn station_map_default(
     s: *const Services,
     grffile: GRFFileRef<'_>,
     id: u16,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     let s = unsafe { &*s };
     let spec = if usize::from(id) < grffile.stations_size() {
@@ -688,7 +687,7 @@ pub(crate) unsafe fn roadstop_map_specific(
     grffile: GRFFileRef<'_>,
     id: u16,
     cid: u8,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     let s = unsafe { &*s };
     // CargoTypeMapSpriteGroupHandler uses GSF_STATIONS for both native spec types.
@@ -714,7 +713,7 @@ pub(crate) unsafe fn roadstop_map_default(
     s: *const Services,
     grffile: GRFFileRef<'_>,
     id: u16,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     let s = unsafe { &*s };
     let spec = if usize::from(id) < grffile.roadstops_size() {

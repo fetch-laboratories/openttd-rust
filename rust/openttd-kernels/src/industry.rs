@@ -3830,7 +3830,7 @@ mod production_policy_tests {
     }
     /// The fields of the borrowed spec the corpus sets: its behaviour, file and default and
     /// purchase groups.
-    type CorpusSpec = (u32, *const c_void, *const c_void, *const c_void);
+    type CorpusSpec = (u32, *const c_void, *const crate::newgrf_spritegroup::SpriteGroup, *const crate::newgrf_spritegroup::SpriteGroup);
     /// Replace the borrowed spec's corpus fields in place; return the previous ones and the
     /// spec's name.
     #[allow(

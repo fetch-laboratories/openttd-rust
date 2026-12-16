@@ -25,7 +25,7 @@ crate::abi::shared_records! {
     #[derive(Clone, Copy)]
     "OpenTTDEngineCargoBinding" ["engine"] => pub struct CargoBinding {
         pub cargo: u8 => "CargoType",
-        pub group: *const c_void => "const SpriteGroup *",
+        pub group: *const crate::newgrf_spritegroup::SpriteGroup => "const SpriteGroup *",
     }
     /// Engine-local GRF identity and sorted bindings.
     #[derive(Clone, Default)]
@@ -40,7 +40,7 @@ crate::abi::shared_records! {
     "OpenTTDEngineWagonOverride" ["engine"] => pub struct WagonOverride {
         pub engines: NativeVec<EngineID> => "RustVector<EngineID>",
         pub cargo: u8 => "CargoType",
-        pub group: *const c_void => "const SpriteGroup *",
+        pub group: *const crate::newgrf_spritegroup::SpriteGroup => "const SpriteGroup *",
     }
     /// Engine-owned containers; native readers borrow the generated layout.
     #[derive(Clone, Default)]

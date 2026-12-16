@@ -269,7 +269,7 @@ unsafe extern "C" fn resolver_group(
 const RESOLVER_TABLE: crate::newgrf_spritegroup::Services =
     crate::newgrf_spritegroup::native_table(resolver_group);
 /// The root group of tile spec `gfx`, distinct for each spec `install_roots` binds.
-fn root(gfx: u16) -> *const c_void {
+fn root(gfx: u16) -> *const crate::newgrf_spritegroup::SpriteGroup {
     (&raw const ROOTS[usize::from(gfx)]).cast()
 }
 extern "C" fn resolver_table() -> *const crate::newgrf_spritegroup::Services {
@@ -287,7 +287,7 @@ extern "C" fn resolver() -> *const crate::industry::resolver::ResolverServices {
     unsafe_code,
     reason = "the process-wide spec table, serialized by the test lock"
 )]
-fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
+fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const crate::newgrf_spritegroup::SpriteGroup> {
     let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
     gfx.map(|gfx| {
         let spec = get_industry_tile_spec(IndustryGfx::from_base(gfx));
@@ -301,7 +301,7 @@ fn install_roots(gfx: std::ops::Range<u16>) -> Vec<*const c_void> {
     unsafe_code,
     reason = "the process-wide spec table, serialized by the test lock"
 )]
-fn restore_roots(first: u16, saved: Vec<*const c_void>) {
+fn restore_roots(first: u16, saved: Vec<*const crate::newgrf_spritegroup::SpriteGroup>) {
     let default = StandardSpriteGroup::Default.to_underlying().cast_unsigned() as usize;
     for (gfx, group) in (first..).zip(saved) {
         // SAFETY: Serialized by the lock.

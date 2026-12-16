@@ -26,7 +26,6 @@ use crate::random_func::chance16r;
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::tile_type::{TileIndex, TileType};
-use std::ffi::c_void;
 use std::ptr;
 
 /// The AI has no specific industry in mind.
@@ -221,7 +220,7 @@ impl Services {
 #[derive(Clone, Copy)]
 struct GenericCallback {
     file: *const GRFFile,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 }
 
 /// `_gcl`, one list for each feature below `GSF_END`.
@@ -271,7 +270,7 @@ pub unsafe extern "C" fn openttd_rust_generic_reset(native: *const Services) {
 pub(crate) fn add_generic_callback(
     feature: GrfSpecFeature,
     file: *const GRFFile,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     if feature >= GrfSpecFeature::GSF_END {
         grf_msg!(
@@ -298,7 +297,7 @@ pub(crate) fn add_generic_callback(
 pub extern "C" fn openttd_rust_generic_add(
     feature: u8,
     file: *const GRFFile,
-    group: *const c_void,
+    group: *const crate::newgrf_spritegroup::SpriteGroup,
 ) {
     add_generic_callback(GrfSpecFeature::from_underlying(feature), file, group);
 }

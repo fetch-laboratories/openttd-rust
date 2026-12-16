@@ -181,7 +181,7 @@ pub struct SubstituteProps {
     pub local_id: u16,
     pub grfid: u32,
     pub grffile: *const c_void,
-    pub spritegroups: [*const c_void; StandardSpriteGroup::End.to_underlying() as usize],
+    pub spritegroups: [*const crate::newgrf_spritegroup::SpriteGroup; StandardSpriteGroup::End.to_underlying() as usize],
     pub subst_id: u16,
     pub override_id: u16,
 }
@@ -226,7 +226,7 @@ impl SubstituteProps {
             .is_null()
     }
     /// `StandardGRFFileProps::GetSpriteGroup(entity_exists)`.
-    pub fn sprite_group(&self, entity_exists: bool) -> *const c_void {
+    pub fn sprite_group(&self, entity_exists: bool) -> *const crate::newgrf_spritegroup::SpriteGroup {
         let purchase = if entity_exists {
             std::ptr::null()
         } else {

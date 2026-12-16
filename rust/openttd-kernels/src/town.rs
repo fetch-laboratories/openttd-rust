@@ -5194,7 +5194,7 @@ mod protocol_tests {
     extern "C" fn house_group(
         _: *const crate::house::HouseSpec,
         _: bool,
-    ) -> *const std::ffi::c_void {
+    ) -> *const crate::newgrf_spritegroup::SpriteGroup {
         ptr::NonNull::<u8>::dangling().as_ptr().cast()
     }
     /// `HouseSpec::Get(house)`: a distinct token per house, which `spec_house` maps back.
