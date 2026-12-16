@@ -11,6 +11,7 @@ from .models import Scenario
 def scenario_modules() -> tuple[ModuleType, ...]:
     """Families in scenario-list order; import after shared core initialization."""
     from . import (
+        admin_protocol,
         aircraft,
         cargo_storage,
         clocks,
@@ -65,6 +66,7 @@ def scenario_modules() -> tuple[ModuleType, ...]:
         newgrf_loading,
         network_protocol,
         content_protocol,
+        admin_protocol,
         newgrf_sets,
         fleet,
         rails,
