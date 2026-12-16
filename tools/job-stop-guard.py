@@ -142,6 +142,8 @@ class Level:
 
 # Two characters that redirect (`&>file`, `2>&1`, `<&3`) and are no operator.
 REDIRECTIONS = ("&>", ">&", "<&")
+# A file descriptor before a redirection operator.
+DESCRIPTOR = re.compile(r"[0-9]+")
 # Every redirection operator but a here-document's, longest first.
 REDIRECTION_OPERATORS = ("&>>", "<<<", "&>", ">>", ">|", ">&", "<&", "<>", ">", "<")
 
@@ -219,21 +221,23 @@ class Scanner:
     def process_substituting(self) -> bool:
         return self.text.startswith(("<(", ">("), self.i)
 
-    def end_before_redirection(self, level: Level) -> None:
+    def end_before_redirection(self, level: Level, descriptor: bool = True) -> None:
         """An unquoted redirection ends the word before it (`pkill<<<x`,
-        `pkill>/dev/null`); a file descriptor before it (`2>&1`), written as
-        unquoted digits, is no word, but `'123'>x` keeps its word."""
-        if level.word is not None and self.text[level.start : self.i].isdigit():
+        `pkill>/dev/null`). A file descriptor before an operator that takes
+        one (`2>&1`, not `&>`) is no word: ASCII digits, unquoted, with any
+        line continuation between them. `'123'>x` keeps its word."""
+        raw = self.text[level.start : self.i].replace("\\\n", "")
+        if level.word is not None and descriptor and DESCRIPTOR.fullmatch(raw):
             level.word = None
         level.finish_word()
 
     def redirection(self, level: Level) -> None:
         """Leave a redirection, its operator and its target out of the
         command's words; a substitution in the target still joins the command."""
-        self.end_before_redirection(level)
         operator = next(
             o for o in REDIRECTION_OPERATORS if self.text.startswith(o, self.i)
         )
+        self.end_before_redirection(level, not operator.startswith("&"))
         self.i += len(operator)
         while self.peek() in (" ", "\t"):
             self.i += 1
