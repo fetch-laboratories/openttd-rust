@@ -56,6 +56,12 @@ class JobStopGuardTests(unittest.TestCase):
             "cat <<-EOF\n\tbody\n\tEOF\npkill x",
             "cat <<< 'text'\npkill -f x",
             "cat <<EO\\\nF\n$(pkill x)\nEOF",
+            # #1221: a redirection ends the command word.
+            "pkill<<<x",
+            "pkill<<<'' -f foo",
+            "pkill>/dev/null foo",
+            "pkill&>/dev/null foo",
+            "killall</dev/null foo",
         ):
             with self.subTest(command=command):
                 code, reason = run(bash(command))

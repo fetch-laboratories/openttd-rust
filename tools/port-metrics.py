@@ -9,7 +9,11 @@ whole-fork and simulation shares, and Rust exports/service callback slots.
 Glue includes generated records; evidence_cpp adds other generated and tracked C++.
 embedded_cpp counts C++ that tools keep outside C++ files (#736): Python string
 constants, oracle recipe patches and sites that extract original bodies. It
-stays outside the census and earns no retirement credit.
+stays outside the census and earns no retirement credit. A `*_SOURCE` string is
+candidate_shared, compiled into the candidate as well (stations.adapter), and
+joins candidate_cpp_upper_bound; a recipe patches only the pinned original and
+is reference_only (#1221). `rust` splits into rust_code (`.rs`) and rust_text
+(`.txt` oracle and notice data); the remainder is `.toml`.
 This is a source/guard inventory, not full preprocessing or behavioral coverage.
 
 Both guard forms are understood: `#ifdef WITH_RUST ... #else <original>
@@ -49,8 +53,14 @@ from code_lines import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-METRIC_VERSION = 4
-METRIC_SCOPE = "src-and-records; tracked-outside-src-and-generated-nonrecord-evidence"
+METRIC_VERSION = 5
+# Version 5 (#1221) adds embedded candidate C++ to the upper bound and no longer
+# excludes a reference-only evidence file: a head before fbba823f7e recounts
+# tools/migration/crypto-vectors.cpp inside the bound.
+METRIC_SCOPE = (
+    "src-and-records; tracked-outside-src-and-generated-nonrecord-evidence; "
+    "upper-bound-includes-embedded-candidate-strings"
+)
 BASELINE = json.loads((ROOT / "migration/baseline.json").read_text())["commit"]
 # World-state owners and their commands/accessors; excludes GUI, platform, vendor
 # and generic support. Match complete family names, not arbitrary substrings.
@@ -105,7 +115,6 @@ class EvidenceMetrics(TypedDict):
     tracked: int
     generated: int
     candidate_shared: int
-    reference_only: int
     unresolved: int
     total: int
     files: list[EvidenceRow]
@@ -115,6 +124,8 @@ class EmbeddedMetrics(TypedDict):
     strings: dict[str, int]
     recipes: dict[str, int]
     extraction_sites: dict[str, int]
+    candidate_shared: int
+    reference_only: int
 
 
 class Metrics(TypedDict, total=False):
@@ -123,6 +134,8 @@ class Metrics(TypedDict, total=False):
     fork_cpp: int
     candidate_cpp_upper_bound: int
     rust: int
+    rust_code: int
+    rust_text: int
     tooling: int
     glue: int
     retired: int
@@ -572,6 +585,19 @@ def growth_inventory(head: str) -> dict[str, dict[str, int]]:
     return result
 
 
+def count_added(result: Metrics, path: str, lines: int) -> None:
+    """Count lines added to a file under rust/ or tools/: `rust` also splits
+    into its `.rs` code and `.txt` oracle text (#1221)."""
+    if not path.startswith("rust/"):
+        result["tooling"] += lines
+        return
+    result["rust"] += lines
+    if path.endswith(".rs"):
+        result["rust_code"] += lines
+    elif path.endswith(".txt"):
+        result["rust_text"] += lines
+
+
 def source_metrics(
     base: str,
     head: str = "HEAD",
@@ -588,6 +614,8 @@ def source_metrics(
     renames = base != BASELINE
     result: Metrics = {
         "rust": 0,
+        "rust_code": 0,
+        "rust_text": 0,
         "tooling": 0,
         "glue": 0,
         "retired": 0,
@@ -617,9 +645,7 @@ def source_metrics(
         # Lines of `new` that do not come from `old` (all of them for an added file).
         numbers = added_lines(diff)
         if new.startswith(("rust/", "tools/")) and status != "D":
-            result["rust" if new.startswith("rust/") else "tooling"] += len(
-                set(numbers) & after_code
-            )
+            count_added(result, new, len(set(numbers) & after_code))
         if not (old.startswith("src/") or new.startswith("src/")) or not new.endswith(
             sources
         ):
@@ -684,10 +710,6 @@ def generated_records(rev: str) -> dict[str, str]:
     }
 
 
-# Its compile recipe links only pinned Monocypher; other fixtures also exercise Rust.
-REFERENCE_ONLY_CPP = {"tools/migration/crypto-vectors.cpp"}
-
-
 def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
     """Count source identities once; unresolved dependencies stay in the upper bound."""
     rows: list[EvidenceRow] = []
@@ -699,12 +721,7 @@ def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
             "unresolved",
             "Conservatively included in candidate distance; dependency not established",
         )
-        if path in REFERENCE_ONLY_CPP and "openttd_rust_" not in text:
-            dependency, reason = (
-                "reference_only",
-                "Pinned-original Monocypher vector generator; compile recipe in source",
-            )
-        elif re.search(
+        if re.search(
             r"\b(?:openttd_rust_\w+|WITH_RUST)\b",
             without_comments(text, path, strings=True),
         ):
@@ -741,9 +758,6 @@ def evidence_cpp(head: str, all_lines: bool = False) -> EvidenceMetrics:
         candidate_shared=sum(
             row["lines"] for row in rows if row["dependency"] == "candidate_shared"
         ),
-        reference_only=sum(
-            row["lines"] for row in rows if row["dependency"] == "reference_only"
-        ),
         unresolved=sum(
             row["lines"] for row in rows if row["dependency"] == "unresolved"
         ),
@@ -756,7 +770,13 @@ def embedded_cpp(head: str, all_lines: bool = False) -> EmbeddedMetrics:
     def lines(text: str) -> int:
         return len(classify(text)) if all_lines else len(code_lines(text, "x.cpp"))
 
-    result: EmbeddedMetrics = {"strings": {}, "recipes": {}, "extraction_sites": {}}
+    result: EmbeddedMetrics = {
+        "strings": {},
+        "recipes": {},
+        "extraction_sites": {},
+        "candidate_shared": 0,
+        "reference_only": 0,
+    }
     for path in git("ls-tree", "-r", "--name-only", head, "tools/").splitlines():
         if path.startswith("tools/oracle-recipes/") and path.endswith(".patch"):
             added = [
@@ -782,6 +802,10 @@ def embedded_cpp(head: str, all_lines: bool = False) -> EmbeddedMetrics:
                 result["strings"][f"{path}:{name}"] = lines(node.value.value)
         if sites := len(re.findall(r"\bprobe\.body\(", text)):
             result["extraction_sites"][path] = sites
+    # By kind, the conservative side of an upper bound: a `*_SOURCE` string may be
+    # compiled into the candidate; a recipe patches only the pinned original.
+    result["candidate_shared"] = sum(result["strings"].values())
+    result["reference_only"] = sum(result["recipes"].values())
     return result
 
 
@@ -879,13 +903,14 @@ def metrics(
             row["compiled"] = row["remaining"] + row["glue"]
         compiled = sum(row["compiled"] for row in areas.values())
         evidence = evidence_cpp(head, all_lines)
+        embedded = embedded_cpp(head, all_lines)
         result.update(
             evidence_cpp=evidence,
-            embedded_cpp=embedded_cpp(head, all_lines),
+            embedded_cpp=embedded,
             fork_cpp=compiled + evidence["total"],
             candidate_cpp_upper_bound=compiled
             + evidence["total"]
-            - evidence["reference_only"],
+            + embedded["candidate_shared"],
             original_total=total,
             whole_fork_retired=after["retired"],
             whole_fork_percent=100 * after["retired"] / total if total else 0,
@@ -1063,7 +1088,16 @@ def cache_key(base: str, head: str, whole_fork: bool, functions: object) -> str:
 
 # What main prints, by the flags that add it: a stored result lacking any is
 # computed again.
-COUNTS = ("rust", "tooling", "glue", "retired", "glue_removed", "net_glue")
+COUNTS = (
+    "rust",
+    "rust_code",
+    "rust_text",
+    "tooling",
+    "glue",
+    "retired",
+    "glue_removed",
+    "net_glue",
+)
 WHOLE_FORK = (
     "whole_fork_retired",
     "original_total",
@@ -1083,34 +1117,82 @@ WHOLE_FORK = (
 )
 
 
-# The fields main reads inside the whole-fork ones, by type.
-NESTED = {
-    "areas": dict,
-    "totals": dict,
-    "evidence_cpp": dict,
-    "embedded_cpp": dict,
-    "boundary": dict,
+def number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def integer(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def counts(value: object, keys: Sequence[str]) -> bool:
+    """Whether value is a dict holding an integer count at each key."""
+    return isinstance(value, dict) and all(integer(value.get(key)) for key in keys)
+
+
+def integers(value: object) -> bool:
+    """Whether value is a dict of names to integer counts."""
+    return isinstance(value, dict) and all(
+        isinstance(key, str) and integer(count) for key, count in value.items()
+    )
+
+
+AREA_COUNTS = ("original", "retired", "remaining", "glue", "compiled")
+EVIDENCE_COUNTS = ("tracked", "generated", "candidate_shared", "unresolved", "total")
+# The whole-fork fields main reads inside a dict, each with its check.
+NESTED: dict[str, Callable[[object], bool]] = {
+    "areas": lambda areas: (
+        isinstance(areas, dict)
+        and set(AREAS) <= set(areas)
+        and all(counts(row, AREA_COUNTS) for row in areas.values())
+    ),
+    "totals": lambda totals: counts(totals, AREA_COUNTS),
+    "evidence_cpp": lambda evidence: counts(evidence, EVIDENCE_COUNTS),
+    "embedded_cpp": lambda embedded: (
+        isinstance(embedded, dict)
+        and counts(embedded, ("candidate_shared", "reference_only"))
+        and all(
+            integers(embedded.get(key))
+            for key in ("strings", "recipes", "extraction_sites")
+        )
+    ),
+    "boundary": lambda boundary: counts(boundary, ("exports", "callback_slots")),
 }
+FUNCTION_FIELDS: dict[str, type | tuple[type, ...]] = {
+    "area": str,
+    "path": str,
+    "function": str,
+    "line": int,
+    "remaining": int,
+    "facade": bool,
+}
+
+
+def function_row(row: object) -> bool:
+    return isinstance(row, dict) and all(
+        isinstance(row.get(key), kind)
+        and (kind is bool or not isinstance(row.get(key), bool))
+        for key, kind in FUNCTION_FIELDS.items()
+    )
 
 
 def complete(
     value: object, whole_fork: bool, functions: object
 ) -> dict[str, Any] | None:
     """VALUE when it holds every field main prints for these flags, each of
-    the type main reads, on both the code-line and the all-line side."""
+    the type main reads down to the nested counts, on both the code-line and
+    the all-line side; function rows sit on the code-line side only."""
     if not isinstance(value, dict) or not isinstance(value.get("all_lines"), dict):
         return None
     fields = [*COUNTS, *(WHOLE_FORK if whole_fork else ())]
     for side in (value, value["all_lines"]):
         for key in fields:
-            kind = NESTED.get(key, int | float)
-            if not isinstance(side.get(key), kind) or isinstance(side.get(key), bool):
+            if not NESTED.get(key, number)(side.get(key)):
                 return None
-    if whole_fork and not all(
-        isinstance(row, dict) for row in (*value["areas"].values(), value["totals"])
+    if functions is not None and not (
+        isinstance(value.get("functions"), list)
+        and all(function_row(row) for row in value["functions"])
     ):
-        return None
-    if functions is not None and not isinstance(value.get("functions"), list):
         return None
     return value
 
@@ -1232,7 +1314,8 @@ def main() -> None:
         )
     else:
         print(
-            f"Code lines (Pygments 2.19.2): Rust added: {result['rust']} | tooling added: {result['tooling']} | "
+            f"Code lines (Pygments 2.19.2): Rust added: {result['rust']} "
+            f"(.rs {result['rust_code']}, .txt {result['rust_text']}) | tooling added: {result['tooling']} | "
             f"C++ glue added: {result['glue']} | original C++ retired: {result['retired']} | "
             f"fork glue removed: {result['glue_removed']} | net glue: {result['net_glue']}"
         )
@@ -1243,6 +1326,8 @@ def main() -> None:
                 f"{key}: {legacy[key]}"
                 for key in (
                     "rust",
+                    "rust_code",
+                    "rust_text",
                     "tooling",
                     "glue",
                     "retired",
@@ -1280,13 +1365,13 @@ def main() -> None:
             )
             evidence = result["evidence_cpp"]
             print(
-                f"Evidence C++: tracked {evidence['tracked']} | generated non-record {evidence['generated']} | candidate/shared {evidence['candidate_shared']} | reference-only {evidence['reference_only']} | unresolved {evidence['unresolved']}"
+                f"Evidence C++: tracked {evidence['tracked']} | generated non-record {evidence['generated']} | candidate/shared {evidence['candidate_shared']} | unresolved {evidence['unresolved']}"
             )
             embedded = result["embedded_cpp"]
             print(
                 "Embedded C++ (outside the census, no retirement credit): "
-                f"Python strings {sum(embedded['strings'].values())} | "
-                f"oracle recipes {sum(embedded['recipes'].values())} | "
+                f"candidate-compiled Python strings {embedded['candidate_shared']} (in the upper bound) | "
+                f"reference-only oracle recipes {embedded['reference_only']} | "
                 f"original-body extraction sites {sum(embedded['extraction_sites'].values())}"
             )
             print(

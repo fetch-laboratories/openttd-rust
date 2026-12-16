@@ -1049,6 +1049,52 @@ class ContinuedRunTests(unittest.TestCase):
         self.assertIn(f"Continue refused: link input {archive}", output)
         self.assertEqual(self.files(), kept)
 
+    def test_a_changed_object_database_or_header_refuses_with_the_game_unchanged(
+        self,
+    ) -> None:
+        """#1221: what an adapter links or compiles against from the live tree is
+        an input, not only the game and the Rust archives."""
+        from simulation import console_adapter, continuation
+
+        tree = self.root / "build-rust"
+        (tree / "build.ninja").write_text("rules")
+        objects = tree / "CMakeFiles/openttd_lib.dir/src"
+        objects.mkdir(parents=True)
+        (objects / "station_cmd.cpp.o").write_bytes(b"object")
+        (tree / "compile_commands.json").write_text("[]")
+        (tree / "generated-abi").mkdir()
+        (tree / "generated-abi/abi-record-probe.h").write_text("struct P {};")
+        line = [
+            "c++",
+            "-o",
+            "openttd-rust",
+            "CMakeFiles/openttd_lib.dir/src/station_cmd.cpp.o",
+            "/usr/lib/x86_64-linux-gnu/libz.a",
+            "-lpng",
+        ]
+        changed = (
+            objects / "station_cmd.cpp.o",
+            tree / "compile_commands.json",
+            tree / "generated-abi/abi-record-probe.h",
+        )
+        for path in changed:
+            with self.subTest(path=path.name):
+                shutil.rmtree(self.run_dir, ignore_errors=True)
+                continuation.DIGESTS.clear()
+
+                def change(path: Path = path) -> None:
+                    path.write_bytes(path.read_bytes() + b" rebuilt")
+                    continuation.native_inputs(tree)
+
+                with patch.object(console_adapter, "link_line", return_value=line):
+                    inputs = continuation.link_inputs(tree)
+                    self.assertNotIn(Path("/usr/lib/x86_64-linux-gnu/libz.a"), inputs)
+                    lines = self.link_refusal(change)
+                self.assertTrue(
+                    lines[0].startswith("Continue refused: link input"), lines
+                )
+                self.assertIn(str(path.resolve()), lines[0])
+
     def test_windows_imports_the_child_without_fcntl(self) -> None:
         """Review finding 1: `simulate.py platform` imports these modules."""
         code = (

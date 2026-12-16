@@ -341,26 +341,73 @@ class StaleTests(unittest.TestCase):
         self.assertEqual(preflight.STALE[-2:], ["--stale", "--base"])
 
     def test_a_stop_during_the_stale_checks_start_still_ends_it(self) -> None:
-        # The child stops preflight as it starts, so the stop can land before
-        # preflight's cleanup would be in place without the held signals.
+        # The stop lands once the child exists and before stale()'s cleanup is in
+        # place, whatever the host's load: Popen's __enter__ is that window (#1221).
+        # Without the held signals the stop would leave the child running.
         with tempfile.TemporaryDirectory() as directory:
             started = Path(directory) / "pid"
             script = (
-                "import os, signal, sys, time;"
-                " open(sys.argv[1], 'w').write(str(os.getpid()));"
-                " os.kill(os.getppid(), signal.SIGTERM); time.sleep(60)"
+                "import os, sys, time;"
+                " open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(60)"
             )
+            children: list[subprocess.Popen[bytes]] = []
+
+            class Popen(subprocess.Popen[bytes]):
+                def __enter__(self) -> "Popen":
+                    children.append(self)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    return super().__enter__()
+
             previous = signal.signal(signal.SIGTERM, preflight.interrupt)
+            reaped: list[int | None] = []
             try:
                 with (
                     patch.object(preflight, "STALE", [sys.executable, "-c", script]),
+                    patch.object(preflight.subprocess, "Popen", Popen),
                     self.assertRaises(KeyboardInterrupt),
                 ):
                     preflight.stale(str(started))
             finally:
                 signal.signal(signal.SIGTERM, previous)
-            with self.assertRaises(ProcessLookupError):
-                os.kill(int(started.read_text()), 0)
+                for child in children:
+                    # stale()'s stop reaps the child; one it left running (a
+                    # mutation run) is ended here and fails the test below.
+                    reaped.append(child.returncode)
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGKILL)
+                    child.wait()
+            self.assertEqual(len(reaped), 1)
+            self.assertIsNotNone(reaped[0])
+
+    def test_a_child_starts_without_the_blocked_stop_signals(self) -> None:
+        """#1221: the stale check and a step started on the main thread get the
+        mask from before the block, so a stop's SIGTERM reaches them at once."""
+        stops = {signal.SIGHUP, signal.SIGINT, signal.SIGTERM}
+        script = (
+            "import sys; print(next(line.split()[1] for line in"
+            " open('/proc/self/status') if line.startswith('SigBlk:'))); sys.exit(1)"
+        )
+
+        def blocked(text: str) -> set[int]:
+            mask = int(text.strip(), 16)
+            return {number for number in stops if mask >> (number - 1) & 1}
+
+        with patch.object(preflight, "STALE", [sys.executable, "-c", script]):
+            self.assertEqual(blocked(preflight.stale("base")), set())
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "step.log"
+            step = preflight.Step("mask", [sys.executable, "-c", script])
+            with patch("builtins.print"):
+                process = preflight.launch(step, dict(os.environ), log)
+            assert process is not None
+            try:
+                process.wait(timeout=60)
+            finally:
+                preflight.unblock()
+                preflight.ACTIVE.discard(process)
+            self.assertEqual(blocked(log.read_text()), set())
+        # The parent's own mask is restored after the start.
+        self.assertEqual(stops & signal.pthread_sigmask(signal.SIG_BLOCK, set()), set())
 
     def test_a_stop_ends_the_stale_check_and_its_group(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -2508,7 +2555,12 @@ class CompileCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             seeded = Path(directory) / "seeded-comparison.py"
             seeded.write_text(f"open({str(Path(directory) / 'gen.hpp')!r})\n")
-            with patch("sys.stderr"), patch.object(sys, "addaudithook"):
+            with (
+                patch("sys.stderr"),
+                patch.object(sys, "addaudithook"),
+                # The scratch tree's lock, not the worktree's real builds' (#1221).
+                patch.object(check, "BUILD", Path(directory)),
+            ):
                 self.assertEqual(check.child(str(seeded), None), check.MISSING)
             done = [("seeded", check.MISSING, Path(directory) / "log")]
             with (
@@ -2526,6 +2578,33 @@ class CompileCheckTests(unittest.TestCase):
                 self.assertEqual(check.check("base"), 0)
             lines = [call.args[0] for call in printed.call_args_list]
             self.assertTrue(any(line.startswith("SKIP seeded") for line in lines))
+
+    def test_a_comparison_runs_under_the_shared_candidate_lock(self) -> None:
+        """#1221: a concurrent build waits for a comparison that links its archive."""
+        check = tool("compile-check")
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory) / "build-rust"
+            build.mkdir()
+            seen = Path(directory) / "seen"
+            seeded = Path(directory) / "seeded-comparison.py"
+            seeded.write_text(
+                "import fcntl\n"
+                f"lock = open({str(build / '.migration.lock')!r}, 'a+b')\n"
+                "try:\n"
+                "    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+                "    held = 'free'\n"
+                "except BlockingIOError:\n"
+                "    fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)\n"
+                "    held = 'shared'\n"
+                f"open({str(seen)!r}, 'w').write(held)\n"
+            )
+            with (
+                patch("sys.stderr"),
+                patch.object(sys, "addaudithook"),
+                patch.object(check, "BUILD", build),
+            ):
+                self.assertEqual(check.child(str(seeded), None), 0)
+            self.assertEqual(seen.read_text(), "shared")
 
     def test_clang_fails_a_missing_initializer_only_behind_a_touched_file(self) -> None:
         # #933: GCC does not report -Wmissing-field-initializers here (#885, #929).

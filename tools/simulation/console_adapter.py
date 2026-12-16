@@ -10,6 +10,23 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 
+def link_target(build: Path) -> str:
+    """The game the tree links: the Rust build's, else the original's."""
+    return "openttd-rust" if (build / "openttd-rust").exists() else "openttd"
+
+
+def link_line(build: Path, env: Mapping[str, str] | None = None) -> list[str]:
+    """The game's link command in the tree, as Ninja runs it: what an adapter
+    relinks and what a continued run hashes (#1221)."""
+    command = subprocess.check_output(
+        ["ninja", "-t", "commands", link_target(build)],
+        cwd=build,
+        env=env,
+        text=True,
+    ).splitlines()[-1]
+    return shlex.split(command.removeprefix(": && ").removesuffix(" && :"))
+
+
 def console_adapter(
     build: Path,
     folder: Path,
@@ -55,11 +72,8 @@ def console_adapter(
     if checking:
         compile_args.append("-g0")
     subprocess.run(compile_args, cwd=entry["directory"], env=env, check=True)
-    target = "openttd-rust" if (build / "openttd-rust").exists() else "openttd"
-    command = subprocess.check_output(
-        ["ninja", "-t", "commands", target], cwd=build, env=env, text=True
-    ).splitlines()[-1]
-    link_args = shlex.split(command.removeprefix(": && ").removesuffix(" && :"))
+    target = link_target(build)
+    link_args = link_line(build, env)
     binary = folder / f"openttd-{kind}"
     link_args[link_args.index("-o") + 1] = str(binary)
     link_args = [

@@ -19,7 +19,7 @@ At a revision (default HEAD) it counts, over rust/openttd-kernels/src:
   before the comment pairing.
 
 With file paths it prints those files' residue instead of the totals, including
-the finished-file residue classes (#901): calls to `*_raw` adapters and
+the residue classes (#901): calls to `*_raw` adapters and
 `openttd_rust_*` exports outside export shims, Rust-internal `execute: bool`
 parameters and `GameState<Vec<...>>` scratch pools. It also lists candidates
 for the implementer and reviewer to judge, which enter no total and no gate:
@@ -34,19 +34,19 @@ outer `unsafe_code` allow on an `impl`, `trait` or inline `mod` over a member
 item that needs none (`unsafe_code allow over safe items`) or on a function,
 constant or static that needs none (`unsafe_code allow on a safe item`). Rows print as they are found,
 before the slower comment pairing. `--gate BASE_REF` fails when
-a file that migration/finished-files.txt lists gains one of those, or a command
-over seven parameters, against the merge base; existing occurrences pass. The Rust
+any Rust file under rust/openttd-kernels/src gains one of those, or a command
+over seven parameters, against the merge base; existing occurrences pass, and a
+file new since the base is compared with empty text (#1221). The Rust
 and the candidate C++ come from the revision's archive, the original from the
 baseline commit that the revision's own migration/baseline.json pins. Counts are estimates for stocktakes,
 not a gate: matching is by facade, export and name, as the 2026-11-06 overhaul
 measured them. `--compare BASE_REF` prints, for the files given or else the
-finished files that the head lists and the base lacks or changed, a table of
-every row at the merge base and at the head, then each row new or grown at the
-head; it gates nothing. It also lists, whether new or not, each file-level
-`#![allow(...)]` naming `unsafe_code` in a file that the head lists as finished
-and the base does not: a pass scopes `unsafe_code` to the items that need it.
-`--worksets` prints #734's counts over docs/worksets.md and the finished list
-at the head; it gates nothing either.
+Rust files under rust/openttd-kernels/src that the base lacks or that changed,
+renames followed, a table of every row at the merge base and at the head, then
+each row new or grown at the head; it gates nothing. It also lists, whether new
+or not, each file-level `#![allow(...)]` naming `unsafe_code` in a selected file
+that has no path at the base: new code scopes `unsafe_code` to the items that
+need it.
 """
 
 import argparse
@@ -853,7 +853,7 @@ def assertion_line(revision: str, sites: list[Site]) -> str:
     )
 
 
-# Residue classes the finished-file gate checks (#901), keyed by identifier, never by line.
+# Residue classes the gate checks in every Rust file of the crate (#901, #1221), keyed by identifier, never by line.
 RESIDUE = (
     "raw adapter call",
     "export call",
@@ -861,12 +861,13 @@ RESIDUE = (
     "scratch pool",
     "long command",
 )
-FINISHED = "migration/finished-files.txt"
+# Where the kept-fixture entries live, which their problems name.
+KEPT = "tools/code-standards-inventory.py"
 
 
 @dataclass(frozen=True)
 class KeptFixtureCall:
-    """An export call a finished file keeps because a kept native fixture observes the
+    """An export call a crate file keeps because a kept native fixture observes the
     callee only through the export's symbol."""
 
     path: str
@@ -918,7 +919,7 @@ def callee(call: Node, data: bytes) -> str:
 
 
 def residue(path: str, source: str) -> list[Site]:
-    """Finished-file residue of one non-test Rust file, outside test code.
+    """Residue of one non-test Rust file, outside test code.
 
     Calls to a `*_raw` adapter (not the standard library's `Box::into_raw` and
     `Box::from_raw`) or an `openttd_rust_*` export outside export shims,
@@ -984,14 +985,14 @@ def pool_name(node: Node, data: bytes) -> str:
     return text(named, data)
 
 
-def finished_files(revision: str) -> list[str]:
-    """The finished-file list at revision (empty before the list exists)."""
-    listed = show(revision, FINISHED) or ""
-    return [
-        line.strip()
-        for line in listed.splitlines()
-        if line.strip() and not line.startswith("#")
-    ]
+def crate_files(revision: str) -> list[str]:
+    """Every tracked Rust file under RUST at revision: the files the gate reads."""
+    listed = subprocess.check_output(
+        ["git", "ls-tree", "-r", "-z", "--name-only", revision, "--", RUST],
+        cwd=ROOT,
+        text=True,
+    )
+    return [path for path in listed.split("\0") if path.endswith(".rs")]
 
 
 def show(revision: str, path: str) -> str | None:
@@ -1043,19 +1044,17 @@ def growth(path: str, before: str, after: str) -> list[Site]:
 
 
 def gate(base_ref: str, head: str) -> int:
-    """Fail when a finished file gains residue of a RESIDUE class (#901).
+    """Fail when a Rust file of the crate gains residue of a RESIDUE class (#901).
 
     A file's existing occurrences, read at the merge base, are its baseline; per
-    class only growth fails, so renaming or moving an occurrence passes.
+    class only growth fails, so renaming or moving an occurrence passes, and a
+    file new since the base is compared with empty text (#1221).
     """
     base = subprocess.check_output(
         ["git", "merge-base", base_ref, head], cwd=ROOT, text=True
     ).strip()
-    files = finished_files(head)
+    files = crate_files(head)
     renames = renamed_from(base, head)
-    missing = [path for path in files if show(head, path) is None]
-    for path in missing:
-        print(f"{FINISHED}: listed file is missing at {head}: {path}")
     # Each entry keeps one call: a second call of the same callee is new residue.
     kept = Counter((call.path, call.callee) for call in KEPT_FIXTURE_CALLS)
     failures = []
@@ -1069,17 +1068,15 @@ def gate(base_ref: str, head: str) -> int:
             else:
                 failures.append(site)
     for site in failures:
-        print(
-            f"{site.path}:{site.line}: new {site.kind} in a finished file: {site.detail}"
-        )
+        print(f"{site.path}:{site.line}: new {site.kind}: {site.detail}")
     expired = kept_fixture_problems(head)
     for problem in expired:
         print(problem)
     print(
-        f"Finished-file residue gate: {len(files)} finished files, "
+        f"Residue gate: {len(files)} Rust files under {RUST}, "
         f"{len(failures)} new residue sites, {len(expired)} expired kept-fixture calls"
     )
-    return int(bool(failures or missing or expired))
+    return int(bool(failures or expired))
 
 
 def kept_fixture_problems(head: str) -> list[str]:
@@ -1087,9 +1084,7 @@ def kept_fixture_problems(head: str) -> list[str]:
     there does not hold exactly one call of its callee."""
     problems = []
     for call in KEPT_FIXTURE_CALLS:
-        where = (
-            f"{FINISHED}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
-        )
+        where = f"{KEPT}: kept-fixture call {call.path} -> {call.callee} ({call.owner})"
         if show(head, call.fixture) is None:
             problems.append(
                 f"{where}: fixture {call.fixture} is gone; delete the entry"
@@ -1111,135 +1106,6 @@ def kept_fixture_problems(head: str) -> list[str]:
     return problems
 
 
-WORKSETS = "docs/worksets.md"
-# `- **04 Cargo**: `cargo_flow.rs`, ...`: a workset and its files under RUST.
-WORKSET_LINE = re.compile(r"- \*\*([^*]+)\*\*: (`[^`]+`(?:, `[^`]+`)*)")
-
-
-@dataclass
-class WorksetRow:
-    """One workset's count: its files on disk, those finished and their lines,
-    the lines left and each unfinished file with its lines."""
-
-    name: str
-    files: int = 0
-    finished: int = 0
-    finished_lines: int = 0
-    left: int = 0
-    unfinished: list[str] = field(default_factory=list)
-
-
-def workset_manifest(text: str) -> tuple[dict[str, list[str]], list[str]]:
-    """Each workset's entries in order, and a problem line per malformed line."""
-    worksets: dict[str, list[str]] = {}
-    problems = []
-    for number, line in enumerate(text.splitlines(), 1):
-        if not line.startswith("- "):
-            continue
-        if found := WORKSET_LINE.fullmatch(line.strip()):
-            worksets.setdefault(found[1], []).extend(re.findall(r"`([^`]+)`", found[2]))
-        else:
-            problems.append(f"{WORKSETS}:{number}: not a workset line: {line}")
-    return worksets, problems
-
-
-@dataclass
-class WorksetCount:
-    """The manifest counted against a tree: a row per workset, the files the
-    manifest names, and its entries without a file or listed twice."""
-
-    rows: list[WorksetRow] = field(default_factory=list)
-    seen: set[str] = field(default_factory=set)
-    missing: list[str] = field(default_factory=list)
-    twice: list[str] = field(default_factory=list)
-
-
-def count_worksets(
-    manifest: dict[str, list[str]], finished: set[str], lines: dict[str, int]
-) -> WorksetCount:
-    """Each entry counted once, in its first workset."""
-    count = WorksetCount()
-    for name, entries in manifest.items():
-        row = WorksetRow(name)
-        for entry in entries:
-            path = f"{RUST}/{entry}"
-            if path in count.seen:
-                count.twice.append(f"{name}: {entry}")
-                continue
-            count.seen.add(path)
-            if path not in lines:
-                count.missing.append(f"{name}: {entry}")
-                continue
-            row.files += 1
-            if path in finished:
-                row.finished += 1
-                row.finished_lines += lines[path]
-            else:
-                row.left += lines[path]
-                row.unfinished.append(f"{entry} ({lines[path]})")
-        count.rows.append(row)
-    return count
-
-
-def worksets(head: str) -> int:
-    """#734's count: each workset's finished files and lines left, over the
-    manifest and the finished list at head, and every Rust file there (#1063).
-    A file's lines are its newline count. It gates nothing."""
-    text = show(head, WORKSETS)
-    if text is None:
-        print(f"{WORKSETS} is not at {head}; reading the checkout's")
-        text = (ROOT / WORKSETS).read_text()
-    manifest, problems = workset_manifest(text)
-    for problem in problems:
-        print(problem)
-    finished = set(finished_files(head))
-    lines = {
-        path: data.count(b"\n")
-        for path, data in archive(head, RUST).items()
-        if path.endswith(".rs")
-    }
-    count = count_worksets(manifest, finished, lines)
-    rows = count.rows
-    entries = sum(row.files for row in rows)
-    done = sum(row.finished for row in rows)
-    done_lines = sum(row.finished_lines for row in rows)
-    left = sum(row.left for row in rows)
-    print(
-        f"Worksets at {head}: {entries} entries, {done} finished with {done_lines} "
-        f"lines, {left} lines left in the other {entries - done}, "
-        f"{done_lines + left} together"
-    )
-    print(
-        "| Workset | Files | Finished | Finished lines | Lines left | Unfinished files |"
-    )
-    print("| --- | ---: | ---: | ---: | ---: | --- |")
-    for row in rows:
-        print(
-            f"| {row.name} | {row.files} | {row.finished} | {row.finished_lines} | "
-            f"{row.left} | {', '.join(row.unfinished)} |"
-        )
-    outside = sorted(finished - count.seen)
-    unplaced = sorted(path for path in lines if path not in count.seen | finished)
-    for title, paths in (
-        ("Finished files in no workset", outside),
-        ("Rust files in no workset and not finished", unplaced),
-    ):
-        total = sum(lines.get(path, 0) for path in paths)
-        print(f"{title}: {len(paths)}, {total} lines")
-        for path in paths:
-            print(f"  {path} ({lines.get(path, 'no file')})")
-    for title, found in (
-        ("Manifest entries without a file", count.missing),
-        ("Manifest entries listed twice", count.twice),
-    ):
-        print(f"{title}: {len(found)}")
-        for entry in found:
-            print(f"  {entry}")
-    return 0
-
-
-# Candidate rows: listed for the implementer and reviewer
-# to judge, outside RESIDUE, the totals and --gate.
 SERVICE = re.compile(r'\bextern\s*"C"\s*fn\b')
 PRIMITIVE = re.compile(r"[iu](?:8|16|32|64|128|size)")
 QUERIES = {
@@ -1828,14 +1694,15 @@ def changed_rows(
     return found
 
 
-def compared_files(base: str, head: str, renames: dict[str, str]) -> list[str]:
-    """Finished files at head that the base list lacks or whose text changed."""
-    listed = set(finished_files(base))
-    return [
+def compared_files(
+    before: dict[str, str], after: dict[str, str], renames: dict[str, str]
+) -> list[str]:
+    """Rust files under RUST at head that the base lacks or whose text changed."""
+    return sorted(
         path
-        for path in finished_files(head)
-        if path not in listed or show(base, renames.get(path, path)) != show(head, path)
-    ]
+        for path, source in after.items()
+        if path.startswith(f"{RUST}/") and before.get(renames.get(path, path)) != source
+    )
 
 
 def compare(base_ref: str, head: str, files: list[str]) -> int:
@@ -1845,15 +1712,15 @@ def compare(base_ref: str, head: str, files: list[str]) -> int:
         ["git", "merge-base", base_ref, head], cwd=ROOT, text=True
     ).strip()
     renames = renamed_from(base, head, "rust")
-    selected = files or compared_files(base, head, renames)
     after_tree = rust_sources(head)
+    before_tree = rust_sources(base)
+    selected = files or compared_files(before_tree, after_tree, renames)
     if unknown := set(selected) - set(after_tree):
         sys.exit(f"not a Rust source at {head}: {', '.join(sorted(unknown))}")
     if not selected:
-        print(f"No finished file changed between {base} and {head}.")
+        print(f"No Rust file under {RUST} changed between {base} and {head}.")
         return 0
     paths = {path: renames.get(path, path) for path in selected}
-    before_tree = rust_sources(base)
     before = measure(
         base, before_tree, set(paths.values()) & set(before_tree), False
     ).rows()
@@ -1867,15 +1734,15 @@ def compare(base_ref: str, head: str, files: list[str]) -> int:
         old, new = count(before, kind), count(after, kind)
         if old or new:
             print(f"| {kind} | {old} | {new} |")
-    finishing = set(finished_files(head)) - set(finished_files(base))
+    added = {path for path in selected if paths[path] not in before_tree}
     allows = [
         row
-        for path in sorted(set(selected) & finishing)
+        for path in sorted(added)
         for row in module_unsafe_allows(path, after_tree[path])
     ]
     if allows:
         print(
-            f"\n{len(allows)} module-scope `unsafe_code` allows in files this branch finishes:"
+            f"\n{len(allows)} module-scope `unsafe_code` allows in files this branch adds:"
         )
         for row in allows:
             print(f"{row.path}:{row.line}: {row.kind}")
@@ -1910,22 +1777,15 @@ def main() -> int:
     parser.add_argument(
         "--gate",
         metavar="BASE_REF",
-        help=f"fail on new residue in the files {FINISHED} lists, against the merge base with BASE_REF",
+        help=f"fail on new residue in any Rust file under {RUST}, against the merge base with BASE_REF",
     )
     parser.add_argument(
         "--compare",
         metavar="BASE_REF",
-        help=f"compare the files given, or else the changed files {FINISHED} lists, at the merge base with BASE_REF and at the head",
-    )
-    parser.add_argument(
-        "--worksets",
-        action="store_true",
-        help=f"print #734's counts from {WORKSETS}: each workset's finished files and lines left, and the files in no workset",
+        help=f"compare the files given, or else the changed Rust files under {RUST}, at the merge base with BASE_REF and at the head",
     )
     args = parser.parse_args()
     files = [str(PurePosixPath(path)) for path in args.files]
-    if args.worksets:
-        return worksets(args.head)
     if args.gate:
         return gate(args.gate, args.head)
     if args.compare:

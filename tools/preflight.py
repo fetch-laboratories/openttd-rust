@@ -28,7 +28,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -316,8 +316,7 @@ def launch(
     stop signals wait until the caller unblocks them.
     """
     main = on_main_thread()
-    if main:
-        signal.pthread_sigmask(signal.SIG_BLOCK, STOPS_AND_INT)
+    restore = block_stops()
     try:
         with PRINTING:
             if STOPPING.is_set() and not main:
@@ -334,6 +333,7 @@ def launch(
                     # The held build slot stays held until the last step exits,
                     # even if preflight is killed and skips stopping its steps.
                     pass_fds=validation_execution.HELD_SLOTS,
+                    preexec_fn=restore,
                 )
             ACTIVE.add(process)
     except BaseException:
@@ -344,6 +344,22 @@ def launch(
 
 def on_main_thread() -> bool:
     return threading.current_thread() is threading.main_thread()
+
+
+def block_stops() -> Callable[[], None] | None:
+    """On the main thread, block the stop signals across a child's start and
+    return what gives the child the mask from before (#1221): a mask survives
+    fork and exec, and a child that kept it would hold a stop's SIGTERM until
+    the kill. Elsewhere nothing is blocked, and no preexec_fn runs in a
+    process with running threads."""
+    if not on_main_thread():
+        return None
+    original = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS_AND_INT)
+
+    def restore() -> None:
+        signal.pthread_sigmask(signal.SIG_SETMASK, original)
+
+    return restore
 
 
 def unblock() -> None:
@@ -799,8 +815,7 @@ def stale(base: str) -> str:
     Like a step, it runs in its own process group, which a stop ends."""
     # As in launch(): a stop signal held across the start arrives where the
     # cleanup below can end the new group.
-    if on_main_thread():
-        signal.pthread_sigmask(signal.SIG_BLOCK, STOPS_AND_INT)
+    restore = block_stops()
     try:
         process = subprocess.Popen(
             [*STALE, base],
@@ -809,6 +824,7 @@ def stale(base: str) -> str:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
+            preexec_fn=restore,
         )
     except BaseException:
         unblock()

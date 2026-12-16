@@ -15,10 +15,9 @@ The plan holds the decisions; carry them out, in a PR that closes the plan's iss
 A change to Rust game code is ready for review when a reviewer would have nothing left on the [porting review's list](review-brief.md#a-porting-review). Before the first checkpoint, look for the [design faults](porting.md#design-faults) in your files and count their repair in the PR's size. Before marking the PR ready, for each new or finished Rust file:
 
 - Read `python3 tools/code-standards-inventory.py FILE...` and settle each line it reports.
-- Run `python3 tools/code-standards-inventory.py --compare origin/rust-migration` (passing your changed or new Rust files if not yet listed) and put its table in the status comment. Settle each row it lists as new or grown at the head, or name in the PR body the rule that allows it, and scope each module `unsafe_code` allow it lists ([code standards](porting.md#code-standards)).
+- Run `python3 tools/code-standards-inventory.py --compare origin/rust-migration` (without files it takes every Rust file under `rust/openttd-kernels/src/` that the branch adds or changes) and put its table in the status comment. Settle each row it lists as new or grown at the head, or name in the PR body the rule that allows it, and scope each module `unsafe_code` allow it lists ([code standards](porting.md#code-standards)).
 - Run the fixtures that call the changed functions: the comparison probes and the ABI probe fixtures under `tools/migration/windows-abi/`. Preflight only compiles them, so only a run shows a fixture that relied on a service read the change replaced. Your plan names them.
 - Write each test and scenario observation the plan's Evidence names. One you cannot build from the fixtures in scope is a departure: record it in the PR body and put its gap on #156's list.
-- Add each new or finished Rust file under `rust/openttd-kernels/src/` to `migration/finished-files.txt` until the residue gate covers the whole crate automatically (#1221).
 - For an ownership port, also run `python3 tools/port-metrics.py` for the PR body's Metrics section and update the owning component entry in [`docs/components/README.md`](components/README.md).
 
 ### Speed check

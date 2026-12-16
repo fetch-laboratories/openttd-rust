@@ -344,10 +344,20 @@ def compare_links(recorded: Mapping[str, str], now: Mapping[str, str]) -> None:
         raise Refused(changed)
 
 
+# What an adapter compiles against beside the objects it links (#1221).
+LINK_FILES = ("compile_commands.json", "build.ninja")
+LINK_FOLDERS = ("generated", "generated-abi")
+
+
 def link_inputs(build: Path) -> list[Path]:
     """What a scenario's link or copy reads from a live build tree: its game
-    executable and the Rust archives an adapter or probe links instead."""
+    executable and the Rust archives an adapter or probe links instead and,
+    in a Ninja tree, every object and archive inside the tree on the game's
+    link line, the compile database, the Ninja file and the generated headers
+    an adapter compiles against (#1221). A failing Ninja query raises."""
     import migration
+
+    from . import console_adapter
 
     resolved = build.resolve()
     found = [
@@ -358,7 +368,22 @@ def link_inputs(build: Path) -> list[Path]:
     for target in (None, resolved / "cargo-native-test-support"):
         with contextlib.suppress(Exception):  # a tree without Rust has none
             found.append(migration.rust_archive(resolved, target_dir=target))
-    return found
+    if (resolved / "build.ninja").is_file():
+        for argument in console_adapter.link_line(resolved):
+            path = (resolved / argument).resolve()
+            # Libraries outside the tree are the toolchain's.
+            if (
+                argument.endswith((".o", ".a"))
+                and path.is_relative_to(resolved)
+                and path.is_file()
+            ):
+                found.append(path)
+        found += [resolved / name for name in LINK_FILES if (resolved / name).is_file()]
+        for folder in LINK_FOLDERS:
+            found += sorted(
+                path for path in (resolved / folder).rglob("*") if path.is_file()
+            )
+    return list(dict.fromkeys(found))
 
 
 active: RunDirectory | None = None

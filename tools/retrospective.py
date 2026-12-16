@@ -268,6 +268,8 @@ def stocktake(start: str, end: str) -> dict[str, Any]:
         "fork_cpp",
         "candidate_cpp_upper_bound",
         "rust",
+        "rust_code",
+        "rust_text",
         "tooling",
     )
     return {

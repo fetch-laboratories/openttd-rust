@@ -263,6 +263,40 @@ class AuditTests(unittest.TestCase):
         rows = [(row.moment, row.refused) for row in guard.audit(path)]
         self.assertEqual(rows, [("2026-12-10T02:23:40", True)])
 
+    def test_a_turn_end_streamed_in_two_chunks_is_still_marked_refused(self) -> None:
+        """#1221: the second chunk of the same message keeps the turn end open
+        for the refusal that follows (da8b5335, #1214); another message ends it."""
+        refusal = json.dumps(
+            {
+                "type": "attachment",
+                "attachment": {"type": "hook_blocking_error", "hookEvent": "Stop"},
+            }
+        )
+        path = self.session(
+            *started("b1"),
+            end("m1", "2026-12-10T02:23:40Z"),
+            end("m1", "2026-12-10T02:23:41Z"),
+            refusal,
+            *waited("b1"),
+            end("m2", "2026-12-10T02:23:50Z"),
+        )
+        rows = [(row.moment, row.refused) for row in guard.audit(path)]
+        self.assertEqual(rows, [("2026-12-10T02:23:40", True)])
+        other = line(
+            "assistant",
+            [{"type": "text", "text": "x"}],
+            "2026-12-10T02:23:42Z",
+            id="m9",
+        )
+        path = self.session(
+            *started("b1"),
+            end("m1", "2026-12-10T02:23:40Z"),
+            other,
+            refusal,
+        )
+        rows = [(row.moment, row.refused) for row in guard.audit(path)]
+        self.assertEqual(rows, [("2026-12-10T02:23:40", False)])
+
     def test_the_audit_takes_a_day_and_session_files_in_any_order(self) -> None:
         path = self.session(*started("b1"), end("m1", "2026-12-10T02:23:40Z"))
         output = run(["--audit", "--since", "2026-12-10", path], {}, {})

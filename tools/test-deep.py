@@ -73,6 +73,8 @@ path = os.path.join(drop, "control.json")
 control = json.load(open(path)) if os.path.exists(path) else {}
 names = control.get("scenarios", ["a", "b", "c", "d"])
 if "--list" in sys.argv:
+    if control.get("list_fails"):  # a listing that fails or times out
+        sys.exit(1)
     print(" ".join(names))
     sys.exit(0)
 value = lambda name: next(a.split("=", 1)[1] for a in sys.argv if a.startswith(name + "="))
@@ -929,6 +931,44 @@ class DeepTests(unittest.TestCase):
         whole = json.loads(self.report_path().read_text())["results"][0]
         self.assertIn(
             "4 scenarios never ran to a result: a, b, c, d", whole["problems"][0]
+        )
+
+    def test_a_failed_listing_is_not_stored_and_is_tried_again(self) -> None:
+        """#1221: an empty listing latched no list; the next call lists again."""
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(no_record=True, list_fails=True)
+        self.assertEqual(self.run_deep()[0], 3)
+        self.assertNotIn("scenarios", self.record()["members"]["simulate-soak"])
+        self.control(no_record=True)
+        self.assertEqual(self.run_deep(resume=True)[0], 1)
+        whole = json.loads(self.report_path().read_text())["results"][0]
+        self.assertIn(
+            "4 scenarios never ran to a result: a, b, c, d", whole["problems"][0]
+        )
+
+    def test_a_list_never_read_is_named_as_such(self) -> None:
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(no_record=True, list_fails=True)
+        self.assertEqual(self.run_deep()[0], 3)
+        self.assertEqual(self.run_deep(resume=True)[0], 1)
+        whole = json.loads(self.report_path().read_text())["results"][0]
+        self.assertIn("the scenario list could not be read", whole["problems"][0])
+        self.assertNotIn("0 scenarios never ran", whole["problems"][0])
+
+    def test_a_record_holding_an_empty_list_lists_again(self) -> None:
+        """A run.json that an earlier tool latched at [] recovers."""
+        self.members = (self.continuing(), self.plain("simulate-threaded"))
+        self.control(no_record=True, list_fails=True)
+        self.assertEqual(self.run_deep()[0], 3)
+        (path,) = (self.local / "deep").glob("*/run.json")
+        latched = json.loads(path.read_text())
+        latched["members"]["simulate-soak"]["scenarios"] = []
+        path.write_text(json.dumps(latched))
+        self.control(no_record=True)
+        self.run_deep(resume=True)
+        self.assertEqual(
+            self.record()["members"]["simulate-soak"]["scenarios"],
+            ["a", "b", "c", "d"],
         )
 
     def test_a_call_that_waited_for_the_lock_is_no_strike(self) -> None:

@@ -185,9 +185,13 @@ class RetrospectiveTests(unittest.TestCase):
             "fork_cpp": 12,
             "candidate_cpp_upper_bound": 11,
             "rust": 4,
+            "rust_code": 3,
+            "rust_text": 1,
             "tooling": 2,
         }
-        second = dict(first, head="second", whole_fork_retired=4, compiled_cpp=8)
+        second = dict(
+            first, head="second", whole_fork_retired=4, compiled_cpp=8, rust_code=5
+        )
         with mock.patch.object(
             facts.subprocess,
             "check_output",
@@ -201,6 +205,13 @@ class RetrospectiveTests(unittest.TestCase):
         self.assertEqual(
             next(r for r in result["rows"] if r["metric"] == "compiled_cpp")["delta"],
             -1,
+        )
+        # #1221: root reads the Rust code and oracle text apart.
+        self.assertLessEqual(
+            {"rust_code", "rust_text"}, {r["metric"] for r in result["rows"]}
+        )
+        self.assertEqual(
+            next(r for r in result["rows"] if r["metric"] == "rust_code")["delta"], 2
         )
         second["metric_version"] = 1
         with (

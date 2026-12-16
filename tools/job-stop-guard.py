@@ -9,9 +9,14 @@ scanner of its own that tracks quotes, backslash escapes, `$(...)` and
 backticks, splits simple commands at unquoted `;`, `&&`, `||`, `|`, `&`, `(`
 and newlines, and refuses (exit 2, the reason on stderr) when a command word
 is `pkill` or `killall`, or is `kill` fed by `pgrep` or `pidof` through a
-substitution or `xargs`. Only the command word counts: `grep pkill` or a
-commit message naming `pkill` passes. Input it cannot read passes, so the hook
-never blocks Bash on its own failure.
+substitution or `xargs`. An unquoted redirection (`<`, `>`, `&>`, `<<<`) ends
+the word before it unless that word is a file descriptor, so `pkill<<<x` and
+`pkill>/dev/null x` are refused (#1221). Only the command word counts: `grep
+pkill` or a commit message naming `pkill` passes. Input it cannot read passes,
+so the hook never blocks Bash on its own failure.
+
+Known limits: a redirection written before the command word (`>/dev/null pkill
+x`) passes. The guard is for commands agents ordinarily write, not for evasion.
 
     python3 tools/job-stop-guard.py < hook-input.json
 """
@@ -153,6 +158,7 @@ class Scanner:
     def token(self, level: Level) -> None:
         """Read a here-document redirection, an operator or one part of a word."""
         if self.text.startswith("<<<", self.i):
+            self.end_before_redirection(level)
             level.part().append("<<<")  # a here-string: its word follows
             self.i += 3
         elif self.text.startswith("<<", self.i):
@@ -166,7 +172,16 @@ class Scanner:
                     self.here_body(document)
                 level.pending.clear()
         else:
+            if self.peek() in "<>" or self.text.startswith("&>", self.i):
+                self.end_before_redirection(level)
             self.word_part(level.part(), level.commands[-1])
+
+    @staticmethod
+    def end_before_redirection(level: Level) -> None:
+        """An unquoted redirection ends the word before it (`pkill<<<x`,
+        `pkill>/dev/null`), unless that word is a file descriptor (`2>&1`)."""
+        if level.word is not None and not "".join(level.word).isdigit():
+            level.finish_word()
 
     def here_document(self, level: Level) -> None:
         """Read `<<WORD` or `<<-WORD`; its body follows the line's newline."""

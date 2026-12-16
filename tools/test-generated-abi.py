@@ -604,6 +604,127 @@ class GeneratedAbiTests(unittest.TestCase):
                 with self.subTest(field=field):
                     self.assertIn(f"\t{native} {field};\n", header)
 
+    def probe_header(self, files: dict[str, str]) -> str:
+        """The `probe` record header generated from a tree of the given files."""
+        return GENERATOR["generate"](self.tree(files)).get("abi-record-probe.h", "")
+
+    RECORD = (
+        'layouts! { "Other" ["probe"] => Other {}; }\n'
+        "shared_records! { fn abi_record;\n"
+        '"Probe" ["probe"] => pub struct Probe {\n'
+        "pub value: u32,\n    }\n}\n"
+    )
+
+    def test_nested_block_comments_hide_their_braces_quotes_and_macros(self) -> None:
+        """#1221: Rust nests block comments; the readers end one at its balanced end."""
+        unbalanced = "mod rail {\n    /* outer /* inner */ { still comment */\n}\n"
+        quote = '/* outer /* inner */ " */\nmod rail { const NAME: &str = "}"; }\n'
+        for name, text in (("brace", unbalanced), ("quote", quote)):
+            with self.subTest(case=name):
+                header = self.probe_header({"probe.rs": text + self.RECORD})
+                self.assertIn("\tuint32_t value;\n", header)
+        spans = list(GENERATOR["literal_spans"](quote))
+        self.assertEqual(spans[0], (0, quote.index("\n")))
+        self.assertIn('"}"', [quote[a:b] for a, b in spans])
+        hidden = (
+            "/* shared_records! { fn abi_record;\n"
+            '"Hidden" ["probe"] => pub struct Hidden {\npub x: u8,\n    }\n}\n */\n'
+            # A raw string holding a whole, otherwise valid block: only the masked
+            # search keeps it out (review of #1229, finding 3).
+            'const TEXT: &str = r#"shared_records! { fn abi_record;\n'
+            '"Quoted" ["probe"] => pub struct Quoted {\npub y: u8,\n    }\n}"#;\n'
+            '/* layouts! { "Commented" ["probe"] => Commented {}; } */\n'
+            # Layout entry text in a string is no declaration (finding 2).
+            'const GHOST: &str = r#"// "Ghost" ["probe"] => Ghost {};"#;\n'
+        )
+        header = self.probe_header({"probe.rs": hidden + self.RECORD})
+        self.assertIn("struct Probe", header)
+        self.assertNotIn("Hidden", header)
+        self.assertNotIn("Quoted", header)
+        declared = [
+            declaration.cpp
+            for declaration in GENERATOR["declarations"](
+                self.tree({"probe.rs": hidden + self.RECORD})
+            )
+        ]
+        self.assertEqual(declared, ["Other"])
+
+    def tree(self, files: dict[str, str]) -> Path:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        rust = root / "rust/openttd-kernels/src"
+        rust.mkdir(parents=True)
+        for name, text in files.items():
+            (rust / name).write_text(text)
+        return root
+
+    def test_a_use_of_the_modules_own_name_names_the_module(self) -> None:
+        """#1221: `use rail::rail;` beside `mod rail` (a function, which compiles) or in a
+        function body (a nested module, hoisted by the scanner) once recursed without end;
+        rustc reads the module-level `rail::T` as the outer module's `u8`."""
+        record = (
+            'layouts! { "Other" ["probe"] => Other {}; }\n'
+            "shared_records! { fn abi_record;\n"
+            '"Probe" ["probe"] => pub struct Probe {\n'
+            "pub value: rail::T,\n    }\n}\n"
+        )
+        function = "mod rail { pub type T = u8; pub fn rail() {} }\nuse rail::rail;\n"
+        scoped = (
+            "mod rail {\n    pub type T = u8;\n"
+            "    pub mod rail { pub type T = u16; }\n}\n"
+            "fn scope() {\n    use rail::rail;\n    let _: rail::T = 0;\n}\n"
+        )
+        for name, text in (("function", function), ("scoped", scoped)):
+            with self.subTest(case=name):
+                header = self.probe_header({"probe.rs": text + record})
+                self.assertIn("\tuint8_t value;\n", header)
+        # A function-local `use` binds nothing at module level, so the module's
+        # own import of `rail` (whose `T` is u16) stands (review of #1229, finding 1).
+        imported = (
+            "pub mod rail {\n    pub type T = u16;\n"
+            "    pub mod rail { pub type T = u8; }\n}\n"
+        )
+        local = (
+            "use crate::imported::rail;\n"
+            "fn scope() {\n    use rail::rail;\n    let _: rail::T = 0;\n}\n"
+        )
+        header = self.probe_header(
+            {"imported.rs": imported, "probe.rs": local + record}
+        )
+        self.assertIn("\tuint16_t value;\n", header)
+        # Nor does one inside a macro's parenthesized token tree (re-check of #1229).
+        ignored = (
+            "macro_rules! ignore { ($($t:tt)*) => {}; }\n"
+            "use crate::imported::rail;\n"
+            "ignore!(\n    use rail::rail;\n);\n"
+        )
+        header = self.probe_header(
+            {"imported.rs": imported, "probe.rs": ignored + record}
+        )
+        self.assertIn("\tuint16_t value;\n", header)
+
+    def test_only_item_level_braced_layouts_are_declarations(self) -> None:
+        """Closure check of #1229: the generator reads the invocations build.rs
+        registers, braced ones, at item level or in an inline module; layout tokens
+        in another macro's input or in parentheses or brackets are none."""
+        source = (
+            'layouts! { "Braced" ["probe"] => Braced {}; }\n'
+            'mod inner {\n    crate::abi::layouts! { "Inner" ["probe"] => Inner {}; }\n}\n'
+            'crate::abi::layouts!( "Parenthesized" ["probe"] => Parenthesized {}; );\n'
+            'layouts![ "Bracketed" ["probe"] => Bracketed {}; ];\n'
+            "macro_rules! discard { ($($t:tt)*) => {}; }\n"
+            'discard!(layouts! { fn abi_layout; "Ghost" ["probe"] => u8 {}; });\n'
+            'discard! { layouts! { fn abi_layout; "Hidden" ["probe"] => u8 {}; } }\n'
+        )
+        declared = [
+            declaration.cpp
+            for declaration in GENERATOR["declarations"](
+                self.tree({"probe.rs": source})
+            )
+        ]
+        self.assertEqual(declared, ["Braced", "Inner"])
+
     def test_synthetic_tree_aliases_widths_and_callback_retirement(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

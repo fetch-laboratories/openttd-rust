@@ -140,9 +140,9 @@ class SortTests(unittest.TestCase):
         self,
         head: dict[PurePosixPath, str],
         base: dict[PurePosixPath, str] | None = None,
-        finishing: dict[PurePosixPath, str] | None = None,
+        added: dict[PurePosixPath, str] | None = None,
     ) -> list[str]:
-        return checker.unsorted(head, base or {}, finishing or {})
+        return checker.unsorted(head, base or {}, added or {})
 
     def test_a_new_table_must_be_sorted(self) -> None:
         self.assertEqual(
@@ -281,14 +281,14 @@ class SortTests(unittest.TestCase):
                     1,
                 )
 
-    def test_a_table_laid_out_in_a_newly_finished_file_must_be_sorted(self) -> None:
+    def test_a_table_laid_out_in_a_new_crate_file_must_be_sorted(self) -> None:
         unsorted = table(*members("b", "a"))
         layout = 'crate::abi::layouts! {\n    "OpenTTDDemoServices" ["probe"] => S { a, b };\n}\n'
         self.assertEqual(
             self.hits(unsorted, unsorted, {LAYOUT: layout}),
             [
                 f"{HEADER}: OpenTTDDemoServices: a sorts before b "
-                f"(laid out in {LAYOUT}, which this change finishes)"
+                f"(laid out in {LAYOUT}, which this change adds)"
             ],
         )
         self.assertEqual(self.hits(unsorted, unsorted), [])
@@ -339,7 +339,7 @@ class SortTests(unittest.TestCase):
             self.assertIn(f"core headers reach: {len(growth)}", output.getvalue())
             self.assertEqual("forward declaration" in output.getvalue(), bool(growth))
 
-    def test_the_base_is_the_merge_base_and_its_finished_list(self) -> None:
+    def test_the_base_is_the_merge_base_and_its_crate_files(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
 
@@ -358,15 +358,22 @@ class SortTests(unittest.TestCase):
 
             git("init", "-q", "-b", "main")
             write(table(*members("b", "a")))
-            write({PurePosixPath(checker.FINISHED): "# header\n"})
-            write({LAYOUT: '"OpenTTDDemoServices" ["probe"] => S { a };'})
+            # A name Git C-quotes in plain output must still match (review of #1229).
+            present = PurePosixPath(checker.CRATE) / "données.rs"
+            write({present: '"OpenTTDDemoServices" ["probe"] => S { a };'})
+            # Nor one whose name holds a carriage return (re-check of #1229).
+            returned = PurePosixPath(checker.CRATE) / "rail\rprobe.rs"
+            write({returned: '"OpenTTDDemoServices" ["probe"] => S { a };'})
             git("add", "-A")
             git("commit", "-q", "-m", "base")
             git("checkout", "-q", "-b", "pass")
+            # A file the merge base holds need not lay out a sorted table.
             self.assertEqual(checker.sort_hits(root, "main"), [])
-            write({PurePosixPath(checker.FINISHED): f"# header\n{LAYOUT}\n"})
+            # One new since the merge base, named in no list, must.
+            write({LAYOUT: '"OpenTTDDemoServices" ["probe"] => S { a };'})
             self.assertEqual(len(checker.sort_hits(root, "main")), 1)
-            git("commit", "-q", "-am", "finish")
+            git("add", "-A")
+            git("commit", "-q", "-m", "add")
             git("checkout", "-q", "main")
             git("commit", "-q", "--allow-empty", "-m", "later base")
             git("checkout", "-q", "pass")
