@@ -634,6 +634,7 @@ pub(crate) fn get_rail_foundation(tileh: Slope, bits: TrackBits) -> Foundation {
     }
 }
 /// `GetRoadFoundation`: get the foundation type of a `RoadBits` slope combination.
+#[inline]
 pub(crate) fn get_road_foundation(mut tileh: Slope, bits: RoadBits) -> Foundation {
     /* Flat land and land without a road doesn't require a foundation */
     if tileh == Slope::SLOPE_FLAT || bits == RoadBits::ROAD_NONE {

@@ -845,6 +845,7 @@ impl<'a> World<'a> {
             .expect("live map scalar")
     }
     /// `Map::SizeY()`, derived from the descriptor's tile count.
+    #[inline]
     pub(crate) fn size_y(&self) -> u32 {
         self.types.count() / self.dimensions.size_x()
     }

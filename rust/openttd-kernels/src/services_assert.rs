@@ -214,6 +214,8 @@ pub(crate) use native_check;
 /// The canonical native `NOT_REACHED` operation, independent of assertion policy, reporting
 /// its caller's file and line.
 #[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
+#[cold]
+#[inline(never)]
 #[track_caller]
 pub(crate) fn not_reached() -> ! {
     let location = std::panic::Location::caller();
@@ -231,6 +233,8 @@ pub(crate) fn not_reached() -> ! {
 
 /// Call a table's own `NOT_REACHED` slot with its caller's file and line, for a body that
 /// reaches the slot of the table it was given rather than the process-wide one.
+#[cold]
+#[inline(never)]
 #[track_caller]
 pub(crate) fn not_reached_through(slot: NotReached) {
     let location = std::panic::Location::caller();
@@ -244,6 +248,8 @@ pub(crate) fn not_reached_through(slot: NotReached) {
 /// The native `std::bad_variant_access` that `std::get` throws on a variant holding
 /// another alternative. Nothing catches it, so the game terminates with that reason.
 #[allow(unsafe_code, reason = "Calls a slot of the bound shared table")]
+#[cold]
+#[inline(never)]
 pub(crate) fn bad_variant_access() -> ! {
     let shared = SHARED.load(Ordering::Acquire);
     if !shared.is_null() {
