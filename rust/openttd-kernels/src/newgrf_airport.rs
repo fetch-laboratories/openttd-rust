@@ -272,13 +272,6 @@ impl Services {
         // SAFETY: C++ points it at the process-lifetime vehicle table.
         unsafe { &*self.vehicles }.newgrf().capabilities
     }
-    /// `st->index`, through the station table's link-graph binding.
-    #[allow(unsafe_code, reason = "the process-lifetime station table")]
-    pub(crate) fn index(&self, st: *const BaseStation) -> StationID {
-        // SAFETY: The command table points at the process-lifetime station table.
-        let stations = unsafe { &*self.commands().station };
-        crate::base_station_base::index(stations.graphs, st)
-    }
 }
 
 /// `AirportSpec::Get`: retrieve airport spec for the given airport. If an override is
@@ -939,7 +932,8 @@ fn get_airport_tile_id_at_offset(
 ) -> u32 {
     let shared = s.shared();
     // The proof's window holds only the index comparison and the gfx load.
-    let Some(airport_tile) = crate::station_base::airport_tile_of(world, s.index(st.cast()), tile)
+    let Some(airport_tile) =
+        crate::station_base::airport_tile_of(world, s.commands().index(st.cast()), tile)
     else {
         return 0xFFFF;
     };
@@ -1065,7 +1059,7 @@ impl AirportTileScopeResolver {
                 &world(),
                 parameter as u8,
                 this_tile,
-                s.index(st.cast()),
+                s.commands().index(st.cast()),
                 grffile().grf_version() >= 8,
             ),
 
@@ -1074,7 +1068,11 @@ impl AirportTileScopeResolver {
                 let world = world();
                 let tile =
                     get_nearby_tile(&world, parameter as u8, this_tile, true, Axis::INVALID_AXIS);
-                if crate::station_base::tile_belongs_to_airport(&world, s.index(st.cast()), tile) {
+                if crate::station_base::tile_belongs_to_airport(
+                    &world,
+                    s.commands().index(st.cast()),
+                    tile,
+                ) {
                     return u32::from(world.get_animation_frame(tile));
                 }
                 u32::MAX
@@ -1475,7 +1473,8 @@ pub(crate) fn trigger_airport_animation(
 ) -> bool {
     let s = runtime();
     let shared = s.shared();
-    let airport = (s.commands().airport_area)(st);
+    let commands = s.commands();
+    let airport = (commands.airport_area)(st);
     // SAFETY: The binding addresses the live station's airport area; one field-sized load.
     if unsafe { ptr::addr_of!((*airport).tile).read() } == TileIndex::INVALID {
         return false;
@@ -1484,7 +1483,7 @@ pub(crate) fn trigger_airport_animation(
     let mut ret = true;
     let mut random = shared.random();
     let world = World::new(shared);
-    let index = s.index(st.cast());
+    let index = commands.index(st.cast());
     // SAFETY: As above; the loop's range is read where the original's range-for reads it.
     let area = unsafe { airport.read() };
     for tile in area.tiles(shared.map()) {

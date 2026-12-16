@@ -709,7 +709,7 @@ fn disaster_tick_zeppeliner(t: &Tables<'_>, v: DisasterVehicle) -> bool {
             crate::ai::new_event(
                 world.owner(v.v.tile()),
                 &ScriptEvent::disaster_zeppeliner_cleared(
-                    airport_services(t).index(st.cast_const().cast()),
+                    airport_services(t).commands().index(st.cast_const().cast()),
                 ),
             );
         }

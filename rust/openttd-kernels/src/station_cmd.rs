@@ -126,6 +126,11 @@ impl CommandServicesTable {
         // SAFETY: The command table names the static station services.
         (self.airport_area)((unsafe { &*self.station }.as_station)(st))
     }
+    /// `BaseStation::index`, through the station table's link-graph binding.
+    pub(crate) fn index(&self, st: *const BaseStation) -> StationID {
+        // SAFETY: The command table names the static station services.
+        crate::base_station_base::index(unsafe { &*self.station }.graphs, st)
+    }
     /// `BaseStation::facilities`, through the station table's binding.
     pub(crate) fn facilities(&self, st: *const BaseStation) -> StationFacilities {
         // SAFETY: The command table names the static station services.

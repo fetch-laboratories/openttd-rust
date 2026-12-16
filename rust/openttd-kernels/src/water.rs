@@ -157,11 +157,6 @@ impl WaterServices {
             })
         }
     }
-    /// `st->airport`, the airport tile area of the live station `st`.
-    fn airport_area(s: &Services, st: *mut crate::station::Station) -> crate::tilearea::TileArea {
-        // SAFETY: the getter lends the process-lifetime station table.
-        unsafe { &*(s.station_commands)() }.airport(st.cast())
-    }
     /// `CheckPossibleDocking(tile)`.
     fn check_possible_docking(s: &Services, tile: TileIndex) {
         // SAFETY: the getter lends the process-lifetime station table; docking runs
@@ -549,10 +544,9 @@ impl<'a> Flood<'a> {
         if self.world.is_airport_tile(tile) {
             let runtime = crate::newgrf_airport::runtime();
             let st = crate::station_map::station_get_by_tile(tile, runtime);
-            let index = runtime.index(st.cast());
-            for airport_tile in
-                WaterServices::airport_area(self.shared(), st).tiles(self.world.dimensions)
-            {
+            let commands = runtime.commands();
+            let index = commands.index(st.cast());
+            for airport_tile in commands.airport(st.cast()).tiles(self.world.dimensions) {
                 if crate::station_base::tile_belongs_to_airport(self.world, index, airport_tile) {
                     hit(Witness::AirportMember);
                     self.flood_vehicles_on_tile(airport_tile, 0);
