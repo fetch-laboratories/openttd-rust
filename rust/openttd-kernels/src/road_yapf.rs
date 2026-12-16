@@ -686,7 +686,7 @@ impl<'a> CYapfRoad<'a> {
     fn set_destination(&mut self) {
         let order = self.vehicle.current_order();
         if order.is_type(OrderType::OT_GOTO_STATION) {
-            self.dest_station = order.destination().to_station_id();
+            self.dest_station = order.get_destination().to_station_id();
             self.station_type = if self.settings.bus != 0 {
                 StationType::Bus
             } else {
@@ -703,7 +703,7 @@ impl<'a> CYapfRoad<'a> {
             self.non_artic = self.settings.articulated == 0;
             self.dest_trackdirs = TrackdirBits::INVALID_TRACKDIR_BIT;
         } else if order.is_type(OrderType::OT_GOTO_WAYPOINT) {
-            self.dest_station = order.destination().to_station_id();
+            self.dest_station = order.get_destination().to_station_id();
             self.station_type = StationType::RoadWaypoint;
             self.dest_tile = calc_closest_station_tile(
                 self.s,

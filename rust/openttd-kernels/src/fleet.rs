@@ -714,7 +714,7 @@ pub(crate) fn group_statistics_get(
 
 /// `GroupStatistics::Get(const Vehicle *v)`: returns the statistic for the group of a vehicle.
 pub(crate) fn group_statistics_get_vehicle(w: &GroupServices, v: VehicleRef) -> GroupStatisticsRef {
-    group_statistics_get(w, v.owner(), v.group_id(w), v.vehicle_type())
+    group_statistics_get(w, v.owner(), v.group_id(w), v.r#type())
 }
 
 /// `GroupStatistics::GetAllGroup`: returns the statistic for the `ALL_GROUP` of a vehicle type.
@@ -722,7 +722,7 @@ pub(crate) fn group_statistics_get_all_group(
     w: &GroupServices,
     v: VehicleRef,
 ) -> GroupStatisticsRef {
-    group_statistics_get(w, v.owner(), GroupID::ALL_GROUP, v.vehicle_type())
+    group_statistics_get(w, v.owner(), GroupID::ALL_GROUP, v.r#type())
 }
 
 /// `GroupStatistics::UpdateAfterLoad`: update all caches after loading a game, changing
@@ -897,12 +897,10 @@ pub(crate) fn update_autoreplace(w: &GroupServices, company: CompanyID) {
 fn update_num_engine_group(w: &GroupServices, v: VehicleRef, old_g: GroupID, new_g: GroupID) {
     if old_g != new_g {
         /* Decrease the num engines in the old group */
-        group_statistics_get(w, v.owner(), old_g, v.vehicle_type())
-            .add_num_engines(v.engine_type(), -1);
+        group_statistics_get(w, v.owner(), old_g, v.r#type()).add_num_engines(v.engine_type(), -1);
 
         /* Increase the num engines in the new group */
-        group_statistics_get(w, v.owner(), new_g, v.vehicle_type())
-            .add_num_engines(v.engine_type(), 1);
+        group_statistics_get(w, v.owner(), new_g, v.r#type()).add_num_engines(v.engine_type(), 1);
     }
 }
 
@@ -928,8 +926,7 @@ fn propagate_child_livery(w: &GroupServices, g: GroupRef, reset_cache: bool) {
     if reset_cache {
         /* Company colour data is indirectly cached. */
         for v in vehicles(w) {
-            if v.group_id(w) == g.index()
-                && (!is_ground_vehicle(v.vehicle_type()) || v.is_front_engine())
+            if v.group_id(w) == g.index() && (!is_ground_vehicle(v.r#type()) || v.is_front_engine())
             {
                 let mut u = Some(v);
                 while let Some(part) = u {
@@ -1315,7 +1312,7 @@ pub(crate) fn cmd_alter_group(
 fn add_vehicle_to_group(w: &GroupServices, v: VehicleRef, new_g: GroupID) {
     count_vehicle(w, v, -1);
 
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => set_train_group_id(w, v, new_g),
 
         VehicleType::VEH_ROAD | VehicleType::VEH_SHIP | VehicleType::VEH_AIRCRAFT => {
@@ -1406,7 +1403,7 @@ pub(crate) fn cmd_add_vehicle_group(
     }
 
     let current_company = w.current_company();
-    let vtype = list[0].vehicle_type();
+    let vtype = list[0].r#type();
     for v in &list {
         if v.owner() != current_company || !v.is_primary_vehicle() {
             cmd_error(cost);
@@ -1433,7 +1430,7 @@ pub(crate) fn cmd_add_vehicle_group(
                 parent_group: GroupID::Invalid,
             },
         );
-        if !cost.ok() {
+        if cost.failed() {
             return new_group_id;
         }
 
@@ -1510,7 +1507,7 @@ pub(crate) fn cmd_add_shared_vehicle_group(
         /* Find the first front engine which belong to the group id_g
          * then add all shared vehicles of this front engine to the group id_g */
         for v in vehicles(w) {
-            if v.vehicle_type() == r#type && v.is_primary_vehicle() {
+            if v.r#type() == r#type && v.is_primary_vehicle() {
                 if v.group_id(w) != id_g {
                     continue;
                 }

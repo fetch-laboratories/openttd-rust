@@ -49,7 +49,7 @@ use crate::effect::{create_effect_vehicle_above, create_effect_vehicle_rel};
 use crate::effectvehicle_func::EffectVehicleType;
 use crate::gfx_type::SpriteID;
 use crate::industry_type::IndustryID;
-use crate::industrytype::{IndustryBehaviour, get_industry_spec, spec_behaviour};
+use crate::industrytype::{IndustryBehaviour, behaviour, get_industry_spec};
 use crate::map_func::{Map, World};
 use crate::math::{clamp, delta};
 use crate::news_func::{add_industry_news_item, add_tile_news_item};
@@ -370,7 +370,7 @@ fn vehicles_of<'a>(
         loop {
             let v = (shared.vehicle_next)(from)?;
             from = v.index(resolver).base().wrapping_add(1);
-            if kind.is_none_or(|kind| v.vehicle_type() == kind) {
+            if kind.is_none_or(|kind| v.r#type() == kind) {
                 return Some(v);
             }
         }
@@ -864,7 +864,7 @@ fn disaster_tick_ufo(t: &Tables<'_>, ufo: DisasterVehicle) -> bool {
         VehicleID::from_base(ufo.v.dest_tile().base()),
     );
     native_assert!(target.is_some_and(|target| {
-        target.vehicle_type() == VehicleType::VEH_ROAD && target.is_front_engine()
+        target.r#type() == VehicleType::VEH_ROAD && target.is_front_engine()
     }));
     let target = target.expect("RoadVehicle::Get of the targeted road vehicle");
     let road = target.road();
@@ -1058,7 +1058,7 @@ fn disaster_tick_aircraft(
         let ind: IndustryID = world.get_industry_index(tile);
         v.v.set_dest_tile(TileIndex::from_base(u32::from(ind.base())));
 
-        if spec_behaviour(get_industry_spec(crate::industry::industry_type(
+        if crate::industrytype::behaviour(get_industry_spec(crate::industry::industry_type(
             t.industry_owner(t.industry_get(u32::from(ind.base()))),
         )))
         .test(behaviour)
@@ -1158,7 +1158,7 @@ fn disaster_tick_big_ufo(t: &Tables<'_>, v: DisasterVehicle) -> bool {
         v.set_state(2);
 
         for target in t.iterate(None) {
-            if is_ground_vehicle(target.vehicle_type())
+            if is_ground_vehicle(target.r#type())
                 && delta_sum(target.x_pos(), v.v.x_pos(), target.y_pos(), v.v.y_pos())
                     <= 12 * TILE_SIZE as i32
             {
@@ -1261,7 +1261,7 @@ fn town_index(
     town: *const crate::town_type::TownHandle,
 ) -> crate::town_type::TownID {
     // SAFETY: The industry table names the process-lifetime resolver table.
-    crate::industry::resolver::town_index(town, unsafe { &*t.industry().resolver })
+    crate::industry::resolver::index(town, unsafe { &*t.industry().resolver })
 }
 
 /// `u->SetNext(w)` of two disaster vehicles.
@@ -1522,7 +1522,7 @@ fn disaster_airplane_init(t: &Tables<'_>) {
     let mut found: Option<crate::industry::Entry> = None;
 
     for i in industries(t) {
-        if spec_behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
+        if behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
             .test(IndustryBehaviour::AirplaneAttacks)
             && (found.is_none() || crate::random_func::chance16(t.shared, 1, 2))
         {
@@ -1574,7 +1574,7 @@ fn disaster_helicopter_init(t: &Tables<'_>) {
     let mut found: Option<crate::industry::Entry> = None;
 
     for i in industries(t) {
-        if spec_behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
+        if behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
             .test(IndustryBehaviour::ChopperAttacks)
             && (found.is_none() || crate::random_func::chance16(t.shared, 1, 2))
         {
@@ -1707,7 +1707,7 @@ fn disaster_coal_mine_init(t: &Tables<'_>) {
 
     for _m in 0..15 {
         for i in industries(t) {
-            if spec_behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
+            if behaviour(get_industry_spec(crate::industry::industry_type(i.owner)))
                 .test(IndustryBehaviour::CanSubsidence)
                 && {
                     index -= 1;

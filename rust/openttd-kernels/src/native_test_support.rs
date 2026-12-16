@@ -631,7 +631,7 @@ pub unsafe extern "C" fn openttd_test_command_stack_probe(
             crate::command::with_cost(s, |inner| {
                 outer.zero();
                 inner.zero();
-                outer.0 != inner.0 && outer.ok() && inner.ok()
+                outer.0 != inner.0 && outer.succeeded() && inner.succeeded()
             })
         })
     })

@@ -1025,7 +1025,7 @@ mod tests {
         // A temperate game that is not being generated, outside the editor.
         let landscape = Box::leak(Box::new(0_u8));
         let settings = crate::settings_type::SettingAddresses {
-            climate: landscape,
+            landscape,
             ..crate::settings_type::SettingAddresses::NULL
         };
         let mut shared = crate::test_tables::SHARED;

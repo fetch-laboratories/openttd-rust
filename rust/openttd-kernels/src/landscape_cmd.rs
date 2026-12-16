@@ -234,7 +234,7 @@ fn terraform_tile_height(
     total_cost.set(0);
 
     /* Increment cost */
-    total_cost.add_money(crate::company::price(Price::PR_TERRAFORM));
+    total_cost.add_cost(crate::company::price(Price::PR_TERRAFORM));
 
     /* Recurse to neighboured corners if height difference is larger than 1 */
     for dir in DiagDirection::range(DiagDirection::DIAGDIR_BEGIN, DiagDirection::DIAGDIR_END) {
@@ -259,11 +259,11 @@ fn terraform_tile_height(
                 with_cost(w.c, |cost| {
                     let err_tile =
                         terraform_tile_height(w, ts, cost, neighbour_tile, r + height_diff);
-                    if !cost.ok() {
+                    if cost.failed() {
                         total_cost.take(cost);
                         return Some(err_tile);
                     }
-                    total_cost.add_money(cost.money());
+                    total_cost.add_cost(cost.get_cost());
                     None
                 })
             };
@@ -306,7 +306,7 @@ impl<'a> World<'a> {
     /// tile belongs to an object which was already cleared via another tile.
     fn indirectly_cleared(&self, t: TileIndex) -> bool {
         crate::objects::find_cleared_object(self.map.dimensions, t)
-            .is_some_and(|coa| crate::objects::cleared_object_first_tile(coa) != t)
+            .is_some_and(|coa| crate::objects::first_tile(coa) != t)
     }
 
     /// `_tile_type_procs[GetTileType(tile)]->clear_tile_proc(tile, flags)`, into `cost`.
@@ -562,7 +562,7 @@ impl<'a> World<'a> {
                 || self.map.owner(tile) == CompanyID::from_base((self.s.current_company)())
             {
                 do_clear = true;
-                cost.add_money(if self.map.get_water_class(tile) == WaterClass::Canal {
+                cost.add_cost(if self.map.get_water_class(tile) == WaterClass::Canal {
                     crate::company::price(Price::PR_CLEAR_CANAL)
                 } else {
                     crate::company::price(Price::PR_CLEAR_WATER)
@@ -603,7 +603,7 @@ impl<'a> World<'a> {
             unsafe {
                 with_cost(self.c, |ret| {
                     self.clear_tile_proc(ret, tile, flags);
-                    cost.add(ret);
+                    cost.add_cost_from(ret);
                 });
             }
         }
@@ -700,7 +700,7 @@ impl<'a> World<'a> {
         while iter.tile() != TileIndex::INVALID_TILE {
             let t = iter.tile();
             self.do_landscape_clear(ret, flags.reset(DoCommandFlag::Execute), t);
-            if !ret.ok() {
+            if ret.failed() {
                 if had_success {
                     crate::witness::hit(crate::witness::LANDSCAPE_CMD_PARTIAL);
                 }
@@ -717,9 +717,9 @@ impl<'a> World<'a> {
 
             had_success = true;
             if flags.test(DoCommandFlag::Execute) {
-                money = money.saturating_sub(ret.money());
-                if ret.money() > 0 && money < 0 {
-                    return ret.money();
+                money = money.saturating_sub(ret.get_cost());
+                if ret.get_cost() > 0 && money < 0 {
+                    return ret.get_cost();
                 }
                 // SAFETY: The discarded result never escapes the call.
                 unsafe { with_cost(self.c, |done| self.do_landscape_clear(done, flags, t)) };
@@ -743,14 +743,14 @@ impl<'a> World<'a> {
                 }
             } else {
                 /* When we're at the clearing limit we better bail (unneed) testing as well. */
-                if ret.money() != 0 {
+                if ret.get_cost() != 0 {
                     limit -= 1;
                     if limit <= 0 {
                         break;
                     }
                 }
             }
-            cost.add_money(ret.money());
+            cost.add_cost(ret.get_cost());
             iter.advance(map, size);
         }
 
@@ -810,11 +810,11 @@ impl<'a> World<'a> {
                             .wrapping_add_signed(direction)
                             .cast_signed(),
                     );
-                    if !cost.ok() {
+                    if cost.failed() {
                         total_cost.take(cost);
                         return Some(err_tile);
                     }
-                    total_cost.add_money(cost.money());
+                    total_cost.add_cost(cost.get_cost());
                     None
                 })
             }
@@ -954,12 +954,12 @@ impl<'a> World<'a> {
                         }
                         // old_generating_world.Restore();
                         crate::genworld::set_generating(old_generating_world);
-                        if !cost.ok() {
+                        if cost.failed() {
                             total_cost.take(cost);
                             return true;
                         }
                         if pass == 1 {
-                            total_cost.add_money(cost.money());
+                            total_cost.add_cost(cost.get_cost());
                         }
                         false
                     })
@@ -1004,7 +1004,7 @@ impl<'a> World<'a> {
                 }
             }
         }
-        if total_cost.ok() {
+        if total_cost.succeeded() {
             tile
         } else {
             TileIndex::INVALID_TILE
@@ -1110,20 +1110,20 @@ impl<'a> World<'a> {
                     Slope::SLOPE_N,
                     curh <= h,
                 );
-                if !ret.ok() {
+                if ret.failed() {
                     last_error.take(ret);
 
                     /* Did we reach the limit? */
-                    if last_error.message() == STR_ERROR_TERRAFORM_LIMIT_REACHED {
+                    if last_error.get_error_message() == STR_ERROR_TERRAFORM_LIMIT_REACHED {
                         limit = 0;
                     }
                     break;
                 }
 
                 if flags.test(DoCommandFlag::Execute) {
-                    money = money.saturating_sub(ret.money());
+                    money = money.saturating_sub(ret.get_cost());
                     if money < 0 {
-                        return (ret.money(), error_tile);
+                        return (ret.get_cost(), error_tile);
                     }
                     // SAFETY: The discarded result never escapes the call.
                     unsafe {
@@ -1144,7 +1144,7 @@ impl<'a> World<'a> {
                     }
                 }
 
-                cost.add_money(ret.money());
+                cost.add_cost(ret.get_cost());
                 curh = curh.wrapping_add_signed(if curh > h { -1 } else { 1 });
                 had_success = true;
             }
@@ -1159,7 +1159,7 @@ impl<'a> World<'a> {
         if !had_success {
             cost.take(last_error);
         }
-        (0, if cost.ok() { tile } else { error_tile })
+        (0, if cost.succeeded() { tile } else { error_tile })
     }
 }
 

@@ -81,7 +81,7 @@ fn engine_shared() -> &'static crate::services::Services {
         static TABLE: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                    climate: CLIMATE.with(ptr::from_ref),
+                    landscape: CLIMATE.with(ptr::from_ref),
                     ..crate::settings_type::SettingAddresses::NULL
                 })),
                 ..SHARED_TABLE

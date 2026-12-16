@@ -71,18 +71,18 @@ pub(crate) fn clear_tile_clear(
     // `clear_price_table[ground]` reads past the table for the grounds 6 and 7, which no map
     // holds; the checked index stops there instead.
     if world.asserted(move |m| is_snow_tile(m, tile)) {
-        out.add_money(price(
+        out.add_cost(price(
             CLEAR_PRICE_TABLE[usize::from(ground.to_underlying())],
         ));
         /* Add a little more for removing snow. */
         // Money subtraction saturates before conversion to int64 for std::abs.
-        out.add_money(
+        out.add_cost(
             price(Price::PR_CLEAR_ROUGH)
                 .saturating_sub(price(Price::PR_CLEAR_GRASS))
                 .wrapping_abs(),
         );
     } else if ground != ClearGround::CLEAR_GRASS || density != 0 {
-        out.add_money(price(
+        out.add_cost(price(
             CLEAR_PRICE_TABLE[usize::from(ground.to_underlying())],
         ));
     }

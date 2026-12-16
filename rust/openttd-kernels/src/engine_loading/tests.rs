@@ -136,7 +136,7 @@ pub(super) fn fixture(
         used_liveries: Cell::new(0),
     }));
     let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-        climate: values.climate.as_ptr(),
+        landscape: values.climate.as_ptr(),
         dynamic_engines: values.dynamic_engines.as_ptr(),
         has_2cc: values.has_2cc.as_ptr(),
         used_liveries: values.used_liveries.as_ptr(),

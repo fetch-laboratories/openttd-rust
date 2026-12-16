@@ -21,7 +21,7 @@ use crate::industry_type::{
 };
 use crate::industrytype::{
     INDUSTRYLIFE_BLACK_HOLE, IndustryBehaviour, IndustryBehaviours, IndustryLifeType,
-    IndustryLifeTypes, IndustrySpec, get_industry_spec, spec_behaviour, spec_callback_mask,
+    IndustryLifeTypes, IndustrySpec, behaviour, callback_mask, get_industry_spec,
 };
 use crate::newgrf_callbacks::{
     CALLBACK_FAILED, CallbackID, IndustryCallbackMask, IndustryCallbackMasks,
@@ -808,7 +808,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
     unsafe {
         (*state).counter = (*state).counter.wrapping_sub(1);
     }
-    let callbacks = spec_callback_mask(indsp);
+    let callbacks = callback_mask(indsp);
     let callback = callbacks.test(IndustryCallbackMask::Production256Ticks);
     // If using an industry callback, scale the callback interval by cargo scale percentage.
     if callback
@@ -836,7 +836,7 @@ fn produce_industry_goods(entry: Entry, svc: &Services, builder: *mut Builder) {
     if !callback {
         produce_industry_goods_helper(owner, svc, true);
     }
-    let indbehav = spec_behaviour(spec_of(owner));
+    let indbehav = behaviour(spec_of(owner));
     // The two special effects share one shape: CBID_INDUSTRY_SPECIAL_EFFECT with parameter
     // 0 for planting fields and 1 for cutting trees.
     for (flag, parameter) in [
@@ -1487,7 +1487,7 @@ pub(crate) fn industry_index(shell: *mut c_void, svc: &Services) -> IndustryID {
 /// `i->town->index` of a live industry.
 pub(crate) fn town_index(shell: *mut c_void, svc: &Services) -> crate::town_type::TownID {
     let resolver = svc.resolver();
-    resolver::town_index(resolver.town(shell.cast()), resolver)
+    resolver::index(resolver.town(shell.cast()), resolver)
 }
 /// Original `ReportNewsProductionChangeIndustry`: report news that industry production has
 /// changed significantly. `percent` is the percentage of change (>0 means increase, <0 means
@@ -2226,7 +2226,7 @@ pub(crate) unsafe fn trigger_industry_production(
     services: &Services,
 ) {
     let indspec = spec_of(owner);
-    let cbm = spec_callback_mask(indspec);
+    let cbm = callback_mask(indspec);
     unsafe { (*owner).fields.was_cargo_delivered = 1 };
     if cbm.test(IndustryCallbackMask::ProductionCargoArrival)
         || cbm.test(IndustryCallbackMask::Production256Ticks)
@@ -2394,7 +2394,7 @@ pub(crate) fn industry_production_callback(
     s: &Services,
 ) {
     let spec = spec_of(owner);
-    let behaviour = spec_behaviour(spec);
+    let behaviour = behaviour(spec);
     let mut object = resolver::IndustriesResolverObject::new(
         s.resolver(),
         &resolver::IndustriesResolverArgs::new(
@@ -3357,7 +3357,6 @@ mod production_policy_tests {
             get: unreachable1,
             clean_gfx: unreachable1,
             water_distance: unreachable2,
-            town_tile: unreachable1,
             town_id,
             founder_info: unreachable1,
             psa: unreachable1,

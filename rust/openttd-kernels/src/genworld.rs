@@ -1155,7 +1155,7 @@ mod tests {
             let seed: &'static Cell<u32> = Box::leak(Box::new(Cell::new(GENERATE_NEW_SEED)));
             let heightmap_height: &'static u8 = Box::leak(Box::new(estimate));
             let settings = Box::leak(Box::new(crate::settings_type::SettingAddresses {
-                height_limit: height_limit.as_ptr(),
+                map_height_limit: height_limit.as_ptr(),
                 generation_seed: seed.as_ptr(),
                 heightmap_height,
                 ..crate::settings_type::SettingAddresses::NULL

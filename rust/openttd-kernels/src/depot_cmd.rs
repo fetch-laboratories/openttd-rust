@@ -96,7 +96,7 @@ fn cmd_rename_depot(s: &Services, out: Cost<'_>, flags: DoCommandFlags, args: Cm
     }
 
     out.tile_ownership(s.command, s.xy(d));
-    if !out.ok() {
+    if out.failed() {
         return;
     }
 

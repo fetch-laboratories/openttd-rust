@@ -761,7 +761,7 @@ fn get_preview_company(s: &Services, e: EngineRef) -> CompanyID {
         {
             /* Check whether the company uses similar vehicles */
             for v in vehicles(s) {
-                if v.owner() != c.index || v.vehicle_type() != e.r#type() {
+                if v.owner() != c.index || v.r#type() != e.r#type() {
                     continue;
                 }
                 if !can_carry_cargo((s.capabilities.vehicles.engine)(v))

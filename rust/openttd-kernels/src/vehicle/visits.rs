@@ -121,7 +121,7 @@ impl Services {
 
 /// `v->orders`, the vehicle's order list or null, read in place.
 fn orders(v: VehicleRef) -> *mut std::ffi::c_void {
-    crate::vehicle_base::order_list(v.0.as_ptr())
+    crate::vehicle_base::orders(v.0.as_ptr())
 }
 
 /// `v->owner == _local_company`.
@@ -428,7 +428,7 @@ impl Refresher {
             refit_it += 1;
 
             /* Special case for aircraft with mail. */
-            if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+            if v.r#type() == VehicleType::VEH_AIRCRAFT {
                 let it = self.refit_capacities[refit_it];
                 witness::hit(witness::VISITS_AIRCRAFT_MAIL);
                 if mail_capacity < it.remaining {
@@ -542,12 +542,12 @@ impl Refresher {
         let next_station = span
             .order(usize::from(next.base()))
             .view()
-            .destination()
+            .get_destination()
             .to_station_id();
         let st = s.station_if_valid(
             span.order(usize::from(cur.base()))
                 .view()
-                .destination()
+                .get_destination()
                 .to_station_id(),
         );
         if st.is_null()
@@ -952,7 +952,7 @@ pub unsafe extern "C" fn openttd_rust_percent_filled(
 pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
     native_assert!(
         crate::map_func::World::new(s.shared).is_tile_type(v.tile(), TileType::MP_STATION)
-            || v.vehicle_type() == VehicleType::VEH_SHIP
+            || v.r#type() == VehicleType::VEH_SHIP
     );
     witness::hit(witness::VISITS_BEGIN_LOADING);
 
@@ -978,7 +978,7 @@ pub(crate) fn begin_loading(v: VehicleRef, s: &Services) {
 
     let index = WindowNumber::from(v.index(s.resolver()));
     set_window_dirty(
-        get_window_class_for_vehicle_type(v.vehicle_type()),
+        get_window_class_for_vehicle_type(v.r#type()),
         WindowNumber::from(v.owner()),
     );
     set_window_widget_dirty(
@@ -1013,7 +1013,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
 
     let o = s.orders();
     /* Only update the timetable if the vehicle was supposed to stop here. */
-    if v.current_order().non_stop().any() {
+    if v.current_order().get_non_stop_type().any() {
         crate::orders::update_vehicle_timetable(v, false, o);
     }
 
@@ -1051,7 +1051,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
     v.set_trip_occupancy(s, percent_filled(v, None, s) as i8);
 
     let world = crate::map_func::World::new(s.shared);
-    if v.vehicle_type() == VehicleType::VEH_TRAIN && !v.vehstatus().test(VehState::Crashed) {
+    if v.r#type() == VehicleType::VEH_TRAIN && !v.vehstatus().test(VehState::Crashed) {
         /* Trigger station animation (trains only) */
         if world.is_tile_type(v.tile(), TileType::MP_STATION) {
             crate::newgrf_station::trigger_station_randomisation(
@@ -1075,7 +1075,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
                 .set(crate::train::VehicleRailFlag::LeavingStation),
         );
     }
-    if v.vehicle_type() == VehicleType::VEH_ROAD && !v.vehstatus().test(VehState::Crashed) {
+    if v.r#type() == VehicleType::VEH_ROAD && !v.vehstatus().test(VehState::Crashed) {
         /* Trigger road stop animation */
         if world.is_station_road_stop_tile(v.tile()) {
             crate::newgrf_roadstop::trigger_road_stop_randomisation(
@@ -1103,7 +1103,7 @@ pub(crate) fn leave_station(v: VehicleRef, s: &Services) {
 #[inline(never)]
 pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
     let o = s.orders();
-    match v.current_order().kind() {
+    match v.current_order().get_type() {
         OrderType::OT_LOADING => {
             let wait_time = i32::from(v.current_order().timetabled_wait())
                 .wrapping_sub(v.lateness_counter())
@@ -1128,7 +1128,7 @@ pub(crate) fn handle_loading(v: VehicleRef, mode: bool, s: &Services) {
             if order.is_none_or(|order| {
                 (!order.is_type(OrderType::OT_IMPLICIT)
                     && !order.is_type(OrderType::OT_GOTO_STATION))
-                    || order.destination().to_station_id() != v.last_station_visited()
+                    || order.get_destination().to_station_id() != v.last_station_visited()
             }) {
                 return;
             }
@@ -1175,7 +1175,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     let vs = s.vehicles();
     let index = v.index(s.resolver());
     let view = WindowNumber::from(index);
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => {
             let t = crate::train::Handle::from_vehicle(v);
             set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
@@ -1218,7 +1218,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
     }
     set_window_dirty(WindowClass::WC_VEHICLE_VIEW, view);
 
-    if v.vehicle_type() != VehicleType::VEH_TRAIN {
+    if v.r#type() != VehicleType::VEH_TRAIN {
         /* Trains update the vehicle list when the first unit enters the depot and calls VehicleEnterDepot() when the last unit enters.
          * We only increase the number of vehicles when the first one enters, so we will not need to search for more vehicles in the depot */
         invalidate_window_data(
@@ -1254,15 +1254,15 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         /* Test whether we are heading for this depot. If not, do nothing.
          * Note: The target depot for nearest-/manual-depot-orders is only updated on junctions, but we want to accept every depot. */
         if v.current_order()
-            .depot_type()
+            .get_depot_order_type()
             .test(OrderDepotTypeFlag::PartOfOrders)
             && real_order.is_some_and(|real_order| {
                 !real_order
-                    .depot_action_flags()
+                    .get_depot_action_type()
                     .test(OrderDepotActionFlag::NearestDepot)
             })
-            && if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
-                v.current_order().destination().to_station_id()
+            && if v.r#type() == VehicleType::VEH_AIRCRAFT {
+                v.current_order().get_destination().to_station_id()
                     != crate::map_func::World::new(s.shared).get_station_index(v.tile())
             } else {
                 v.dest_tile() != v.tile()
@@ -1278,7 +1278,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
         }
 
         if v.current_order()
-            .depot_type()
+            .get_depot_order_type()
             .test(OrderDepotTypeFlag::PartOfOrders)
         {
             /* Part of orders */
@@ -1287,7 +1287,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             crate::orders::increment_implicit_order_index(v, o);
         }
         if v.current_order()
-            .depot_action_flags()
+            .get_depot_action_type()
             .test(OrderDepotActionFlag::Halt)
         {
             depot_halt(v, index, s);
@@ -1319,7 +1319,7 @@ fn depot_halt(v: VehicleRef, index: VehicleID, s: &Services) {
             AdviceType::VehicleWaiting,
             &get_encoded_string(
                 StringID::from_base(
-                    STR_NEWS_TRAIN_IS_WAITING.base() + u32::from(v.vehicle_type().to_underlying()),
+                    STR_NEWS_TRAIN_IS_WAITING.base() + u32::from(v.r#type().to_underlying()),
                 ),
                 &[Integer(u64::from(index.base()))],
             ),
@@ -1384,9 +1384,9 @@ fn depot_refit_result(
     cost: crate::services::Cost<'_>,
     s: &Services,
 ) {
-    if cost.ok() {
+    if cost.succeeded() {
         witness::hit(witness::VISITS_DEPOT_REFIT);
-        let cost = cost.money();
+        let cost = cost.get_cost();
         if cost != 0 {
             // `Money` subtraction saturates.
             let vs = s.vehicles();

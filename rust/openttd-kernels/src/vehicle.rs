@@ -159,7 +159,7 @@ impl VehicleServices {
     /// `v->UpdatePositionAndViewport()`: update the position of the vehicle, and update the
     /// viewport. `map` gives the entry's map, which only the position update reads.
     pub(crate) fn update_position_and_viewport(&self, v: VehicleRef, map: impl FnOnce() -> Map) {
-        if v.vehicle_type() != VehicleType::VEH_EFFECT {
+        if v.r#type() != VehicleType::VEH_EFFECT {
             occupancy::update_position(v, map());
         }
         (self.base_viewport)(v);
@@ -175,7 +175,7 @@ impl VehicleServices {
     #[inline(always)]
     pub(crate) fn handle_loading(&self, v: VehicleRef, mode: bool) {
         if matches!(
-            v.current_order().kind(),
+            v.current_order().get_type(),
             crate::order_type::OrderType::OT_LOADING | crate::order_type::OrderType::OT_DUMMY
         ) {
             visits::handle_loading(v, mode, self.visits());

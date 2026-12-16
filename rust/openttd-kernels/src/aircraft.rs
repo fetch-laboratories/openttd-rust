@@ -277,7 +277,7 @@ impl Vehicle {
     /// `Aircraft::From(v)`: the handle of a vehicle that is an aircraft, at pool index `id`,
     /// with `Aircraft::From`'s type assertion.
     pub(crate) fn from_vehicle(v: VehicleRef, id: VehicleID) -> Self {
-        native_assert!(v.vehicle_type() == VehicleType::VEH_AIRCRAFT);
+        native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT);
         Self::of(v, id)
     }
     fn base(self) -> VehicleRef {
@@ -679,7 +679,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /* Vehicle services. */
     /// `v->current_order.GetType()`.
     fn order_type(v: Vehicle) -> OrderType {
-        v.base().current_order().kind()
+        v.base().current_order().get_type()
     }
     /// `v->current_order.IsType(order_type)`.
     fn current_order_is_type(v: Vehicle, order_type: OrderType) -> bool {
@@ -687,7 +687,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     }
     /// `v->current_order.GetDestination().ToStationID()`.
     fn order_destination(v: Vehicle) -> StationID {
-        v.base().current_order().destination().to_station_id()
+        v.base().current_order().get_destination().to_station_id()
     }
     fn plane_speed(&self) -> u8 {
         Self::call(|| (self.ss.plane_speed)())
@@ -826,7 +826,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 || (Self::current_order_is_type(v, OrderType::OT_GOTO_DEPOT)
                     && !b
                         .current_order()
-                        .depot_action_flags()
+                        .get_depot_action_type()
                         .test(OrderDepotActionFlag::NearestDepot))
             {
                 last_dest = self.station_get_if_valid(b.last_station_visited());
@@ -1314,7 +1314,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
         max_level: Option<&mut i32>,
     ) {
         let mut base_altitude = self.get_tile_height_below_aircraft(v);
-        if v.vehicle_type() == VehicleType::VEH_AIRCRAFT
+        if v.r#type() == VehicleType::VEH_AIRCRAFT
             && v.subtype() == AircraftSubType::AIR_HELICOPTER.to_underlying()
         {
             base_altitude += HELICOPTER_HOLD_MAX_FLYING_ALTITUDE - PLANE_HOLD_MAX_FLYING_ALTITUDE;
@@ -3179,7 +3179,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
     /// `v->target_airport` is a valid station with airport, null if invalid.
     fn get_target_airport_if_valid(&self, v: Vehicle) -> *const Station {
         target_airport_if_valid(
-            || native_assert!(v.base().vehicle_type() == VehicleType::VEH_AIRCRAFT),
+            || native_assert!(v.base().r#type() == VehicleType::VEH_AIRCRAFT),
             || self.station_get_if_valid(v.targetairport()),
             |st| self.airport_tile(st),
         )
@@ -3214,7 +3214,7 @@ impl<const COUNTED: bool> World<'_, COUNTED> {
                 && !v
                     .base()
                     .current_order()
-                    .depot_type()
+                    .get_depot_order_type()
                     .test(OrderDepotTypeFlag::PartOfOrders)
                 && Self::order_destination(v) == index
                 && (!Self::airport_has_hangar(st) || !Self::can_vehicle_use_station(v, st))
@@ -3303,7 +3303,7 @@ pub(crate) const fn is_normal_aircraft(subtype: u8) -> bool {
 )]
 pub(crate) fn get_target_airport_if_valid(leaves: &Leaves, v: VehicleRef) -> *const Station {
     target_airport_if_valid(
-        || native_assert!(v.vehicle_type() == VehicleType::VEH_AIRCRAFT),
+        || native_assert!(v.r#type() == VehicleType::VEH_AIRCRAFT),
         || {
             // SAFETY: A live aircraft's state; one field-sized load.
             let targetairport = unsafe { (*v.aircraft_state()).targetairport };

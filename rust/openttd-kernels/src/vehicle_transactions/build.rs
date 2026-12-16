@@ -224,16 +224,16 @@ pub(crate) unsafe fn cmd_build_vehicle(
             std::process::abort()
         }
     };
-    value.add(Cost(temporary, b.cost));
+    value.add_cost_from(Cost(temporary, b.cost));
     // The new vehicle's record, which an executed build has; the original dereferences it.
     let built = (!v.is_null()).then(|| crate::fleet::record(b.groups, v));
     let record = || built.unwrap_or_else(|| crate::services_assert::not_reached());
     let mut result = Result::default();
     // This is deliberately one success test, before refitting. A failed refit
     // still follows the original accounting, temporary sale and restoration.
-    if value.ok() {
+    if value.succeeded() {
         if subflags.test(DoCommandFlag::Execute) {
-            (s.set_purchase)(v, unit, value.money());
+            (s.set_purchase)(v, unit, value.get_cost());
             result.id = record().index(b.groups.vehicles.newgrf()).base();
         }
         if refitting {
@@ -254,7 +254,7 @@ pub(crate) unsafe fn cmd_build_vehicle(
                     },
                 )
             };
-            value.add(Cost(temporary, b.cost));
+            value.add_cost_from(Cost(temporary, b.cost));
         } else if kind == VehicleType::VEH_TRAIN || kind == VehicleType::VEH_ROAD {
             /* Fill in non-refitted capacities */
             result.capacity.cargo = crate::engine_capabilities::get_capacity_of_articulated_parts(

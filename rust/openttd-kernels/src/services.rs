@@ -1432,11 +1432,11 @@ impl Cost<'_> {
         (self.1.expense_money)(self.0, expense.to_underlying(), money);
     }
     /// `AddCost(Money)`.
-    pub(crate) fn add_money(self, money: i64) {
+    pub(crate) fn add_cost(self, money: i64) {
         (self.1.amount)(self.0, money);
     }
     /// `AddCost(CommandCost &&)`.
-    pub(crate) fn add(self, other: Self) {
+    pub(crate) fn add_cost_from(self, other: Self) {
         (self.1.add)(self.0, other.0);
     }
     /// `CommandCost &operator=(CommandCost &&)`: move every field of `other` into this result.
@@ -1448,15 +1448,19 @@ impl Cost<'_> {
         (self.1.make_error)(self.0, message.base());
     }
     /// `Succeeded()`.
-    pub(crate) fn ok(self) -> bool {
+    pub(crate) fn succeeded(self) -> bool {
         (self.1.success)(self.0)
     }
+    /// `Failed()`.
+    pub(crate) fn failed(self) -> bool {
+        !(self.1.success)(self.0)
+    }
     /// `GetErrorMessage()`.
-    pub(crate) fn message(self) -> StringID {
+    pub(crate) fn get_error_message(self) -> StringID {
         StringID::from_base((self.1.error_message)(self.0))
     }
     /// `GetCost()`.
-    pub(crate) fn money(self) -> i64 {
+    pub(crate) fn get_cost(self) -> i64 {
         (self.1.money)(self.0)
     }
 }

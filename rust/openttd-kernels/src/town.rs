@@ -1370,8 +1370,8 @@ impl Engine<'_> {
                     crate::landscape_cmd::clear_command(commands, out.0, tile, flags);
                 }
                 CommandResult {
-                    cost: out.money(),
-                    success: out.ok(),
+                    cost: out.get_cost(),
+                    success: out.succeeded(),
                 }
             })
         }

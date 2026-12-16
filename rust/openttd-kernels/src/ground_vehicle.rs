@@ -225,7 +225,7 @@ impl Owner {
     /// its train or road vehicle owner by type.
     #[inline]
     pub(crate) fn of(v: VehicleRef) -> Self {
-        let kind = v.vehicle_type();
+        let kind = v.r#type();
         let record = v.0.as_ptr();
         if kind == VehicleType::VEH_TRAIN {
             Self {

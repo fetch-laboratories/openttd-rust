@@ -342,7 +342,7 @@ pub(crate) fn get_random_triggers(s: &Services, scope: *const VehicleScopeResolv
 
 /// `MapOldSubType`.
 fn map_old_sub_type(v: VehicleRef) -> u32 {
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => {
             let t = crate::train::Handle::from_vehicle(v);
             if t.is_engine() {
@@ -826,7 +826,7 @@ fn max_element(values: &[u8]) -> usize {
 }
 
 /// `cs->weight`, as the original's `int` operand.
-fn cargo_weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
+fn weight(cs: crate::cargotype::CargoSpecRef<'_>) -> u32 {
     u32::from(cs.weight())
 }
 
@@ -978,7 +978,7 @@ unsafe fn vehicle_get_variable(
                 let mut u = Some(v);
                 while let Some(part) = u {
                     u = part.next();
-                    if v.vehicle_type() == VehicleType::VEH_TRAIN {
+                    if v.r#type() == VehicleType::VEH_TRAIN {
                         user_def_data |= crate::train::Handle::from_vehicle(part).user_def_data();
                     }
 
@@ -1098,7 +1098,7 @@ unsafe fn vehicle_get_variable(
 
         // Aircraft information
         0x44 => {
-            if v.vehicle_type() != VehicleType::VEH_AIRCRAFT
+            if v.r#type() != VehicleType::VEH_AIRCRAFT
                 || !crate::aircraft::is_normal_aircraft(v.subtype())
             {
                 return u32::MAX;
@@ -1182,7 +1182,7 @@ unsafe fn vehicle_get_variable(
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile(s, ro) };
             return (u32::from(cs.classes().base()) << 16)
-                | (cargo_weight(cs) << 8)
+                | (weight(cs) << 8)
                 | u32::from(grffile.cargo_map(cargo_type));
         }
 
@@ -1190,7 +1190,7 @@ unsafe fn vehicle_get_variable(
         0x48 => return u32::from((s.vehicle.engine)(v).flags().base()),
         0x49 => return v.build_year(s).base() as u32,
 
-        0x4A => match v.vehicle_type() {
+        0x4A => match v.r#type() {
             VehicleType::VEH_TRAIN => {
                 let rt = World::new(shared).get_tile_rail_type(v.tile());
                 let rti = crate::rail::get_rail_type_info(shared, rt);
@@ -1285,7 +1285,7 @@ unsafe fn vehicle_get_variable(
         /* Variables which use the parameter */
         // Count consist's engine ID occurrence
         0x60 => {
-            if v.vehicle_type() != VehicleType::VEH_TRAIN {
+            if v.r#type() != VehicleType::VEH_TRAIN {
                 return u32::from(
                     u32::from((s.vehicle.engine)(v).grf_prop().local_id()) == parameter,
                 );
@@ -1410,7 +1410,7 @@ unsafe fn vehicle_get_variable(
              */
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile_or_none(s, ro) };
-            match v.vehicle_type() {
+            match v.r#type() {
                 VehicleType::VEH_TRAIN => {
                     let param_type =
                         crate::type_registry::get_rail_type_translation(parameter as u8, grffile);
@@ -1459,7 +1459,7 @@ unsafe fn vehicle_get_variable(
         0x64 => {
             // SAFETY: The module's contract.
             let grffile = unsafe { ro_grffile(s, ro) };
-            if v.vehicle_type() != VehicleType::VEH_TRAIN {
+            if v.r#type() != VehicleType::VEH_TRAIN {
                 return (s.vehicle.engine)(v)
                     .badges()
                     .get_badge_variable_result(shared, grffile, parameter);
@@ -1485,7 +1485,7 @@ unsafe fn vehicle_get_variable(
         }
 
         0x65 => {
-            if v.vehicle_type() == VehicleType::VEH_TRAIN {
+            if v.r#type() == VehicleType::VEH_TRAIN {
                 let rt = World::new(shared).get_rail_type(v.tile());
                 // SAFETY: The module's contract.
                 let grffile = unsafe { ro_grffile(s, ro) };
@@ -1493,7 +1493,7 @@ unsafe fn vehicle_get_variable(
                     .badges()
                     .get_badge_variable_result(shared, grffile, parameter);
             }
-            if v.vehicle_type() == VehicleType::VEH_ROAD {
+            if v.r#type() == VehicleType::VEH_ROAD {
                 let rt = World::new(shared)
                     .get_road_type(v.tile(), crate::road::get_road_tram_type(v.roadtype(s)));
                 // SAFETY: The module's contract.
@@ -1517,7 +1517,7 @@ unsafe fn vehicle_get_variable(
         0xFE | 0xFF => {
             let mut modflags: u16 = 0;
 
-            if v.vehicle_type() == VehicleType::VEH_TRAIN {
+            if v.r#type() == VehicleType::VEH_TRAIN {
                 use crate::train::VehicleRailFlag;
                 let t = crate::train::Handle::from_vehicle(v);
                 let is_powered_wagon = t.flags().test(VehicleRailFlag::PoweredWagon);
@@ -1570,7 +1570,7 @@ unsafe fn vehicle_get_variable(
      * (see http://marcin.ttdpatch.net/sv1codec/TTD-locations.html#_VehicleArray)
      */
     match variable.wrapping_sub(0x80) {
-        0x00 => return u32::from(v.vehicle_type().to_underlying()) + 0x10,
+        0x00 => return u32::from(v.r#type().to_underlying()) + 0x10,
         0x01 => return map_old_sub_type(v),
         0x02 => {} // not implemented
         0x03 => {} // not implemented
@@ -1581,7 +1581,7 @@ unsafe fn vehicle_get_variable(
         0x08 => {} // not implemented
         0x09 => {} // not implemented
         0x0A => return u32::from(v.current_order().map_old_order()),
-        0x0B => return u32::from(v.current_order().destination().base()),
+        0x0B => return u32::from(v.current_order().get_destination().base()),
         0x0C => {
             return u32::from(crate::orders::get_num_orders(v, s.vehicle.orders()).base());
         }
@@ -1592,7 +1592,7 @@ unsafe fn vehicle_get_variable(
             let ticks: u32 = if v.current_order().is_type(OrderType::OT_LOADING) {
                 u32::from(v.load_unload_ticks(s))
             } else {
-                match v.vehicle_type() {
+                match v.r#type() {
                     VehicleType::VEH_TRAIN => {
                         u32::from(crate::train::Handle::from_vehicle(v).wait_counter())
                     }
@@ -1622,7 +1622,7 @@ unsafe fn vehicle_get_variable(
         0x16 => return u32::from(v.last_station_visited().base()),
         0x17 => return u32::from(v.tick_counter()),
         0x18 | 0x19 => {
-            let max_speed: u32 = match v.vehicle_type() {
+            let max_speed: u32 = match v.r#type() {
                 VehicleType::VEH_AIRCRAFT => {
                     // Convert to old units.
                     crate::aircraft::speed_old_units(u32::from(v.cached_max_speed()))
@@ -1675,7 +1675,7 @@ unsafe fn vehicle_get_variable(
         0x32 => return u32::from(v.vehstatus().base()),
         0x33 => return 0, // non-existent high byte of vehstatus
         0x34 => {
-            return if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+            return if v.r#type() == VehicleType::VEH_AIRCRAFT {
                 (u32::from(v.cur_speed()) * 10) / 128
             } else {
                 u32::from(v.cur_speed())
@@ -1683,7 +1683,7 @@ unsafe fn vehicle_get_variable(
         }
         0x35 => {
             return gb(
-                if v.vehicle_type() == VehicleType::VEH_AIRCRAFT {
+                if v.r#type() == VehicleType::VEH_AIRCRAFT {
                     (u32::from(v.cur_speed()) * 10) / 128
                 } else {
                     u32::from(v.cur_speed())
@@ -1734,7 +1734,7 @@ unsafe fn vehicle_get_variable(
         0x47 => return gb(u32::from((s.vehicle.engine)(v).grf_prop().local_id()), 8, 8),
         0x48 => {
             use crate::vehicle_func::CustomVehicleSpriteNum;
-            if v.vehicle_type() != VehicleType::VEH_TRAIN
+            if v.r#type() != VehicleType::VEH_TRAIN
                 || u32::from(v.spritenum(s))
                     != CustomVehicleSpriteNum::CUSTOM_VEHICLE_SPRITENUM.to_underlying()
             {
@@ -1851,7 +1851,7 @@ unsafe fn vehicle_get_variable(
     }
 
     /* Vehicle specific properties */
-    match v.vehicle_type() {
+    match v.r#type() {
         VehicleType::VEH_TRAIN => {
             let t = crate::train::Handle::from_vehicle(v);
             match variable.wrapping_sub(0x80) {
@@ -1921,7 +1921,7 @@ unsafe fn vehicle_get_variable(
         1,
         "Unhandled vehicle variable 0x{:X}, type 0x{:X}",
         variable,
-        u32::from(v.vehicle_type().to_underlying())
+        u32::from(v.r#type().to_underlying())
     );
 
     // SAFETY: The caller's writable flag.
@@ -1977,7 +1977,7 @@ pub(crate) unsafe fn get_variable(
                     // SAFETY: The module's contract.
                     let grffile = unsafe { ro_grffile(s, ro) };
                     return (u32::from(cs.classes().base()) << 16)
-                        | (cargo_weight(cs) << 8)
+                        | (weight(cs) << 8)
                         | u32::from(grffile.cargo_map(cargo_type));
                 }
                 return 0x0000_00FF;
@@ -2316,9 +2316,7 @@ unsafe fn vehicle_resolver_object_body(
             /* For trains we always use cached value, except for callbacks because the override spriteset
              * to use may be different than the one cached. It happens for callback 0x15 (refit engine),
              * as v->cargo_type is temporary changed to the new type */
-            if wagon_override == WagonOverride::WO_CACHED
-                && v.vehicle_type() == VehicleType::VEH_TRAIN
-            {
+            if wagon_override == WagonOverride::WO_CACHED && v.r#type() == VehicleType::VEH_TRAIN {
                 set_root(crate::train::Handle::from_vehicle(v).cached_override(s));
             } else {
                 set_root(crate::engine::bindings::get_wagon_override_sprite_set(
@@ -2523,7 +2521,7 @@ pub unsafe extern "C" fn openttd_rust_vehicle_grf_cache_delete(cache: *mut NewGR
 
 /// `UsesWagonOverride`: check if a wagon is currently using a wagon override.
 pub(crate) fn uses_wagon_override(s: &Services, v: VehicleRef) -> bool {
-    native_assert!(v.vehicle_type() == VehicleType::VEH_TRAIN);
+    native_assert!(v.r#type() == VehicleType::VEH_TRAIN);
     !crate::train::Handle::from_vehicle(v)
         .cached_override(s)
         .is_null()

@@ -87,7 +87,7 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
         // Check whether it accepts the right kind of cargo
         let mut c_accepts = false;
         let mut c_produces = false;
-        match v.vehicle_type() {
+        match v.r#type() {
             VehicleType::VEH_TRAIN if v.is_front_engine() => {
                 let mut part = Some(v);
                 while let Some(u) = part {
@@ -125,12 +125,12 @@ pub(super) fn servicing(shell: *mut c_void, ind: *mut Industry, s: &Services) ->
         };
         for index in 0..list.len() {
             let o = list.order(index).view();
-            if o.kind() == OrderType::OT_GOTO_STATION
+            if o.get_type() == OrderType::OT_GOTO_STATION
                 && o.unload_type() != OrderUnloadType::Transfer
             {
                 // Vehicle visits a station to load or unload
                 let st =
-                    crate::station_base::station_get(o.destination().to_station_id(), airports)
+                    crate::station_base::station_get(o.get_destination().to_station_id(), airports)
                         .cast::<crate::station::BaseStation>();
                 native_check!(!st.is_null());
                 // Same cargo produced by industry is dropped here => not serviced by vehicle v

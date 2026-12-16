@@ -742,7 +742,7 @@ pub(crate) fn subtract_money_from_company_cost(
     let c = (f.company_finances)(company.base());
     if !c.is_null() {
         // `SubtractMoneyFromAnyCompany(Company *, const CommandCost &)`.
-        let money = cost.money();
+        let money = cost.get_cost();
         if money == 0 {
             return;
         }
@@ -777,7 +777,7 @@ pub(crate) fn check_company_has_money(
     f: &FinanceServices,
     cost: Cost<'_>,
 ) -> bool {
-    if cost.money() <= 0 {
+    if cost.get_cost() <= 0 {
         return true;
     }
     // SAFETY: The catalog's address of a live setting.
@@ -786,12 +786,12 @@ pub(crate) fn check_company_has_money(
     }
 
     let c = (f.company_finances)((shared.current_company)());
-    if !c.is_null() && cost.money() > read_field!(c, money) {
+    if !c.is_null() && cost.get_cost() > read_field!(c, money) {
         cost.make_error(STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY);
         if is_local_company(shared) {
             let message = get_encoded_string(
                 STR_ERROR_NOT_ENOUGH_CASH_REQUIRES_CURRENCY,
-                &[Integer(cost.money() as u64)],
+                &[Integer(cost.get_cost() as u64)],
             );
             let message = message.as_bytes();
             (cost.1.set_encoded_message)(
@@ -855,7 +855,7 @@ fn update_landscaping_limit(limit: u32, per_64k_frames: u64, burst: u64) -> u32 
 /// `UpdateLandscapingLimits`: update the landscaping limits per company.
 #[allow(unsafe_code)] // Field-sized access to live native records, under the module contract.
 pub(crate) fn update_landscaping_limits(s: &Services) {
-    let limits = s.shared.settings().construction_limits;
+    let limits = s.shared.settings().limits;
     companies(s, |c| {
         let c = c.finances;
         write_field!(
@@ -1130,7 +1130,7 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
     {
         return false;
     }
-    if unsafe { settings.competitor_interval.read() } == 0 {
+    if unsafe { settings.competitors_interval.read() } == 0 {
         return false;
     }
 
@@ -1142,7 +1142,7 @@ pub(crate) fn new_competitor_timeout(s: &Services) -> bool {
         }
     });
 
-    if n >= unsafe { settings.max_competitors.read() } {
+    if n >= unsafe { settings.max_no_competitors.read() } {
         return false;
     }
 
@@ -1337,7 +1337,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             && (s.ai_can_start_new)()
         {
             // SAFETY: The catalog's address of a live setting, here and below.
-            t.timeout = i32::from(unsafe { settings.competitor_interval.read() })
+            t.timeout = i32::from(unsafe { settings.competitors_interval.read() })
                 .wrapping_mul(60)
                 .wrapping_mul(TICKS_PER_SECOND);
             t.stage = TICK_RESET;
@@ -1364,7 +1364,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         // the caller posts between them; the increment of a resumed iteration has run before
         // this check.
         'iteration: {
-            if t.i >= i32::from(unsafe { settings.max_competitors.read() }) {
+            if t.i >= i32::from(unsafe { settings.max_no_competitors.read() }) {
                 break 'iteration;
             }
             if (s.finance.networking)() {
@@ -1376,7 +1376,7 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
             }
             let num_ais = t.num_ais;
             t.num_ais = num_ais.wrapping_add(1);
-            if num_ais >= unsafe { settings.max_competitors.read() } {
+            if num_ais >= unsafe { settings.max_no_competitors.read() } {
                 break 'iteration;
             }
             t.i += 1;
@@ -2093,7 +2093,7 @@ fn calculate_company_asset_value(s: &Services, c: CompanyRef) -> i64 {
             return;
         }
 
-        let kind = v.vehicle_type();
+        let kind = v.r#type();
         if kind == VehicleType::VEH_TRAIN
             || kind == VehicleType::VEH_ROAD
             || (kind == VehicleType::VEH_AIRCRAFT
@@ -2209,7 +2209,7 @@ pub(crate) fn update_company_rating_and_value(s: &Services, c: CompanyRef, updat
             if v.owner() != owner {
                 return;
             }
-            if is_company_buildable_vehicle_type(v.vehicle_type()) && v.is_primary_vehicle() {
+            if is_company_buildable_vehicle_type(v.r#type()) && v.is_primary_vehicle() {
                 let profit_last_year = v.profit_last_year(vehicle);
                 if profit_last_year > 0 {
                     num = num.wrapping_add(1); // For the vehicle score only count profitable vehicles
@@ -2495,7 +2495,7 @@ pub(crate) fn change_ownership_of_company_items(
     let groups = s.identity.groups;
     {
         vehicles(s, |v| {
-            if v.owner() == old_owner && is_company_buildable_vehicle_type(v.vehicle_type()) {
+            if v.owner() == old_owner && is_company_buildable_vehicle_type(v.r#type()) {
                 if new_owner == Owner::INVALID_OWNER {
                     if v.previous().is_none() {
                         (vehicle.destroy)(v);
@@ -2576,7 +2576,7 @@ pub(crate) fn change_ownership_of_company_items(
 
         let r = vehicle.newgrf();
         vehicles(s, |v| {
-            if v.owner() == old_owner && is_company_buildable_vehicle_type(v.vehicle_type()) {
+            if v.owner() == old_owner && is_company_buildable_vehicle_type(v.r#type()) {
                 native_assert!(new_owner != Owner::INVALID_OWNER);
                 let Some(new_company) = new_company else {
                     return;
@@ -2592,7 +2592,7 @@ pub(crate) fn change_ownership_of_company_items(
                         settings,
                         s.identity,
                         Some(new_company),
-                        v.vehicle_type(),
+                        v.r#type(),
                     );
                     let is_percent = read_field!(
                         (s.identity.vehicle_defaults)(new_company),
@@ -2640,7 +2640,7 @@ pub(crate) fn change_ownership_of_company_items(
                 }
                 if v.is_primary_vehicle() {
                     crate::fleet::count_vehicle(groups, v, 1);
-                    (s.set_unitnumber)(v, (s.use_free_unit)(new_company, v.vehicle_type()));
+                    (s.set_unitnumber)(v, (s.use_free_unit)(new_company, v.r#type()));
                 }
             }
         });

@@ -1228,10 +1228,10 @@ mod controller {
             )
         );
         let order = v.current_order();
-        assert_eq!(order.kind(), OrderType::OT_GOTO_DEPOT);
-        assert_eq!(order.destination().base(), 55);
+        assert_eq!(order.get_type(), OrderType::OT_GOTO_DEPOT);
+        assert_eq!(order.get_destination().base(), 55);
         assert!(crate::bitmath_func::has_bit(
-            v.ground_vehicle_flags(),
+            v.get_ground_vehicle_flags(),
             crate::ground_vehicle::GroundVehicleFlags::GVF_SUPPRESS_IMPLICIT_ORDERS.to_underlying()
         ));
         DEPOT_ORDERS.set(DEPOT_ORDERS.get() + 1);

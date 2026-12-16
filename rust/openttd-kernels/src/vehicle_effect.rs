@@ -230,23 +230,23 @@ fn spawn_advanced_visual_effect(vs: &VehicleServices, shared: &Services, v: Vehi
     let mut l_center: i8 = 0;
     if auto_center {
         /* For road vehicles: Compute offset from vehicle position to vehicle center */
-        if v.vehicle_type() == VehicleType::VEH_ROAD {
+        if v.r#type() == VehicleType::VEH_ROAD {
             // `RoadVehicle::From(v)` asserts the type.
-            native_assert!(v.vehicle_type() == VehicleType::VEH_ROAD);
+            native_assert!(v.r#type() == VehicleType::VEH_ROAD);
             let cached_veh_length = v.cached_veh_length();
             l_center =
                 (-(VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) as i32) / 2) as i8;
         }
     } else {
         /* For trains: Compute offset from vehicle position to sprite position */
-        if v.vehicle_type() == VehicleType::VEH_TRAIN {
+        if v.r#type() == VehicleType::VEH_TRAIN {
             let cached_veh_length = Train::from_vehicle(v).vehicle().cached_veh_length();
             l_center = (VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) / 2) as i8;
         }
     }
 
     let mut l_dir = v.direction();
-    if v.vehicle_type() == VehicleType::VEH_TRAIN
+    if v.r#type() == VehicleType::VEH_TRAIN
         && Train::from_vehicle(v)
             .flags()
             .test(VehicleRailFlag::Flipped)
@@ -360,7 +360,7 @@ fn effect_vehicle_type(
              * - up to which speed a diesel vehicle is emitting smoke (with reduced/small setting only until 1/2 of max_speed),
              * - in Chance16 - the last value is 512 / 2^smoke_amount (max. smoke when 128 = smoke_amount of 2). */
             let mut power_weight_effect: i32 = 0;
-            if v.vehicle_type() == VehicleType::VEH_TRAIN {
+            if v.r#type() == VehicleType::VEH_TRAIN {
                 let gcache = Train::from_vehicle(this).vehicle().gcache();
                 // The shift counts are left to the processor, as the original's are.
                 power_weight_effect = 32_i32.wrapping_shr(gcache.cached_power() >> 10)
@@ -407,7 +407,7 @@ fn spawn_visual_effect(v: VehicleRef, mut effect_offset: i32, evt: EffectVehicle
     /* The effect offset is relative to a point 4 units behind the vehicle's
      * front (which is the center of an 8/8 vehicle). Shorter vehicles need a
      * correction factor. */
-    if v.vehicle_type() == VehicleType::VEH_TRAIN {
+    if v.r#type() == VehicleType::VEH_TRAIN {
         let cached_veh_length = Train::from_vehicle(v).vehicle().cached_veh_length();
         effect_offset = effect_offset
             .wrapping_add((VEHICLE_LENGTH.wrapping_sub(u32::from(cached_veh_length)) / 2) as i32);
@@ -419,7 +419,7 @@ fn spawn_visual_effect(v: VehicleRef, mut effect_offset: i32, evt: EffectVehicle
         i32::from(VEHICLE_SMOKE_POS[((u32::from(v.direction().to_underlying()) + 2) % 8) as usize])
             .wrapping_mul(effect_offset);
 
-    if v.vehicle_type() == VehicleType::VEH_TRAIN
+    if v.r#type() == VehicleType::VEH_TRAIN
         && Train::from_vehicle(v)
             .flags()
             .test(VehicleRailFlag::Flipped)
@@ -462,7 +462,7 @@ pub(crate) fn show_visual_effect(
     let max_speed = get_current_max_speed() as u32;
 
     let world = World::new(shared);
-    if this.vehicle_type() == VehicleType::VEH_TRAIN {
+    if this.r#type() == VehicleType::VEH_TRAIN {
         let t = Train::from_vehicle(this);
         /* For trains, do not show any smoke when:
          * - the train is reversing
@@ -532,7 +532,7 @@ pub(crate) fn show_visual_effect(
                 || is_bridge_above_vehicle(&world, v)
                 || world.is_depot_tile(v.tile())
                 || world.is_tunnel_tile(v.tile())
-                || (v.vehicle_type() == VehicleType::VEH_TRAIN
+                || (v.r#type() == VehicleType::VEH_TRAIN
                     && !crate::rail::has_power_on_rail_types(
                         shared,
                         Train::from_vehicle(v).railtypes(),

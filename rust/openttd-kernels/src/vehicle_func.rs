@@ -94,7 +94,7 @@ pub(crate) fn can_vehicle_use_station(
     st: *const crate::station::BaseStation,
     s: &crate::newgrf_airport::Services,
 ) -> bool {
-    if v.vehicle_type() == VehicleType::VEH_ROAD {
+    if v.r#type() == VehicleType::VEH_ROAD {
         return !crate::road_stop::primary_for_vehicle(s.shared(), st.cast_mut(), v).is_null();
     }
 

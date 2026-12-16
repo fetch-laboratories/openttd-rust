@@ -179,7 +179,7 @@ unsafe fn cmd_clone_vehicle(
         return invalid;
     }
     /* Crashed trains can only be cloned before cleanup begins. */
-    if v.vehicle_type() == VehicleType::VEH_TRAIN
+    if v.r#type() == VehicleType::VEH_TRAIN
         && (!v.is_front_engine() || crate::train::Handle::from_vehicle(v).crash_anim_pos() >= 4400)
     {
         total.error(STR_ERROR_VEHICLE_IS_DESTROYED);
@@ -203,7 +203,7 @@ unsafe fn cmd_clone_vehicle(
     let mut new_veh_id = invalid;
     loop {
         /* we build the rear ends of multiheaded trains with the front ones */
-        if v.vehicle_type() != VehicleType::VEH_TRAIN
+        if v.r#type() != VehicleType::VEH_TRAIN
             || !crate::ground_vehicle::is_rear_dualheaded(v.subtype())
         {
             /* In case we're building a multi headed vehicle and the maximum number of
@@ -250,7 +250,7 @@ unsafe fn cmd_clone_vehicle(
                 total.take(Cost(part, b.cost));
                 return invalid;
             }
-            total.add_money((b.cost.money)(part));
+            total.add_cost((b.cost.money)(part));
             if flags.test(DoCommandFlag::Execute) {
                 let Some(w) = crate::vehicle_base::get_asserted(
                     &b.groups.vehicles.orders().scheduler().pool(),
@@ -258,7 +258,7 @@ unsafe fn cmd_clone_vehicle(
                 ) else {
                     crate::services_assert::not_reached()
                 };
-                if v.vehicle_type() == VehicleType::VEH_TRAIN
+                if v.r#type() == VehicleType::VEH_TRAIN
                     && crate::train::Handle::from_vehicle(v)
                         .flags()
                         .test(crate::train::VehicleRailFlag::Flipped)
@@ -284,7 +284,7 @@ unsafe fn cmd_clone_vehicle(
                             .set_flags(w_train.flags().set(crate::train::VehicleRailFlag::Flipped));
                     }
                 }
-                if v.vehicle_type() == VehicleType::VEH_TRAIN && !v.is_front_engine() {
+                if v.r#type() == VehicleType::VEH_TRAIN && !v.is_front_engine() {
                     /* this s a train car
                      * add this unit to the end of the train */
                     let moved = unsafe {
@@ -326,7 +326,7 @@ unsafe fn cmd_clone_vehicle(
                 w_rear = Some(w); // trains needs to know the last car in the train, so they can add more in next loop
             }
         }
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             break;
         }
         let Some(next) = v.next_vehicle() else {
@@ -338,7 +338,7 @@ unsafe fn cmd_clone_vehicle(
     let built = |w_front: Option<VehicleRef>| {
         w_front.unwrap_or_else(|| crate::services_assert::not_reached())
     };
-    if flags.test(DoCommandFlag::Execute) && v_front.vehicle_type() == VehicleType::VEH_TRAIN {
+    if flags.test(DoCommandFlag::Execute) && v_front.r#type() == VehicleType::VEH_TRAIN {
         /* for trains this needs to be the front engine due to the callback function */
         new_veh_id = built(w_front).index(newgrf).base();
     }
@@ -392,11 +392,10 @@ unsafe fn cmd_clone_vehicle(
                         },
                     );
                     if (b.cost.success)(part) {
-                        total.add_money((b.cost.money)(part));
+                        total.add_cost((b.cost.money)(part));
                     }
                 }
-                if crate::vehicle_base::is_ground_vehicle(cw.vehicle_type())
-                    && cw.has_articulated_part()
+                if crate::vehicle_base::is_ground_vehicle(cw.r#type()) && cw.has_articulated_part()
                 {
                     w = cw.get_next_articulated_part();
                 } else {
@@ -422,21 +421,20 @@ unsafe fn cmd_clone_vehicle(
                             v.cargo_subtype(newgrf),
                         )
                     };
-                    total.add(Cost(part, b.cost));
+                    total.add_cost_from(Cost(part, b.cost));
                 }
             }
-            if crate::vehicle_base::is_ground_vehicle(v.vehicle_type()) && v.has_articulated_part()
-            {
+            if crate::vehicle_base::is_ground_vehicle(v.r#type()) && v.has_articulated_part() {
                 // `HasArticulatedPart()` has just found the part.
                 v = v.get_next_articulated_part().unwrap();
             } else {
                 break;
             }
         }
-        if flags.test(DoCommandFlag::Execute) && v.vehicle_type() == VehicleType::VEH_TRAIN {
+        if flags.test(DoCommandFlag::Execute) && v.r#type() == VehicleType::VEH_TRAIN {
             w = built(w).next_vehicle();
         }
-        if v.vehicle_type() != VehicleType::VEH_TRAIN {
+        if v.r#type() != VehicleType::VEH_TRAIN {
             break;
         }
         let Some(next) = v.next_vehicle() else {

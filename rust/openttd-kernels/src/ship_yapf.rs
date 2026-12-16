@@ -590,7 +590,7 @@ impl<'v> CYapfShip<'v> {
     fn set_destination(&mut self) {
         let v = self.v();
         if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
-            self.dest_station = v.v.current_order().destination().to_station_id();
+            self.dest_station = v.v.current_order().get_destination().to_station_id();
             // SAFETY: The shared table returns the static station command table.
             let commands = unsafe { &*(v.s.station_commands)() };
             self.dest_tile = calc_closest_station_tile(
@@ -777,7 +777,7 @@ impl<'v> Yapf<'v> for CYapfShip<'v> {
             let mut count: u32 = 0;
             crate::vehicle_func::vehicles_on_tile(v.s.map(), tile, |other| {
                 /* Ignore other vehicles (aircraft) and ships inside depot. */
-                if other.vehicle_type() == VehicleType::VEH_SHIP
+                if other.r#type() == VehicleType::VEH_SHIP
                     && !other
                         .vehstatus()
                         .test(crate::vehicle_base::VehState::Hidden)
@@ -1410,7 +1410,7 @@ pub(crate) fn find_water_region_path(
     pf.set_destination(start_water_region_patch);
 
     if v.v.current_order().is_type(OrderType::OT_GOTO_STATION) {
-        let station_id = v.v.current_order().destination().to_station_id();
+        let station_id = v.v.current_order().get_destination().to_station_id();
         let station = (v.s.base_station)(station_id.base());
         // SAFETY: The shared table returns the static station command table.
         let commands = unsafe { &*(v.s.station_commands)() };

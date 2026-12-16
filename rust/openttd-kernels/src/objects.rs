@@ -229,7 +229,7 @@ pub(crate) fn find_cleared_object(map: Map, tile: TileIndex) -> Option<usize> {
 
 /// `coa->first_tile` of the entry at `index`, which `find_cleared_object` or
 /// `emplace_cleared_object` returned.
-pub(crate) fn cleared_object_first_tile(index: usize) -> TileIndex {
+pub(crate) fn first_tile(index: usize) -> TileIndex {
     with_state(|s| s.cleared_object_areas[index].first_tile)
 }
 
@@ -240,7 +240,7 @@ pub(crate) fn cleared_object_areas_len() -> usize {
 
 /// `coa->first_tile = first_tile` of the entry at `index`, which `find_cleared_object` or
 /// `emplace_cleared_object` returned.
-pub(crate) fn set_cleared_object_first_tile(index: usize, first_tile: TileIndex) {
+pub(crate) fn set_first_tile(index: usize, first_tile: TileIndex) {
     with_state(|s| s.cleared_object_areas[index].first_tile = first_tile);
 }
 
@@ -269,7 +269,7 @@ pub struct HiddenArea {
 #[allow(unsafe_code, reason = "the exported symbol")]
 pub extern "C" fn openttd_rust_object_indirectly_cleared_abi(tile: TileIndex, log_x: u32) -> u8 {
     let coa = find_cleared_object(Map::from_log_x(log_x), tile);
-    u8::from(coa.is_some_and(|coa| cleared_object_first_tile(coa) != tile))
+    u8::from(coa.is_some_and(|coa| first_tile(coa) != tile))
 }
 
 /// `CmdBuildTunnel`'s hiding of its end tile, for the kept objects fixture.
@@ -287,8 +287,8 @@ pub(crate) fn hide_for_tunnel(map: Map, end_tile: TileIndex) -> HiddenArea {
     let tile = end_tile;
     let index = find_cleared_object(map, tile)
         .unwrap_or_else(|| emplace_cleared_object(tile, TileArea::new(tile, 1, 1)));
-    let first_tile = cleared_object_first_tile(index);
-    set_cleared_object_first_tile(index, TileIndex::INVALID_TILE);
+    let first_tile = first_tile(index);
+    set_first_tile(index, TileIndex::INVALID_TILE);
     HiddenArea { index, first_tile }
 }
 
@@ -301,7 +301,7 @@ pub extern "C" fn openttd_rust_object_restore_first(hidden: HiddenArea) {
 
 /// `_cleared_object_areas[(uint)coa_index].first_tile = old_first_tile` of `CmdBuildTunnel`.
 pub(crate) fn restore_after_tunnel(hidden: HiddenArea) {
-    set_cleared_object_first_tile(hidden.index & u32::MAX as usize, hidden.first_tile);
+    set_first_tile(hidden.index & u32::MAX as usize, hidden.first_tile);
 }
 
 /// The native leaves of the object bodies. Each member leaf returns the member's address.
@@ -1072,7 +1072,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
     if r#type == ObjectType::OBJECT_OWNED_LAND {
         // Owned land is special as it can be placed on any slope.
         landscape_clear(c, tmp, flags, tile);
-        cost.add(tmp);
+        cost.add_cost_from(tmp);
     } else {
         // Check the surface to build on. At this time we can't actually execute the
         // the CLEAR_TILE commands since the newgrf callback later on can check
@@ -1090,7 +1090,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     let o = map.owner(t);
                     if o != Owner::OWNER_NONE && o != Owner::OWNER_WATER {
                         tmp.ownership(c.commands(), o, t);
-                        cost.add(tmp);
+                        cost.add_cost_from(tmp);
                     }
 
                     // If freeform edges are disabled, don't allow building on edge tiles.
@@ -1110,7 +1110,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
 
                     // However, the tile has to be clear of vehicles.
                     tmp.no_vehicle(c.commands(), t);
-                    cost.add(tmp);
+                    cost.add_cost_from(tmp);
                 } else {
                     // Normal water tiles don't have to be cleared. For all other tile types clear
                     // the tile but leave the water.
@@ -1118,7 +1118,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                         .reset(DoCommandFlag::NoWater)
                         .reset(DoCommandFlag::Execute);
                     landscape_clear(c, tmp, reset, t);
-                    cost.add(tmp);
+                    cost.add_cost_from(tmp);
                 }
             } else {
                 if !allow_ground {
@@ -1133,7 +1133,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     && is_object_type(c, t, ObjectType::OBJECT_HQ))
                 {
                     landscape_clear(c, tmp, flags.reset(DoCommandFlag::Execute), t);
-                    cost.add(tmp);
+                    cost.add_cost_from(tmp);
                 }
             }
         }
@@ -1175,7 +1175,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                         false,
                     );
                 }
-                cost.add(tmp);
+                cost.add_cost_from(tmp);
             } else {
                 // The meaning of bit 10 is inverted for a grf version < 8.
                 let grffile = (c.shared.specs().object().grffile)(spec);
@@ -1192,7 +1192,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                     grffile,
                     STR_ERROR_LAND_SLOPED_IN_WRONG_DIRECTION,
                 );
-                if !tmp.ok() {
+                if tmp.failed() {
                     return cost.take(tmp);
                 }
             }
@@ -1212,7 +1212,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
             }
         }
     }
-    if !cost.ok() {
+    if cost.failed() {
         return;
     }
 
@@ -1257,7 +1257,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
                 (c.company().finance.set_current_company)(Owner::OWNER_WATER.base());
                 clear_tile_object(c, tmp, aux, load(location_of_hq), flags);
                 (c.company().finance.set_current_company)(company.index.base());
-                cost.add(tmp);
+                cost.add_cost_from(tmp);
                 crate::witness::hit(crate::witness::OBJECT_HQ_RELOCATE);
             }
 
@@ -1313,7 +1313,7 @@ fn cmd_build_object(c: Ctx<'_>, costs: Costs<'_>, flags: DoCommandFlags, args: &
         }
     }
 
-    cost.add_money(get_build_cost(c, spec).saturating_mul(i64::from(build_object_size)));
+    cost.add_cost(get_build_cost(c, spec).saturating_mul(i64::from(build_object_size)));
     crate::witness::hit(crate::witness::OBJECT_BUILD_COMMAND);
 }
 
@@ -1431,7 +1431,7 @@ fn cmd_build_object_area(
             }
         }
 
-        if !ret.ok() {
+        if ret.failed() {
             last_error.take(ret);
             iter.advance(map.dimensions, size);
             continue;
@@ -1440,7 +1440,7 @@ fn cmd_build_object_area(
         had_success = true;
         // `ret.GetCost()` of the test run: the execution below writes its own result into the
         // same slot, which the original discards.
-        let ret_cost = ret.money();
+        let ret_cost = ret.get_cost();
         if flags.test(DoCommandFlag::Execute) {
             money = money.saturating_sub(ret_cost);
 
@@ -1450,7 +1450,7 @@ fn cmd_build_object_area(
             }
             build_object_do(c, called, flags, t, r#type, view);
         }
-        cost.add_money(ret_cost);
+        cost.add_cost(ret_cost);
         iter.advance(map.dimensions, size);
     }
 
@@ -1545,7 +1545,7 @@ fn clear_tile_object(
     );
     if load((s.flags)(spec)).test(ObjectFlag::ClearIncome) {
         // They get an income!
-        cost.set(crate::company::neg(cost.money()));
+        cost.set(crate::company::neg(cost.get_cost()));
     }
 
     // Towns can't remove any objects.
@@ -1576,7 +1576,7 @@ fn clear_tile_object(
             }
         } else {
             ret.tile_ownership(c.commands(), tile);
-            if !ret.ok() {
+            if ret.failed() {
                 // We don't own it!.
                 return cost.take(ret);
             } else if load((s.flags)(spec)).test(ObjectFlag::CannotRemove)
@@ -1591,7 +1591,7 @@ fn clear_tile_object(
                 }
 
                 // Removing with the cheat costs more in TTDPatch / the specs.
-                cost.set(cost.money().saturating_mul(25));
+                cost.set(cost.get_cost().saturating_mul(25));
             }
         }
     } else if load((s.flags)(spec))
@@ -2134,7 +2134,7 @@ pub(crate) unsafe fn generate_objects(
                             view,
                         },
                     );
-                    if costs.out.ok() {
+                    if costs.out.succeeded() {
                         amount -= 1;
                     }
                 }
@@ -2232,7 +2232,7 @@ fn terraform_tile_object(
     if r#type == ObjectType::OBJECT_OWNED_LAND {
         // Owned land remains unsold
         out.tile_ownership(c.commands(), tile);
-        if out.ok() {
+        if out.succeeded() {
             return out.zero();
         }
     } else if (c.shared.autoslope)()
@@ -3309,11 +3309,11 @@ mod tests {
         let index = emplace_cleared_object(TileIndex::from_base(10), area);
         let industry = snapshot_areas();
         // Tunnel hides its first tile while nested terraform appends/reallocates.
-        set_cleared_object_first_tile(index, TileIndex::INVALID_TILE);
+        set_first_tile(index, TileIndex::INVALID_TILE);
         for _ in 0..4096 {
             emplace_cleared_object(TileIndex::from_base(10), area);
         }
-        set_cleared_object_first_tile(index, TileIndex::from_base(10));
+        set_first_tile(index, TileIndex::from_base(10));
         assert_eq!(
             find_cleared_object(map, TileIndex::from_base(11)),
             Some(index)
@@ -3321,7 +3321,7 @@ mod tests {
         // Industry's original copy/restore point restores the whole ordered list.
         restore_areas(industry);
         assert_eq!(snapshot_areas().len(), 1);
-        assert_eq!(cleared_object_first_tile(index), TileIndex::from_base(10));
+        assert_eq!(first_tile(index), TileIndex::from_base(10));
         assert_eq!(
             find_cleared_object(map, TileIndex::from_base(75)),
             Some(index)

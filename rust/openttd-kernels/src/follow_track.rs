@@ -146,9 +146,7 @@ impl CFollowTrackT {
     ) -> Self {
         native_assert!(
             mode != RAIL
-                || v.is_some_and(|v| {
-                    v.vehicle_type() == crate::vehicle_type::VehicleType::VEH_TRAIN
-                })
+                || v.is_some_and(|v| { v.r#type() == crate::vehicle_type::VehicleType::VEH_TRAIN })
         );
         let o = v.map_or(Owner::INVALID_OWNER, crate::vehicle::VehicleRef::owner);
         let railtypes = if mode == RAIL && railtype_override == RailTypes::INVALID_RAILTYPES {

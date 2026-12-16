@@ -949,9 +949,9 @@ mod competitor_tests {
     fn services() -> Services {
         let shared = leak(crate::services::Services {
             settings: leak(crate::settings_type::SettingAddresses {
-                max_competitors: MAX_COMPETITORS.with(Cell::as_ptr),
+                max_no_competitors: MAX_COMPETITORS.with(Cell::as_ptr),
                 max_companies: COMPANY_LIMIT.with(Cell::as_ptr),
-                competitor_interval: INTERVAL.with(Cell::as_ptr),
+                competitors_interval: INTERVAL.with(Cell::as_ptr),
                 ..crate::settings_type::SettingAddresses::NULL
             }),
             ..SHARED
