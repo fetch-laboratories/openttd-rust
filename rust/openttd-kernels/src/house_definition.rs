@@ -432,7 +432,9 @@ pub(crate) fn town_house_change_info(
                 for _ in 0..count {
                     let cargo = get_cargo_translation(reader.read_byte()?, grffile, false).base();
                     if is_valid_cargo_type(CargoType::from_base(cargo)) {
-                        (s.set_watched)(spec, set_bit64(&mut (s.watched)(spec), cargo));
+                        let mut watched = (s.watched)(spec);
+                        set_bit64(&mut watched, cargo);
+                        (s.set_watched)(spec, watched);
                     }
                 }
             }

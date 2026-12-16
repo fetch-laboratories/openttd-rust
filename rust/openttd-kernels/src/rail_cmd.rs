@@ -1255,7 +1255,9 @@ impl<'a> Ctx<'a> {
                 return false;
             }
             // first direction is invalid, try the other
-            *trackdir = Trackdir::from_underlying(set_bit8(&mut trackdir.to_underlying(), 3)); // reverse the direction
+            let mut reversed = trackdir.to_underlying();
+            set_bit8(&mut reversed, 3); // reverse the direction
+            *trackdir = Trackdir::from_underlying(reversed);
             delta_x = -delta_x;
             delta_y = -delta_y;
         }
@@ -1370,7 +1372,9 @@ impl<'a> Ctx<'a> {
 
             /* toggle railbit for the non-diagonal tracks */
             if !is_diagonal_trackdir(trackdir) {
-                trackdir = Trackdir::from_underlying(toggle_bit8(&mut trackdir.to_underlying(), 0));
+                let mut toggled = trackdir.to_underlying();
+                toggle_bit8(&mut toggled, 0);
+                trackdir = Trackdir::from_underlying(toggled);
             }
         }
 
@@ -2201,8 +2205,9 @@ impl<'a> Ctx<'a> {
                     .map()
                     .to_tile_index_diff(TRACKDELTA[usize::from(trackdir.to_underlying())]);
                 if !is_diagonal_trackdir(trackdir) {
-                    trackdir =
-                        Trackdir::from_underlying(toggle_bit8(&mut trackdir.to_underlying(), 0));
+                    let mut toggled = trackdir.to_underlying();
+                    toggle_bit8(&mut toggled, 0);
+                    trackdir = Trackdir::from_underlying(toggled);
                 }
             }
         }

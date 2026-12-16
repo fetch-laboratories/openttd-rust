@@ -111,10 +111,9 @@ pub fn remove_first_track(tracks: &mut TrackBits) -> Track {
     if *tracks != TrackBits::TRACK_BIT_NONE {
         native_assert!(*tracks & !TrackBits::TRACK_BIT_MASK == TrackBits::TRACK_BIT_NONE);
         let first = Track::from_underlying(find_first_bit(u64::from(tracks.to_underlying())));
-        *tracks = TrackBits::from_underlying(clr_bit8(
-            &mut tracks.to_underlying(),
-            first.to_underlying(),
-        ));
+        let mut remaining = tracks.to_underlying();
+        clr_bit8(&mut remaining, first.to_underlying());
+        *tracks = TrackBits::from_underlying(remaining);
         return first;
     }
     Track::INVALID_TRACK
@@ -135,10 +134,9 @@ pub fn remove_first_trackdir(trackdirs: &mut TrackdirBits) -> Trackdir {
             *trackdirs & !TrackdirBits::TRACKDIR_BIT_MASK == TrackdirBits::TRACKDIR_BIT_NONE
         );
         let first = Trackdir::from_underlying(find_first_bit(u64::from(trackdirs.to_underlying())));
-        *trackdirs = TrackdirBits::from_underlying(clr_bit16(
-            &mut trackdirs.to_underlying(),
-            first.to_underlying(),
-        ));
+        let mut remaining = trackdirs.to_underlying();
+        clr_bit16(&mut remaining, first.to_underlying());
+        *trackdirs = TrackdirBits::from_underlying(remaining);
         return first;
     }
     Trackdir::INVALID_TRACKDIR
