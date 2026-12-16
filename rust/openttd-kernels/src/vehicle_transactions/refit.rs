@@ -53,7 +53,9 @@ pub struct Services {
 }
 // Canonical vehicle-table slots for refit callers; no refit copy is bound.
 impl Services {
-    /// `NOT_REACHED()`: the native fatal error; it does not return.
+    /// `NOT_REACHED()`: the native fatal error, reporting its caller's file and line; it does
+    /// not return.
+    #[track_caller]
     fn not_reached(&self) -> ! {
         crate::services_assert::not_reached_through(self.common.base.shared.not_reached);
         std::process::abort()
