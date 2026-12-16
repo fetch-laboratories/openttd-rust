@@ -62,7 +62,7 @@ sudo apt-get install build-essential cmake ninja-build python3 pkg-config \
 
 | Command | Fails on |
 | --- | --- |
-| `python3 tools/lint-ratchet.py clippy --base-ref origin/rust-migration` | More or larger force-warned Clippy diagnostics than the merge base's `migration/clippy-debt.json`. |
+| `python3 tools/lint-ratchet.py clippy --base-ref origin/rust-migration` | More or larger force-warned Clippy diagnostics than the merge base's `migration/clippy-debt.json` allows, or a measured row larger than the row the change records there. |
 | `python3 tools/lint-ratchet.py ruff --base-ref origin/rust-migration` | The same for C901 and PLR0911/12/13/15 over `tools/`, against `migration/ruff-debt.json`. |
 | `python3 tools/lint-policy.py --base-ref origin/rust-migration` | Weaker lint configuration, new Rust `allow`/`expect` or Python `noqa` sites. |
 | `python3 tools/growth-ratchet.py --base-ref origin/rust-migration` | Growth in tools C++, fork-added `src/` test C++, Rust exports and callback fields. With `--event push`, each first-parent merge of the range is judged against its own first parent and its own PR's records. |
@@ -70,14 +70,14 @@ sudo apt-get install build-essential cmake ninja-build python3 pkg-config \
 | `python3 tools/code-standards-inventory.py --gate origin/rust-migration` | A Rust file under `rust/openttd-kernels/src/` gaining a raw adapter or export call, an internal `execute: bool` parameter, a `GameState<Vec<...>>` scratch pool or a command over seven parameters, against the merge base; a file new since the base is compared with empty text. No list names the files (#1221). |
 
 - Function length, nesting and cognitive complexity are not measured ([ADR 0024](adr/0024-lint-ratchet-scope.md)).
-- When a ratchet reports `rename not recorded`, or lint policy prints a ready carry, run the same command with `--write`.
+- When a ratchet reports `rename not recorded` or `debt not recorded`, or lint policy prints a ready carry, run the same command with `--write`.
 
 #### Cleanup records
 
 A change's carries and exception proposals go in `migration/cleanup-records/<branch with / as ->.json`, a JSON list of records, not in the PR body. The checks name any malformed field. A merged PR's file is inert at every later base; `--write` touches only the branch's own file, so a file pass leaves every other file in place, and each interval's tools batch deletes the merged ones with `python3 tools/lint-policy.py --retire-records`.
 
 - **Carry**: a rename or move that keeps a lint row or suppression site. `{"kind":"carry","tool":"clippy"|"ruff"|"rust"|"python","from":"<base key>","to":"<head key>"}`; it needs no review. The tools print ready carries.
-- **Lint exception** (`kind: lint`) or **suppression** (`kind: suppression`): add only the exact item or site row, and give `tool`, `site`, `operation`, `source_contract`, `reason`, `retiring_owner`, `retirement_condition`, and `before` and `after` (lint: the item's magnitude lists; suppression: occurrence counts). Module-wide attributes, lint groups, new `noqa` and weaker configuration are not accepted.
+- **Lint exception** (`kind: lint`) or **suppression** (`kind: suppression`): add only the exact item or site row, and give `tool`, `site`, `operation`, `source_contract`, `reason`, `retiring_owner`, `retirement_condition`, and `before` and `after` (lint: the item's magnitude lists; suppression: occurrence counts). A lint exception's change also records the item's row, with the ratchet's `--write`: a merged record allows nothing to the next change. Module-wide attributes, lint groups, new `noqa` and weaker configuration are not accepted.
 - **Cast reason**: an item-scoped `allow` or `expect` of `non_upper_case_globals` or the Clippy `cast_possible_truncation`, `cast_possible_wrap` or `cast_sign_loss` lints needs no record when its `reason = "..."` names the original definition or cast it preserves.
 - **Growth exception** (`kind: growth`): the `counter` and `added` mapping the check prints, plus `reason`, `existing_alternatives`, `retiring_owner` and `retirement_condition`.
 - **Archive proof**: `{"kind":"refactor-proof","method":"archive","renames":{}}`. A proof is not behavioural coverage of unexercised branches. A proof with renames needs an acceptance at the tested head itself; the carry rule below covers growth, suppressions and lint exceptions only.
