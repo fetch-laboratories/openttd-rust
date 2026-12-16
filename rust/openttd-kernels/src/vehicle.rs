@@ -37,7 +37,7 @@ use std::ptr::NonNull;
 pub struct VehicleRef(pub NonNull<VehicleRecord>);
 
 impl VehicleRef {
-    /// The record's native shell, the context its untyped services take.
+    /// The record's native shell, the handle its shell-keyed services take.
     #[allow(unsafe_code)]
     pub(crate) fn shell(self) -> *mut crate::vehicle_base::OpenTTDVehicleShell {
         crate::raw_field::read_field!(self.0.as_ptr(), shell)
