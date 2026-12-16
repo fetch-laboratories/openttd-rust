@@ -2,7 +2,6 @@ rebound | OpenTTDLargerTowns | src/newgrf_house.cpp | larger_towns
 rebound | OpenTTDLargerTowns | src/town_cmd.cpp | larger_towns
 rebound | OpenTTDMapScaleLandProportion | src/industry_cmd.cpp | scale_by_land_proportion
 rebound | OpenTTDMapScaleLandProportion | src/town_cmd.cpp | scale_land
-rebound | OpenTTDTownTile | src/industry_cmd.cpp | town_position
 rebound | RustAirportSpec | src/newgrf_airport.cpp | base_spec
 rebound | RustAirportSpec | src/rust/airport_definitions.cpp | airport_base
 rebound | RustAirportTileSpec | src/newgrf_airport.cpp | tile_spec
