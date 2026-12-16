@@ -3177,10 +3177,10 @@ fn get_current_max_speed<'w, 'a: 'w>(
     world: impl Fn() -> &'w World<'a>,
     v: Part,
 ) -> i32 {
-    // Nothing in the loop writes the cache (the bridge binding only reads the bridge spec),
-    // so the original's three reads of `gcache.cached_max_track_speed` share this one.
-    let cached_max_track_speed = i32::from(v.v.gcache().cached_max_track_speed());
-    let mut max_speed = cached_max_track_speed;
+    // The bridge bindings in the loop only read the bridge spec; the cache stays this part's.
+    let gcache = v.v.gcache();
+    let cached_max_track_speed = || i32::from(gcache.cached_max_track_speed());
+    let mut max_speed = cached_max_track_speed();
 
     /* Limit speed to 50% while reversing, 75% in curves. */
     let mut part = Some(v);
@@ -3189,10 +3189,10 @@ fn get_current_max_speed<'w, 'a: 'w>(
             if v.state() <= RoadVehicleStates::RVSB_TRACKDIR_MASK.to_underlying()
                 && is_reversing_road_trackdir(Trackdir::from_underlying(v.state()))
             {
-                max_speed = cached_max_track_speed / 2;
+                max_speed = cached_max_track_speed() / 2;
                 break;
             } else if (u.v.direction().to_underlying() & 1) == 0 {
-                max_speed = cached_max_track_speed * 3 / 4;
+                max_speed = cached_max_track_speed() * 3 / 4;
             }
         }
 
