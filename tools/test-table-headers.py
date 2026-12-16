@@ -358,7 +358,8 @@ class SortTests(unittest.TestCase):
 
             git("init", "-q", "-b", "main")
             write(table(*members("b", "a")))
-            present = PurePosixPath(checker.CRATE) / "present.rs"
+            # A name Git C-quotes in plain output must still match (review of #1229).
+            present = PurePosixPath(checker.CRATE) / "données.rs"
             write({present: '"OpenTTDDemoServices" ["probe"] => S { a };'})
             git("add", "-A")
             git("commit", "-q", "-m", "base")

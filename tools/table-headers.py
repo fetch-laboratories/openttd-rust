@@ -411,7 +411,10 @@ def table_growth_hits(root: Path, base_ref: str) -> list[str]:
 def sort_hits(root: Path, base_ref: str) -> list[str]:
     """The sort check against the merge base of base_ref and HEAD."""
     base = merge_base(root, base_ref)
-    known = set(git(root, "ls-tree", "-r", "--name-only", base, CRATE).splitlines())
+    # NUL-delimited, so Git quotes no path (review of #1229).
+    known = set(
+        git(root, "ls-tree", "-r", "-z", "--name-only", base, CRATE).split("\0")
+    )
     added = {
         name: path.read_text(errors="replace")
         for path in sorted((root / CRATE).rglob("*.rs"))
