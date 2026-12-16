@@ -47,19 +47,19 @@ pub const FEATURE_NAMED_MALFORMED: u8 = 3;
 
 #[repr(C)]
 pub struct ImportServices {
-    pub shared: *const Services,
+    /// `Command<CMD_EXPAND_TOWN>::Post`.
+    pub expand: extern "C" fn(TownID, u32, u8),
+    pub feature: extern "C" fn(*mut Frame, usize, *mut Feature) -> u8,
+    /// `Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...)`, returning the town ID.
+    pub found: extern "C" fn(*const Frame, Tile, TownSize, bool, TownLayout, bool, u32) -> TownID,
     pub founding: *const FoundingServices,
     /// Read and parse `_file_to_saveload`; false for any file, parse or non-array failure.
     pub load: extern "C" fn(*mut Frame) -> bool,
-    pub feature: extern "C" fn(*mut Frame, usize, *mut Feature) -> u8,
     /// The current feature's `name`, which the frame keeps until the next feature call.
     pub name: extern "C" fn(*const Frame) -> crate::services::ByteSpan,
-    /// `Command<CMD_FOUND_TOWN>::Do(DoCommandFlag::Execute, ...)`, returning the town ID.
-    pub found: extern "C" fn(*const Frame, Tile, TownSize, bool, TownLayout, bool, u32) -> TownID,
     /// `Command<CMD_PLACE_SIGN>::Post`.
     pub place_sign: extern "C" fn(Tile, *const Frame),
-    /// `Command<CMD_EXPAND_TOWN>::Post`.
-    pub expand: extern "C" fn(TownID, u32, u8),
+    pub shared: *const Services,
 }
 
 impl ImportServices {
@@ -296,5 +296,5 @@ pub unsafe extern "C" fn openttd_rust_load_town_data(
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTownDataFeature" ["genworld"] => Feature { population, x, y, city, };
-    "OpenTTDTownDataServices" ["genworld"] => ImportServices { shared, founding, load, feature, name, found, place_sign, expand, };
+    "OpenTTDTownDataServices" ["genworld"] => ImportServices { expand, feature, found, founding, load, name, place_sign, shared, };
 }

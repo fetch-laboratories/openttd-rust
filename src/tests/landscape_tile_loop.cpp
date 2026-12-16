@@ -14,7 +14,7 @@
 #include "../rust/landscape_command_ffi.h"
 #include "../rust/landscape_generation_ffi.h"
 #include "../rust/world_generation_ffi.h"
-#include "../rust/town_data_ffi.h"
+#include "../rust/town_data_table.h"
 #include "../rust/session_ffi.h"
 #include "../core/backup_type.hpp"
 #include <thread>
@@ -99,7 +99,7 @@ TEST_CASE("Rust snow-line owner preserves native allocation, dates and serialize
 }
 TEST_CASE("Town import coordinates preserve native float conversions")
 {
-	const OpenTTDTownDataServices services{.shared = &GetRustSharedServices(), .founding = nullptr};
+	const OpenTTDTownDataServices services{.founding = nullptr, .shared = &GetRustSharedServices()};
 	for (const uint size : {64U, 128U, 4096U}) {
 		Map::Allocate(size, 64);
 		const float boundary = 0x1p-25f / static_cast<float>(Map::MaxX());
