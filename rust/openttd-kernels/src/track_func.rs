@@ -1189,6 +1189,43 @@ mod tests {
         track_direction_to_trackdir_stops_at_its_direction_assertion: track_direction_to_trackdir(Track::from_underlying(0), Direction::from_underlying(8));
         track_enterdir_to_trackdir_stops_at_its_track_assertion: track_enterdir_to_trackdir(Track::INVALID_TRACK, DiagDirection::from_underlying(0));
         track_enterdir_to_trackdir_stops_at_its_direction_assertion: track_enterdir_to_trackdir(Track::TRACK_X, DiagDirection::INVALID_DIAGDIR);
-        trackdir_reaches_trackdirs_stops_at_its_assertion: trackdir_reaches_trackdirs(Trackdir::INVALID_TRACKDIR);
+    }
+
+    /// On `INVALID_TRACKDIR`, which `TrackdirReachesTrackdirs` and `TrackdirToExitdir` both
+    /// reject, the first failure is the outer site, before the inner helper or the table
+    /// lookup: the line the road reversal, which only the outer guard rejects, reports there.
+    #[test]
+    fn trackdir_reaches_trackdirs_stops_at_its_own_assertion_first() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        const EXIT: i32 = 88;
+        const MARKER: &str = "track_func test: the outer site failed first";
+        static OUTER: AtomicU32 = AtomicU32::new(0);
+        extern "C" fn remember(_: *const u8, _: usize, _: *const u8, _: usize, line: u32) {
+            OUTER.store(line, Ordering::SeqCst);
+        }
+        extern "C" fn stop(_: *const u8, _: usize, _: *const u8, _: usize, line: u32) {
+            if line == OUTER.load(Ordering::SeqCst) {
+                eprintln!("{MARKER}");
+                std::process::exit(EXIT);
+            }
+            std::process::exit(EXIT + 1);
+        }
+        if crate::services_assert::isolate_test_ends(
+            "track_func::tests::trackdir_reaches_trackdirs_stops_at_its_own_assertion_first",
+            EXIT,
+            MARKER,
+        ) {
+            return;
+        }
+        crate::services_assert::bind_test_check(remember);
+        let _ = trackdir_reaches_trackdirs(Trackdir::TRACKDIR_RVREV_NE);
+        assert_ne!(
+            OUTER.load(Ordering::SeqCst),
+            0,
+            "the outer guard rejects the reversal"
+        );
+        crate::services_assert::bind_test_check(stop);
+        let _ = trackdir_reaches_trackdirs(Trackdir::INVALID_TRACKDIR);
+        unreachable!("an invalid trackdir fails an assertion");
     }
 }
