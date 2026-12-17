@@ -67,10 +67,10 @@ impl EndSegmentReasons {
     /// The set of the given reasons.
     #[must_use]
     pub(crate) const fn of(reasons: &[EndSegmentReason]) -> Self {
-        let mut bits = 0;
+        let mut bits = 0_u16;
         let mut i = 0;
         while i < reasons.len() {
-            bits |= 1 << reasons[i].0;
+            bits = crate::base_bitset_type::set_u16(bits, reasons[i].0);
             i += 1;
         }
         Self(bits)
@@ -78,7 +78,7 @@ impl EndSegmentReasons {
     /// `Set`: add a reason.
     #[inline]
     pub(crate) fn set(&mut self, reason: EndSegmentReason) {
-        self.0 |= 1 << reason.0;
+        self.0 = crate::base_bitset_type::set_u16(self.0, reason.0);
     }
     /// `Set`: add every reason of a set.
     #[inline]
@@ -89,7 +89,7 @@ impl EndSegmentReasons {
     #[inline]
     #[must_use]
     pub(crate) const fn test(self, reason: EndSegmentReason) -> bool {
-        self.0 & (1 << reason.0) != 0
+        crate::base_bitset_type::test(self.0 as u64, reason.0)
     }
     /// `Any()`: whether any reason is set.
     #[inline]

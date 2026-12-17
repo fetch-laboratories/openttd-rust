@@ -2688,17 +2688,10 @@ impl CzechAllowFlag {
 #[derive(Clone, Copy)]
 pub(super) struct CzechAllowFlags(u8);
 
-impl CzechAllowFlags {
-    pub const fn from_element(element: CzechAllowFlag) -> Self {
-        Self(1 << element.0)
-    }
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    CzechAllowFlags, CzechAllowFlag, u8;
+    from_element, with, any
+);
 
 pub(super) const CZA_ALL: CzechAllowFlags = CzechAllowFlags::from_element(CzechAllowFlag::Short)
     .with(CzechAllowFlags::from_element(CzechAllowFlag::Middle))
@@ -2723,21 +2716,10 @@ impl CzechChooseFlag {
 #[derive(Clone, Copy)]
 pub(super) struct CzechChooseFlags(u8);
 
-impl CzechChooseFlags {
-    pub const EMPTY: Self = Self(0);
-    pub const fn from_element(element: CzechChooseFlag) -> Self {
-        Self(1 << element.0)
-    }
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-    pub const fn test(self, element: CzechChooseFlag) -> bool {
-        self.0 & Self::from_element(element).0 != 0
-    }
-    pub const fn all(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    CzechChooseFlags, CzechChooseFlag, u8;
+    EMPTY, from_element, with, test, all
+);
 
 pub(super) const CZC_ANY: CzechChooseFlags =
     CzechChooseFlags::from_element(CzechChooseFlag::Colour)

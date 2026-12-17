@@ -40,32 +40,12 @@ pub mod goods_entry {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct States(u8);
     crate::strong_typedef_type::impl_base!(States, u8);
+    crate::base_bitset_type::impl_enum_bitset!(States, State, u8; test, set_mut, set_to_mut, reset_mut);
     impl States {
-        /// Native `EnumBitSet::Test`.
-        #[must_use]
-        pub const fn test(self, element: State) -> bool {
-            self.0 & (1 << element.0) != 0
-        }
         /// Native `EnumBitSet::Any`.
         #[must_use]
         pub const fn any(self) -> bool {
             self.0 != 0
-        }
-        /// Native `EnumBitSet::Set(element)`.
-        pub const fn set(&mut self, element: State) {
-            self.0 |= 1 << element.0;
-        }
-        /// Native `EnumBitSet::Set(element, value)`.
-        pub const fn set_to(&mut self, element: State, value: bool) {
-            if value {
-                self.set(element);
-            } else {
-                self.reset(element);
-            }
-        }
-        /// Native `EnumBitSet::Reset(element)`.
-        pub const fn reset(&mut self, element: State) {
-            self.0 &= !(1 << element.0);
         }
     }
 

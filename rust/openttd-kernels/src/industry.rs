@@ -3082,39 +3082,17 @@ impl IndustryControlFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct IndustryControlFlags(u8);
 crate::strong_typedef_type::impl_base!(IndustryControlFlags, u8);
+crate::base_bitset_type::impl_enum_bitset!(
+    IndustryControlFlags, IndustryControlFlag, u8;
+    EMPTY, from_element, test, any, with
+);
 impl IndustryControlFlags {
     /// Native valid control bits.
     pub const MASK: u8 = (1 << IndustryControlFlag::End.0) - 1;
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native bit set containing one element.
-    #[must_use]
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "EnumBitSet<IndustryControlFlag, uint8_t> stores the element bit in uint8_t"
-    )]
-    pub const fn from_element(element: IndustryControlFlag) -> Self {
-        Self((1_u64 << element.0) as u8)
-    }
-    /// Native `BaseBitSet::Test`.
-    #[must_use]
-    pub const fn test(self, element: IndustryControlFlag) -> bool {
-        (self.0 as u64) & (1_u64 << element.0) != 0
-    }
     /// Native `BaseBitSet::IsValid`: no bit outside the defined flags is set.
     #[must_use]
     pub const fn is_valid(self) -> bool {
         self.0 & !Self::MASK == 0
-    }
-    /// Native `BaseBitSet::Any`: whether any of the given values are set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-    /// Native bit-set union.
-    #[must_use]
-    pub const fn with(self, other: Self) -> Self {
-        Self(self.0 | other.0)
     }
 }
 

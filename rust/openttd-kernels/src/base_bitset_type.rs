@@ -12,7 +12,7 @@ pub use openttd_core::base_bitset_type::BaseBitSet;
 pub(crate) use openttd_core::base_bitset_type::{
     get_nth_set_bit, reset, reset_u8, reset_u16, set, set_u8, set_u16, set_u32, test,
 };
-pub(crate) use openttd_core::impl_bitset_ops;
+pub(crate) use openttd_core::{impl_bitset_ops, impl_enum_bitset};
 
 #[cfg(test)]
 mod tests {

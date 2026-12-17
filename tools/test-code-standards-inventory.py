@@ -429,7 +429,7 @@ FLAGS = """
 pub struct AirportFTAClassFlags(u8);
 impl AirportFTAClassFlags {
     pub const fn from_flag(bit: AirportFTAClassFlag) -> Self {
-        Self(1 << bit.0)
+        Self(crate::base_bitset_type::set_u8(0, bit.0))
     }
 }
 pub struct Shell {
@@ -553,6 +553,10 @@ class CandidateTests(unittest.TestCase):
         self.assertIn(
             ("hand-built flag bit", "1 << b.base()"),
             self.rows("fn f(b: Bit) -> u8 { 1 << b.base() }\n"),
+        )
+        self.assertIn(
+            ("hand-built flag bit", "1 << bit.0"),
+            self.rows("impl S { fn from(bit: B) -> Self { Self(1 << bit.0) } }\n"),
         )
         self.assertIn(("hand-built flag bit", "1 << flag.0"), self.rows(FLAGS))
 
