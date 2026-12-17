@@ -260,9 +260,9 @@
     "kind": "growth",
     "counter": "tools_cpp",
     "added": {
-      "tools/simulation/newgrf-loading-console.cpp": 51
+      "tools/simulation/newgrf-loading-console.cpp": 71
     },
-    "reason": "#1192 PR 1, Evidence: the loading console prints the loaded shore and tram features, the sprite cache's file and local ID, the Action 1 sets through their canal binding, every sound entry, the glyph map and every GRFError member, which the scenario requires in each phase before it compares the roles. Saves omit all of them, and nothing else observes these actions.",
+    "reason": "#1192 PR 1, Evidence: the loading console prints the base set's and the fixtures' shore and tram features, the sprite cache's file and local ID, the Action 1 sets through their canal binding, every sound entry, the glyph map, every GRFError member and the skip bodies' read-bounds results in a safety scan, which the scenario requires in each phase before it compares the roles. Saves omit all of them, and nothing else observes these actions.",
     "existing_alternatives": "newgrf_sets.py and community_newgrf.py load these actions but read none of their state back; a Rust test cannot reach the native sprite cache, sounds or glyph map.",
     "retiring_owner": "#736",
     "retirement_condition": "Retires with the loading console, when the sprite cache, sounds, fonts and GRF configs are Rust's and the scenario reads them there."
