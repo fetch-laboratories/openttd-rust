@@ -44,7 +44,7 @@ void AIInstance::Initialize(AIInfo *info)
 	/* Register the AIController (including the "import" command) */
 	SQAIController_Register(*this->engine);
 
-	ScriptInstance::Initialize(info->GetMainScript(), info->GetInstanceName(), _current_company);
+	ScriptInstance::Initialize(std::string{info->GetMainScript()}, std::string{info->GetInstanceName()}, _current_company);
 }
 
 void AIInstance::RegisterAPI()
@@ -75,7 +75,7 @@ void AIInstance::Died()
 
 		if (!info->GetURL().empty()) {
 			ScriptLog::Info("Please report the error to the following URL:");
-			ScriptLog::Info(info->GetURL());
+			ScriptLog::Info(std::string{info->GetURL()});
 		}
 	}
 }

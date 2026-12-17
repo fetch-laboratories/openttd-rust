@@ -14,6 +14,7 @@
 
 #include "script_object.hpp"
 #include "script_config.hpp"
+#include "../rust/script_info_ffi.h"
 
 /** The maximum number of operations for saving or loading the data of a script. */
 static const int MAX_SL_OPS             = 100000;
@@ -26,58 +27,66 @@ static const int MAX_GET_OPS            =   1000;
 /** Maximum number of operations allowed for getting a particular setting. */
 static const int MAX_GET_SETTING_OPS    = 100000;
 
-/** All static information from an Script like name, version, etc. */
+/** All static information from an Script like name, version, etc. Its payload is a Rust record (`script_info.rs`), which the shell creates and frees. */
 class ScriptInfo : public SimpleCountedObject {
 public:
+	explicit ScriptInfo(ScriptInfoKind kind) : record(openttd_rust_script_info_new(this, to_underlying(kind))) {}
+
+	/**
+	 * Get the payload of the script.
+	 */
+	OpenTTDScriptInfo &Record() { return *this->record; }
+	const OpenTTDScriptInfo &Record() const { return *this->record; }
+
 	/**
 	 * Get the Author of the script.
 	 */
-	const std::string &GetAuthor() const { return this->author; }
+	std::string_view GetAuthor() const { return RustBytesView(this->record->author); }
 
 	/**
 	 * Get the Name of the script.
 	 */
-	const std::string &GetName() const { return this->name; }
+	std::string_view GetName() const { return RustBytesView(this->record->name); }
 
 	/**
 	 * Get the 4 character long short name of the script.
 	 */
-	const std::string &GetShortName() const { return this->short_name; }
+	std::string_view GetShortName() const { return RustBytesView(this->record->short_name); }
 
 	/**
 	 * Get the description of the script.
 	 */
-	const std::string &GetDescription() const { return this->description; }
+	std::string_view GetDescription() const { return RustBytesView(this->record->description); }
 
 	/**
 	 * Get the version of the script.
 	 */
-	int GetVersion() const { return this->version; }
+	int GetVersion() const { return this->record->version; }
 
 	/**
 	 * Get the last-modified date of the script.
 	 */
-	const std::string &GetDate() const { return this->date; }
+	std::string_view GetDate() const { return RustBytesView(this->record->date); }
 
 	/**
 	 * Get the name of the instance of the script to create.
 	 */
-	const std::string &GetInstanceName() const { return this->instance_name; }
+	std::string_view GetInstanceName() const { return RustBytesView(this->record->instance_name); }
 
 	/**
 	 * Get the website for this script.
 	 */
-	const std::string &GetURL() const { return this->url; }
+	std::string_view GetURL() const { return RustBytesView(this->record->url); }
 
 	/**
 	 * Get the filename of the main.nut script.
 	 */
-	const std::string &GetMainScript() const { return this->main_script; }
+	std::string_view GetMainScript() const { return RustBytesView(this->record->main_script); }
 
 	/**
 	 * Get the filename of the tar the script is in.
 	 */
-	const std::string &GetTarFile() const { return this->tar_file; }
+	std::string_view GetTarFile() const { return RustBytesView(this->record->tar_file); }
 
 	/**
 	 * Check if a given method exists.
@@ -102,7 +111,7 @@ public:
 	/**
 	 * Get the config list for this Script.
 	 */
-	const ScriptConfigItemList *GetConfigList() const;
+	const ScriptConfigItemList *GetConfigList() const { return &this->record->config_list; }
 
 	/**
 	 * Get the description of a certain Script config option.
@@ -122,29 +131,15 @@ public:
 	/**
 	 * Get the default value for a setting.
 	 */
-	int GetSettingDefaultValue(const std::string &name) const;
-
-	/**
-	 * Can this script be selected by developers only?
-	 */
-	virtual bool IsDeveloperOnly() const { return false; }
+	int GetSettingDefaultValue(std::string_view name) const;
 
 protected:
 	class Squirrel *engine = nullptr; ///< Engine used to register for Squirrel.
 	HSQOBJECT SQ_instance{}; ///< The Squirrel instance created for this info.
-	ScriptConfigItemList config_list{}; ///< List of settings from this Script.
 
 private:
-	std::string main_script{}; ///< The full path of the script.
-	std::string tar_file{}; ///< If, which tar file the script was in.
-	std::string author{}; ///< Author of the script.
-	std::string name{}; ///< Full name of the script.
-	std::string short_name{}; ///< Short name (4 chars) which uniquely identifies the script.
-	std::string description{}; ///< Small description of the script.
-	std::string date{}; ///< The date the script was written at.
-	std::string instance_name{}; ///< Name of the main class in the script.
-	int version = 0; ///< Version of the script.
-	std::string url{}; ///< URL of the script.
+	struct RecordDeleter { void operator()(OpenTTDScriptInfo *record) const { openttd_rust_script_info_free(record); } };
+	std::unique_ptr<OpenTTDScriptInfo, RecordDeleter> record; ///< The script's payload.
 
 	class ScriptScanner *scanner = nullptr; ///< ScriptScanner object that was used to scan this script info.
 };

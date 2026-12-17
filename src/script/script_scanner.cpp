@@ -20,6 +20,8 @@
 #include "../network/network_content.h"
 #include "../3rdparty/md5/md5.h"
 #include "../tar_type.h"
+#include "../rust/script_scanner_table.h"
+#include "../rust/services_ffi.h"
 
 #include "../safeguards.h"
 
@@ -44,7 +46,7 @@ bool ScriptScanner::AddFile(const std::string &filename, size_t, const std::stri
 	return true;
 }
 
-ScriptScanner::ScriptScanner() = default;
+ScriptScanner::ScriptScanner(ScriptInfoKind kind) : registry(openttd_rust_script_scanner_new(to_underlying(kind))) {}
 
 void ScriptScanner::ResetEngine()
 {
@@ -78,68 +80,15 @@ void ScriptScanner::RescanDir()
 
 void ScriptScanner::Reset()
 {
-	this->info_list.clear();
-	this->info_single_list.clear();
-	this->info_vector.clear();
+	openttd_rust_script_scanner_reset(this->registry.get(), GetRustScriptScannerServices());
 }
 
 void ScriptScanner::RegisterScript(std::unique_ptr<ScriptInfo> &&info)
 {
-	std::string script_original_name = this->GetScriptName(*info);
-	std::string script_name = fmt::format("{}.{}", script_original_name, info->GetVersion());
-
-	/* Check if GetShortName follows the rules */
-	if (info->GetShortName().size() != 4) {
-		Debug(script, 0, "The script '{}' returned a string from GetShortName() which is not four characters. Unable to load the script.", info->GetName());
-		return;
-	}
-
-	if (auto it = this->info_list.find(script_name); it != this->info_list.end()) {
-		/* This script was already registered */
-#ifdef _WIN32
-		/* Windows doesn't care about the case */
-		if (StrEqualsIgnoreCase(it->second->GetMainScript(), info->GetMainScript())) {
-#else
-		if (it->second->GetMainScript() == info->GetMainScript()) {
-#endif
-			return;
-		}
-
-		Debug(script, 1, "Registering two scripts with the same name and version");
-		Debug(script, 1, "  1: {}", it->second->GetMainScript());
-		Debug(script, 1, "  2: {}", info->GetMainScript());
-		Debug(script, 1, "The first is taking precedence.");
-
-		return;
-	}
-
-	ScriptInfo *script_info = this->info_vector.emplace_back(std::move(info)).get();
-	this->info_list[script_name] = script_info;
-
-	if (!script_info->IsDeveloperOnly() || _settings_client.gui.ai_developer_tools) {
-		/* Add the script to the 'unique' script list, where only the highest version
-		 *  of the script is registered. */
-		auto it = this->info_single_list.find(script_original_name);
-		if (it == this->info_single_list.end()) {
-			this->info_single_list[script_original_name] = script_info;
-		} else if (it->second->GetVersion() < script_info->GetVersion()) {
-			it->second = script_info;
-		}
-	}
+	/* A script the registry refuses stays with the caller's pointer, which destroys it. */
+	if (openttd_rust_script_scanner_register_script(this->registry.get(), GetRustScriptScannerServices(), &info->Record()) != 0) info.release();
 }
 
-void ScriptScanner::GetConsoleList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only) const
-{
-	fmt::format_to(output_iterator, "List of {}:\n", this->GetScannerName());
-	const ScriptInfoList &list = newest_only ? this->info_single_list : this->info_list;
-	for (const auto &item : list) {
-		ScriptInfo *i = item.second;
-		fmt::format_to(output_iterator, "{:>10} (v{:d}): {}\n", i->GetName(), i->GetVersion(), i->GetDescription());
-	}
-	fmt::format_to(output_iterator, "\n");
-}
-
-/** Helper for creating a MD5sum of all files within of a script. */
 struct ScriptFileChecksumCreator : FileScanner {
 	MD5Hash md5sum; ///< The final md5sum.
 	Subdirectory dir; ///< The directory to look in.
@@ -178,24 +127,16 @@ struct ScriptFileChecksumCreator : FileScanner {
 };
 
 /**
- * Check whether the script given in info is the same as in ci based
- * on the shortname and md5 sum.
- * @param ci The information to compare to.
- * @param md5sum Whether to check the MD5 checksum.
- * @param info The script to get the shortname and md5 sum from.
- * @return True iff they're the same.
+ * The checksum IsSameScript compares: of the script's files in its tar, or of the `.nut` files beside its main script.
+ * @param dir The directory to look in.
+ * @param tar_file The tar file the script was in, if any.
+ * @param main_script The full path of the script.
+ * @param[out] md5sum The checksum.
  */
-static bool IsSameScript(const ContentInfo &ci, bool md5sum, const ScriptInfo &info, Subdirectory dir)
+static void ScriptChecksum(Subdirectory dir, std::string_view tar_file, std::string_view main_script, MD5Hash &md5sum)
 {
-	uint32_t id = 0;
-	auto str = std::string_view{info.GetShortName()}.substr(0, 4);
-	for (size_t j = 0; j < str.size(); j++) id |= static_cast<uint8_t>(str[j]) << (8 * j);
-
-	if (id != ci.unique_id) return false;
-	if (!md5sum) return true;
-
 	ScriptFileChecksumCreator checksum(dir);
-	const auto &tar_filename = info.GetTarFile();
+	const std::string tar_filename{tar_file};
 	TarList::iterator iter;
 	if (!tar_filename.empty() && (iter = _tar_list[dir].find(tar_filename)) != _tar_list[dir].end()) {
 		/* The main script is in a tar file, so find all files that
@@ -214,26 +155,36 @@ static bool IsSameScript(const ContentInfo &ci, bool md5sum, const ScriptInfo &i
 		/* There'll always be at least 1 path separator character in a script
 		 * main script name as the search algorithm requires the main script to
 		 * be in a subdirectory of the script directory; so <dir>/<path>/main.nut. */
-		const std::string &main_script = info.GetMainScript();
-		std::string path = main_script.substr(0, main_script.find_last_of(PATHSEPCHAR));
+		std::string path{main_script.substr(0, main_script.find_last_of(PATHSEPCHAR))};
 		checksum.Scan(".nut", path);
 	}
 
-	return ci.md5sum == checksum.md5sum;
+	md5sum = checksum.md5sum;
+}
+
+const OpenTTDScriptScannerServices &GetRustScriptScannerServices()
+{
+	static const OpenTTDScriptScannerServices services{
+		.shared = &GetRustSharedServices(),
+
+		.info_delete = [](ScriptInfo *info) noexcept { delete info; },
+		.script_checksum = [](uint8_t dir, OpenTTDByteSpan tar_file, OpenTTDByteSpan main_script, uint8_t (*md5sum)[16]) noexcept {
+			MD5Hash result;
+			ScriptChecksum(static_cast<Subdirectory>(dir), {reinterpret_cast<const char *>(tar_file.data), tar_file.size}, {reinterpret_cast<const char *>(main_script.data), main_script.size}, result);
+			std::copy(result.begin(), result.end(), *md5sum);
+		},
+	};
+	return services;
 }
 
 bool ScriptScanner::HasScript(const ContentInfo &ci, bool md5sum)
 {
-	for (const auto &item : this->info_list) {
-		if (IsSameScript(ci, md5sum, *item.second, this->GetDirectory())) return true;
-	}
-	return false;
+	return openttd_rust_script_scanner_has_script(this->registry.get(), GetRustScriptScannerServices(), &ci, md5sum, to_underlying(this->GetDirectory())) != 0;
 }
 
 std::optional<std::string_view> ScriptScanner::FindMainScript(const ContentInfo &ci, bool md5sum)
 {
-	for (const auto &item : this->info_list) {
-		if (IsSameScript(ci, md5sum, *item.second, this->GetDirectory())) return item.second->GetMainScript();
-	}
-	return std::nullopt;
+	const OpenTTDScriptInfo *info = openttd_rust_script_scanner_find_main_script(this->registry.get(), GetRustScriptScannerServices(), &ci, md5sum, to_underlying(this->GetDirectory()));
+	if (info == nullptr) return std::nullopt;
+	return RustBytesView(info->main_script);
 }

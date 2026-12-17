@@ -100,16 +100,6 @@ pub(crate) fn with_version(name: &[u8], version: i32) -> Vec<u8> {
 }
 
 impl ScriptInfoKind {
-    /// `GetDirectory`: the directory the scanner scans in.
-    #[must_use]
-    pub const fn directory(self) -> Subdirectory {
-        match self {
-            Self::AI_INFO => Subdirectory::AI_DIR,
-            Self::AI_LIBRARY => Subdirectory::AI_LIBRARY_DIR,
-            Self::GAME_INFO => Subdirectory::GAME_DIR,
-            _ => Subdirectory::GAME_LIBRARY_DIR,
-        }
-    }
     /// `GetScannerName`: the type of the script, in plural.
     #[must_use]
     pub const fn scanner_name(self) -> &'static [u8] {
@@ -278,14 +268,20 @@ impl Registry {
     }
 
     /// `ScriptScanner::HasScript` and `FindMainScript`: the first script in the list order
-    /// that matches `ci`.
-    fn find_same_script(&self, s: &Services, ci: &ContentInfo, md5sum: bool) -> Option<&Info> {
+    /// that matches `ci`, whose files are in the scanner's directory `dir`.
+    fn find_same_script(
+        &self,
+        s: &Services,
+        ci: &ContentInfo,
+        md5sum: bool,
+        dir: Subdirectory,
+    ) -> Option<&Info> {
         self.info_list.iter().find_map(|item| {
             // SAFETY: Each entry points at a live record the registry owns, and the
             // checksum leaf reaches no registry or record.
             #[allow(unsafe_code, reason = "reads a record the registry owns")]
             let info = unsafe { &*item.info };
-            is_same_script(s, ci, md5sum, info, self.kind.directory()).then_some(info)
+            is_same_script(s, ci, md5sum, info, dir).then_some(info)
         })
     }
 
@@ -524,7 +520,7 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_get_console_list(
 }
 
 /// `ScriptScanner::HasScript`: check whether we have a script with the exact
-/// characteristics as `ci`.
+/// characteristics as `ci`. `dir` is the shell's `GetDirectory()`.
 ///
 /// # Safety
 /// `registry` is the shell's live registry and `ci` a live content record.
@@ -535,9 +531,10 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_has_script(
     s: &Services,
     ci: *const ContentInfo,
     md5sum: bool,
+    dir: Subdirectory,
 ) -> u8 {
     // SAFETY: The caller's contract; the checksum leaf reaches neither.
-    u8::from(unsafe { (*registry).find_same_script(s, &*ci, md5sum) }.is_some())
+    u8::from(unsafe { (*registry).find_same_script(s, &*ci, md5sum, dir) }.is_some())
 }
 
 /// `ScriptScanner::FindMainScript`: the record of the first script matching `ci`, whose main
@@ -552,9 +549,10 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_find_main_script(
     s: &Services,
     ci: *const ContentInfo,
     md5sum: bool,
+    dir: Subdirectory,
 ) -> *const Info {
     // SAFETY: The caller's contract; the checksum leaf reaches neither.
-    unsafe { (*registry).find_same_script(s, &*ci, md5sum) }
+    unsafe { (*registry).find_same_script(s, &*ci, md5sum, dir) }
         .map_or(std::ptr::null(), std::ptr::from_ref)
 }
 

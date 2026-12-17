@@ -88,7 +88,7 @@ struct ScriptListWindow : public Window {
 			ScriptInfo *info = GetConfig(this->slot)->GetInfo();
 			int i = 0;
 			for (const auto &item : *this->info_list) {
-				if (item.second == info) {
+				if (item.info->shell == info) {
 					this->selected = i;
 					break;
 				}
@@ -131,7 +131,8 @@ struct ScriptListWindow : public Window {
 				for (const auto &item : *this->info_list) {
 					i++;
 					if (this->vscroll->IsVisible(i)) {
-						DrawString(tr, this->show_all ? GetString(STR_AI_CONFIG_NAME_VERSION, item.second->GetName(), item.second->GetVersion()) : item.second->GetName(), (this->selected == i - 1) ? TC_WHITE : TC_ORANGE);
+						const ScriptInfo *info = item.info->shell;
+						DrawString(tr, this->show_all ? GetString(STR_AI_CONFIG_NAME_VERSION, info->GetName(), info->GetVersion()) : std::string{info->GetName()}, (this->selected == i - 1) ? TC_WHITE : TC_ORANGE);
 						tr.top += this->line_height;
 					}
 				}
@@ -142,7 +143,7 @@ struct ScriptListWindow : public Window {
 				int i = 0;
 				for (const auto &item : *this->info_list) {
 					i++;
-					if (this->selected == i - 1) selected_info = static_cast<ScriptInfo *>(item.second);
+					if (this->selected == i - 1) selected_info = item.info->shell;
 				}
 				/* Some info about the currently selected Script. */
 				if (selected_info != nullptr) {
@@ -170,9 +171,8 @@ struct ScriptListWindow : public Window {
 		if (this->selected == -1) {
 			GetConfig(this->slot)->Change(std::nullopt);
 		} else {
-			ScriptInfoList::const_iterator it = this->info_list->cbegin();
-			std::advance(it, this->selected);
-			GetConfig(this->slot)->Change(it->second->GetName(), it->second->GetVersion());
+			const ScriptInfo *info = (*this->info_list)[this->selected].info->shell;
+			GetConfig(this->slot)->Change(info->GetName(), info->GetVersion());
 		}
 		if (_game_mode == GM_EDITOR) {
 			if (this->slot == OWNER_DEITY) {
@@ -322,7 +322,7 @@ struct ScriptSettingsWindow : public Window {
 		this->visible_settings.clear();
 
 		for (const auto &item : *this->script_config->GetConfigList()) {
-			bool no_hide = !item.flags.Test(ScriptConfigFlag::Developer);
+			bool no_hide = !ScriptConfigFlags{item.flags}.Test(ScriptConfigFlag::Developer);
 			if (no_hide || _settings_client.gui.ai_developer_tools) {
 				this->visible_settings.push_back(&item);
 			}
@@ -365,10 +365,10 @@ struct ScriptSettingsWindow : public Window {
 		const auto [first, last] = this->vscroll->GetVisibleRangeIterators(this->visible_settings);
 		for (auto it = first; it != last; ++it) {
 			const ScriptConfigItem &config_item = **it;
-			int current_value = this->script_config->GetSetting(config_item.name);
+			int current_value = this->script_config->GetSetting(std::string{RustBytesView(config_item.name)});
 			bool editable = this->IsEditableItem(config_item);
 
-			if (config_item.flags.Test(ScriptConfigFlag::Boolean)) {
+			if (ScriptConfigFlags{config_item.flags}.Test(ScriptConfigFlag::Boolean)) {
 				DrawBoolButton(br.left, y + button_y_offset, COLOUR_YELLOW, COLOUR_MAUVE, current_value != 0, editable);
 			} else {
 				int i = static_cast<int>(std::distance(std::begin(this->visible_settings), it));
@@ -379,7 +379,7 @@ struct ScriptSettingsWindow : public Window {
 				}
 			}
 
-			DrawString(tr.left, tr.right, y + text_y_offset, config_item.GetString(current_value), config_item.GetColour());
+			DrawString(tr.left, tr.right, y + text_y_offset, GetString(config_item, current_value), GetColour(config_item));
 			y += this->line_height;
 		}
 	}
@@ -411,14 +411,14 @@ struct ScriptSettingsWindow : public Window {
 					this->clicked_dropdown = false;
 				}
 
-				bool bool_item = config_item.flags.Test(ScriptConfigFlag::Boolean);
+				bool bool_item = ScriptConfigFlags{config_item.flags}.Test(ScriptConfigFlag::Boolean);
 
 				Rect r = this->GetWidget<NWidgetBase>(widget)->GetCurrentRect().Shrink(WidgetDimensions::scaled.frametext, RectPadding::zero);
 				int x = pt.x - r.left;
 				if (_current_text_dir == TD_RTL) x = r.Width() - 1 - x;
 
 				/* One of the arrows is clicked (or green/red rect in case of bool value) */
-				int old_val = this->script_config->GetSetting(config_item.name);
+				int old_val = this->script_config->GetSetting(std::string{RustBytesView(config_item.name)});
 				if (!bool_item && IsInsideMM(x, 0, SETTING_BUTTON_WIDTH) && config_item.complete_labels) {
 					if (this->clicked_dropdown) {
 						/* unclick the dropdown */
@@ -441,7 +441,7 @@ struct ScriptSettingsWindow : public Window {
 
 							DropDownList list;
 							for (int i = config_item.min_value; i <= config_item.max_value; i++) {
-								list.push_back(MakeDropDownListStringItem(GetString(STR_JUST_RAW_STRING, config_item.labels.find(i)->second), i));
+								list.push_back(MakeDropDownListStringItem(GetString(STR_JUST_RAW_STRING, RustBytesView(FindLabel(config_item, i)->text)), i));
 							}
 
 							ShowDropDownListAt(this, std::move(list), old_val, WID_SCRS_SETTING_DROPDOWN, wi_rect, COLOUR_ORANGE);
@@ -464,7 +464,7 @@ struct ScriptSettingsWindow : public Window {
 					}
 
 					if (new_val != old_val) {
-						this->script_config->SetSetting(config_item.name, new_val);
+						this->script_config->SetSetting(RustBytesView(config_item.name), new_val);
 						this->clicked_button = num;
 						this->unclick_timeout.Reset();
 					}
@@ -541,15 +541,15 @@ private:
 		return _game_mode == GM_MENU
 			|| _game_mode == GM_EDITOR
 			|| ((this->slot != OWNER_DEITY) && !Company::IsValidID(this->slot))
-			|| config_item.flags.Test(ScriptConfigFlag::InGame)
+			|| ScriptConfigFlags{config_item.flags}.Test(ScriptConfigFlag::InGame)
 			|| _settings_client.gui.ai_developer_tools;
 	}
 
 	void SetValue(int value)
 	{
 		const ScriptConfigItem &config_item = *this->visible_settings[this->clicked_row];
-		if (_game_mode == GM_NORMAL && ((this->slot == OWNER_DEITY) || Company::IsValidID(this->slot)) && !config_item.flags.Test(ScriptConfigFlag::InGame)) return;
-		this->script_config->SetSetting(config_item.name, value);
+		if (_game_mode == GM_NORMAL && ((this->slot == OWNER_DEITY) || Company::IsValidID(this->slot)) && !ScriptConfigFlags{config_item.flags}.Test(ScriptConfigFlag::InGame)) return;
+		this->script_config->SetSetting(RustBytesView(config_item.name), value);
 		this->SetDirty();
 	}
 };

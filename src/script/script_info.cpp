@@ -53,22 +53,31 @@ bool ScriptInfo::CheckMethod(std::string_view name) const
 	}
 
 	/* Get location information of the scanner */
-	info.main_script = info.scanner->GetMainScript();
-	info.tar_file = info.scanner->GetTarFile();
+	OpenTTDScriptInfo &record = info.Record();
+	RustBytesAssign(record.main_script, info.scanner->GetMainScript());
+	RustBytesAssign(record.tar_file, info.scanner->GetTarFile());
 
-	/* Cache the data the info file gives us. */
-	if (!info.engine->CallStringMethod(info.SQ_instance, "GetAuthor", &info.author, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.engine->CallStringMethod(info.SQ_instance, "GetName", &info.name, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.engine->CallStringMethod(info.SQ_instance, "GetShortName", &info.short_name, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.engine->CallStringMethod(info.SQ_instance, "GetDescription", &info.description, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.engine->CallStringMethod(info.SQ_instance, "GetDate", &info.date, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.engine->CallIntegerMethod(info.SQ_instance, "GetVersion", &info.version, MAX_GET_OPS)) return SQ_ERROR;
-	if (info.version < 0) return SQ_ERROR;
-	if (!info.engine->CallStringMethod(info.SQ_instance, "CreateInstance", &info.instance_name, MAX_CREATEINSTANCE_OPS)) return SQ_ERROR;
+	/* Cache the data the info file gives us. Each string crosses into the record once its call succeeds. */
+	std::string text;
+	if (!info.engine->CallStringMethod(info.SQ_instance, "GetAuthor", &text, MAX_GET_OPS)) return SQ_ERROR;
+	RustBytesAssign(record.author, text);
+	if (!info.engine->CallStringMethod(info.SQ_instance, "GetName", &text, MAX_GET_OPS)) return SQ_ERROR;
+	RustBytesAssign(record.name, text);
+	if (!info.engine->CallStringMethod(info.SQ_instance, "GetShortName", &text, MAX_GET_OPS)) return SQ_ERROR;
+	RustBytesAssign(record.short_name, text);
+	if (!info.engine->CallStringMethod(info.SQ_instance, "GetDescription", &text, MAX_GET_OPS)) return SQ_ERROR;
+	RustBytesAssign(record.description, text);
+	if (!info.engine->CallStringMethod(info.SQ_instance, "GetDate", &text, MAX_GET_OPS)) return SQ_ERROR;
+	RustBytesAssign(record.date, text);
+	if (!info.engine->CallIntegerMethod(info.SQ_instance, "GetVersion", &record.version, MAX_GET_OPS)) return SQ_ERROR;
+	if (record.version < 0) return SQ_ERROR;
+	if (!info.engine->CallStringMethod(info.SQ_instance, "CreateInstance", &text, MAX_CREATEINSTANCE_OPS)) return SQ_ERROR;
+	RustBytesAssign(record.instance_name, text);
 
 	/* The GetURL function is optional. */
 	if (info.engine->MethodExists(info.SQ_instance, "GetURL")) {
-		if (!info.engine->CallStringMethod(info.SQ_instance, "GetURL", &info.url, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info.engine->CallStringMethod(info.SQ_instance, "GetURL", &text, MAX_GET_OPS)) return SQ_ERROR;
+		RustBytesAssign(record.url, text);
 	}
 
 	/* Check if we have settings */
@@ -84,6 +93,7 @@ bool ScriptInfo::GetSettings()
 	return this->engine->CallMethod(this->SQ_instance, "GetSettings", nullptr, MAX_GET_SETTING_OPS);
 }
 
+/** The properties of a setting; `ScriptConfigItemKey` in `script_info.rs`. */
 enum class ScriptConfigItemKey : uint8_t {
 	Name,
 	Description,
@@ -95,9 +105,20 @@ enum class ScriptConfigItemKey : uint8_t {
 };
 using ScriptConfigItemKeys = EnumBitSet<ScriptConfigItemKey, uint8_t>;
 
+/** The setting AddSetting's walk reads, with the original's defaults; it holds no Rust allocation. */
+struct ScriptSettingWalk {
+	std::string name;
+	std::string description;
+	int min_value = 0;
+	int max_value = 1;
+	int default_value = 0;
+	int step_size = 1;
+	ScriptConfigFlags flags{};
+};
+
 SQInteger ScriptInfo::AddSetting(HSQUIRRELVM vm)
 {
-	ScriptConfigItem config;
+	ScriptSettingWalk config;
 	ScriptConfigItemKeys present{};
 
 	int medium_value = INT32_MIN;
@@ -170,30 +191,20 @@ SQInteger ScriptInfo::AddSetting(HSQUIRRELVM vm)
 	}
 	sq_pop(vm, 1);
 
-	/* Check if default_value is set. Although required, this was changed with
-	 * 14.0, and as such, older AIs don't use it yet. So we convert the older
-	 * values into a default_value. */
-	if (!present.Test(ScriptConfigItemKey::DefaultValue)) {
-		/* Easy/medium/hard should all three be defined. */
-		if (!present.Test(ScriptConfigItemKey::MediumValue)) {
-			this->engine->ThrowError("please define all properties of a setting (min/max not allowed for booleans)");
-			return SQ_ERROR;
-		}
-
-		config.default_value = medium_value;
-		present.Set(ScriptConfigItemKey::DefaultValue);
-	}
-
-	/* Make sure all required properties are defined */
-	ScriptConfigItemKeys required = {ScriptConfigItemKey::Name, ScriptConfigItemKey::Description, ScriptConfigItemKey::DefaultValue, ScriptConfigItemKey::Flags};
-	if (!config.flags.Test(ScriptConfigFlag::Boolean)) required.Set({ScriptConfigItemKey::MinValue, ScriptConfigItemKey::MaxValue});
-
-	if (!present.All(required)) {
+	/* The default from medium_value, the required properties and the append are Rust's. */
+	const OpenTTDScriptSettingProperties properties{
+		.min_value = config.min_value,
+		.max_value = config.max_value,
+		.default_value = config.default_value,
+		.step_size = config.step_size,
+		.flags = config.flags.base(),
+		.medium_value = medium_value,
+		.present = present.base(),
+	};
+	if (openttd_rust_script_info_add_setting(this->record.get(), ScriptInfoSpan(config.name), ScriptInfoSpan(config.description), &properties) == 0) {
 		this->engine->ThrowError("please define all properties of a setting (min/max not allowed for booleans)");
 		return SQ_ERROR;
 	}
-
-	this->config_list.emplace_back(config);
 	return 0;
 }
 
@@ -203,16 +214,14 @@ SQInteger ScriptInfo::AddLabels(HSQUIRRELVM vm)
 	if (SQ_FAILED(sq_getstring(vm, -2, setting_name_view))) return SQ_ERROR;
 	std::string setting_name = StrMakeValid(setting_name_view);
 
-	ScriptConfigItem *config = nullptr;
-	for (auto &item : this->config_list) {
-		if (item.name == setting_name) config = &item;
-	}
+	/* The last setting of the name; named by index, since a script's iterator can add settings between the calls. */
+	size_t config = openttd_rust_script_info_labels_begin(this->record.get(), ScriptInfoSpan(setting_name));
 
-	if (config == nullptr) {
+	if (config == SIZE_MAX) {
 		this->engine->ThrowError(fmt::format("Trying to add labels for non-defined setting '{}'", setting_name));
 		return SQ_ERROR;
 	}
-	if (!config->labels.empty()) return SQ_ERROR;
+	if (!this->record->config_list[config].labels.empty()) return SQ_ERROR;
 
 	/* Read the table and find all labels */
 	sq_pushnull(vm);
@@ -232,41 +241,30 @@ SQInteger ScriptInfo::AddLabels(HSQUIRRELVM vm)
 		}
 		auto key = ParseInteger<int>(key_string);
 		if (!key.has_value()) return SQ_ERROR;
-		config->labels[*key * sign] = StrMakeValid(label);
+		openttd_rust_script_info_label_insert(this->record.get(), config, *key * sign, ScriptInfoSpan(StrMakeValid(label)));
 
 		sq_pop(vm, 2);
 	}
 	sq_pop(vm, 1);
 
 	/* Check labels for completeness */
-	config->complete_labels = true;
-	for (int value = config->min_value; value <= config->max_value; value++) {
-		if (config->labels.find(value) == config->labels.end()) {
-			config->complete_labels = false;
-			break;
-		}
-	}
+	openttd_rust_script_info_labels_finish(this->record.get(), config);
 
 	return 0;
 }
 
-const ScriptConfigItemList *ScriptInfo::GetConfigList() const
-{
-	return &this->config_list;
-}
-
 const ScriptConfigItem *ScriptInfo::GetConfigItem(std::string_view name) const
 {
-	for (const auto &item : this->config_list) {
-		if (item.name == name) return &item;
+	for (const auto &item : this->record->config_list) {
+		if (RustBytesView(item.name) == name) return &item;
 	}
 	return nullptr;
 }
 
-int ScriptInfo::GetSettingDefaultValue(const std::string &name) const
+int ScriptInfo::GetSettingDefaultValue(std::string_view name) const
 {
-	for (const auto &item : this->config_list) {
-		if (item.name != name) continue;
+	for (const auto &item : this->record->config_list) {
+		if (RustBytesView(item.name) != name) continue;
 		return item.default_value;
 	}
 

@@ -36,30 +36,20 @@ public:
 	static SQInteger DummyConstructor(HSQUIRRELVM vm);
 
 	/**
-	 * Check if we can start this AI.
-	 */
-	bool CanLoadFromVersion(int version) const;
-
-	/**
 	 * Use this AI as a random AI.
 	 */
-	bool UseAsRandomAI() const { return this->use_as_random; }
+	bool UseAsRandomAI() const { return this->Record().use_as_random; }
 
 	/**
 	 * Get the API version this AI is written for.
 	 */
-	const std::string &GetAPIVersion() const { return this->api_version; }
-
-private:
-	int min_loadable_version; ///< The AI can load savegame data if the version is equal or greater than this.
-	bool use_as_random;       ///< Should this AI be used when the user wants a "random AI"?
-	std::string api_version;  ///< API version used by this AI.
+	std::string_view GetAPIVersion() const { return RustBytesView(this->Record().api_version); }
 };
 
 /** All static information from an AI library like name, version, etc. */
 class AILibrary : public ScriptInfo {
 public:
-	AILibrary() : ScriptInfo() {};
+	AILibrary() : ScriptInfo(ScriptInfoKind::AILibrary) {};
 
 	/**
 	 * Register the functions of this class.
@@ -74,10 +64,7 @@ public:
 	/**
 	 * Get the category this library is in.
 	 */
-	const std::string &GetCategory() const { return this->category; }
-
-private:
-	std::string category; ///< The category this library is in.
+	std::string_view GetCategory() const { return RustBytesView(this->Record().category); }
 };
 
 #endif /* AI_INFO_HPP */

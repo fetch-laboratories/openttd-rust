@@ -111,9 +111,9 @@ public:
 	static void Save(CompanyID company);
 
 	/** Wrapper function for AIScanner::GetAIConsoleList */
-	static void GetConsoleList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only);
+	static void GetConsoleList(std::string &output, bool newest_only);
 	/** Wrapper function for AIScanner::GetAIConsoleLibraryList */
-	static void GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator);
+	static void GetConsoleLibraryList(std::string &output);
 	/** Wrapper function for AIScanner::GetAIInfoList */
 	static const ScriptInfoList *GetInfoList();
 	/** Wrapper function for AIScanner::GetUniqueAIInfoList */

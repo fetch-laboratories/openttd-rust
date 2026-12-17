@@ -31,27 +31,15 @@ public:
 	static SQInteger Constructor(HSQUIRRELVM vm);
 
 	/**
-	 * Check if we can start this Game.
-	 */
-	bool CanLoadFromVersion(int version) const;
-
-	/**
 	 * Get the API version this Game is written for.
 	 */
-	const std::string &GetAPIVersion() const { return this->api_version; }
-
-	bool IsDeveloperOnly() const override { return this->is_developer_only; }
-
-private:
-	int min_loadable_version; ///< The Game can load savegame data if the version is equal or greater than this.
-	bool is_developer_only;   ///< Is the script selectable by non-developers?
-	std::string api_version;  ///< API version used by this Game.
+	std::string_view GetAPIVersion() const { return RustBytesView(this->Record().api_version); }
 };
 
 /** All static information from an Game library like name, version, etc. */
 class GameLibrary : public ScriptInfo {
 public:
-	GameLibrary() : ScriptInfo() {};
+	GameLibrary() : ScriptInfo(ScriptInfoKind::GameLibrary) {};
 
 	/**
 	 * Register the functions of this class.
@@ -66,10 +54,7 @@ public:
 	/**
 	 * Get the category this library is in.
 	 */
-	const std::string &GetCategory() const { return this->category; }
-
-private:
-	std::string category; ///< The category this library is in.
+	std::string_view GetCategory() const { return RustBytesView(this->Record().category); }
 };
 
 #endif /* GAME_INFO_HPP */

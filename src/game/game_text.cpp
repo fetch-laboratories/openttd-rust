@@ -220,7 +220,7 @@ static std::shared_ptr<GameStrings> LoadTranslations()
 		LanguageScanner scanner(gs, filename);
 		std::string ldir = basename + "lang" PATHSEP;
 
-		const std::string tar_filename = info->GetTarFile();
+		const std::string tar_filename{info->GetTarFile()};
 		TarList::iterator iter;
 		if (!tar_filename.empty() && (iter = _tar_list[GAME_DIR].find(tar_filename)) != _tar_list[GAME_DIR].end()) {
 			/* The main script is in a tar file, so find all files that
