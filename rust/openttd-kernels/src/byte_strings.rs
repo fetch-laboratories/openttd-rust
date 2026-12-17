@@ -58,6 +58,25 @@ fn str_compare_ignore_case(left: &[u8], right: &[u8], signed_char: bool, length_
 fn str_equals_ignore_case(left: &[u8], right: &[u8], signed_char: bool) -> bool {
     left.len() == right.len() && case_insensitive_char_traits_compare(left, right, signed_char) == 0
 }
+/// Whether the target's `char` is signed, as `CHAR_MIN < 0`.
+const SIGNED_CHAR: bool = std::ffi::c_char::MIN != 0;
+
+/// `StrCompareIgnoreCase(str1, str2)` for Rust callers, with what `string.cpp`'s facade
+/// passes: the target's `char` signedness, and for an equal prefix libstdc++'s
+/// `string_view::compare` order of the lengths, their difference clamped to `int`.
+pub(crate) fn native_str_compare_ignore_case(str1: &[u8], str2: &[u8]) -> i32 {
+    let length_order = if str1.len() >= str2.len() {
+        i32::try_from(str1.len() - str2.len()).unwrap_or(i32::MAX)
+    } else {
+        i32::try_from(str2.len() - str1.len()).map_or(i32::MIN, |difference| -difference)
+    };
+    str_compare_ignore_case(str1, str2, SIGNED_CHAR, length_order)
+}
+/// `StrEqualsIgnoreCase(str1, str2)` for Rust callers, with the target's `char` signedness
+/// as `string.cpp`'s facade passes it.
+pub(crate) fn native_str_equals_ignore_case(str1: &[u8], str2: &[u8]) -> bool {
+    str_equals_ignore_case(str1, str2, SIGNED_CHAR)
+}
 /// `StrStartsWithIgnoreCase`: compare the prefix only if it fits.
 fn str_starts_with_ignore_case(left: &[u8], right: &[u8], signed_char: bool) -> bool {
     left.len() >= right.len() && str_equals_ignore_case(&left[..right.len()], right, signed_char)
