@@ -68,7 +68,7 @@ impl World<'_> {
 
 #[cfg(test)]
 mod tests {
-    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation, World};
+    use crate::map_func::fixture::TestMap;
     use crate::tile_type::{TileIndex, TileType};
     use crate::transport_type::TransportType;
     use crate::vehicle_type::VehicleType;
@@ -76,55 +76,30 @@ mod tests {
     /// A map of four tiles: a rail depot (`RailTileType::Depot` in m5 bits 6..7), a road depot
     /// (`RoadTileType::Depot`), a ship depot (`WaterTileType::Depot` in m5 bits 4..7) and a
     /// clear tile.
-    fn map() -> World<'static> {
+    fn map() -> TestMap {
+        let mut map = TestMap::new(1, 1).with_shared(|s| {
+            s.movement = &crate::test_tables::MOVEMENT;
+        });
         let tiles = [
             (TileType::MP_RAILWAY, 0xC0),
             (TileType::MP_ROAD, 0x80),
             (TileType::MP_WATER, 0x30),
             (TileType::MP_CLEAR, 0),
         ];
-        let base: Box<[BaseTileLayout]> = tiles
-            .iter()
-            .map(|&(kind, m5)| BaseTileLayout {
-                kind: kind.to_underlying() << 4,
-                height: 0,
-                m2: 0,
-                m1: 0,
-                m3: 0,
-                m4: 0,
-                m5,
-            })
-            .collect();
-        let extended: Box<[ExtendedTileLayout]> = (0..4)
-            .map(|_| ExtendedTileLayout {
-                m6: 0,
-                m7: 0,
-                m8: 0,
-            })
-            .collect();
-        crate::map_func::fixture::set(
-            TileTypeAllocation {
-                base: Box::into_raw(base).cast::<BaseTileLayout>(),
-                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
-                count: 4,
-                assertions: true,
-            },
-            1,
-        );
-        World::new(Box::leak(Box::new(crate::services::Services {
-            map: crate::map_func::fixture::statics(),
-            movement: Box::leak(Box::new(crate::movement::MovementServices {
-                ..crate::test_tables::MOVEMENT
-            })),
-            ..crate::test_tables::SHARED
-        })))
+        for (index, (kind, m5)) in tiles.into_iter().enumerate() {
+            let tile = TileIndex::from_base(u32::try_from(index).expect("four tiles"));
+            map.set_tile_type(tile, kind);
+            map.tile_mut(tile).m5 = m5;
+        }
+        map
     }
 
     /// `IsDepotTypeTile` answers each ground transport's depot by its own arm, and no other
     /// arm's depot or a clear tile; no caller passes `TRANSPORT_WATER` yet.
     #[test]
     fn is_depot_type_tile_takes_each_transport_to_its_own_depot() {
-        let w = map();
+        let map = map();
+        let w = map.world();
         let arms = [
             TransportType::TRANSPORT_RAIL,
             TransportType::TRANSPORT_ROAD,
@@ -144,7 +119,8 @@ mod tests {
     /// `GetDepotVehicleType` gives the vehicle type by the depot tile's type.
     #[test]
     fn get_depot_vehicle_type_follows_the_tile_type() {
-        let w = map();
+        let map = map();
+        let w = map.world();
         assert_eq!(
             w.get_depot_vehicle_type(TileIndex::from_base(0)),
             VehicleType::VEH_TRAIN
