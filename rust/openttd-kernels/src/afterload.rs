@@ -24,7 +24,9 @@
 
 use std::ffi::{CStr, c_char};
 
-use crate::bitmath_func::{assign_bit8, clr_bit8, gb, gb_u8, has_bit, sb_u8, sb_u16, set_bit8};
+use crate::bitmath_func::{
+    assign_bit8, clr_bit8, clr_bit16, gb, gb_u8, gb_u16, has_bit, sb_u8, sb_u16, set_bit8,
+};
 use crate::company_type::{MAX_COMPANIES, Owner};
 use crate::direction_type::DiagDirection;
 use crate::house::{HouseExtraFlag, HouseExtraFlags, HouseSpec, NEW_HOUSE_OFFSET};
@@ -161,22 +163,18 @@ pub extern "C" fn openttd_rust_afterload_set_water_class_depending_on_surroundin
     include_invalid_water_class: bool,
 ) -> Corrupt {
     let w = World::new(s);
-    match set_water_class_depending_on_surroundings(
+    set_water_class_depending_on_surroundings(
         s,
         &w,
         TileIndex::from_base(t),
         include_invalid_water_class,
-    ) {
-        Ok(()) => std::ptr::null(),
-        Err(message) => message.as_ptr(),
-    }
+    )
+    .map_or_else(CStr::as_ptr, |()| std::ptr::null())
 }
 
 /// `SLV_194`: in old savegame versions, the heightlevel was coded in bits 0..3 of the type
 /// field. The C++ caller sets `map_height_limit` first.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_move_height_level(s: &Services) {
+fn move_height_level(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -202,11 +200,16 @@ pub extern "C" fn openttd_rust_afterload_move_height_level(s: &Services) {
     }
 }
 
-/// `ConvertTownOwner` (`SLV_2`, minor 1): in version 2.1 of the savegame, town owner was
-/// unified.
+/// [`move_height_level`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_convert_town_owner(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_move_height_level(s: &Services) {
+    move_height_level(s)
+}
+
+/// `ConvertTownOwner` (`SLV_2`, minor 1): in version 2.1 of the savegame, town owner was
+/// unified.
+fn convert_town_owner(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for tile in Map::iterate(m.count()) {
@@ -226,12 +229,17 @@ pub extern "C" fn openttd_rust_afterload_convert_town_owner(s: &Services) {
     }
 }
 
+/// [`convert_town_owner`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_convert_town_owner(s: &Services) {
+    convert_town_owner(s)
+}
+
 /// `SLV_4`, minor 3: in old version there seems to be a problem that water is owned by
 /// `OWNER_NONE`, not `OWNER_WATER`.. I can't replicate it for the current (4.3) version, so I
 /// just check when versions are older, and then walk through the whole map..
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_water_owner(s: &Services) {
+fn water_owner(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_WATER) && w.owner(t).base() >= MAX_COMPANIES {
@@ -240,12 +248,17 @@ pub extern "C" fn openttd_rust_afterload_water_owner(s: &Services) {
     }
 }
 
+/// [`water_owner`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_water_owner(s: &Services) {
+    water_owner(s)
+}
+
 /// `UpdateVoidTiles` (`SLV_87`): up to revision 1413 the invisible tiles at the southern
 /// border have not been `MP_VOID`, even though they should have. This is fixed by this
 /// function.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
+fn update_void_tiles(s: &Services) {
     let w = World::new(s);
     let map = w.dimensions;
     let max_y = Map::max_y(w.size_y());
@@ -259,12 +272,17 @@ pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
     }
 }
 
+/// [`update_void_tiles`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
+    update_void_tiles(s)
+}
+
 /// `SLV_WATER_TILE_TYPE`: prior to `SLV_WATER_TILE_TYPE`, the water tile type was stored
 /// differently from the enumeration. This has to be converted before `SLV_72` and `SLV_82`
 /// conversions which use `GetWaterTileType`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
+fn water_tile_type(s: &Services) {
     /// Flag for coast.
     const WBL_COAST_FLAG: u8 = 0;
 
@@ -292,10 +310,16 @@ pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
     }
 }
 
+/// [`water_tile_type`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
+    water_tile_type(s)
+}
+
 /// `SLV_72`: locks in very old savegames had `OWNER_WATER` as owner, and the station types
 /// move into `m6`. Returns 0 at a station graphic no range covers, where the original
 /// restores the signal handlers and fails the load, and 1 otherwise.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "SetStationGfx narrows each int gfx expression to the uint8_t StationGfx"
@@ -304,8 +328,7 @@ pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
     clippy::cast_sign_loss,
     reason = "SetStationGfx narrows each int gfx expression to the uint8_t StationGfx"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_types(s: &Services) -> u8 {
+fn station_types(s: &Services) -> bool {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -368,7 +391,7 @@ pub extern "C" fn openttd_rust_afterload_station_types(s: &Services) -> u8 {
                     StationType::Bus
                 } else {
                     /* Restore the signals */
-                    return 0;
+                    return false;
                 };
                 let mut m6 = World::byte(m.m6(t));
                 sb_u8(&mut m6, 3, 3, st.to_underlying());
@@ -378,13 +401,18 @@ pub extern "C" fn openttd_rust_afterload_station_types(s: &Services) -> u8 {
             _ => {}
         }
     }
-    1
+    true
+}
+
+/// [`station_types`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_types(s: &Services) -> u8 {
+    u8::from(station_types(s))
 }
 
 /// `SLV_INCREASE_STATION_TYPE_FIELD_SIZE`: expansion of station type field in `m6`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_station_type_field_size(s: &Services) {
+fn station_type_field_size(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -396,14 +424,19 @@ pub extern "C" fn openttd_rust_afterload_station_type_field_size(s: &Services) {
     }
 }
 
-/// `SLV_48`: swap the rail ground and signal type bits, and road `m3` and `m4`.
+/// [`station_type_field_size`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_station_type_field_size(s: &Services) {
+    station_type_field_size(s)
+}
+
+/// `SLV_48`: swap the rail ground and signal type bits, and road `m3` and `m4`.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "SB<uint8_t> stores GB(t.m2(), 0, 4) into m4"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
+fn rail_ground_bits(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -414,7 +447,7 @@ pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
                      * ground type uses the same bits as for depots and waypoints. */
                     let tmp = gb_u8(World::byte(m.m4(t)), 0, 4);
                     let mut m4 = World::byte(m.m4(t));
-                    sb_u8(&mut m4, 0, 4, (World::word(m.m2(t)) & 0xF) as u8);
+                    sb_u8(&mut m4, 0, 4, gb_u16(World::word(m.m2(t)), 0, 4) as u8);
                     let _ = m.set_m4(t, m4);
                     let mut m2 = World::word(m.m2(t));
                     sb_u16(&mut m2, 0, 4, u16::from(tmp));
@@ -444,11 +477,16 @@ pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
     }
 }
 
-/// `SLV_61`: added the `RoadType`. `old_bridge` is `IsSavegameVersionBefore(SLV_42)`.
-/// Returns `Invalid road tile type` where the original raised it, or null.
+/// [`rail_ground_bits`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge: bool) -> Corrupt {
+pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
+    rail_ground_bits(s)
+}
+
+/// `SLV_61`: added the `RoadType`. `old_bridge` is `IsSavegameVersionBefore(SLV_42)`.
+/// Returns `Invalid road tile type` where the original raised it, or null.
+fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
     let w = World::new(s);
     let m = &w.types;
     let set_pre_nrt_road = |t: TileIndex| {
@@ -481,7 +519,7 @@ pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge
                         let _ = m.set_m4(t, m4);
                     }
                     RoadTileType::Depot => {}
-                    _ => return c"Invalid road tile type".as_ptr(),
+                    _ => return Err(c"Invalid road tile type"),
                 }
                 set_pre_nrt_road(t);
             }
@@ -510,13 +548,18 @@ pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge
             _ => {}
         }
     }
-    std::ptr::null()
+    Ok(())
+}
+
+/// [`road_type_bits`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge: bool) -> Corrupt {
+    road_type_bits(s, old_bridge).map_or_else(CStr::as_ptr, |()| std::ptr::null())
 }
 
 /// `SLV_EXTEND_RAILTYPES`: railtype moved from `m3` to `m8`.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_rail_type_to_m8(s: &Services) {
+fn rail_type_to_m8(s: &Services) {
     let w = World::new(s);
     let old_rail_type = |t: TileIndex| {
         crate::rail_type::RailType::from_underlying(gb_u8(World::byte(w.types.m3(t)), 0, 4))
@@ -548,10 +591,15 @@ pub extern "C" fn openttd_rust_afterload_rail_type_to_m8(s: &Services) {
     }
 }
 
-/// `SLV_ROAD_TYPES`: add road subtypes.
+/// [`rail_type_to_m8`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_subtypes(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_rail_type_to_m8(s: &Services) {
+    rail_type_to_m8(s)
+}
+
+/// `SLV_ROAD_TYPES`: add road subtypes.
+fn road_subtypes(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -585,11 +633,16 @@ pub extern "C" fn openttd_rust_afterload_road_subtypes(s: &Services) {
     }
 }
 
-/// `SLV_21` from `SLV_15`: from version 15, we moved a semaphore bit from bit 2 to bit 3 in
-/// `m4`, making room for PBS. Now in version 21 move it back :P.
+/// [`road_subtypes`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_road_subtypes(s: &Services) {
+    road_subtypes(s)
+}
+
+/// `SLV_21` from `SLV_15`: from version 15, we moved a semaphore bit from bit 2 to bit 3 in
+/// `m4`, making room for PBS. Now in version 21 move it back :P.
+fn semaphore_bit(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -621,7 +674,8 @@ pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
                     let mut m2 = World::word(m.m2(t));
                     sb_u16(&mut m2, 2, 1, u16::from(variant.to_underlying()));
                     let _ = m.set_m2(t, m2);
-                    let m2 = World::word(m.m2(t)) & !(1 << 3);
+                    let mut m2 = World::word(m.m2(t));
+                    clr_bit16(&mut m2, 3);
                     let _ = m.set_m2(t, m2);
                 }
 
@@ -649,11 +703,16 @@ pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
     }
 }
 
-/// `SLV_53`: from version 53, the map array was changed for house tiles to allow space for
-/// newhouses grf features. A new byte, `m7`, was also added.
+/// [`semaphore_bit`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
+    semaphore_bit(s)
+}
+
+/// `SLV_53`: from version 53, the map array was changed for house tiles to allow space for
+/// newhouses grf features. A new byte, `m7`, was also added.
+fn house_construction_bits(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -686,7 +745,7 @@ pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
             let _ = m.set_m3(t, 0);
             w.set_house_completed(t, true);
         } else {
-            /* Move the construction stage from m3[7..6] to m5[5..4].
+            /* Move the construction stage from m3[7..6] to m5[4..3].
              * The construction counter does not have to move. */
             let mut m5 = World::byte(m.m5(t));
             sb_u8(&mut m5, 3, 2, gb_u8(World::byte(m.m3(t)), 6, 2));
@@ -701,10 +760,15 @@ pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
     }
 }
 
-/// `SLV_INCREASE_HOUSE_LIMIT`: house type is moved from `m4` + `m3[6]` to `m8`.
+/// [`house_construction_bits`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
+    house_construction_bits(s)
+}
+
+/// `SLV_INCREASE_HOUSE_LIMIT`: house type is moved from `m4` + `m3[6]` to `m8`.
+fn house_type_to_m8(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -723,16 +787,16 @@ pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
     }
 }
 
-/// `SLV_PROTECT_PLACED_HOUSES`: we now store house protection status in the map. Set this
-/// based on the house spec flags, read through the town table's house table.
+/// [`house_type_to_m8`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_protection(
-    s: &Services,
-    towns: &crate::town::Leaves,
-) {
-    // SAFETY: The town table names its process-lifetime house table.
-    let houses = unsafe { &*towns.houses };
+pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
+    house_type_to_m8(s)
+}
+
+/// `SLV_PROTECT_PLACED_HOUSES`: we now store house protection status in the map. Set this
+/// based on the house spec flags, read through the town table's house table.
+fn house_protection(s: &Services, houses: &crate::town::house::HouseServices) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_HOUSE) {
@@ -747,10 +811,23 @@ pub extern "C" fn openttd_rust_afterload_house_protection(
     }
 }
 
-/// `SLV_43`: the industry animation states move from `m1` to `m3`.
-#[allow(unsafe_code, reason = "a C ABI export")]
+/// [`house_protection`]'s export, behind its version gate in `AfterLoadGame`, with the town
+/// table that names the house table.
+#[allow(
+    unsafe_code,
+    reason = "a C ABI export that reads the town table's house table pointer"
+)]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_industry_animation_state(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_house_protection(
+    s: &Services,
+    towns: &crate::town::Leaves,
+) {
+    // SAFETY: The town table names its process-lifetime house table.
+    house_protection(s, unsafe { &*towns.houses });
+}
+
+/// `SLV_43`: the industry animation states move from `m1` to `m3`.
+fn industry_animation_state(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -779,11 +856,16 @@ pub extern "C" fn openttd_rust_afterload_industry_animation_state(s: &Services) 
     }
 }
 
-/// `SLV_64`: since now we allow different signal types and variants on a single tile. Move
-/// signal states to `m4` to make room and clone the signal type/variant.
+/// [`industry_animation_state`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_signal_states(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_industry_animation_state(s: &Services) {
+    industry_animation_state(s)
+}
+
+/// `SLV_64`: since now we allow different signal types and variants on a single tile. Move
+/// signal states to `m4` to make room and clone the signal type/variant.
+fn signal_states(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -795,18 +877,23 @@ pub extern "C" fn openttd_rust_afterload_signal_states(s: &Services) {
             let _ = m.set_m2(t, m2);
             /* clone signal type and variant */
             let mut m2 = World::word(m.m2(t));
-            let kind = m2 & 7;
+            let kind = gb_u16(m2, 0, 3);
             sb_u16(&mut m2, 4, 3, kind);
             let _ = m.set_m2(t, m2);
         }
     }
 }
 
-/// `SLV_82`: old style canals (above sealevel (0), WATER owner) are no longer supported.
-/// Replace the owner for those by `OWNER_NONE`.
+/// [`signal_states`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_canal_owner(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_signal_states(s: &Services) {
+    signal_states(s)
+}
+
+/// `SLV_82`: old style canals (above sealevel (0), WATER owner) are no longer supported.
+/// Replace the owner for those by `OWNER_NONE`.
+fn canal_owner(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_WATER)
@@ -819,12 +906,17 @@ pub extern "C" fn openttd_rust_afterload_canal_owner(s: &Services) {
     }
 }
 
+/// [`canal_owner`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_canal_owner(s: &Services) {
+    canal_owner(s)
+}
+
 /// `SLV_83`: add the 'previous' owner to the ship depots so we can reset it with the correct
 /// values when it gets destroyed. This prevents that someone can remove canals owned by
 /// somebody else and it prevents making floods using the removal of ship depots.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_ship_depot_owner(s: &Services) {
+fn ship_depot_owner(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_ship_depot_tile(t) {
@@ -838,11 +930,16 @@ pub extern "C" fn openttd_rust_afterload_ship_depot_owner(s: &Services) {
     }
 }
 
-/// `SLV_81`: grassy/rough land trees used to have zero density, now they have full density.
-/// Therefore, make all grassy/rough land trees have a density of 3.
+/// [`ship_depot_owner`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_tree_density(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_ship_depot_owner(s: &Services) {
+    ship_depot_owner(s)
+}
+
+/// `SLV_81`: grassy/rough land trees used to have zero density, now they have full density.
+/// Therefore, make all grassy/rough land trees have a density of 3.
+fn tree_density(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -857,10 +954,15 @@ pub extern "C" fn openttd_rust_afterload_tree_density(s: &Services) {
     }
 }
 
-/// `SLV_146`: the water class was moved/unified.
+/// [`tree_density`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_tree_density(s: &Services) {
+    tree_density(s)
+}
+
+/// `SLV_146`: the water class was moved/unified.
+fn water_class(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     let move_water_class = |t: TileIndex| {
@@ -888,16 +990,21 @@ pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
     }
 }
 
+/// [`water_class`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
+    water_class(s)
+}
+
 /// `SLV_86`: move the river flag and update canals to use the water class, then give locks,
 /// docks and buoys a water class from their neighbours. Returns the `SlErrorCorrupt` message
 /// a lock, dock or buoy reached, or null.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "MakeCanal takes Random() as uint8_t random_bits"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corrupt {
+fn canal_water_class(s: &Services) -> Result<(), &'static CStr> {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         /* Move river flag and update canals to use water class */
@@ -932,26 +1039,25 @@ pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corr
             continue;
         }
 
-        if w.is_tile_type(t, TileType::MP_WATER)
-            && w.is_lock(t)
-            && let Err(message) = set_water_class_depending_on_surroundings(s, &w, t, false)
-        {
-            return message.as_ptr();
+        if w.is_tile_type(t, TileType::MP_WATER) && w.is_lock(t) {
+            set_water_class_depending_on_surroundings(s, &w, t, false)?;
         }
-        if w.is_tile_type(t, TileType::MP_STATION)
-            && (w.is_dock(t) || w.is_buoy(t))
-            && let Err(message) = set_water_class_depending_on_surroundings(s, &w, t, false)
-        {
-            return message.as_ptr();
+        if w.is_tile_type(t, TileType::MP_STATION) && (w.is_dock(t) || w.is_buoy(t)) {
+            set_water_class_depending_on_surroundings(s, &w, t, false)?;
         }
     }
-    std::ptr::null()
+    Ok(())
+}
+
+/// [`canal_water_class`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corrupt {
+    canal_water_class(s).map_or_else(CStr::as_ptr, |()| std::ptr::null())
 }
 
 /// `SLV_91`: increase `HouseAnimationFrame` from 5 to 7 bits.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_house_animation_frame(s: &Services) {
+fn house_animation_frame(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -967,12 +1073,17 @@ pub extern "C" fn openttd_rust_afterload_house_animation_frame(s: &Services) {
     }
 }
 
+/// [`house_animation_frame`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_house_animation_frame(s: &Services) {
+    house_animation_frame(s)
+}
+
 /// `SLV_100`: move the signal variant back up one bit for PBS. We don't convert the old PBS
 /// format here, as an old layout wouldn't work properly anyway. To be safe, we clear any
 /// possible PBS reservations as well.
-#[allow(unsafe_code, reason = "a C ABI export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
+fn pbs_signal_variant(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -989,9 +1100,11 @@ pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
                     };
                     w.set_signal_variant(t, Track::TRACK_UPPER, variant(2));
                     w.set_signal_variant(t, Track::TRACK_LOWER, variant(6));
-                    let m2 = World::word(m.m2(t)) & !(1 << 2);
+                    let mut m2 = World::word(m.m2(t));
+                    clr_bit16(&mut m2, 2);
                     let _ = m.set_m2(t, m2);
-                    let m2 = World::word(m.m2(t)) & !(1 << 6);
+                    let mut m2 = World::word(m.m2(t));
+                    clr_bit16(&mut m2, 6);
                     let _ = m.set_m2(t, m2);
                 }
 
@@ -1029,15 +1142,20 @@ pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
     }
 }
 
+/// [`pbs_signal_variant`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
+    pbs_signal_variant(s)
+}
+
 /// `SLV_112`: move size and part identification of HQ out of the `m5` attribute, on new
 /// locations.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "t.m5() = OBJECT_HQ stores the ObjectType in the uint8_t m5"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_hq_bits(s: &Services) {
+fn hq_bits(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -1052,10 +1170,15 @@ pub extern "C" fn openttd_rust_afterload_hq_bits(s: &Services) {
     }
 }
 
-/// `SLV_144`: reordering/generalisation of the object bits.
+/// [`hq_bits`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_object_bits(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_hq_bits(s: &Services) {
+    hq_bits(s)
+}
+
+/// `SLV_144`: reordering/generalisation of the object bits.
+fn object_bits(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -1094,10 +1217,15 @@ pub extern "C" fn openttd_rust_afterload_object_bits(s: &Services) {
     }
 }
 
-/// `SLV_NONFLOODING_WATER_TILES`: water tiles start flooding.
+/// [`object_bits`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_object_bits(s: &Services) {
+    object_bits(s)
+}
+
+/// `SLV_NONFLOODING_WATER_TILES`: water tiles start flooding.
+fn non_flooding_water(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if !w.is_tile_type(t, TileType::MP_WATER) {
@@ -1107,15 +1235,20 @@ pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
     }
 }
 
+/// [`non_flooding_water`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
+    non_flooding_water(s)
+}
+
 /// `SLV_135`: the bits for the tree ground and tree density have been swapped (`m2` bits
 /// 7..6 and 5..4), and `CLEAR_SNOW` becomes `CLEAR_GRASS` with `IsSnowTile()` set.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "t.m2() = ground << 6 | density << 4 stores the uint into the uint16_t m2"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
+fn snow_and_tree_bits(s: &Services) {
     use crate::clear_map::{
         ClearGround, get_clear_density, get_clear_ground, set_clear_ground_density,
     };
@@ -1146,8 +1279,14 @@ pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
     }
 }
 
-/// `SLV_137`: airport tile animation uses animation frame instead of other graphics id.
+/// [`snow_and_tree_bits`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
+    snow_and_tree_bits(s)
+}
+
+/// `SLV_137`: airport tile animation uses animation frame instead of other graphics id.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "SetStationGfx and SetAnimationFrame narrow the int differences to uint8_t"
@@ -1156,8 +1295,7 @@ pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
     clippy::cast_sign_loss,
     reason = "SetStationGfx and SetAnimationFrame narrow the int differences to uint8_t"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_airport_animation_frame(s: &Services) {
+fn airport_animation_frame(s: &Services) {
     /// One run of old airport graphics that became an animated tile.
     struct AirportTileConversion {
         old_start: u8,
@@ -1229,14 +1367,19 @@ pub extern "C" fn openttd_rust_afterload_airport_animation_frame(s: &Services) {
     }
 }
 
-/// `SLV_147`: move the animation frame to the same location (`m7`) for all objects.
+/// [`airport_animation_frame`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_airport_animation_frame(s: &Services) {
+    airport_animation_frame(s)
+}
+
+/// `SLV_147`: move the animation frame to the same location (`m7`) for all objects.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "SB stores std::min(per_proc, 63U) into the uint8_t m6"
 )]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
+fn animation_frame_to_m7(s: &Services) {
     let w = World::new(s);
     let m = &w.types;
     for t in Map::iterate(m.count()) {
@@ -1274,10 +1417,15 @@ pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
     }
 }
 
-/// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
+/// [`animation_frame_to_m7`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_field_fences(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
+    animation_frame_to_m7(s)
+}
+
+/// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
+fn field_fences(s: &Services) {
     use crate::clear_map::{ClearGround, is_clear_ground};
     let w = World::new(s);
     let m = &w.types;
@@ -1310,10 +1458,15 @@ pub extern "C" fn openttd_rust_afterload_field_fences(s: &Services) {
     }
 }
 
-/// `SLV_172`: the road owner of standard road stops was not properly accounted for.
+/// [`field_fences`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_road_stop_owner(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_field_fences(s: &Services) {
+    field_fences(s)
+}
+
+/// `SLV_172`: the road owner of standard road stops was not properly accounted for.
+fn road_stop_owner(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if !w.is_bay_road_stop_tile(t) {
@@ -1325,10 +1478,15 @@ pub extern "C" fn openttd_rust_afterload_road_stop_owner(s: &Services) {
     }
 }
 
-/// `SLV_TREES_WATER_CLASS`: update water class for trees.
+/// [`road_stop_owner`]'s export, behind its version gate in `AfterLoadGame`.
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
+pub extern "C" fn openttd_rust_afterload_road_stop_owner(s: &Services) {
+    road_stop_owner(s)
+}
+
+/// `SLV_TREES_WATER_CLASS`: update water class for trees.
+fn tree_water_class(s: &Services) {
     let w = World::new(s);
     for t in Map::iterate(w.types.count()) {
         if w.is_tile_type(t, TileType::MP_TREES) {
@@ -1344,4 +1502,11 @@ pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
             );
         }
     }
+}
+
+/// [`tree_water_class`]'s export, behind its version gate in `AfterLoadGame`.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
+    tree_water_class(s)
 }
