@@ -348,7 +348,7 @@ fn update_fence(c: &TileLoop<'_>, field: FieldTile<'_>, dir: DiagDirection) -> b
     {
         return false;
     }
-    (c.s().set_fence)(tile.base(), dir, 3);
+    w.set_fence(tile, dir, 3);
     true
 }
 
@@ -833,7 +833,7 @@ fn terminate_town_road_works(c: &TileLoop<'_>, tile: TileIndex) {
         // SAFETY: the immutable town table is live; road selection borrows no owner.
         let rt = unsafe { crate::town::get_town_road_type(leaves.town, s) };
         if rt != w.get_road_type_road(tile) {
-            crate::road_map::set_road_type_road(s, tile, rt);
+            w.set_road_type_road(tile, rt);
         }
     }
 

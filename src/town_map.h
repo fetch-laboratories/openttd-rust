@@ -150,16 +150,6 @@ inline uint8_t GetLiftPosition(Tile t)
 }
 
 /**
- * Set the position of the lift on this animated house
- * @param t the tile
- * @param pos position, from 0 to 36
- */
-inline void SetLiftPosition(Tile t, uint8_t pos)
-{
-	SB(t.m6(), 2, 6, pos);
-}
-
-/**
  * Get the completion of this house
  * @param t the tile
  * @return true if it is, false if it is not

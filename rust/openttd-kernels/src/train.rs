@@ -1692,7 +1692,7 @@ impl Game<'_> {
     #[inline]
     fn maybe_bar_crossing_with_sound(&self, tile: TileIndex) {
         if !self.is_crossing_barred(tile) {
-            (self.services.set_crossing_reserved)(tile.base(), true);
+            self.world().set_crossing_reservation(tile, true);
             self.update_level_crossing(tile, true, false);
         }
     }
@@ -2352,7 +2352,7 @@ impl Game<'_> {
             return true;
         }
 
-        (self.pbs().0.set_depot)(v.vehicle().tile().base(), true);
+        self.world().set_depot_reservation(v.vehicle().tile(), true);
         if (self.pbs().0.show_reservation)() {
             self.mark_tile_dirty_by_tile(v.vehicle().tile());
         }
@@ -2582,10 +2582,8 @@ impl Game<'_> {
                 if self.is_tile_type(v.vehicle().tile(), TileType::MP_TUNNELBRIDGE) {
                     /* ClearPathReservation will not free the wormhole exit
                      * if the train has just entered the wormhole. */
-                    (self.pbs().0.set_wormhole)(
-                        self.world()
-                            .get_other_tunnel_bridge_end(v.vehicle().tile())
-                            .base(),
+                    self.world().set_tunnel_bridge_reservation(
+                        self.world().get_other_tunnel_bridge_end(v.vehicle().tile()),
                         false,
                     );
                 }

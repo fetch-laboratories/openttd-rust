@@ -66,7 +66,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.close_station_inspect = RustStationCloseInspect,
 		.set_custom_rail_index = [](uint32_t tile, uint8_t index) noexcept { SetCustomStationSpecIndex(TileIndex{tile}, index); },
 		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetStationTileRandomBits(TileIndex{tile}, bits); },
-		.set_gfx = [](uint32_t tile, uint8_t gfx) noexcept { SetStationGfx(TileIndex{tile}, gfx); },
 		.tile_flag_count = RustStationTileFlagCount,
 		.tile_flags = [](const StationSpec *spec, uint8_t gfx) noexcept { return spec->tileflags[gfx].base(); },
 		.set_tile_flags = [](uint32_t tile, bool blocked, bool pylons, bool wires) noexcept { SetStationTileBlocked(TileIndex{tile}, blocked); SetStationTileHavePylons(TileIndex{tile}, pylons); SetStationTileHaveWires(TileIndex{tile}, wires); },
@@ -121,7 +120,6 @@ const OpenTTDStationCommandServices &GetRustStationCommandServices() noexcept
 		.clear = &GetRustClearServices(),
 		.restoration = &GetRustWaterRestorationServices(),
 
-		.set_docking = OpenTTDSetDockingTile,
 		.set_ship_area = [](BaseStation *st, OpenTTDStationArea area) noexcept { Station::From(st)->ship_station = TileArea(TileIndex{area.tile}, area.w, area.h); },
 		.ship_station_area = RustStationShipArea,
 		.docking_clear = [](BaseStation *st) noexcept { Station::From(st)->docking_station.Clear(); },

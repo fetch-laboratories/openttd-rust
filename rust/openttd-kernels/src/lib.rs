@@ -13,6 +13,7 @@
 
 mod abi;
 mod admin_conversion;
+mod afterload;
 mod ai;
 mod aircraft;
 mod airport;

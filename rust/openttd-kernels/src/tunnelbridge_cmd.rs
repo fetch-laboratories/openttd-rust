@@ -423,21 +423,9 @@ impl<'a> Ctx<'a> {
     fn mark_tile_dirty_by_tile_offset(&self, tile: TileIndex, bridge_level_offset: i32) {
         (self.shared.mark_dirty_height)(tile.base(), bridge_level_offset);
     }
-    /// `SetTunnelBridgeReservation(t, b)`.
-    fn set_tunnel_bridge_reservation(&self, t: TileIndex, b: bool) {
-        (crate::pbs::Pbs::acquire(self.shared).0.set_wormhole)(t.base(), b);
-    }
     /// `TileHeight(tile)`.
     fn tile_height(&self, tile: TileIndex) -> u32 {
         crate::tile_map::tile_height_in(&self.world, tile)
-    }
-    /// `SetTileOwner`.
-    fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
-        (self.shared.set_tile_owner)(tile.base(), owner.base());
-    }
-    /// `SetRoadOwner`.
-    fn set_road_owner(&self, tile: TileIndex, rtt: crate::road_type::RoadTramType, owner: Owner) {
-        (self.shared.set_road_owner)(tile.base(), u8::from(rtt.to_underlying()), owner.base());
     }
     /// `SetRoadside`.
     fn set_roadside(&self, tile: TileIndex, s: Roadside) {
@@ -1079,8 +1067,10 @@ impl<'a> Ctx<'a> {
                         reverse_diag_dir(dir),
                         railtype,
                     );
-                    self.set_tunnel_bridge_reservation(tile_start, pbs_reservation);
-                    self.set_tunnel_bridge_reservation(tile_end, pbs_reservation);
+                    self.world
+                        .set_tunnel_bridge_reservation(tile_start, pbs_reservation);
+                    self.world
+                        .set_tunnel_bridge_reservation(tile_end, pbs_reservation);
                 }
 
                 TransportType::TRANSPORT_ROAD => {
@@ -1942,7 +1932,7 @@ impl<'a> Ctx<'a> {
                         }
                     }
 
-                    self.set_road_owner(
+                    self.world.set_road_owner(
                         tile,
                         rtt,
                         if new_owner == Owner::INVALID_OWNER {
@@ -1983,7 +1973,7 @@ impl<'a> Ctx<'a> {
         }
 
         if new_owner != Owner::INVALID_OWNER {
-            self.set_tile_owner(tile, new_owner);
+            self.world.set_tile_owner(tile, new_owner);
         } else if tt == TransportType::TRANSPORT_RAIL {
             /* Since all of our vehicles have been removed, it is safe to remove the rail
              * bridge / tunnel. */
@@ -1995,7 +1985,7 @@ impl<'a> Ctx<'a> {
             native_assert!(self.world.assertions() => ret.succeeded());
         } else {
             /* In any other case, we can safely reassign the ownership to OWNER_NONE. */
-            self.set_tile_owner(tile, Owner::OWNER_NONE);
+            self.world.set_tile_owner(tile, Owner::OWNER_NONE);
         }
     }
 

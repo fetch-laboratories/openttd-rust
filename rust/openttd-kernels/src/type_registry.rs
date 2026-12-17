@@ -28,7 +28,7 @@ use crate::road::{
     road_type_is_road,
 };
 use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel, RoadTypes};
-use crate::services::{RailMapServices, Services as Shared};
+use crate::services::Services as Shared;
 use crate::strings_type::StringID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::timer_game_calendar::CalendarDate;
@@ -830,7 +830,7 @@ pub(crate) fn get_reverse_rail_type_translation(
 
 /// `ConvertRailTypes`: test if any saved rail type labels are different to the currently
 /// loaded rail types. Rail types stored in the map will be converted if necessary.
-pub(crate) fn convert_rail_types(shared: &Shared, map: &RailMapServices, count: u32) {
+pub(crate) fn convert_rail_types(shared: &Shared, count: u32) {
     let mut railtype_conversion_map = Vec::new();
     let mut needs_conversion = false;
 
@@ -856,13 +856,10 @@ pub(crate) fn convert_rail_types(shared: &Shared, map: &RailMapServices, count: 
 
     // `railtype_conversion_map[...]` indexes a `std::vector` unchecked in the original; here a
     // tile type past the end of a short saved list ends the game instead.
-    let convert = |t: TileIndex, rt: RailType| {
-        (map.set_rail_type)(
-            t.base(),
-            railtype_conversion_map[usize::from(rt.to_underlying())].to_underlying(),
-        );
-    };
     let w = World::new(shared);
+    let convert = |t: TileIndex, rt: RailType| {
+        w.set_rail_type(t, railtype_conversion_map[usize::from(rt.to_underlying())]);
+    };
     for t in Map::iterate(count) {
         match w.kind(t) {
             TileType::MP_RAILWAY => convert(t, w.get_rail_type(t)),
@@ -1170,19 +1167,11 @@ pub(crate) fn convert_road_types(shared: &Shared, count: u32) {
     let convert = |t: TileIndex| {
         let rt = w.get_road_type_road(t);
         if rt != RoadType::INVALID_ROADTYPE {
-            crate::road_map::set_road_type_road(
-                shared,
-                t,
-                roadtype_conversion_map[usize::from(rt.to_underlying())],
-            );
+            w.set_road_type_road(t, roadtype_conversion_map[usize::from(rt.to_underlying())]);
         }
         let rt = w.get_road_type_tram(t);
         if rt != RoadType::INVALID_ROADTYPE {
-            crate::road_map::set_road_type_tram(
-                shared,
-                t,
-                roadtype_conversion_map[usize::from(rt.to_underlying())],
-            );
+            w.set_road_type_tram(t, roadtype_conversion_map[usize::from(rt.to_underlying())]);
         }
     };
     for t in Map::iterate(count) {
@@ -1273,19 +1262,15 @@ pub extern "C" fn openttd_rust_road_reverse(rt: u8, file: Handle) -> u8 {
 /// Shim for `ConvertRailTypes`.
 ///
 /// # Safety
-/// The tables are the caller's process-lifetime tables, and the map is in place.
+/// The shared table is the caller's process-lifetime table, and the map is in place.
 #[allow(
     unsafe_code,
     reason = "export and the caller's process-lifetime tables"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_saved_convert(
-    shared: *const Shared,
-    map: *const RailMapServices,
-    count: u32,
-) {
-    // SAFETY: The caller passes the process-lifetime tables.
-    convert_rail_types(unsafe { &*shared }, unsafe { &*map }, count);
+pub unsafe extern "C" fn openttd_rust_rail_saved_convert(shared: *const Shared, count: u32) {
+    // SAFETY: The caller passes the process-lifetime table.
+    convert_rail_types(unsafe { &*shared }, count);
 }
 
 /// Shim for `ConvertRoadTypes`.

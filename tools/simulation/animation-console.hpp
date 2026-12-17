@@ -106,7 +106,7 @@ struct AnimationOutput : SaveFilter {
 #endif
 static void AnimationLoadProbe(std::string_view kind)
 {
-	const auto &handler = *std::ranges::find_if(ChunkHandlers(), [](const ChunkHandler &ch) { return ch.id == 'ANIT'; });
+	const auto &handler = *SlFindChunkHandler('ANIT');
 	RestoreAnimationQueue({TileIndex{333}, TileIndex{444}, TileIndex{555}});
 #ifdef WITH_RUST
 	ConsoleResetCodec(SLA_SAVE); _sl_version = SAVEGAME_VERSION;

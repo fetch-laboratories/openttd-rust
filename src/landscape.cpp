@@ -691,7 +691,6 @@ const OpenTTDLandscapeGenerationServices &GetRustLandscapeGenerationServices() n
 	static const OpenTTDLandscapeGenerationServices services{
 		.shared = &GetRustSharedServices(),
 		.clear = &GetRustClearServices(),
-		.water = &GetRustWaterGroundServices(),
 		.trees = &GetRustTreeServices(),
 		.landscape_commands = &GetRustLandscapeCommandServices(),
 		.water_commands = &GetRustWaterCommandServices(),

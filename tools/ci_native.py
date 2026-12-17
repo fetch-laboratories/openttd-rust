@@ -307,6 +307,12 @@ def collect_evidence(destination: Path) -> None:
                 part in ("cargo", "CMakeFiles", "untracked") for part in path.parts
             ):
                 continue
+            # Upstream's old title games and scenarios, and every save loaded from
+            # them, stay out of the artifacts (ADR 0015, legacy_saves.py).
+            if path.suffix == ".sav" and any(
+                part.startswith("legacy-") for part in path.parts
+            ):
+                continue
             if path.suffix not in (
                 ".json",
                 ".log",

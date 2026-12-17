@@ -5,6 +5,7 @@ import hashlib
 import lzma
 import re
 import struct
+import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
@@ -162,14 +163,20 @@ def read_save(path: Path) -> Chunks:
 
 
 def parse_save(data: Buffer, name: str = "save") -> Chunks:
+    """Return {chunk id: chunk}; a chunk present twice keeps its last copy."""
+    return Chunks(iter_chunks(data, name))
+
+
+def iter_chunks(data: Buffer, name: str = "save") -> Iterator[tuple[str, Chunk]]:
+    """Yield (chunk id, chunk) in file order, duplicates included."""
     if data[:4] != b"OTTN":
         raise Corrupt(f"{name} is not an uncompressed save")
-    reader, chunks = Reader(data, 8), Chunks()
+    reader = Reader(data, 8)
     while True:
         chunk_start = reader.pos
         cid = reader.take(4)
         if cid == b"\0\0\0\0":
-            return chunks
+            return
         mode = reader.byte()
         kind = mode & 0x0F
         chunk: Chunk = {
@@ -207,7 +214,7 @@ def parse_save(data: Buffer, name: str = "save") -> Chunks:
         # Chunk, header, element and sparse-index lengths decode to integers, so a
         # non-minimal gamma would otherwise compare equal.
         chunk["noncanonical"] = reader.noncanonical - before
-        chunks[cid.decode("latin-1")] = chunk
+        yield cid.decode("latin-1"), chunk
 
 
 def decode_element(chunk: Chunk, body: Buffer) -> Row | None:
@@ -308,15 +315,27 @@ def compare_saves(
     ref_path: Path, cand_path: Path, scenario: str, limit: int, stats: Stats
 ) -> list[Difference]:
     """Return difference records; stops after `limit` differences not in KNOWN_FAILURES."""
-    ref, cand = read_save(ref_path), read_save(cand_path)
+    ref_items = list(iter_chunks(ref_path.read_bytes(), ref_path.name))
+    cand_items = list(iter_chunks(cand_path.read_bytes(), cand_path.name))
+    ref, cand = Chunks(ref_items), Chunks(cand_items)
     records: list[Difference] = []
     unknown = 0
-    for cid in sorted(set(ref) | set(cand)):
-        stats["chunks"] += 1
+    # The chunks keyed by ID compare equal whatever order the codec wrote them in, or
+    # however often: the save's ordered list of IDs, duplicates included, does not.
+    ref_order = [cid for cid, _ in ref_items]
+    cand_order = [cid for cid, _ in cand_items]
+    order: list[tuple[str, str, object, object]] = []
+    if ref_order != cand_order:
+        order = [("", "chunk order", " ".join(ref_order), " ".join(cand_order))]
+    for cid in ["", *sorted(set(ref) | set(cand))]:
         diffs: Iterable[tuple[str, str, object, object]]
-        if cid not in ref or cid not in cand:
+        if not cid:
+            diffs = order
+        elif cid not in ref or cid not in cand:
+            stats["chunks"] += 1
             diffs = [("", "chunk", cid in ref, cid in cand)]
         else:
+            stats["chunks"] += 1
             diffs = compare_chunk(cid, ref[cid], cand[cid], stats)
         for element, field, ref_value, cand_value in diffs:
             record: Difference = {
@@ -407,33 +426,54 @@ def rows(source: Path | Chunks, cid: str = "VEHS") -> dict[int, Row]:
     return cast(dict[int, Row], result)
 
 
-def strip_glog(data: Buffer, target: Path) -> Chunks:
-    """Write save bytes without optional GLOG history; other chunks keep every byte.
+def without_glog(data: Buffer, name: str = "save") -> bytes:
+    """Save bytes without optional GLOG history; other chunks keep every byte.
 
     Input fixtures only: a reference-produced revision log would make only the
     candidate append a load-revision event. Output GLOG is compared normally."""
-    chunks = parse_save(data)
+    chunks = parse_save(data, name)
     begin, end = chunks["GLOG"]["span"] if "GLOG" in chunks else (0, 0)
     normalized = bytes(data[:begin] + data[end:])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(normalized)
-    check = read_save(target)
+    check = parse_save(normalized, name)
     if set(check) != set(chunks) - {"GLOG"} or any(
         data[slice(*chunks[cid]["span"])] != normalized[slice(*check[cid]["span"])]
         for cid in check
     ):
-        raise RuntimeError(f"{target.name} changed outside optional GLOG history")
-    return check
+        raise RuntimeError(f"{name} changed outside optional GLOG history")
+    return normalized
+
+
+def strip_glog(data: Buffer, target: Path) -> Chunks:
+    """Write `without_glog(data)` to `target`; return its chunks."""
+    normalized = without_glog(data, target.name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(normalized)
+    return read_save(target)
+
+
+def uncompressed(packed: Buffer) -> bytes:
+    """An OTTX (LZMA) or OTTZ (zlib) save as uncompressed OTTN bytes; other saves as they
+    are. The original writes OTTZ by default before 1.1."""
+    if packed[:4] == b"OTTX":
+        return b"OTTN" + bytes(packed[4:8]) + lzma.decompress(packed[8:])
+    if packed[:4] == b"OTTZ":
+        return b"OTTN" + bytes(packed[4:8]) + zlib.decompress(packed[8:])
+    return bytes(packed)
+
+
+def unpack(packed: Buffer) -> bytes | None:
+    """`uncompressed` of an OTTX, OTTZ or OTTN save; None for any other container."""
+    if packed[:4] in (b"OTTX", b"OTTZ", b"OTTN"):
+        return uncompressed(packed)
+    return None
 
 
 def normalize(source: Path, directory: Path) -> tuple[Path, dict[str, Any]]:
     """Keep every original chunk byte except optional GLOG history."""
     packed = source.read_bytes()
-    data = (
-        b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-        if packed[:4] == b"OTTX"
-        else packed
-    )
+    data = unpack(packed)
+    if data is None:
+        raise Corrupt(f"{source.name} is neither OTTX, OTTZ nor OTTN")
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "owner-uncompressed.sav").write_bytes(data)
     normalized = directory / "rail-input.sav"
@@ -562,19 +602,22 @@ ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom 
 
 def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
     """VIEW and MAPS rows of a save from before table chunks (295), whose VIEW
-    and MAPS are untabled (`_view_desc` and `_map_desc` at that version). PATS there is
+    and MAPS are untabled (`_view_desc` and `_map_desc` at that version). Before
+    `SLV_6` VIEW's x and y are 16-bit, and the map has the old fixed 256 by 256 size
+    with no MAPS chunk. PATS there is
     positional, so `freeform_edges` is taken as on: its box is the smaller one,
     inside the other, and the viewport is copied only from a table save."""
-    if version < 6:  # SLV_6 widened VIEW's x and y to 32 bits.
-        raise Corrupt(f"save version {version} has a 16-bit VIEW")
 
     def body(cid: str) -> Buffer:
         # CH_RIFF until SLV_RIFF_TO_ARRAY (294), then one CH_ARRAY element.
         chunk = chunks[cid]
         return chunk["raw"] if chunk["kind"] == 0 else chunk["elements"][0][1]
 
-    x, y, zoom = struct.unpack(">iiB", body("VIEW"))
-    dim_x, dim_y = struct.unpack(">II", body("MAPS"))
+    # SLV_6 widened VIEW's x and y from 16 to 32 bits.
+    x, y, zoom = struct.unpack(">hhB" if version < 6 else ">iiB", body("VIEW"))
+    # Before SLV_6 every map is 256 by 256 and no save holds MAPS; a later save without
+    # it is refused.
+    dim_x, dim_y = (256, 256) if version < 6 else struct.unpack(">II", body("MAPS"))
     return [
         {"x": x, "y": y, "zoom": zoom},
         {"dim_x": dim_x, "dim_y": dim_y},
@@ -588,23 +631,36 @@ def read_viewport(
     """A save's uncompressed data, chunks, VIEW, MAPS and PATS rows and MAPH bytes."""
     packed = source.read_bytes()
     try:
-        if packed[:4] == b"OTTX":
-            data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-        elif packed[:4] == b"OTTN":
-            data = packed
-        else:
-            raise refuse(f"container {bytes(packed[:4])!r} is neither OTTX nor OTTN")
+        unpacked = unpack(packed)
+        if unpacked is None:
+            raise refuse(
+                f"container {bytes(packed[:4])!r} is neither OTTX, OTTZ nor OTTN"
+            )
+        data = unpacked
+        version = int.from_bytes(data[4:6], "big")
         chunks = parse_save(data, source.name)
         fields = (
-            legacy_viewport(chunks, int.from_bytes(data[4:6], "big"))
+            legacy_viewport(chunks, version)
             if chunks["VIEW"]["header"] is None
             else [
                 decode_element(chunks[cid], chunks[cid]["elements"][0][1])
                 for cid in ("VIEW", "MAPS", "PATS")
             ]
         )
-        heights = chunks["MAPH"]["raw"]
-    except (Corrupt, lzma.LZMAError, KeyError, IndexError, struct.error) as error:
+        # Before SLV_194 each tile's height is the low four bits of its MAPT byte.
+        heights = (
+            bytes(kind & 0x0F for kind in chunks["MAPT"]["raw"])
+            if version < 194
+            else chunks["MAPH"]["raw"]
+        )
+    except (
+        Corrupt,
+        lzma.LZMAError,
+        zlib.error,
+        KeyError,
+        IndexError,
+        struct.error,
+    ) as error:
         raise refuse(f"{type(error).__name__}: {error}") from error
     required = (
         ("x", "y", "zoom"),
