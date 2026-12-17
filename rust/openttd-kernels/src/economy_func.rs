@@ -16,9 +16,10 @@ use std::ffi::c_void;
 /// Determine a certain price.
 /// `index` is the price base, `cost_factor` the price factor, `grf_file` the `NewGRF` to use
 /// local price multipliers from (null for none) and `shift` the extra bit shifting after the
-/// computation. Returns the price.
+/// computation. Returns the price. No member of the shared table is read: the file's
+/// multiplier is a member of the file.
 pub(crate) fn get_price(
-    shared: &Services,
+    _shared: &Services,
     index: Price,
     cost_factor: u32,
     grf_file: Option<GRFFileRef<'_>>,
@@ -29,9 +30,8 @@ pub(crate) fn get_price(
     }
     let cost = multiply_price(index, cost_factor);
     if let Some(grf_file) = grf_file {
-        shift = shift.wrapping_add((shared.grf_price_shift)(
-            grf_file.as_ptr().cast(),
-            u32::from(index.to_underlying()),
+        shift = shift.wrapping_add(i32::from(
+            grf_file.price_base_multipliers(usize::from(index.to_underlying())),
         ));
     }
     shift_price(cost, shift)

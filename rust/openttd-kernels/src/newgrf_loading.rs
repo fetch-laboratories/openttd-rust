@@ -861,7 +861,7 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
     crate::cargo_registry::setup_cargo_for_climate(s.cargo(), s.shared().settings().landscape());
 
     // Reset misc GRF features and train list display variables
-    (s.global().set_misc_grf_features)(GrfMiscBits::from_base(0).base());
+    crate::newgrf::set_misc_grf_features(GrfMiscBits::from_base(0));
 
     let settings = s.shared().settings();
     unsafe {
@@ -2223,20 +2223,19 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             bits.reset(GrfMiscBit::TrainWidth32Pixels);
 
             // Only copy safe bits for static grfs
-            let global = s.global();
             if s.flags(unsafe { (*gps).grfconfig })
                 .test(GRFConfigFlag::Static)
             {
                 let safe_bits = GrfMiscBits::from_element(GrfMiscBit::SecondRockyTileSet);
 
-                let mut misc_grf_features = GrfMiscBits::from_base((global.misc_grf_features)());
+                let mut misc_grf_features = crate::newgrf::misc_grf_features();
                 misc_grf_features.reset_all(safe_bits);
-                (global.set_misc_grf_features)(misc_grf_features.base());
-                let mut misc_grf_features = GrfMiscBits::from_base((global.misc_grf_features)());
+                crate::newgrf::set_misc_grf_features(misc_grf_features);
+                let mut misc_grf_features = crate::newgrf::misc_grf_features();
                 misc_grf_features.set_all(bits & safe_bits);
-                (global.set_misc_grf_features)(misc_grf_features.base());
+                crate::newgrf::set_misc_grf_features(misc_grf_features);
             } else {
-                (global.set_misc_grf_features)(bits.base());
+                crate::newgrf::set_misc_grf_features(bits);
             }
         }
 

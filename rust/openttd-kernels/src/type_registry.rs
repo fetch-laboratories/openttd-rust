@@ -44,8 +44,8 @@ type Handle = *const c_void;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RailTypeLabels {
-    data: *const RailTypeLabel,
-    size: usize,
+    pub(crate) data: *const RailTypeLabel,
+    pub(crate) size: usize,
 }
 
 impl RailTypeLabels {
@@ -94,8 +94,8 @@ impl RailTypeLabels {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct RoadTypeLabels {
-    data: *const RoadTypeLabel,
-    size: usize,
+    pub(crate) data: *const RoadTypeLabel,
+    pub(crate) size: usize,
 }
 
 impl RoadTypeLabels {
