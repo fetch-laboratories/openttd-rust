@@ -143,8 +143,7 @@ extern "C" fn grf_file_id(_: *const c_void) -> u32 {
     0x1234_5678
 }
 
-/// `AddStringForMapping` calls its function with `STR_UNDEFINED` at once and records the
-/// file's ID after it; `FinaliseStringMapping` calls each function in insertion order with
+/// `AddStringForMapping` calls its function with `STR_UNDEFINED` at once; `FinaliseStringMapping` calls each function in insertion order with
 /// the mapped string, a member mapped twice ending at the later one, and leaves the list empty.
 #[test]
 #[allow(
@@ -174,13 +173,6 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
     assert_eq!(member, STR_UNDEFINED);
     add_string_for_mapping(file, GRFStringID::from_base(0x0050), &raw mut member);
     add_string_for_mapping_func(file, GRFStringID::from_base(0), recording(3));
-    // SAFETY: The lock serialises the list; the borrow ends with the statement.
-    let grfids: Vec<u32> = unsafe { &*STRING_TO_GRF_MAPPING.get() }
-        .0
-        .iter()
-        .map(|mapping| mapping.grfid)
-        .collect();
-    assert_eq!(grfids, [0x1234_5678; 5]);
 
     CALLS.lock().unwrap().clear();
     finalise_string_mapping(shared);
@@ -195,4 +187,58 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
     assert_eq!(member, STR_TONS);
     // SAFETY: As above.
     assert!(unsafe { &*STRING_TO_GRF_MAPPING.get() }.0.is_empty());
+}
+
+/// The list is the process's, as the original's static is: a mapping of a GRF-local string
+/// added on one thread maps, by the file's ID it recorded, when a second thread finalises
+/// after the first has finished.
+#[test]
+#[allow(
+    unsafe_code,
+    reason = "the stand-in file and the process-wide tables, under the test lock"
+)]
+fn a_mapping_added_on_one_thread_finalises_on_another() {
+    let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+    take_targets();
+    CALLS.lock().unwrap().clear();
+    let services = crate::newgrf_text::test_services();
+    crate::newgrf_text::clean_up_strings();
+    let text = crate::newgrf_text::add_grf_string(
+        &services,
+        &crate::newgrf_text::AddGRFString {
+            grfid: 0x1234_5678,
+            stringid: GRFStringID::from_base(0xD000),
+            langid_to_add: 0x7F,
+            new_scheme: true,
+            allow_newlines: false,
+            text_to_add: b"Callback",
+            def_string: STR_UNDEFINED,
+        },
+    );
+    assert_ne!(text, STR_UNDEFINED);
+    let shared = || -> &'static Shared {
+        Box::leak(Box::new(Shared {
+            grf_file_id,
+            ..crate::test_tables::SHARED
+        }))
+    };
+
+    std::thread::spawn(move || {
+        // SAFETY: The file is stand-in storage only `grf_file_id` receives.
+        let file = unsafe { GRFFileRef::of(shared(), std::ptr::dangling::<GRFFile>()) };
+        // Bit 0x400 of a callback text is masked out when it maps.
+        let func = MappingFunc {
+            call: record_call,
+            capture: std::ptr::without_provenance_mut(1),
+        };
+        add_string_for_mapping_func(file, GRFStringID::from_base(0xD400), func);
+    })
+    .join()
+    .unwrap();
+    assert_eq!(calls(), [(1, STR_UNDEFINED)]);
+    std::thread::spawn(move || finalise_string_mapping(shared()))
+        .join()
+        .unwrap();
+    assert_eq!(calls(), [(1, STR_UNDEFINED), (1, text)]);
+    crate::newgrf_text::clean_up_strings();
 }

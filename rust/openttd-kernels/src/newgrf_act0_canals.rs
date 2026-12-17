@@ -5,6 +5,7 @@
 use crate::debug::grf_msg;
 use crate::newgrf::{CanalFeature, GRFFileRef};
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
+use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 
 /// `CanalChangeInfo`: define properties for water features.
@@ -39,7 +40,10 @@ pub(crate) fn canal_change_info(
         let id = id as usize;
 
         match prop {
-            0x08 => grffile.set_canal_local_properties_callback_mask(id, buf.read_byte()?),
+            0x08 => grffile.set_canal_local_properties_callback_mask(
+                id,
+                CanalCallbackMasks::from_base(buf.read_byte()?),
+            ),
 
             0x09 => grffile.set_canal_local_properties_flags(id, buf.read_byte()?),
 

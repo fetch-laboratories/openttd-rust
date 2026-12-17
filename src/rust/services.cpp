@@ -703,7 +703,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* NewGRF files and callbacks. */
 	.allocate_sound = [](uint32_t num) noexcept { return AllocateSound(num); },
 	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
-	.badge_set_flags = [](Badge *badge, uint32_t flags) noexcept { badge->flags = static_cast<BadgeFlags>(flags); },
+	.badge_set_flags = [](Badge *badge, uint8_t flags) noexcept { badge->flags = BadgeFlags{flags}; },
 	.badge_set_grf_file = [](Badge *badge, const GRFFile *grffile) noexcept { badge->grf_prop.SetGRFFile(grffile); },
 	.badge_set_local_id = [](Badge *badge, uint16_t local_id) noexcept { badge->grf_prop.local_id = local_id; },
 	.badge_set_name = [](Badge *badge, StringID name) noexcept { badge->name = name; },
@@ -827,7 +827,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.language_metadata_get_gender_index = [](const LanguageMetadata *lang, const uint8_t *data, size_t size) noexcept { return lang->GetGenderIndex({reinterpret_cast<const char *>(data), size}); },
 	.mark_badge_seen = [](uint32_t index, uint8_t feature) noexcept { MarkBadgeSeen(BadgeID{index}, static_cast<GrfSpecFeature>(feature)); },
 	.nearby_tile_information = RustNearbyTileInformation,
-	.object_spec_set_callback_mask = [](ObjectSpec *spec, uint16_t callback_mask) noexcept { spec->callback_mask = static_cast<ObjectCallbackMasks>(callback_mask); },
+	.object_spec_set_callback_mask = [](ObjectSpec *spec, uint8_t callback_mask) noexcept { spec->callback_mask = ObjectCallbackMasks{callback_mask}; },
 	.object_spec_set_class_index = [](ObjectSpec *spec, uint16_t class_index) noexcept { spec->class_index = static_cast<ObjectClassID>(class_index); },
 	.sound_entry_assign = [](SoundEntry *base, size_t index, const SoundEntry *source) noexcept { base[index] = *source; },
 	.sound_entry_set_file = [](SoundEntry *base, size_t index, SpriteFile *file) noexcept { base[index].file = file; },
@@ -934,10 +934,10 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 #include "abi-visit-OpenTTDAirportTileSpecAnimated.hpp"
 #include "abi-visit-OpenTTDHouseSpecAnimated.hpp"
 #include "abi-visit-OpenTTDObjectSpecAnimated.hpp"
-#include "abi-visit-OpenTTDObjectSpecAnimation.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecAnimated.hpp"
 #include "abi-visit-OpenTTDStationSpecAnimated.hpp"
 #include "abi-visit-OpenTTDAirportTileSpecAnimation.hpp"
+#include "abi-visit-OpenTTDObjectSpecAnimation.hpp"
 #include "abi-visit-OpenTTDRoadStopSpecAnimation.hpp"
 #include "abi-visit-OpenTTDStationSpecAnimation.hpp"
 #include "abi-visit-OpenTTDAirportSpecStandard.hpp"

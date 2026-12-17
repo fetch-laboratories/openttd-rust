@@ -314,8 +314,8 @@ crate::abi::layouts! {
     "OpenTTDObjectSpecAnimated" ["probe"] => AnimatedServices<ObjectSpec> { callback_mask, frames, speed, status };
     "OpenTTDRoadStopSpecAnimated" ["probe"] => AnimatedServices<RoadSpec> { callback_mask, frames, speed, status };
     "OpenTTDStationSpecAnimated" ["probe"] => AnimatedServices<RailSpec> { callback_mask, frames, speed, status };
-    "OpenTTDObjectSpecAnimation" ["probe"] => AnimationServices<ObjectSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDAirportTileSpecAnimation" ["probe"] => AnimationServices<AirportTileSpec, u8> { set_frames, set_speed, set_status, set_triggers };
+    "OpenTTDObjectSpecAnimation" ["probe"] => AnimationServices<ObjectSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDRoadStopSpecAnimation" ["probe"] => AnimationServices<RoadSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDStationSpecAnimation" ["probe"] => AnimationServices<RailSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDAirportSpecStandard" ["probe"] => StandardServices<AirportSpec> { has_sprite_groups, set_sprite_group, get_sprite_group };

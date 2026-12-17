@@ -12,12 +12,15 @@ use crate::debug::grf_msg;
 use crate::landscape_type::LandscapeTypes;
 use crate::newgrf::{GRFFileRef, GrfSpecFeature};
 use crate::newgrf_act0::{assign_badge_list, skip_badge_list};
+use crate::newgrf_animation_type::AnimationStatus;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
+use crate::newgrf_callbacks::ObjectCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_loading::Services;
 use crate::newgrf_object::{OBJECT_SIZE_1X1, ObjectClass, ObjectClassID, ObjectFlag, ObjectFlags};
 use crate::newgrf_stringmapping::add_string_for_mapping;
 use crate::newgrf_text_type::GRFStringID;
+use crate::object_type::ObjectAnimationTriggers;
 use crate::object_type::ObjectType;
 use crate::timer_game_calendar::CalendarDate;
 
@@ -78,6 +81,10 @@ fn ignore_object_property(
 #[allow(
     clippy::too_many_lines,
     reason = "one original body, ObjectChangeInfo (newgrf/newgrf_act0_objects.cpp)"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "static_cast<ObjectCallbackMasks>(buf.ReadWord()), the uint8_t set from the uint16_t"
 )]
 #[allow(
     clippy::cast_possible_wrap,
@@ -210,20 +217,28 @@ pub(crate) fn object_change_info(
             // Animation info
             0x11 => {
                 (specs.animation().set_frames)(spec, buf.read_byte()?);
-                (specs.animation().set_status)(spec, buf.read_byte()?);
+                let status = AnimationStatus::from_underlying(buf.read_byte()?);
+                (specs.animation().set_status)(spec, status.to_underlying());
             }
 
             // Animation speed
             0x12 => (specs.animation().set_speed)(spec, buf.read_byte()?),
 
             // Animation triggers
-            0x13 => (specs.animation().set_triggers)(spec, buf.read_word()?),
+            0x13 => {
+                let triggers = ObjectAnimationTriggers::from_base(buf.read_word()?);
+                (specs.animation().set_triggers)(spec, triggers.base());
+            }
 
             // Removal cost multiplier
             0x14 => store((objects.clear_cost_multiplier)(spec), buf.read_byte()?),
 
             // Callback mask
-            0x15 => (shared.object_spec_set_callback_mask)(spec, buf.read_word()?),
+            0x15 => {
+                // `static_cast<ObjectCallbackMasks>`, which truncates to the set's byte.
+                let callback_mask = ObjectCallbackMasks::from_base(buf.read_word()? as u8);
+                (shared.object_spec_set_callback_mask)(spec, callback_mask.base());
+            }
 
             // Building height
             0x16 => store((objects.height)(spec), buf.read_byte()?),

@@ -5,6 +5,7 @@
 //! `SoundEntry` records are `_sounds`' (`newgrf_sound.rs`); no entry is kept across a call
 //! that allocates sounds.
 use crate::debug::grf_msg;
+use crate::math::clamp;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
@@ -63,7 +64,7 @@ pub(crate) fn sound_effect_change_info(
 
         match prop {
             // Relative volume
-            0x08 => sound.set_volume(0, buf.read_byte()?.clamp(0, SOUND_EFFECT_MAX_VOLUME)),
+            0x08 => sound.set_volume(0, clamp(buf.read_byte()?, 0, SOUND_EFFECT_MAX_VOLUME)),
 
             // Priority
             0x09 => sound.set_priority(0, buf.read_byte()?),

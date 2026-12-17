@@ -169,7 +169,7 @@ struct OpenTTDSharedServices {
 	/* NewGRF files and callbacks. */
 	SoundEntry *(*allocate_sound)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(allocate_sound);
 	void (*badge_list_assign)(std::vector<BadgeID> *, const BadgeID *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_list_assign);
-	void (*badge_set_flags)(Badge *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_flags);
+	void (*badge_set_flags)(Badge *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_flags);
 	void (*badge_set_grf_file)(Badge *, const GRFFile *) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_grf_file);
 	void (*badge_set_local_id)(Badge *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_local_id);
 	void (*badge_set_name)(Badge *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(badge_set_name);
@@ -293,7 +293,7 @@ struct OpenTTDSharedServices {
 	uint8_t (*language_metadata_get_gender_index)(const LanguageMetadata *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(language_metadata_get_gender_index);
 	void (*mark_badge_seen)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(mark_badge_seen);
 	uint32_t (*nearby_tile_information)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(nearby_tile_information);
-	void (*object_spec_set_callback_mask)(ObjectSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_callback_mask);
+	void (*object_spec_set_callback_mask)(ObjectSpec *, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_callback_mask);
 	void (*object_spec_set_class_index)(ObjectSpec *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(object_spec_set_class_index);
 	void (*sound_entry_assign)(SoundEntry *, size_t, const SoundEntry *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_assign);
 	void (*sound_entry_set_file)(SoundEntry *, size_t, SpriteFile *) noexcept OPENTTD_SERVICE_DEFAULT(sound_entry_set_file);

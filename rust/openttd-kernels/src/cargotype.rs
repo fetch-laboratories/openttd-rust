@@ -237,9 +237,9 @@ impl<'a> CargoSpecRef<'a> {
         (self.s.set_town_acceptance_effect)(self.spec_mut(), effect.0);
     }
 
-    /// Store `CargoSpec::callback_mask = static_cast<CargoCallbackMasks>(callback_mask)`.
-    pub(crate) fn set_callback_mask(self, callback_mask: u8) {
-        (self.s.set_callback_mask)(self.spec_mut(), callback_mask);
+    /// Store `CargoSpec::callback_mask`: bitmask of cargo callbacks that have to be called.
+    pub(crate) fn set_callback_mask(self, callback_mask: CargoCallbackMasks) {
+        (self.s.set_callback_mask)(self.spec_mut(), callback_mask.base());
     }
 
     /// Store `CargoSpec::multiplier`: capacity multiplier for vehicles.

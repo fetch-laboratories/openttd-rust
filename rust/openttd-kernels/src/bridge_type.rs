@@ -10,6 +10,14 @@
 /// Bridge spec number.
 pub type BridgeType = u32;
 
+/// `BridgePillarFlags`, `EnumBitSet<BridgePillarFlag, uint8_t>`: the corners and edges of a
+/// bridge piece that have pillars.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BridgePillarFlags(u8);
+crate::strong_typedef_type::impl_base!(BridgePillarFlags, u8);
+crate::base_bitset_type::impl_bitset_ops!(BridgePillarFlags);
+
 /// This enum is related to the definition of bridge pieces, which is used to determine the
 /// proper sprite table to use while drawing a given bridge part.
 #[repr(transparent)]

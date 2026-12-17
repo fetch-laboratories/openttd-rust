@@ -47,8 +47,7 @@ use crate::sprites::{
     SPR_2CCMAP_BASE, SPR_FLAT_GRASS_TILE, SPR_ORIGINALSHORE_START, SPR_ROAD_DEPOT, SPR_SHORE_BASE,
     SPR_SLOPES_BASE, SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK,
 };
-use crate::string_type::{StdString, StringValidationSetting, StringValidationSettings};
-use crate::string_validation::make_valid;
+use crate::string_type::StdString;
 use crate::strings_type::StringID;
 use crate::table::strings::{
     STR_NEWGRF_ERROR_FORCEFULLY_DISABLED, STR_NEWGRF_ERROR_GRM_FAILED, STR_NEWGRF_ERROR_MSG_FATAL,
@@ -626,10 +625,7 @@ fn filename_view(s: &Services, config: *const GRFConfig) -> ByteSpan {
 #[allow(unsafe_code, reason = "the pseudo sprite's live bytes")]
 pub(crate) fn str_make_valid(name: (*const u8, usize)) -> Vec<u8> {
     // SAFETY: The reader returns bytes of its pseudo sprite, which outlives the call.
-    make_valid(
-        unsafe { std::slice::from_raw_parts(name.0, name.1) },
-        StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark),
-    )
+    crate::string_validation::str_make_valid(unsafe { std::slice::from_raw_parts(name.0, name.1) })
 }
 
 /// `ClearTemporaryNewGRFData`: reset all `NewGRFData` that was used only while processing data.

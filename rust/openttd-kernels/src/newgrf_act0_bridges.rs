@@ -7,10 +7,12 @@
 use crate::bridge::{
     BridgeSpecRef, ControlFlag, MAX_BRIDGES, SPRITES_PER_BRIDGE_PIECE, bridge_spec,
 };
+use crate::bridge_type::BridgePillarFlags;
 use crate::bridge_type::{BridgePieces, NUM_BRIDGE_MIDDLE_PIECES};
 use crate::debug::grf_msg;
 use crate::direction_type::Axis;
 use crate::gfx_type::{PaletteID, SpriteID};
+use crate::math::clamp;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
@@ -71,13 +73,12 @@ pub(crate) fn bridge_change_info(
 
             // Maximum length
             0x0A => {
-                // The member is the byte just stored when the original reads it back.
                 let max_length = u16::from(buf.read_byte()?);
-                bridge.set_max_length(if max_length > 16 {
-                    u16::MAX
-                } else {
-                    max_length
-                });
+                bridge.set_max_length(max_length);
+                // The original tests the member it just stored, which holds `max_length`.
+                if max_length > 16 {
+                    bridge.set_max_length(u16::MAX);
+                }
             }
 
             // Cost factor
@@ -85,9 +86,12 @@ pub(crate) fn bridge_change_info(
 
             // Maximum speed
             0x0C => {
-                // The member is the word just stored when the original reads it back.
                 let speed = buf.read_word()?;
-                bridge.set_speed(if speed == 0 { u16::MAX } else { speed });
+                bridge.set_speed(speed);
+                // The original tests the member it just stored, which holds `speed`.
+                if speed == 0 {
+                    bridge.set_speed(u16::MAX);
+                }
             }
 
             // Bridge sprite tables
@@ -97,9 +101,10 @@ pub(crate) fn bridge_change_info(
             0x0E => bridge.set_flags(buf.read_byte()?),
 
             // Long format year of availability (year since year 0)
-            0x0F => bridge.set_avail_year(CalendarYear::from_base(
-                (buf.read_dword()? as i32)
-                    .clamp(CalendarTime::MIN_YEAR.base(), CalendarTime::MAX_YEAR.base()),
+            0x0F => bridge.set_avail_year(clamp(
+                CalendarYear::from_base(buf.read_dword()? as i32),
+                CalendarTime::MIN_YEAR,
+                CalendarTime::MAX_YEAR,
             )),
 
             // purchase string
@@ -131,8 +136,10 @@ pub(crate) fn bridge_change_info(
                 let tiles = buf.read_extended_byte()?;
                 for j in 0..u32::from(tiles) {
                     if j < NUM_BRIDGE_MIDDLE_PIECES {
-                        bridge.set_pillar_flags(j as usize, Axis::AXIS_X, buf.read_byte()?);
-                        bridge.set_pillar_flags(j as usize, Axis::AXIS_Y, buf.read_byte()?);
+                        let x = BridgePillarFlags::from_base(buf.read_byte()?);
+                        bridge.set_pillar_flags(j as usize, Axis::AXIS_X, x);
+                        let y = BridgePillarFlags::from_base(buf.read_byte()?);
+                        bridge.set_pillar_flags(j as usize, Axis::AXIS_Y, y);
                     } else {
                         buf.read_word()?;
                     }

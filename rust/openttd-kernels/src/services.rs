@@ -400,7 +400,7 @@ pub struct Services {
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
     /// `badge->flags = static_cast<BadgeFlags>(flags)` of a badge `GetBadge` returned.
-    pub badge_set_flags: extern "C" fn(*mut crate::newgrf_badge::Badge, u32),
+    pub badge_set_flags: extern "C" fn(*mut crate::newgrf_badge::Badge, u8),
     /// `badge->grf_prop.SetGRFFile(grffile)` of a badge `GetBadge` returned.
     pub badge_set_grf_file:
         extern "C" fn(*mut crate::newgrf_badge::Badge, *const crate::newgrf::GRFFile),
@@ -719,7 +719,7 @@ pub struct Services {
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
     /// `spec->callback_mask = static_cast<ObjectCallbackMasks>(callback_mask)` of a live spec.
-    pub object_spec_set_callback_mask: extern "C" fn(*mut crate::objects::ObjectSpec, u16),
+    pub object_spec_set_callback_mask: extern "C" fn(*mut crate::objects::ObjectSpec, u8),
     /// Store `ObjectSpec::class_index` of a live spec.
     pub object_spec_set_class_index: extern "C" fn(*mut crate::objects::ObjectSpec, u16),
     /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.

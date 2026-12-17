@@ -14,6 +14,7 @@
 //! `BridgeSpec` stays a C++ record of `_bridge`, a static array that lives for the process,
 //! until its storage port (#638), and is written through [`BridgeSpecRef`]. A sprite table
 //! entry's address is live until that table is resized.
+use crate::bridge_type::BridgePillarFlags;
 use crate::direction_type::Axis;
 use crate::newgrf_layout::PalSpriteID;
 use crate::services::Services;
@@ -160,8 +161,8 @@ impl BridgeSpecRef<'_> {
     }
 
     /// Store `pillar_flags[piece][axis]`: bridge pillar flags.
-    pub(crate) fn set_pillar_flags(self, piece: usize, axis: Axis, flags: u8) {
-        (self.shared.bridge_spec_set_pillar_flags)(self.bridge, piece, axis, flags);
+    pub(crate) fn set_pillar_flags(self, piece: usize, axis: Axis, flags: BridgePillarFlags) {
+        (self.shared.bridge_spec_set_pillar_flags)(self.bridge, piece, axis, flags.base());
     }
 }
 

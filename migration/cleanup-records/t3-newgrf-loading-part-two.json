@@ -345,5 +345,29 @@
   "existing_alternatives": "The existing console fixtures and their Require helpers, which the new lines reuse.",
   "retiring_owner": "#736",
   "retirement_condition": "Retires with the native fixtures and consoles."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_act0_badges.rs | fn badge_change_info | allow clippy::cast_possible_truncation",
+  "operation": "newgrf_act0_badges::badge_change_info",
+  "source_contract": "BadgeChangeInfo (newgrf/newgrf_act0_badges.cpp) narrows each value as written",
+  "reason": "The original's narrowings: the badge map's uint16_t key from the uint id, and static_cast<BadgeFlags>(buf.ReadDWord()), the uint8_t set from the uint32_t.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires if the lint accepts the original's casts by their reason."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/newgrf_stringmapping/tests.rs | fn a_mapping_added_on_one_thread_finalises_on_another | allow unsafe_code",
+  "operation": "newgrf_stringmapping::tests",
+  "source_contract": "The test lock serialises the list and the text table",
+  "reason": "#1192 PR 2: the test adds a text and a mapping, and finalises on a second thread, under the test lock, with a stand-in file only a stub receives.",
+  "retiring_owner": "#734",
+  "retirement_condition": "Retires when GRFFileRef takes a safe constructor."
  }
 ]

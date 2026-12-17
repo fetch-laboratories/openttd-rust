@@ -3,6 +3,7 @@
 //! reaches, elements of `_badges.specs`: a badge `GetBadge` returns is live until the badges
 //! are reset or `GetOrCreateBadge` grows the vector, and no caller keeps one across either.
 use crate::newgrf::{GRFFile, GrfSpecFeature};
+use crate::newgrf_badge_type::BadgeFlags;
 use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_spritegroup::SpriteGroup;
 use crate::services::Services as Shared;
@@ -22,10 +23,9 @@ pub(crate) struct BadgeRef<'a> {
 }
 
 impl BadgeRef<'_> {
-    /// `Badge::flags = static_cast<BadgeFlags>(flags)`, the cast truncating to the set's
-    /// storage.
-    pub(crate) fn set_flags(self, flags: u32) {
-        (self.shared.badge_set_flags)(self.badge, flags);
+    /// Store `Badge::flags`.
+    pub(crate) fn set_flags(self, flags: BadgeFlags) {
+        (self.shared.badge_set_flags)(self.badge, flags.base());
     }
 
     /// `Badge::name`: short name.

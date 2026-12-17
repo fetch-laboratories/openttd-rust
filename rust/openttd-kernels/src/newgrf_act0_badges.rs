@@ -6,6 +6,7 @@
 use crate::debug::grf_msg;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_badge::{get_badge, get_or_create_badge};
+use crate::newgrf_badge_type::BadgeFlags;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 
@@ -14,7 +15,8 @@ use crate::newgrf_internal::ChangeInfoResult;
 /// `grffile` is `_cur_gps.grffile`.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "the badge map's uint16_t key, which every tag below last < UINT16_MAX fits"
+    reason = "the badge map's uint16_t key, which every tag below last < UINT16_MAX fits, and \
+              static_cast<BadgeFlags>(buf.ReadDWord()), the uint8_t set from the uint32_t"
 )]
 pub(crate) fn badge_change_info(
     grffile: GRFFileRef<'_>,
@@ -66,7 +68,8 @@ pub(crate) fn badge_change_info(
                 let flags = buf.read_dword()?;
                 // Always a badge: an undefined tag returned above.
                 if let Some(badge) = badge {
-                    badge.set_flags(flags);
+                    // `static_cast<BadgeFlags>`, which truncates to the set's byte.
+                    badge.set_flags(BadgeFlags::from_base(flags as u8));
                 }
             }
 

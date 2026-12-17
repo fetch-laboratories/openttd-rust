@@ -42,6 +42,7 @@ impl ObjectAnimationTrigger {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectAnimationTriggers(u16);
+crate::strong_typedef_type::impl_base!(ObjectAnimationTriggers, u16);
 
 impl ObjectAnimationTriggers {
     /// Empty native bit set.

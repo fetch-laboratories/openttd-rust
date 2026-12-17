@@ -14,6 +14,7 @@ use crate::cargotype::{
 use crate::debug::grf_msg;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
+use crate::newgrf_callbacks::CargoCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_stringmapping::{MappingFunc, add_string_for_mapping_func};
 use crate::newgrf_text_type::GRFStringID;
@@ -248,7 +249,7 @@ pub(crate) fn cargo_reserve_info(
             }
 
             // Bitmask of callbacks to use
-            0x1A => cs.set_callback_mask(buf.read_byte()?),
+            0x1A => cs.set_callback_mask(CargoCallbackMasks::from_base(buf.read_byte()?)),
 
             // Vehicle capacity multiplier
             0x1D => cs.set_multiplier(buf.read_word()?.max(1)),

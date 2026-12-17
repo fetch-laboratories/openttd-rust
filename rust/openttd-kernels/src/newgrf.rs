@@ -10,6 +10,7 @@ use crate::cargo_registry::{Labels, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, MixedCargoType};
 use crate::landscape_type::LandscapeType;
 use crate::math::clamp;
+use crate::newgrf_callbacks::CanalCallbackMasks;
 use crate::newgrf_config::GRFPalette;
 use crate::newgrf_engine::VEHICLEINFO_FULL_VEHICLE_WIDTH;
 use crate::rail::get_rail_type_info;
@@ -369,13 +370,17 @@ impl<'a> GRFFileRef<'a> {
     }
 
     /// Store `GRFFile::canal_local_properties[id].callback_mask`.
-    pub(crate) fn set_canal_local_properties_callback_mask(self, id: usize, callback_mask: u8) {
+    pub(crate) fn set_canal_local_properties_callback_mask(
+        self,
+        id: usize,
+        callback_mask: CanalCallbackMasks,
+    ) {
         (self
             .shared
             .grf_file_set_canal_local_properties_callback_mask)(
             self.grffile.as_ptr(),
             id,
-            callback_mask,
+            callback_mask.base(),
         );
     }
 

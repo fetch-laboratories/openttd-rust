@@ -9,7 +9,6 @@
 //! run outside the game loop and command execution. C++ reads the two masks, the sort order
 //! and the three label tables in place, and the sorted lists through spans this module
 //! publishes after each change. No borrow of the state lasts across a service call.
-use crate::bitmath_func::{clr_bit64, set_bit64};
 use crate::cargo_type::{CargoLabel, CargoType, CargoTypes};
 use crate::cargotype::{
     CargoClass, CargoSpec, CargoSpecRef, TownAcceptanceEffect, TownProductionEffect,
@@ -320,9 +319,9 @@ impl<const N: usize> Global<[CargoLabel; N]> {
 
 /// `SetBit` on a published mask.
 fn set_mask_bit(mask: Global<CargoTypes>, bit: CargoType) {
-    let mut value = mask.load().base();
-    set_bit64(&mut value, bit.base());
-    mask.store(CargoTypes::from_base(value));
+    let mut value = mask.load();
+    value.set_bit(bit);
+    mask.store(value);
 }
 
 /// The registry state C++ does not read in place, with the table the last setup or sort
@@ -527,9 +526,9 @@ pub(crate) fn cargo_mask_set_bit(cargo: CargoType) {
 /// `ClrBit(_cargo_mask, cargo)`.
 pub(crate) fn cargo_mask_clr_bit(cargo: CargoType) {
     let mask = global!(cargo_mask: CargoTypes);
-    let mut value = mask.load().base();
-    clr_bit64(&mut value, cargo.base());
-    mask.store(CargoTypes::from_base(value));
+    let mut value = mask.load();
+    value.clr_bit(cargo);
+    mask.store(value);
 }
 
 /// `GetCargoTypeByLabel`: get the cargo type of `label`, or `INVALID_CARGO`.

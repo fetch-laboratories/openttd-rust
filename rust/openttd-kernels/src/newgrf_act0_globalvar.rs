@@ -24,20 +24,11 @@ use crate::services::Services as Shared;
 use crate::snow_line::{
     SNOW_LINE_DAYS, SNOW_LINE_MONTHS, SnowLine, is_snow_line_set, set_snow_line,
 };
-use crate::string_type::{StringValidationSetting, StringValidationSettings};
-use crate::string_validation::make_valid;
+use crate::string_validation::{str_make_valid, str_make_valid_fixed};
 use crate::strings_type::{MAX_LANG, StringID};
 use crate::table::strings::LANGUAGE_MAX_PLURAL;
 use crate::timer_game_calendar::CalendarYear;
 use std::ffi::c_void;
-
-/// `StrMakeValid(str)`, with its default settings.
-fn str_make_valid(str: &[u8]) -> Vec<u8> {
-    make_valid(
-        str,
-        StringValidationSettings::from_element(StringValidationSetting::ReplaceWithQuestionMark),
-    )
-}
 
 /// `LoadBadgeTranslationTable`: load the badge translation table, `grffile`'s `badge_list`.
 fn load_badge_translation_table(
@@ -70,13 +61,14 @@ fn load_badge_translation_table(
     ChangeInfoResult::CIR_SUCCESS
 }
 
-/// `ReadDWordAsString`: read four bytes as a string, made valid.
-fn read_dword_as_string(reader: &mut ByteReader) -> Result<Vec<u8>, OTTDByteReaderSignal> {
-    let mut output = Vec::new();
-    for _i in 0..4 {
-        output.push(reader.read_byte()?);
+/// `ReadDWordAsString`: read four bytes as a string, made valid. Returns the bytes and their
+/// length, in place as the original's short strings are.
+fn read_dword_as_string(reader: &mut ByteReader) -> Result<([u8; 4], usize), OTTDByteReaderSignal> {
+    let mut output = [0; 4];
+    for byte in &mut output {
+        *byte = reader.read_byte()?;
     }
-    Ok(str_make_valid(&output))
+    Ok(str_make_valid_fixed(&output))
 }
 
 /// The lambda of property 0x0A, with the currency's index as its capture:
@@ -252,7 +244,8 @@ pub(crate) fn global_var_change_info(
 
                 if curidx < currency_end {
                     let currency = currency_spec(shared, curidx);
-                    currency.set_separator(&str_make_valid(&[gb(options, 0, 8) as u8]));
+                    let (separator, length) = str_make_valid_fixed::<1>(&[gb(options, 0, 8) as u8]);
+                    currency.set_separator(&separator[..length]);
                     /* By specifying only one bit, we prevent errors,
                      * since newgrf specs said that only 0 and 1 can be set for symbol_pos */
                     currency.set_symbol_pos(gb(options, 8, 1) as u8);
@@ -268,10 +261,10 @@ pub(crate) fn global_var_change_info(
             // Currency prefix symbol
             0x0D => {
                 let curidx = u32::from(get_newgrf_currency_id_converted(id as u8));
-                let prefix = read_dword_as_string(buf)?;
+                let (prefix, length) = read_dword_as_string(buf)?;
 
                 if curidx < currency_end {
-                    currency_spec(shared, curidx).set_prefix(&prefix);
+                    currency_spec(shared, curidx).set_prefix(&prefix[..length]);
                 } else {
                     grf_msg!(
                         1,
@@ -284,10 +277,10 @@ pub(crate) fn global_var_change_info(
             // Currency suffix symbol
             0x0E => {
                 let curidx = u32::from(get_newgrf_currency_id_converted(id as u8));
-                let suffix = read_dword_as_string(buf)?;
+                let (suffix, length) = read_dword_as_string(buf)?;
 
                 if curidx < currency_end {
-                    currency_spec(shared, curidx).set_suffix(&suffix);
+                    currency_spec(shared, curidx).set_suffix(&suffix[..length]);
                 } else {
                     grf_msg!(
                         1,
