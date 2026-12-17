@@ -16,7 +16,7 @@ Do not commit, push, request Full or merge.
 
 You check that each changed body does what the original does.
 
-- **Same operations, same order.** Read every changed body with its original body open beside it, callee by callee, not only against the earlier Rust: guards, fatal paths, assertions, widths, return values, service and command calls, random draws, partial effects on early return and lifetimes.
+- **Same operations, same order.** Read every changed body with its original body open beside it, callee by callee, not only against the earlier Rust: guards, fatal paths, assertions, widths, return values, service and command calls, random draws, partial effects on early return and lifetimes. Compare each error's string and parameters by hand, for commands, loads and scripts: [#893's pilot](https://github.com/fetch-laboratories/openttd-rust/issues/893#issuecomment-7800538706) changed the string of a command error that a scenario does raise, and no check noticed.
 - **The plan.** A departure from the implementation plan that the PR body does not record with its reason is a finding. The plan's decisions were reviewed before dispatch: what one prescribes is not a finding unless the code shows a fact it states is false.
 - **Evidence.** A changed path the PR newly leaves unreached or unobserved by the scenarios and tests it cites is a finding.
 - **Recorded exceptions.** Writing a departure from [fidelity](porting.md#fidelity) or the plan into the PR body does not settle it. Rule on each one the PR body records: name the rule, ruling or owning issue that allows it, or report it as a finding.
