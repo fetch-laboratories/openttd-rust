@@ -10,13 +10,160 @@
 //!
 //! The exports at the end are the shims `tunnelbridge_cmd.cpp` calls. The shared service table
 //! one of them takes is the immutable process-lifetime table the native facade supplies.
+//!
+//! `BridgeSpec` stays a C++ record of `_bridge`, a static array that lives for the process,
+//! until its storage port (#638), and is written through [`BridgeSpecRef`]. A sprite table
+//! entry's address is live until that table is resized.
 use crate::direction_type::Axis;
+use crate::newgrf_layout::PalSpriteID;
 use crate::services::Services;
 use crate::slope_func::{flattening_foundation, has_slope_highest_corner, inclined_foundation};
 use crate::slope_type::{Foundation, Slope};
+use crate::strings_type::StringID;
+use crate::timer_game_calendar::CalendarYear;
 
 /// Maximal number of available bridge specs.
 pub(crate) const MAX_BRIDGES: u32 = 13;
+
+/// Number of sprites there are per bridge piece.
+pub(crate) const SPRITES_PER_BRIDGE_PIECE: u8 = 32;
+
+/// `BridgeSpec`: struct containing information about a single bridge type. Stored in C++.
+#[repr(C)]
+pub struct BridgeSpec {
+    _private: [u8; 0],
+}
+
+/// `BridgeSpec::ControlFlag`: internal flags about each `BridgeSpec`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ControlFlag(u8);
+impl ControlFlag {
+    /// Bridge has set custom pillar flags.
+    pub const CUSTOM_PILLAR_FLAGS: Self = Self(0);
+    /// Bridge pillar flags are not valid, i.e. only the tile layout has been modified.
+    pub const INVALID_PILLAR_FLAGS: Self = Self(1);
+}
+
+/// `BridgeSpec::ControlFlags`, `EnumBitSet<ControlFlag, uint8_t>`.
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ControlFlags(u8);
+crate::strong_typedef_type::impl_base!(ControlFlags, u8);
+impl ControlFlags {
+    /// `BaseBitSet::Test`: whether the flag is set.
+    #[must_use]
+    pub const fn test(self, flag: ControlFlag) -> bool {
+        crate::base_bitset_type::test(self.0 as u64, flag.0)
+    }
+
+    /// `BaseBitSet::Set`: set the flag.
+    pub const fn set(&mut self, flag: ControlFlag) {
+        self.0 = crate::base_bitset_type::set_u8(self.0, flag.0);
+    }
+
+    /// `BaseBitSet::Reset`: clear the flag.
+    pub const fn reset(&mut self, flag: ControlFlag) {
+        self.0 = crate::base_bitset_type::reset_u8(self.0, flag.0);
+    }
+}
+
+/// `&_bridge[id]`, with the shared table whose slots write its members.
+#[derive(Clone, Copy)]
+pub(crate) struct BridgeSpecRef<'a> {
+    shared: &'a Services,
+    bridge: *mut BridgeSpec,
+}
+
+/// `&_bridge[id]`, which the original takes once for each ID of the property's loop.
+pub(crate) fn bridge_spec(shared: &Services, id: u32) -> BridgeSpecRef<'_> {
+    BridgeSpecRef {
+        shared,
+        bridge: (shared.bridge_spec_get)(id),
+    }
+}
+
+impl BridgeSpecRef<'_> {
+    /// Store `avail_year`: the year where it becomes available.
+    pub(crate) fn set_avail_year(self, avail_year: CalendarYear) {
+        (self.shared.bridge_spec_set_avail_year)(self.bridge, avail_year.base());
+    }
+
+    /// Store `min_length`: the minimum length (not counting start and end tile).
+    pub(crate) fn set_min_length(self, min_length: u8) {
+        (self.shared.bridge_spec_set_min_length)(self.bridge, min_length);
+    }
+
+    /// Store `max_length`: the maximum length (not counting start and end tile).
+    pub(crate) fn set_max_length(self, max_length: u16) {
+        (self.shared.bridge_spec_set_max_length)(self.bridge, max_length);
+    }
+
+    /// Store `price`: the price multiplier.
+    pub(crate) fn set_price(self, price: u16) {
+        (self.shared.bridge_spec_set_price)(self.bridge, price);
+    }
+
+    /// Store `speed`: maximum travel speed (1 unit = 1/1.6 mph = 1 km-ish/h).
+    pub(crate) fn set_speed(self, speed: u16) {
+        (self.shared.bridge_spec_set_speed)(self.bridge, speed);
+    }
+
+    /// `&material`: the string that contains the bridge description.
+    pub(crate) fn material(self) -> *mut StringID {
+        (self.shared.bridge_spec_material)(self.bridge)
+    }
+
+    /// `&transport_name[index]`: description of the bridge, when built for road or rail.
+    pub(crate) fn transport_name(self, index: usize) -> *mut StringID {
+        (self.shared.bridge_spec_transport_name)(self.bridge, index)
+    }
+
+    /// `sprite_table.size()`.
+    pub(crate) fn sprite_table_size(self) -> usize {
+        (self.shared.bridge_spec_sprite_table_size)(self.bridge)
+    }
+
+    /// `sprite_table.resize(size)`.
+    pub(crate) fn sprite_table_resize(self, size: usize) {
+        (self.shared.bridge_spec_sprite_table_resize)(self.bridge, size);
+    }
+
+    /// `sprite_table[piece].empty()`.
+    pub(crate) fn sprite_table_empty(self, piece: usize) -> bool {
+        (self.shared.bridge_spec_sprite_table_empty)(self.bridge, piece)
+    }
+
+    /// `sprite_table[piece].resize(size)`.
+    pub(crate) fn sprite_table_piece_resize(self, piece: usize, size: usize) {
+        (self.shared.bridge_spec_sprite_table_piece_resize)(self.bridge, piece, size);
+    }
+
+    /// `&sprite_table[piece][sprite]`, live until the table is resized.
+    pub(crate) fn sprite_table_entry(self, piece: usize, sprite: usize) -> *mut PalSpriteID {
+        (self.shared.bridge_spec_sprite_table_entry)(self.bridge, piece, sprite)
+    }
+
+    /// Store `flags`: bit 0 set: disable drawing of far pillars.
+    pub(crate) fn set_flags(self, flags: u8) {
+        (self.shared.bridge_spec_set_flags)(self.bridge, flags);
+    }
+
+    /// `ctrl_flags`: control flags.
+    pub(crate) fn ctrl_flags(self) -> ControlFlags {
+        ControlFlags::from_base((self.shared.bridge_spec_ctrl_flags)(self.bridge))
+    }
+
+    /// Store `ctrl_flags`.
+    pub(crate) fn set_ctrl_flags(self, ctrl_flags: ControlFlags) {
+        (self.shared.bridge_spec_set_ctrl_flags)(self.bridge, ctrl_flags.base());
+    }
+
+    /// Store `pillar_flags[piece][axis]`: bridge pillar flags.
+    pub(crate) fn set_pillar_flags(self, piece: usize, axis: Axis, flags: u8) {
+        (self.shared.bridge_spec_set_pillar_flags)(self.bridge, piece, axis, flags);
+    }
+}
 
 /// `CalcBridgeLenCostFactor`: calculate the price factor for building a long bridge.
 /// Basically the cost delta is 1,1, 1, 2,2, 3,3,3, 4,4,4,4, 5,5,5,5,5, 6,6,6,6,6,6,

@@ -5,6 +5,7 @@
 #include "service_defaults.hpp"
 struct SnowLine;
 struct OpenTTDSnowLineSupport {
+	SnowLine *(*create)() noexcept OPENTTD_SERVICE_DEFAULT(create);
 	void (*destroy)(SnowLine *) noexcept OPENTTD_SERVICE_DEFAULT(destroy);
 };
 struct OpenTTDSharedServices;

@@ -15,6 +15,10 @@ use crate::strings_type::StringID;
 
 include!(concat!(env!("OUT_DIR"), "/strings.rs"));
 
+/// `LANGUAGE_MAX_PLURAL`: the number of plural forms, which strgen writes into
+/// `table/strings.h`. `src/newgrf_text.cpp` holds the value to the build's.
+pub const LANGUAGE_MAX_PLURAL: u32 = 15;
+
 /// `LANGUAGE_MAX_PLURAL_FORMS`: the most forms of any plural form, which strgen writes into
 /// `table/strings.h`. `src/newgrf_text.cpp` holds the value to the build's.
 pub const LANGUAGE_MAX_PLURAL_FORMS: u32 = 5;

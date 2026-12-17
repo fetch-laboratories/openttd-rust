@@ -280,6 +280,11 @@ impl<'a> GRFFileRef<'a> {
         NonNull::new(grffile.cast_mut()).map(|grffile| Self { shared, grffile })
     }
 
+    /// The shared table the handle's readers and writers call.
+    pub(crate) const fn shared(self) -> &'a Shared {
+        self.shared
+    }
+
     /// The record itself, for a service that takes the file.
     pub(crate) fn as_ptr(self) -> *const GRFFile {
         self.grffile.as_ptr()
@@ -341,6 +346,81 @@ impl<'a> GRFFileRef<'a> {
         let mut badge = 0;
         (self.shared.grf_file_badge_map_find)(self.as_ptr(), id, &raw mut badge)
             .then_some(crate::newgrf_badge_type::BadgeID::from_base(badge))
+    }
+
+    /// `GRFFile::badge_list.clear()`.
+    pub(crate) fn badge_list_clear(self) {
+        (self.shared.grf_file_badge_list_clear)(self.grffile.as_ptr());
+    }
+
+    /// `GRFFile::badge_list.reserve(size)`.
+    pub(crate) fn badge_list_reserve(self, size: usize) {
+        (self.shared.grf_file_badge_list_reserve)(self.grffile.as_ptr(), size);
+    }
+
+    /// `GRFFile::badge_list.push_back(index)`.
+    pub(crate) fn badge_list_push_back(self, index: crate::newgrf_badge_type::BadgeID) {
+        (self.shared.grf_file_badge_list_push_back)(self.grffile.as_ptr(), index.base());
+    }
+
+    /// `GRFFile::badge_map[id] = index`.
+    pub(crate) fn set_badge_map(self, id: u16, index: crate::newgrf_badge_type::BadgeID) {
+        (self.shared.grf_file_set_badge_map)(self.grffile.as_ptr(), id, index.base());
+    }
+
+    /// Store `GRFFile::canal_local_properties[id].callback_mask`.
+    pub(crate) fn set_canal_local_properties_callback_mask(self, id: usize, callback_mask: u8) {
+        (self
+            .shared
+            .grf_file_set_canal_local_properties_callback_mask)(
+            self.grffile.as_ptr(),
+            id,
+            callback_mask,
+        );
+    }
+
+    /// Store `GRFFile::canal_local_properties[id].flags`.
+    pub(crate) fn set_canal_local_properties_flags(self, id: usize, flags: u8) {
+        (self.shared.grf_file_set_canal_local_properties_flags)(self.grffile.as_ptr(), id, flags);
+    }
+
+    /// Store `GRFFile::price_base_multipliers[id]`.
+    pub(crate) fn set_price_base_multipliers(self, id: usize, multiplier: i8) {
+        (self.shared.grf_file_set_price_base_multipliers)(self.grffile.as_ptr(), id, multiplier);
+    }
+
+    /// Store `GRFFile::language_map[langid].plural_form`, which creates the map's entry.
+    pub(crate) fn set_language_map_plural_form(self, langid: u8, plural_form: i32) {
+        (self.shared.grf_file_language_map_set_plural_form)(
+            self.grffile.as_ptr(),
+            langid,
+            plural_form,
+        );
+    }
+
+    /// `GRFFile::language_map[langid].gender_map.push_back(map)`.
+    pub(crate) fn language_map_gender_map_push_back(
+        self,
+        langid: u8,
+        newgrf_id: u8,
+        openttd_id: u8,
+    ) {
+        (self.shared.grf_file_language_map_gender_map_push_back)(
+            self.grffile.as_ptr(),
+            langid,
+            newgrf_id,
+            openttd_id,
+        );
+    }
+
+    /// `GRFFile::language_map[langid].case_map.push_back(map)`.
+    pub(crate) fn language_map_case_map_push_back(self, langid: u8, newgrf_id: u8, openttd_id: u8) {
+        (self.shared.grf_file_language_map_case_map_push_back)(
+            self.grffile.as_ptr(),
+            langid,
+            newgrf_id,
+            openttd_id,
+        );
     }
 
     /// `GRFFile::grf_features.Set(feature)`: mark the feature as used by the file.
@@ -606,6 +686,16 @@ impl<'a> GRFFileRef<'a> {
     /// `GRFFile::housespec.shrink_to_fit()`.
     pub(crate) fn housespec_shrink_to_fit(self) {
         (self.shared.grf_file_housespec_shrink_to_fit)(self.grffile.as_ptr());
+    }
+
+    /// `GRFFile::objectspec.resize(size)`.
+    pub(crate) fn objectspec_resize(self, size: usize) {
+        (self.shared.grf_file_objectspec_resize)(self.grffile.as_ptr(), size);
+    }
+
+    /// `GRFFile::objectspec[id] = std::make_unique<ObjectSpec>()`: the new spec.
+    pub(crate) fn objectspec_make_unique(self, id: usize) -> *mut crate::objects::ObjectSpec {
+        (self.shared.grf_file_objectspec_make_unique)(self.grffile.as_ptr(), id)
     }
 
     /// `GRFFile::objectspec.size()`: the number of `ObjectSpec` slots of the file.

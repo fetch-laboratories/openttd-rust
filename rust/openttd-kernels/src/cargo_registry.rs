@@ -111,6 +111,12 @@ pub struct Services {
 
     /// Store `CargoSpec::abbrev`.
     pub(crate) set_abbrev: extern "C" fn(*mut CargoSpec, u32),
+    /// Store `CargoSpec::bitnum`.
+    pub(crate) set_bitnum: extern "C" fn(*mut CargoSpec, u8),
+    /// Store `CargoSpec::callback_mask`.
+    pub(crate) set_callback_mask: extern "C" fn(*mut CargoSpec, u8),
+    /// Store `CargoSpec::classes`.
+    pub(crate) set_classes: extern "C" fn(*mut CargoSpec, u16),
     /// Store `CargoSpec::current_payment`.
     pub(crate) set_current_payment: extern "C" fn(*mut CargoSpec, i64),
     /// Store `CargoSpec::grffile`.
@@ -118,16 +124,38 @@ pub struct Services {
     /// Store `CargoSpec::group`.
     pub(crate) set_group:
         extern "C" fn(*mut CargoSpec, *const crate::newgrf_spritegroup::SpriteGroup),
+    /// Store `CargoSpec::initial_payment`.
+    pub(crate) set_initial_payment: extern "C" fn(*mut CargoSpec, i32),
+    /// Store `CargoSpec::is_freight`.
+    pub(crate) set_is_freight: extern "C" fn(*mut CargoSpec, bool),
+    /// Store `CargoSpec::label`.
+    pub(crate) set_label: extern "C" fn(*mut CargoSpec, u32),
+    /// Store `CargoSpec::legend_colour`.
+    pub(crate) set_legend_colour: extern "C" fn(*mut CargoSpec, u8),
+    /// Store `CargoSpec::multiplier`.
+    pub(crate) set_multiplier: extern "C" fn(*mut CargoSpec, u16),
     /// Store `CargoSpec::name`.
     pub(crate) set_name: extern "C" fn(*mut CargoSpec, u32),
     /// Store `CargoSpec::name_single`.
     pub(crate) set_name_single: extern "C" fn(*mut CargoSpec, u32),
     /// Store `CargoSpec::quantifier`.
     pub(crate) set_quantifier: extern "C" fn(*mut CargoSpec, u32),
+    /// Store `CargoSpec::rating_colour`.
+    pub(crate) set_rating_colour: extern "C" fn(*mut CargoSpec, u8),
+    /// Store `CargoSpec::sprite`.
+    pub(crate) set_sprite: extern "C" fn(*mut CargoSpec, u32),
+    /// Store `CargoSpec::town_acceptance_effect`.
+    pub(crate) set_town_acceptance_effect: extern "C" fn(*mut CargoSpec, u8),
     /// Store `CargoSpec::town_production_effect`.
     pub(crate) set_town_production_effect: extern "C" fn(*mut CargoSpec, u8),
+    /// Store `CargoSpec::town_production_multiplier`.
+    pub(crate) set_town_production_multiplier: extern "C" fn(*mut CargoSpec, u16),
+    /// Store `CargoSpec::transit_periods[index]`.
+    pub(crate) set_transit_periods: extern "C" fn(*mut CargoSpec, usize, u8),
     /// Store `CargoSpec::units_volume`.
     pub(crate) set_units_volume: extern "C" fn(*mut CargoSpec, u32),
+    /// Store `CargoSpec::weight`.
+    pub(crate) set_weight: extern "C" fn(*mut CargoSpec, u8),
 
     /// Store the span `_sorted_cargo_specs`.
     set_sorted_cargo_specs: extern "C" fn(*mut *const CargoSpec, usize),
@@ -170,14 +198,28 @@ pub(crate) const TEST_TABLE: Services = Services {
     weight: crate::test_tables::unreachable1,
 
     set_abbrev: crate::test_tables::unreachable2,
+    set_bitnum: crate::test_tables::unreachable2,
+    set_callback_mask: crate::test_tables::unreachable2,
+    set_classes: crate::test_tables::unreachable2,
     set_current_payment: crate::test_tables::unreachable2,
     set_grffile: crate::test_tables::unreachable2,
     set_group: crate::test_tables::unreachable2,
+    set_initial_payment: crate::test_tables::unreachable2,
+    set_is_freight: crate::test_tables::unreachable2,
+    set_label: crate::test_tables::unreachable2,
+    set_legend_colour: crate::test_tables::unreachable2,
+    set_multiplier: crate::test_tables::unreachable2,
     set_name: crate::test_tables::unreachable2,
     set_name_single: crate::test_tables::unreachable2,
     set_quantifier: crate::test_tables::unreachable2,
+    set_rating_colour: crate::test_tables::unreachable2,
+    set_sprite: crate::test_tables::unreachable2,
+    set_town_acceptance_effect: crate::test_tables::unreachable2,
     set_town_production_effect: crate::test_tables::unreachable2,
+    set_town_production_multiplier: crate::test_tables::unreachable2,
+    set_transit_periods: crate::test_tables::unreachable3,
     set_units_volume: crate::test_tables::unreachable2,
+    set_weight: crate::test_tables::unreachable2,
 
     set_sorted_cargo_specs: crate::test_tables::unreachable2,
     set_sorted_standard_cargo_specs: crate::test_tables::unreachable2,
@@ -477,26 +519,17 @@ pub extern "C" fn openttd_rust_cargo_labels_rebuild() {
     build_cargo_label_map();
 }
 
-/// `CargoReserveInfo`'s property `0x08` (bit number of cargo), after
-/// `cs->bitnum = buf.ReadByte()` (`newgrf/newgrf_act0_cargo.cpp`).
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_bitnum_changed(
-    spec: *const CargoSpec,
-    id: u8,
-    grffile: *const GRFFile,
-) {
-    let cs = CargoSpecRef::of(services(), spec);
-    if cs.is_valid() {
-        cs.set_grffile(grffile);
-        set_mask_bit(global!(cargo_mask: CargoTypes), CargoType::from_base(id));
-    } else {
-        let mask = global!(cargo_mask: CargoTypes);
-        let mut value = mask.load().base();
-        clr_bit64(&mut value, id);
-        mask.store(CargoTypes::from_base(value));
-    }
-    build_cargo_label_map();
+/// `SetBit(_cargo_mask, cargo)`.
+pub(crate) fn cargo_mask_set_bit(cargo: CargoType) {
+    set_mask_bit(global!(cargo_mask: CargoTypes), cargo);
+}
+
+/// `ClrBit(_cargo_mask, cargo)`.
+pub(crate) fn cargo_mask_clr_bit(cargo: CargoType) {
+    let mask = global!(cargo_mask: CargoTypes);
+    let mut value = mask.load().base();
+    clr_bit64(&mut value, cargo.base());
+    mask.store(CargoTypes::from_base(value));
 }
 
 /// `GetCargoTypeByLabel`: get the cargo type of `label`, or `INVALID_CARGO`.
@@ -756,38 +789,6 @@ pub extern "C" fn openttd_rust_cargo_build_inverse(file: Handle) {
     build_cargo_translation_map(grf_file(file));
 }
 
-/// `MaybeInstallFallbackCargoLabel`: install cargo label in a fallback cargo list, if a
-/// `NewGRF`-defined cargo list is not present. This allows this `NewGRF` to use its
-/// self-defined cargo types without needing an explicit translation table.
-pub(crate) fn maybe_install_fallback_cargo_label(
-    grffile: GRFFileRef<'_>,
-    id: u32,
-    last: u32,
-    label: CargoLabel,
-) {
-    if grffile.cargo_list().size == 0 {
-        // Cargo translation table isn't configured yet, assume it won't be and configure the cargo list as a fallback list.
-        let default_cargo_list = get_cargo_translation_table(grffile);
-        grffile.cargo_list_assign(default_cargo_list);
-        grffile.set_cargo_list_is_fallback(true);
-    }
-
-    if grffile.cargo_list_is_fallback() {
-        // Automatically fill fallback cargo list with the defined label, resizing as needed.
-        let last = last as usize;
-        if grffile.cargo_list().size < last {
-            grffile.cargo_list_resize(last, CargoLabel::CT_INVALID);
-        }
-        grffile.set_cargo_list(id, label);
-    }
-}
-
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_cargo_fallback(file: Handle, id: u32, last: u32, label: u32) {
-    maybe_install_fallback_cargo_label(grf_file(file), id, last, CargoLabel::from_base(label));
-}
-
 /// `CargoResolverObject`: resolver of cargo.
 struct CargoResolverObject<'a> {
     /// The base resolver.
@@ -927,14 +928,28 @@ crate::abi::layouts! {
         weight,
 
         set_abbrev,
+        set_bitnum,
+        set_callback_mask,
+        set_classes,
         set_current_payment,
         set_grffile,
         set_group,
+        set_initial_payment,
+        set_is_freight,
+        set_label,
+        set_legend_colour,
+        set_multiplier,
         set_name,
         set_name_single,
         set_quantifier,
+        set_rating_colour,
+        set_sprite,
+        set_town_acceptance_effect,
         set_town_production_effect,
+        set_town_production_multiplier,
+        set_transit_periods,
         set_units_volume,
+        set_weight,
 
         set_sorted_cargo_specs,
         set_sorted_standard_cargo_specs,

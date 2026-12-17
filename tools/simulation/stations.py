@@ -1465,7 +1465,10 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     source.write_text(
         COMMAND_SOURCE.replace(
             "// TYPE_RESERVE_FIXTURE",
-            (ROOT / "tools/simulation/type-reserve-fixture.hpp").read_text(),
+            (ROOT / "tools/simulation/change-info-fixture.hpp").read_text()
+            + (ROOT / "tools/simulation/type-reserve-fixture.hpp")
+            .read_text()
+            .replace('#include "change-info-fixture.hpp"\n', ""),
         ).replace(
             "// OWNER399",
             (ROOT / "tools/simulation/station-resolver-console.hpp").read_text()

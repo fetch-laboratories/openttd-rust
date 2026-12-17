@@ -18,12 +18,13 @@ use crate::cargo_type::CargoTypes;
 use crate::debug::grf_msg;
 use crate::newgrf::{GRFFileRef, GrfSpecFeature};
 use crate::newgrf_act2::{self, ReadSpriteLayout, ReadSpriteLayoutSprite};
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_layout::{DrawTileSeqStruct, NewGRFSpriteLayout, Sequence, SequenceStorage};
 use crate::newgrf_loading::Services as LoadingServices;
 use crate::newgrf_roadstop::{RoadStopAvailabilityType, RoadStopClassID, RoadStopDrawModes};
 use crate::newgrf_station::{StationClassID, StationSpecFlags};
+use crate::newgrf_text_type::GRFStringID;
 use crate::station_cmd::{RailSpec, RoadSpec};
 use std::ptr;
 /// `NUM_STATIONS_PER_GRF`: the maximum number of stations a single GRF is
@@ -35,8 +36,6 @@ pub struct Services {
     sequence_destroy: unsafe extern "C" fn(*mut Sequence),
     shared: *const crate::services::Services,
     station_class: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
-    station_name: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
-    station_class_name: unsafe extern "C" fn(*mut RailSpec, u16) -> (),
     station_cargo_triggers: unsafe extern "C" fn(*mut RailSpec, u64) -> (),
     station_callback_mask: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
     station_flags: unsafe extern "C" fn(*mut RailSpec, u8) -> (),
@@ -46,8 +45,6 @@ pub struct Services {
         *const crate::newgrf_spritegroup::SpriteGroup,
     ) -> (),
     road_class: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
-    road_name: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
-    road_class_name: unsafe extern "C" fn(*mut RoadSpec, u16) -> (),
     road_cargo_triggers: unsafe extern "C" fn(*mut RoadSpec, u64) -> (),
     road_callback_mask: unsafe extern "C" fn(*mut RoadSpec, u8) -> (),
     road_flags: unsafe extern "C" fn(*mut RoadSpec, u32) -> (),
@@ -98,7 +95,7 @@ impl Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDStationSequenceStorage" ["station_service"] => SequenceStorage { storage };
-    "OpenTTDStationDefinitionServices" ["station_service"] => Services { sequence_construct, sequence_destroy, shared, station_class, station_name, station_class_name, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_name, road_class_name, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
+    "OpenTTDStationDefinitionServices" ["station_service"] => Services { sequence_construct, sequence_destroy, shared, station_class, station_cargo_triggers, station_callback_mask, station_flags, station_set_group, road_class, road_cargo_triggers, road_callback_mask, road_flags, road_set_group, station_disallowed_platforms, station_disallowed_lengths, station_cargo_threshold, road_stop_type, road_draw_mode, road_build_cost, road_clear_cost, station_render_clear, station_render_reserve, station_render_size, station_render_append, station_render_pop, station_render_copy_append, sequence_append, layout_sequence_move, layout_original, station_custom_assign, station_custom_tile, station_custom_copy, station_tileflags_size, station_tileflags_resize, station_pylons, station_wires, station_blocked, station_tileflags_assign, station_bridge_size, station_bridge_resize, road_bridge_size, station_bridge_height, station_bridge_pillars, road_bridge_height, road_bridge_pillars };
 }
 
 /// The `_cur_gps` loading state that `StationChangeInfo` reads, with the
@@ -142,7 +139,7 @@ pub(crate) unsafe fn station_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    reader: &mut ByteReaderRef<'_>,
+    reader: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let (s, loading, grffile) = (c.s, c.loading, c.grffile);
     let action2 = loading.action2();
@@ -443,9 +440,17 @@ pub(crate) unsafe fn station_change_info(
                     }
                 }
                 // Station Name
-                0x1c => (s.station_name)(spec, reader.read_word()?),
+                0x1c => crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
+                    GRFStringID::from_base(u32::from(reader.read_word()?)),
+                    (s.shared().specs().station().name)(spec).cast(),
+                ),
                 // Station Class name
-                0x1d => (s.station_class_name)(spec, reader.read_word()?),
+                0x1d => crate::newgrf_class::add_class_name_for_mapping(
+                    grffile,
+                    GRFStringID::from_base(u32::from(reader.read_word()?)),
+                    spec.cast_const(),
+                ),
                 // Extended tile flags (replaces prop 11, 14 and 15)
                 0x1e => {
                     let tiles = usize::from(reader.read_extended_byte()?);
@@ -453,7 +458,9 @@ pub(crate) unsafe fn station_change_info(
                     (s.station_tileflags_assign)(spec, data, tiles);
                 }
                 // Badge list
-                0x1f => reader.assign_badge_list(
+                0x1f => crate::newgrf_act0::assign_badge_list(
+                    grffile,
+                    reader,
                     GrfSpecFeature::GSF_STATIONS,
                     (s.shared().specs().station().badge_list)(spec),
                 )?,
@@ -481,7 +488,7 @@ pub(crate) unsafe fn station_change_info(
 /// `IgnoreRoadStopProperty`: ignore properties for roadstops.
 fn ignore_road_stop_property(
     prop: i32,
-    reader: &mut ByteReaderRef<'_>,
+    reader: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
         0x09 | 0x0c | 0x0f | 0x11 => {
@@ -498,7 +505,7 @@ fn ignore_road_stop_property(
             reader.skip(count)?;
         }
         // Badge list
-        0x16 => reader.skip_badge_list()?,
+        0x16 => crate::newgrf_act0::skip_badge_list(reader)?,
         _ => return Ok(ChangeInfoResult::CIR_UNKNOWN),
     }
     Ok(ChangeInfoResult::CIR_SUCCESS)
@@ -510,7 +517,7 @@ pub(crate) unsafe fn road_stop_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    reader: &mut ByteReaderRef<'_>,
+    reader: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     unsafe {
         if last > crate::newgrf_roadstop::NUM_ROADSTOPS_PER_GRF {
@@ -557,9 +564,17 @@ pub(crate) unsafe fn road_stop_change_info(
                     RoadStopAvailabilityType::from_underlying(reader.read_byte()?).to_underlying(),
                 ),
                 // Road Stop Name
-                0x0a => (s.road_name)(spec, reader.read_word()?),
+                0x0a => crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
+                    GRFStringID::from_base(u32::from(reader.read_word()?)),
+                    (s.shared().specs().road_stop().name)(spec).cast(),
+                ),
                 // Road Stop Class name
-                0x0b => (s.road_class_name)(spec, reader.read_word()?),
+                0x0b => crate::newgrf_class::add_class_name_for_mapping(
+                    grffile,
+                    GRFStringID::from_base(u32::from(reader.read_word()?)),
+                    spec.cast_const(),
+                ),
                 // The draw modes
                 0x0c => (s.road_draw_mode)(
                     spec,
@@ -621,7 +636,9 @@ pub(crate) unsafe fn road_stop_change_info(
                     (s.road_clear_cost)(spec, reader.read_byte()?);
                 }
                 // Badge list
-                0x16 => reader.assign_badge_list(
+                0x16 => crate::newgrf_act0::assign_badge_list(
+                    grffile,
+                    reader,
                     GrfSpecFeature::GSF_ROADSTOPS,
                     (s.shared().specs().road_stop().badge_list)(spec),
                 )?,

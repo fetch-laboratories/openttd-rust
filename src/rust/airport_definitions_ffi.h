@@ -17,7 +17,6 @@ struct OpenTTDAirportDefinitionServices {
 	void (*airport_maintenance)(AirportSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_maintenance);
 	void (*airport_max_year)(AirportSpec *spec, int32_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_max_year);
 	void (*airport_min_year)(AirportSpec *spec, int32_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_min_year);
-	void (*airport_name)(AirportSpec *spec, uint16_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_name);
 	void (*airport_noise)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_noise);
 	void (*airport_publish)(uint8_t id, AirportSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(airport_publish);
 	void (*airport_size_x)(AirportSpec *spec, uint8_t value) noexcept OPENTTD_SERVICE_DEFAULT(airport_size_x);

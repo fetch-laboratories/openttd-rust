@@ -11,7 +11,7 @@ use crate::bitmath_func::{clr_bit8, has_bit};
 use crate::control_codes::StringControlCode;
 use crate::debug::grf_msg;
 use crate::newgrf::GrfLoadingStage;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps, cur_grffile, disable_grf};
 use crate::newgrf_text::{check_grf_lang_id, translate_ttdpatch_codes};
 use crate::strings_type::StringID;

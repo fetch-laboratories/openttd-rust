@@ -14,7 +14,7 @@ use crate::bitmath_func::{clr_bit8, has_bit};
 use crate::debug::{Bytes, grf_msg};
 use crate::gfx_type::SpriteID;
 use crate::newgrf::{ShoreReplacement, TramReplacement};
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_config::GRFConfigFlag;
 use crate::newgrf_loading::{Services, cur_gps};
 use crate::services::ByteSpan;

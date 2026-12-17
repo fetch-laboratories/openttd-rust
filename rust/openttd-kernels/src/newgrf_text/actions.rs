@@ -11,7 +11,7 @@ use crate::bitmath_func::{clr_bit8, gb, has_bit};
 use crate::debug::{Bytes, grf_msg};
 use crate::math::is_inside_mm;
 use crate::newgrf::GrfSpecFeature;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_class::{ClassIndex, ClassSpec, NewGRFClass};
 use crate::newgrf_config::{GRFConfigFlag, GRFStatus};
 use crate::newgrf_loading::{self as loading, Services, cur_grffile};

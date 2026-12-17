@@ -27,7 +27,7 @@ use crate::newgrf::{CanalFeature, GRFFileRef, GrfSpecFeature};
 use crate::newgrf_act0::handle_change_info_result;
 use crate::newgrf_airport::AirportTileSpec;
 use crate::newgrf_badge::get_badge;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_canal::water_feature;
 use crate::newgrf_commons::{CargoGRFFileProps, StandardSpriteGroup};
 use crate::newgrf_generic::add_generic_callback;

@@ -27,7 +27,6 @@ struct OpenTTDHouseDefinitionServices {
 	void (*set_acceptance)(const HouseSpec *spec, uint8_t index, uint8_t amount) noexcept OPENTTD_SERVICE_DEFAULT(set_acceptance);
 	void (*set_colour)(const HouseSpec *spec, uint8_t index, uint8_t colour) noexcept OPENTTD_SERVICE_DEFAULT(set_colour);
 	uint64_t (*watched)(const HouseSpec *spec) noexcept OPENTTD_SERVICE_DEFAULT(watched);
-	void (*map_string)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(map_string);
 	void (*set_animation)(const HouseSpec *spec, uint8_t frames, AnimationStatus status) noexcept OPENTTD_SERVICE_DEFAULT(set_animation);
 	void (*resize_specs)(size_t count) noexcept OPENTTD_SERVICE_DEFAULT(resize_specs);
 	void (*move_spec)(const HouseSpec *spec, uint16_t id) noexcept OPENTTD_SERVICE_DEFAULT(move_spec);

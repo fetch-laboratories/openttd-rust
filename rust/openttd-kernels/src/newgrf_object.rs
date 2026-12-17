@@ -59,7 +59,7 @@ pub const OBJECT_SIZE_1X1: u8 = 0x11;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ObjectFlags(u16);
-crate::strong_typedef_type::impl_base!(ObjectFlags, u16; #[cfg(test)] from_base);
+crate::strong_typedef_type::impl_base!(ObjectFlags, u16);
 
 impl ObjectFlags {
     /// Native `EnumBitSet(Tenum value)`: the set holding one element.

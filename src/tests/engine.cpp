@@ -24,7 +24,6 @@
 #include "../rail.h"
 #include "../road.h"
 #include "../core/backup_type.hpp"
-#include "../rust/newgrf_translation_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../rust/vehicle_services_table.h"
 #include "../rust/newgrf_spritegroup_table.h"

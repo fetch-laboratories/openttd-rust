@@ -11,7 +11,7 @@ use crate::control_codes::StringControlCode;
 use crate::debug::{Bytes, grf_msg};
 use crate::game_state::GameState;
 use crate::newgrf::GRFFileRef;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{self, Services};
 use crate::newgrf_text::{AddGRFString, add_grf_string, translate_ttdpatch_codes};
 use crate::newgrf_text_type::GRFStringID;

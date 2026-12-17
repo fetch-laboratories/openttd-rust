@@ -23,8 +23,3 @@
 #include "../safeguards.h"
 
 #include "../rust/newgrf_act2_services.inc"
-
-void MapSpriteMappingRecolour(PalSpriteID *sprite)
-{
-	openttd_rust_action2_recolour(&GetRustAction2Services(), sprite);
-}

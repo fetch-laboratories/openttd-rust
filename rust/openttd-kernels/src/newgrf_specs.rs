@@ -10,9 +10,14 @@
 //! native and live for each synchronous call; every table is process-lifetime.
 use crate::house::HouseSpec;
 use crate::newgrf_animation_type::AnimationStatus;
-use crate::newgrf_bytereader::BadgeList;
 use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
 use crate::{newgrf_airport::AirportTileSpec, objects::ObjectSpec};
+
+/// C++ `std::vector<BadgeID>`, a spec's `badges`.
+#[repr(C)]
+pub struct BadgeList {
+    _opaque: [u8; 0],
+}
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -297,6 +302,7 @@ crate::abi::layouts! {
     "OpenTTDObjectSpecAnimated" ["probe"] => AnimatedServices<ObjectSpec> { callback_mask, frames, speed, status };
     "OpenTTDRoadStopSpecAnimated" ["probe"] => AnimatedServices<RoadSpec> { callback_mask, frames, speed, status };
     "OpenTTDStationSpecAnimated" ["probe"] => AnimatedServices<RailSpec> { callback_mask, frames, speed, status };
+    "OpenTTDObjectSpecAnimation" ["probe"] => AnimationServices<ObjectSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDAirportTileSpecAnimation" ["probe"] => AnimationServices<AirportTileSpec, u8> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDRoadStopSpecAnimation" ["probe"] => AnimationServices<RoadSpec, u16> { set_frames, set_speed, set_status, set_triggers };
     "OpenTTDStationSpecAnimation" ["probe"] => AnimationServices<RailSpec, u16> { set_frames, set_speed, set_status, set_triggers };

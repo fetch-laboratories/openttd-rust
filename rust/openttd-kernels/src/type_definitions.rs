@@ -9,7 +9,7 @@
 use crate::debug::grf_msg;
 use crate::engine_type::VehicleAccelerationModel;
 use crate::newgrf::{GRFFileRef, GrfSpecFeature};
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_text_type::GRFStringID;
 use crate::rail::RailTypeFlags;
@@ -23,7 +23,7 @@ use crate::type_registry::{
 };
 
 /// `GRFStringID{buf.ReadWord()}`.
-fn grf_string_id(buf: &mut ByteReaderRef<'_>) -> Result<GRFStringID, OTTDByteReaderSignal> {
+fn grf_string_id(buf: &mut ByteReader) -> Result<GRFStringID, OTTDByteReaderSignal> {
     Ok(GRFStringID::from_base(u32::from(buf.read_word()?)))
 }
 
@@ -41,13 +41,15 @@ pub(crate) fn rail_type_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
     let s = services();
     let rail = s.rail();
-    let add_string_for_mapping = s.shared().add_string_for_mapping;
+    let add_string_for_mapping = |source, target| {
+        crate::newgrf_stringmapping::add_string_for_mapping(grffile, source, target);
+    };
     let type_map = grffile.railtype_map();
 
     if last as usize > type_map.size() {
@@ -178,13 +180,12 @@ pub(crate) fn rail_type_change_info(
             }
 
             // Badge list
-            0x1E => {
-                // SAFETY: The type's badge list is live and nothing else reaches it during
-                // the read.
-                unsafe {
-                    buf.assign_badge_list(GrfSpecFeature::GSF_RAILTYPES, (rail.badges)(rti))?;
-                };
-            }
+            0x1E => crate::newgrf_act0::assign_badge_list(
+                grffile,
+                buf,
+                GrfSpecFeature::GSF_RAILTYPES,
+                (rail.badges)(rti),
+            )?,
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -200,7 +201,7 @@ pub(crate) fn rail_type_reserve_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
@@ -299,7 +300,7 @@ pub(crate) fn rail_type_reserve_info(
             }
 
             // Badge list
-            0x1E => buf.skip_badge_list()?,
+            0x1E => crate::newgrf_act0::skip_badge_list(buf)?,
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -322,14 +323,16 @@ pub(crate) fn road_type_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
     rtt: RoadTramType,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
     let s = services();
     let road = s.road();
-    let add_string_for_mapping = s.shared().add_string_for_mapping;
+    let add_string_for_mapping = |source, target| {
+        crate::newgrf_stringmapping::add_string_for_mapping(grffile, source, target);
+    };
     let type_map = if rtt == RoadTramType::RTT_TRAM {
         grffile.tramtype_map()
     } else {
@@ -451,13 +454,12 @@ pub(crate) fn road_type_change_info(
             }
 
             // Badge list
-            0x1E => {
-                // SAFETY: The type's badge list is live and nothing else reaches it during
-                // the read.
-                unsafe {
-                    buf.assign_badge_list(GrfSpecFeature::GSF_ROADTYPES, (road.badges)(rti))?;
-                };
-            }
+            0x1E => crate::newgrf_act0::assign_badge_list(
+                grffile,
+                buf,
+                GrfSpecFeature::GSF_ROADTYPES,
+                (road.badges)(rti),
+            )?,
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -473,7 +475,7 @@ pub(crate) fn road_type_reserve_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
     rtt: RoadTramType,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
@@ -579,7 +581,7 @@ pub(crate) fn road_type_reserve_info(
             }
 
             // Badge list
-            0x1E => buf.skip_badge_list()?,
+            0x1E => crate::newgrf_act0::skip_badge_list(buf)?,
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -592,7 +594,7 @@ pub(crate) fn road_type_reserve_info(
 mod tests {
     use super::*;
     use crate::newgrf::GRFFile;
-    use crate::newgrf_bytereader::{ByteReader, NativeByteReader, Services as ReaderServices};
+    use crate::newgrf_bytereader::ByteReader;
     use crate::rail::RailTypeInfo;
     use crate::road::RoadTypeInfo;
     use crate::services::Services as Shared;
@@ -629,13 +631,24 @@ mod tests {
     fn record(member: &'static str, value: u64) {
         STORES.with(|s| s.borrow_mut().push((member, value)));
     }
-    /// The fake address of the `StringID` member `STRINGS[code]`.
+    /// The stand-in `StringID` members, `STRINGS[code]` at index `code`.
+    static MEMBERS: crate::game_state::GameState<[StringID; 7]> =
+        crate::game_state::GameState::new([StringID::from_base(0); 7]);
+
+    /// The address of the stand-in `StringID` member `STRINGS[code]`.
     fn string(code: usize) -> *mut StringID {
-        ptr::without_provenance_mut(code)
+        MEMBERS.get().cast::<StringID>().wrapping_add(code)
     }
 
-    extern "C" fn add_string_for_mapping(source: GRFStringID, target: *mut StringID) {
-        record(STRINGS[target.addr()], u64::from(source.base()));
+    /// Record each string mapping the body added, by its member, and empty the list.
+    fn record_mappings() {
+        for (source, target) in crate::newgrf_stringmapping::tests::take_targets() {
+            let code = (target.addr() - string(0).addr()) / std::mem::size_of::<StringID>();
+            record(STRINGS[code], u64::from(source.base()));
+        }
+    }
+    extern "C" fn grf_file_id(_: *const c_void) -> u32 {
+        0
     }
     extern "C" fn grf_file_version(_: *const c_void) -> u8 {
         VERSION.with(Cell::get)
@@ -714,68 +727,6 @@ mod tests {
         string(6)
     }
 
-    #[allow(unsafe_code, reason = "the test reader's cursor")]
-    unsafe extern "C" fn read_byte(reader: *mut NativeByteReader, out: *mut u8) -> bool {
-        // SAFETY: The test's reader is a live cursor and `out` its caller's local.
-        unsafe {
-            (*reader.cast::<ByteReader>())
-                .read_byte()
-                .map(|v| out.write(v))
-                .is_ok()
-        }
-    }
-    #[allow(unsafe_code, reason = "the test reader's cursor")]
-    unsafe extern "C" fn read_word(reader: *mut NativeByteReader, out: *mut u16) -> bool {
-        // SAFETY: As for `read_byte`.
-        unsafe {
-            (*reader.cast::<ByteReader>())
-                .read_word()
-                .map(|v| out.write(v))
-                .is_ok()
-        }
-    }
-    #[allow(unsafe_code, reason = "the test reader's cursor")]
-    unsafe extern "C" fn read_dword(reader: *mut NativeByteReader, out: *mut u32) -> bool {
-        // SAFETY: As for `read_byte`.
-        unsafe {
-            (*reader.cast::<ByteReader>())
-                .read_dword()
-                .map(|v| out.write(v))
-                .is_ok()
-        }
-    }
-    #[allow(unsafe_code, reason = "a stub no row reaches")]
-    unsafe extern "C" fn unreachable_reader<A, B>(_: A, _: B) -> bool {
-        unreachable!("unexpected reader service")
-    }
-    #[allow(unsafe_code, reason = "a stub no row reaches")]
-    unsafe extern "C" fn unreachable_reader3<A, B, C>(_: A, _: B, _: C) -> bool {
-        unreachable!("unexpected reader service")
-    }
-
-    #[allow(unsafe_code, reason = "a stub no row reaches")]
-    unsafe extern "C" fn assign_badges(
-        _: *mut crate::newgrf_bytereader::BadgeList,
-        _: *const u32,
-        _: usize,
-    ) {
-        unreachable!("unexpected badge assignment")
-    }
-    #[allow(unsafe_code, reason = "a stub no row reaches")]
-    unsafe extern "C" fn read_badge_ids(
-        _: *mut NativeByteReader,
-        _: u8,
-        _: u16,
-        _: *mut u32,
-        _: *mut usize,
-    ) -> bool {
-        unreachable!("unexpected badge read")
-    }
-    #[allow(unsafe_code, reason = "a stub no row reaches")]
-    unsafe extern "C" fn skip_badges(_: *mut NativeByteReader) -> bool {
-        unreachable!("unexpected badge skip")
-    }
-
     /// Install the recording registry, then run `body` over `bytes` for one property of type
     /// 1 at file ID 0, returning the result, the stores and whether every byte was read.
     #[allow(unsafe_code, reason = "the test's reader and stand-in file")]
@@ -784,13 +735,13 @@ mod tests {
         bytes: &[u8],
         body: impl FnOnce(
             GRFFileRef<'_>,
-            &mut ByteReaderRef<'_>,
+            &mut ByteReader,
         ) -> Result<ChangeInfoResult, OTTDByteReaderSignal>,
     ) -> (ChangeInfoResult, Vec<Store>, bool) {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             rail_type_label,
-            add_string_for_mapping,
+            grf_file_id,
             grf_file_railtype_map,
             grf_file_roadtype_map,
             grf_file_version,
@@ -822,31 +773,17 @@ mod tests {
         let s: *const Services = Box::leak(Box::new(crate::type_registry::test_services(
             rail, road, shared,
         )));
-        let reads = ReaderServices {
-            construct: crate::test_tables::unreachable3,
-            has_data: unreachable_reader,
-            peek_dword: unreachable_reader,
-            read_bytes: unreachable_reader3,
-            read_byte,
-            read_word,
-            read_dword,
-            skip: unreachable_reader,
-            assign_badges,
-            read_badge_ids,
-            skip_badges,
-        };
         VERSION.with(|v| v.set(version));
         STORES.with(|s| s.borrow_mut().clear());
         let saved = exchange_services(s);
         // SAFETY: `bytes` outlives the reader and is not written.
-        let mut cursor = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
-        // SAFETY: The cursor and table outlive the reader, and the file is stand-in storage
-        // only the stubs above receive.
-        let mut reader = unsafe { ByteReaderRef::new((&raw mut cursor).cast(), &reads) };
+        let mut reader = unsafe { ByteReader::new(bytes.as_ptr(), bytes.len()) };
+        // SAFETY: The file is stand-in storage only the stubs above receive.
         let file = unsafe { GRFFileRef::of(shared, ptr::dangling::<GRFFile>()) };
         let result = body(file, &mut reader).expect("every row reads its whole property");
+        record_mappings();
         exchange_services(saved);
-        (result, STORES.with(RefCell::take), cursor.remaining() == 0)
+        (result, STORES.with(RefCell::take), reader.remaining() == 0)
     }
 
     /// The rail properties the scenario's files do not set, or set to one value: each string

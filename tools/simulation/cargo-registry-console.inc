@@ -5,7 +5,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /* Native loaders remain compiled unchanged so fixtures exercise their real publication phases. */
 #include "newgrf.cpp"
+#ifndef WITH_RUST
+/* The reference's CargoReserveInfo, which the candidate runs in Rust. */
 #include "newgrf/newgrf_act0_cargo.cpp"
+#endif
+#include "change-info-fixture.hpp"
 #include "economy_func.h"
 #include "newgrf_profiling.h"
 
@@ -62,27 +66,25 @@ static bool CargoRegistryScenario(std::span<std::string_view> args)
 		BuildCargoLabelMap(); CARGO_REQUIRE(GetCargoTypeByLabel(CargoLabel{}) == INVALID_CARGO && GetCargoTypeByLabel(CT_INVALID) == INVALID_CARGO);
 		/* Use the real Action0 handler, including rebuilding before fallback installation. */
 		std::array<uint8_t, 4> label{'T', 'E', 'S', 'T'};
-		ByteReader label_reader(label.data(), label.size());
-		CARGO_REQUIRE(CargoReserveInfo(23, 24, 0x17, label_reader) == CIR_SUCCESS);
+		CARGO_REQUIRE(ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 23, 24, 0x17, label).result == CIR_SUCCESS);
 		CARGO_REQUIRE(file.cargo_list_is_fallback && file.cargo_list.size() >= 24 && file.cargo_list[23] == CargoLabel{0x54455354});
-		std::array<uint8_t, 1> bitnum{22}; ByteReader bit_reader(bitnum.data(), bitnum.size());
-		CARGO_REQUIRE(CargoReserveInfo(23, 24, 0x08, bit_reader) == CIR_SUCCESS);
+		std::array<uint8_t, 1> bitnum{22};
+		CARGO_REQUIRE(ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 23, 24, 0x08, bitnum).result == CIR_SUCCESS);
 		CARGO_REQUIRE(GetCargoTypeByLabel(CargoLabel{0x54455354}) == 23 && HasBit(_cargo_mask, 23));
 		for (uint8_t version : {6, 7, 8}) {
 			file.grf_version = version;
 			CARGO_REQUIRE(GetCargoTranslation(23, &file, false) == 23 && GetCargoTranslation(23, &file, true) == 23);
 		}
-		std::array<uint8_t, 1> disabled{INVALID_CARGO_BITNUM}; ByteReader disable_reader(disabled.data(), disabled.size());
-		CargoReserveInfo(23, 24, 0x08, disable_reader);
+		std::array<uint8_t, 1> disabled{INVALID_CARGO_BITNUM};
+		ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 23, 24, 0x08, disabled);
 		CARGO_REQUIRE(!HasBit(_cargo_mask, 23) && GetCargoTypeByLabel(CargoLabel{0x54455354}) == INVALID_CARGO && CargoSpec::Get(23)->grffile == &file);
-		ByteReader enable_reader(bitnum.data(), bitnum.size()); CargoReserveInfo(23, 24, 0x08, enable_reader);
+		ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 23, 24, 0x08, bitnum);
 		CARGO_REQUIRE(HasBit(_cargo_mask, 23) && GetCargoTranslation(23, &file) == 23);
-		std::array<uint8_t, 5> partial{'P', 'A', 'R', 'T', 0}; ByteReader partial_reader(partial.data(), partial.size());
-		bool truncated = false;
-		try { CargoReserveInfo(25, 27, 0x17, partial_reader); } catch (const OTTDByteReaderSignal &) { truncated = true; }
+		std::array<uint8_t, 5> partial{'P', 'A', 'R', 'T', 0};
+		const bool truncated = ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 25, 27, 0x17, partial).bounds;
 		CARGO_REQUIRE(truncated && CargoSpec::Get(25)->label == CargoLabel{0x50415254} && CargoSpec::Get(26)->label == CargoLabel{} && file.cargo_list[25] == CargoLabel{0x50415254});
-		std::array<uint8_t, 4> wide{'W', 'I', 'D', 'E'}; ByteReader wide_reader(wide.data(), wide.size());
-		CargoReserveInfo(40, 41, 0x17, wide_reader);
+		std::array<uint8_t, 4> wide{'W', 'I', 'D', 'E'};
+		ChangeInfoFixture<GSF_CARGOES>(GLS_RESERVE, 40, 41, 0x17, wide);
 		CARGO_REQUIRE(file.cargo_list.size() == 41 && file.cargo_list[40] == CargoLabel{0x57494445});
 		file.cargo_list.assign(300, CT_INVALID); file.cargo_list[257] = original.label; file.cargo_list[258] = original.label;
 		file.cargo_list_is_fallback = false; file.grf_version = 8;

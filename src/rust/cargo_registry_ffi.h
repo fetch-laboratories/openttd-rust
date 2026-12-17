@@ -19,7 +19,6 @@ uint64_t *openttd_rust_standard_cargo_mask();
 uint8_t *openttd_rust_cargo_reverse();
 void openttd_rust_cargo_setup(const OpenTTDCargoRegistryServices *, uint8_t);
 void openttd_rust_cargo_labels_rebuild();
-void openttd_rust_cargo_bitnum_changed(const CargoSpec *, uint8_t, const GRFFile *);
 uint8_t openttd_rust_cargo_is_default_abi(uint8_t);
 extern "C++" inline bool openttd_rust_cargo_is_default(uint8_t a0) { return openttd_rust_cargo_is_default_abi(a0) != 0; }
 OpenTTDCargoLabels openttd_rust_cargo_climate_labels();
@@ -27,7 +26,6 @@ void openttd_rust_cargo_sort(const OpenTTDCargoRegistryServices *);
 void openttd_rust_cargo_finalise();
 uint8_t openttd_rust_cargo_translate(uint8_t, const GRFFile *, bool);
 void openttd_rust_cargo_build_inverse(const GRFFile *);
-void openttd_rust_cargo_fallback(const GRFFile *, uint32_t, uint32_t, uint32_t);
 uint32_t openttd_rust_cargo_custom_sprite(const CargoSpec *);
 uint16_t openttd_rust_cargo_callback(uint16_t, uint32_t, uint32_t, const CargoSpec *, int32_t *, size_t);
 }

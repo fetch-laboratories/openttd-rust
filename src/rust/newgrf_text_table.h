@@ -12,7 +12,6 @@ struct OpenTTDGrfTextServices {
 	uint8_t (*num_cases)() noexcept OPENTTD_SERVICE_DEFAULT(num_cases);
 	uint8_t (*num_genders)() noexcept OPENTTD_SERVICE_DEFAULT(num_genders);
 	int32_t (*plural_form)(const LanguageMap *) noexcept OPENTTD_SERVICE_DEFAULT(plural_form);
-	uint32_t (*ttdp_string_id_to_ottd_string_id_mapping)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(ttdp_string_id_to_ottd_string_id_mapping);
 };
 const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept;
 struct OpenTTDSharedServices;
@@ -20,7 +19,7 @@ extern "C" {
 void openttd_rust_grf_text_translate(const OpenTTDGrfTextServices *, uint32_t, uint8_t, bool, const uint8_t *, size_t, uint32_t, void *, void (*)(void *, const uint8_t *, size_t) noexcept);
 uint32_t openttd_rust_grf_text_add(const OpenTTDGrfTextServices *, uint32_t, uint32_t, uint8_t, bool, bool, const uint8_t *, size_t, uint32_t);
 uint32_t openttd_rust_grf_text_id(uint32_t, uint32_t);
-uint32_t openttd_rust_grf_text_map(const OpenTTDGrfTextServices *, uint32_t, uint32_t);
+uint32_t openttd_rust_grf_text_map(uint32_t, uint32_t);
 OpenTTDByteSpan openttd_rust_grf_text_get(const OpenTTDSharedServices *, size_t, uint32_t *);
 size_t openttd_rust_grf_text_select(const GRFText *, size_t, size_t);
 void openttd_rust_grf_text_set_language(uint8_t);

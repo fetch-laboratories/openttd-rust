@@ -13,7 +13,7 @@ pub(crate) struct NewGRFSpriteLayout {
 }
 /// `PalSpriteID` (`gfx_type.h`), opaque.
 #[repr(C)]
-pub(crate) struct PalSpriteID {
+pub struct PalSpriteID {
     _opaque: [u8; 0],
 }
 /// The native facade's call-local `std::vector<DrawTileSeqStruct>`, which has no name in the

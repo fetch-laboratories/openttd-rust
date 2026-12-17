@@ -34,7 +34,7 @@ use crate::game_state::GameState;
 use crate::landscape_type::{LandscapeType, LandscapeTypes};
 use crate::livery::LiveryScheme;
 use crate::newgrf::{GRFFile, GRFFileRef, GrfSpecFeature, INVALID_GRFID, get_active_cargo_label};
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::{CALLBACK_FAILED, CallbackID, VehicleCallbackMask};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
@@ -741,7 +741,7 @@ pub(crate) fn is_valid_newgrf_image_index(
 pub(crate) fn common_vehicle_change_info(
     ei: EngineInfoRef,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     match prop {
         // Introduction date

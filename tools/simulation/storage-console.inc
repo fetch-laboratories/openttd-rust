@@ -15,6 +15,18 @@
 /* Executable native parsed groups, rebuilt for both initial and post-load runs.
  * The normal resolver methods provide results and storage effects; neither
  * implementation is replaced by a tracing evaluator. */
+#ifdef WITH_RUST
+#include "rust/newgrf_global_ffi.h"
+#endif
+/** `GetGlobalVariable`: the reference's own body, the candidate's through its Rust export. */
+static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
+{
+#ifdef WITH_RUST
+	return openttd_rust_global_variable(&GetRustGlobalVariableServices(), param, value, grffile);
+#else
+	return GetGlobalVariable(param, value, grffile);
+#endif
+}
 static void CommonAction2(Industry *industry, GRFFile &grf)
 {
 	auto Require = [](bool good, const std::source_location line = std::source_location::current()) { if (!good) { fmt::print(stderr, "STORAGE assertion {}\n", line.line()); std::abort(); } };
@@ -169,7 +181,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 				Backup<TimerGameCalendar::Year> current_year(TimerGameCalendar::year, TimerGameCalendar::Year{year});
 				Backup<TimerGameCalendar::Date> date(TimerGameCalendar::date, TimerGameCalendar::ConvertYMDToDate(TimerGameCalendar::Year{year}, 1, 28));
 				for (uint8_t variable : {0x00, 0x01, 0x02, 0x03, 0x06, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F, 0x11, 0x12, 0x1A, 0x1B, 0x1D, 0x1E, 0x20, 0x22, 0x23, 0x24}) {
-					uint32_t value = 0; Require(GetGlobalVariable(variable, &value, &grf));
+					uint32_t value = 0; Require(StorageGlobalVariable(variable, &value, &grf));
 					arithmetic->size = DSG_SIZE_DWORD; arithmetic->adjusts = {Adjust(variable)}; base.root_spritegroup = arithmetic;
 					Require(base.ResolveCallback({}) == (value & 0x7FFF) && base.last_value == value);
 					digest = digest * 31337 + value;
@@ -180,9 +192,9 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 		}
 	}
 	_grfconfig.pop_back();
-	uint32_t version; Require(GetGlobalVariable(0x21, &version, &grf) && version == _openttd_newgrf_version);
+	uint32_t version; Require(StorageGlobalVariable(0x21, &version, &grf) && version == _openttd_newgrf_version);
 	arithmetic->adjusts = {Adjust(0x21)}; Require(base.ResolveCallback({}) == (version & 0x7FFF) && base.last_value == version);
-	uint32_t unknown = 417; Require(!GetGlobalVariable(0xFF, &unknown, &grf) && unknown == 417);
+	uint32_t unknown = 417; Require(!StorageGlobalVariable(0xFF, &unknown, &grf) && unknown == 417);
 	for (uint i = 0; i < saved.size(); ++i) industry->psa->StoreValue(i, saved[i]);
 	ro.SetRegister(0x100, saved_register100);
 	maglev_cost.Restore(); mono_cost.Restore(); electric_cost.Restore(); normal_cost.Restore(); random_bits.Restore();

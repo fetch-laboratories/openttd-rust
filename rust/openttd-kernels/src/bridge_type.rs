@@ -15,6 +15,7 @@ pub type BridgeType = u32;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BridgePieces(u8);
+crate::enum_type::impl_underlying!(BridgePieces, u8; to_underlying);
 
 #[allow(
     dead_code,
@@ -38,3 +39,6 @@ impl BridgePieces {
     /// `NUM_BRIDGE_PIECES`.
     pub const NUM_BRIDGE_PIECES: Self = Self(7);
 }
+
+/// `NUM_BRIDGE_MIDDLE_PIECES`: the number of bridge middle pieces, which excludes the head.
+pub const NUM_BRIDGE_MIDDLE_PIECES: u32 = BridgePieces::NUM_BRIDGE_PIECES.0 as u32 - 1;

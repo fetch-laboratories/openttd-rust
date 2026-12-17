@@ -4,7 +4,6 @@
 #include "station_definitions_ffi.h"
 #include "../newgrf_station.h"
 #include "../newgrf_roadstop.h"
-#include "../newgrf/newgrf_stringmapping.h"
 #include "services_newgrf.h"
 #include "services_station.h"
 #include "../safeguards.h"
@@ -17,15 +16,11 @@ const OpenTTDStationDefinitionServices &GetStationDefinitionServices() noexcept
 		.sequence_destroy = [](OpenTTDStationSequence *sequence) noexcept { sequence->~OpenTTDStationSequence(); },
 		.shared = &GetRustSharedServices(),
 		.station_class = [](StationSpec *spec, uint16_t value) noexcept -> void { spec->class_index = static_cast<StationClassID>(value); },
-		.station_name = RustSpecRegisterName<StationSpec>,
-		.station_class_name = RustSpecRegisterClassName<StationSpec, openttd_rust_station_class_set_name>,
 		.station_cargo_triggers = [](StationSpec *spec, CargoTypes value) noexcept -> void { spec->cargo_triggers = value; },
 		.station_callback_mask = [](StationSpec *spec, uint8_t value) noexcept -> void { spec->callback_mask = static_cast<StationCallbackMasks>(value); },
 		.station_flags = [](StationSpec *spec, uint8_t value) noexcept -> void { spec->flags = StationSpecFlags{static_cast<uint8_t>(value)}; },
 		.station_set_group = RustSpecSetCargoGroup<StationSpec>,
 		.road_class = [](RoadStopSpec *spec, uint16_t value) noexcept -> void { spec->class_index = static_cast<RoadStopClassID>(value); },
-		.road_name = RustSpecRegisterName<RoadStopSpec>,
-		.road_class_name = RustSpecRegisterClassName<RoadStopSpec, openttd_rust_roadstop_class_set_name>,
 		.road_cargo_triggers = [](RoadStopSpec *spec, CargoTypes value) noexcept -> void { spec->cargo_triggers = value; },
 		.road_callback_mask = [](RoadStopSpec *spec, uint8_t value) noexcept -> void { spec->callback_mask = static_cast<RoadStopCallbackMasks>(value); },
 		.road_flags = [](RoadStopSpec *spec, uint32_t value) noexcept -> void { spec->flags = RoadStopSpecFlags{static_cast<uint8_t>(value)}; },
