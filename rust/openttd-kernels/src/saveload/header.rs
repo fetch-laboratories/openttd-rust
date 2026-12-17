@@ -11,8 +11,9 @@
 //! call builds its local vector, and moved into its handler's `load_description` only once
 //! complete, as the original assigns the vector the recursive call returns. The caller's
 //! `key` is a native `std::string` the header's field names are read into. A Rust table's
-//! result is a `Vec` of Rust entries and its key a `Vec<u8>`; its only native calls are the
-//! capacity check of `std::string::resize` and the frames of the codec's reader.
+//! result is a `Vec` of Rust entries and its key a `Vec<u8>`; its native calls are the
+//! capacity check of `std::string::resize`, the frames of the codec's reader and the debug
+//! output for an unknown field.
 
 #![deny(unsafe_code)]
 use super::descriptor::{
