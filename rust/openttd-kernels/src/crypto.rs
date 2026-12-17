@@ -136,10 +136,20 @@ impl Drop for Aead {
 impl Aead {
     /// `crypto_aead_init_x`.
     pub(crate) fn new(key: &[u8; 32], nonce: &[u8; 24]) -> Self {
-        let mut subkey = hchacha::<R20>(key.into(), nonce[..16].try_into().unwrap());
+        let mut subkey = hchacha::<R20>(
+            key.into(),
+            nonce[..16]
+                .try_into()
+                .expect("first 16 bytes of 24-byte nonce fit in [u8; 16]"),
+        );
         let result = Self {
-            key: subkey.as_slice().try_into().unwrap(),
-            nonce: nonce[16..].try_into().unwrap(),
+            key: subkey
+                .as_slice()
+                .try_into()
+                .expect("HChaCha20 subkey is 32 bytes"),
+            nonce: nonce[16..]
+                .try_into()
+                .expect("last 8 bytes of 24-byte nonce fit in [u8; 8]"),
         };
         subkey.zeroize();
         result
@@ -153,7 +163,7 @@ impl Aead {
     }
 
     fn tag(key: &[u8], ad: &[u8], text: &[u8]) -> [u8; 16] {
-        let mut poly = Poly1305::new(key.try_into().unwrap());
+        let mut poly = Poly1305::new(key.try_into().expect("Poly1305 key slice is 32 bytes"));
         poly.update_padded(ad);
         poly.update_padded(text);
         let mut sizes = [0; 16];
@@ -191,11 +201,18 @@ pub(crate) fn ed25519_check(signature: &[u8; 64], public: &[u8; 32], message: &[
     let Some(a) = CompressedEdwardsY(*public).decompress() else {
         return false;
     };
-    let Some(r) = CompressedEdwardsY(signature[..32].try_into().unwrap()).decompress() else {
+    let Some(r) = CompressedEdwardsY(
+        signature[..32]
+            .try_into()
+            .expect("first 32 bytes of 64-byte signature fit in [u8; 32]"),
+    )
+    .decompress() else {
         return false;
     };
     let Some(s) = Option::<Scalar>::from(Scalar::from_canonical_bytes(
-        signature[32..].try_into().unwrap(),
+        signature[32..]
+            .try_into()
+            .expect("last 32 bytes of 64-byte signature fit in [u8; 32]"),
     )) else {
         return false;
     };

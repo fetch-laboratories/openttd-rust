@@ -497,10 +497,8 @@ fn snapshot() -> Vec<String> {
         .enumerate()
     {
         // SAFETY: The fixture's live company statistics owners, borrowed for the copy only.
-        out.push(format!(
-            "company {i} {}",
-            statistics(unsafe { &*stats.cast::<Stats>() })
-        ));
+        let stats = unsafe { &*stats.cast::<Stats>() };
+        out.push(format!("company {i} {}", statistics(stats)));
     }
     out.push(format!("renewals {:?}", RENEWALS.get()));
     for (i, slot) in POOL.with_borrow(Vec::clone).into_iter().enumerate() {

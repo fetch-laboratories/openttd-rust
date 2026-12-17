@@ -670,7 +670,8 @@ impl crate::vehicle::VehicleRef {
     /// `Vehicle::First`: get the first vehicle of this vehicle chain.
     pub(crate) fn first(self) -> Self {
         // The original dereferences `this->first` unchecked; every live record has one.
-        self.first_link().unwrap()
+        self.first_link()
+            .expect("live vehicle record has a first link")
     }
     /// `Vehicle::First` as stored: the `first` link, `None` where a broken cache holds null.
     pub(crate) fn first_link(self) -> Option<Self> {
@@ -795,7 +796,7 @@ impl crate::vehicle::VehicleRef {
         while v.is_articulated_part() {
             // The original dereferences `Previous()` unchecked; an articulated part
             // always follows its engine.
-            v = v.previous().unwrap();
+            v = v.previous().expect("articulated part follows an engine");
         }
         v
     }
@@ -804,7 +805,9 @@ impl crate::vehicle::VehicleRef {
         let mut v = self;
         while v.has_articulated_part() {
             // `HasArticulatedPart()` has just found `Next()`.
-            v = v.get_next_articulated_part().unwrap();
+            v = v
+                .get_next_articulated_part()
+                .expect("has_articulated_part guarantees a next part");
         }
         v
     }
@@ -814,7 +817,9 @@ impl crate::vehicle::VehicleRef {
         let mut v = self;
         while v.has_articulated_part() {
             // `HasArticulatedPart()` has just found `Next()`.
-            v = v.get_next_articulated_part().unwrap();
+            v = v
+                .get_next_articulated_part()
+                .expect("has_articulated_part guarantees a next part");
         }
 
         // v now contains the last articulated part in the engine.

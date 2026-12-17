@@ -114,8 +114,8 @@ impl GrfMiscBits {
 }
 impl std::ops::BitAnd for GrfMiscBits {
     type Output = Self;
-    fn bitand(self, other: Self) -> Self {
-        Self(self.0 & other.0)
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
     }
 }
 /// `ShoreReplacement`.
@@ -268,7 +268,8 @@ impl<'a> GRFFileRef<'a> {
         // A null file is a broken caller contract, as the native dereference would be.
         Self {
             shared,
-            grffile: NonNull::new(grffile.cast_mut()).unwrap(),
+            grffile: NonNull::new(grffile.cast_mut())
+                .expect("caller contract requires non-null GRFFile"),
         }
     }
 
@@ -810,7 +811,7 @@ pub(crate) fn get_global_variable(
 ) -> Option<u32> {
     let shared = s.shared();
     // The cases that dereference the file take it as the original does.
-    let file = || grffile.unwrap();
+    let file = || grffile.expect("global variable requires active GRFFile");
     let value = match param {
         // current date
         0x00 => std::cmp::max(

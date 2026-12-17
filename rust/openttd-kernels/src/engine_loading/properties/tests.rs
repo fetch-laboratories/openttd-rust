@@ -11,7 +11,6 @@ use crate::engine::records::{
 use crate::engine_loading::tests::{FILE, Settings, engine, fixture, lock};
 use crate::engine_loading::{GTED, LIST_ORDER_CHANGES, clear_mapping, resize_gted};
 use crate::newgrf::GRFFile;
-use crate::newgrf_bytereader::ByteReader;
 use std::sync::Mutex;
 
 /// An original engine of `type`, with the record of that variant, defined by the stand-in
@@ -121,7 +120,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
                 (*g).defaultcargo_grf = std::ptr::null();
             }
             let (result, remaining) = run(s, rail_vehicle_change_info, prop, bytes);
-            assert!(result.is_err());
+            result.unwrap_err();
             assert_eq!(remaining, 0);
             let counted = !bytes.is_empty();
             // SAFETY: The module's contract.
@@ -149,7 +148,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     // SAFETY: The module's contract.
     unsafe { (*g).defaultcargo_grf = std::ptr::null() };
     let (result, _) = run(s, rail_vehicle_change_info, 0x15, &[]);
-    assert!(result.is_err());
+    result.unwrap_err();
     // SAFETY: The module's contract.
     assert_eq!(unsafe { (*g).defaultcargo_grf }, file);
 
@@ -157,7 +156,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
         // SAFETY: The module's contract.
         unsafe { (*g).railtypelabels = vec![RailTypeLabel::RAILTYPE_LABEL_RAIL] };
         let (result, remaining) = run(s, rail_vehicle_change_info, 0x34, bytes);
-        assert!(result.is_err());
+        result.unwrap_err();
         assert_eq!(remaining, 0);
         // SAFETY: The module's contract.
         assert_eq!(
@@ -167,7 +166,7 @@ fn a_failed_read_leaves_what_its_case_stored_before_it() {
     }
 
     let (result, remaining) = run(s, rail_vehicle_change_info, 0x1A, &[0xFF, 1]);
-    assert!(result.is_err());
+    result.unwrap_err();
     assert_eq!(remaining, 1);
     // SAFETY: The test holds the lock.
     assert!(unsafe { (*LIST_ORDER_CHANGES.get()).is_empty() });

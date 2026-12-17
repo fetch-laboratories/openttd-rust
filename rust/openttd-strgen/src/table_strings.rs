@@ -5,10 +5,12 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The source of `openttd-kernels`' `table::strings`, the Rust counterpart of what
-//! `HeaderFileWriter::WriteStringID` writes to `table/strings.h`. The build script writes
-//! [`write`]'s text unchanged, and the build check reads the same text back with [`read`], so the
-//! check compares the constants Rust compiles, not only the derived list.
+//! Generates and parses `openttd-kernels`' `table::strings` constants.
+//!
+//! This is the Rust counterpart of what `HeaderFileWriter::WriteStringID` writes to
+//! `table/strings.h`. The build script writes [`write`]'s text unchanged, and the build check reads
+//! the same text back with [`read`], so the check compares the constants Rust compiles, not only
+//! the derived list.
 
 use std::fmt::Write as _;
 

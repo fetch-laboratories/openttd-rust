@@ -53,7 +53,11 @@ impl FlowStat {
     /// know that the station isn't in the map yet. Anything else may lead to inconsistencies.
     pub(crate) fn append_share(&mut self, st: StationID, flow: u32, restricted: bool) {
         native_assert!(flow > 0);
-        let last = *self.shares.last_key_value().unwrap().0;
+        let last = *self
+            .shares
+            .last_key_value()
+            .expect("FlowStat always has at least one share")
+            .0;
         self.shares.insert(last.wrapping_add(flow), st);
         if !restricted {
             self.unrestricted = self.unrestricted.wrapping_add(flow);
@@ -265,9 +269,11 @@ impl FlowStat {
         mut random_range: impl FnMut(u32) -> u32,
     ) -> StationID {
         native_assert!(!self.shares.is_empty());
-        let rand = random_range(*self.shares.last_key_value().unwrap().0);
+        let rand = random_range(*self.shares.last_key_value().expect("shares is non-empty").0);
         *is_restricted = rand >= self.unrestricted;
-        self.upper_bound(rand).unwrap().1
+        self.upper_bound(rand)
+            .expect("random draw is below total shares")
+            .1
     }
 
     /// `FlowStat::GetVia()`: get a station a package can be routed to, as
@@ -276,7 +282,9 @@ impl FlowStat {
     pub(crate) fn get_via(&self, mut random_range: impl FnMut(u32) -> u32) -> StationID {
         native_assert!(!self.shares.is_empty());
         if self.unrestricted > 0 {
-            self.upper_bound(random_range(self.unrestricted)).unwrap().1
+            self.upper_bound(random_range(self.unrestricted))
+                .expect("random draw is below unrestricted total")
+                .1
         } else {
             StationID::Invalid
         }
@@ -296,7 +304,7 @@ impl FlowStat {
         native_assert!(!self.shares.is_empty());
         let it = self.upper_bound(random_range(self.unrestricted));
         native_assert!(it.is_some_and(|(key, _)| key <= self.unrestricted));
-        let (mut end, station) = it.unwrap();
+        let (mut end, station) = it.expect("random draw is below unrestricted total");
         if station != excluded && station != excluded2 {
             return station;
         }
@@ -317,7 +325,8 @@ impl FlowStat {
             self.upper_bound(rand.wrapping_add(interval))
         };
         native_assert!(it2.is_some_and(|(key, _)| key <= self.unrestricted));
-        let (mut end2, station2) = it2.unwrap();
+        let (mut end2, station2) =
+            it2.expect("adjusted random draw falls within unrestricted shares");
         if station2 != excluded && station2 != excluded2 {
             return station2;
         }
@@ -347,7 +356,8 @@ impl FlowStat {
             self.upper_bound(rand.wrapping_add(interval).wrapping_add(interval2))
         };
         native_assert!(it3.is_some_and(|(key, _)| key <= self.unrestricted));
-        it3.unwrap().1
+        it3.expect("remaining random draw falls within unrestricted shares")
+            .1
     }
 
     /// `FlowStat::Invalidate`: reduce all flows to minimum capacity so that they don't get in
@@ -493,7 +503,13 @@ impl FlowStatMap {
     pub(crate) fn get_flow(&self) -> u32 {
         let mut ret = 0_u32;
         for (_, flow) in self.iter() {
-            ret = ret.wrapping_add(*flow.get_shares().last_key_value().unwrap().0);
+            ret = ret.wrapping_add(
+                *flow
+                    .get_shares()
+                    .last_key_value()
+                    .expect("FlowStat has at least one share")
+                    .0,
+            );
         }
         ret
     }
@@ -514,7 +530,11 @@ impl FlowStatMap {
         let Some(flow) = self.find(from) else {
             return 0;
         };
-        *flow.get_shares().last_key_value().unwrap().0
+        *flow
+            .get_shares()
+            .last_key_value()
+            .expect("FlowStat has at least one share")
+            .0
     }
 
     /// `FlowStatMap::GetFlowFromVia`: get the flow from a specific station via a specific other
@@ -581,7 +601,9 @@ impl FlowStatMap {
         let mut ret = Vec::new();
         let mut f_it = self.begin();
         while let Some(origin) = f_it {
-            let s_flows = self.find_mut(origin).unwrap();
+            let s_flows = self
+                .find_mut(origin)
+                .expect("iterated origin exists in flow map");
             s_flows.change_share(via, i32::MIN);
             let empty = s_flows.get_shares().is_empty();
             f_it = self.next(origin);
@@ -989,7 +1011,7 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                     // SAFETY: The station's flows, borrowed for this call.
                     unsafe { &mut *geflows }.erase(station);
                 }
-            } else if live_edge().unwrap().last_unrestricted_update
+            } else if live_edge().expect("edge checked").last_unrestricted_update
                 == crate::timer_game_economy::EconomyTime::INVALID_DATE
             {
                 // Edge is fully restricted.
@@ -1006,13 +1028,14 @@ unsafe fn link_graph_job_destruct(s: &Services) {
             if let Some(new) = flows.find_mut(origin) {
                 // SAFETY: The station's flows, borrowed until the erase.
                 let live = unsafe { &mut *geflows };
-                live.find_mut(origin).unwrap().swap_shares(new);
+                let flow = live.find_mut(origin).expect("iterated origin");
+                flow.swap_shares(new);
                 flows.erase(origin);
                 it = live.next(origin);
             } else if (links.automatic_distribution)(cargo.base()) {
                 // SAFETY: The station's flows, borrowed for this call.
                 let live = unsafe { &mut *geflows };
-                live.find_mut(origin).unwrap().invalidate();
+                live.find_mut(origin).expect("iterated origin").invalidate();
                 it = live.next(origin);
             } else {
                 let mut shares = FlowStat::new(StationID::Invalid, 1, false);
@@ -1020,7 +1043,8 @@ unsafe fn link_graph_job_destruct(s: &Services) {
                     // SAFETY: The station's flows, borrowed until the erase, which ends before
                     // rerouting reads them again.
                     let live = unsafe { &mut *geflows };
-                    live.find_mut(origin).unwrap().swap_shares(&mut shares);
+                    let flow = live.find_mut(origin).expect("iterated origin");
+                    flow.swap_shares(&mut shares);
                     it = live.next(origin);
                     live.erase(origin);
                 }

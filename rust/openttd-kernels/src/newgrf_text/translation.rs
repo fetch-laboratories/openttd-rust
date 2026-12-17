@@ -281,17 +281,17 @@ impl Strings {
             Destination::MappingPg(index) => self
                 .mapping_pg
                 .as_mut()
-                .unwrap()
+                .expect("MappingPg destination requires active mapping_pg")
                 .strings
                 .get_mut(&index)
-                .unwrap(),
+                .expect("MappingPg index was inserted when selected"),
             Destination::MappingC(index) => self
                 .mapping_c
                 .as_mut()
-                .unwrap()
+                .expect("MappingC destination requires active mapping_c")
                 .strings
                 .get_mut(&index)
-                .unwrap(),
+                .expect("MappingC index was inserted when selected"),
         }
     }
 
@@ -475,7 +475,7 @@ pub(crate) fn translate_ttdpatch_codes(
                                 &mut builder.mapping_c
                             }
                             .as_mut()
-                            .unwrap();
+                            .expect("at least one choice list is active in else branch");
                             let index = if code == 0x10 {
                                 i32::from(consumer.read_uint8())
                             } else {
@@ -516,7 +516,7 @@ pub(crate) fn translate_ttdpatch_codes(
                             } else {
                                 builder.mapping_c.take()
                             }
-                            .unwrap();
+                            .expect("at least one choice list is active in else branch");
                             // Now we can start flushing everything and clean everything up.
                             mapping.flush(
                                 s,

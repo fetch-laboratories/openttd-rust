@@ -9,7 +9,6 @@
 
 use super::*;
 use crate::company_type::CompanyMask;
-use crate::engine_type::AircraftSubTypeBits;
 use crate::fleet::tests::{
     COSTS, CURRENT, FINANCES, IDENTITY, RENEWALS, SHARED_TABLE, World, call, calls, execute,
     group_all, group_default, run, table, vehicle,

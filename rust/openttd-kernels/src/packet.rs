@@ -1203,7 +1203,7 @@ pub(crate) fn test_services() -> &'static Services {
 mod comparison_tests {
     use super::*;
     use crate::oracle;
-    use crate::string_type::{StringValidationSetting, StringValidationSettings};
+    use crate::string_type::StringValidationSetting;
     use std::cell::Cell;
     use std::ffi::c_void;
     use std::fmt::Write as _;

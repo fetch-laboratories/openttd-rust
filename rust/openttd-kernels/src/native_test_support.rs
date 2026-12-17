@@ -853,7 +853,10 @@ impl ProbeShip {
         Self { orders, record }
     }
     fn vehicle(&self) -> crate::vehicle::VehicleRef {
-        crate::vehicle::VehicleRef(std::ptr::NonNull::new(self.record).unwrap())
+        crate::vehicle::VehicleRef(
+            std::ptr::NonNull::new(self.record)
+                .expect("VehicleRecord::new returns non-null record"),
+        )
     }
 }
 impl Drop for ProbeShip {

@@ -46,7 +46,7 @@ impl VehicleRef {
     /// The handle of a non-null record.
     pub(crate) fn of(record: *mut VehicleRecord) -> Self {
         // A null record is a broken caller contract, as the native dereference would be.
-        Self(NonNull::new(record).unwrap())
+        Self(NonNull::new(record).expect("vehicle record pointer is non-null"))
     }
 
     /// The native shell of a record, or null for a null record.
@@ -335,7 +335,6 @@ crate::abi::layouts! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::direction_type::Direction;
     use crate::tile_type::TileIndex;
 
     /// A fresh record the test leaks.

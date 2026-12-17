@@ -430,7 +430,9 @@ pub(crate) unsafe fn get_ai_purchase_callback_result(
         get_generic_callback_result(args.feature, &raw mut object, 0, 0, RegisterSpan::EMPTY)
     };
     if callback.1 != CALLBACK_FAILED {
-        let file = callback.0.unwrap();
+        let file = callback
+            .0
+            .expect("successful generic callback returns answering GRFFile");
         if file.grf_version() < 8 {
             #[allow(
                 clippy::cast_possible_truncation,

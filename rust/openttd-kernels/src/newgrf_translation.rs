@@ -1,9 +1,11 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! `LoadTranslationTable` (`newgrf/newgrf_act0_globalvar.cpp`) for the cargo, rail
-//! type, road type and tram type tables. Each table is a `std::vector` member of a
-//! C++ `GRFFile`, which the table's leaves reach through its address; no call that
-//! could move a vector lies between a lookup and its last use. A failed read returns
-//! through the property handler with the labels read before it already in the table.
+//! type, road type and tram type tables.
+//!
+//! Each table is a `std::vector` member of a C++ `GRFFile`, which the table's leaves
+//! reach through its address; no call that could move a vector lies between a lookup
+//! and its last use. A failed read returns through the property handler with the labels
+//! read before it already in the table.
 
 use crate::debug::{Bytes, grf_msg};
 use crate::newgrf::{GRFFile, GRFFileRef};

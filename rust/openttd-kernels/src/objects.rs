@@ -3198,7 +3198,7 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
         param1: u32,
         param2: u32,
         spec: *const ObjectSpec,
-        o: *mut Object,
+        obj: *mut Object,
         tile: TileIndex,
         _: i32,
     ) -> u16 {
@@ -3207,7 +3207,7 @@ impl crate::newgrf_animation_base::AnimationBase for ObjectAnimationBase {
                 callback,
                 param1,
                 param2,
-                ..ObjectResolverArgs::new(spec, o, tile)
+                ..ObjectResolverArgs::new(spec, obj, tile)
             },
             RegisterSpan::EMPTY,
         )
