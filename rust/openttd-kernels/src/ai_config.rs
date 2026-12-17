@@ -53,7 +53,11 @@ unsafe fn configs() -> &'static mut Configs {
 
 /// The slot of `company` in the settings `source` names: `_settings_newgame` for
 /// `SSS_FORCE_NEWGAME`, `_settings_game` otherwise.
-fn settings_slot(configs: &mut Configs, company: CompanyID, source: ScriptSettingSource) -> &mut Slot {
+fn settings_slot(
+    configs: &mut Configs,
+    company: CompanyID,
+    source: ScriptSettingSource,
+) -> &mut Slot {
     let slots = if source == ScriptSettingSource::SSS_FORCE_NEWGAME {
         &mut configs.newgame
     } else {
@@ -68,7 +72,9 @@ pub(crate) fn get_config(company: CompanyID, source: ScriptSettingSource) -> *mu
     native_assert!(company < MAX_COMPANIES);
 
     let mut source = source;
-    if source == ScriptSettingSource::SSS_DEFAULT && crate::session::game_mode() == GameMode::GM_MENU {
+    if source == ScriptSettingSource::SSS_DEFAULT
+        && crate::session::game_mode() == GameMode::GM_MENU
+    {
         source = ScriptSettingSource::SSS_FORCE_NEWGAME;
     }
 
@@ -90,7 +96,10 @@ pub(crate) fn get_config(company: CompanyID, source: ScriptSettingSource) -> *mu
 #[allow(unsafe_code, reason = "the exported symbol")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_get(company: u8, source: u8) -> *mut ScriptConfig {
-    get_config(CompanyID::from_base(company), ScriptSettingSource::from_base(source))
+    get_config(
+        CompanyID::from_base(company),
+        ScriptSettingSource::from_base(source),
+    )
 }
 
 /// `Company::Get(company)->ai_config.get()`: the configuration of the company's running
@@ -111,7 +120,10 @@ pub extern "C" fn openttd_rust_ai_config_start(company: u8) -> *mut ScriptConfig
     if !config.is_null() {
         return config;
     }
-    let source = get_config(CompanyID::from_base(company), ScriptSettingSource::SSS_FORCE_GAME);
+    let source = get_config(
+        CompanyID::from_base(company),
+        ScriptSettingSource::SSS_FORCE_GAME,
+    );
     // SAFETY: The module's contract; `source` is a live record of another slot, and the
     // borrows end with the copy.
     unsafe {
@@ -136,7 +148,8 @@ pub extern "C" fn openttd_rust_ai_config_release(company: u8) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_load_running(company: u8) -> *mut ScriptConfig {
     // SAFETY: As `openttd_rust_ai_config_release`.
-    unsafe { configs() }.running.0[usize::from(company)].set(ScriptConfig::new(ScriptInfoKind::AI_INFO))
+    unsafe { configs() }.running.0[usize::from(company)]
+        .set(ScriptConfig::new(ScriptInfoKind::AI_INFO))
 }
 
 /// `std::swap(GetGameSettings().script_config.ai[a], GetGameSettings().script_config.ai[b])`:
@@ -252,24 +265,48 @@ mod tests {
             assert_eq!((*newgame).version, -1);
             assert!((*newgame).info.is_null());
         }
-        assert_eq!(get_in(GameMode::GM_NORMAL, 3, NEWGAME), newgame, "created once");
+        assert_eq!(
+            get_in(GameMode::GM_NORMAL, 3, NEWGAME),
+            newgame,
+            "created once"
+        );
         let game = get_in(GameMode::GM_NORMAL, 3, DEFAULT);
         assert_ne!(game, newgame);
         assert_eq!(get_in(GameMode::GM_MENU, 3, GAME), game);
 
         let running = openttd_rust_ai_config_load_running(3);
         assert_eq!(openttd_rust_ai_config_running(3), running);
-        assert_eq!(get_in(GameMode::GM_NORMAL, 3, DEFAULT), running, "the running AI's");
-        assert_eq!(get_in(GameMode::GM_MENU, 3, DEFAULT), newgame, "not in the menu");
-        assert_eq!(get_in(GameMode::GM_NORMAL, 3, GAME), game, "not when forced");
+        assert_eq!(
+            get_in(GameMode::GM_NORMAL, 3, DEFAULT),
+            running,
+            "the running AI's"
+        );
+        assert_eq!(
+            get_in(GameMode::GM_MENU, 3, DEFAULT),
+            newgame,
+            "not in the menu"
+        );
+        assert_eq!(
+            get_in(GameMode::GM_NORMAL, 3, GAME),
+            game,
+            "not when forced"
+        );
         assert!(openttd_rust_ai_config_running(4).is_null());
-        assert_eq!(openttd_rust_ai_config_start(3), running, "a running config is kept");
+        assert_eq!(
+            openttd_rust_ai_config_start(3),
+            running,
+            "a running config is kept"
+        );
         openttd_rust_ai_config_release(3);
         assert!(openttd_rust_ai_config_running(3).is_null());
         assert_eq!(get_in(GameMode::GM_NORMAL, 3, DEFAULT), game);
 
         let started = openttd_rust_ai_config_start(5);
-        assert_ne!(started, get_in(GameMode::GM_NORMAL, 5, GAME), "a copy of the game's");
+        assert_ne!(
+            started,
+            get_in(GameMode::GM_NORMAL, 5, GAME),
+            "a copy of the game's"
+        );
         assert_eq!(get_in(GameMode::GM_NORMAL, 5, DEFAULT), started);
         clear();
     }

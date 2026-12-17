@@ -557,7 +557,10 @@ fn compute_width(s: &[u8]) -> usize {
 }
 
 /// The shell's allocation of its registry.
-#[allow(unsafe_code, reason = "the exported symbol and the process-wide registry slot")]
+#[allow(
+    unsafe_code,
+    reason = "the exported symbol and the process-wide registry slot"
+)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_scanner_new(kind: u8) -> *mut Registry {
     let registry = Box::into_raw(Box::new(Registry::new(ScriptInfoKind::from_base(kind))));

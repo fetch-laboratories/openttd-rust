@@ -358,7 +358,8 @@ impl ScriptConfig {
         }
 
         // SAFETY: An item of the live record, read once.
-        let (min_value, max_value) = unsafe { ((*config_item).min_value, (*config_item).max_value) };
+        let (min_value, max_value) =
+            unsafe { ((*config_item).min_value, (*config_item).max_value) };
         let value = crate::math::clamp(value, min_value, max_value);
 
         match self
@@ -384,7 +385,11 @@ impl ScriptConfig {
     /// `ResetEditableSettings`: reset only editable and visible settings to their default
     /// value.
     #[allow(unsafe_code, reason = "reads the live script record the config links")]
-    pub(crate) fn reset_editable_settings(&mut self, s: &crate::services::Services, yet_to_start: bool) {
+    pub(crate) fn reset_editable_settings(
+        &mut self,
+        s: &crate::services::Services,
+        yet_to_start: bool,
+    ) {
         if self.info.is_null() {
             return self.reset_settings();
         }
@@ -399,7 +404,8 @@ impl ScriptConfig {
             // SAFETY: An item of the live record, read once.
             let flags = unsafe { (*config_item).flags };
             let editable = yet_to_start || flags.test(ScriptConfigFlag::IN_GAME);
-            let visible = s.settings().ai_developer_tools() || !flags.test(ScriptConfigFlag::DEVELOPER);
+            let visible =
+                s.settings().ai_developer_tools() || !flags.test(ScriptConfigFlag::DEVELOPER);
 
             if editable && visible {
                 self.settings.edit(|settings| settings.remove(index));
@@ -717,7 +723,9 @@ pub unsafe extern "C" fn openttd_rust_script_config_set_to_load_data(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::script_info::{ScriptInfo, openttd_rust_script_info_free, openttd_rust_script_info_new};
+    use crate::script_info::{
+        ScriptInfo, openttd_rust_script_info_free, openttd_rust_script_info_new,
+    };
     use crate::script_scanner::{
         ListEntry, Registry, openttd_rust_script_scanner_free, openttd_rust_script_scanner_new,
     };
@@ -729,7 +737,9 @@ pub(crate) mod tests {
 
     /// Hold the process-wide registries and slots for one test.
     pub(crate) fn statics() -> MutexGuard<'static, ()> {
-        STATICS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        STATICS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// A shell address nothing dereferences.
@@ -738,7 +748,13 @@ pub(crate) mod tests {
     }
 
     /// A setting of a script's info, as `AddSetting` completes it.
-    fn item(name: &[u8], min_value: i32, max_value: i32, default_value: i32, flags: u8) -> ScriptConfigItem {
+    fn item(
+        name: &[u8],
+        min_value: i32,
+        max_value: i32,
+        default_value: i32,
+        flags: u8,
+    ) -> ScriptConfigItem {
         ScriptConfigItem {
             name: NativeVec::from_vec(name.to_vec()),
             description: NativeVec::new(),
@@ -804,7 +820,10 @@ pub(crate) mod tests {
                 name: NativeVec::from_vec(crate::script_scanner::with_version(&name, version)),
                 info: script,
             });
-            match unique.iter_mut().find(|entry| entry.name.as_slice() == name) {
+            match unique
+                .iter_mut()
+                .find(|entry| entry.name.as_slice() == name)
+            {
                 // SAFETY: As above.
                 Some(entry) if unsafe { (*entry.info).version } < version => entry.info = script,
                 Some(_) => {}
@@ -869,7 +888,9 @@ pub(crate) mod tests {
         let script = settings_script(1, ScriptInfoKind::AI_INFO, b"Settings", 1);
         let mut config = ScriptConfig::new(ScriptInfoKind::AI_INFO);
         config.info = script;
-        config.string_to_settings(b"ranged=9,medium=12x,flag=,a_b_c=99999999999,nosuch=3,ranged=-9,tail");
+        config.string_to_settings(
+            b"ranged=9,medium=12x,flag=,a_b_c=99999999999,nosuch=3,ranged=-9,tail",
+        );
         assert_eq!(
             values(&config),
             [
@@ -879,17 +900,28 @@ pub(crate) mod tests {
                 (b"ranged".to_vec(), -5),
             ]
         );
-        assert_eq!(config.settings_to_string(), b"a_b_c=0,flag=0,medium=12,ranged=-5");
+        assert_eq!(
+            config.settings_to_string(),
+            b"a_b_c=0,flag=0,medium=12,ranged=-5"
+        );
         config.string_to_settings(b"medium=-3,a_b_c=-2147483648");
         assert_eq!(config.get_setting(b"medium"), 0, "clamped to the minimum");
         assert_eq!(config.get_setting(b"a_b_c"), -100);
         config.string_to_settings(b"medium=19");
-        assert_eq!(config.get_setting(b"medium"), 19, "a last pair without a comma applies");
+        assert_eq!(
+            config.get_setting(b"medium"),
+            19,
+            "a last pair without a comma applies"
+        );
 
         let mut defaults = ScriptConfig::new(ScriptInfoKind::AI_INFO);
         defaults.info = script;
         assert_eq!(defaults.settings_to_string(), b"");
-        assert_eq!(defaults.get_setting(b"ranged"), 1, "the first item's default");
+        assert_eq!(
+            defaults.get_setting(b"ranged"),
+            1,
+            "the first item's default"
+        );
         assert_eq!(defaults.get_setting(b"nosuch"), -1);
         defaults.anchor_unchangeable_settings();
         assert_eq!(
@@ -946,7 +978,11 @@ pub(crate) mod tests {
                     config.set_setting(name, 5);
                 }
                 config.reset_editable_settings(&s, yet_to_start);
-                let kept: Vec<Vec<u8>> = config.settings.iter().map(|item| item.name.to_vec()).collect();
+                let kept: Vec<Vec<u8>> = config
+                    .settings
+                    .iter()
+                    .map(|item| item.name.to_vec())
+                    .collect();
                 let mut expected: Vec<Vec<u8>> = names
                     .iter()
                     .zip(flags)
@@ -958,7 +994,10 @@ pub(crate) mod tests {
                     .map(|(name, _)| name.to_vec())
                     .collect();
                 expected.sort();
-                assert_eq!(kept, expected, "yet_to_start {yet_to_start}, tools {developer_tools}");
+                assert_eq!(
+                    kept, expected,
+                    "yet_to_start {yet_to_start}, tools {developer_tools}"
+                );
 
                 config.info = std::ptr::null_mut();
                 config.settings.push(SettingValue {
@@ -966,7 +1005,10 @@ pub(crate) mod tests {
                     value: 5,
                 });
                 config.reset_editable_settings(&s, yet_to_start);
-                assert!(config.settings.is_empty(), "a config without a script resets all");
+                assert!(
+                    config.settings.is_empty(),
+                    "a config without a script resets all"
+                );
             }
         }
         free_info(script);
@@ -1025,8 +1067,12 @@ pub(crate) mod tests {
         assert_eq!(
             crate::debug::tests::take(),
             [
-                script("After a reload, the AI by the name 'Gone' was no longer found, and removed from the list."),
-                script("After a reload, the GameScript by the name 'Lost' was no longer found, and removed from the list."),
+                script(
+                    "After a reload, the AI by the name 'Gone' was no longer found, and removed from the list."
+                ),
+                script(
+                    "After a reload, the GameScript by the name 'Lost' was no longer found, and removed from the list."
+                ),
             ]
         );
 
@@ -1050,11 +1096,19 @@ pub(crate) mod tests {
         assert!(copy.to_load_data.is_null());
         drop(copy);
         config.change(None, -1, false);
-        assert_eq!(FREED.with(|f| f.borrow().clone()), [8, 16], "the copy freed nothing; change did");
+        assert_eq!(
+            FREED.with(|f| f.borrow().clone()),
+            [8, 16],
+            "the copy freed nothing; change did"
+        );
         config.reset_load_data(data(3), record_delete);
         config.reset_load_data(std::ptr::null_mut(), no_load_data);
         config.reset_load_data(data(4), record_delete);
         drop(config);
-        assert_eq!(FREED.with(|f| f.borrow().clone()), [8, 16, 24, 32], "set to null, then the release");
+        assert_eq!(
+            FREED.with(|f| f.borrow().clone()),
+            [8, 16, 24, 32],
+            "set to null, then the release"
+        );
     }
 }
