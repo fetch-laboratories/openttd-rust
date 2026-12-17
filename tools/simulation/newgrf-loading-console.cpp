@@ -347,7 +347,7 @@ static void GrfSpriteActions(const char *phase)
 	for (char32_t key : {char32_t{0x2600}, char32_t{0x2601}, char32_t{0x2602}}) {
 		fmt::print(stderr, "LOADING glyph {} {:X} {} {}\n", phase, static_cast<uint32_t>(key), normal.MapCharToGlyph(key), small.MapCharToGlyph(key));
 	}
-	for (const char *id : {"SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "BG52", "BE52"}) {
+	for (const char *id : {"SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "XG52", "XE52"}) {
 		const GRFConfig *config = GetGRFConfig(ID(id));
 		Require(config != nullptr, "error-config");
 		fmt::print(stderr, "LOADING error {} config {} {} {} {}\n", phase, id, config->status, config->flags.Test(GRFConfigFlag::Unsafe), config->errors.size());

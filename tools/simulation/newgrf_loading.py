@@ -428,7 +428,7 @@ def reals(count: int, first: int = 1) -> list[Sprite]:
 
 
 # Each fixture GRF of the sprite, error and sound actions, by its config's GRFID.
-SPRITE_FILES = ("SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "BG52", "BE52")
+SPRITE_FILES = ("SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "XG52", "XE52")
 
 
 def sprite_fixtures(folder: Path, version: int) -> None:
@@ -585,7 +585,7 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         "bounds-act12": bytes((0x12, 1, 0, 2)),
     }
     for name, action in bounds.items():
-        (folder / f"{name}.grf").write_bytes(grf([info(b"BS52"), action], version))
+        (folder / f"{name}.grf").write_bytes(grf([info(b"XS52"), action], version))
     for name, actions in (
         ("sprites-precedence" if precedence else "sprites-fallback", sprites),
         ("errors", errors),
@@ -593,8 +593,8 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         ("error-fatal-valid", fatal_valid),
         ("sounds-a", sounds_a),
         ("sounds-b", sounds_b),
-        ("bounds-graphics", [info(b"BG52"), bytes((5, 0x89, 3))]),
-        ("bounds-error", [info(b"BE52"), bytes((0x0B, 0x80, 0x7F))]),
+        ("bounds-graphics", [info(b"XG52"), bytes((5, 0x89, 3))]),
+        ("bounds-error", [info(b"XE52"), bytes((0x0B, 0x80, 0x7F))]),
     ):
         (folder / f"{name}.grf").write_bytes(grf(actions, version))
 
@@ -815,8 +815,8 @@ def sprite_error_checks(configs: dict[str, list[str]], errors: list[list[str]]) 
         configs.keys() == set(SPRITE_FILES)
         and configs["EF52"] == ["1", "false", "0"]
         and configs["EV52"] == ["1", "false", "1"]
-        and configs["BG52"][0::2] == ["1", "1"]
-        and configs["BE52"][0::2] == ["1", "1"]
+        and configs["XG52"][0::2] == ["1", "1"]
+        and configs["XE52"][0::2] == ["1", "1"]
         and configs["ER52"][2] == "6"
         and len(rows) == 6
         and RAW_STRING_POINTER in rows[0][3]
@@ -925,7 +925,8 @@ def sprite_action_observations(
     if loaded:
         # The base set alone: openttd.grf's ten shore sprites give SHORE_REPLACE_ONLY_NEW
         # (3), and its tramway block covers the no-track depot (2). A read past the end in
-        # a skip body's safety scan disables the static file (1) with one error, and Action
+        # a skip body's safety scan disables the static file (1) with one error, which
+        # FillGRFDetails still reports as filled, and Action
         # 0x11's scan marks its file unsafe without reading.
         base = [
             line.split()[3:]
@@ -938,7 +939,7 @@ def sprite_action_observations(
             if line.startswith("LOADING bounds ")
         }
         if base != [["3", "2"]] or bounds != {
-            name: ["false", "1", "false", "1"]
+            name: ["true", "1", "false", "1"]
             if name != "bounds-act11"
             else ["false", "0", "true", "0"]
             for name in BOUNDS_FILES
