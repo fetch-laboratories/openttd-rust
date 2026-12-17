@@ -310,7 +310,7 @@ Undispatched work orders ([team](team.md#ready-queue-and-pipelining)). Each has 
 Waiting, in this order:
 
 1. **#893** (coverage, seeded-fault pilot and all-member deep check, with implementers paused), running from merge 210 (`5081270663`) since 17:27Z on 2026-12-16. #1190, #734, #735, #892 and #500 are closed, and #1239 anchored the speed set.
-2. **The next tools batch**, opened when #893's reports are read, with the harness faults they find: **#1240** (a soak scenario that fails on a setting no save holds) is the first.
+2. **The next tools batch**, opened when #893's reports are read, with the harness faults they find: **#1240** (a soak scenario that fails on a setting no save holds) and **#1241** (sanitized scenarios that stop before their comparison) so far.
 
 Planned for phase 3, dispatched after #893's report ([After cleanup](#after-cleanup)): the first PR of each of **#1192**, **#730**, **#573** and **#1194**, then **#1200**, **#1201** and **#668** as their predecessors merge, plus **#1227** (F2), and afterload's no-pool part and A5's first-wave part, opened at dispatch. Their plans cite bodies by file and function and are read again at the base they start from.
 
