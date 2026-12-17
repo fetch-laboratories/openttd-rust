@@ -1510,3 +1510,113 @@ fn tree_water_class(s: &Services) {
 pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
     tree_water_class(s)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{road_type_bits, semaphore_bit};
+    use crate::map_func::{BaseTileLayout, ExtendedTileLayout, TileTypeAllocation};
+    use crate::services::Services;
+    use crate::tile_type::{TileIndex, TileType};
+
+    /// A 2 by 2 map of `(kind, m2, m3, m4, m5)` tiles, asserting, and a shared table over it.
+    fn map(tiles: [(TileType, u16, u8, u8, u8); 4]) -> &'static Services {
+        let base: Box<[BaseTileLayout]> = tiles
+            .iter()
+            .map(|&(kind, m2, m3, m4, m5)| BaseTileLayout {
+                kind: kind.to_underlying() << 4,
+                height: 0,
+                m2,
+                m1: 0,
+                m3,
+                m4,
+                m5,
+            })
+            .collect();
+        let extended: Box<[ExtendedTileLayout]> = (0..4)
+            .map(|_| ExtendedTileLayout {
+                m6: 0,
+                m7: 0,
+                m8: 0,
+            })
+            .collect();
+        crate::map_func::fixture::set(
+            TileTypeAllocation {
+                base: Box::into_raw(base).cast::<BaseTileLayout>(),
+                extended: Box::into_raw(extended).cast::<ExtendedTileLayout>(),
+                count: 4,
+                assertions: true,
+            },
+            1,
+        );
+        Box::leak(Box::new(Services {
+            map: crate::map_func::fixture::statics(),
+            movement: Box::leak(Box::new(crate::movement::MovementServices {
+                ..crate::test_tables::MOVEMENT
+            })),
+            ..crate::test_tables::SHARED
+        }))
+    }
+
+    /// `(m2, m3, m4, m5, m7)` of a tile of the fixture map.
+    fn fields(s: &Services, t: u32) -> (u16, u8, u8, u8, u8) {
+        let w = crate::map_func::World::new(s);
+        let t = TileIndex::from_base(t);
+        let m = &w.types;
+        (
+            crate::map_func::World::word(m.m2(t)),
+            crate::map_func::World::byte(m.m3(t)),
+            crate::map_func::World::byte(m.m4(t)),
+            crate::map_func::World::byte(m.m5(t)),
+            crate::map_func::World::byte(m.m7(t)),
+        )
+    }
+
+    /// `SLV_21` from `SLV_15`, each arm against the original body: a depot clears `m3` bit 6
+    /// and keeps `m4`; plain rail clears `m4` bits 4..7; a PBS semaphore signal (`m2` bits 2
+    /// and 3) becomes a combo signal (`SB(m2, 0, 2, SIGTYPE_COMBO)`), keeps the semaphore
+    /// variant in bit 2 and clears bit 3, and clears `m4` bits 4..7; a station clears `m3`
+    /// bit 6. No later conversion runs, so each cleared field is seen as this one leaves it.
+    #[test]
+    fn semaphore_bit_clears_each_arm_s_fields() {
+        if crate::services_assert::isolate_test_record(
+            "afterload::tests::semaphore_bit_clears_each_arm_s_fields",
+        ) {
+            return;
+        }
+        let s = map([
+            (TileType::MP_RAILWAY, 0, 0x45, 0xF3, 0xC0),
+            (TileType::MP_RAILWAY, 0, 0x45, 0xF5, 0x01),
+            (TileType::MP_RAILWAY, 0x0E, 0x80, 0xF2, 0x41),
+            (TileType::MP_STATION, 0, 0x47, 0xF1, 0x00),
+        ]);
+        semaphore_bit(s);
+        assert_eq!(fields(s, 0), (0, 0x05, 0xF3, 0xC0, 0));
+        assert_eq!(fields(s, 1), (0, 0x45, 0x05, 0x01, 0));
+        assert_eq!(fields(s, 2), (0x07, 0x80, 0x02, 0x41, 0));
+        assert_eq!(fields(s, 3), (0, 0x07, 0xF1, 0x00, 0));
+        assert_eq!(crate::services_assert::take_failure_count(), 0);
+    }
+
+    /// `SLV_61` rejects road tile type 3 at the tile that has it, after moving its bits into
+    /// `m5` bits 6..7, as the original's `SlErrorCorrupt` does: the road before it is
+    /// converted (`m4` from `m5`'s road bits, `m7` bits 6..7 set to 1), the one after is not.
+    #[test]
+    fn road_type_bits_rejects_road_tile_type_3_where_the_original_throws() {
+        if crate::services_assert::isolate_test_record(
+            "afterload::tests::road_type_bits_rejects_road_tile_type_3_where_the_original_throws",
+        ) {
+            return;
+        }
+        let s = map([
+            (TileType::MP_ROAD, 0, 0, 0xF0, 0x05),
+            (TileType::MP_ROAD, 0, 0, 0, 0x30),
+            (TileType::MP_ROAD, 0, 0, 0, 0x05),
+            (TileType::MP_CLEAR, 0, 0, 0, 0),
+        ]);
+        assert_eq!(road_type_bits(s, false), Err(c"Invalid road tile type"));
+        assert_eq!(fields(s, 0), (0, 0, 0x05, 0x05, 0x40));
+        assert_eq!(fields(s, 1), (0, 0, 0, 0xF0, 0));
+        assert_eq!(fields(s, 2), (0, 0, 0, 0x05, 0));
+        assert_eq!(crate::services_assert::take_failure_count(), 0);
+    }
+}

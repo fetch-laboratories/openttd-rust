@@ -505,7 +505,7 @@
  },
  {
   "name": "legacy-scenario-18-signals",
-  "purpose": "SLV_21's rail arm: a row of 16 clear tiles becomes plain rail with signals on track X, one tile per m4 signal type, PBS and semaphore bit, with reservation bits set",
+  "purpose": "SLV_21's rail arms: a row of 16 clear tiles becomes plain rail with signals on track X, one tile per m4 signal type, PBS and semaphore bit, with reservation bits set, and a clear tile becomes a rail depot with its old m3 reservation bit set. The original's FixOwnerOfRailTrack clears the ownerless signal tiles before the save; the depot keeps SLV_21's cleared bit",
   "save": "legacy-scenario-18",
   "writes": [
    {
@@ -987,13 +987,43 @@
     "chunk": "MAP5",
     "tile": 29555,
     "value": 65
+   },
+   {
+    "chunk": "MAPT",
+    "tile": 29557,
+    "value": 17
+   },
+   {
+    "chunk": "MAPO",
+    "tile": 29557,
+    "value": 16
+   },
+   {
+    "chunk": "MAP2",
+    "tile": 29557,
+    "value": 0
+   },
+   {
+    "chunk": "M3LO",
+    "tile": 29557,
+    "value": 64
+   },
+   {
+    "chunk": "M3HI",
+    "tile": 29557,
+    "value": 0
+   },
+   {
+    "chunk": "MAP5",
+    "tile": 29557,
+    "value": 192
    }
   ],
   "inventory": {
    "clear:0": 48548,
    "clear:1": 9155,
    "clear:2": 8,
-   "clear:3": 21923,
+   "clear:3": 21922,
    "clear:fences": 11516,
    "house:3": 3360,
    "industry:0": 44,
@@ -1060,6 +1090,7 @@
    "industry:9": 12,
    "object:0": 6,
    "rail:1": 16,
+   "rail:3": 1,
    "rail:signals-m4-50": 1,
    "rail:signals-m4-52": 1,
    "rail:signals-m4-54": 1,
