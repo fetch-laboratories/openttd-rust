@@ -231,8 +231,8 @@ fn save_name(services: &OpenTTDSaveLoadServices, member: Member<'_>) -> Status {
 }
 
 /// `SlCalcStdStringLen(&name)`: calculate the gross length of the string that it will
-/// occupy in the savegame. This includes the real length and the length that the index will
-/// occupy.
+/// occupy in the savegame. This includes the real length, returned by `SlCalcNetStringLen`
+/// and the length that the index will occupy.
 fn calc_name_len(services: &OpenTTDSaveLoadServices, member: Member<'_>) -> usize {
     match member {
         Member::Native(sld) => calc_std_string_len(services, sld.name(services)),
