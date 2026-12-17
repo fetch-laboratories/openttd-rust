@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 
-#include "../script/squirrel_class.hpp"
 #include "game_info.hpp"
 #include "game_scanner.hpp"
 

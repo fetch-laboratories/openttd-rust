@@ -8,7 +8,6 @@
 /** @file script_info.cpp Implementation of ScriptInfo. */
 
 #include "../stdafx.h"
-#include "../settings_type.h"
 
 #include "squirrel_helper.hpp"
 

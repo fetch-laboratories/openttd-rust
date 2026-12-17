@@ -9,7 +9,6 @@
 
 #include "../stdafx.h"
 
-#include "../script/squirrel_class.hpp"
 #include "ai_info.hpp"
 #include "ai_scanner.hpp"
 

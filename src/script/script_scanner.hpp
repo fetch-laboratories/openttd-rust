@@ -11,7 +11,6 @@
 #define SCRIPT_SCANNER_HPP
 
 #include "../fileio_func.h"
-#include "../string_func.h"
 #include "../rust/script_info_ffi.h"
 
 /** A list of scripts: its entries, sorted by #CaseInsensitiveComparator on their keys, live in the scanner's Rust registry (`script_scanner.rs`). */

@@ -257,6 +257,9 @@ def check(
 ) -> None:
     if not uses_ai(scenario):
         return
+    # The scanner's own errors name each script by its path in the run folder.
+    folder = str(Path(run["dir"]).resolve())
+    run["log"] = [line.replace(folder, "<run>") for line in run["log"]]
     console = console_lines(Path(run["dir"]))
     evidence = DISCOVERY if scenario["script_discovery"] == "run" else RELOAD
     if role == "reference":
