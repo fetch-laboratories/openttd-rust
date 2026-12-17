@@ -1,5 +1,6 @@
 """Actual session entry comparisons, unsaved aliases and native exception phases."""
 
+import shutil
 from pathlib import Path
 from typing import NotRequired, cast
 
@@ -98,6 +99,7 @@ class Scenario(core.Scenario):
     session: bool
     partial: NotRequired[str]
     legacy_rejected: NotRequired[list[str]]
+    oldloader: NotRequired[str]
 
 
 class Result(core.Result, total=False):
@@ -115,6 +117,11 @@ def scenarios(soak: bool) -> list[Scenario]:
             "short_checkpoint": True,
         }
     ]
+
+
+def game_args(scenario: Scenario) -> list[str]:
+    """The old loader's positions at every assertion point of its loads."""
+    return ["-d", "oldloader=4"] if scenario.get("session") else []
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -137,6 +144,8 @@ def install(scenario: Scenario, run_dir: Path) -> None:
         data = Path(partial).read_bytes()
         (run_dir / "partial.sav").write_bytes(data[: len(data) // 2])
     legacy_saves.copy_rejected(scenario, run_dir)
+    if old := scenario.get("oldloader"):
+        shutil.copyfile(old, run_dir / Path(old).name)
 
 
 def entry_observations(lines: list[str]) -> None:
@@ -184,6 +193,7 @@ def prepare(
         "save": str(source),
         "partial": str(source),
         "legacy_rejected": [str(path) for path in rejected],
+        "oldloader": str(old_saves.session_load(folder)),
         "witnesses": binaries["candidate"] != binaries["reference"],
     }
     executables = prepared_console("session", adapter, binaries, builds, folder, env)
@@ -227,6 +237,7 @@ def prepare(
                 "partial-load",
                 *(f"legacy-rejected-{path.stem}" for path in rejected),
                 "old-missing-load",
+                old_saves.SESSION_LOAD,
                 "landscaping-live-rates",
                 "configured-dimensions-differ",
                 "configured-dimensions-generated",
@@ -258,6 +269,7 @@ def prepare(
             *STATES,
             *(f"legacy-rejected-{path.stem}" for path in rejected),
             "old-missing-load",
+            old_saves.SESSION_LOAD,
         ):
             paths = [
                 folder / role / f"states-{mode}" / f"{state}.sav"

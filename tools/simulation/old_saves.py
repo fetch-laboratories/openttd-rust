@@ -11,8 +11,8 @@ print the reader's position through the file. The first line of `game_start.scr`
 upgraded world before the first tick, and `list_saves` prints the title the header gives,
 into a console log in the run folder; the check compares the two games' upgraded saves
 chunk by chunk, their `oldloader` lines and their title rows, and requires the date to have
-advanced where the game is not paused. The session probe loads the saves the original
-rejects (`rejected`), each with its own error.
+advanced where the game is not paused. The session probe loads the TTO save
+(`SESSION_LOAD`) and the saves the original rejects (`rejected`), each with its own error.
 """
 
 import re
@@ -360,7 +360,18 @@ def tto() -> OldSave:
     row(114, [Tile(kind=MP_STATION, m2=0, m5=0x00)])
     row(116, [Tile(kind=MP_STATION, m2=1, m5=0x09)])
     row(118, [Tile(kind=MP_STATION, m2=2, m5=m5) for m5 in (0x4B, 0x51)])
-    row(120, [Tile(kind=MP_WATER, m1=OWNER_WATER, m2=3)])
+    # Sea floods the flat land at sea level around it, so the sea tile and the road
+    # bridge over water lie far from the rows above, whose rail has no owner for the
+    # flooded signals to update.
+    save.tiles[tile_index(30, 220)] = Tile(kind=MP_WATER, m1=OWNER_WATER, m2=3)
+    for offset, tile in enumerate(
+        (
+            Tile(kind=MP_TUNNELBRIDGE, m5=0x82),
+            Tile(kind=MP_TUNNELBRIDGE, m1=OWNER_WATER, m5=0xCA),
+            Tile(kind=MP_TUNNELBRIDGE, m5=0xA2),
+        )
+    ):
+        save.tiles[tile_index(150 + offset, 220)] = tile
     industry(save, 0, tile_index(100, 122), 0)
     row(
         122,
@@ -388,16 +399,8 @@ def tto() -> OldSave:
             Tile(kind=MP_TUNNELBRIDGE, m5=0x08),
         ],
     )
-    # Rail, road over water and monorail over monorail bridges: head, middle, head.
+    # Rail and monorail over monorail bridges: head, middle, head.
     row(128, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x80, 0xC0, 0xA0)])
-    row(
-        130,
-        [
-            Tile(kind=MP_TUNNELBRIDGE, m5=0x82),
-            Tile(kind=MP_TUNNELBRIDGE, m1=OWNER_WATER, m5=0xCA),
-            Tile(kind=MP_TUNNELBRIDGE, m5=0xA2),
-        ],
-    )
     row(132, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x86, 0xFE, 0xA6)])
     row(134, [Tile(kind=MP_OBJECT, m2=5, m5=0x00)])
     return save
@@ -440,12 +443,16 @@ class Input:
 
 INPUTS = (
     Input("oldloader-ttd", ttd, "(TTD) Synthetic TTD"),
-    Input("oldloader-tto", tto, "(TTO) Synthetic TTO"),
     Input("oldloader-ttdp", lambda: ttdp(False), "(TTD) Synthetic TTDPatch"),
     # The active GRF is missing, so `AfterLoadGame` sets `PauseMode::Error`, which the
     # console cannot clear: only the upgraded save is compared.
     Input("oldloader-ttdp-grf", lambda: ttdp(True), "(TTD) Synthetic TTDPatch", True),
 )
+
+# TTO's engine conversion calls `StartupOneEngine`, which seeds from the generation seed
+# a load keeps from the world before it, and the game draws that seed from the clock at
+# startup. So the TTO save loads in the session probe, which sets the seed first.
+SESSION_LOAD = "oldloader-tto"
 
 # The saves the original rejects, each on its own path: an unknown header, a stream cut
 # in the first map part, `SlErrorCorrupt` through a native frame, a procedure that returns
@@ -482,6 +489,11 @@ def rejected(folder: Path) -> list[Path]:
         write(name, build(), folder / "legacy-rejected")
         for name, build in REJECTED.items()
     ]
+
+
+def session_load(folder: Path) -> Path:
+    """The TTO save, for the session probe."""
+    return write(SESSION_LOAD, tto(), folder)
 
 
 def by_name() -> dict[str, Input]:
@@ -531,8 +543,11 @@ def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
 
 
 def game_args(scenario: Mapping[str, Any]) -> list[str]:
+    """Level 4 prints the reader's position at every assertion point. An old save has
+    no settings: `StartupOneEngine`, which TTO's engine conversion calls, seeds from
+    the new game's generation seed."""
     del scenario
-    return ["-d", "oldloader=4"]
+    return ["-d", "oldloader=4", "-G", "1"]
 
 
 def oldloader_lines(run_dir: Path) -> list[str]:
