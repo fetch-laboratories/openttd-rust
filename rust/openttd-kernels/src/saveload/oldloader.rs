@@ -28,6 +28,8 @@ use std::ffi::{c_char, c_int, c_long, c_void};
 
 /// `BUFFER_SIZE` in `oldloader.h`.
 pub const BUFFER_SIZE: usize = 4096;
+/// `OLD_MAP_SIZE` in `oldloader.h`.
+pub(crate) const OLD_MAP_SIZE: u32 = 256;
 
 const TTO_HEADER_SIZE: usize = 41;
 const TTD_HEADER_SIZE: usize = 49;

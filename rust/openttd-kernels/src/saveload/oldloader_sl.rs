@@ -13,7 +13,7 @@
 
 use super::SavegameType;
 use super::oldloader::{
-    LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OldChunkStatus, State, Threw,
+    LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OLD_MAP_SIZE, OldChunkStatus, State, Threw,
 };
 use crate::bitmath_func::{gb_u8, has_bit, sb_u16};
 use crate::company_type::Owner;
@@ -22,9 +22,6 @@ use crate::map_func::{Map, World};
 use crate::services::Services;
 use crate::tile_map::set_tile_type;
 use crate::tile_type::{TileIndex, TileType};
-
-/// `OLD_MAP_SIZE` in `oldloader.h`.
-const OLD_MAP_SIZE: u32 = 256;
 
 /// `FixOldMapArray`.
 fn fix_old_map_array(ls: State, w: &World<'_>) {
