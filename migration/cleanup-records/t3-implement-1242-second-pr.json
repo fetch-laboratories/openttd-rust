@@ -246,5 +246,19 @@
     "existing_alternatives": "A console script cannot: `load` only queues a mode switch and recovery enters the title game, which runs no start script.",
     "retiring_owner": "#1242's successors: the session lifecycle owner",
     "retirement_condition": "Retires with session-console.cpp when the session lifecycle and the load error path are ported."
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/old_saves.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      7
+    ],
+    "operation": "old_saves.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
+    "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (legacy_saves.py, session.py among them).",
+    "retiring_owner": "#1199",
+    "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
   }
 ]

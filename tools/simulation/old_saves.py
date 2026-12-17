@@ -274,10 +274,15 @@ def tile_index(x: int, y: int) -> int:
 
 
 def station(
-    save: OldSave, number: int, xy: int, facilities: int, train: int = 0, width: int = 0
+    save: OldSave,
+    number: int,
+    xy: int,
+    facilities: int,
+    train: tuple[int, int] = (0, 0),
 ) -> None:
-    """A station record in the town, owned by nobody, with no goods; `train` and
-    `width` give its railway station's north tile and length."""
+    """A station record in the town, owned by nobody, with no goods; `train` gives its
+    railway station's north tile and length."""
+    train, width = train
     size = 126 if save.tto else 142
     base = (0x23BA6 if save.tto else 0x48CBA) + number * size
     record = bytearray(size)
@@ -349,8 +354,8 @@ def tto() -> OldSave:
     row(108, [Tile(kind=MP_ROAD, m5=0x10), Tile(kind=MP_ROAD, m5=0x18)])
     row(110, [Tile(kind=MP_HOUSE, m2=m2) for m2 in (0xC2, 0xC5, 0x47)])
     row(112, [Tile(kind=MP_TREES, m5=0x1B), Tile(kind=MP_TREES, m5=0xC2)])
-    station(save, 0, tile_index(100, 114), 0x01, tile_index(100, 114), 1)
-    station(save, 1, tile_index(100, 116), 0x01, tile_index(100, 116), 1)
+    station(save, 0, tile_index(100, 114), 0x01, (tile_index(100, 114), 1))
+    station(save, 1, tile_index(100, 116), 0x01, (tile_index(100, 116), 1))
     station(save, 2, tile_index(100, 118), 0x02 | 0x04)
     row(114, [Tile(kind=MP_STATION, m2=0, m5=0x00)])
     row(116, [Tile(kind=MP_STATION, m2=1, m5=0x09)])
@@ -546,6 +551,27 @@ def title_rows(run_dir: Path) -> list[str]:
     ]
 
 
+def own_problems(entry: Input, run_dir: Path) -> list[str]:
+    """What one game must show: its upgraded save, reader positions, the listed title
+    and, where the game is not paused, a later date at exit."""
+    upgraded = run_dir / "save" / f"{UPGRADED}.sav"
+    if not upgraded.is_file():
+        return [f"wrote no {UPGRADED}.sav"]
+    problems = []
+    if not oldloader_lines(run_dir):
+        problems.append("printed no oldloader lines")
+    if not any(entry.title in row for row in title_rows(run_dir)):
+        problems.append(f"listed no {entry.title!r} save")
+    exit_save = run_dir / "save/autosave/exit.sav"
+    if not entry.paused and (
+        not exit_save.is_file()
+        or core.rows(exit_save, "DATE")[0]["date"]
+        <= core.rows(upgraded, "DATE")[0]["date"]
+    ):
+        problems.append("date did not advance")
+    return problems
+
+
 def check(
     scenario: Mapping[str, Any],
     run: core.Run,
@@ -554,34 +580,19 @@ def check(
     result: dict[str, Any],
 ) -> None:
     """Both games' upgraded saves, reader positions and title rows; a running date."""
-    entry = by_name()[scenario["oldloader"]]
     run_dir = run["dir"]
-    upgraded = run_dir / "save" / f"{UPGRADED}.sav"
-    problems = result["problems"]
-    if not upgraded.is_file():
-        problems.append(f"{mode}: {role} wrote no {UPGRADED}.sav")
-        return
-    if not oldloader_lines(run_dir):
-        problems.append(f"{mode}: {role} printed no oldloader lines")
-    if not any(entry.title in row for row in title_rows(run_dir)):
-        problems.append(f"{mode}: {role} listed no {entry.title!r} save")
-    if not entry.paused:
-        exit_save = run_dir / "save/autosave/exit.sav"
-        if not exit_save.is_file() or (
-            core.rows(exit_save, "DATE")[0]["date"]
-            <= core.rows(upgraded, "DATE")[0]["date"]
-        ):
-            problems.append(f"{mode}: {role} date did not advance")
-    if role != "candidate":
-        return
+    problems = own_problems(by_name()[scenario["oldloader"]], run_dir)
+    result["problems"] += [f"{mode}: {role} {problem}" for problem in problems]
     reference = run_dir.parent / "reference"
-    if oldloader_lines(reference) != oldloader_lines(run_dir):
-        problems.append(f"{mode}: oldloader lines differ")
-    if title_rows(reference) != title_rows(run_dir):
-        problems.append(f"{mode}: list_saves rows differ")
-    other = reference / "save" / f"{UPGRADED}.sav"
-    if not other.is_file():
+    upgraded, other = (
+        folder / "save" / f"{UPGRADED}.sav" for folder in (run_dir, reference)
+    )
+    if role != "candidate" or not upgraded.is_file() or not other.is_file():
         return
+    if oldloader_lines(reference) != oldloader_lines(run_dir):
+        result["problems"].append(f"{mode}: oldloader lines differ")
+    if title_rows(reference) != title_rows(run_dir):
+        result["problems"].append(f"{mode}: list_saves rows differ")
     for difference in core.compare_saves(
         other, upgraded, scenario["name"], 10, core.empty_stats()
     ):

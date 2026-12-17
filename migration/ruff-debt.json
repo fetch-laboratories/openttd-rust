@@ -513,6 +513,9 @@
     "tools/simulation/objects.py | prepare | PLR0913": [
       7
     ],
+    "tools/simulation/old_saves.py | prepare | PLR0913": [
+      7
+    ],
     "tools/simulation/orders.py | adapter | PLR0913": [
       6
     ],

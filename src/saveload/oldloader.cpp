@@ -10,7 +10,6 @@
 #include "../stdafx.h"
 #include "../debug.h"
 #include "../strings_type.h"
-#include "../map_func.h"
 #include "../fileio_func.h"
 #include "saveload_internal.h"
 #include "oldloader.h"
@@ -49,7 +48,7 @@ static const OpenTTDOldLoaderServices &GetRustOldLoaderServices() noexcept
 	static const OpenTTDOldLoaderServices services{
 		.load_ttd_main = OldMainFrame<LoadTTDMain>,
 		.load_tto_main = OldMainFrame<LoadTTOMain>,
-		.map_allocate = [](uint32_t size_x, uint32_t size_y) noexcept { Map::Allocate(size_x, size_y); },
+		.map_allocate = RustMapAllocate,
 		.savegame_type = &_savegame_type,
 		.shared = &GetRustSharedServices(),
 		.ttdp_version = &_ttdp_version,

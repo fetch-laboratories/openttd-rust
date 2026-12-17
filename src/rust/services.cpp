@@ -1004,6 +1004,12 @@ static StringParameter RustStringParameter(const OpenTTDRustEncodedParameter &pa
 	}
 }
 
+/* Map::Allocate, for the old loader's LoadOldMapPart1 (oldloader_table.h). */
+void OPENTTD_RUST_CALL RustMapAllocate(uint32_t size_x, uint32_t size_y) noexcept
+{
+	Map::Allocate(size_x, size_y);
+}
+
 static void RustSinkString(OpenTTDRustStringSink sink, void *target, std::string_view string) noexcept
 {
 	sink(target, reinterpret_cast<const uint8_t *>(string.data()), string.size());
