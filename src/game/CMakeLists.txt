@@ -1,6 +1,5 @@
 add_files(
     game.hpp
-    game_config.cpp
     game_config.hpp
     game_core.cpp
     game_gui.cpp

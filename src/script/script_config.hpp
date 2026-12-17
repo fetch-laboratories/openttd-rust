@@ -38,29 +38,12 @@ const OpenTTDScriptConfigLabel *FindLabel(const ScriptConfigItem &config_item, i
 using ScriptConfigItemList = RustVector<ScriptConfigItem>; ///< List of ScriptConfig items.
 
 /**
- * Script settings.
+ * Script settings: a view of a Rust record (`script_config.rs`), which a Rust slot owns. Neither
+ * this class nor its subclasses add members, so they keep the record's layout; C++ never creates,
+ * copies or destroys one.
  */
-class ScriptConfig {
-protected:
-	/** List with name=>value pairs of all script-specific settings */
-	typedef std::map<std::string, int> SettingValueList;
-
+class ScriptConfig : public OpenTTDScriptConfig {
 public:
-	ScriptConfig() :
-		version(-1),
-		info(nullptr),
-		to_load_data(nullptr)
-	{}
-
-	/**
-	 * Create a new Script config that is a copy of an existing config.
-	 * @param config The object to copy.
-	 */
-	ScriptConfig(const ScriptConfig &config);
-
-	/** Delete an Script configuration. */
-	virtual ~ScriptConfig();
-
 	/**
 	 * Set another Script to be loaded in this slot.
 	 * @param name The name of the Script.
@@ -68,17 +51,23 @@ public:
 	 * @param force_exact_match If true try to find the exact same version
 	 *   as specified. If false any compatible version is ok.
 	 */
-	void Change(std::optional<std::string_view> name, int version = -1, bool force_exact_match = false);
+	void Change(std::optional<std::string_view> name, int version = -1, bool force_exact_match = false) { openttd_rust_script_config_change(this, ScriptInfoSpan(name.value_or(std::string_view{})), name.has_value(), version, force_exact_match); }
 
 	/**
 	 * Get the ScriptInfo linked to this ScriptConfig.
 	 */
-	class ScriptInfo *GetInfo() const;
+	class ScriptInfo *GetInfo() const { return this->info == nullptr ? nullptr : this->info->shell; }
 
 	/**
 	 * Get the config list for this ScriptConfig.
 	 */
-	const ScriptConfigItemList *GetConfigList();
+	const ScriptConfigItemList *GetConfigList()
+	{
+		if (this->info != nullptr) return &this->info->config_list;
+		/* A config without a Script has no settings. */
+		static const ScriptConfigItemList empty{};
+		return &empty;
+	}
 
 	/**
 	 * Where to get the config from, either default (depends on current game
@@ -98,7 +87,7 @@ public:
 	 * would be at the time of starting. Otherwise changing the difficulty
 	 * setting would change the setting's value (which isn't allowed).
 	 */
-	void AnchorUnchangeableSettings();
+	void AnchorUnchangeableSettings() { openttd_rust_script_config_anchor_unchangeable_settings(this); }
 
 	/**
 	 * Get the value of a setting for this config. It might fallback to its
@@ -107,17 +96,12 @@ public:
 	 * @return The (default) value of the setting, or -1 if the setting was not
 	 *  found.
 	 */
-	int GetSetting(const std::string &name) const;
+	int GetSetting(std::string_view name) const { return openttd_rust_script_config_get_setting(this, ScriptInfoSpan(name)); }
 
 	/**
 	 * Set the value of a setting for this config.
 	 */
-	void SetSetting(std::string_view name, int value);
-
-	/**
-	 * Reset all settings to their default value.
-	 */
-	void ResetSettings();
+	void SetSetting(std::string_view name, int value) { openttd_rust_script_config_set_setting(this, ScriptInfoSpan(name), value); }
 
 	/**
 	 * Reset only editable and visible settings to their default value.
@@ -128,29 +112,34 @@ public:
 	 * Is this config attached to an Script? In other words, is there a Script
 	 *  that is assigned to this slot.
 	 */
-	bool HasScript() const;
+	bool HasScript() const { return this->info != nullptr; }
 
 	/**
 	 * Get the name of the Script.
 	 */
-	const std::string &GetName() const;
+	std::string_view GetName() const { return RustBytesView(this->name); }
 
 	/**
 	 * Get the version of the Script.
 	 */
-	int GetVersion() const;
+	int GetVersion() const { return this->version; }
 
 	/**
 	 * Convert a string which is stored in the config file or savegames to
 	 *  custom settings of this Script.
 	 */
-	void StringToSettings(std::string_view value);
+	void StringToSettings(std::string_view value) { openttd_rust_script_config_string_to_settings(this, ScriptInfoSpan(value)); }
 
 	/**
 	 * Convert the custom settings to a string that can be stored in the config
 	 *  file or savegames.
 	 */
-	std::string SettingsToString() const;
+	std::string SettingsToString() const
+	{
+		std::string result;
+		openttd_rust_script_config_settings_to_string(this, &result);
+		return result;
+	}
 
 	/**
 	 * Search a textfile file next to this script.
@@ -161,25 +150,10 @@ public:
 	std::optional<std::string> GetTextfile(TextfileType type, CompanyID slot) const;
 
 	void SetToLoadData(ScriptInstance::ScriptData *data);
-	ScriptInstance::ScriptData *GetToLoadData();
-
-protected:
-	std::string name;                                         ///< Name of the Script
-	int version;                                              ///< Version of the Script
-	class ScriptInfo *info;                                   ///< ScriptInfo object for related to this Script version
-	SettingValueList settings;                                ///< List with all setting=>value pairs that are configure for this Script
-	std::unique_ptr<ScriptInstance::ScriptData> to_load_data; ///< Data to load after the Script start.
-
-	/**
-	 * Routine that clears the config list.
-	 */
-	void ClearConfigList();
-
-	/**
-	 * This function should call back to the Scanner in charge of this Config,
-	 *  to find the ScriptInfo belonging to a name+version.
-	 */
-	virtual ScriptInfo *FindInfo(const std::string &name, int version, bool force_exact_match) = 0;
+	ScriptInstance::ScriptData *GetToLoadData() { return static_cast<ScriptInstance::ScriptData *>(this->to_load_data); }
 };
+
+static_assert(std::is_trivially_copyable_v<ScriptConfig> && std::is_trivially_destructible_v<ScriptConfig>);
+static_assert(sizeof(ScriptConfig) == sizeof(OpenTTDScriptConfig) && alignof(ScriptConfig) == alignof(OpenTTDScriptConfig));
 
 #endif /* SCRIPT_CONFIG_HPP */

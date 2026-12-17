@@ -31,7 +31,7 @@ pub struct ScriptInfo {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptInfoKind(u8);
-crate::strong_typedef_type::impl_base!(ScriptInfoKind, u8; #[cfg(test)] base, from_base);
+crate::strong_typedef_type::impl_base!(ScriptInfoKind, u8);
 impl ScriptInfoKind {
     /// `AIInfo`, found by `AIScannerInfo`.
     pub const AI_INFO: Self = Self(0);

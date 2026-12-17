@@ -49,12 +49,6 @@ AIInfo *AIScannerInfo::SelectRandomAI() const
 	return static_cast<AIInfo *>(openttd_rust_script_scanner_select_random_ai(this->registry.get()));
 }
 
-AIInfo *AIScannerInfo::FindInfo(std::string_view name, int version, bool force_exact_match)
-{
-	return static_cast<AIInfo *>(openttd_rust_script_scanner_find_info(this->registry.get(), ScriptInfoSpan(name), version, force_exact_match));
-}
-
-
 void AIScannerLibrary::Initialize()
 {
 	ScriptScanner::Initialize("AIScanner");

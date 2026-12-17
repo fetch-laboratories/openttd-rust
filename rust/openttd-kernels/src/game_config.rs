@@ -1,0 +1,110 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! `game_config.cpp`: the configuration of the Game Script, and the slots that own it.
+//!
+//! The slots are the original's `_settings_newgame.script_config.game` and
+//! `_settings_game.script_config.game`. The records and their contract are
+//! `script_config`'s; every entry runs under the game-state mutex or at startup.
+
+use crate::game_state::GameState;
+use crate::openttd::GameMode;
+use crate::script_config::{ScriptConfig, ScriptSettingSource, Slot, reset_slot};
+use crate::script_info::ScriptInfoKind;
+
+/// The owners of the Game Script configurations.
+struct Configs {
+    /// `_settings_newgame.script_config.game`.
+    newgame: Slot,
+    /// `_settings_game.script_config.game`.
+    game: Slot,
+}
+
+/// The Game Script configurations; the module's contract.
+static CONFIGS: GameState<Configs> = GameState::new(Configs {
+    newgame: Slot::EMPTY,
+    game: Slot::EMPTY,
+});
+
+/// The Game Script configurations.
+///
+/// # Safety
+/// The module's contract: the borrow ends within the entry, before any native call.
+#[allow(unsafe_code, reason = "the process-wide slots")]
+unsafe fn configs() -> &'static mut Configs {
+    // SAFETY: The caller's contract.
+    unsafe { &mut *CONFIGS.get() }
+}
+
+/// The slot the settings `source` names: `_settings_newgame` for `SSS_FORCE_NEWGAME`,
+/// `_settings_game` otherwise.
+fn settings_slot(configs: &mut Configs, source: ScriptSettingSource) -> &mut Slot {
+    if source == ScriptSettingSource::SSS_FORCE_NEWGAME {
+        &mut configs.newgame
+    } else {
+        &mut configs.game
+    }
+}
+
+/// `GameConfig::GetConfig`: get the config of the Game Script.
+#[allow(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn get_config(source: ScriptSettingSource) -> *mut ScriptConfig {
+    let mut source = source;
+    if source == ScriptSettingSource::SSS_DEFAULT && crate::session::game_mode() == GameMode::GM_MENU {
+        source = ScriptSettingSource::SSS_FORCE_NEWGAME;
+    }
+
+    // SAFETY: The module's contract; the borrow ends with the entry.
+    settings_slot(unsafe { configs() }, source).get_or_create(ScriptInfoKind::GAME_INFO)
+}
+
+/// `GameConfig::GetConfig` for C++ callers.
+#[allow(unsafe_code, reason = "the exported symbol")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_game_config_get(source: u8) -> *mut ScriptConfig {
+    get_config(ScriptSettingSource::from_base(source))
+}
+
+/// A settings slot of `Game::ResetConfig`: the current game's, forced to the exact version,
+/// for `SSS_FORCE_GAME`, and the new game's for `SSS_FORCE_NEWGAME`. Returns how the slot
+/// was left, a `ScriptConfigReset`.
+#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_game_config_reset_settings(source: u8) -> u8 {
+    let source = ScriptSettingSource::from_base(source);
+    // SAFETY: The module's contract; the borrow ends with the reset, which calls only the
+    // scanner lookup, `Debug` and a load-data release.
+    let slot = settings_slot(unsafe { configs() }, source);
+    reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME).base()
+}
+
+/// The configuration part of `Game::Uninitialize(false)`: reset both settings' slots.
+#[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_game_config_reset_all() {
+    // SAFETY: The module's contract; a release frees load data through a callback that
+    // reaches no configuration.
+    let configs = unsafe { configs() };
+    configs.game.reset();
+    configs.newgame.reset();
+}
+
+/// The Game Script part of `_settings_game = _settings_newgame`: copy the new-game slot if
+/// it holds a configuration.
+#[allow(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn publish_newgame() {
+    // SAFETY: The module's contract; the copy calls nothing.
+    let configs = unsafe { configs() };
+    configs.game.copy_from(&configs.newgame);
+}
+
+/// `_settings_game.script_config.game.reset()` of `MakeNewgameSettingsLive`.
+#[allow(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn reset_game() {
+    // SAFETY: As `openttd_rust_game_config_reset_all`.
+    unsafe { configs() }.game.reset();
+}

@@ -17,15 +17,6 @@ public:
 	GameScannerInfo() : ScriptScanner(ScriptInfoKind::GameInfo) {}
 	void Initialize() override;
 
-	/**
-	 * Check if we have a game by name and version available in our list.
-	 * @param name The name of the game script.
-	 * @param version The version of the game script, or -1 if you want the latest.
-	 * @param force_exact_match Only match name+version, never latest.
-	 * @return nullptr if no match found, otherwise the game script that matched.
-	 */
-	class GameInfo *FindInfo(std::string_view name, int version, bool force_exact_match);
-
 protected:
 	std::string_view GetFileName() const override { return PATHSEP "info.nut"; }
 	Subdirectory GetDirectory() const override { return GAME_DIR; }

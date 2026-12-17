@@ -26,12 +26,6 @@ void GameScannerInfo::RegisterAPI(class Squirrel &engine)
 	GameInfo::RegisterAPI(engine);
 }
 
-GameInfo *GameScannerInfo::FindInfo(std::string_view name, int version, bool force_exact_match)
-{
-	return static_cast<GameInfo *>(openttd_rust_script_scanner_find_info(this->registry.get(), ScriptInfoSpan(name), version, force_exact_match));
-}
-
-
 void GameScannerLibrary::Initialize()
 {
 	ScriptScanner::Initialize("GSScanner");
