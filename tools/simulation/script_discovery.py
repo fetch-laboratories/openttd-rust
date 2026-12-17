@@ -100,8 +100,9 @@ DISCOVERY = Evidence(
         "LabelIter (v1)",
         "DiscoveryUtil (v1)",
     ),
-    # Case-insensitive order: "Beta" sorts after "alpha", which plain bytes reverse.
-    console_order=("     alpha (v1)", "      Beta (v1)", " NotRandom (v1)"),
+    # Case-insensitive order: "beta" sorts between "alpha" and "NotRandom", which plain bytes
+    # put after both, whichever spelling of "alpha" registered.
+    console_order=("     alpha (v1)", "      beta (v1)", " NotRandom (v1)"),
 )
 RELOAD = Evidence(
     log=("DISC reload v3", "A random other AI will be loaded in its place."),
