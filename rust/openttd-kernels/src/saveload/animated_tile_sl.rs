@@ -133,7 +133,8 @@ mod tests {
         let header = [field(0x06 | 0x10, b"tiles"), vec![0]].concat();
         let row = gamma(0x3FFF);
         CHECKED.lock().unwrap().clear();
-        let loaded = codec.load_with(&services, &ANIT, &array(CH_TABLE, Some(&header), &[&row]));
+        let loaded =
+            TestCodec::load_with(&services, &ANIT, &array(CH_TABLE, Some(&header), &[&row]));
         assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
         assert_eq!(*CHECKED.lock().unwrap(), [(4, 0x3FFF)]);
         assert_eq!(loaded.unread, 1);

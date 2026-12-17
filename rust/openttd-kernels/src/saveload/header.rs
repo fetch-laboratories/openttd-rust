@@ -717,7 +717,7 @@ mod tests {
             ..codec.services()
         };
         let header = [field(FILE_U32, b"scalar"), vec![0]].concat();
-        let loaded = codec.load_with(&services, &PROBE, &array(CH_TABLE, Some(&header), &[]));
+        let loaded = TestCodec::load_with(&services, &PROBE, &array(CH_TABLE, Some(&header), &[]));
         assert_eq!(loaded.status, Err(super::super::SL_STATUS_NATIVE));
         // The name, the end of the header and the array terminator are left.
         assert_eq!(loaded.unread, 6 + 1 + 1);

@@ -102,7 +102,6 @@ impl TestCodec {
 
     /// `SlLoadChunk` of `handler` over `bytes` with `services`.
     pub(super) fn load_with(
-        &self,
         services: &OpenTTDSaveLoadServices,
         handler: &'static dyn RustChunkHandler,
         bytes: &[u8],
