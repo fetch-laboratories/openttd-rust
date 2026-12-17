@@ -793,6 +793,35 @@ class GeneratedAbiTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "callbacks absent"):
                 GENERATOR["generate"](root)
 
+    def test_multi_crate_scalars_and_reexports_resolve_across_crates(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            core = root / "rust/openttd-core/src"
+            kernels = root / "rust/openttd-kernels/src"
+            core.mkdir(parents=True)
+            kernels.mkdir(parents=True)
+            (core / "types.rs").write_text(
+                "#[repr(transparent)]\npub struct CoreId(pub u16);\n"
+            )
+            (core / "lib.rs").write_text(
+                "pub mod types;\npub use crate::types::CoreId;\n"
+            )
+            (kernels / "record.rs").write_text(
+                "use openttd_core::CoreId;\n"
+                'layouts! { "Legacy" ["multi"] => Legacy {}; }\n'
+                "shared_records! {\n    fn abi_record;\n"
+                '    "MultiRecord" ["multi"] => pub struct MultiRecord {\n'
+                "        pub direct: openttd_core::types::CoreId,\n"
+                "        pub reexported: CoreId,\n"
+                "    }\n}\n"
+            )
+            records = GENERATOR["shared_records"](root)
+            self.assertEqual(len(records), 1)
+            self.assertEqual(
+                [(f.name, f.cpp_type) for f in records[0].fields],
+                [("direct", "uint16_t"), ("reexported", "uint16_t")],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

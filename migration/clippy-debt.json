@@ -486,14 +486,6 @@
     "rust/openttd-kernels/src/autoreplace_func.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
-    "rust/openttd-kernels/src/base_bitset_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
     "rust/openttd-kernels/src/base_consist.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -528,16 +520,6 @@
       1
     ],
     "rust/openttd-kernels/src/bitmap_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
-      1,
-      1
-    ],
-    "rust/openttd-kernels/src/bitmath_func.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
-      1,
-      1,
       1,
       1,
       1,
@@ -11866,7 +11848,6 @@
       1
     ],
     "rust/openttd-kernels/src/utf8.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1,
       1,
       1,
       1,

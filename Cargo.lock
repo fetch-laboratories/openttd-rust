@@ -152,12 +152,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "openttd-core"
+version = "0.1.0"
+
+[[package]]
 name = "openttd-kernels"
 version = "0.1.0"
 dependencies = [
  "blake2",
  "chacha20",
  "curve25519-dalek",
+ "openttd-core",
  "openttd-strgen",
  "poly1305",
  "sha2",
@@ -168,6 +173,9 @@ dependencies = [
 [[package]]
 name = "openttd-strgen"
 version = "0.1.0"
+dependencies = [
+ "openttd-core",
+]
 
 [[package]]
 name = "poly1305"

@@ -16,23 +16,16 @@
 //! C++ strgen. Where strgen reports an error or a fatal error for the master file, this fails.
 //! The file is read as bytes, as strgen reads it; only string values are decoded, by `DecodeUtf8`.
 
+use openttd_core::byte_strings::{WHITESPACE_NO_NEWLINE, WHITESPACE_OR_NEWLINE, trim_view};
+use openttd_core::integer::{self, INTEGER_INVALID};
+use openttd_core::strings_type::{TAB_SIZE, TEXT_TAB_END};
+use openttd_core::utf8;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
-/// `TAB_SIZE_BITS` (`strings_type.h`). A copy of `openttd-kernels`' `strings_type::TAB_SIZE_BITS`
-/// until #998's shared crate; a kernels test holds the two equal.
-pub const TAB_SIZE_BITS: u32 = 11;
-/// `TEXT_TAB_END` (`strings_type.h`), the end of the language files' tabs. A copy of
-/// `openttd-kernels`' `strings_type::StringTab::TEXT_TAB_END` until #998's shared crate; a kernels
-/// test holds the two equal.
-pub const TEXT_TAB_END: u32 = 32;
 /// `StringData::max_strings` of the language files: `StringData(TEXT_TAB_END)` holds
 /// `tabs * TAB_SIZE`.
-const MAX_STRINGS: u32 = TEXT_TAB_END * (1 << TAB_SIZE_BITS);
-/// `StringConsumer::WHITESPACE_NO_NEWLINE`.
-const WHITESPACE_NO_NEWLINE: &[u8] = b"\t\x0B\x0C\r ";
-/// `StringConsumer::WHITESPACE_OR_NEWLINE`.
-const WHITESPACE_OR_NEWLINE: &[u8] = b"\t\n\x0B\x0C\r ";
+const MAX_STRINGS: u32 = (TEXT_TAB_END as u32) * TAB_SIZE;
 
 /// A line strgen rejects, with strgen's message.
 #[derive(Debug, PartialEq, Eq)]
@@ -76,7 +69,7 @@ pub fn master_string_ids(text: &[u8]) -> Result<Vec<(String, u32)>, Error> {
         let Some(line) = lines.next() else {
             break;
         };
-        handle_string(&mut data, trim(line, WHITESPACE_OR_NEWLINE), cur_line)?;
+        handle_string(&mut data, trim_view(line, WHITESPACE_OR_NEWLINE), cur_line)?;
         cur_line += 1;
     }
 
@@ -104,56 +97,6 @@ pub fn master_string_ids(text: &[u8]) -> Result<Vec<(String, u32)>, Error> {
     Ok(header)
 }
 
-/// `StrTrimView`.
-fn trim<'a>(src: &'a [u8], characters_to_trim: &[u8]) -> &'a [u8] {
-    let Some(first) = src.iter().position(|b| !characters_to_trim.contains(b)) else {
-        return &[];
-    };
-    let last = src
-        .iter()
-        .rposition(|b| !characters_to_trim.contains(b))
-        .unwrap_or(first);
-    &src[first..=last]
-}
-
-/// `IsUtf8Part` (`core/utf8.hpp`). A copy of `openttd-kernels`' `utf8::is_utf8_part` until #998's
-/// shared crate.
-const fn is_utf8_part(c: u8) -> bool {
-    c & 0xC0 == 0x80
-}
-
-/// Decodes the UTF-8 character at the start of `buf` (`DecodeUtf8`).
-///
-/// Returns the length and character, or `None` for invalid data. It accepts encoded surrogates, as
-/// the original (`core/utf8.cpp`) does. A copy of `openttd-kernels`' `utf8::decode` until #998's
-/// shared crate; a kernels test holds the two equal on the UTF-8 oracle's inputs.
-#[must_use]
-pub fn decode_utf8(buf: &[u8]) -> Option<(usize, u32)> {
-    match *buf {
-        [b0, ..] if b0 & 0x80 == 0 => Some((1, u32::from(b0))),
-        [b0, b1, ..] if b0 >> 5 == 6 => {
-            let c = u32::from(b0 & 0x1F) << 6 | u32::from(b1 & 0x3F);
-            (is_utf8_part(b1) && c >= 0x80).then_some((2, c))
-        }
-        [b0, b1, b2, ..] if b0 >> 4 == 14 => {
-            let c = u32::from(b0 & 0x0F) << 12 | u32::from(b1 & 0x3F) << 6 | u32::from(b2 & 0x3F);
-            (is_utf8_part(b1) && is_utf8_part(b2) && c >= 0x800).then_some((3, c))
-        }
-        [b0, b1, b2, b3, ..] if b0 >> 3 == 30 => {
-            let c = u32::from(b0 & 0x07) << 18
-                | u32::from(b1 & 0x3F) << 12
-                | u32::from(b2 & 0x3F) << 6
-                | u32::from(b3 & 0x3F);
-            (is_utf8_part(b1)
-                && is_utf8_part(b2)
-                && is_utf8_part(b3)
-                && (0x1_0000..=0x10_FFFF).contains(&c))
-            .then_some((4, c))
-        }
-        _ => None,
-    }
-}
-
 /// `StringReader::HandleString` for the master file.
 fn handle_string(data: &mut StringData, src: &[u8], cur_line: u32) -> Result<(), Error> {
     let error = |message: String| Error {
@@ -179,7 +122,7 @@ fn handle_string(data: &mut StringData, src: &[u8], cur_line: u32) -> Result<(),
     let Some(colon) = src.iter().position(|&b| b == b':') else {
         return Err(error("Line has no ':' delimiter".to_owned()));
     };
-    let mut str_name = trim(&src[..colon], WHITESPACE_NO_NEWLINE);
+    let mut str_name = trim_view(&src[..colon], WHITESPACE_NO_NEWLINE);
 
     /* Read string case */
     let mut casep = None;
@@ -194,12 +137,14 @@ fn handle_string(data: &mut StringData, src: &[u8], cur_line: u32) -> Result<(),
     /* Check string is valid UTF-8 */
     let mut rest = value;
     while !rest.is_empty() {
-        let Some((len, c)) = decode_utf8(rest) else {
+        let decoded = utf8::decode(rest);
+        if decoded.length == 0 {
             return Err(error(format!(
                 "Invalid UTF-8 sequence in '{}'",
                 String::from_utf8_lossy(value)
             )));
-        };
+        }
+        let (len, c) = (decoded.length, decoded.codepoint);
         if c <= 0x001F // ASCII control character range
             || c == 0x200B // Zero width space
             || (0xE000..=0xF8FF).contains(&c) // Private range
@@ -262,54 +207,22 @@ fn handle_pragma(data: &mut StringData, src: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Why `StringConsumer::ParseIntegerBase` gives no value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IntegerError {
-    /// No digits: "Cannot parse integer".
-    Invalid,
-    /// Digits beyond `uint32_t`: "Integer out of range".
-    OutOfRange,
-}
-
-/// Parses an unsigned base-0 integer prefix (`StringConsumer::ParseIntegerBase`).
+/// `StringConsumer::ReadIntegerBase<uint32_t>(0)`: parses an unsigned base-0 integer prefix.
 ///
-/// Mirrors `StringConsumer::ParseIntegerBase<uint32_t>(src, 0, false, ...)`
-/// (`core/string_consumer.hpp`): a `0x` or `0X` prefix selects hexadecimal, otherwise decimal, and
-/// the longest digit prefix is parsed, returning the consumed length and value. A copy of
-/// `openttd-kernels`' `integer::parse(src, 0, 32, false, false)` until #998's shared crate; a
-/// kernels test holds the two equal on the integer oracle's inputs.
-///
-/// # Errors
-/// No digits, or a value out of range.
-pub fn parse_integer_base(src: &[u8]) -> Result<(usize, u32), IntegerError> {
-    let (prefix, digits, radix) = match src.strip_prefix(b"0x").or_else(|| src.strip_prefix(b"0X"))
-    {
-        Some(hex) => (2, hex, 16),
-        None => (0, src, 10),
-    };
-    let end = digits
-        .iter()
-        .position(|&b| !char::from(b).is_digit(radix))
-        .unwrap_or(digits.len());
-    if end == 0 {
-        return Err(IntegerError::Invalid);
-    }
-    // The digits are ASCII.
-    let text = std::str::from_utf8(&digits[..end]).unwrap_or_default();
-    let Ok(value) = u32::from_str_radix(text, radix) else {
-        return Err(IntegerError::OutOfRange);
-    };
-    Ok((prefix + end, value))
-}
-
-/// `StringConsumer::ReadIntegerBase<uint32_t>(0)`: the value of [`parse_integer_base`]. Its
-/// failure is an error strgen reports through `StringConsumer::LogError` as fatal.
+/// Its failure is an error strgen reports through `StringConsumer::LogError` as fatal.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "integer::parse with width=32 returns a zero-extended u32 value"
+)]
 fn read_integer_base_0(src: &[u8]) -> Result<u32, String> {
     let text = String::from_utf8_lossy(src);
-    match parse_integer_base(src) {
-        Ok((_, value)) => Ok(value),
-        Err(IntegerError::Invalid) => Err(format!("Cannot parse integer: '{text}'")),
-        Err(IntegerError::OutOfRange) => Err(format!("Integer out of range: '{text}'")),
+    let parsed = integer::parse(src, 0, 32, false, false);
+    if parsed.error_kind == 0 {
+        Ok(parsed.value_bits as u32)
+    } else if parsed.error_kind == INTEGER_INVALID {
+        Err(format!("Cannot parse integer: '{text}'"))
+    } else {
+        Err(format!("Integer out of range: '{text}'"))
     }
 }
 

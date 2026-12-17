@@ -689,10 +689,12 @@ GENERATED_AREA = "Boundary layer"
 def generated_fragments(rev: str) -> dict[str, str]:
     """Run the revision's generator with its tracked inputs, never build output."""
     required = ["rust/openttd-kernels/src", "tools/generate-abi.py"]
-    optional = ["src/rust", "tools/migration/windows-abi"]
+    optional = ["rust", "src/rust", "tools/migration/windows-abi"]
     listed = git("ls-tree", "--name-only", rev, "--", *required, *optional).splitlines()
     if not set(required) <= set(listed):
         return {}
+    if "rust" in listed:
+        listed = [path for path in listed if path != "rust/openttd-kernels/src"]
     archive = subprocess.check_output(["git", "archive", rev, "--", *listed], cwd=ROOT)
     with tempfile.TemporaryDirectory() as directory:
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
