@@ -839,6 +839,86 @@ def comment_observations(log: list[str]) -> list[str]:
     return comments
 
 
+SpriteFields = Callable[[str], list[list[str]]]
+
+
+def sprite_rows_differ(fields: SpriteFields, version: int) -> bool:
+    """The sprite rows (ID, origin file, file-local ID): the shore and tram depot rows, then
+    every sprite of the fixture file, the duplicated one-way sprites included; and the
+    Action 1 sets through their canal binding. Set 3 follows set 1's two sprites, the
+    skipping Action 1 at line 7, its three skipped sprites and the extended Action 1:
+    seven lines later."""
+    sprites = fields("sprite")
+    origin = {row[0]: row[2] for row in sprites if row[1].startswith("sprites-")}
+    sets = fields("sprite-set")
+    return (
+        (len(sprites), sum(row[1].startswith("sprites-") for row in sprites))
+        != ((58, 31) if version == 1 else (73, 61))
+        or [row[0] for row in sets] != ["5", "6"]
+        or [row[2] for row in sets] != ["2", "2"]
+        or int(sets[1][1]) - int(sets[0][1]) != 2
+        or int(origin.get(sets[1][1], "0")) - int(origin.get(sets[0][1], "0")) != 7
+    )
+
+
+def sound_rows_differ(fields: SpriteFields, version: int) -> bool:
+    """SA52's entries per container version, then SB52's three. Each entry: file, index,
+    volume, priority, source file, offset, source, container version."""
+    count = 4 if version == 1 else 8
+    sounds = fields("sound")
+    files = {row[1]: int(row[3]) for row in sounds if row[0] == "file"}
+    entries = [row[1:] for row in sounds if row[0] == "entry"]
+    return (
+        sum(row[0] == "count" for row in sounds) != 1
+        or files != {"SA52": count, "SB52": 3}
+        or len(entries) != count + 3
+        or entries[1][2:5] != ["50", "7", "sounds-a"]
+        or entries[count][2:5] != ["128", "0", "sounds-a"]
+        or entries[count][5] != entries[1][5]
+        or (version == 2 and entries[5][2:5] != ["128", "0", "-"])
+        or (version == 2 and entries[6][4] != "sounds-a")
+    )
+
+
+def glyph_rows_differ(fields: SpriteFields) -> bool:
+    """The two normal-font glyphs map to sprites; the unsupported size maps none."""
+    glyphs = fields("glyph")
+    return (
+        [row[0] for row in glyphs] != ["2600", "2601", "2602"]
+        or "0" in (glyphs[0][1], glyphs[1][1])
+        or glyphs[2][1] != "0"
+    )
+
+
+def error_rows_differ(fields: SpriteFields) -> bool:
+    errors = fields("error")
+    configs = {row[1]: row[2:] for row in errors if row[0] == "config"}
+    return not sprite_error_checks(
+        configs, [row for row in errors if row[0] == "entry"]
+    )
+
+
+def base_and_bounds_differ(lines: list[str]) -> bool:
+    """The base set alone: openttd.grf's ten shore sprites give SHORE_REPLACE_ONLY_NEW (3),
+    and its tramway block covers the no-track depot (2). A read past the end in a skip
+    body's safety scan disables the static file (1) with one error, which FillGRFDetails
+    still reports as filled, and Action 0x11's scan marks its file unsafe without reading."""
+    base = [
+        line.split()[3:] for line in lines if line.startswith("LOADING features base ")
+    ]
+    bounds = {
+        line.split()[2]: line.split()[3:7]
+        for line in lines
+        if line.startswith("LOADING bounds ")
+    }
+    return base != [["3", "2"]] or bounds != {
+        name: ["true", "1", "false", "1"]
+        if name != "bounds-act11"
+        else ["false", "0", "true", "0"]
+        for name in BOUNDS_FILES
+    }
+
+
 def sprite_action_observations(
     log: list[str], phases: tuple[str, ...], version: int, loaded: bool
 ) -> list[str]:
@@ -859,8 +939,6 @@ def sprite_action_observations(
             )
         )
     ]
-    # Sounds: SA52's entries per container version, then SB52's three.
-    count = 4 if version == 1 else 8
     for phase in phases:
 
         def fields(kind: str, phase: str = phase) -> list[list[str]]:
@@ -871,80 +949,18 @@ def sprite_action_observations(
 
         # Shore: SHORE_REPLACE_ACTION_A (2) or _ACTION_5 (1); tram: depot with track (1)
         # or without (2).
-        expected = ["2", "1"] if version == 1 else ["1", "2"]
-        if fields("features") != [expected]:
-            raise RuntimeError(
-                "file-loaded GRF shore or tram replacement differs: " + phase
-            )
-        # Each sprite row: ID, origin file, file-local ID. The shore and tram depot rows,
-        # then every sprite of the fixture file, the duplicated one-way sprites included.
-        sprites = fields("sprite")
-        origin = {row[0]: row[2] for row in sprites if row[1].startswith("sprites-")}
-        if (len(sprites), sum(row[1].startswith("sprites-") for row in sprites)) != (
-            (58, 31) if version == 1 else (73, 61)
+        features = ["2", "1"] if version == 1 else ["1", "2"]
+        for name, differs in (
+            ("shore or tram replacement", fields("features") != [features]),
+            ("sprites and Action 1 sets", sprite_rows_differ(fields, version)),
+            ("sounds", sound_rows_differ(fields, version)),
+            ("glyphs", glyph_rows_differ(fields)),
+            ("errors", error_rows_differ(fields)),
         ):
-            raise RuntimeError("file-loaded GRF sprite origins differ: " + phase)
-        sets = fields("sprite-set")
-        # Set 3 follows set 1's two sprites, the skipping Action 1 at line 7, its three
-        # skipped sprites and the extended Action 1: seven lines later.
-        if (
-            [row[0] for row in sets] != ["5", "6"]
-            or [row[2] for row in sets] != ["2", "2"]
-            or int(sets[1][1]) - int(sets[0][1]) != 2
-            or int(origin.get(sets[1][1], "0")) - int(origin.get(sets[0][1], "0")) != 7
-        ):
-            raise RuntimeError("file-loaded GRF Action 1 sets differ: " + phase)
-        sounds = fields("sound")
-        files = {row[1]: int(row[3]) for row in sounds if row[0] == "file"}
-        entries = [row[1:] for row in sounds if row[0] == "entry"]
-        # Each entry: file, index, volume, priority, source file, offset, source, version.
-        if (
-            sum(row[0] == "count" for row in sounds) != 1
-            or files != {"SA52": count, "SB52": 3}
-            or len(entries) != count + 3
-            or entries[1][2:5] != ["50", "7", "sounds-a"]
-            or entries[count][2:5] != ["128", "0", "sounds-a"]
-            or entries[count][5] != entries[1][5]
-            or (version == 2 and entries[5][2:5] != ["128", "0", "-"])
-            or (version == 2 and entries[6][4] != "sounds-a")
-        ):
-            raise RuntimeError("file-loaded GRF sounds differ: " + phase)
-        glyphs = fields("glyph")
-        if (
-            [row[0] for row in glyphs] != ["2600", "2601", "2602"]
-            or "0" in (glyphs[0][1], glyphs[1][1])
-            or glyphs[2][1] != "0"
-        ):
-            raise RuntimeError("file-loaded GRF glyphs differ: " + phase)
-        errors = fields("error")
-        configs = {row[1]: row[2:] for row in errors if row[0] == "config"}
-        if not sprite_error_checks(
-            configs, [row for row in errors if row[0] == "entry"]
-        ):
-            raise RuntimeError("file-loaded GRF errors differ: " + phase)
-    if loaded:
-        # The base set alone: openttd.grf's ten shore sprites give SHORE_REPLACE_ONLY_NEW
-        # (3), and its tramway block covers the no-track depot (2). A read past the end in
-        # a skip body's safety scan disables the static file (1) with one error, which
-        # FillGRFDetails still reports as filled, and Action
-        # 0x11's scan marks its file unsafe without reading.
-        base = [
-            line.split()[3:]
-            for line in lines
-            if line.startswith("LOADING features base ")
-        ]
-        bounds = {
-            line.split()[2]: line.split()[3:7]
-            for line in lines
-            if line.startswith("LOADING bounds ")
-        }
-        if base != [["3", "2"]] or bounds != {
-            name: ["true", "1", "false", "1"]
-            if name != "bounds-act11"
-            else ["false", "0", "true", "0"]
-            for name in BOUNDS_FILES
-        }:
-            raise RuntimeError("file-loaded GRF base shore or read bounds differ")
+            if differs:
+                raise RuntimeError(f"file-loaded GRF {name} differ: {phase}")
+    if loaded and base_and_bounds_differ(lines):
+        raise RuntimeError("file-loaded GRF base shore or read bounds differ")
     return lines
 
 
