@@ -176,6 +176,7 @@ crate::abi::shared_records! {
         pub vehicle_names_count: usize,
     }
     /// `OldChunks`: one entry of a table that describes part of an old savegame.
+    #[derive(Clone, Copy)]
     "OldChunks" ["oldloader"] => pub struct OldChunks {
         /// Type of field.
         pub r#type: OldChunkType => "OldChunkType",
@@ -780,5 +781,107 @@ pub unsafe extern "C" fn openttd_rust_oldloader_load_chunk(
         Ok(true) => OLD_CHUNK_DONE,
         Ok(false) => OLD_CHUNK_FAILED,
         Err(Threw) => OLD_CHUNK_THREW,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
+        std::process::abort()
+    }
+    extern "C" fn unused_allocate(_: u32, _: u32) {
+        std::process::abort()
+    }
+    extern "C" fn failing_proc(_: *mut LoadgameState, _: i32) -> OldChunkStatus {
+        OLD_CHUNK_FAILED
+    }
+
+    /// `LoadChunk` over `chunks` from an in-memory state whose buffer holds every byte.
+    fn load(chunks: &[OldChunks]) -> (Result<bool, Threw>, u32) {
+        let mut savegame_type = SavegameType::SGT_TTD;
+        let mut ttdp_version = 0;
+        let services = OldLoaderServices {
+            load_ttd_main: unused_main,
+            load_tto_main: unused_main,
+            map_allocate: unused_allocate,
+            savegame_type: &raw mut savegame_type,
+            shared: std::ptr::null(),
+            ttdp_version: &raw mut ttdp_version,
+        };
+        let mut state = LoadgameState {
+            services: &raw const services,
+            file: std::ptr::null_mut(),
+            chunk_size: 0,
+            decoding: false,
+            decode_char: 0,
+            // One literal run of 16 bytes.
+            buffer_count: 17,
+            buffer_cur: 0,
+            buffer: [0; BUFFER_SIZE],
+            total_read: 0,
+            vehicle_multiplier: 1,
+            read_ttdpatch_flags: false,
+            old_extra_chunk_nums: 0,
+            bump_assert_value: 0,
+            vehicle_names: std::ptr::null_mut(),
+            vehicle_names_count: 0,
+        };
+        state.buffer[0] = 15;
+        let result = load_chunk(State(&raw mut state), std::ptr::null_mut(), chunks.as_ptr());
+        (result, state.total_read)
+    }
+
+    fn entry(kind: OldChunkType, ptr: usize, proc: Option<OldChunkProc>) -> OldChunks {
+        OldChunks {
+            r#type: kind,
+            amount: 1,
+            ptr: ptr as *mut c_void,
+            offset: None,
+            r#proc,
+        }
+    }
+
+    const END: OldChunks = OldChunks {
+        r#type: OldChunkType::OC_END,
+        amount: 0,
+        ptr: std::ptr::null_mut(),
+        offset: None,
+        r#proc: None,
+    };
+
+    /// An `OC_ASSERT` entry at the wrong offset throws in the original, which the native
+    /// facade must raise again, so it is not the `false` a procedure returns: after a
+    /// `false` `LoadTTDMain` prints `Loading failed`, after an exception nothing.
+    #[test]
+    fn a_wrong_assert_offset_throws_where_a_failed_procedure_returns_false() {
+        let skip = OldChunks {
+            amount: 2,
+            ..entry(OldChunkType::OC_NULL, 0, None)
+        };
+        let (result, read) = load(&[skip, entry(OldChunkType::OC_ASSERT, 2, None), END]);
+        assert!(matches!(result, Ok(true)));
+        assert_eq!(read, 2);
+
+        let (result, read) = load(&[skip, entry(OldChunkType::OC_ASSERT, 3, None), END]);
+        assert!(matches!(result, Err(Threw)));
+        assert_eq!(read, 2);
+
+        let failed = entry(OldChunkType::OC_CHUNK, 0, Some(failing_proc));
+        let (result, _) = load(&[skip, failed, END]);
+        assert!(matches!(result, Ok(false)));
+    }
+
+    /// A TTO-only entry is skipped in a TTD save: its byte is not read.
+    #[test]
+    fn a_tto_only_entry_reads_nothing_from_a_ttd_save() {
+        let tto = OldChunks {
+            r#type: OldChunkType(OldChunkType::OC_NULL.0 | OldChunkType::OC_TTO.0),
+            ..entry(OldChunkType::OC_NULL, 0, None)
+        };
+        let (result, read) = load(&[tto, END]);
+        assert!(matches!(result, Ok(true)));
+        assert_eq!(read, 0);
     }
 }

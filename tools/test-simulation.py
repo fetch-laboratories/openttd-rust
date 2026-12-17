@@ -37,6 +37,7 @@ from simulation import (
     legacy_saves,
     newgrf_loading,
     newgrf_sets,
+    old_saves,
     platform_subset,
     reference_counts,
     registry,
@@ -3914,6 +3915,40 @@ class InputViewportTests(unittest.TestCase):
             ):
                 savegame.normalize(source, root / "out")
             self.assertFalse((root / "out").exists())
+
+    def test_old_save_streams_decode_to_their_fields(self) -> None:
+        """A synthetic old save is `ReadByte`'s run-length code of its stream, whatever
+        the runs, after a header of the old game's size (#1242)."""
+
+        def decode(body: bytes) -> bytes:
+            out, index = bytearray(), 0
+            while index < len(body):
+                count = int.from_bytes(body[index : index + 1], signed=True)
+                if count < 0:
+                    out += body[index + 1 : index + 2] * (1 - count)
+                    index += 2
+                else:
+                    out += body[index + 1 : index + 2 + count]
+                    index += 2 + count
+            return bytes(out)
+
+        for entry in old_saves.INPUTS:
+            save = entry.build()
+            data, stream = old_saves.encode(save), old_saves.stream(save)
+            header = 41 if save.tto else 49
+            self.assertEqual(decode(data[header:]), stream)
+            self.assertEqual(
+                len(stream),
+                save.layout.length + save.bump + sum(6 + len(c.body) for c in save.extra),
+            )
+        # Literal runs longer than 128 bytes and repeats longer than 129 split.
+        save = old_saves.ttd()
+        save.edits[0x264 + 2000] = bytes(range(256)) * 2 + bytes(300)
+        self.assertEqual(
+            decode(old_saves.encode(save)[49:]), old_saves.stream(save)
+        )
+        cut = old_saves.OldSave(tto=False, title="Cut", truncate=1000)
+        self.assertEqual(decode(old_saves.encode(cut)[49:]), old_saves.stream(cut)[:1000])
 
     def test_legacy_edits_change_only_their_listed_fields(self) -> None:
         """A legacy variant overwrites listed tiles of the raw map arrays, 16-bit MAP2
