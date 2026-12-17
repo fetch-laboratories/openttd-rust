@@ -433,7 +433,7 @@ function ProbeWater(who, b) {
 	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1, b + 1 + 5 * sx); });
 	Command(who, "bridge-rail", function() : (b, sx) { return ApiBridge.BuildBridge(0, 0, b + 3 + 5 * sx, b + 3); });
 	/* Only the two road continuations build the road beyond each head. */
-	Record(who, "bridge-road-approach", Num(ApiRoad.IsRoadTile(b + 1 + 6 * sx)) + Num(ApiRoad.IsRoadTile(b + 1 - sx)) + " " + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 6 * sx, b + 1 + 5 * sx)) + Num(ApiRoad.AreRoadTilesConnected(b + 1 - sx, b + 1)));
+	Record(who, "bridge-road-approach", "end-road=" + Num(ApiRoad.IsRoadTile(b + 1 + 6 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b + 1 - sx)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 6 * sx, b + 1 + 5 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 - sx, b + 1)));
 	Command(who, "bridge-water", function() : (b, sx) { return ApiBridge.BuildBridge(2, 0, b + 5, b + 5 + 5 * sx); });
 	Record(who, "bridge-ends", ApiBridge.GetOtherBridgeEnd(b + 1) + " " + ApiBridge.GetOtherBridgeEnd(b + 3) + " " + ApiBridge.GetBridgeType(b + 1));
 	Command(who, "bridge-remove-bare", function() : (b, sx) { return ApiBridge.RemoveBridge(b + 7 + 7 * sx); });
