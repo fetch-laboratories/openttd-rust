@@ -54,6 +54,17 @@
     "retirement_condition": "The generated checks go when their records and table go."
   },
   {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/company_economy.cpp": 1
+    },
+    "reason": "The competitor-posting fixture's timeout now draws from the process-wide OWNER_NONE script randomizer, which this PR moves to Rust in place of the deleted script_random_next slot the fixture overrode; the fixture seeds that state, checks the timeout and the state after the draw, and restores it (behaviour review finding 1).",
+    "existing_alternatives": "The Rust test company::tests::competitor_tests holds the same draw; the native session-loop fixture is the one route through the native session services, which #736's classification keeps.",
+    "retiring_owner": "#907",
+    "retirement_condition": "Retires with src/tests/company_economy.cpp when the company record's port retires the native session services."
+  },
+  {
     "kind": "lint",
     "tool": "ruff",
     "site": "tools/simulation/script_discovery.py | prepare | PLR0913",
