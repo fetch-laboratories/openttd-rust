@@ -2245,7 +2245,7 @@ pub struct Services {
     /// The industry resolver table.
     industry: *const crate::industry::resolver::ResolverServices,
     /// The industry builder's state.
-    industry_builder: unsafe extern "C" fn() -> *mut crate::industry::Builder,
+    pub(crate) industry_builder: unsafe extern "C" fn() -> *mut crate::industry::Builder,
     /// `SpriteGroup::kind`.
     kind: unsafe extern "C" fn(*const SpriteGroup) -> u8,
     /// `RealSpriteGroup::loaded`: `data()`, with `size()` written.

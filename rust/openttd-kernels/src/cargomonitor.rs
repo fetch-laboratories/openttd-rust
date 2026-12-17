@@ -10,9 +10,7 @@
 //! The two maps are process-wide statics, serialised by the game-state mutex. Each operation
 //! takes the one borrow of its map and ends it before it returns; none calls a leaf or another
 //! operation while it holds the borrow, and none is alive across the walk over a station's nearby
-//! industries. The `next`
-//! exports, which the save code calls with uninitialised storage, write only their two output
-//! scalars.
+//! industries.
 use crate::bitmath_func::{gb, has_bit, sb, set_bit};
 use crate::cargo_type::CargoType;
 use crate::company_type::{CompanyID, MAX_COMPANIES, Owner};
@@ -35,6 +33,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoMonitorID(u32);
+crate::strong_typedef_type::impl_base!(CargoMonitorID, u32);
 
 /// Map type for storing and updating active cargo monitor numbers and their amounts.
 type CargoMonitorMap = BTreeMap<CargoMonitorID, i32>;
@@ -403,107 +402,62 @@ pub extern "C" fn openttd_rust_monitor_delivery(key: u32, keep: bool) -> i32 {
     get_delivery_amount(CargoMonitorID(key), keep)
 }
 
-/// The save code's `for (const auto &[number, amount] : map)` over `map`: the first entry for
-/// `first`, else the entry after the key `*key` the previous call stored, into `*key` and
-/// `*amount`. Returns whether an entry was stored.
-///
-/// # Safety
-/// `key` and `amount` address writable scalars; `*key` holds the previous call's key unless
-/// `first`.
+/// The save code's `for (const auto &[number, amount] : map)` over `map`: the first entry
+/// when `after` is none, else the entry after the key `after`.
 #[allow(
     unsafe_code,
-    reason = "reads and writes the save code's output scalars"
+    reason = "borrows a process-wide map under the module's contract"
 )]
 #[allow(
     clippy::cast_sign_loss,
     reason = "`OverflowSafeInt32` saved as the chunk's `uint32_t` amount"
 )]
-unsafe fn next(
+fn next(
     map: &GameState<CargoMonitorMap>,
-    first: bool,
-    key: *mut u32,
-    amount: *mut u32,
-) -> bool {
+    after: Option<CargoMonitorID>,
+) -> Option<(CargoMonitorID, u32)> {
     // SAFETY: As `clear_cargo_monitoring`; the borrow ends with the lookup.
     let map = unsafe { &*map.get() };
-    let entry = if first {
-        map.first_key_value()
-    } else {
-        // SAFETY: The caller's previous key; the save code's storage is uninitialised only on
-        // the first call.
-        let after = CargoMonitorID(unsafe { key.read() });
-        map.range((Excluded(after), Unbounded)).next()
+    let entry = match after {
+        None => map.first_key_value(),
+        Some(after) => map.range((Excluded(after), Unbounded)).next(),
     };
-    let Some((&number, &value)) = entry else {
-        return false;
-    };
-    // SAFETY: The caller's writable output scalars, written without a reference.
-    unsafe {
-        key.write(number.0);
-        amount.write(value as u32);
-    }
-    true
-}
-/// # Safety
-/// As `next`.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the save code's scalars"
-)]
-pub unsafe extern "C" fn openttd_rust_monitor_next_pickup_abi(
-    first: bool,
-    key: *mut u32,
-    amount: *mut u32,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(unsafe { next(&CARGO_PICKUPS, first, key, amount) })
-}
-/// # Safety
-/// As `next`.
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and the save code's scalars"
-)]
-pub unsafe extern "C" fn openttd_rust_monitor_next_delivery_abi(
-    first: bool,
-    key: *mut u32,
-    amount: *mut u32,
-) -> u8 {
-    // SAFETY: The caller's contract.
-    u8::from(unsafe { next(&CARGO_DELIVERIES, first, key, amount) })
+    entry.map(|(&number, &amount)| (number, amount as u32))
 }
 
-/// The load code's `_cargo_pickups.insert(storage)`: a duplicate key keeps the first amount.
+/// The save code's walk over `_cargo_pickups`: the entry after the key `after`, or the first.
+pub(crate) fn next_pickup(after: Option<CargoMonitorID>) -> Option<(CargoMonitorID, u32)> {
+    next(&CARGO_PICKUPS, after)
+}
+
+/// The save code's walk over `_cargo_deliveries`: the entry after the key `after`, or the
+/// first.
+pub(crate) fn next_delivery(after: Option<CargoMonitorID>) -> Option<(CargoMonitorID, u32)> {
+    next(&CARGO_DELIVERIES, after)
+}
+
+/// The load code's `map.insert(storage)`: a duplicate key keeps the first amount.
+#[allow(
+    unsafe_code,
+    reason = "borrows a process-wide map under the module's contract"
+)]
 #[allow(
     clippy::cast_possible_wrap,
     reason = "the chunk's `uint32_t` amount stored as `OverflowSafeInt32`"
 )]
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and a borrow of the process-wide map"
-)]
-pub extern "C" fn openttd_rust_monitor_insert_pickup(key: u32, amount: u32) {
+fn insert(map: &GameState<CargoMonitorMap>, number: CargoMonitorID, amount: u32) {
     // SAFETY: As `clear_cargo_monitoring`.
-    unsafe { &mut *CARGO_PICKUPS.get() }
-        .entry(CargoMonitorID(key))
+    unsafe { &mut *map.get() }
+        .entry(number)
         .or_insert(amount as i32);
 }
-/// The load code's `_cargo_deliveries.insert(storage)`: a duplicate key keeps the first amount.
-#[allow(
-    clippy::cast_possible_wrap,
-    reason = "the chunk's `uint32_t` amount stored as `OverflowSafeInt32`"
-)]
-#[unsafe(no_mangle)]
-#[allow(
-    unsafe_code,
-    reason = "the exported symbol and a borrow of the process-wide map"
-)]
-pub extern "C" fn openttd_rust_monitor_insert_delivery(key: u32, amount: u32) {
-    // SAFETY: As `clear_cargo_monitoring`.
-    unsafe { &mut *CARGO_DELIVERIES.get() }
-        .entry(CargoMonitorID(key))
-        .or_insert(amount as i32);
+
+/// The load code's `_cargo_pickups.insert(storage)`.
+pub(crate) fn insert_pickup(number: CargoMonitorID, amount: u32) {
+    insert(&CARGO_PICKUPS, number, amount);
+}
+
+/// The load code's `_cargo_deliveries.insert(storage)`.
+pub(crate) fn insert_delivery(number: CargoMonitorID, amount: u32) {
+    insert(&CARGO_DELIVERIES, number, amount);
 }

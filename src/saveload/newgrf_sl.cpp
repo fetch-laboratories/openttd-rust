@@ -12,57 +12,13 @@
 #include "saveload.h"
 #include "compat/newgrf_sl_compat.h"
 
-#include "newgrf_sl.h"
+#include "../newgrf_config.h"
 #include "../fios.h"
 
 #include "../safeguards.h"
 
-/** Save and load the mapping between a spec and the NewGRF it came from. */
-static const SaveLoad _newgrf_mapping_desc[] = {
-	SLE_VAR(EntityIDMapping, grfid,         SLE_UINT32),
-	SLE_CONDVAR(EntityIDMapping, entity_id,     SLE_FILE_U8 | SLE_VAR_U16, SL_MIN_VERSION,            SLV_EXTEND_ENTITY_MAPPING),
-	SLE_CONDVAR(EntityIDMapping, entity_id,     SLE_UINT16,                SLV_EXTEND_ENTITY_MAPPING, SL_MAX_VERSION),
-	SLE_CONDVAR(EntityIDMapping, substitute_id, SLE_FILE_U8 | SLE_VAR_U16, SL_MIN_VERSION,            SLV_EXTEND_ENTITY_MAPPING),
-	SLE_CONDVAR(EntityIDMapping, substitute_id, SLE_UINT16,                SLV_EXTEND_ENTITY_MAPPING, SL_MAX_VERSION),
-};
-
-/**
- * Save a GRF ID + local id -> OpenTTD's id mapping.
- */
-void NewGRFMappingChunkHandler::Save() const
-{
-	SlTableHeader(_newgrf_mapping_desc);
-
-	for (uint i = 0; i < this->mapping.GetMaxMapping(); i++) {
-		if (this->mapping.mappings[i].grfid == 0 &&
-			this->mapping.mappings[i].entity_id == 0) continue;
-		SlSetArrayIndex(i);
-		SlObject(&this->mapping.mappings[i], _newgrf_mapping_desc);
-	}
-}
-
-/**
- * Load a GRF ID + local id -> OpenTTD's id mapping.
- */
-void NewGRFMappingChunkHandler::Load() const
-{
-	const std::vector<SaveLoad> slt = SlCompatTableHeader(_newgrf_mapping_desc, _newgrf_mapping_sl_compat);
-
-	/* Clear the current mapping stored.
-	 * This will create the manager if ever it is not yet done */
-	this->mapping.ResetMapping();
-
-	uint max_id = this->mapping.GetMaxMapping();
-
-	int index;
-	while ((index = SlIterateArray()) != -1) {
-		if ((uint)index >= max_id) SlErrorCorrupt("Too many NewGRF entity mappings");
-		SlObject(&this->mapping.mappings[index], slt);
-	}
-}
-
 struct NGRFChunkHandler : ChunkHandler {
-	NGRFChunkHandler() : ChunkHandler('NGRF', CH_TABLE) {}
+	NGRFChunkHandler() : ChunkHandler('NGRF', CH_TABLE, true) {}
 
 	static inline std::array<uint32_t, GRFConfig::MAX_NUM_PARAMS> param;
 	static inline uint8_t num_params;

@@ -379,7 +379,7 @@ static mut PRICE_BASE_MULTIPLIER: [i8; Price::PR_END.to_underlying() as usize] =
 static mut CUR_COMPANY_TICK_INDEX: u32 = 0;
 
 /// `_economy`, for field-sized accesses.
-fn economy() -> *mut Economy {
+pub(crate) fn economy() -> *mut Economy {
     &raw mut ECONOMY
 }
 

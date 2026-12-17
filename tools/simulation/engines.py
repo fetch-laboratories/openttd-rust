@@ -329,8 +329,6 @@ def prepare(
         return prepare_loading(
             scenario, executables, builds, folder, timeout, env, result
         )
-    if scenario["engines"] == "monitors":
-        economy.monitor_load_probes(scenario, executables, builds, folder, timeout, env)
     if scenario["engines"] not in (
         "types-reload",
         "reload",

@@ -69,7 +69,7 @@ impl TextDirection {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StringTab(u8);
-crate::enum_type::impl_underlying!(StringTab, u8; to_underlying);
+crate::enum_type::impl_underlying!(StringTab, u8);
 
 impl StringTab {
     /// Native `TEXT_TAB_TOWN`.

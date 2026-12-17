@@ -479,8 +479,9 @@ enum ChunkType : uint8_t {
 struct ChunkHandler {
 	uint32_t id;                          ///< Unique ID (4 letters).
 	ChunkType type;                     ///< Type of the chunk. @see ChunkType
+	bool load_check; ///< The handler overrides LoadCheck; the codec runs the default for any other.
 
-	ChunkHandler(uint32_t id, ChunkType type) : id(id), type(type) {}
+	ChunkHandler(uint32_t id, ChunkType type, bool load_check = false) : id(id), type(type), load_check(load_check) {}
 
 	virtual ~ChunkHandler() = default;
 
@@ -506,10 +507,10 @@ struct ChunkHandler {
 
 	/**
 	 * Load the chunk for game preview.
-	 * Default implementation just skips the data.
+	 * Must be overridden if load_check is set; the codec skips the data of any other chunk.
 	 * @param len Number of bytes to skip.
 	 */
-	virtual void LoadCheck(size_t len = 0) const;
+	virtual void LoadCheck([[maybe_unused]] size_t len = 0) const { NOT_REACHED(); }
 
 	std::string GetName() const
 	{
@@ -1319,7 +1320,6 @@ size_t SlGetFieldLength();
 void SlSetLength(size_t length);
 
 uint8_t SlReadByte();
-void SlReadString(std::string &str, size_t length);
 
 void SlGlobList(const SaveLoadTable &slt);
 void SlCopy(void *object, size_t length, VarType conv);

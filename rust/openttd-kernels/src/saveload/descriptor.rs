@@ -8,6 +8,7 @@
 //! changes while it walks them, as in the original. Each member is a field-sized load where
 //! its caller uses it, so no borrow of native memory outlives the load.
 
+#![deny(unsafe_code)]
 use super::{
     OpenTTDSaveLoadServices, SaveLoadType, SaveLoadVersion, VarType, VarTypes, mem_type, version,
 };
@@ -88,22 +89,6 @@ crate::abi::layouts! {
         extra_data,
     };
     "OpenTTDSaveLoadTable" ["probe"] => Table { data, count };
-}
-
-impl Table {
-    /// The elements of the table in order.
-    pub(super) fn entries(self, services: &OpenTTDSaveLoadServices) -> impl Iterator<Item = Sld> {
-        let stride = services.descriptor_stride;
-        (0..self.count).map(move |i| Sld(self.data.wrapping_byte_add(i * stride)))
-    }
-}
-
-impl CompatTable {
-    /// The elements of the table in order.
-    pub(super) fn entries(self, services: &OpenTTDSaveLoadServices) -> impl Iterator<Item = Slc> {
-        let stride = services.compat_stride;
-        (0..self.count).map(move |i| Slc(self.data.wrapping_byte_add(i * stride)))
-    }
 }
 
 /// A `SaveLoad` element of a live table, whose members are loaded where they are used.
@@ -275,5 +260,359 @@ fn reference_file_type() -> VarTypes {
         VarTypes::SLE_FILE_U16
     } else {
         VarTypes::SLE_FILE_U32
+    }
+}
+
+/// `SaveLoadAddrProc` of a member: the address `extra` bytes into `base`.
+extern "C" fn member_address(base: *mut c_void, extra: usize) -> *mut c_void {
+    base.wrapping_byte_add(extra)
+}
+
+/// `SaveLoadAddrProc` of a global: the address `extra`, whatever the object.
+extern "C" fn global_address(_base: *mut c_void, extra: usize) -> *mut c_void {
+    std::ptr::with_exposed_provenance_mut(extra)
+}
+
+/// The handler of a Rust `SaveLoad`: `std::shared_ptr<SaveLoadHandler>`.
+pub(crate) enum Handler {
+    /// No handler: the entry is not a struct.
+    None,
+    /// `SlSkipHandler`, which the header assigns to a struct the file declares and the code
+    /// does not know.
+    Skip(std::sync::Arc<SkipHandler>),
+}
+
+/// `SlSkipHandler`: its `load_description`, assigned once when the header has read the
+/// struct's own header.
+pub(crate) struct SkipHandler {
+    pub(super) load_description: std::sync::OnceLock<Vec<SaveLoad>>,
+}
+
+/// A Rust `SaveLoad`: the scalar members, the name and the handler. Its table is a Rust
+/// static or a load description a header returned; its addresses name memory Rust reaches
+/// without a service.
+#[repr(C)]
+pub(crate) struct SaveLoad {
+    /// The scalar members, first, so that an [`Sld`] addresses them as in a native table.
+    pub(super) base: Descriptor,
+    /// `name`: the name of the field.
+    pub(super) name: std::borrow::Cow<'static, [u8]>,
+    /// `handler`: the struct handler, or none.
+    pub(super) handler: Handler,
+}
+
+/// A Rust `SaveLoadCompat`: the scalar members and the name; an empty name marks a null
+/// field.
+#[repr(C)]
+pub(crate) struct SaveLoadCompat {
+    /// The scalar members, first, so that an [`Slc`] addresses them as in a native table.
+    base: CompatDescriptor,
+    /// `name`.
+    name: &'static [u8],
+}
+
+/// `SLE_GENERAL_NAME` of a member at `offset` of its object, between `from` and `to`.
+const fn entry(
+    name: &'static [u8],
+    cmd: SaveLoadType,
+    offset: usize,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    SaveLoad {
+        base: Descriptor {
+            cmd,
+            conv: conv.0 as VarType,
+            length: 0,
+            version_from: from,
+            version_to: to,
+            address_proc: Some(member_address),
+            extra_data: offset,
+        },
+        name: std::borrow::Cow::Borrowed(name),
+        handler: Handler::None,
+    }
+}
+
+/// `SLE_CONDVAR`: a variable at `offset` of its object, saved between `from` and `to`.
+pub(crate) const fn sle_condvar(
+    name: &'static [u8],
+    offset: usize,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    entry(name, SaveLoadType::SL_VAR, offset, conv, from, to)
+}
+
+/// `SLE_VAR`: a variable at `offset` of its object, saved in every version.
+pub(crate) const fn sle_var(name: &'static [u8], offset: usize, conv: VarTypes) -> SaveLoad {
+    sle_condvar(
+        name,
+        offset,
+        conv,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLE_VECTOR`: a `Vec` at `offset` of its object, of elements of the memory type of
+/// `conv`.
+pub(crate) const fn sle_vector(name: &'static [u8], offset: usize, conv: VarTypes) -> SaveLoad {
+    entry(
+        name,
+        SaveLoadType::SL_VECTOR,
+        offset,
+        conv,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLEG_CONDVAR`: the global variable at `address`, saved between `from` and `to`.
+pub(crate) fn sleg_condvar(
+    name: &'static [u8],
+    address: *mut c_void,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = entry(
+        name,
+        SaveLoadType::SL_VAR,
+        address.expose_provenance(),
+        conv,
+        from,
+        to,
+    );
+    sld.base.address_proc = Some(global_address);
+    sld
+}
+
+/// `SLC_VAR`: the field `name` of the table, in its original position.
+pub(crate) const fn slc_var(name: &'static [u8]) -> SaveLoadCompat {
+    SaveLoadCompat {
+        base: CompatDescriptor {
+            null_type: VarTypes::SLE_FILE_U8,
+            null_length: 0,
+            version_from: SaveLoadVersion::SL_MIN_VERSION,
+            version_to: SaveLoadVersion::SL_MAX_VERSION,
+        },
+        name,
+    }
+}
+
+/// `SLC_NULL`: `length` bytes no longer used, saved between `from` and `to`.
+pub(crate) const fn slc_null(
+    length: u16,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoadCompat {
+    SaveLoadCompat {
+        base: CompatDescriptor {
+            null_type: VarTypes::SLE_FILE_U8,
+            null_length: length,
+            version_from: from,
+            version_to: to,
+        },
+        name: b"",
+    }
+}
+
+impl SaveLoad {
+    /// A header entry for a field the file declares: `std::move(key)`, `cmd` and `conv`, one
+    /// element, every version, with a new `SlSkipHandler` when `skip_handler`.
+    pub(super) fn unknown(
+        name: Vec<u8>,
+        cmd: SaveLoadType,
+        conv: VarType,
+        skip_handler: bool,
+    ) -> Self {
+        Self {
+            base: Descriptor {
+                cmd,
+                conv,
+                length: 1,
+                version_from: SaveLoadVersion::SL_MIN_VERSION,
+                version_to: SaveLoadVersion::SL_MAX_VERSION,
+                address_proc: None,
+                extra_data: 0,
+            },
+            name: std::borrow::Cow::Owned(name),
+            handler: if skip_handler {
+                Handler::Skip(std::sync::Arc::new(SkipHandler {
+                    load_description: std::sync::OnceLock::new(),
+                }))
+            } else {
+                Handler::None
+            },
+        }
+    }
+
+    /// A compat null field: `SL_NULL` of `length` elements of `conv`, saved between `from`
+    /// and `to`, with no name.
+    pub(super) fn null(
+        conv: VarType,
+        length: u16,
+        from: SaveLoadVersion,
+        to: SaveLoadVersion,
+    ) -> Self {
+        Self {
+            base: Descriptor {
+                cmd: SaveLoadType::SL_NULL,
+                conv,
+                length,
+                version_from: from,
+                version_to: to,
+                address_proc: None,
+                extra_data: 0,
+            },
+            name: std::borrow::Cow::Borrowed(b""),
+            handler: Handler::None,
+        }
+    }
+
+    /// `push_back(*sld)`: a copy of the entry, sharing its handler.
+    pub(super) fn copy(&self) -> Self {
+        Self {
+            base: self.base,
+            name: self.name.clone(),
+            handler: match &self.handler {
+                Handler::None => Handler::None,
+                Handler::Skip(handler) => Handler::Skip(handler.clone()),
+            },
+        }
+    }
+}
+
+/// A `SaveLoadTable`: a native table or a Rust one.
+#[derive(Clone, Copy)]
+pub(crate) enum View<'a> {
+    Native(Table),
+    Rust(&'a [SaveLoad]),
+}
+
+/// One entry of a [`View`].
+#[derive(Clone, Copy)]
+pub(super) enum Member<'a> {
+    Native(Sld),
+    Rust(&'a SaveLoad),
+}
+
+impl<'a> View<'a> {
+    /// The elements of the table in order.
+    pub(super) fn entries(
+        self,
+        services: &OpenTTDSaveLoadServices,
+    ) -> impl Iterator<Item = Member<'a>> + use<'a> {
+        let stride = services.descriptor_stride;
+        let count = match self {
+            Self::Native(table) => table.count,
+            Self::Rust(table) => table.len(),
+        };
+        (0..count).map(move |i| match self {
+            Self::Native(table) => Member::Native(Sld(table.data.wrapping_byte_add(i * stride))),
+            Self::Rust(table) => Member::Rust(&table[i]),
+        })
+    }
+}
+
+impl Member<'_> {
+    /// The scalar members.
+    pub(super) fn sld(self) -> Sld {
+        match self {
+            Self::Native(sld) => sld,
+            Self::Rust(sld) => Sld(&raw const sld.base),
+        }
+    }
+
+    /// A copy of the bytes of `name`.
+    pub(super) fn name_bytes(self, services: &OpenTTDSaveLoadServices) -> Vec<u8> {
+        match self {
+            Self::Native(sld) => super::string_bytes(services, sld.name(services)),
+            Self::Rust(sld) => sld.name.to_vec(),
+        }
+    }
+
+    /// `name.size()`.
+    pub(super) fn name_len(self, services: &OpenTTDSaveLoadServices) -> usize {
+        match self {
+            Self::Native(sld) => super::string_len(services, sld.name(services)),
+            Self::Rust(sld) => sld.name.len(),
+        }
+    }
+
+    /// Whether the handler is `SlSkipHandler`. In a native table that is the descriptor
+    /// `SlTableHeader` builds for an unknown struct, the only one with `SL_STRUCTLIST` and
+    /// `SLE_VAR_NULL`.
+    pub(super) fn is_skip(self) -> bool {
+        match self {
+            Self::Native(sld) => {
+                sld.cmd() == SaveLoadType::SL_STRUCTLIST
+                    && mem_type(sld.conv()) == VarTypes::SLE_VAR_NULL
+            }
+            Self::Rust(sld) => matches!(sld.handler, Handler::Skip(_)),
+        }
+    }
+}
+
+/// A `SaveLoadCompatTable`: a native table or a Rust one.
+#[derive(Clone, Copy)]
+pub(crate) enum CompatView<'a> {
+    Native(CompatTable),
+    Rust(&'a [SaveLoadCompat]),
+}
+
+/// One entry of a [`CompatView`].
+#[derive(Clone, Copy)]
+pub(super) enum CompatMember<'a> {
+    Native(Slc),
+    Rust(&'a SaveLoadCompat),
+}
+
+impl<'a> CompatView<'a> {
+    /// The elements of the table in order.
+    pub(super) fn entries(
+        self,
+        services: &OpenTTDSaveLoadServices,
+    ) -> impl Iterator<Item = CompatMember<'a>> + use<'a> {
+        let stride = services.compat_stride;
+        let count = match self {
+            Self::Native(table) => table.count,
+            Self::Rust(table) => table.len(),
+        };
+        (0..count).map(move |i| match self {
+            Self::Native(table) => {
+                CompatMember::Native(Slc(table.data.wrapping_byte_add(i * stride)))
+            }
+            Self::Rust(table) => CompatMember::Rust(&table[i]),
+        })
+    }
+}
+
+impl CompatMember<'_> {
+    /// The scalar members.
+    pub(super) fn slc(self) -> Slc {
+        match self {
+            Self::Native(slc) => slc,
+            Self::Rust(slc) => Slc(&raw const slc.base),
+        }
+    }
+
+    /// `name.size()`.
+    pub(super) fn name_len(self, services: &OpenTTDSaveLoadServices) -> usize {
+        match self {
+            Self::Native(slc) => super::string_len(services, slc.name(services)),
+            Self::Rust(slc) => slc.name.len(),
+        }
+    }
+
+    /// A copy of the bytes of `name`.
+    pub(super) fn name_bytes(self, services: &OpenTTDSaveLoadServices) -> Vec<u8> {
+        match self {
+            Self::Native(slc) => super::string_bytes(services, slc.name(services)),
+            Self::Rust(slc) => slc.name.to_vec(),
+        }
     }
 }

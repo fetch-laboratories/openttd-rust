@@ -187,21 +187,6 @@ uint8_t GetReverseRoadTypeTranslation(RoadType roadtype, const GRFFile *grffile)
 }
 
 
-/**
- * Test if any saved road type labels are different to the currently loaded
- * road types. Road types stored in the map will be converted if necessary.
- */
-void ConvertRoadTypes()
-{
-	openttd_rust_road_saved_convert(&GetRustSharedServices(), Map::Size());
-}
-
-/** Populate road type label list with current values. */
-void SetCurrentRoadTypeLabelList()
-{
-	openttd_rust_road_saved_current();
-}
-
 void ClearRoadTypeLabelList()
 {
 	openttd_rust_road_saved_clear();

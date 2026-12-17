@@ -5,12 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-/** @file cargomonitor_ffi.h Process-wide cargo-monitor owner and incremental rows. */
+/** @file cargomonitor_ffi.h Process-wide cargo-monitor owner. */
 #ifndef RUST_CARGOMONITOR_FFI_H
 #define RUST_CARGOMONITOR_FFI_H
 #include <cstdint>
-/* Serialized by the game-state mutex. No map borrow crosses SlObject; save/load keeps
- * SlObject/SlError native, inserting only complete rows, with no transaction. Rust panics abort. */
+/* Serialized by the game-state mutex. Rust panics abort. */
 extern "C" {
 uint32_t openttd_rust_monitor_encode_industry(uint8_t, uint8_t, uint16_t);
 uint32_t openttd_rust_monitor_encode_town(uint8_t, uint8_t, uint16_t);
@@ -22,11 +21,5 @@ void openttd_rust_monitor_clear_pickups(uint8_t);
 void openttd_rust_monitor_clear_deliveries(uint8_t);
 int32_t openttd_rust_monitor_pickup(uint32_t, bool);
 int32_t openttd_rust_monitor_delivery(uint32_t, bool);
-uint8_t openttd_rust_monitor_next_pickup_abi(bool, uint32_t *, uint32_t *);
-extern "C++" inline bool openttd_rust_monitor_next_pickup(bool a0, uint32_t *a1, uint32_t *a2) { return openttd_rust_monitor_next_pickup_abi(a0, a1, a2) != 0; }
-uint8_t openttd_rust_monitor_next_delivery_abi(bool, uint32_t *, uint32_t *);
-extern "C++" inline bool openttd_rust_monitor_next_delivery(bool a0, uint32_t *a1, uint32_t *a2) { return openttd_rust_monitor_next_delivery_abi(a0, a1, a2) != 0; }
-void openttd_rust_monitor_insert_pickup(uint32_t, uint32_t);
-void openttd_rust_monitor_insert_delivery(uint32_t, uint32_t);
 }
 #endif /* RUST_CARGOMONITOR_FFI_H */

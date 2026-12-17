@@ -1,7 +1,6 @@
 add_files(
     ai_sl_compat.h
     autoreplace_sl_compat.h
-    cargomonitor_sl_compat.h
     cargopacket_sl_compat.h
     cheat_sl_compat.h
     company_sl_compat.h
@@ -12,7 +11,6 @@ add_files(
     goal_sl_compat.h
     group_sl_compat.h
     industry_sl_compat.h
-    labelmaps_sl_compat.h
     map_sl_compat.h
     misc_sl_compat.h
     newgrf_sl_compat.h

@@ -228,7 +228,9 @@ impl CargoGRFFileProps {
     pub const SG_DEFAULT_NA: CargoType = CargoType::from_base(CargoType::NUM_CARGO.base() + 2);
 }
 
-/// `LabelObject`: container for a label for rail or road type conversion.
+/// `LabelObject`: container for a label for rail or road type conversion. The label map
+/// chunks address its fields.
+#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LabelObject<T> {
     /// Label of rail or road type.
