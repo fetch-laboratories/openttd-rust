@@ -1,0 +1,50 @@
+[
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/cargomonitor.rs | fn openttd_rust_monitor_insert_delivery | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/cargomonitor.rs | fn insert | allow unsafe_code"
+  },
+  {
+    "kind": "carry",
+    "tool": "rust",
+    "from": "rust/openttd-kernels/src/type_registry.rs | fn openttd_rust_rail_saved_convert | allow unsafe_code",
+    "to": "rust/openttd-kernels/src/type_registry.rs | fn openttd_rust_after_load_label_maps | allow unsafe_code"
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/chunks.rs | fn registry | allow unsafe_code",
+    "operation": "saveload::chunks::registry",
+    "source_contract": "The registry's native records are ChunkHandlers()'s vector, filled once and unchanged for the process; save, load and SlError's nulling pass are serialized.",
+    "reason": "Reads or sets the process-wide resolution of the native entries once per walk; the borrow ends before any handler runs.",
+    "retiring_owner": "#669's last chunk-handler owner",
+    "retirement_condition": "Retires when no native chunk handler is left and the registry holds Rust handlers alone."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/newgrf_sl.rs | impl NewGRFMappingChunkHandler | allow unsafe_code",
+    "operation": "saveload::newgrf_sl::NewGRFMappingChunkHandler",
+    "source_contract": "Each native override manager owns its Rust OverrideManagerBase from construction to destruction and registers it before any entry; the game-state mutex serializes access.",
+    "reason": "Reaches the registered manager's entity count and rows in place; each borrow ends before the codec is called.",
+    "retiring_owner": "The owner of the override managers' storage",
+    "retirement_condition": "Retires when the managers are Rust statics reached without a registered pointer."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/strings_sl.rs | fn with_old_name_array | allow unsafe_code",
+    "operation": "saveload::strings_sl::with_old_name_array",
+    "source_contract": "strings_sl.cpp's _old_name_array, a process-wide array the game-state mutex serializes; loading, the old loader and the conversions after loading never overlap.",
+    "reason": "The one borrow of the process-wide old-name array; it ends before the codec or native code is called.",
+    "retiring_owner": "S3 of #1201 and the phase-2 owners of engine_sl.cpp and waypoint_sl.cpp",
+    "retirement_condition": "Retires when the old names have no native caller and their state moves into a safe owner."
+  }
+]

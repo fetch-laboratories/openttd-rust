@@ -49,18 +49,24 @@ pub(crate) fn remap_old_string_id(s: StringID) -> StringID {
 /// Location to load the old names to.
 static OLD_NAME_ARRAY: GameState<Option<Box<[Vec<u8>]>>> = GameState::new(None);
 
-/// Run `f` on `_old_name_array`, which `InitializeOldNames` has made. The borrow ends
-/// before `f` returns; `f` calls no codec or native code.
+/// Run `f` on the `_old_name_array` slot. The borrow ends before `f` returns; `f` calls no
+/// codec or native code.
 #[allow(
     unsafe_code,
     reason = "the one borrow of the process-wide array, under the module's contract"
 )]
-fn with_old_names<R>(f: impl FnOnce(&mut [Vec<u8>]) -> R) -> R {
+fn with_old_name_array<R>(f: impl FnOnce(&mut Option<Box<[Vec<u8>]>>) -> R) -> R {
     // SAFETY: The module's contract.
-    let array = unsafe { &mut *OLD_NAME_ARRAY.get() };
-    f(array
-        .as_deref_mut()
-        .expect("`_old_name_array` is made before old names are read"))
+    f(unsafe { &mut *OLD_NAME_ARRAY.get() })
+}
+
+/// Run `f` on `_old_name_array`, which `InitializeOldNames` has made.
+fn with_old_names<R>(f: impl FnOnce(&mut [Vec<u8>]) -> R) -> R {
+    with_old_name_array(|array| {
+        f(array
+            .as_deref_mut()
+            .expect("`_old_name_array` is made before old names are read"))
+    })
 }
 
 /// `CopyFromOldName`: copy and convert old custom names to UTF-8. They were all stored in a
@@ -117,24 +123,16 @@ pub(crate) fn copy_from_old_name(id: StringID) -> Vec<u8> {
 
 /// `ResetOldNames`: free the memory of the old names array. Should be called once the old
 /// names have all been converted.
-#[allow(
-    unsafe_code,
-    reason = "the one borrow of the process-wide array, under the module's contract"
-)]
 pub(crate) fn reset_old_names() {
-    // SAFETY: The module's contract.
-    unsafe { *OLD_NAME_ARRAY.get() = None };
+    with_old_name_array(|array| *array = None);
 }
 
 /// `InitializeOldNames`: initialize the old names table memory.
-#[allow(
-    unsafe_code,
-    reason = "the one borrow of the process-wide array, under the module's contract"
-)]
 pub(crate) fn initialize_old_names() {
     // 200 would be enough for TTO savegames
-    // SAFETY: The module's contract.
-    unsafe { *OLD_NAME_ARRAY.get() = Some(vec![Vec::new(); NUM_OLD_STRINGS].into_boxed_slice()) };
+    with_old_name_array(|array| {
+        *array = Some(vec![Vec::new(); NUM_OLD_STRINGS].into_boxed_slice());
+    });
 }
 
 /// The `NAME` chunk.
@@ -180,7 +178,6 @@ impl RustChunkHandler for NameChunkHandler {
 /* Facades for the native callers. */
 
 /// `RemapOldStringID`.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_string_remap(s: u32) -> u32 {
     remap_old_string_id(StringID::from_base(s)).base()
@@ -188,7 +185,6 @@ pub extern "C" fn openttd_rust_old_string_remap(s: u32) -> u32 {
 
 /// `CopyFromOldName`: `assign(result, data, length)` stores the clone of the custom name
 /// `id` into the caller's `std::string` at `result`.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_name_copy(
     id: u32,
@@ -200,25 +196,23 @@ pub extern "C" fn openttd_rust_old_name_copy(
 }
 
 /// `InitializeOldNames`.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_names_initialize() {
     initialize_old_names();
 }
 
 /// `ResetOldNames`.
-#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_names_reset() {
     reset_old_names();
 }
 
 /// `_old_name_array[index] = std::string(data, length)`, of the old loader's
-/// `LoadOldCustomString`.
+/// `LoadOldCustomString`. Data is stored in fixed size "cells", read completely; validation
+/// and conversion to UTF-8 are happening at a later stage.
 ///
 /// # Safety
 /// `data` holds `length` readable bytes.
-#[allow(unsafe_code, reason = "a C ABI export and the caller's bytes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_old_name_store(index: usize, data: *const u8, length: usize) {
     // SAFETY: The caller's contract.

@@ -21,12 +21,11 @@ use std::ffi::c_void;
 
 /// `GetStringTab`: extract the `StringTab` from a `StringID`.
 #[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "the original's `(StringTab)` cast of `str >> TAB_SIZE_BITS`"
+)]
 pub fn get_string_tab(str: StringID) -> StringTab {
-    // `str >> TAB_SIZE_BITS` fits the tab's `uint8_t`, as the original's cast takes it.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "the original's `(StringTab)` cast"
-    )]
     let result = StringTab::from_underlying((str.base() >> TAB_SIZE_BITS) as u8);
     if result >= StringTab::TEXT_TAB_NEWGRF_START {
         return StringTab::TEXT_TAB_NEWGRF_START;

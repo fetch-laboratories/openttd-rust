@@ -366,10 +366,6 @@ pub(super) fn ref_vector(
 /// `Vec<T>`'s operations, for the vectors of a Rust table, whose elements are integers.
 /// `vector` addresses a live `Vec<T>` that no other borrow reaches while the codec works on
 /// it.
-#[allow(
-    unsafe_code,
-    reason = "the vector a Rust table addresses, reached through its address"
-)]
 mod rust_vector {
     use super::Vector;
     use std::ffi::c_void;

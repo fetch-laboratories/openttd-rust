@@ -65,10 +65,40 @@ pub(super) struct NewGRFMappingChunkHandler {
     pub(super) mapping: fn() -> *mut OverrideManagerBase,
 }
 
+/// The manager's operations, each a borrow of the manager its native owner holds for the
+/// process that ends before it returns.
 #[allow(
     unsafe_code,
     reason = "the override manager its native owner holds for the process"
 )]
+impl NewGRFMappingChunkHandler {
+    /// `mapping.GetMaxMapping()`.
+    fn max_mapping(&self) -> u16 {
+        // SAFETY: The manager is live; the borrow ends with the call.
+        unsafe { (*(self.mapping)()).max_entities() }
+    }
+
+    /// `&mapping.mappings[id]`, for an `id` below the manager's entity count, whose fields
+    /// the codec reads and writes in place.
+    fn row(&self, id: u16) -> *mut EntityIDMapping {
+        // SAFETY: The manager is live; the borrow ends with the call.
+        unsafe { (*(self.mapping)()).mappings(id) }
+    }
+
+    /// `mappings[id].grfid == 0 && mappings[id].entity_id == 0`.
+    fn is_unset(&self, id: u16) -> bool {
+        let row = self.row(id);
+        // SAFETY: A row of the live manager, each field read in place.
+        unsafe { (*row).grfid == 0 && (*row).entity_id == 0 }
+    }
+
+    /// `mapping.ResetMapping()`.
+    fn reset_mapping(&self) {
+        // SAFETY: The manager is live; the borrow ends with the call.
+        unsafe { (*(self.mapping)()).reset_mapping() };
+    }
+}
+
 impl RustChunkHandler for NewGRFMappingChunkHandler {
     fn id(&self) -> u32 {
         u32::from_be_bytes(*self.id)
@@ -82,18 +112,12 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &NEWGRF_MAPPING_DESC)?;
 
-        let mapping = (self.mapping)();
-        // SAFETY: The manager is live; the borrow ends with the call.
-        let max_mapping = unsafe { (*mapping).max_entities() };
-        for i in 0..max_mapping {
-            // SAFETY: As above; `i` is below `max_entities`, and each field is read in place.
-            let row = unsafe { (*mapping).mappings(i) };
-            // SAFETY: As above.
-            if unsafe { (*row).grfid == 0 && (*row).entity_id == 0 } {
+        for i in 0..self.max_mapping() {
+            if self.is_unset(i) {
                 continue;
             }
             set_array_index(u32::from(i));
-            sl_object(services, row.cast(), &NEWGRF_MAPPING_DESC)?;
+            sl_object(services, self.row(i).cast(), &NEWGRF_MAPPING_DESC)?;
         }
         Ok(())
     }
@@ -105,12 +129,9 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
 
         /* Clear the current mapping stored.
          * This will create the manager if ever it is not yet done */
-        let mapping = (self.mapping)();
-        // SAFETY: The manager is live; the borrow ends with the call.
-        unsafe { (*mapping).reset_mapping() };
+        self.reset_mapping();
 
-        // SAFETY: As above.
-        let max_id = u32::from(unsafe { (*mapping).max_entities() });
+        let max_id = u32::from(self.max_mapping());
 
         loop {
             let index = iterate_array(services)?;
@@ -120,9 +141,7 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
             if index as u32 >= max_id {
                 return Err(corrupt("Too many NewGRF entity mappings"));
             }
-            // SAFETY: As above; `index` is below `max_entities`.
-            let row = unsafe { (*mapping).mappings(index as u16) };
-            sl_object(services, row.cast(), &slt)?;
+            sl_object(services, self.row(index as u16).cast(), &slt)?;
         }
     }
 }
@@ -135,10 +154,6 @@ mod tests {
     use crate::override_manager::{EntityIDMapping, OverrideManagerBase};
 
     /// A manager of four entities, for the tests alone.
-    #[allow(
-        unsafe_code,
-        reason = "a leaked test manager, reached only under the codec"
-    )]
     fn manager() -> *mut OverrideManagerBase {
         static MANAGER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
         std::ptr::with_exposed_provenance_mut(*MANAGER.get_or_init(|| {
@@ -152,7 +167,6 @@ mod tests {
     };
 
     /// Store `mapping` as entity `id`.
-    #[allow(unsafe_code, reason = "the test manager, under the codec")]
     fn set(id: u16, mapping: EntityIDMapping) {
         // SAFETY: The test manager, under the test codec.
         unsafe { *(*manager()).mappings(id) = mapping };
