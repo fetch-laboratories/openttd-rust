@@ -176,6 +176,12 @@ static ECONOMY_SL_COMPAT: [SaveLoadCompat; 11] = [
     slc_var(b"industry_daily_change_counter"),
 ];
 
+/// `RustIndustryBuilderState()`, through the sprite groups' binding.
+fn industry_builder(services: &OpenTTDSaveLoadServices) -> *mut crate::industry::Builder {
+    // SAFETY: The services' process-lifetime sprite group table and its native leaf.
+    unsafe { ((*services.sprite_groups).industry_builder)() }
+}
+
 /// Economy variables.
 pub(super) struct EcmyChunkHandler;
 
@@ -192,7 +198,7 @@ impl RustChunkHandler for EcmyChunkHandler {
     }
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let builder = (services.industry_builder)();
+        let builder = industry_builder(services);
         let economy_desc = economy_desc(crate::industry::daily_counter(builder));
         sl_table_header(services, &economy_desc)?;
 
@@ -201,7 +207,7 @@ impl RustChunkHandler for EcmyChunkHandler {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let builder = (services.industry_builder)();
+        let builder = industry_builder(services);
         let economy_desc = economy_desc(crate::industry::daily_counter(builder));
         let slt = sl_compat_table_header(services, &economy_desc, &ECONOMY_SL_COMPAT)?;
 

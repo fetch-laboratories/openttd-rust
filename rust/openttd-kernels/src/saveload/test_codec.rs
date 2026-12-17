@@ -19,7 +19,7 @@ extern "C" fn end_of_input(_: *mut c_void, _: *mut u8, _: usize, read: *mut usiz
 }
 
 /// `RustIndustryBuilderState()` for the tests: one builder for the test binary.
-extern "C" fn test_builder() -> *mut crate::industry::Builder {
+unsafe extern "C" fn test_builder() -> *mut crate::industry::Builder {
     static BUILDER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     std::ptr::with_exposed_provenance_mut(
         *BUILDER.get_or_init(|| {
@@ -34,6 +34,8 @@ pub(super) struct TestCodec {
     version: Box<u16>,
     minor_version: Box<u8>,
     shared_services: Box<crate::services::Services>,
+    /// The sprite groups' table, with the test builder.
+    sprite_groups: Box<crate::newgrf_spritegroup::Services>,
 }
 
 /// The outcome of a load: its status, the corruption message and the bytes left unread.
@@ -57,6 +59,11 @@ impl TestCodec {
             _lock: lock,
             version: Box::new(version.0),
             minor_version: Box::new(0),
+            sprite_groups: Box::new({
+                let mut table = crate::newgrf_spritegroup::TEST_TABLE;
+                table.industry_builder = test_builder;
+                table
+            }),
             shared_services: Box::new(crate::services::fixture(
                 std::ptr::null_mut(),
                 unused_random,
@@ -76,7 +83,7 @@ impl TestCodec {
         OpenTTDSaveLoadServices {
             shared: &raw const *self.shared_services,
             read: end_of_input,
-            industry_builder: test_builder,
+            sprite_groups: &raw const *self.sprite_groups,
             ..SERVICES
         }
     }
@@ -178,8 +185,8 @@ pub(super) const FILE_I16: u8 = 3;
 pub(super) const FILE_U16: u8 = 4;
 pub(super) const FILE_I32: u8 = 5;
 pub(super) const FILE_U32: u8 = 6;
-pub(super) const FILE_STRING: u8 = 10 | 0x10;
-pub(super) const FILE_STRUCT: u8 = 11 | 0x10;
+pub(super) const FILE_STRING: u8 = 0x0A | 0x10;
+pub(super) const FILE_STRUCT: u8 = 0x0B | 0x10;
 /// Chunk types.
 pub(super) const CH_RIFF: u8 = 0;
 pub(super) const CH_ARRAY: u8 = 1;

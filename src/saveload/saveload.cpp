@@ -285,7 +285,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	},
 	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
 
-	.industry_builder = GetRustSpriteGroupServices().industry_builder,
+	.sprite_groups = &GetRustSpriteGroupServices(),
 
 	.chunk_fix_pointers = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->FixPointers(); }); },
 	.chunk_load = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Load(); }); },

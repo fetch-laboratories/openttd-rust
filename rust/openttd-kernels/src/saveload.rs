@@ -466,9 +466,10 @@ pub struct OpenTTDSaveLoadServices {
     /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
     pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
 
-    /* The records the Rust chunk handlers reach. */
-    /// `RustIndustryBuilderState()`: the Rust owner `_industry_builder` holds.
-    pub industry_builder: extern "C" fn() -> *mut crate::industry::Builder,
+    /* The tables the Rust chunk handlers reach. */
+    /// The sprite groups' table, whose `industry_builder` is `RustIndustryBuilderState()`: the
+    /// Rust owner `_industry_builder` holds.
+    pub sprite_groups: *const crate::newgrf_spritegroup::Services,
 
     /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */
     pub chunk_fix_pointers: extern "C" fn(ch: *const ChunkHandler) -> bool,
@@ -2209,7 +2210,7 @@ crate::abi::layouts! {
         string_resize,
         apply_encoded,
         autolength,
-        industry_builder,
+        sprite_groups,
         chunk_fix_pointers,
         chunk_load,
         chunk_load_check,
@@ -2247,9 +2248,6 @@ mod tests {
         unreachable!("unused service")
     }
     extern "C" fn unused_filter(_: *mut c_void) -> bool {
-        unreachable!("unused service")
-    }
-    extern "C" fn unused_builder() -> *mut crate::industry::Builder {
         unreachable!("unused service")
     }
     extern "C" fn unused_load_description(_: *const Descriptor, _: *mut Table) {
@@ -2350,7 +2348,7 @@ mod tests {
         string_resize: unused_resize,
         apply_encoded: unused_apply,
         autolength: unused_autolength,
-        industry_builder: unused_builder,
+        sprite_groups: std::ptr::null(),
         chunk_fix_pointers: unused_chunk,
         chunk_load: unused_chunk,
         chunk_load_check: unused_chunk_len,
