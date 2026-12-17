@@ -291,7 +291,11 @@ fn save_load(
             helper.clear(storage);
             match helper {
                 Storage::Vector(vector) => native((vector.reserve)(storage, length))?,
-                Storage::RustVector(vector) => (vector.reserve)(storage, length),
+                Storage::RustVector(vector) => {
+                    // The capacity check of the original's `std::vector::reserve`.
+                    native((services.vector_length_check)(vector.element_size, length))?;
+                    (vector.reserve)(storage, length);
+                }
                 Storage::List(_) => {}
             }
 

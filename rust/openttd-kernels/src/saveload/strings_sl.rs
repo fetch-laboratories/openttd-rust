@@ -293,3 +293,48 @@ mod tests {
         reset_old_names();
     }
 }
+
+#[cfg(test)]
+mod conversion_tests {
+    use super::super::test_codec::TestCodec;
+    use super::super::{OpenTTDSaveLoadServices, SaveLoadVersion, VarType, VarTypes, write_value};
+    use super::{initialize_old_names, reset_old_names, with_old_names};
+    use std::ffi::c_void;
+
+    /// `std::string::resize` over a `Vec<u8>` the test owns.
+    extern "C" fn resize(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool {
+        // SAFETY: The test passes its `Vec<u8>` and the codec its output slot.
+        unsafe {
+            let string = &mut *ptr.cast::<Vec<u8>>();
+            string.resize(length, 0);
+            *data = string.as_mut_ptr();
+        }
+        true
+    }
+
+    /// An `SLE_VAR_NAME` value is a custom name's string ID: the codec converts the name it
+    /// names and stores it into the native string, resized to the converted length.
+    #[test]
+    fn old_name_value_is_copied_into_the_string() {
+        let codec = TestCodec::new(SaveLoadVersion(36));
+        initialize_old_names();
+        with_old_names(|names| names[5] = vec![b'N', 0xA4, b'1', 0]);
+        let services = OpenTTDSaveLoadServices {
+            string_resize: resize,
+            ..codec.services()
+        };
+        let mut string = b"previous".to_vec();
+        let id = (15 << 11) | 5;
+        assert_eq!(
+            write_value(
+                &services,
+                (&raw mut string).cast(),
+                VarType::from(VarTypes::SLE_VAR_NAME),
+                i64::from(id),
+            ),
+            Ok(())
+        );
+        assert_eq!(string, "N\u{20AC}1".as_bytes());
+        reset_old_names();
+    }
+}

@@ -172,6 +172,13 @@ class SlSkipHandler : public SaveLoadHandler {
 	}
 };
 
+/** Throw as std::vector<T>::reserve(length) does when length exceeds max_size(). */
+template <typename T>
+static void SlCheckVectorLength(size_t length)
+{
+	if (length > std::vector<T>().max_size()) std::vector<T>().reserve(length);
+}
+
 /** std::vector<T>'s operations for the codec. */
 template <typename T>
 static constexpr OpenTTDSaveLoadVector SlVectorOperations()
@@ -284,6 +291,18 @@ static const OpenTTDSaveLoadServices _sl_services = {
 		});
 	},
 	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
+	.string_length_check = [](size_t length) noexcept { return SlNativeFrame([&] { if (length > std::string().max_size()) std::string().resize(length); }); },
+	.vector_length_check = [](size_t element_size, size_t length) noexcept {
+		return SlNativeFrame([&] {
+			switch (element_size) {
+				case 1: SlCheckVectorLength<uint8_t>(length); break;
+				case 2: SlCheckVectorLength<uint16_t>(length); break;
+				case 4: SlCheckVectorLength<uint32_t>(length); break;
+				case 8: SlCheckVectorLength<uint64_t>(length); break;
+				default: NOT_REACHED();
+			}
+		});
+	},
 
 	.sprite_groups = &GetRustSpriteGroupServices(),
 

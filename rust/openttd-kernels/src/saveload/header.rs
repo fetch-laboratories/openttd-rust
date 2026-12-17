@@ -202,6 +202,8 @@ impl Out<'_> {
 /// bytes and make them valid in place.
 fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
     let len = read_simple_gamma(services)? as usize;
+    // The capacity check of the original's `std::string::resize`.
+    native((services.string_length_check)(len))?;
     key.clear();
     key.resize(len, 0);
     read_bytes(services, key.as_mut_ptr(), len)?;
@@ -698,6 +700,26 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    /// A field name's length the native `std::string::resize` check refuses fails the header
+    /// with the native status, before the name is read.
+    #[test]
+    fn rust_table_key_length_goes_through_the_native_capacity_check() {
+        extern "C" fn too_long(length: usize) -> bool {
+            assert_eq!(length, 6);
+            false
+        }
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = super::super::OpenTTDSaveLoadServices {
+            string_length_check: too_long,
+            ..codec.services()
+        };
+        let header = [field(FILE_U32, b"scalar"), vec![0]].concat();
+        let loaded = codec.load_with(&services, &PROBE, &array(CH_TABLE, Some(&header), &[]));
+        assert_eq!(loaded.status, Err(super::super::SL_STATUS_NATIVE));
+        // The name, the end of the header and the array terminator are left.
+        assert_eq!(loaded.unread, 6 + 1 + 1);
     }
 
     /// A header over a Rust table skips the fields the file declares and the table does not

@@ -114,3 +114,39 @@ impl RustChunkHandler for AnitChunkHandler {
         result
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_codec::{CH_TABLE, TestCodec, array, field, gamma};
+    use super::super::{OpenTTDSaveLoadServices, SL_STATUS_NATIVE, SaveLoadVersion};
+    use super::ANIT;
+    use std::sync::Mutex;
+
+    /// The lengths the native capacity checks were asked about.
+    static CHECKED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+    /// A vector capacity check that throws, as `reserve` does past `max_size()`.
+    extern "C" fn too_long(element_size: usize, length: usize) -> bool {
+        CHECKED.lock().unwrap().push((element_size, length));
+        false
+    }
+
+    /// A Rust table's vector asks the native `std::vector::reserve` check for its length
+    /// before it reserves, and a length it refuses fails the load with the native status,
+    /// before any element is read.
+    #[test]
+    fn rust_vector_length_goes_through_the_native_capacity_check() {
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = OpenTTDSaveLoadServices {
+            vector_length_check: too_long,
+            ..codec.services()
+        };
+        let header = [field(0x06 | 0x10, b"tiles"), vec![0]].concat();
+        let row = gamma(0x3FFF);
+        CHECKED.lock().unwrap().clear();
+        let loaded = codec.load_with(&services, &ANIT, &array(CH_TABLE, Some(&header), &[&row]));
+        assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
+        assert_eq!(*CHECKED.lock().unwrap(), [(4, 0x3FFF)]);
+        assert_eq!(loaded.unread, 1);
+    }
+}

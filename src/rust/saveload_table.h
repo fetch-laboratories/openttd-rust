@@ -80,6 +80,8 @@ struct OpenTTDSaveLoadServices {
 	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
 	bool (*apply_encoded)(void *ptr, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics);
 	bool (*autolength)(const void *proc, int32_t arg);
+	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
+	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes.
 
 	/* The tables the Rust chunk handlers reach. */
 	const struct OpenTTDSpriteGroupServices *sprite_groups; ///< Its industry_builder is RustIndustryBuilderState().

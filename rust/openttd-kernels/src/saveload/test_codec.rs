@@ -95,9 +95,32 @@ impl TestCodec {
         })
     }
 
+    /// `SlLoadChunk` of `handler` over `bytes` with `services`.
+    pub(super) fn load_with(
+        &self,
+        services: &OpenTTDSaveLoadServices,
+        handler: &'static dyn RustChunkHandler,
+        bytes: &[u8],
+    ) -> Loaded {
+        self.read_with(services, SaveLoadAction::SLA_LOAD, bytes, |services| {
+            chunks::load_chunk(services, Registered::Rust(handler))
+        })
+    }
+
     /// Run `f` reading `bytes` from memory with `action`.
     pub(super) fn read(
         &self,
+        action: SaveLoadAction,
+        bytes: &[u8],
+        f: impl FnOnce(&OpenTTDSaveLoadServices) -> Status,
+    ) -> Loaded {
+        self.read_with(&self.services(), action, bytes, f)
+    }
+
+    /// Run `f` with `services` reading `bytes` from memory with `action`.
+    pub(super) fn read_with(
+        &self,
+        services: &OpenTTDSaveLoadServices,
         action: SaveLoadAction,
         bytes: &[u8],
         f: impl FnOnce(&OpenTTDSaveLoadServices) -> Status,
@@ -117,8 +140,7 @@ impl TestCodec {
             c.shared.action = action.0;
             c.shared.expect_table_header = false;
         });
-        let services = self.services();
-        let status = f(&services);
+        let status = f(services);
         let unread = shared(|s| s.read_end as usize - s.read_cursor as usize);
         let error = codec(|c| {
             c.read = 0;

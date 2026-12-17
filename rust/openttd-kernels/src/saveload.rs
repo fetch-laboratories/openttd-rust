@@ -465,6 +465,12 @@ pub struct OpenTTDSaveLoadServices {
     ) -> bool,
     /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
     pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
+    /// `std::string::resize(length)`'s `std::length_error` when `length` exceeds `max_size()`;
+    /// false when it threw.
+    pub string_length_check: extern "C" fn(length: usize) -> bool,
+    /// `std::vector<T>::reserve(length)`'s `std::length_error` when `length` exceeds
+    /// `max_size()`, for the integer `T` of `element_size` bytes; false when it threw.
+    pub vector_length_check: extern "C" fn(element_size: usize, length: usize) -> bool,
 
     /* The tables the Rust chunk handlers reach. */
     /// The sprite groups' table, whose `industry_builder` is `RustIndustryBuilderState()`: the
@@ -2210,6 +2216,8 @@ crate::abi::layouts! {
         string_resize,
         apply_encoded,
         autolength,
+        string_length_check,
+        vector_length_check,
         sprite_groups,
         chunk_fix_pointers,
         chunk_load,
@@ -2249,6 +2257,12 @@ mod tests {
     }
     extern "C" fn unused_filter(_: *mut c_void) -> bool {
         unreachable!("unused service")
+    }
+    extern "C" fn within_length(_: usize) -> bool {
+        true
+    }
+    extern "C" fn within_vector_length(_: usize, _: usize) -> bool {
+        true
     }
     extern "C" fn unused_load_description(_: *const Descriptor, _: *mut Table) {
         unreachable!("unused service")
@@ -2348,6 +2362,8 @@ mod tests {
         string_resize: unused_resize,
         apply_encoded: unused_apply,
         autolength: unused_autolength,
+        string_length_check: within_length,
+        vector_length_check: within_vector_length,
         sprite_groups: std::ptr::null(),
         chunk_fix_pointers: unused_chunk,
         chunk_load: unused_chunk,
