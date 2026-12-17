@@ -3184,8 +3184,6 @@ mod tests {
             rail,
             train: ptr::null(),
             depot_bits: unreachable1,
-            set_depot: unreachable2,
-            set_wormhole: unreachable2,
             try_track: unreachable2,
             unreserve_track: unreachable2,
             show_reservation: unreachable0,

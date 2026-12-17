@@ -326,13 +326,6 @@ inline SignalVariant GetSignalVariant(Tile t, Track track)
 	return (SignalVariant)GB(t.m2(), pos, 1);
 }
 
-inline void SetSignalVariant(Tile t, Track track, SignalVariant v)
-{
-	uint8_t pos = (track == TRACK_LOWER || track == TRACK_RIGHT) ? 7 : 3;
-	SB(t.m2(), pos, 1, v);
-	if (track == INVALID_TRACK) SB(t.m2(), 7, 1, v);
-}
-
 /**
  * Set the states of the signals (Along/AgainstTrackDir)
  * @param tile  the tile to set the states for

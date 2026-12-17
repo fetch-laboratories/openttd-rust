@@ -391,6 +391,8 @@ class OrphanTests(unittest.TestCase):
                 "GetRailStationTrackBits",
                 "GetStationReservationTrackBits",
                 "MirrorRoadBits",
+                "SetCrossingReservation",
+                "SetDepotReservation",
                 "TrackBitsToTrackdirBits",
                 "TrackOverlapsTracks",
                 "TrackToTrackdirBits",

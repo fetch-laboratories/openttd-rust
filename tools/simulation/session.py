@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import NotRequired, cast
 
-from . import core, landscape
+from . import core, landscape, legacy_saves
 from .console_adapter import console_adapter, prepared_console
 
 STATES = (
@@ -97,6 +97,7 @@ def witness_environment(scenario: "Scenario", role: str) -> dict[str, str]:
 class Scenario(core.Scenario):
     session: bool
     partial: NotRequired[str]
+    legacy_rejected: NotRequired[list[str]]
 
 
 class Result(core.Result, total=False):
@@ -135,6 +136,7 @@ def install(scenario: Scenario, run_dir: Path) -> None:
     if partial := scenario.get("partial"):
         data = Path(partial).read_bytes()
         (run_dir / "partial.sav").write_bytes(data[: len(data) // 2])
+    legacy_saves.copy_rejected(scenario, run_dir)
 
 
 def entry_observations(lines: list[str]) -> None:
@@ -174,11 +176,14 @@ def prepare(
         return scenario
     folder = out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
+    # Old saves the original rejects, each loaded after the partial save.
+    rejected = legacy_saves.rejected(folder)
     # Captures run before core sets "witnesses"; a distinct candidate counts branches.
     scenario = {
         **scenario,
         "save": str(source),
         "partial": str(source),
+        "legacy_rejected": [str(path) for path in rejected],
         "witnesses": binaries["candidate"] != binaries["reference"],
     }
     executables = prepared_console("session", adapter, binaries, builds, folder, env)
@@ -202,7 +207,12 @@ def prepare(
                 {**env, **witness_environment(scenario, role)},
                 snapshots,
             )
-            lines = [line for line in capture["log"] if line.startswith("SESSION ")]
+            # The load error a rejected save reports is part of the observation.
+            lines = [
+                line
+                for line in capture["log"]
+                if line.startswith(("SESSION ", "dbg: [sl:0] Game load failed"))
+            ]
             captures[f"{mode}-{role}"] = lines
             required = {
                 "clock-exception",
@@ -213,6 +223,7 @@ def prepare(
                 "scan-replacement",
                 "missing-load",
                 "partial-load",
+                *(f"legacy-rejected-{path.stem}" for path in rejected),
                 "landscaping-live-rates",
                 "configured-dimensions-differ",
                 "configured-dimensions-generated",
@@ -240,7 +251,10 @@ def prepare(
                 saves[role] = states / "final.sav"
         if captures[f"{mode}-reference"] != captures[f"{mode}-candidate"]:
             raise RuntimeError(f"{mode}: actual session entry observations differ")
-        for state in STATES:
+        for state in (
+            *STATES,
+            *(f"legacy-rejected-{path.stem}" for path in rejected),
+        ):
             paths = [
                 folder / role / f"states-{mode}" / f"{state}.sav"
                 for role in ("reference", "candidate")

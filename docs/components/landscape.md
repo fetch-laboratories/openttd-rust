@@ -111,3 +111,11 @@
 - Checks: native landscape fixtures, generation borders and file-loaded NewGRF seasonal/reset/reload scenarios.
 - Limits: External seasonal mods, historical save reconstruction and live GUI/network scheduling remain outside the bounded evidence (#156).
 - PRs: [#618](https://github.com/fetch-laboratories/openttd-rust/pull/618).
+
+## Map-only savegame conversions and their map setters (#1242)
+
+- Rust owns: the 33 conversions of `AfterLoadGame` that touch only the map, with `ConvertTownOwner`, `UpdateVoidTiles`, `SetWaterClassDependingOnSurroundings` and `MayHaveBridgeAbove`, in `afterload.rs`; and the setters they call, in place through `map_func::World`: `SetTileOwner`, the water class, tile type, docking and non-flooding setters with `MakeWater`, `MakeSea` and `MakeCanal`, `SetStationGfx`, the rail type, signal and reservation setters, the road type, owner and crossing reservation setters, `SetTunnelBridgeReservation`, `SetFence`, and the house type, completion, protection and lift setters with `GetTranslatedHouseID`. Every Rust caller uses them; their services are gone.
+- C++ keeps: each conversion's version gate in `AfterLoadGame`, which is its sequence and moves last; the settings write of `SLV_194`; `SLV_99`, which reads the industry pool and goes with #635; raising the `SlErrorCorrupt` a conversion returns; and the inline setters native code and fixtures still call.
+- Checks: the `legacy-*` scenarios load five pinned upstream title games and scenarios (versions 4, 18, 41, 136 and 194) and four edited variants in both games and compare the world each load upgraded; the session probe loads two variants the original rejects.
+- Limits: #1041 lists the conversions' arms no input reaches (`ConvertTownOwner`, headquarters bits, NewGRF and protected houses, drive-through stops before `SLV_72`, both water-class errors).
+- PRs: #1245.

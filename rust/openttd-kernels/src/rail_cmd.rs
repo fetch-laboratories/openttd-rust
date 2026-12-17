@@ -1163,20 +1163,16 @@ impl<'a> Ctx<'a> {
                             w::hit(w::RAIL_CMD_REMOVE_SHORE);
                             let docking = self.world.is_docking_tile(tile);
                             (self.shared.make_shore)(tile.base());
-                            // SAFETY: the station table has process lifetime.
-                            (unsafe { &*(self.shared.station_commands)() }.set_docking)(
-                                tile.base(),
-                                docking,
-                            );
+                            self.world.set_docking_tile(tile, docking);
                         } else {
                             crate::ground::do_clear_square(tile, self.shared);
                         }
                         delete_newgrf_inspect_window(GrfSpecFeature::GSF_RAILTYPES, tile.base());
                     } else {
                         (self.rail.set_track_bits)(tile.base(), present.to_underlying());
-                        (self.rail.set_track_reservation)(
-                            tile.base(),
-                            ((self.rail.rail_reservation)(tile.base()) & present).to_underlying(),
+                        self.world.set_track_reservation(
+                            tile,
+                            (self.rail.rail_reservation)(tile.base()) & present,
                         );
                     }
                 }
@@ -1626,18 +1622,14 @@ impl<'a> Ctx<'a> {
         if !self.world.has_signals(tile) {
             /* there are no signals at all on this tile yet */
             (self.rail.set_has_signals)(tile.base(), true);
-            (self.rail.set_signal_states)(tile.base(), 0xF); // all signals are on
+            self.world.set_signal_states(tile, 0xF); // all signals are on
             (self.rail.set_present_signals)(tile.base(), 0); // no signals built by default
             (self.rail.set_signal_type)(
                 tile.base(),
                 track.to_underlying(),
                 sigtype.to_underlying(),
             );
-            (self.rail.set_signal_variant)(
-                tile.base(),
-                track.to_underlying(),
-                sigvar.to_underlying(),
-            );
+            self.world.set_signal_variant(tile, track, sigvar);
         }
 
         let infrastructure = CompanyInfrastructure::get(self.shared, self.world.owner(tile));
@@ -1672,11 +1664,7 @@ impl<'a> Ctx<'a> {
                     track.to_underlying(),
                     sigtype.to_underlying(),
                 );
-                (self.rail.set_signal_variant)(
-                    tile.base(),
-                    track.to_underlying(),
-                    sigvar.to_underlying(),
-                );
+                self.world.set_signal_variant(tile, track, sigvar);
                 while num_dir_cycle > 0 {
                     num_dir_cycle -= 1;
                     (self.rail.cycle_signal_side)(tile.base(), track.to_underlying());
@@ -1686,15 +1674,15 @@ impl<'a> Ctx<'a> {
                 if ctrl_pressed {
                     w::hit(w::RAIL_CMD_SIGNAL_VARIANT);
                     /* toggle the present signal variant: SIG_ELECTRIC <-> SIG_SEMAPHORE */
-                    (self.rail.set_signal_variant)(
-                        tile.base(),
-                        track.to_underlying(),
+                    self.world.set_signal_variant(
+                        tile,
+                        track,
                         if (self.rail.signal_variant)(tile.base(), track.to_underlying())
                             == SignalVariant::SIG_ELECTRIC
                         {
-                            SignalVariant::SIG_SEMAPHORE.to_underlying()
+                            SignalVariant::SIG_SEMAPHORE
                         } else {
-                            SignalVariant::SIG_ELECTRIC.to_underlying()
+                            SignalVariant::SIG_ELECTRIC
                         },
                     );
                     /* Query current signal type so the check for PBS signals below works. */
@@ -1707,11 +1695,7 @@ impl<'a> Ctx<'a> {
                         track.to_underlying(),
                         sigtype.to_underlying(),
                     );
-                    (self.rail.set_signal_variant)(
-                        tile.base(),
-                        track.to_underlying(),
-                        sigvar.to_underlying(),
-                    );
+                    self.world.set_signal_variant(tile, track, sigvar);
                     if is_pbs_signal(sigtype)
                         && (self.world.get_present_signals(tile) & on_track) == on_track
                     {
@@ -1768,11 +1752,7 @@ impl<'a> Ctx<'a> {
                 ((self.world.get_present_signals(tile) & !on_track)
                     | (u32::from(signals_copy) & on_track)) as u8,
             );
-            (self.rail.set_signal_variant)(
-                tile.base(),
-                track.to_underlying(),
-                sigvar.to_underlying(),
-            );
+            self.world.set_signal_variant(tile, track, sigvar);
             (self.rail.set_signal_type)(
                 tile.base(),
                 track.to_underlying(),
@@ -1801,10 +1781,10 @@ impl<'a> Ctx<'a> {
                 self.command.no_vehicle(ret.0, tile);
                 ret.succeeded()
             };
-            (self.rail.set_signal_states)(
-                tile.base(),
-                ((self.world.get_signal_states(tile) & !mask)
-                    | (if reserved { u32::MAX } else { 0 } & mask)) as u8,
+            self.world.set_signal_states(
+                tile,
+                (self.world.get_signal_states(tile) & !mask)
+                    | (if reserved { u32::MAX } else { 0 } & mask),
             );
         }
         self.mark_tile_dirty_by_tile(tile);
@@ -2324,12 +2304,12 @@ impl<'a> Ctx<'a> {
 
             /* removed last signal from tile? */
             if self.world.get_present_signals(tile) == 0 {
-                (self.rail.set_signal_states)(tile.base(), 0);
+                self.world.set_signal_states(tile, 0);
                 (self.rail.set_has_signals)(tile.base(), false);
-                (self.rail.set_signal_variant)(
-                    tile.base(),
-                    Track::INVALID_TRACK.to_underlying(),
-                    SignalVariant::SIG_ELECTRIC.to_underlying(),
+                self.world.set_signal_variant(
+                    tile,
+                    Track::INVALID_TRACK,
+                    SignalVariant::SIG_ELECTRIC,
                 ); // remove any possible semaphores
             }
 
@@ -2501,7 +2481,7 @@ impl<'a> Ctx<'a> {
                             self.dirty_company_infrastructure_windows(owner);
                         }
 
-                        (self.rail.set_rail_type)(tile.base(), totype.to_underlying());
+                        self.world.set_rail_type(tile, totype);
                         self.mark_tile_dirty_by_tile(tile);
                         /* update power of train on this tile */
                         vehicles_on_tile(self.map(), tile, |v| {
@@ -2644,8 +2624,8 @@ impl<'a> Ctx<'a> {
                             }
                             self.dirty_company_infrastructure_windows(owner);
 
-                            (self.rail.set_rail_type)(tile.base(), totype.to_underlying());
-                            (self.rail.set_rail_type)(endtile.base(), totype.to_underlying());
+                            self.world.set_rail_type(tile, totype);
+                            self.world.set_rail_type(endtile, totype);
 
                             vehicles_on_tile(self.map(), tile, |v| {
                                 if v.r#type() == VehicleType::VEH_TRAIN {
@@ -2889,7 +2869,7 @@ impl<'a> Ctx<'a> {
                 }
             }
 
-            (self.shared.set_tile_owner)(tile.base(), new_owner.base());
+            self.world.set_tile_owner(tile, new_owner);
         }
     }
 

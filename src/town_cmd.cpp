@@ -326,7 +326,7 @@ static int64_t RustTown_terraform_price() noexcept
 }
 static void RustTown_set_road_town(uint32_t tile, uint32_t town) noexcept
 {
-	RustSetRoadOwner(tile, RTT_ROAD, OWNER_TOWN.base()); RustSetTownIndex(tile, static_cast<uint16_t>(town));
+	SetRoadOwner(TileIndex{tile}, RTT_ROAD, OWNER_TOWN); RustSetTownIndex(tile, static_cast<uint16_t>(town));
 }
 static uint32_t RustTown_exchange_company(uint32_t company) noexcept
 {
@@ -435,7 +435,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.entry = RustHouseEntry,
 		.extra_flags = RustTownHouseExtraFlags,
 		.loop_tile = RustHouseLoopTile,
-		.house_type = RustHouseType,
 		.completed = RustHouseCompleted,
 		.is_protected = [](uint32_t tile) noexcept { return IsHouseProtected(TileIndex{tile}); },
 		.lift = RustHouseLift,
@@ -443,7 +442,6 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.cache = RustHouseCache,
 		.age = RustHouseAgeObservation,
 		.processing = [](uint32_t tile) noexcept -> uint8_t { return GetHouseProcessingTime(TileIndex{tile}); },
-		.clean_type = [](uint32_t tile) noexcept -> uint16_t { return GetCleanHouseType(TileIndex{tile}); },
 		.town = RustHouseTown,
 		.loop_spec = RustHouseLoopSpec,
 		.animation_spec = RustHouseAnimationSpec,
@@ -456,13 +454,11 @@ static const OpenTTDHouseServices &GetRustHouseServices() noexcept
 		.reset_age = [](uint32_t tile) noexcept { ResetHouseAge(TileIndex{tile}); },
 		.set_age = [](uint32_t tile, uint8_t age) noexcept { Tile(TileIndex{tile}).m5() = age; },
 		.set_lift_destination = [](uint32_t tile, uint8_t destination) noexcept { SetLiftDestination(TileIndex{tile}, destination); },
-		.set_lift_position = [](uint32_t tile, uint8_t position) noexcept { SetLiftPosition(TileIndex{tile}, position); },
 		.halt_lift = [](uint32_t tile) noexcept { HaltLift(TileIndex{tile}); },
 		.dec_processing = [](uint32_t tile) noexcept { DecHouseProcessingTime(TileIndex{tile}); },
 		.set_processing = [](uint32_t tile, uint8_t time) noexcept { SetHouseProcessingTime(TileIndex{tile}, time); },
 		.set_random_bits = [](uint32_t tile, uint8_t bits) noexcept { SetHouseRandomBits(TileIndex{tile}, bits); },
 		.set_random_triggers = [](uint32_t tile, uint8_t triggers) noexcept { SetHouseRandomTriggers(TileIndex{tile}, HouseRandomTriggers{triggers}); },
-		.set_type = [](uint32_t tile, uint16_t house) noexcept { SetHouseType(TileIndex{tile}, house); },
 
 		.cargo_file = RustHouseGrf,
 		.convert_8bit = RustHouseConvert8bitBoolean,

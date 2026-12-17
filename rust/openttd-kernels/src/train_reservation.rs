@@ -284,14 +284,6 @@ impl<'a> Game<'a> {
     fn has_depot_reservation(&self, tile: TileIndex) -> bool {
         (self.rail().depot_reserved)(tile.base())
     }
-    /// `SetDepotReservation(tile, b)`.
-    fn set_depot_reservation(&self, tile: TileIndex, b: bool) {
-        (self.pbs().0.set_depot)(tile.base(), b);
-    }
-    /// `SetTunnelBridgeReservation(tile, b)`.
-    fn set_tunnel_bridge_reservation(&self, tile: TileIndex, b: bool) {
-        (self.pbs().0.set_wormhole)(tile.base(), b);
-    }
     /// `TunnelBridgeIsFree(tile, endtile, ignore).Succeeded()`.
     fn tunnel_bridge_is_free(&self, tile: TileIndex, endtile: TileIndex, ignore: Handle) -> bool {
         crate::vehicle::occupancy::tunnel_bridge_is_free(
@@ -537,8 +529,8 @@ pub(crate) fn clear_path_reservation(g: &Game, v: Handle, tile: TileIndex, track
 
             if g.tunnel_bridge_is_free(tile, end, v) {
                 /* Free the reservation only if no other train is on the tiles. */
-                g.set_tunnel_bridge_reservation(tile, false);
-                g.set_tunnel_bridge_reservation(end, false);
+                g.world().set_tunnel_bridge_reservation(tile, false);
+                g.world().set_tunnel_bridge_reservation(end, false);
 
                 if g.show_track_reservation() {
                     if g.world.is_bridge(tile) {
@@ -1317,7 +1309,7 @@ pub(crate) fn try_path_reserve(
 
     /* If we are in a depot, tentatively reserve the depot. */
     if v.track() == TrackBits::TRACK_BIT_DEPOT {
-        g.set_depot_reservation(v.vehicle().tile(), true);
+        g.world().set_depot_reservation(v.vehicle().tile(), true);
         if g.show_track_reservation() {
             g.mark_tile_dirty_by_tile(v.vehicle().tile());
         }
@@ -1342,7 +1334,7 @@ pub(crate) fn try_path_reserve(
     if !res_made {
         /* Free the depot reservation as well. */
         if v.track() == TrackBits::TRACK_BIT_DEPOT {
-            g.set_depot_reservation(v.vehicle().tile(), false);
+            g.world().set_depot_reservation(v.vehicle().tile(), false);
         }
         return false;
     }

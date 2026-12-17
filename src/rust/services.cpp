@@ -259,7 +259,7 @@ const OpenTTDEnvironmentServices &GetRustEnvironmentServices() noexcept
 const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcept
 {
 	static const OpenTTDWaterRestorationServices services{
-		.make_canal = RustMakeCanal, .make_river = RustMakeRiver,
+		.make_river = RustMakeRiver,
 	};
 	return services;
 }
@@ -463,7 +463,6 @@ void OpenTTDAssertTownGenerationContext() noexcept { assert(_game_mode == GM_EDI
 static int32_t SharedTileZ(uint32_t tile) noexcept { return RustTileZ(TileIndex{tile}); }
 static uint8_t SharedTileSlope(uint32_t tile) noexcept { return GetTileSlope(TileIndex{tile}); }
 static void Shared_set_road_bits(uint32_t tile, uint8_t bits, uint8_t rtt) noexcept { SetRoadBits(TileIndex{tile}, static_cast<RoadBits>(bits), static_cast<RoadTramType>(rtt)); }
-static void Shared_set_road_type(uint32_t tile, uint8_t rtt, uint8_t rt) noexcept { RustSetRoadType(TileIndex{tile}, static_cast<RoadTramType>(rtt), static_cast<RoadType>(rt)); }
 static void Shared_set_road_directions(uint32_t tile, uint8_t drd) noexcept { SetDisallowedRoadDirections(TileIndex{tile}, static_cast<DisallowedRoadDirections>(drd)); }
 static bool Shared_road_powered(uint8_t from, uint8_t to) noexcept { return HasPowerOnRoad(static_cast<RoadType>(from), static_cast<RoadType>(to)); }
 static void SharedSetTropicZone(uint32_t tile, uint8_t zone) noexcept { SetTropicZone(TileIndex{tile}, static_cast<TropicZone>(zone)); }
@@ -636,8 +635,6 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.make_snow = RustMakeSnow,
 	.map_max_x = SharedMapMaxX,
 	.map_max_y = SharedMapMaxY,
-	.set_fence = RustSetFieldFence,
-	.set_tile_owner = RustSetTileOwner,
 	.set_tropic_zone = SharedSetTropicZone,
 	.tile_max_z = Shared_tile_max_z,
 	.tile_slope = SharedTileSlope,
@@ -662,11 +659,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	/* Road. */
 	.road_bits = Shared_road_bits,
 	.road_powered = Shared_road_powered,
-	.set_crossing_reserved = RustSetCrossingReserved,
 	.set_road_bits = Shared_set_road_bits,
 	.set_road_directions = Shared_set_road_directions,
-	.set_road_owner = RustSetRoadOwner,
-	.set_road_type = Shared_set_road_type,
 	/* Stations and waypoints. */
 	.base_station = [](uint16_t station) noexcept { return BaseStation::Get(StationID(station)); },
 	.for_each_station = SharedForEachStation,
@@ -840,13 +834,9 @@ const OpenTTDRailMapServices &GetRustRailMapServices() noexcept
 		.set_depot_exit = RustSetDepotExit,
 		.set_has_signals = RustSetHasSignals,
 		.set_present_signals = RustSetPresentSignals,
-		.set_rail_type = RustSetRailType,
 		.set_signal_state = RustRailSetSignalState,
-		.set_signal_states = RustSetSignalStates,
 		.set_signal_type = RustSetSignalType,
-		.set_signal_variant = RustSetSignalVariant,
 		.set_track_bits = RustSetTrackBits,
-		.set_track_reservation = RustSetTrackReservation,
 		.signal_variant = RustSignalVariant,
 	};
 	return services;

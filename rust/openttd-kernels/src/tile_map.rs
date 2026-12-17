@@ -335,6 +335,17 @@ impl crate::map_func::World<'_> {
             5,
         ) as u8)
     }
+    /// `SetTileOwner`: sets the owner of a tile. Not for house or industry tiles, whose
+    /// owner is not stored in `m1`.
+    #[inline]
+    pub(crate) fn set_tile_owner(&self, tile: TileIndex, owner: crate::company_type::Owner) {
+        native_assert!(self.assertions() => self.is_valid_tile(tile));
+        native_assert!(self.assertions() => self.kind(tile) != TileType::MP_HOUSE);
+        native_assert!(self.assertions() => self.kind(tile) != TileType::MP_INDUSTRY);
+        let mut m1 = Self::byte(self.types.m1(tile));
+        crate::bitmath_func::sb_u8(&mut m1, 0, 5, owner.base());
+        let _ = self.types.set_m1(tile, m1);
+    }
     /// `GetAnimationFrame`: get the current animation frame. Requires a house, object,
     /// industry or station tile.
     #[inline]
