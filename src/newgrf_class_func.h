@@ -19,7 +19,6 @@ const OpenTTDGRFClassServices<Tspec> &NewGRFClass<Tspec, Tindex, Tmax>::GetServi
 {
 	static const OpenTTDGRFClassServices<Tspec> services{
 		.class_index = [](const Tspec *spec) noexcept { return static_cast<uint16_t>(spec->class_index); },
-		.index = [](const Tspec *spec) noexcept { return spec->index; },
 		.set_index = [](Tspec *spec, uint16_t index) noexcept { spec->index = index; },
 		.object = []() noexcept -> const OpenTTDObjectServices * { if constexpr (std::is_same_v<Tspec, ObjectSpec>) return &GetRustObjectServices(); else return nullptr; }(),
 		.shared = &GetRustSharedServices(),

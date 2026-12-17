@@ -34,7 +34,6 @@
 #include "table/strings.h"
 
 #include "newgrf_class_func.h"
-#include "rust/newgrf_class_table.h"
 
 #include "safeguards.h"
 

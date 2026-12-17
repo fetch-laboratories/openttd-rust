@@ -133,8 +133,6 @@ pub(crate) trait ClassSpec: Sized + 'static {
 pub struct Services<T> {
     /// `static_cast<uint16_t>(spec->class_index)`.
     pub class_index: unsafe extern "C" fn(*const T) -> u16,
-    /// `spec->index`.
-    pub index: unsafe extern "C" fn(*const T) -> u16,
     /// `spec->index = index`.
     pub set_index: unsafe extern "C" fn(*mut T, u16),
     /// The object table, which only the object instantiation's `IsUIAvailable` reads; null
@@ -414,9 +412,15 @@ impl<T: ClassSpec> NewGRFClass<T> {
             .count() as u32
     }
 
-    /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location.
+    /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location. The spec comes with the
+    /// class and slot the walk found it at, which `Insert` stored as its `class_index` and
+    /// `index`.
     #[allow(unsafe_code)]
-    pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> *const T {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the slot narrows to uint16_t, as Insert's static_cast of the spec's index"
+    )]
+    pub(crate) fn get_by_grf(grfid: u32, local_id: u16) -> GrfSpec<T> {
         // SAFETY: The class table names the process-lifetime shared table.
         let leaves = (T::SPEC_SERVICES)(unsafe { &*T::services().shared }.specs());
         let registry = T::registry();
@@ -442,13 +446,29 @@ impl<T: ClassSpec> NewGRFClass<T> {
                     continue;
                 }
                 if (leaves.grfid)(spec) == grfid {
-                    return spec;
+                    return GrfSpec {
+                        spec,
+                        class: T::Index::from_index(class as u16),
+                        index: i as u16,
+                    };
                 }
             }
         }
 
-        ptr::null()
+        GrfSpec {
+            spec: ptr::null(),
+            class: T::Index::from_index(0),
+            index: 0,
+        }
     }
+}
+
+/// What `NewGRFClass::GetByGrf` found: the spec, or null, and for a spec its class and its
+/// slot in that class, which `Insert` stored as `spec->class_index` and `spec->index`.
+pub(crate) struct GrfSpec<T: ClassSpec> {
+    pub(crate) spec: *const T,
+    pub(crate) class: T::Index,
+    pub(crate) index: u16,
 }
 
 /// The closure Action 0 registers for a class name property: `Get(spec->class_index)->name =
@@ -563,7 +583,7 @@ pub extern "C" fn openttd_rust_station_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::station_cmd::RailSpec {
-    NewGRFClass::get_by_grf(grfid, local_id)
+    NewGRFClass::get_by_grf(grfid, local_id).spec
 }
 
 /// `NewGRFClass::Reset`.
@@ -667,7 +687,7 @@ pub extern "C" fn openttd_rust_roadstop_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::station_cmd::RoadSpec {
-    NewGRFClass::get_by_grf(grfid, local_id)
+    NewGRFClass::get_by_grf(grfid, local_id).spec
 }
 
 /// `NewGRFClass::Reset`.
@@ -819,7 +839,7 @@ pub extern "C" fn openttd_rust_object_class_by_grf(
     grfid: u32,
     local_id: u16,
 ) -> *const crate::objects::ObjectSpec {
-    NewGRFClass::get_by_grf(grfid, local_id)
+    NewGRFClass::get_by_grf(grfid, local_id).spec
 }
 
 crate::abi::layouts! {
@@ -828,10 +848,10 @@ crate::abi::layouts! {
     "RoadStopClass" ["station_service"] => NewGRFClass<crate::station_cmd::RoadSpec> { global_id, name, index };
     "AirportClass" ["station_service"] => NewGRFClass<crate::station_cmd::AirportSpec> { global_id, name, index };
     "ObjectClass" ["station_service"] => NewGRFClass<crate::objects::ObjectSpec> { global_id, name, index };
-    "OpenTTDStationClassServices" ["station_service"] => Services<crate::station_cmd::RailSpec> { class_index, index, set_index, object, shared };
-    "OpenTTDRoadStopClassServices" ["station_service"] => Services<crate::station_cmd::RoadSpec> { class_index, index, set_index, object, shared };
-    "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, index, set_index, object, shared };
-    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, index, set_index, object, shared };
+    "OpenTTDStationClassServices" ["station_service"] => Services<crate::station_cmd::RailSpec> { class_index, set_index, object, shared };
+    "OpenTTDRoadStopClassServices" ["station_service"] => Services<crate::station_cmd::RoadSpec> { class_index, set_index, object, shared };
+    "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, set_index, object, shared };
+    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, set_index, object, shared };
 }
 
 #[cfg(test)]
@@ -861,16 +881,12 @@ mod tests {
         // SAFETY: Every spec the tests pass is a live `StandIn`.
         unsafe { (*spec.cast::<StandIn>()).class_index }
     }
-    extern "C" fn index<T>(_: *const T) -> u16 {
-        unreachable!("no test reads a spec's index")
-    }
     extern "C" fn set_index<T>(_: *mut T, index: u16) {
         SET_INDEX.lock().unwrap().push(index);
     }
     fn services<T>(object: *const crate::objects::ObjectServices) -> &'static Services<T> {
         Box::leak(Box::new(Services {
             class_index: class_index::<T>,
-            index: index::<T>,
             set_index: set_index::<T>,
             object,
             shared: ptr::null(),

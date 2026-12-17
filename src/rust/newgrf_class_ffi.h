@@ -9,7 +9,12 @@ struct AirportSpec;
 struct ObjectSpec;
 struct OpenTTDObjectServices;
 struct OpenTTDSharedServices;
-template <typename T> struct OpenTTDGRFClassServices; /* newgrf_class_table.h */
+template <typename T> struct OpenTTDGRFClassServices {
+	uint16_t (*class_index)(const T *) noexcept OPENTTD_SERVICE_DEFAULT(class_index);
+	void (*set_index)(T *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_index);
+	const OpenTTDObjectServices *object;
+	const OpenTTDSharedServices *shared;
+};
 extern "C" uint16_t openttd_rust_station_layout_key(uint8_t, uint8_t);
 extern "C" uint8_t openttd_rust_is_waypoint_class_abi(uint32_t);
 extern "C++" inline bool openttd_rust_is_waypoint_class(uint32_t a0) { return openttd_rust_is_waypoint_class_abi(a0) != 0; }

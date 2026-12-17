@@ -74,29 +74,14 @@
  },
  {
   "kind": "growth",
-  "counter": "callback_slots",
-  "added": {
-   "rust/expanded.rs | newgrf_class::Services.index": 1
-  },
-  "reason": "BuildNewGRFRailStation's NewGRF station plan carries `spec->index`, which no Rust reader had; the class table gains its typed reader beside `class_index`, filled by the one class template for all four classes.",
-  "existing_alternatives": "None: NewGRFClass::GetByGrf returns the spec and the class table read only its class index.",
-  "retiring_owner": "F2, with the NewGRF specification storage port",
-  "retirement_condition": "When the station specification is a Rust record read in place."
- },
- {
-  "kind": "growth",
   "counter": "outside_cpp",
   "added": {
-   "generated/abi-layout-script_object.inc": 1,
-   "generated/abi-visit-OpenTTDAirportClassServices.hpp": 1,
-   "generated/abi-visit-OpenTTDObjectClassServices.hpp": 1,
-   "generated/abi-visit-OpenTTDRoadStopClassServices.hpp": 1,
-   "generated/abi-visit-OpenTTDStationClassServices.hpp": 1
+   "generated/abi-layout-script_object.inc": 1
   },
-  "reason": "The generated ABI layout check of the new plan record and the regenerated visitors of the four class tables, which gain the `index` reader; the build generates these for every shared record and service table.",
+  "reason": "The generated ABI layout check of the new plan record, which the build generates for every shared record group.",
   "existing_alternatives": "None: every shared record and service table is layout-checked this way.",
-  "retiring_owner": "With the record and the reader above",
-  "retirement_condition": "The generated checks go when their record and table member go."
+  "retiring_owner": "With the record above",
+  "retirement_condition": "The generated check goes when the record goes."
  },
  {
   "kind": "carry",

@@ -21,7 +21,6 @@
 #include "table/strings.h"
 
 #include "newgrf_class_func.h"
-#include "rust/newgrf_class_table.h"
 
 #include "rust/services_station.h"
 #include "rust/settings_services.h"

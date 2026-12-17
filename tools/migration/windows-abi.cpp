@@ -44,7 +44,6 @@
 #include "rust/station_cargo_ffi.h"
 #include "rust/station_service_ffi.h"
 #include "rust/station_association_ffi.h"
-#include "rust/newgrf_class_table.h"
 #include "rust/station_definitions_ffi.h"
 #include "newgrf_station.h"
 #include "newgrf_roadstop.h"

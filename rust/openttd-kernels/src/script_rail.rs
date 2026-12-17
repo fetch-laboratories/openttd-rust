@@ -22,7 +22,6 @@ use crate::industry_type::IndustryType;
 use crate::map_func::World;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_callbacks::CALLBACK_FAILED;
-use crate::newgrf_class::{ClassIndex, ClassSpec};
 use crate::newgrf_generic::{
     AIConstructionEvent, AiPurchaseCallback, get_ai_purchase_callback_result,
 };
@@ -45,7 +44,7 @@ use crate::script_tile::{self, TransportType};
 use crate::signal_type::SignalVariant;
 use crate::station_cmd::waypoint::CmdBuildRailWaypoint;
 use crate::station_cmd::{
-    CmdBuildRailStation, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint, RailSpec,
+    CmdBuildRailStation, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint,
 };
 use crate::station_type::StationID;
 use crate::tile_type::{TileIndex, TileType};
@@ -600,7 +599,7 @@ pub(crate) fn build_new_grf_rail_station(
             default_selection: 0,
             src_industry: source_industry,
             dst_industry: goal_industry,
-            distance: (distance / 2).clamp(0, i64::from(u8::MAX)) as u8,
+            distance: crate::math::clamp_to_u8(distance / 2),
             event: AIConstructionEvent::AICE_STATION_GET_STATION_ID,
             count: u8::from(!source_station),
             station_size: (num_platforms.min(15) << 4 | platform_length.min(15)) as u8,
@@ -621,8 +620,8 @@ pub(crate) fn build_new_grf_rail_station(
     let mut plans = 1;
     if res.1 != CALLBACK_FAILED {
         let file = res.0.expect("an answering file with the callback's result");
-        let spec = StationClass::get_by_grf(file.grfid(), res.1);
-        if spec.is_null() {
+        let found = StationClass::get_by_grf(file.grfid(), res.1);
+        if found.spec.is_null() {
             debug!(
                 grf,
                 1,
@@ -631,15 +630,9 @@ pub(crate) fn build_new_grf_rail_station(
             );
         } else {
             /* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
-            let services = RailSpec::services();
-            // SAFETY: `GetByGrf` returns a live spec of the class registry, and the class
-            // table lives until the next reset.
-            let (spec_class, spec_index) = unsafe {
-                (
-                    StationClassID::from_index((services.class_index)(spec)),
-                    (services.index)(spec),
-                )
-            };
+            // `spec->class_index` and `spec->index` are the class and slot `GetByGrf` found
+            // the spec at, which `Insert` stored.
+            let (spec_class, spec_index) = (found.class, found.index);
             spec_plan.write(&CmdBuildRailStation {
                 tile_org: tile,
                 rt: current_rail_type(),
