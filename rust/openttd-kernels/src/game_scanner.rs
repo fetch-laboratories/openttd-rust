@@ -11,16 +11,16 @@
 use crate::script_info::Info;
 use crate::script_scanner::{Registry, with_version};
 
-/// `GameScannerInfo::GetScriptName`.
-pub(crate) fn info_script_name(info: &Info) -> Vec<u8> {
-    info.name.to_vec()
+/// `GameScannerInfo::GetScriptName`: the name.
+pub(crate) fn info_script_name(name: &[u8]) -> Vec<u8> {
+    name.to_vec()
 }
 
 /// `GameScannerLibrary::GetScriptName`: `category.instance_name`.
-pub(crate) fn library_script_name(info: &Info) -> Vec<u8> {
-    let mut name = info.category.to_vec();
+pub(crate) fn library_script_name(category: &[u8], instance_name: &[u8]) -> Vec<u8> {
+    let mut name = category.to_vec();
     name.push(b'.');
-    name.extend_from_slice(&info.instance_name);
+    name.extend_from_slice(instance_name);
     name
 }
 
@@ -57,14 +57,20 @@ pub(crate) fn find_info(
     /* See if there is a compatible Game script which goes by that name, with the highest
      *  version which allows loading the requested version */
     for item in &registry.info_list {
-        // SAFETY: Each entry points at a live record the registry owns.
-        let i = unsafe { &*item.info };
-        if crate::byte_strings::native_str_equals_ignore_case(name, &i.name)
-            && crate::game_info::can_load_from_version(i, version)
-            && (highest_version == -1 || i.version > highest_version)
+        let i = item.info;
+        // SAFETY (with the reads below): Each entry points at a live record the registry
+        // owns; each borrow is one field's.
+        let i_version = unsafe { (*i).version };
+        if crate::byte_strings::native_str_equals_ignore_case(name, unsafe { (*i).name.as_slice() })
+            && crate::game_info::can_load_from_version(
+                unsafe { (*i).min_loadable_version },
+                i_version,
+                version,
+            )
+            && (highest_version == -1 || i_version > highest_version)
         {
-            highest_version = i.version;
-            info = item.info;
+            highest_version = i_version;
+            info = i;
         }
     }
 

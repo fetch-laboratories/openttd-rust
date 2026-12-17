@@ -7,14 +7,16 @@
 
 //! `game_info.cpp`: the version check of `GameInfo`, over its record.
 
-use crate::script_info::Info;
-
 /// `GameInfo::CanLoadFromVersion`: check if we can start this script from savegame data
-/// of `version`.
+/// of `version`, given the record's `min_loadable_version` and version.
 #[must_use]
-pub(crate) fn can_load_from_version(info: &Info, version: i32) -> bool {
+pub(crate) fn can_load_from_version(
+    min_loadable_version: i32,
+    info_version: i32,
+    version: i32,
+) -> bool {
     if version == -1 {
         return true;
     }
-    version >= info.min_loadable_version && version <= info.version
+    version >= min_loadable_version && version <= info_version
 }

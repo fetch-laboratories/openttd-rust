@@ -23,12 +23,10 @@ use std::ffi::c_void;
 use crate::debug::{Bytes, debug};
 use crate::fileio_type::Subdirectory;
 use crate::industrytype::NativeVec;
+use crate::md5::{MD5_HASH_BYTES, MD5Hash};
 use crate::script_info::{Info, ScriptInfo, ScriptInfoKind};
 use crate::services::ByteSpan;
 use crate::tcp_content_type::ContentInfo;
-
-/// `MD5Hash`.
-pub type MD5Hash = [u8; 16];
 
 crate::abi::shared_records! {
     fn abi_record;
@@ -124,21 +122,45 @@ impl Registry {
     }
 
     /// `GetScriptName`: the script name how to store the script in memory.
-    fn script_name(&self, info: &Info) -> Vec<u8> {
-        match self.kind {
-            ScriptInfoKind::AI_INFO => crate::ai_scanner::info_script_name(info),
-            ScriptInfoKind::GAME_INFO => crate::game_scanner::info_script_name(info),
-            ScriptInfoKind::AI_LIBRARY => crate::ai_scanner::library_script_name(info),
-            _ => crate::game_scanner::library_script_name(info),
+    ///
+    /// # Safety
+    /// `info` is a live record no other reference reaches during the call.
+    #[allow(unsafe_code, reason = "reads the name fields of a live record")]
+    unsafe fn script_name(&self, info: *const Info) -> Vec<u8> {
+        // SAFETY: The caller's contract; each borrow is one field's, for its call.
+        unsafe {
+            match self.kind {
+                ScriptInfoKind::AI_INFO => crate::ai_scanner::info_script_name(&(*info).name),
+                ScriptInfoKind::GAME_INFO => crate::game_scanner::info_script_name(&(*info).name),
+                ScriptInfoKind::AI_LIBRARY => crate::ai_scanner::library_script_name(
+                    &(*info).category,
+                    &(*info).instance_name,
+                ),
+                _ => crate::game_scanner::library_script_name(
+                    &(*info).category,
+                    &(*info).instance_name,
+                ),
+            }
         }
     }
 
     /// `ScriptScanner::Reset`: reset all allocated lists. The name lists are empty before
     /// the first script is destroyed, and the scripts go in registration order.
-    pub fn reset(&mut self, s: &Services) {
-        self.info_list = NativeVec::new();
-        self.info_single_list = NativeVec::new();
-        let scripts = std::mem::take(&mut self.info_vector);
+    ///
+    /// # Safety
+    /// `registry` is a live registry no other reference reaches during the call.
+    #[allow(
+        unsafe_code,
+        reason = "ends the registry's borrow before each shell destructor"
+    )]
+    pub unsafe fn reset(registry: *mut Self, s: &Services) {
+        let scripts = {
+            // SAFETY: The caller's contract; the borrow ends here, before the first leaf.
+            let registry = unsafe { &mut *registry };
+            registry.info_list = NativeVec::new();
+            registry.info_single_list = NativeVec::new();
+            std::mem::take(&mut registry.info_vector)
+        };
         for &shell in &scripts {
             (s.info_delete)(shell);
         }
@@ -151,18 +173,19 @@ impl Registry {
     /// `info` is the live record of a shell no registry holds.
     #[allow(unsafe_code, reason = "reads the record its native constructor filled")]
     pub unsafe fn register_script(&mut self, s: &Services, info: *mut Info) -> bool {
-        // SAFETY: The caller's contract; the borrow ends before the record is published.
-        let record = unsafe { &*info };
-        let script_original_name = self.script_name(record);
-        let script_name = with_version(&script_original_name, record.version);
+        // SAFETY (every field read below): The caller's contract; each borrow is one
+        // field's, for its statement, and none is live when the record is published.
+        let script_original_name = unsafe { self.script_name(info) };
+        let version = unsafe { (*info).version };
+        let script_name = with_version(&script_original_name, version);
 
         /* Check if GetShortName follows the rules */
-        if record.short_name.len() != 4 {
+        if unsafe { (*info).short_name.len() } != 4 {
             debug!(
                 script,
                 0,
                 "The script '{}' returned a string from GetShortName() which is not four characters. Unable to load the script.",
-                Bytes(record.name.as_slice())
+                Bytes(unsafe { (*info).name.as_slice() })
             );
             return false;
         }
@@ -171,16 +194,15 @@ impl Registry {
             Err(position) => position,
             Ok(index) => {
                 /* This script was already registered */
-                // SAFETY: Each entry points at a live record the registry owns.
-                let existing = unsafe { &*self.info_list[index].info };
+                // SAFETY (with the reads below): Each entry points at a live record the
+                // registry owns; each borrow is one field's.
+                let existing = unsafe { (*self.info_list[index].info).main_script.as_slice() };
+                let main_script = unsafe { (*info).main_script.as_slice() };
                 let same = if cfg!(windows) {
                     /* Windows doesn't care about the case */
-                    crate::byte_strings::native_str_equals_ignore_case(
-                        &existing.main_script,
-                        &record.main_script,
-                    )
+                    crate::byte_strings::native_str_equals_ignore_case(existing, main_script)
                 } else {
-                    existing.main_script.as_slice() == record.main_script.as_slice()
+                    existing == main_script
                 };
                 if same {
                     return false;
@@ -190,17 +212,18 @@ impl Registry {
                     script,
                     1, "Registering two scripts with the same name and version"
                 );
-                debug!(script, 1, "  1: {}", Bytes(existing.main_script.as_slice()));
-                debug!(script, 1, "  2: {}", Bytes(record.main_script.as_slice()));
+                debug!(script, 1, "  1: {}", Bytes(existing));
+                debug!(script, 1, "  2: {}", Bytes(main_script));
                 debug!(script, 1, "The first is taking precedence.");
 
                 return false;
             }
         };
 
-        let developer_only = record.is_developer_only();
-        let version = record.version;
-        self.info_vector.push(record.shell);
+        /* `ScriptInfo::IsDeveloperOnly`: only `GameInfo` overrides the base's false. */
+        let developer_only =
+            unsafe { (*info).kind == ScriptInfoKind::GAME_INFO && (*info).is_developer_only };
+        self.info_vector.push(unsafe { (*info).shell });
         self.info_list.insert(
             position,
             ListEntry {
@@ -250,39 +273,44 @@ impl Registry {
             &self.info_list
         };
         for item in list {
-            // SAFETY: Each entry points at a live record the registry owns.
-            let i = unsafe { &*item.info };
+            let i = item.info;
+            // SAFETY (with the reads below): Each entry points at a live record the registry
+            // owns; each borrow is one field's, and appending reaches no record.
+            let name = unsafe { (*i).name.as_slice() };
             /* `{:>10}` pads by fmt's width estimate of the name. */
-            let width = compute_width(&i.name);
-            for _ in width..10 {
+            for _ in compute_width(name)..10 {
                 append(b" ");
             }
-            append(&i.name);
+            append(name);
             append(b" (v");
-            append(i.version.to_string().as_bytes());
+            /* `{:d}` of an `int`: at most eleven bytes, written in place. */
+            let mut digits = [0u8; 11];
+            let mut rest = &mut digits[..];
+            let _ =
+                std::io::Write::write_fmt(&mut rest, format_args!("{}", unsafe { (*i).version }));
+            let length = 11 - rest.len();
+            append(&digits[..length]);
             append(b"): ");
-            append(&i.description);
+            append(unsafe { (*i).description.as_slice() });
             append(b"\n");
         }
         append(b"\n");
     }
 
     /// `ScriptScanner::HasScript` and `FindMainScript`: the first script in the list order
-    /// that matches `ci`, whose files are in the scanner's directory `dir`.
-    #[allow(unsafe_code, reason = "reads the records the registry owns")]
+    /// that matches the content `ci` (its ID and checksum), whose files are in the scanner's
+    /// directory `dir`, or null.
     fn find_same_script(
         &self,
         s: &Services,
-        ci: &ContentInfo,
+        ci: ContentKey,
         md5sum: bool,
         dir: Subdirectory,
-    ) -> Option<&Info> {
-        self.info_list.iter().find_map(|item| {
-            // SAFETY: Each entry points at a live record the registry owns, and the
-            // checksum leaf reaches no registry or record.
-            let info = unsafe { &*item.info };
-            is_same_script(s, ci, md5sum, info, dir).then_some(info)
-        })
+    ) -> *const Info {
+        self.info_list
+            .iter()
+            .find(|item| is_same_script(s, ci, md5sum, item.info, dir))
+            .map_or(std::ptr::null(), |item| item.info.cast_const())
     }
 
     /// `FindInfo`, by the scanner's kind.
@@ -316,17 +344,44 @@ impl Registry {
     }
 }
 
+/// The fields of a `ContentInfo` that `IsSameScript` compares.
+#[derive(Clone, Copy)]
+pub(crate) struct ContentKey {
+    pub unique_id: u32,
+    pub md5sum: MD5Hash,
+}
+impl ContentKey {
+    /// The key of a live content record, read field by field.
+    ///
+    /// # Safety
+    /// `ci` points to a live content record.
+    #[allow(unsafe_code, reason = "two field-sized loads of the native record")]
+    unsafe fn of(ci: *const ContentInfo) -> Self {
+        // SAFETY: The caller's contract.
+        unsafe {
+            Self {
+                unique_id: (*ci).unique_id,
+                md5sum: (*ci).md5sum,
+            }
+        }
+    }
+}
+
 /// `IsSameScript`: whether `info` is the script `ci` describes, by its short name's ID and,
 /// when `md5sum` is set, its files' checksum.
+#[allow(unsafe_code, reason = "reads the fields of a record the registry owns")]
 fn is_same_script(
     s: &Services,
-    ci: &ContentInfo,
+    ci: ContentKey,
     md5sum: bool,
-    info: &Info,
+    info: *const Info,
     dir: Subdirectory,
 ) -> bool {
+    // SAFETY (every field read below): `info` is a live record the registry owns; each
+    // borrow is one field's, and ends before the checksum leaf, which reaches no record.
+    let short_name = unsafe { (*info).short_name.as_slice() };
     let mut id: u32 = 0;
-    let str = &info.short_name[..info.short_name.len().min(4)];
+    let str = &short_name[..short_name.len().min(4)];
     for (j, &byte) in str.iter().enumerate() {
         id |= u32::from(byte) << (8 * j);
     }
@@ -338,16 +393,46 @@ fn is_same_script(
         return true;
     }
 
-    let mut checksum = MD5Hash::default();
-    (s.script_checksum)(
-        dir,
-        ByteSpan::of(&info.tar_file),
-        ByteSpan::of(&info.main_script),
-        &raw mut checksum,
-    );
+    let mut checksum: MD5Hash = [0; MD5_HASH_BYTES];
+    let tar_file = ByteSpan::of(unsafe { (*info).tar_file.as_slice() });
+    let main_script = ByteSpan::of(unsafe { (*info).main_script.as_slice() });
+    (s.script_checksum)(dir, tar_file, main_script, &raw mut checksum);
     ci.md5sum == checksum
 }
 
+// `utf8_decode` and `compute_width` below are translated from `3rdparty/fmt/format.h`:
+//
+//   Formatting library for C++
+//
+//   Copyright (c) 2012 - present, Victor Zverovich
+//
+//   Permission is hereby granted, free of charge, to any person obtaining
+//   a copy of this software and associated documentation files (the
+//   "Software"), to deal in the Software without restriction, including
+//   without limitation the rights to use, copy, modify, merge, publish,
+//   distribute, sublicense, and/or sell copies of the Software, and to
+//   permit persons to whom the Software is furnished to do so, subject to
+//   the following conditions:
+//
+//   The above copyright notice and this permission notice shall be
+//   included in all copies or substantial portions of the Software.
+//
+//   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+//   EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+//   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+//   NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+//   LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+//   OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+//   WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+// A public domain branchless UTF-8 decoder by Christopher Wellons:
+// https://github.com/skeeto/branchless-utf8
+// Decode the next character from `s`, reporting errors. Since this is a branchless decoder,
+// four bytes are read regardless of the actual length of the next character, so the buffer
+// must have at least three bytes of zero padding following the end of the data stream. The
+// error is non-zero if the parsed character was somehow invalid: invalid byte sequence,
+// non-canonical encoding, or a surrogate half. The returned length is a guess on an error,
+// but always advances at least one byte.
 /// `utf8_decode` (`3rdparty/fmt/format.h`) of the four bytes at `s`: the code point, its
 /// error bits and the length to the next character.
 fn utf8_decode(s: [u8; 4]) -> (u32, u32, usize) {
@@ -470,7 +555,7 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_free(registry: *mut Registr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_scanner_reset(registry: *mut Registry, s: &Services) {
     // SAFETY: The caller's contract; the leaf reaches no registry.
-    unsafe { (*registry).reset(s) };
+    unsafe { Registry::reset(registry, s) };
 }
 
 /// [`Registry::register_script`] for the native constructor frames: whether the registry
@@ -534,7 +619,7 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_has_script(
     dir: Subdirectory,
 ) -> u8 {
     // SAFETY: The caller's contract; the checksum leaf reaches neither.
-    u8::from(unsafe { (*registry).find_same_script(s, &*ci, md5sum, dir) }.is_some())
+    u8::from(!unsafe { (*registry).find_same_script(s, ContentKey::of(ci), md5sum, dir) }.is_null())
 }
 
 /// `ScriptScanner::FindMainScript`: the record of the first script matching `ci`, whose main
@@ -552,8 +637,7 @@ pub unsafe extern "C" fn openttd_rust_script_scanner_find_main_script(
     dir: Subdirectory,
 ) -> *const Info {
     // SAFETY: The caller's contract; the checksum leaf reaches neither.
-    unsafe { (*registry).find_same_script(s, &*ci, md5sum, dir) }
-        .map_or(std::ptr::null(), std::ptr::from_ref)
+    unsafe { (*registry).find_same_script(s, ContentKey::of(ci), md5sum, dir) }
 }
 
 /// `AIScannerInfo::FindInfo` and `GameScannerInfo::FindInfo`: the shell of the script
@@ -630,10 +714,20 @@ mod tests {
     /// A checksum call: its directory, tar file and main script.
     type ChecksumCall = (Subdirectory, Vec<u8>, Vec<u8>);
 
+    /// A shell `info_delete` destroyed, with the registry's lists' lengths and its dummy at
+    /// the call.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Deleted {
+        shell: *mut ScriptInfo,
+        list: usize,
+        single_list: usize,
+        dummy: *mut ScriptInfo,
+    }
+
     thread_local! {
-        /// The shells `info_delete` destroyed, in order, with the two list lengths of the
-        /// registry under test at each call.
-        static DELETED: RefCell<Vec<(*mut ScriptInfo, usize, usize)>> = const { RefCell::new(Vec::new()) };
+        /// The shells `info_delete` destroyed, in order, with what the registry under test
+        /// holds at each call.
+        static DELETED: RefCell<Vec<Deleted>> = const { RefCell::new(Vec::new()) };
         /// The registry the recording leaf observes.
         static OBSERVED: Cell<*const Registry> = const { Cell::new(std::ptr::null()) };
         /// The records of the shells, freed as a shell destructor frees its own.
@@ -650,14 +744,17 @@ mod tests {
     )]
     extern "C" fn delete(shell: *mut ScriptInfo) {
         let registry = OBSERVED.get();
-        // SAFETY: The test's registry outlives the call, and no borrow of it is live.
-        let lengths = unsafe {
-            (
-                (*registry).info_list.len(),
-                (*registry).info_single_list.len(),
-            )
+        // SAFETY: The test's registry outlives the call, and the registry's own entry holds
+        // no borrow of it across this leaf.
+        let deleted = unsafe {
+            Deleted {
+                shell,
+                list: (*registry).info_list.len(),
+                single_list: (*registry).info_single_list.len(),
+                dummy: (*registry).info_dummy,
+            }
         };
-        DELETED.with(|d| d.borrow_mut().push((shell, lengths.0, lengths.1)));
+        DELETED.with(|d| d.borrow_mut().push(deleted));
         let record = RECORDS.with(|r| {
             let mut records = r.borrow_mut();
             let index = records.iter().position(|&(s, _)| s == shell).unwrap();
@@ -680,6 +777,16 @@ mod tests {
             });
             *out = CHECKSUM.get();
         }
+    }
+
+    /// [`Registry::reset`] of the test's registry, which the recording leaf observes through
+    /// the same pointer.
+    #[allow(unsafe_code, reason = "the test resets its own registry")]
+    fn reset(registry: &mut Registry, s: &Services) {
+        let registry: *mut Registry = registry;
+        OBSERVED.set(registry);
+        // SAFETY: The test's registry, reached through no other reference during the call.
+        unsafe { Registry::reset(registry, s) };
     }
 
     fn services() -> Services {
@@ -744,7 +851,6 @@ mod tests {
         for tools in [false, true] {
             DEVELOPER_TOOLS.set(tools);
             let mut registry = Registry::new(ScriptInfoKind::GAME_INFO);
-            OBSERVED.set(&raw const registry);
             let info = script(1, ScriptInfoKind::GAME_INFO, b"Dev", 2);
             // SAFETY: The record is live and unregistered.
             unsafe { (*info).is_developer_only = true };
@@ -757,7 +863,7 @@ mod tests {
                 vec![]
             };
             assert_eq!(names(&registry.info_single_list), unique);
-            registry.reset(&s);
+            reset(&mut registry, &s);
         }
     }
 
@@ -771,42 +877,32 @@ mod tests {
     fn same_script_by_id_and_checksum() {
         let s = services();
         let info = script(2, ScriptInfoKind::AI_INFO, b"Name", 1);
-        // SAFETY: The record is live.
-        let record = unsafe { &mut *info };
-        record.short_name = NativeVec::from_vec(b"ABCD".to_vec());
-        record.tar_file = NativeVec::from_vec(b"t.tar".to_vec());
-        let mut ci = ContentInfo {
-            r#type: 0,
-            id: 0,
-            filesize: 0,
+        // SAFETY: The record is live, and no other reference reaches it.
+        unsafe {
+            (*info).short_name = NativeVec::from_vec(b"ABCD".to_vec());
+            (*info).tar_file = NativeVec::from_vec(b"t.tar".to_vec());
+        }
+        let mut ci = ContentKey {
             unique_id: 0x4443_4241,
             md5sum: [7; 16],
-            state: 0,
-            upgrade: false,
         };
         CHECKSUMS.with(|c| c.borrow_mut().clear());
         assert!(is_same_script(
             &s,
-            &ci,
+            ci,
             false,
-            record,
+            info,
             Subdirectory::BASESET_DIR
         ));
         assert!(CHECKSUMS.with(|c| c.borrow().is_empty()));
         CHECKSUM.set([7; 16]);
-        assert!(is_same_script(
-            &s,
-            &ci,
-            true,
-            record,
-            Subdirectory::NEWGRF_DIR
-        ));
+        assert!(is_same_script(&s, ci, true, info, Subdirectory::NEWGRF_DIR));
         CHECKSUM.set([8; 16]);
         assert!(!is_same_script(
             &s,
-            &ci,
+            ci,
             true,
-            record,
+            info,
             Subdirectory::NEWGRF_DIR
         ));
         assert_eq!(
@@ -823,19 +919,20 @@ mod tests {
         ci.unique_id = 0x4443_4242;
         assert!(!is_same_script(
             &s,
-            &ci,
+            ci,
             false,
-            record,
+            info,
             Subdirectory::BASESET_DIR
         ));
         // A short name of more than four bytes uses its first four.
-        record.short_name = NativeVec::from_vec(b"ABCDE".to_vec());
+        // SAFETY: As above.
+        unsafe { (*info).short_name = NativeVec::from_vec(b"ABCDE".to_vec()) };
         ci.unique_id = 0x4443_4241;
         assert!(is_same_script(
             &s,
-            &ci,
+            ci,
             false,
-            record,
+            info,
             Subdirectory::BASESET_DIR
         ));
         RECORDS.with(|r| r.borrow_mut().clear());
@@ -860,7 +957,6 @@ mod tests {
         unsafe { (*state).state = [1, 2] };
 
         let mut registry = Registry::new(ScriptInfoKind::AI_INFO);
-        OBSERVED.set(&raw const registry);
         registry.info_dummy = shell(9);
         let info = script(3, ScriptInfoKind::AI_INFO, b"Plain", 1);
         // SAFETY: The record is live and unregistered.
@@ -888,7 +984,7 @@ mod tests {
         assert_eq!(crate::ai_scanner::select_random_ai(&registry), shell(4));
 
         registry.info_dummy = std::ptr::null_mut();
-        registry.reset(&s);
+        reset(&mut registry, &s);
         crate::session::set_game_mode(saved_mode);
         // SAFETY: As above.
         unsafe { *state = saved_state };
@@ -904,7 +1000,6 @@ mod tests {
     fn reset_and_dummy_destroy_in_the_original_order() {
         let s = services();
         let mut registry = Registry::new(ScriptInfoKind::AI_INFO);
-        OBSERVED.set(&raw const registry);
         DELETED.with(|d| d.borrow_mut().clear());
         for (n, name) in [(10, &b"Zeta"[..]), (11, b"alpha"), (12, b"Mid")] {
             let info = script(n, ScriptInfoKind::AI_INFO, name, 1);
@@ -920,16 +1015,23 @@ mod tests {
                 (b"Zeta.1".to_vec(), shell(10)),
             ]
         );
-        registry.reset(&s);
+        reset(&mut registry, &s);
+        let deleted = |n| Deleted {
+            shell: shell(n),
+            list: 0,
+            single_list: 0,
+            dummy: std::ptr::null_mut(),
+        };
         assert_eq!(
             DELETED.with(|d| d.borrow().clone()),
-            [(shell(10), 0, 0), (shell(11), 0, 0), (shell(12), 0, 0)]
+            [deleted(10), deleted(11), deleted(12)]
         );
 
         DELETED.with(|d| d.borrow_mut().clear());
         let first = script(13, ScriptInfoKind::AI_INFO, b"Dummy", 1);
         let second = script(14, ScriptInfoKind::AI_INFO, b"Dummy", 1);
         let registry_ptr = &raw mut registry;
+        OBSERVED.set(registry_ptr);
         // SAFETY: The registry is live, and the shells are no registry's.
         unsafe {
             crate::ai_scanner::set_dummy_ai(registry_ptr, &s, (*first).shell);
@@ -937,9 +1039,14 @@ mod tests {
             assert_eq!((*registry_ptr).info_dummy, shell(14));
             crate::ai_scanner::set_dummy_ai(registry_ptr, &s, std::ptr::null_mut());
         }
+        // Each replaced dummy goes after the new one is stored.
         assert_eq!(
-            DELETED.with(|d| d.borrow().iter().map(|e| e.0).collect::<Vec<_>>()),
-            [shell(13), shell(14)]
+            DELETED.with(|d| d
+                .borrow()
+                .iter()
+                .map(|e| (e.shell, e.dummy))
+                .collect::<Vec<_>>()),
+            [(shell(13), shell(14)), (shell(14), std::ptr::null_mut())]
         );
     }
 
@@ -953,7 +1060,6 @@ mod tests {
     fn find_info_lookups() {
         let s = services();
         let mut registry = Registry::new(ScriptInfoKind::AI_INFO);
-        OBSERVED.set(&raw const registry);
         assert!(registry.find_info(b"Name", -1, false).is_null());
         for (n, version, min) in [(20, 1, 1), (21, 3, 2), (22, 4, 4)] {
             let info = script(n, ScriptInfoKind::AI_INFO, b"Name", version);
@@ -978,9 +1084,71 @@ mod tests {
             "3 loads 2; 4 does not"
         );
         assert_eq!(found(b"Name", 5, false), None);
-        registry.reset(&s);
+        reset(&mut registry, &s);
     }
 
+    /// `GameScannerInfo::FindInfo`'s compatible lookup takes the highest version that can load
+    /// the saved one, and `GameScannerLibrary::FindLibrary` finds `category.instance.version`.
+    #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
+    fn game_lookups() {
+        let s = services();
+        let mut registry = Registry::new(ScriptInfoKind::GAME_INFO);
+        for (n, version, min) in [(30, 1, 1), (31, 3, 2), (32, 4, 4)] {
+            let info = script(n, ScriptInfoKind::GAME_INFO, b"Story", version);
+            // SAFETY: The record is live and unregistered.
+            unsafe { (*info).min_loadable_version = min };
+            // SAFETY: As above.
+            assert!(unsafe { registry.register_script(&s, info) });
+        }
+        let found =
+            |name: &[u8], version, exact| shell_of(registry.find_info(name, version, exact));
+        assert_eq!(
+            found(b"story", 2, false),
+            Some(shell(31)),
+            "3 loads 2; 4 does not"
+        );
+        assert_eq!(found(b"STORY", 4, false), Some(shell(32)));
+        assert_eq!(found(b"Story", 1, true), Some(shell(30)));
+        assert_eq!(
+            found(b"Story", -1, false),
+            Some(shell(32)),
+            "the unique list"
+        );
+        assert_eq!(found(b"Story", 5, false), None);
+        reset(&mut registry, &s);
+
+        let mut libraries = Registry::new(ScriptInfoKind::GAME_LIBRARY);
+        for (n, version) in [(33, 1), (34, 2)] {
+            let info = script(n, ScriptInfoKind::GAME_LIBRARY, b"Queue", version);
+            // SAFETY: The record is live and unregistered.
+            unsafe {
+                (*info).category = NativeVec::from_vec(b"util".to_vec());
+                (*info).instance_name = NativeVec::from_vec(b"Fifo".to_vec());
+                assert!(libraries.register_script(&s, info));
+            }
+        }
+        assert_eq!(
+            names(&libraries.info_list),
+            [
+                (b"util.Fifo.1".to_vec(), shell(33)),
+                (b"util.Fifo.2".to_vec(), shell(34)),
+            ]
+        );
+        assert_eq!(
+            shell_of(libraries.find_library(b"util.Fifo", 2)),
+            Some(shell(34))
+        );
+        assert_eq!(
+            shell_of(libraries.find_library(b"UTIL.fifo", 1)),
+            Some(shell(33))
+        );
+        assert_eq!(shell_of(libraries.find_library(b"util.Fifo", 3)), None);
+        reset(&mut libraries, &s);
+    }
     #[allow(
         unsafe_code,
         reason = "the test builds and frees the records and states it passes"

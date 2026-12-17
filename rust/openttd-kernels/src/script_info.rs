@@ -160,92 +160,84 @@ impl Info {
             category: NativeVec::new(),
         }
     }
+}
 
-    /// `ScriptInfo::IsDeveloperOnly`: can this script be selected by developers only? Only
-    /// `GameInfo` overrides the base's false.
-    #[must_use]
-    pub fn is_developer_only(&self) -> bool {
-        self.kind == ScriptInfoKind::GAME_INFO && self.is_developer_only
-    }
+/// The tail of `ScriptInfo::AddSetting`, after its table walk: complete the setting and
+/// append it to the record's `config_list`. Returns false where the original throws "please define all properties of
+/// a setting (min/max not allowed for booleans)", with nothing appended. `name` has its
+/// `=` and `,` already replaced.
+pub fn add_setting(
+    config_list: &mut NativeVec<ScriptConfigItem>,
+    name: &[u8],
+    description: &[u8],
+    properties: &SettingProperties,
+) -> bool {
+    let mut present = properties.present;
+    let mut default_value = properties.default_value;
 
-    /// The tail of `ScriptInfo::AddSetting`, after its table walk: complete the setting and
-    /// append it. Returns false where the original throws "please define all properties of
-    /// a setting (min/max not allowed for booleans)", with nothing appended. `name` has its
-    /// `=` and `,` already replaced.
-    pub fn add_setting(
-        &mut self,
-        name: &[u8],
-        description: &[u8],
-        properties: &SettingProperties,
-    ) -> bool {
-        let mut present = properties.present;
-        let mut default_value = properties.default_value;
-
-        /* Check if default_value is set. Although required, this was changed with
-         * 14.0, and as such, older AIs don't use it yet. So we convert the older
-         * values into a default_value. */
-        if !present.test(ScriptConfigItemKey::DEFAULT_VALUE) {
-            /* Easy/medium/hard should all three be defined. */
-            if !present.test(ScriptConfigItemKey::MEDIUM_VALUE) {
-                return false;
-            }
-
-            default_value = properties.medium_value;
-            present.set(ScriptConfigItemKey::DEFAULT_VALUE);
-        }
-
-        /* Make sure all required properties are defined */
-        let mut required = ScriptConfigItemKeys::default();
-        required.set(ScriptConfigItemKey::NAME);
-        required.set(ScriptConfigItemKey::DESCRIPTION);
-        required.set(ScriptConfigItemKey::DEFAULT_VALUE);
-        required.set(ScriptConfigItemKey::FLAGS);
-        if !properties.flags.test(ScriptConfigFlag::BOOLEAN) {
-            required.set(ScriptConfigItemKey::MIN_VALUE);
-            required.set(ScriptConfigItemKey::MAX_VALUE);
-        }
-
-        if !present.all(required) {
+    /* Check if default_value is set. Although required, this was changed with
+     * 14.0, and as such, older AIs don't use it yet. So we convert the older
+     * values into a default_value. */
+    if !present.test(ScriptConfigItemKey::DEFAULT_VALUE) {
+        /* Easy/medium/hard should all three be defined. */
+        if !present.test(ScriptConfigItemKey::MEDIUM_VALUE) {
             return false;
         }
 
-        self.config_list.push(ScriptConfigItem {
-            name: NativeVec::from_vec(name.to_vec()),
-            description: NativeVec::from_vec(description.to_vec()),
-            min_value: properties.min_value,
-            max_value: properties.max_value,
-            default_value,
-            step_size: properties.step_size,
-            flags: properties.flags,
-            labels: NativeVec::new(),
-            complete_labels: false,
-        });
-        true
+        default_value = properties.medium_value;
+        present.set(ScriptConfigItemKey::DEFAULT_VALUE);
     }
 
-    /// The start of `ScriptInfo::AddLabels`: the index of the last setting named `name`, as
-    /// the original's loop keeps the last match, or `None` for a setting not defined.
-    #[must_use]
-    pub fn labels_begin(&self, name: &[u8]) -> Option<usize> {
-        self.config_list
-            .iter()
-            .rposition(|item| item.name.as_slice() == name)
+    /* Make sure all required properties are defined */
+    let mut required = ScriptConfigItemKeys::default();
+    required.set(ScriptConfigItemKey::NAME);
+    required.set(ScriptConfigItemKey::DESCRIPTION);
+    required.set(ScriptConfigItemKey::DEFAULT_VALUE);
+    required.set(ScriptConfigItemKey::FLAGS);
+    if !properties.flags.test(ScriptConfigFlag::BOOLEAN) {
+        required.set(ScriptConfigItemKey::MIN_VALUE);
+        required.set(ScriptConfigItemKey::MAX_VALUE);
     }
 
-    /// The end of `ScriptInfo::AddLabels`, once its walk is complete: check the labels of
-    /// the setting at `index` for completeness.
-    pub fn labels_finish(&mut self, index: usize) {
-        let config = &mut self.config_list[index];
-        /* Check labels for completeness */
-        config.complete_labels = true;
-        let mut value = config.min_value;
-        while value <= config.max_value {
-            if config.label(value).is_none() {
-                config.complete_labels = false;
-                break;
-            }
-            value = value.wrapping_add(1);
+    if !present.all(required) {
+        return false;
+    }
+
+    config_list.push(ScriptConfigItem {
+        name: NativeVec::from_vec(name.to_vec()),
+        description: NativeVec::from_vec(description.to_vec()),
+        min_value: properties.min_value,
+        max_value: properties.max_value,
+        default_value,
+        step_size: properties.step_size,
+        flags: properties.flags,
+        labels: NativeVec::new(),
+        complete_labels: false,
+    });
+    true
+}
+
+/// The start of `ScriptInfo::AddLabels`: the index of the last setting named `name`, as
+/// the original's loop keeps the last match, or `None` for a setting not defined.
+#[must_use]
+pub fn labels_begin(config_list: &[ScriptConfigItem], name: &[u8]) -> Option<usize> {
+    config_list
+        .iter()
+        .rposition(|item| item.name.as_slice() == name)
+}
+
+/// The end of `ScriptInfo::AddLabels`, once its walk is complete: check the labels of
+/// the setting for completeness.
+pub fn labels_finish(config: &mut ScriptConfigItem) {
+    /* Check labels for completeness */
+    config.complete_labels = true;
+    let mut value = config.min_value;
+    while value <= config.max_value {
+        if config.label(value).is_none() {
+            config.complete_labels = false;
+            break;
         }
+        value = value.wrapping_add(1);
     }
 }
 
@@ -285,7 +277,14 @@ pub unsafe extern "C" fn openttd_rust_script_info_add_setting(
     properties: *const SettingProperties,
 ) -> u8 {
     // SAFETY: The caller's contract; the borrows end with the call, which calls nothing.
-    u8::from(unsafe { (*info).add_setting(name.bytes(), description.bytes(), &*properties) })
+    u8::from(unsafe {
+        add_setting(
+            &mut (*info).config_list,
+            name.bytes(),
+            description.bytes(),
+            &*properties,
+        )
+    })
 }
 
 /// [`Info::labels_begin`] for `ScriptInfo::AddLabels`' native frame: the index, or
@@ -303,7 +302,7 @@ pub unsafe extern "C" fn openttd_rust_script_info_labels_begin(
     name: ByteSpan,
 ) -> usize {
     // SAFETY: The caller's contract; the borrow ends with the call.
-    unsafe { (*info).labels_begin(name.bytes()) }.unwrap_or(usize::MAX)
+    unsafe { labels_begin(&(*info).config_list, name.bytes()) }.unwrap_or(usize::MAX)
 }
 
 /// `config->labels[value] = text` for `ScriptInfo::AddLabels`' native frame, once per pair,
@@ -324,7 +323,7 @@ pub unsafe extern "C" fn openttd_rust_script_info_label_insert(
     text: ByteSpan,
 ) {
     // SAFETY: The caller's contract; the borrow ends with the call, which calls nothing.
-    unsafe { (&mut *info).config_list[index].set_label(value, text.bytes()) };
+    unsafe { (&mut (*info).config_list)[index].set_label(value, text.bytes()) };
 }
 
 /// [`Info::labels_finish`] for `ScriptInfo::AddLabels`' native frame.
@@ -338,7 +337,7 @@ pub unsafe extern "C" fn openttd_rust_script_info_label_insert(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_script_info_labels_finish(info: *mut Info, index: usize) {
     // SAFETY: The caller's contract; the borrow ends with the call, which calls nothing.
-    unsafe { (*info).labels_finish(index) };
+    unsafe { labels_finish(&mut (&mut (*info).config_list)[index]) };
 }
 
 #[cfg(test)]
@@ -351,9 +350,9 @@ pub(crate) mod tests {
         properties: SettingProperties,
     }
 
-    /// [`Info::add_setting`] of `setting`.
-    fn add(info: &mut Info, setting: &Setting) -> bool {
-        info.add_setting(setting.name, b"A setting", &setting.properties)
+    /// [`add_setting`] of `setting`.
+    fn add(list: &mut NativeVec<ScriptConfigItem>, setting: &Setting) -> bool {
+        add_setting(list, setting.name, b"A setting", &setting.properties)
     }
 
     /// The properties of a complete ranged setting, as the walk leaves them.
@@ -376,7 +375,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn with_range(info: &mut Info, name: &'static [u8], min: i32, max: i32) {
+    fn with_range(list: &mut NativeVec<ScriptConfigItem>, name: &'static [u8], min: i32, max: i32) {
         let mut properties = ranged(
             name,
             &[
@@ -390,7 +389,7 @@ pub(crate) mod tests {
         );
         properties.properties.min_value = min;
         properties.properties.max_value = max;
-        assert!(add(info, &properties));
+        assert!(add(list, &properties));
     }
 
     /// Test 1: `labels[value] = text` keeps one label per value, ordered by value, and a
@@ -398,9 +397,9 @@ pub(crate) mod tests {
     /// at one gap.
     #[test]
     fn labels_insert_replace_and_check_completeness() {
-        let mut info = Info::new(std::ptr::null_mut(), ScriptInfoKind::AI_INFO);
-        with_range(&mut info, b"speed", -1, 2);
-        let item = &mut info.config_list[0];
+        let mut list = NativeVec::new();
+        with_range(&mut list, b"speed", -1, 2);
+        let item = &mut list[0];
         item.set_label(2, b"two");
         item.set_label(-1, b"minus one");
         item.set_label(0, b"zero");
@@ -411,23 +410,23 @@ pub(crate) mod tests {
             .map(|label| (label.value, label.text.as_slice()))
             .collect();
         assert_eq!(labels, [(-1, &b"minus one"[..]), (0, b"zero"), (2, b"TWO")]);
-        info.labels_finish(0);
-        assert!(!info.config_list[0].complete_labels, "1 has no label");
-        info.config_list[0].set_label(1, b"one");
-        info.labels_finish(0);
-        assert!(info.config_list[0].complete_labels);
+        labels_finish(&mut list[0]);
+        assert!(!list[0].complete_labels, "1 has no label");
+        list[0].set_label(1, b"one");
+        labels_finish(&mut list[0]);
+        assert!(list[0].complete_labels);
     }
 
     /// Test 2: `AddLabels` labels the last setting of a name.
     #[test]
     fn labels_begin_takes_the_last_setting_of_a_name() {
-        let mut info = Info::new(std::ptr::null_mut(), ScriptInfoKind::GAME_INFO);
-        with_range(&mut info, b"speed", 0, 1);
-        with_range(&mut info, b"other", 0, 1);
-        with_range(&mut info, b"speed", 0, 1);
-        assert_eq!(info.labels_begin(b"speed"), Some(2));
-        assert_eq!(info.labels_begin(b"other"), Some(1));
-        assert_eq!(info.labels_begin(b"missing"), None);
+        let mut list = NativeVec::new();
+        with_range(&mut list, b"speed", 0, 1);
+        with_range(&mut list, b"other", 0, 1);
+        with_range(&mut list, b"speed", 0, 1);
+        assert_eq!(labels_begin(&list, b"speed"), Some(2));
+        assert_eq!(labels_begin(&list, b"other"), Some(1));
+        assert_eq!(labels_begin(&list, b"missing"), None);
     }
 
     /// Test 3: the default comes from `medium_value` when absent; a missing property refuses
@@ -435,7 +434,7 @@ pub(crate) mod tests {
     #[test]
     fn add_setting_completes_or_refuses() {
         use ScriptConfigItemKey as K;
-        let mut info = Info::new(std::ptr::null_mut(), ScriptInfoKind::AI_INFO);
+        let mut list = NativeVec::new();
         let medium = ranged(
             b"medium",
             &[
@@ -447,9 +446,9 @@ pub(crate) mod tests {
                 K::FLAGS,
             ],
         );
-        assert!(add(&mut info, &medium));
-        assert_eq!(info.config_list[0].default_value, 7);
-        assert_eq!(info.config_list[0].name.as_slice(), b"medium");
+        assert!(add(&mut list, &medium));
+        assert_eq!(list[0].default_value, 7);
+        assert_eq!(list[0].name.as_slice(), b"medium");
 
         let neither = ranged(
             b"neither",
@@ -461,7 +460,7 @@ pub(crate) mod tests {
                 K::FLAGS,
             ],
         );
-        assert!(!add(&mut info, &neither));
+        assert!(!add(&mut list, &neither));
         let no_max = ranged(
             b"no_max",
             &[
@@ -472,7 +471,7 @@ pub(crate) mod tests {
                 K::FLAGS,
             ],
         );
-        assert!(!add(&mut info, &no_max));
+        assert!(!add(&mut list, &no_max));
         let no_flags = ranged(
             b"no_flags",
             &[
@@ -483,21 +482,21 @@ pub(crate) mod tests {
                 K::DEFAULT_VALUE,
             ],
         );
-        assert!(!add(&mut info, &no_flags));
-        assert_eq!(info.config_list.len(), 1);
+        assert!(!add(&mut list, &no_flags));
+        assert_eq!(list.len(), 1);
 
         let mut boolean = ranged(
             b"boolean",
             &[K::NAME, K::DESCRIPTION, K::DEFAULT_VALUE, K::FLAGS],
         );
         boolean.properties.flags = ScriptConfigFlags::from_base(1 << 1);
-        assert!(add(&mut info, &boolean));
+        assert!(add(&mut list, &boolean));
         let mut ranged_bool = boolean;
         ranged_bool.properties.flags = ScriptConfigFlags::default();
         assert!(
-            !add(&mut info, &ranged_bool),
+            !add(&mut list, &ranged_bool),
             "a non-boolean needs its range"
         );
-        assert_eq!(info.config_list.len(), 2);
+        assert_eq!(list.len(), 2);
     }
 }

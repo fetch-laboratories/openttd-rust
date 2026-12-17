@@ -110,8 +110,15 @@ mod tests {
         let random = Randomizer {
             state: [0x0123_4567, 0x89AB_CDEF],
         };
-        // SAFETY: `random` is live and unchanged during the call.
-        unsafe { initialize_randomizers(&raw const random) };
+        // The states are process-wide: seeded on one thread, read on another, as the GUI
+        // and the game loop's threads share them.
+        let random = std::thread::spawn(move || {
+            // SAFETY: `random` is live and unchanged during the call.
+            unsafe { initialize_randomizers(&raw const random) };
+            random
+        })
+        .join()
+        .unwrap();
         assert_eq!(random.state, [0x0123_4567, 0x89AB_CDEF]);
         let mut copy = [0x0123_4567, 0x89AB_CDEF];
         for owner in 0..OWNER_COUNT {
