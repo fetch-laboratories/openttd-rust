@@ -110,7 +110,8 @@ crate::abi::layouts! {
         station_classes, stations, text, types,
         filename, flags, get_name, grfid, info, md5sum, name, set_flag, set_grfid, set_status,
         status, version,
-        clear_errors, errors_emplace_back, errors_find, set_custom_message, set_data,
+        clear_errors, errors_emplace_back, errors_find, param_value_size, set_custom_message,
+        set_data,
         set_message, set_param_value,
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
@@ -427,6 +428,8 @@ pub struct Services {
     /// `std::ranges::find(GRFConfig::errors, nfo_line, &GRFError::nfo_line)`: the error, or
     /// null for the end.
     pub(crate) errors_find: extern "C" fn(*mut GRFConfig, u32) -> *mut GRFError,
+    /// `GRFError::param_value.size()`.
+    pub(crate) param_value_size: extern "C" fn(*const GRFError) -> usize,
     /// Store `GRFError::custom_message`.
     pub(crate) set_custom_message: extern "C" fn(*mut GRFError, *const u8, usize),
     /// Store `GRFError::data`.
@@ -3325,6 +3328,7 @@ pub(crate) const TEST_TABLE: Services = Services {
     clear_errors: crate::test_tables::unreachable1,
     errors_emplace_back: crate::test_tables::unreachable4,
     errors_find: crate::test_tables::unreachable2,
+    param_value_size: crate::test_tables::unreachable1,
     set_custom_message: crate::test_tables::unreachable3,
     set_data: crate::test_tables::unreachable3,
     set_message: crate::test_tables::unreachable2,

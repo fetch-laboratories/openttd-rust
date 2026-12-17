@@ -53,6 +53,7 @@ struct OpenTTDGrfLoadingServices {
 	void (*clear_errors)(GRFConfig *) noexcept OPENTTD_SERVICE_DEFAULT(clear_errors);
 	GRFError *(*errors_emplace_back)(GRFConfig *, StringID, uint32_t, StringID) noexcept OPENTTD_SERVICE_DEFAULT(errors_emplace_back);
 	GRFError *(*errors_find)(GRFConfig *, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(errors_find);
+	size_t (*param_value_size)(const GRFError *) noexcept OPENTTD_SERVICE_DEFAULT(param_value_size);
 	void (*set_custom_message)(GRFError *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_custom_message);
 	void (*set_data)(GRFError *, const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(set_data);
 	void (*set_message)(GRFError *, StringID) noexcept OPENTTD_SERVICE_DEFAULT(set_message);

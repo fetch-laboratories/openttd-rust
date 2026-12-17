@@ -42,10 +42,6 @@ const SEVSTR: [StringID; 4] = [
     STR_NEWGRF_ERROR_MSG_FATAL,
 ];
 
-/// `GRFError::param_value.size()`: only two parameter numbers can be used in the string.
-/// `newgrf_loading_services.inc` asserts the native array's size against this value.
-const ERROR_PARAMS: usize = 2;
-
 /// `GRFLoadError`: Action 0x0B.
 #[allow(
     unsafe_code,
@@ -172,7 +168,7 @@ pub(crate) fn grf_load_error(
 
     // Only two parameter numbers can be used in the string.
     let mut i = 0;
-    while i < ERROR_PARAMS && buf.has_data(1) {
+    while i < (s.param_value_size)(error) && buf.has_data(1) {
         let param_number = u32::from(buf.read_byte()?);
         (s.set_param_value)(error, i, grffile.get_param(param_number));
         i += 1;
