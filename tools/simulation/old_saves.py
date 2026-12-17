@@ -282,12 +282,12 @@ def station(
 ) -> None:
     """A station record in the town, owned by nobody, with no goods; `train` gives its
     railway station's north tile and length."""
-    train, width = train
+    tile, width = train
     size = 126 if save.tto else 142
     base = (0x23BA6 if save.tto else 0x48CBA) + number * size
     record = bytearray(size)
     record[0:2] = xy.to_bytes(2, "little")
-    record[10:12] = train.to_bytes(2, "little")
+    record[10:12] = tile.to_bytes(2, "little")
     record[16] = width
     # The old automatic name.
     record[20:22] = (0x180F if save.tto else 0x300F).to_bytes(2, "little")

@@ -172,6 +172,21 @@ def entry_observations(lines: list[str]) -> None:
         raise RuntimeError("editor entry advanced simulation clocks")
 
 
+def compare_state(folder: Path, mode: str, state: str, name: str) -> None:
+    """Both games' saves of one session state, which must be equal."""
+    paths = [
+        folder / role / f"states-{mode}" / f"{state}.sav"
+        for role in ("reference", "candidate")
+    ]
+    if not all(path.is_file() for path in paths):
+        raise RuntimeError(f"{mode}: missing {state} session save")
+    differences = core.compare_saves(*paths, name, 10**6, core.empty_stats())
+    if state == old_saves.SESSION_LOAD:
+        differences = old_saves.without_unset_engine_index(differences)
+    if differences:
+        raise RuntimeError(f"{mode}: {state} session state differs: {differences}")
+
+
 def prepare(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -271,21 +286,7 @@ def prepare(
             "old-missing-load",
             old_saves.SESSION_LOAD,
         ):
-            paths = [
-                folder / role / f"states-{mode}" / f"{state}.sav"
-                for role in ("reference", "candidate")
-            ]
-            if not all(path.is_file() for path in paths):
-                raise RuntimeError(f"{mode}: missing {state} session save")
-            differences = core.compare_saves(
-                *paths, scenario["name"], 10**6, core.empty_stats()
-            )
-            if state == old_saves.SESSION_LOAD:
-                differences = old_saves.without_unset_engine_index(differences)
-            if differences:
-                raise RuntimeError(
-                    f"{mode}: {state} session state differs: {differences}"
-                )
+            compare_state(folder, mode, state, scenario["name"])
     result["session_capture"] = captures
     return {
         **scenario,
