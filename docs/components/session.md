@@ -38,3 +38,10 @@
 - C++ keeps: opaque setting descriptors (lookup, validation and `IntSettingDesc::ChangeValue` are whole native operations, which reenter these callbacks); `VehicleDefaultSettings`, read and written in place under a pinned layout; ini-named facades; presentation.
 - Limits: A ship or buoy on the northern border during a freeform-edge change is not reached. The service-interval refusal is unreachable through `ChangeValue`. The new-game forced-wallclock branch needs a configuration the range callback prevents (#156).
 - PRs: [#594](https://github.com/fetch-laboratories/openttd-rust/pull/594).
+
+## Save/load codec and chunk execution (#573)
+
+- Rust owns: through `saveload.rs` and its submodules, the codec state, read buffer and memory dumper, gamma and length encoding, member conversion, references and strings, `SlObject` with its length calculation, the list-like members, the table and compatibility headers, and the save, load, load-check, pointer-fixing and pointer-nulling loops over the chunk registry. The scalar members of `SaveLoad` and `SaveLoadCompat` are Rust-defined bases that the native descriptors derive from.
+- C++ keeps: the filters and lifecycle (`SaveOrLoad`, `DoSave`, `DoLoad`, threading), `SlError`, the chunk and struct handlers and their registry tables, `SlSkipHandler` and the default `ChunkHandler::LoadCheck`, the descriptors' `name` and `handler`, and the containers, which Rust reaches through one record per container type. Each handler virtual, container growth and table-header append is a named native frame that returns its exception to the facade; a sub-table is built in a native vector scoped to the build and moved into its handler's `load_description` by a plain leaf once complete.
+- Limits: `std::vector<std::string>` loads, 16-bit reference-list lengths, the autolength size mismatch, a throwing `reserve`, and the state at the moment of rejection outside the kept native chunk probes are not observed (#1041, #156).
+- PRs: [#627](https://github.com/fetch-laboratories/openttd-rust/pull/627), [#1246](https://github.com/fetch-laboratories/openttd-rust/pull/1246).

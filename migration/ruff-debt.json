@@ -453,6 +453,9 @@
     "tools/simulation/landscape.py | prepare | PLR0915": [
       91
     ],
+    "tools/simulation/load_errors.py | prepare | PLR0913": [
+      7
+    ],
     "tools/simulation/multiplayer.py | session | C901": [
       20
     ],

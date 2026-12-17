@@ -93,6 +93,37 @@ class SimulationDeterminismTests(unittest.TestCase):
             list(simulate.compare_chunk("TEST", minimal, minimal, stats)), []
         )
 
+    def test_save_comparison_reports_chunk_order_and_duplicates(self) -> None:
+        def riff(cid: bytes, body: bytes) -> bytes:
+            return cid + b"\x00" + len(body).to_bytes(3, "big") + body
+
+        first, second = riff(b"AAAA", b"\x01"), riff(b"BBBB", b"\x02")
+
+        def save(*chunks: bytes) -> bytes:
+            return b"OTTN\0\0\0\0" + b"".join(chunks) + b"\0\0\0\0"
+
+        with tempfile.TemporaryDirectory() as folder:
+            ref_path = Path(folder) / "reference.sav"
+            ref_path.write_bytes(save(first, second))
+            for name, chunks, candidate in (
+                ("reordered", (second, first), "BBBB AAAA"),
+                ("duplicated", (first, second, second), "AAAA BBBB BBBB"),
+                ("same", (first, second), None),
+            ):
+                cand_path = Path(folder) / f"{name}.sav"
+                cand_path.write_bytes(save(*chunks))
+                stats = cast(simulate.Stats, {"chunks": 0, "elements": 0, "masked": {}})
+                records = savegame.compare_saves(ref_path, cand_path, "test", 10, stats)
+                with self.subTest(name):
+                    order = [r for r in records if r["field"] == "chunk order"]
+                    if candidate is None:
+                        self.assertEqual(records, [])
+                    else:
+                        self.assertEqual(
+                            [(r["reference"], r["candidate"]) for r in order],
+                            [(repr("AAAA BBBB"), repr(candidate))],
+                        )
+
     def test_station_spatial_requires_complete_unique_rows(self) -> None:
         for reload in (False, True):
             phases = (
