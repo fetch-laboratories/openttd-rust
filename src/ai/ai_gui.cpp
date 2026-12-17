@@ -169,7 +169,7 @@ struct AIConfigWindow : public Window {
 	std::string GetSlotText(CompanyID cid) const
 	{
 		if ((_game_mode != GM_NORMAL && cid == 0) || (_game_mode == GM_NORMAL && Company::IsValidHumanID(cid))) return GetString(STR_AI_CONFIG_HUMAN_PLAYER);
-		if (const AIInfo *info = AIConfig::GetConfig(cid)->GetInfo(); info != nullptr) return info->GetName();
+		if (const AIInfo *info = AIConfig::GetConfig(cid)->GetInfo(); info != nullptr) return std::string{info->GetName()};
 		return GetString(STR_AI_CONFIG_RANDOM_AI);
 	}
 
@@ -277,7 +277,7 @@ struct AIConfigWindow : public Window {
 			case WID_AIC_OPEN_URL: {
 				const AIConfig *config = AIConfig::GetConfig(this->selected_slot);
 				if (this->selected_slot == CompanyID::Invalid() || config == nullptr || config->GetInfo() == nullptr) return;
-				OpenBrowser(config->GetInfo()->GetURL());
+				OpenBrowser(std::string{config->GetInfo()->GetURL()});
 				break;
 			}
 

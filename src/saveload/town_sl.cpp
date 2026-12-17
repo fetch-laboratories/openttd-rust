@@ -12,7 +12,6 @@
 #include "saveload.h"
 #include "compat/town_sl_compat.h"
 
-#include "newgrf_sl.h"
 #include "../newgrf_house.h"
 #include "../town.h"
 #include "../landscape.h"
@@ -263,10 +262,6 @@ static const SaveLoad _town_desc[] = {
 	SLEG_CONDSTRUCTLIST("acceptance_matrix", SlTownAcceptanceMatrix,   SLV_166, SLV_REMOVE_TOWN_CARGO_CACHE),
 };
 
-struct HIDSChunkHandler : NewGRFMappingChunkHandler {
-	HIDSChunkHandler() : NewGRFMappingChunkHandler('HIDS', _house_mngr) {}
-};
-
 struct CITYChunkHandler : ChunkHandler {
 	CITYChunkHandler() : ChunkHandler('CITY', CH_TABLE) {}
 
@@ -328,10 +323,8 @@ struct CITYChunkHandler : ChunkHandler {
 	}
 };
 
-static const HIDSChunkHandler HIDS;
 static const CITYChunkHandler CITY;
 static const ChunkHandlerRef town_chunk_handlers[] = {
-	HIDS,
 	CITY,
 };
 

@@ -12,13 +12,6 @@
 
 #include "../saveload.h"
 
-/** Original field order for _newgrf_mapping_desc. */
-const SaveLoadCompat _newgrf_mapping_sl_compat[] = {
-	SLC_VAR("grfid"),
-	SLC_VAR("entity_id"),
-	SLC_VAR("substitute_id"),
-};
-
 /** Original field order for _newgrf_desc. */
 const SaveLoadCompat _grfconfig_sl_compat[] = {
 	SLC_VAR("filename"),

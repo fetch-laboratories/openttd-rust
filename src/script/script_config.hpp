@@ -13,6 +13,7 @@
 #include "../company_type.h"
 #include "../textfile_gui.h"
 #include "script_instance.hpp"
+#include "../rust/script_info_ffi.h"
 
 /** Maximum of 10 digits for MIN / MAX_INT32, 1 for the sign and 1 for '\0'. */
 static const int INT32_DIGITS_WITH_SIGN_AND_TERMINATION = 10 + 1 + 1;
@@ -27,25 +28,14 @@ enum class ScriptConfigFlag : uint8_t {
 
 using ScriptConfigFlags = EnumBitSet<ScriptConfigFlag, uint8_t>;
 
-typedef std::map<int, std::string> LabelMapping; ///< Map-type used to map the setting numbers to labels.
+/** Info about a single Script setting: a Rust record (`script_config.rs`), read in place. Its flags are the base of a #ScriptConfigFlags, and its labels are ordered by value. */
+using ScriptConfigItem = OpenTTDScriptConfigItem;
 
-/** Info about a single Script setting. */
-struct ScriptConfigItem {
-	std::string name;             ///< The name of the configuration setting.
-	std::string description;      ///< The description of the configuration setting.
-	int min_value = 0;            ///< The minimal value this configuration setting can have.
-	int max_value = 1;            ///< The maximal value this configuration setting can have.
-	int default_value = 0;        ///< The default value of this configuration setting.
-	int step_size = 1;            ///< The step size in the gui.
-	ScriptConfigFlags flags{};    ///< Flags for the configuration setting.
-	LabelMapping labels;          ///< Text labels for the integer values.
-	bool complete_labels = false; ///< True if all values have a label.
+std::string GetString(const ScriptConfigItem &config_item, int value);
+TextColour GetColour(const ScriptConfigItem &config_item);
+const OpenTTDScriptConfigLabel *FindLabel(const ScriptConfigItem &config_item, int value);
 
-	std::string GetString(int value) const;
-	TextColour GetColour() const;
-};
-
-typedef std::vector<ScriptConfigItem> ScriptConfigItemList; ///< List of ScriptConfig items.
+using ScriptConfigItemList = RustVector<ScriptConfigItem>; ///< List of ScriptConfig items.
 
 /**
  * Script settings.
@@ -178,7 +168,6 @@ protected:
 	int version;                                              ///< Version of the Script
 	class ScriptInfo *info;                                   ///< ScriptInfo object for related to this Script version
 	SettingValueList settings;                                ///< List with all setting=>value pairs that are configure for this Script
-	std::unique_ptr<ScriptConfigItemList> config_list;        ///< List with all settings defined by this Script
 	std::unique_ptr<ScriptInstance::ScriptData> to_load_data; ///< Data to load after the Script start.
 
 	/**

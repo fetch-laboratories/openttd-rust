@@ -14,7 +14,6 @@
 
 #include "../object_base.h"
 #include "../object_map.h"
-#include "newgrf_sl.h"
 
 #include "../safeguards.h"
 
@@ -66,14 +65,8 @@ struct OBJSChunkHandler : ChunkHandler {
 	}
 };
 
-struct OBIDChunkHandler : NewGRFMappingChunkHandler {
-	OBIDChunkHandler() : NewGRFMappingChunkHandler('OBID', _object_mngr) {}
-};
-
-static const OBIDChunkHandler OBID;
 static const OBJSChunkHandler OBJS;
 static const ChunkHandlerRef object_chunk_handlers[] = {
-	OBID,
 	OBJS,
 };
 

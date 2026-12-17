@@ -32,7 +32,7 @@ public:
 	 * @param force_exact_match Only match name+version, never latest.
 	 * @return nullptr if no match found, otherwise the AI that matched.
 	 */
-	class AIInfo *FindInfo(const std::string &name, int version, bool force_exact_match);
+	class AIInfo *FindInfo(std::string_view name, int version, bool force_exact_match);
 
 	/**
 	 * Set the Dummy AI.
@@ -40,18 +40,14 @@ public:
 	void SetDummyAI(std::unique_ptr<class AIInfo> &&info);
 
 protected:
-	std::string GetScriptName(ScriptInfo &info) override;
 	std::string_view GetFileName() const override { return PATHSEP "info.nut"; }
 	Subdirectory GetDirectory() const override { return AI_DIR; }
-	std::string_view GetScannerName() const override { return "AIs"; }
 	void RegisterAPI(class Squirrel &engine) override;
-
-private:
-	std::unique_ptr<AIInfo> info_dummy; ///< The dummy AI.
 };
 
 class AIScannerLibrary : public ScriptScanner {
 public:
+	AIScannerLibrary() : ScriptScanner(ScriptInfoKind::AILibrary) {}
 	void Initialize() override;
 
 	/**
@@ -60,13 +56,11 @@ public:
 	 * @param version The version the library should have.
 	 * @return The library if found, nullptr otherwise.
 	 */
-	class AILibrary *FindLibrary(const std::string &library, int version);
+	class AILibrary *FindLibrary(std::string_view library, int version);
 
 protected:
-	std::string GetScriptName(ScriptInfo &info) override;
 	std::string_view GetFileName() const override { return PATHSEP "library.nut"; }
 	Subdirectory GetDirectory() const override { return AI_LIBRARY_DIR; }
-	std::string_view GetScannerName() const override { return "AI Libraries"; }
 	void RegisterAPI(class Squirrel &engine) override;
 };
 

@@ -208,12 +208,12 @@ static void ShowHelp()
 
 	/* We need to initialize the AI, so it finds the AIs */
 	AI::Initialize();
-	AI::GetConsoleList(output_iterator, true);
+	AI::GetConsoleList(str, true);
 	AI::Uninitialize(true);
 
 	/* We need to initialize the GameScript, so it finds the GSs */
 	Game::Initialize();
-	Game::GetConsoleList(output_iterator, true);
+	Game::GetConsoleList(str, true);
 	Game::Uninitialize(true);
 
 	/* ShowInfo put output to stderr, but version information should go

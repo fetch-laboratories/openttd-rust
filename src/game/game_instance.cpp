@@ -39,7 +39,7 @@ void GameInstance::Initialize(GameInfo *info)
 	/* Register the GameController */
 	SQGSController_Register(*this->engine);
 
-	ScriptInstance::Initialize(info->GetMainScript(), info->GetInstanceName(), OWNER_DEITY);
+	ScriptInstance::Initialize(std::string{info->GetMainScript()}, std::string{info->GetInstanceName()}, OWNER_DEITY);
 }
 
 void GameInstance::RegisterAPI()
@@ -79,7 +79,7 @@ void GameInstance::Died()
 
 		if (!info->GetURL().empty()) {
 			ScriptLog::Info("Please report the error to the following URL:");
-			ScriptLog::Info(info->GetURL());
+			ScriptLog::Info(std::string{info->GetURL()});
 		}
 	}
 }

@@ -285,14 +285,14 @@
 	AIInstance::SaveEmpty();
 }
 
-/* static */ void AI::GetConsoleList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only)
+/* static */ void AI::GetConsoleList(std::string &output, bool newest_only)
 {
-	AI::scanner_info->GetConsoleList(output_iterator, newest_only);
+	AI::scanner_info->GetConsoleList(output, newest_only);
 }
 
-/* static */ void AI::GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator)
+/* static */ void AI::GetConsoleLibraryList(std::string &output)
 {
-	 AI::scanner_library->GetConsoleList(output_iterator, true);
+	 AI::scanner_library->GetConsoleList(output, true);
 }
 
 /* static */ const ScriptInfoList *AI::GetInfoList()

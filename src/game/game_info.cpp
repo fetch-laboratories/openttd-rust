@@ -20,7 +20,7 @@
  * Check if the API version provided by the Game is supported.
  * @param api_version The API version as provided by the Game.
  */
-static bool CheckAPIVersion(const std::string &api_version)
+static bool CheckAPIVersion(std::string_view api_version)
 {
 	return std::ranges::find(GameInfo::ApiVersions, api_version) != std::end(GameInfo::ApiVersions);
 }
@@ -56,21 +56,21 @@ template <> SQInteger PushClassName<GameInfo, ScriptType::GS>(HSQUIRRELVM vm) { 
 	if (res != 0) return res;
 
 	if (info->engine->MethodExists(info->SQ_instance, "MinVersionToLoad")) {
-		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &info->min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
-		if (info->min_loadable_version < 0) return SQ_ERROR;
+		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &info->Record().min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
+		if (info->Record().min_loadable_version < 0) return SQ_ERROR;
 	} else {
-		info->min_loadable_version = info->GetVersion();
+		info->Record().min_loadable_version = info->GetVersion();
 	}
 	/* When there is an IsSelectable function, call it. */
 	if (info->engine->MethodExists(info->SQ_instance, "IsDeveloperOnly")) {
-		if (!info->engine->CallBoolMethod(info->SQ_instance, "IsDeveloperOnly", &info->is_developer_only, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info->engine->CallBoolMethod(info->SQ_instance, "IsDeveloperOnly", &info->Record().is_developer_only, MAX_GET_OPS)) return SQ_ERROR;
 	} else {
-		info->is_developer_only = false;
+		info->Record().is_developer_only = false;
 	}
 	/* Try to get the API version the AI is written for. */
 	if (!info->CheckMethod("GetAPIVersion")) return SQ_ERROR;
-	if (!info->engine->CallStringMethod(info->SQ_instance, "GetAPIVersion", &info->api_version, MAX_GET_OPS)) return SQ_ERROR;
-	if (!CheckAPIVersion(info->api_version)) {
+	if (!info->CallStringMethod("GetAPIVersion", info->Record().api_version, MAX_GET_OPS)) return SQ_ERROR;
+	if (!CheckAPIVersion(info->GetAPIVersion())) {
 		sq_throwerror(vm, fmt::format("Loading info.nut from ({}.{}): GetAPIVersion returned invalid version", info->GetName(), info->GetVersion()));
 		return SQ_ERROR;
 	}
@@ -82,17 +82,10 @@ template <> SQInteger PushClassName<GameInfo, ScriptType::GS>(HSQUIRRELVM vm) { 
 	return 0;
 }
 
-GameInfo::GameInfo() :
-	min_loadable_version(0),
-	is_developer_only(false)
+GameInfo::GameInfo() : ScriptInfo(ScriptInfoKind::GameInfo)
 {
 }
 
-bool GameInfo::CanLoadFromVersion(int version) const
-{
-	if (version == -1) return true;
-	return version >= this->min_loadable_version && version <= this->GetVersion();
-}
 
 
 /* static */ void GameLibrary::RegisterAPI(Squirrel &engine)
@@ -114,7 +107,7 @@ bool GameInfo::CanLoadFromVersion(int version) const
 	}
 
 	/* Cache the category */
-	if (!library->CheckMethod("GetCategory") || !library->engine->CallStringMethod(library->SQ_instance, "GetCategory", &library->category, MAX_GET_OPS)) {
+	if (!library->CheckMethod("GetCategory") || !library->CallStringMethod("GetCategory", library->Record().category, MAX_GET_OPS)) {
 		return SQ_ERROR;
 	}
 

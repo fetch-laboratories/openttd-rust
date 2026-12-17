@@ -193,7 +193,6 @@ uint8_t openttd_rust_industry_transport_abi(void *industry, OpenTTDIndustry *own
 extern "C++" inline bool openttd_rust_industry_transport(void *a0, OpenTTDIndustry *a1, uint8_t a2, bool a3, const OpenTTDIndustryServices *a4) { return openttd_rust_industry_transport_abi(a0, a1, a2, a3, a4) != 0; }
 void openttd_rust_industry_farm(OpenTTDIndustry *owner, uint16_t id, const OpenTTDIndustryServices *services);
 void openttd_rust_industry_recompute(OpenTTDIndustry *owner);
-void openttd_rust_industry_daily_start(OpenTTDIndustryBuilder *builder, uint32_t map_bits, uint8_t init_counter);
 void openttd_rust_industry_build_type_reset(OpenTTDIndustryBuildFields *fields);
 /** Native stack cost operations consumed by industry policy. */
 #ifdef __cplusplus

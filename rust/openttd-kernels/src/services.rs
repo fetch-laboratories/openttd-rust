@@ -157,6 +157,13 @@ pub struct ByteSpan {
     pub size: usize,
 }
 impl ByteSpan {
+    /// A span over `bytes`, live while they are.
+    pub(crate) const fn of(bytes: &[u8]) -> Self {
+        Self {
+            data: bytes.as_ptr(),
+            size: bytes.len(),
+        }
+    }
     /// The viewed bytes; an empty span may carry a null pointer.
     ///
     /// # Safety

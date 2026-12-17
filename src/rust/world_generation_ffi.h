@@ -10,6 +10,7 @@
 #include "disaster_ffi.h"
 #include "clock_ffi.h"
 struct OpenTTDWorldFrame;
+struct Randomizer;
 struct OpenTTDWorldSetupFrame;
 struct OpenTTDSessionServices;
 struct OpenTTDSessionFrame;
@@ -41,8 +42,8 @@ struct OpenTTDWorldServices {
 	bool (*modal)() noexcept OPENTTD_SERVICE_DEFAULT(modal);
 	void (*place_cursor)() noexcept OPENTTD_SERVICE_DEFAULT(place_cursor);
 	void (*prepare_progress)() noexcept OPENTTD_SERVICE_DEFAULT(prepare_progress);
+	const Randomizer *random;
 	void (*random_seed)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(random_seed);
-	void (*randomizers)() noexcept OPENTTD_SERVICE_DEFAULT(randomizers);
 	void (*reset_object)() noexcept OPENTTD_SERVICE_DEFAULT(reset_object);
 	void (*reset_windows)() noexcept OPENTTD_SERVICE_DEFAULT(reset_windows);
 	bool (*script_exists)() noexcept OPENTTD_SERVICE_DEFAULT(script_exists);

@@ -313,7 +313,6 @@ static inline uint RemapOrderIndex(uint x)
 
 #include "../rust/animation_ffi.h"
 extern TimeoutTimer<TimerGameTick> _new_competitor_timeout;
-extern std::unique_ptr<std::string[]> _old_name_array;
 
 static uint32_t _old_town_index;
 static uint16_t _old_string_id;
@@ -1186,9 +1185,10 @@ bool LoadOldCustomString(LoadgameState &ls, int index)
 	 * Data is stored in fixed size "cells"; read these completely.
 	 * Validation and conversion to UTF-8 are happening at a later stage.
 	 */
-	std::string &str = _old_name_array[index];
-	str.resize(_savegame_type == SGT_TTO ? 24 : 32);
-	for (auto &c : str) c = ReadByte(ls);
+	std::array<uint8_t, 32> str;
+	size_t length = _savegame_type == SGT_TTO ? 24 : 32;
+	for (size_t i = 0; i < length; i++) str[i] = ReadByte(ls);
+	openttd_rust_old_name_store(index, str.data(), length);
 
 	return true;
 }

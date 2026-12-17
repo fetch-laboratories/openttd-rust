@@ -3,10 +3,7 @@ add_subdirectory(compat)
 add_files(
     afterload.cpp
     ai_sl.cpp
-    airport_sl.cpp
-    animated_tile_sl.cpp
     autoreplace_sl.cpp
-    cargomonitor_sl.cpp
     cargopacket_sl.cpp
     cheat_sl.cpp
     company_sl.cpp
@@ -18,13 +15,11 @@ add_files(
     goal_sl.cpp
     group_sl.cpp
     industry_sl.cpp
-    labelmaps_sl.cpp
     league_sl.cpp
     linkgraph_sl.cpp
     map_sl.cpp
     misc_sl.cpp
     newgrf_sl.cpp
-    newgrf_sl.h
     object_sl.cpp
     oldloader.cpp
     oldloader.h
@@ -39,11 +34,9 @@ add_files(
     signs_sl.cpp
     station_sl.cpp
     storage_sl.cpp
-    strings_sl.cpp
     story_sl.cpp
     subsidy_sl.cpp
     town_sl.cpp
     vehicle_sl.cpp
     waypoint_sl.cpp
-    water_regions_sl.cpp
 )

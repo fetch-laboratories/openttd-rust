@@ -55,8 +55,6 @@ struct OpenTTDSaveLoadServices {
 	bool (*read)(void *filter, uint8_t *buf, size_t len, size_t *read);
 	bool (*write)(void *filter, const uint8_t *buf, size_t len);
 	bool (*finish)(void *filter);
-	uint32_t (*remap_old_string)(uint32_t id);
-	bool (*copy_from_old_name)(void *ptr, uint32_t id);
 	/* Pool references: index returns obj->index; get returns T::Get(index) if T::IsValidID(index), else null. */
 	void *(*cargo_packet_get)(size_t index);
 	uint32_t (*cargo_packet_index)(const void *obj);
@@ -82,6 +80,8 @@ struct OpenTTDSaveLoadServices {
 	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
 	bool (*apply_encoded)(void *ptr, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics);
 	bool (*autolength)(const void *proc, int32_t arg);
+	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
+	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes.
 
 	/* Chunk frames: each calls the ChunkHandler virtual. */
 	bool (*chunk_fix_pointers)(const struct ChunkHandler *ch);
@@ -102,6 +102,7 @@ struct OpenTTDSaveLoadServices {
 	bool (*handler_fix_pointers)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
 	bool (*handler_load)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
 	bool (*handler_load_check)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
+	void (*handler_load_description)(const struct OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadTable *table); ///< GetLoadDescription(), which asserts that one is stored.
 	bool (*handler_save)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
 
 	/* A table header's result, a std::vector<SaveLoad>: appends are frames. */

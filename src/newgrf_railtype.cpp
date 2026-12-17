@@ -167,21 +167,6 @@ uint8_t GetReverseRailTypeTranslation(RailType railtype, const GRFFile *grffile)
 }
 
 
-/**
- * Test if any saved rail type labels are different to the currently loaded
- * rail types. Rail types stored in the map will be converted if necessary.
- */
-void ConvertRailTypes()
-{
-	openttd_rust_rail_saved_convert(&GetRustSharedServices(), Map::Size());
-}
-
-/** Populate railtype label list with current values. */
-void SetCurrentRailTypeLabelList()
-{
-	openttd_rust_rail_saved_current();
-}
-
 void ClearRailTypeLabelList()
 {
 	openttd_rust_rail_saved_clear();

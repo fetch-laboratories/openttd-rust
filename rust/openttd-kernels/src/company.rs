@@ -270,8 +270,6 @@ pub struct Services {
     pub price_base_start_price: extern "C" fn(Price) -> i64,
     /// `c->freegroups.ReleaseID(number)`.
     pub release_free_group: extern "C" fn(*mut OpenTTDCompany, u16),
-    /// `ScriptObject::GetRandomizer(OWNER_NONE).Next(max)`.
-    pub script_random_next: extern "C" fn(u32) -> u32,
     /// `Command<CMD_SET_COMPANY_MANAGER_FACE>::SendNet(STR_NULL, c->index, ...)` of the parsed
     /// `_company_manager_face`, when it is set and parses.
     pub send_company_manager_face: extern "C" fn(*mut OpenTTDCompany),
@@ -381,7 +379,7 @@ static mut PRICE_BASE_MULTIPLIER: [i8; Price::PR_END.to_underlying() as usize] =
 static mut CUR_COMPANY_TICK_INDEX: u32 = 0;
 
 /// `_economy`, for field-sized accesses.
-fn economy() -> *mut Economy {
+pub(crate) fn economy() -> *mut Economy {
     &raw mut ECONOMY
 }
 
@@ -1391,7 +1389,10 @@ pub(crate) fn on_tick_companies(s: &Services, t: &mut Tick) -> bool {
         // of indicated value.
         let timeout = t.timeout;
         t.timeout = timeout
-            .wrapping_add((s.script_random_next)((timeout / 4).cast_unsigned()).cast_signed())
+            .wrapping_add(
+                crate::script_object::random_next(Owner::OWNER_NONE, (timeout / 4).cast_unsigned())
+                    .cast_signed(),
+            )
             .wrapping_sub(timeout / 8);
 
         (s.new_competitor_timeout_reset)(t.timeout.max(1).cast_unsigned());
@@ -4044,7 +4045,6 @@ crate::abi::layouts! {
         price_base_category,
         price_base_start_price,
         release_free_group,
-        script_random_next,
         send_company_manager_face,
         set_avail_railtypes,
         set_avail_roadtypes,

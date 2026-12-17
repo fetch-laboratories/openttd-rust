@@ -1404,8 +1404,7 @@ template <typename F, typename ... Args>
 bool PrintList(F list_function, Args... args)
 {
 	std::string output_str;
-	auto inserter = std::back_inserter(output_str);
-	list_function(inserter, args...);
+	list_function(output_str, args...);
 	PrintLineByLine(output_str);
 
 	return true;

@@ -12,12 +12,6 @@
     "tools/check-rust-platform.py | check_windows_link | PLR0913": [
       6
     ],
-    "tools/deep.py | run_deep | C901": [
-      14
-    ],
-    "tools/deep.py | run_deep | PLR0912": [
-      13
-    ],
     "tools/deep.py | run_deep | PLR0913": [
       7
     ],
@@ -25,34 +19,34 @@
       13
     ],
     "tools/generate-abi.py | shared_records | C901": [
-      24
+      21
     ],
     "tools/generate-abi.py | shared_records | PLR0912": [
       14
     ],
     "tools/generate-abi.py | shared_records | PLR0915": [
-      68
+      65
     ],
     "tools/housekeeping.py | open_outputs | C901": [
       12
     ],
     "tools/housekeeping.py | plan_local | C901": [
-      17
+      13
     ],
     "tools/housekeeping.py | plan_local | PLR0912": [
-      18
+      14
     ],
     "tools/housekeeping.py | plan_worktrees | C901": [
-      16
+      15
     ],
     "tools/housekeeping.py | plan_worktrees | PLR0912": [
-      19
+      18
     ],
     "tools/housekeeping.py | plan_worktrees | PLR0915": [
-      55
+      54
     ],
     "tools/housekeeping.py | remove | PLR0911": [
-      9
+      7
     ],
     "tools/migration.py | build_games | C901": [
       11
@@ -145,28 +139,13 @@
       7
     ],
     "tools/simulation/cli.py | main | C901": [
-      14
-    ],
-    "tools/simulation/cli.py | main | PLR0912": [
-      14
-    ],
-    "tools/simulation/cli.py | main | PLR0915": [
-      65
+      11
     ],
     "tools/simulation/cli.py | run_simulation | C901": [
-      15
-    ],
-    "tools/simulation/cli.py | run_simulation | PLR0912": [
-      16
+      12
     ],
     "tools/simulation/cli.py | run_simulation | PLR0913": [
       6
-    ],
-    "tools/simulation/cli.py | run_simulation | PLR0915": [
-      52
-    ],
-    "tools/simulation/clocks.py | native_probes | C901": [
-      12
     ],
     "tools/simulation/clocks.py | prepare | PLR0913": [
       7
@@ -196,7 +175,7 @@
       29
     ],
     "tools/simulation/companies.py | check | PLR0915": [
-      81
+      79
     ],
     "tools/simulation/companies.py | check_competitors | C901": [
       13
@@ -481,7 +460,7 @@
       6
     ],
     "tools/simulation/network_protocol.py | session | PLR0915": [
-      60
+      51
     ],
     "tools/simulation/network_protocol.py | start | PLR0913": [
       8
@@ -604,16 +583,19 @@
       16
     ],
     "tools/simulation/scenario_runner.py | run_scenario | C901": [
-      38
+      37
     ],
     "tools/simulation/scenario_runner.py | run_scenario | PLR0912": [
-      35
+      34
     ],
     "tools/simulation/scenario_runner.py | run_scenario | PLR0913": [
       11
     ],
     "tools/simulation/scenario_runner.py | run_scenario | PLR0915": [
-      100
+      96
+    ],
+    "tools/simulation/script_discovery.py | prepare | PLR0913": [
+      7
     ],
     "tools/simulation/script_host.py | prepare | PLR0913": [
       7
@@ -628,13 +610,13 @@
       7
     ],
     "tools/simulation/ships.py | check | C901": [
-      29
-    ],
-    "tools/simulation/ships.py | check | PLR0912": [
       28
     ],
+    "tools/simulation/ships.py | check | PLR0912": [
+      27
+    ],
     "tools/simulation/ships.py | check | PLR0915": [
-      61
+      60
     ],
     "tools/simulation/ships.py | check_water | C901": [
       12
@@ -682,13 +664,13 @@
       57
     ],
     "tools/simulation/stations.py | check_commands | C901": [
-      38
+      35
     ],
     "tools/simulation/stations.py | check_commands | PLR0912": [
-      37
+      34
     ],
     "tools/simulation/stations.py | check_commands | PLR0915": [
-      79
+      75
     ],
     "tools/simulation/stations.py | check_spatial602 | C901": [
       13
@@ -840,12 +822,6 @@
     "tools/test-simulation.py | SpeedPassTests.test_preparation_identities_match_each_profiled_role.prepare | PLR0913": [
       8
     ],
-    "tools/validation_execution.py | file_lock | C901": [
-      15
-    ],
-    "tools/validation_execution.py | file_lock | PLR0915": [
-      59
-    ],
     "tools/validation_execution.py | run_logged | C901": [
       11
     ],
@@ -853,13 +829,13 @@
       8
     ],
     "tools/widget-parser-comparison.py | main | C901": [
-      23
+      22
     ],
     "tools/widget-parser-comparison.py | main | PLR0912": [
-      21
+      20
     ],
     "tools/widget-parser-comparison.py | main | PLR0915": [
-      66
+      64
     ]
   }
 }

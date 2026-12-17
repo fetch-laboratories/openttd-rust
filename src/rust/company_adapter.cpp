@@ -21,7 +21,6 @@
 #include "../network/network_func.h"
 #include "../rail.h"
 #include "../road_func.h"
-#include "../script/api/script_object.hpp"
 #include "../settings_func.h"
 #include "../signs_base.h"
 #include "../sound_func.h"
@@ -179,7 +178,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.price_base_category = [](uint8_t price) noexcept { return static_cast<uint8_t>(_price_base_specs[price].category); },
 		.price_base_start_price = [](uint8_t price) noexcept { return _price_base_specs[price].start_price.base(); },
 		.release_free_group = RustCompanyReleaseFreeGroup,
-		.script_random_next = [](uint32_t max) noexcept { return ScriptObject::GetRandomizer(OWNER_NONE).Next(max); },
 		.send_company_manager_face = Co_send_company_manager_face,
 		.set_avail_railtypes = [](Company *c, uint64_t types) noexcept { c->avail_railtypes = RailTypes{types}; },
 		.set_avail_roadtypes = [](Company *c, uint64_t types) noexcept { c->avail_roadtypes = RoadTypes{types}; },

@@ -79,6 +79,7 @@
 
 #include "../rust/afterload_ffi.h"
 #include "../rust/animation_ffi.h"
+#include "../rust/type_registry_ffi.h"
 #include "../safeguards.h"
 
 extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::Invalid());
@@ -2694,7 +2695,8 @@ bool AfterLoadGame()
 		}
 	}
 
-	AfterLoadLabelMaps();
+	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
+	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
 	AfterLoadCompanyStats();
 	AfterLoadStoryBook();
 
@@ -2743,7 +2745,8 @@ void ReloadNewGRFData()
 	RecomputePrices();
 	/* reload vehicles */
 	ResetVehicleHash();
-	AfterLoadLabelMaps();
+	/* Perform rail type and road type conversion if necessary (AfterLoadLabelMaps). */
+	openttd_rust_after_load_label_maps(&GetRustSharedServices(), Map::Size());
 	AfterLoadVehiclesPhase1(false);
 	AfterLoadVehiclesPhase2(false);
 	StartupEngines();

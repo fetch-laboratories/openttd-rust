@@ -33,6 +33,7 @@
 #include "viewport_kdtree.h"
 #include "newgrf_profiling.h"
 #include "rust/crypto_ffi.h"
+#include "saveload/saveload_internal.h"
 
 #include "rust/tile_loop_cursor.h"
 
@@ -55,7 +56,6 @@ void InitializeObjects();
 void InitializeTrees();
 void InitializeCompanies();
 void InitializeCheats();
-void InitializeOldNames();
 
 /**
  * Generate an unique ID.

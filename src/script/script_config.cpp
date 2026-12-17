@@ -28,7 +28,6 @@ void ScriptConfig::Change(std::optional<std::string_view> name, int version, boo
 		this->info = nullptr;
 	}
 	this->version = (info == nullptr) ? -1 : info->GetVersion();
-	this->config_list.reset();
 	this->to_load_data.reset();
 
 	this->ClearConfigList();
@@ -60,10 +59,9 @@ ScriptInfo *ScriptConfig::GetInfo() const
 const ScriptConfigItemList *ScriptConfig::GetConfigList()
 {
 	if (this->info != nullptr) return this->info->GetConfigList();
-	if (this->config_list == nullptr) {
-		this->config_list = std::make_unique<ScriptConfigItemList>();
-	}
-	return this->config_list.get();
+	/* A config without a Script has no settings. */
+	static const ScriptConfigItemList empty{};
+	return &empty;
 }
 
 void ScriptConfig::ClearConfigList()
@@ -74,8 +72,8 @@ void ScriptConfig::ClearConfigList()
 void ScriptConfig::AnchorUnchangeableSettings()
 {
 	for (const auto &item : *this->GetConfigList()) {
-		if (!item.flags.Test(ScriptConfigFlag::InGame)) {
-			this->SetSetting(item.name, this->GetSetting(item.name));
+		if (!ScriptConfigFlags{item.flags}.Test(ScriptConfigFlag::InGame)) {
+			this->SetSetting(RustBytesView(item.name), this->GetSetting(std::string{RustBytesView(item.name)}));
 		}
 	}
 }
@@ -113,8 +111,8 @@ void ScriptConfig::ResetEditableSettings(bool yet_to_start)
 		const ScriptConfigItem *config_item = this->info->GetConfigItem(it->first);
 		assert(config_item != nullptr);
 
-		bool editable = yet_to_start || config_item->flags.Test(ScriptConfigFlag::InGame);
-		bool visible = _settings_client.gui.ai_developer_tools || !config_item->flags.Test(ScriptConfigFlag::Developer);
+		bool editable = yet_to_start || ScriptConfigFlags{config_item->flags}.Test(ScriptConfigFlag::InGame);
+		bool visible = _settings_client.gui.ai_developer_tools || !ScriptConfigFlags{config_item->flags}.Test(ScriptConfigFlag::Developer);
 
 		if (editable && visible) {
 			it = this->settings.erase(it);
@@ -192,35 +190,50 @@ ScriptInstance::ScriptData *ScriptConfig::GetToLoadData()
 	return this->to_load_data.get();
 }
 
+/**
+ * Find the label of a value of a setting: `labels.find(value)` of the original's map.
+ * @param config_item The setting.
+ * @param value The value.
+ * @return The label, or \c nullptr when the value has none.
+ */
+const OpenTTDScriptConfigLabel *FindLabel(const ScriptConfigItem &config_item, int value)
+{
+	auto it = std::ranges::lower_bound(config_item.labels, value, std::less{}, &OpenTTDScriptConfigLabel::value);
+	return it != std::end(config_item.labels) && it->value == value ? it : nullptr;
+}
+
 static std::pair<StringParameter, StringParameter> GetValueParams(const ScriptConfigItem &config_item, int value)
 {
-	if (config_item.flags.Test(ScriptConfigFlag::Boolean)) return {value != 0 ? STR_CONFIG_SETTING_ON : STR_CONFIG_SETTING_OFF, {}};
+	if (ScriptConfigFlags{config_item.flags}.Test(ScriptConfigFlag::Boolean)) return {value != 0 ? STR_CONFIG_SETTING_ON : STR_CONFIG_SETTING_OFF, {}};
 
-	auto it = config_item.labels.find(value);
-	if (it != std::end(config_item.labels)) return {STR_JUST_RAW_STRING, it->second};
+	const OpenTTDScriptConfigLabel *label = FindLabel(config_item, value);
+	if (label != nullptr) return {STR_JUST_RAW_STRING, std::string{RustBytesView(label->text)}};
 
 	return {STR_JUST_INT, value};
 }
 
 /**
  * Get string to display this setting in the configuration interface.
+ * @param config_item The setting.
  * @param value Current value.
  * @returns String to display.
  */
-std::string ScriptConfigItem::GetString(int value) const
+std::string GetString(const ScriptConfigItem &config_item, int value)
 {
-	auto [param1, param2] = GetValueParams(*this, value);
-	return this->description.empty()
+	auto [param1, param2] = GetValueParams(config_item, value);
+	std::string_view description = RustBytesView(config_item.description);
+	return description.empty()
 		? ::GetString(STR_JUST_STRING1, param1, param2)
-		: ::GetString(STR_AI_SETTINGS_SETTING, this->description, param1, param2);
+		: ::GetString(STR_AI_SETTINGS_SETTING, description, param1, param2);
 }
 
 /**
  * Get text colour to display this setting in the configuration interface.
+ * @param config_item The setting.
  * @returns Text colour to display this setting.
  */
-TextColour ScriptConfigItem::GetColour() const
+TextColour GetColour(const ScriptConfigItem &config_item)
 {
-	return this->description.empty() ? TC_ORANGE : TC_LIGHT_BLUE;
+	return RustBytesView(config_item.description).empty() ? TC_ORANGE : TC_LIGHT_BLUE;
 }
 

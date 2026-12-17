@@ -125,21 +125,6 @@ ScriptObject::DisableDoCommandScope::DisableDoCommandScope()
 }
 
 
-/* static */ ScriptObject::RandomizerArray ScriptObject::random_states;
-
-/* static */ Randomizer &ScriptObject::GetRandomizer(Owner owner)
-{
-	return ScriptObject::random_states[owner];
-}
-
-/* static */ void ScriptObject::InitializeRandomizers()
-{
-	Randomizer random = _random;
-	for (Owner owner = OWNER_BEGIN; owner < OWNER_END; ++owner) {
-		ScriptObject::GetRandomizer(owner).SetSeed(random.Next());
-	}
-}
-
 /* static */ SQInteger ScriptObject::Constructor(HSQUIRRELVM)
 {
 	throw Script_FatalError("This class is not instantiatable");
