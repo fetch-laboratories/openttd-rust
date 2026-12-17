@@ -51,12 +51,4 @@ impl Subdirectory {
     pub const BASESET_DIR: Self = Self(7);
     /// Subdirectory for all `NewGRFs`
     pub const NEWGRF_DIR: Self = Self(8);
-    /// Subdirectory for all %AI files
-    pub const AI_DIR: Self = Self(10);
-    /// Subdirectory for all %AI libraries
-    pub const AI_LIBRARY_DIR: Self = Self(11);
-    /// Subdirectory for all game scripts
-    pub const GAME_DIR: Self = Self(12);
-    /// Subdirectory for all GS libraries
-    pub const GAME_LIBRARY_DIR: Self = Self(13);
 }

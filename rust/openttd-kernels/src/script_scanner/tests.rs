@@ -19,6 +19,9 @@ use crate::openttd::GameMode;
 use crate::script_info::{openttd_rust_script_info_free, openttd_rust_script_info_new};
 use std::cell::{Cell, RefCell};
 
+/// A checksum call: its directory, tar file and main script.
+type ChecksumCall = (Subdirectory, Vec<u8>, Vec<u8>);
+
 thread_local! {
     /// The shells `info_delete` destroyed, in order, with the two list lengths of the
     /// registry under test at each call.
@@ -29,7 +32,7 @@ thread_local! {
     static RECORDS: RefCell<Vec<(*mut ScriptInfo, *mut Info)>> = const { RefCell::new(Vec::new()) };
     /// The checksum the recording leaf returns, and its calls' directories and files.
     static CHECKSUM: Cell<MD5Hash> = const { Cell::new([0; 16]) };
-    static CHECKSUMS: RefCell<Vec<(Subdirectory, Vec<u8>, Vec<u8>)>> = const { RefCell::new(Vec::new()) };
+    static CHECKSUMS: RefCell<Vec<ChecksumCall>> = const { RefCell::new(Vec::new()) };
     static DEVELOPER_TOOLS: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -150,7 +153,13 @@ fn same_script_by_id_and_checksum() {
         upgrade: false,
     };
     CHECKSUMS.with(|c| c.borrow_mut().clear());
-    assert!(is_same_script(&s, &ci, false, record, Subdirectory::AI_DIR));
+    assert!(is_same_script(
+        &s,
+        &ci,
+        false,
+        record,
+        Subdirectory::BASESET_DIR
+    ));
     assert!(CHECKSUMS.with(|c| c.borrow().is_empty()));
     CHECKSUM.set([7; 16]);
     assert!(is_same_script(
@@ -158,7 +167,7 @@ fn same_script_by_id_and_checksum() {
         &ci,
         true,
         record,
-        Subdirectory::AI_LIBRARY_DIR
+        Subdirectory::NEWGRF_DIR
     ));
     CHECKSUM.set([8; 16]);
     assert!(!is_same_script(
@@ -166,13 +175,13 @@ fn same_script_by_id_and_checksum() {
         &ci,
         true,
         record,
-        Subdirectory::AI_LIBRARY_DIR
+        Subdirectory::NEWGRF_DIR
     ));
     assert_eq!(
         CHECKSUMS.with(|c| c.borrow().clone()),
         vec![
             (
-                Subdirectory::AI_LIBRARY_DIR,
+                Subdirectory::NEWGRF_DIR,
                 b"t.tar".to_vec(),
                 b"ai/2/main.nut".to_vec()
             );
@@ -185,12 +194,18 @@ fn same_script_by_id_and_checksum() {
         &ci,
         false,
         record,
-        Subdirectory::AI_DIR
+        Subdirectory::BASESET_DIR
     ));
     // A short name of more than four bytes uses its first four.
     record.short_name = NativeVec::from_vec(b"ABCDE".to_vec());
     ci.unique_id = 0x4443_4241;
-    assert!(is_same_script(&s, &ci, false, record, Subdirectory::AI_DIR));
+    assert!(is_same_script(
+        &s,
+        &ci,
+        false,
+        record,
+        Subdirectory::BASESET_DIR
+    ));
     RECORDS.with(|r| r.borrow_mut().clear());
     // SAFETY: The record is the test's own.
     unsafe { openttd_rust_script_info_free(info) };

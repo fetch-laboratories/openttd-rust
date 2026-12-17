@@ -60,7 +60,7 @@ pub struct Services {
     /// `delete info`: destroy a script's shell, which frees its record.
     pub info_delete: extern "C" fn(*mut ScriptInfo),
     /// `ScriptFileChecksumCreator` over a script's files in `dir`: those in its tar, or the
-    /// `.nut` files of its main script's directory, XORed into `md5sum`.
+    /// `.nut` files of its main script's directory, combined by exclusive or.
     pub script_checksum: extern "C" fn(Subdirectory, ByteSpan, ByteSpan, *mut MD5Hash),
 }
 crate::abi::layouts! {
@@ -139,7 +139,7 @@ impl Registry {
         self.info_list = NativeVec::new();
         self.info_single_list = NativeVec::new();
         let scripts = std::mem::take(&mut self.info_vector);
-        for &shell in scripts.iter() {
+        for &shell in &scripts {
             (s.info_delete)(shell);
         }
     }
@@ -249,7 +249,7 @@ impl Registry {
         } else {
             &self.info_list
         };
-        for item in list.iter() {
+        for item in list {
             // SAFETY: Each entry points at a live record the registry owns.
             let i = unsafe { &*item.info };
             /* `{:>10}` pads by fmt's width estimate of the name. */

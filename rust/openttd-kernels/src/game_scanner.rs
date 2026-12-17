@@ -56,7 +56,7 @@ pub(crate) fn find_info(
 
     /* See if there is a compatible Game script which goes by that name, with the highest
      *  version which allows loading the requested version */
-    for item in registry.info_list.iter() {
+    for item in &registry.info_list {
         // SAFETY: Each entry points at a live record the registry owns.
         let i = unsafe { &*item.info };
         if crate::byte_strings::native_str_equals_ignore_case(name, &i.name)
