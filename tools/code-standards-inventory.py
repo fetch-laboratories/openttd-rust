@@ -1513,11 +1513,11 @@ COMPARED = (
 
 
 def allowed_lints(attribute: Node, data: bytes) -> set[str]:
-    """The lints an `allow(...)` attribute names: its argument list's own
-    identifiers, not those inside comments, strings or a `reason`, and not
-    the second half of a tool path such as `clippy::x`."""
+    """The lints an `allow(...)` or `expect(...)` attribute names: its argument
+    list's own identifiers, not those inside comments, strings or a `reason`,
+    and not the second half of a tool path such as `clippy::x`."""
     kinds = [child for child in attribute.named_children if child.type not in COMMENTS]
-    if len(kinds) != 2 or text(kinds[0], data) != "allow":
+    if len(kinds) != 2 or text(kinds[0], data) not in ("allow", "expect"):
         return set()
     names = set()
     for child in kinds[1].children:
