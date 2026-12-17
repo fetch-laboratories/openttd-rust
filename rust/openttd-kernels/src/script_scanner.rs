@@ -617,13 +617,13 @@ fn shell(info: *mut Info) -> *mut ScriptInfo {
 
 #[cfg(test)]
 #[allow(
+    unsafe_code,
+    reason = "the tests call the exports over their own records"
+)]
 mod tests {
     //! The registry's decisions the scenarios cannot observe, against expectations written from
     //! `script_scanner.cpp`, `ai_scanner.cpp` and `game_scanner.cpp`. Shells are distinct
     //! addresses the registry never dereferences; the recording leaves free their records.
-        unsafe_code,
-        reason = "the tests call the exports over their own records"
-    )]
 
     use super::*;
     use crate::company_type::Owner;
@@ -930,7 +930,8 @@ mod tests {
             // SAFETY: As above.
             assert!(unsafe { registry.register_script(&s, info) });
         }
-        let found = |name: &[u8], version, exact| shell_of(registry.find_info(name, version, exact));
+        let found =
+            |name: &[u8], version, exact| shell_of(registry.find_info(name, version, exact));
         assert_eq!(found(b"", -1, false), None);
         assert_eq!(
             found(b"name", -1, false),
