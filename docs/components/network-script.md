@@ -57,3 +57,11 @@
 - Checks: The controlled local content-protocol scenario observes packets, dependencies, malformed-input decisions, cancellation and TCP/HTTP completion without the live content service; native fixtures exercise the shared TCP operations.
 - Limits: Original equal-key ordering and null-parent preconditions, normalized stream/callback ordering and arbitrary threaded completion schedules remain on #156. These observations do not establish whole-network equivalence.
 - PRs: #706.
+
+## Script discovery, info records and randomizers
+
+- Rust owns: Each script's info payload (`ScriptInfo` with `AIInfo`, `GameInfo`, `AILibrary` and `GameLibrary`) as one shared record with its config items and labels; each scanner's registry of scripts, with registration, the case-insensitive name lists, the unique list and developer filter, `FindInfo`, `FindLibrary`, `SelectRandomAI`, the console lists and the content check by short name and checksum; `AddSetting`'s and `AddLabels`' rules after each walk step; the per-owner script randomizers.
+- C++ keeps: The info and scanner shells that hold the records, their VM constructor frames and `AddSetting`/`AddLabels` table walks, `GetSettings`, the directory scan and engine reset, the file checksum of a script's files, `ScriptConfig`, the GUIs and the instances.
+- Checks: `script-discovery` and `script-discovery-reload` simulation scenarios, the installed libraries of `content-protocol`, and the `script_info`, `script_scanner` and `script_object` Rust tests.
+- Limits: The Windows case-insensitive main-script comparison, `FindMainScript` through the content text file window, Game Script content checks, and label texts as the GUI shows them remain on #156.
+- PRs: #1194's first PR.

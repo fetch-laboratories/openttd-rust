@@ -307,6 +307,8 @@
   "roads-service-refresh",
   "roads-service-retain",
   "roads-yapf-penalties",
+  "script-discovery",
+  "script-discovery-reload",
   "script-host-generated",
   "script-host-reload",
   "script-infrastructure-tile",
