@@ -127,11 +127,8 @@ fn containers(services: &OpenTTDSaveLoadServices) -> &Containers {
 }
 
 /// Run `body` with the address of a list iterator that a native frame keeps for the call.
-#[allow(
-    unsafe_code,
-    reason = "a native frame calls back into the walk closure it is given"
-)]
 fn walk_list<F: FnMut(*mut c_void) -> Status>(list: &List, mut body: F) -> Status {
+    #[allow(unsafe_code, reason = "turns the context back into the walk closure")]
     extern "C" fn trampoline<F: FnMut(*mut c_void) -> Status>(
         context: *mut c_void,
         cursor: *mut c_void,

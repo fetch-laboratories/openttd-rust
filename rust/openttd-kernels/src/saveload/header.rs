@@ -15,8 +15,8 @@ use super::descriptor::{self, CompatTable, Sld, Table};
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
     Status, VarType, VarTypes, action, block_mode, calc_conv_file_len, calc_std_string_len,
-    corrupt, file_type, native, need_length, not_reached, save_load_conv, set_length, shared,
-    status, std_string, string_bytes, string_len, with_string,
+    corrupt, file_type, find_string, native, need_length, not_reached, save_load_conv, set_length,
+    shared, status, std_string, string_bytes, string_len,
 };
 use crate::debug::{Bytes, debug};
 use crate::services_assert::native_assert;
@@ -62,15 +62,12 @@ fn items(services: &OpenTTDSaveLoadServices, saveloads: *mut c_void) -> Table {
 
 /// `sld.handler->load_description = <the vector build fills>`: `build` fills a native
 /// vector scoped to the call, which is assigned only when `build` returns normally.
-#[allow(
-    unsafe_code,
-    reason = "a native frame calls back into the build closure it is given"
-)]
 fn store_sub_table<F: FnMut(*mut c_void) -> Status>(
     services: &OpenTTDSaveLoadServices,
     sld: Sld,
     mut build: F,
 ) -> Status {
+    #[allow(unsafe_code, reason = "turns the context back into the build closure")]
     extern "C" fn trampoline<F: FnMut(*mut c_void) -> Status>(
         context: *mut c_void,
         saveloads: *mut c_void,
@@ -184,7 +181,7 @@ fn load_table_header(
         }
 
         std_string(services, key, VarType::from(VarTypes::SLE_STR))?;
-        let found = with_string(services, key, |name| key_lookup.get(name).copied());
+        let found = find_string(services, &key_lookup, key).copied();
 
         let Some(sld) = found else {
             // SLA_LOADCHECK triggers this debug statement a lot and is perfectly
@@ -194,15 +191,13 @@ fn load_table_header(
             } else {
                 6
             };
-            with_string(services, key, |name| {
-                debug!(
-                    sl,
-                    level,
-                    "Field '{}' of type 0x{:02x} not found, skipping",
-                    Bytes(name),
-                    file_type
-                );
-            });
+            debug!(
+                sl,
+                level,
+                "Field '{}' of type 0x{:02x} not found, skipping",
+                Bytes(&string_bytes(services, key)),
+                file_type
+            );
 
             let file_type_mask = VarTypes::SLE_FILE_TYPE_MASK.0 as u8;
             let (saveload_type, skip_handler) =
@@ -244,16 +239,14 @@ fn load_table_header(
         // bump the savegame version and add conversion code.
         let correct_type = descriptor::savegame_file_type(services, sld);
         if correct_type != file_type {
-            with_string(services, key, |name| {
-                debug!(
-                    sl,
-                    1,
-                    "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found",
-                    Bytes(name),
-                    correct_type,
-                    file_type
-                );
-            });
+            debug!(
+                sl,
+                1,
+                "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found",
+                Bytes(&string_bytes(services, key)),
+                correct_type,
+                file_type
+            );
             return Err(corrupt("Field type is different than expected"));
         }
         native((services.header_append)(saveloads, sld.0))?;
@@ -359,10 +352,7 @@ pub(super) fn compat_table_header(
 
     for slc in compat.entries(services) {
         let name = slc.name(services);
-        let (empty, found) = with_string(services, name, |name| {
-            (name.is_empty(), key_lookup.get(name))
-        });
-        if empty {
+        if string_len(services, name) == 0 {
             // In old savegames there can be data we no longer care for. We skip this by
             // simply reading the amount of bytes indicated and send those to /dev/null.
             let conv = file_type(VarType::from(slc.null_type())).or(VarTypes::SLE_VAR_NULL);
@@ -377,17 +367,15 @@ pub(super) fn compat_table_header(
             // If this branch triggers, it means that an entry in the SaveLoadCompat list is
             // not mentioned in the SaveLoad list. Did you rename a field in one and not in
             // the other?
-            let Some(entries) = found else {
+            let Some(entries) = find_string(services, &key_lookup, name) else {
                 // This isn't an assert, as that leaves no information what field was to
                 // blame. This way at least we have breadcrumbs.
-                with_string(services, name, |name| {
-                    debug!(
-                        sl,
-                        0,
-                        "internal error: saveload compatibility field '{}' not found",
-                        Bytes(name)
-                    );
-                });
+                debug!(
+                    sl,
+                    0,
+                    "internal error: saveload compatibility field '{}' not found",
+                    Bytes(&string_bytes(services, name))
+                );
                 return Err(corrupt("Internal error with savegame compatibility"));
             };
             for &sld in entries {

@@ -117,10 +117,10 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
-    "site": "rust/openttd-kernels/src/saveload/header.rs | fn store_sub_table | allow unsafe_code",
-    "operation": "saveload::header::store_sub_table",
+    "site": "rust/openttd-kernels/src/saveload/header.rs | fn store_sub_table > fn trampoline | allow unsafe_code",
+    "operation": "saveload::header::store_sub_table::trampoline",
     "source_contract": "The native header_sub_table frame calls the build callback once, synchronously, with the context it was given and its own local std::vector<SaveLoad>",
-    "reason": "The trampoline turns the context back into the build closure, which lives on this frame and is borrowed only for that call; the native vector is scoped to the frame as the original's recursive call scopes its local vector.",
+    "reason": "Turns the context back into the build closure, which lives on store_sub_table's frame and is borrowed only for that call; the native vector is scoped to the frame as the original's recursive call scopes its local vector.",
     "retiring_owner": "#1201",
     "retirement_condition": "Retires when the table-header results are Rust-owned descriptor tables."
   },
@@ -129,11 +129,11 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
-    "site": "rust/openttd-kernels/src/saveload/containers.rs | fn walk_list | allow unsafe_code",
-    "operation": "saveload::containers::walk_list",
+    "site": "rust/openttd-kernels/src/saveload/containers.rs | fn walk_list > fn trampoline | allow unsafe_code",
+    "operation": "saveload::containers::walk_list::trampoline",
     "source_contract": "The native list walk frame calls the walk callback once, synchronously, with the context it was given and the address of its own local std::list<void *>::iterator",
-    "reason": "The trampoline turns the context back into the walk closure, which lives on this frame and is borrowed only for that call; the iterator is scoped to the native frame as the original's range loop scopes it.",
-    "retiring_owner": "#634",
+    "reason": "Turns the context back into the walk closure, which lives on walk_list's frame and is borrowed only for that call; the iterator is scoped to the native frame as the original's range loop scopes it.",
+    "retiring_owner": "#634, #656/#598/#599",
     "retirement_condition": "Retires when the reference lists the codec walks are Rust-owned storage."
   }
 ]
