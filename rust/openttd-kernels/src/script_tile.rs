@@ -695,6 +695,7 @@ pub(crate) fn get_cargo_acceptance(
         },
         std::ptr::null_mut(),
         &c,
+        w,
     );
     i64::from(acceptance[usize::from(cargo_type.base())])
 }
@@ -734,6 +735,7 @@ pub(crate) fn get_cargo_production(
             CA_UNMODIFIED as i32
         },
         &c,
+        w,
     );
     i64::from(produced[usize::from(cargo_type.base())])
 }

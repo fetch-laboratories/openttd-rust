@@ -951,6 +951,7 @@ pub(crate) fn production_around_tiles(
     h: i32,
     rad: i32,
     c: &Ctx<'_>,
+    world: &crate::map_func::World<'_>,
 ) -> CargoArray {
     let mut produced = [0_u32; CargoType::NUM_CARGO.base() as usize];
     let mut industries = Vec::new();
@@ -961,7 +962,6 @@ pub(crate) fn production_around_tiles(
         h: h as u16,
     };
     ta.expand(rad, c.map, c.size_y);
-    let world = crate::map_func::World::new(c.s);
     // Loop over all tiles to get the produced cargo of
     // everything except industries.
     for tile in ta.tiles(c.map) {
@@ -996,6 +996,7 @@ pub(crate) fn acceptance_around_tiles(
     rad: i32,
     always_accepted: *mut CargoTypes,
     c: &Ctx<'_>,
+    world: &crate::map_func::World<'_>,
 ) -> CargoArray {
     let mut acceptance = [0_u32; CargoType::NUM_CARGO.base() as usize];
     // SAFETY: Null or the caller's writable mask.
@@ -1009,7 +1010,6 @@ pub(crate) fn acceptance_around_tiles(
         h: h as u16,
     };
     ta.expand(rad, c.map, c.size_y);
-    let world = crate::map_func::World::new(c.s);
     for tile in ta.tiles(c.map) {
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
@@ -1213,9 +1213,9 @@ pub unsafe extern "C" fn openttd_rust_station_production_around(
     out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
     c: *const CatchmentServices,
 ) {
-    let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &unsafe {
-        Ctx::new(c)
-    });
+    let c = unsafe { Ctx::new(c) };
+    let world = crate::map_func::World::new(c.s);
+    let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &c, &world);
     unsafe { *out = produced };
 }
 /// Native `GetAcceptanceAroundTiles`, writing the caller's `CargoArray`.
@@ -1231,13 +1231,16 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
     always: *mut u64,
     c: *const CatchmentServices,
 ) {
+    let c = unsafe { Ctx::new(c) };
+    let world = crate::map_func::World::new(c.s);
     let acceptance = acceptance_around_tiles(
         TileIndex::from_base(tile),
         w,
         h,
         rad,
         always.cast(),
-        &unsafe { Ctx::new(c) },
+        &c,
+        &world,
     );
     unsafe { *out = acceptance };
 }
