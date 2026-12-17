@@ -1,0 +1,56 @@
+[
+  {
+    "kind": "growth",
+    "counter": "exports",
+    "added": {
+      "rust/expanded.rs | openttd_rust_script_info_add_setting": 1,
+      "rust/expanded.rs | openttd_rust_script_info_free": 1,
+      "rust/expanded.rs | openttd_rust_script_info_label_insert": 1,
+      "rust/expanded.rs | openttd_rust_script_info_labels_begin": 1,
+      "rust/expanded.rs | openttd_rust_script_info_labels_finish": 1,
+      "rust/expanded.rs | openttd_rust_script_info_new": 1,
+      "rust/expanded.rs | openttd_rust_script_object_initialize_randomizers": 1,
+      "rust/expanded.rs | openttd_rust_script_object_randomizer": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_find_info": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_find_library": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_find_main_script": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_free": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_get_console_list": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_has_script": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_new": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_register_script": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_reset": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_select_random_ai": 1,
+      "rust/expanded.rs | openttd_rust_script_scanner_set_dummy_ai": 1
+    },
+    "reason": "#1194's plan (Decisions 1-8): the info record, its config items and the scanner registry are Rust owners that native shells hold, so each shell's allocation and release is an export (info new/free, scanner new/free); the VM constructor frames and AddSetting/AddLabels table walks stay native because a Squirrel call can throw through them, so each step Rust decides after a walk step is one export (add_setting, labels_begin, label_insert, labels_finish); the scanner's C++ callers (AI and Game cores, configs, console, content, instances) reach registration, reset, dummy, lookups, random pick, console list and content check through one export each; GetRandomizer and InitializeRandomizers stay inline facades for randomizer_sl.cpp, script_base.cpp and afterload.cpp. The scanner bodies, eight virtual overrides, the script_random_next and randomizers slots and the C++ members they replace retire beside them.",
+    "existing_alternatives": "None: no Rust owner held these records or lists, and the plan rejected an export per getter in favour of in-place reads.",
+    "retiring_owner": "#1194's PRs 2 and 3 (config and orchestration callers); phase 6 (G6) for the VM constructor and table-walk exports; S2 (#1201) and A2 for the randomizer facade callers.",
+    "retirement_condition": "Each export goes when its last C++ caller moves to Rust: the lookups with ai_core/game_core/the configs, the constructor and walk exports with the Squirrel registration frames, the randomizer exports with randomizer_sl.cpp, script_base.cpp and afterload.cpp."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-script_info.h": 62,
+      "abi-record-setting_addresses.h": 1
+    },
+    "reason": "#1194's plan (Decisions 1, 5 and 6): the info record, config item and label, the AddSetting walk's argument record, the list entry and the scanner registry are each defined once in Rust and generated for C++, which reads them in place; ai_developer_tools gains the settings catalog address Rust's RegisterScript reads.",
+    "existing_alternatives": "None: the storage-port rule asks for one Rust definition with generated declarations rather than per-field services.",
+    "retiring_owner": "Phase 5 (G5) for the GUI readers; phase 6 (G6) for the walk argument record.",
+    "retirement_condition": "The declarations go when no C++ reads the records in place."
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-probe.inc": 1,
+      "generated/abi-layout-script_info.inc": 6,
+      "generated/abi-visit-OpenTTDScriptScannerServices.hpp": 7
+    },
+    "reason": "The generated ABI layout checks of the new shared records and the script scanner leaf table, and its typed visitor, which the build generates for every service table and shared record group.",
+    "existing_alternatives": "None: every shared record and service table is layout-checked this way.",
+    "retiring_owner": "With the records and table above.",
+    "retirement_condition": "The generated checks go when their records and table go."
+  }
+]
