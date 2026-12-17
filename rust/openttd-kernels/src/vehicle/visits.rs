@@ -1181,7 +1181,7 @@ pub(crate) fn enter_depot(v: VehicleRef, s: &Services) {
             set_window_classes_dirty(WindowClass::WC_TRAINS_LIST);
             /* Clear path reservation */
             let pbs = crate::pbs::Pbs::acquire(s.shared);
-            (pbs.0.set_depot)(t.vehicle().tile().base(), false);
+            crate::map_func::World::new(s.shared).set_depot_reservation(t.vehicle().tile(), false);
             if (pbs.0.show_reservation)() {
                 (s.shared.mark_dirty)(t.vehicle().tile().base());
             }

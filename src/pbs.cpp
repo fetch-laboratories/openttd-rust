@@ -27,8 +27,6 @@ const OpenTTDPbsServices &GetPbsServices() noexcept
 		.rail = &GetRustRailMapServices(),
 		.train = &GetTrainServices(),
 		.depot_bits = [](uint32_t t) noexcept { return GetDepotReservationTrackBits(TileIndex{t}); },
-		.set_depot = RustSetDepotReservation,
-		.set_wormhole = RustSetTunnelBridgeReservation,
 		.try_track = [](uint32_t t, uint8_t track) noexcept { return TryReserveTrack(TileIndex{t}, static_cast<Track>(track)); },
 		.unreserve_track = [](uint32_t t, uint8_t track) noexcept { UnreserveTrack(TileIndex{t}, static_cast<Track>(track)); },
 		.show_reservation = RustShowTrackReservation,

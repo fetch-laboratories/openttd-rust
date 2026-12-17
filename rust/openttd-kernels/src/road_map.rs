@@ -12,8 +12,8 @@
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
 //! A reader whose precondition the native test fixtures probe keeps its body as a function
 //! over `TileTypeAccess`, where `None` is a failed precondition, and its method runs that body
-//! through `World::asserted`. `SetRoadType` and the tile builders stay typed map services; the
-//! setters below write in place.
+//! through `World::asserted`. The tile builders stay typed map services; the setters write in
+//! place.
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::other_axis;
@@ -522,6 +522,80 @@ impl World<'_> {
         let _ = self.types.set_m5(t, m5);
     }
 
+    /// `SetCrossingReservation`: set the reservation state of the rail crossing. Requires
+    /// `IsLevelCrossingTile(t)`.
+    #[inline]
+    pub(crate) fn set_crossing_reservation(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.is_level_crossing_tile(t));
+        let mut m5 = Self::byte(self.types.m5(t));
+        crate::bitmath_func::assign_bit8(&mut m5, 4, b);
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `SetRoadOwner`: set the owner of a specific road type.
+    #[inline]
+    pub(crate) fn set_road_owner(&self, t: TileIndex, rtt: RoadTramType, o: Owner) {
+        if rtt == RoadTramType::RTT_ROAD {
+            if self.is_normal_road_tile(t) {
+                let mut m1 = Self::byte(self.types.m1(t));
+                crate::bitmath_func::sb_u8(&mut m1, 0, 5, o.base());
+                let _ = self.types.set_m1(t, m1);
+            } else {
+                let mut m7 = Self::byte(self.types.m7(t));
+                crate::bitmath_func::sb_u8(&mut m7, 0, 5, o.base());
+                let _ = self.types.set_m7(t, m7);
+            }
+        } else {
+            let owner = if o == Owner::OWNER_NONE {
+                Owner::OWNER_TOWN
+            } else {
+                o
+            };
+            let mut m3 = Self::byte(self.types.m3(t));
+            crate::bitmath_func::sb_u8(&mut m3, 4, 4, owner.base());
+            let _ = self.types.set_m3(t, m3);
+        }
+    }
+
+    /// `SetRoadTypeRoad`: set the road road type of a tile. Requires `MayHaveRoad(t)`.
+    #[inline]
+    pub(crate) fn set_road_type_road(&self, t: TileIndex, rt: RoadType) {
+        native_assert!(self.assertions() => self.may_have_road(t));
+        native_assert!(self.assertions() => rt == RoadType::INVALID_ROADTYPE
+            || crate::road::availability::road_type_is_road(rt));
+        let mut m4 = Self::byte(self.types.m4(t));
+        crate::bitmath_func::sb_u8(&mut m4, 0, 6, rt.to_underlying());
+        let _ = self.types.set_m4(t, m4);
+    }
+
+    /// `SetRoadTypeTram`: set the tram road type of a tile. Requires `MayHaveRoad(t)`.
+    #[inline]
+    pub(crate) fn set_road_type_tram(&self, t: TileIndex, rt: RoadType) {
+        native_assert!(self.assertions() => self.may_have_road(t));
+        native_assert!(self.assertions() => rt == RoadType::INVALID_ROADTYPE
+            || crate::road::availability::road_type_is_tram(rt));
+        let mut m8 = Self::word(self.types.m8(t));
+        crate::bitmath_func::sb_u16(&mut m8, 6, 6, u16::from(rt.to_underlying()));
+        let _ = self.types.set_m8(t, m8);
+    }
+
+    /// `SetRoadType`: set the road type of a tile.
+    #[inline]
+    pub(crate) fn set_road_type(&self, t: TileIndex, rtt: RoadTramType, rt: RoadType) {
+        if rtt == RoadTramType::RTT_TRAM {
+            self.set_road_type_tram(t, rt);
+        } else {
+            self.set_road_type_road(t, rt);
+        }
+    }
+
+    /// `SetRoadTypes`: set the present road types of a tile.
+    #[inline]
+    pub(crate) fn set_road_types(&self, t: TileIndex, road_rt: RoadType, tram_rt: RoadType) {
+        self.set_road_type_road(t, road_rt);
+        self.set_road_type_tram(t, tram_rt);
+    }
+
     /// `GetRoadside`: get the decorations of a road.
     #[inline]
     pub(crate) fn get_roadside(&self, tile: TileIndex) -> Roadside {
@@ -568,43 +642,6 @@ pub(crate) fn get_any_road_bits(
 #[inline]
 pub(crate) fn is_valid_disallowed_road_directions(drt: DisallowedRoadDirections) -> bool {
     drt < DisallowedRoadDirections::DRD_END
-}
-
-/// `SetRoadType`: set the road type of a tile.
-#[inline]
-pub(crate) fn set_road_type(
-    s: &crate::services::Services,
-    t: TileIndex,
-    rtt: RoadTramType,
-    rt: RoadType,
-) {
-    if rtt == RoadTramType::RTT_TRAM {
-        set_road_type_tram(s, t, rt);
-    } else {
-        set_road_type_road(s, t, rt);
-    }
-}
-
-/// `SetRoadTypeRoad`: set the road road type of a tile, through the typed map service.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub fn set_road_type_road(s: &crate::services::Services, t: TileIndex, rt: RoadType) {
-    (s.set_road_type)(
-        t.base(),
-        u8::from(RoadTramType::RTT_ROAD.to_underlying()),
-        rt.to_underlying(),
-    );
-}
-
-/// `SetRoadTypeTram`: set the tram road type of a tile, through the typed map service.
-#[allow(clippy::inline_always)]
-#[inline(always)]
-pub fn set_road_type_tram(s: &crate::services::Services, t: TileIndex, rt: RoadType) {
-    (s.set_road_type)(
-        t.base(),
-        u8::from(RoadTramType::RTT_TRAM.to_underlying()),
-        rt.to_underlying(),
-    );
 }
 
 /// `SetRoadside`: set the decorations of a road.

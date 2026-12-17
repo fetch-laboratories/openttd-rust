@@ -257,7 +257,6 @@ pub struct CommandServicesTable {
     pub close_station_inspect: extern "C" fn(u32),
     pub set_custom_rail_index: extern "C" fn(u32, u8),
     pub set_random_bits: extern "C" fn(u32, u8),
-    pub set_gfx: extern "C" fn(u32, u8),
 
     pub tile_flag_count: extern "C" fn(*const RailSpec) -> usize,
     pub tile_flags: extern "C" fn(*const RailSpec, u8) -> u8,
@@ -317,7 +316,6 @@ pub struct CommandServicesTable {
     pub clear_airport: extern "C" fn(*mut BaseStation),
     pub clear: *const crate::ground::ClearServices,
     pub restoration: *const crate::water::RestorationServices,
-    pub set_docking: extern "C" fn(u32, bool),
     pub set_ship_area: extern "C" fn(*mut BaseStation, TileArea),
     /// `ship_station`, in place.
     pub ship_station_area: extern "C" fn(*mut BaseStation) -> *mut TileArea,
@@ -2313,9 +2311,11 @@ impl Ctx<'_> {
                     );
                     if callback != CALLBACK_FAILED {
                         if u8::try_from(callback).is_ok() {
-                            (self.s.set_gfx)(
-                                tile.base(),
-                                (callback as u8 & !1).wrapping_add(axis.to_underlying()),
+                            crate::map_func::World::new(self.shared).set_station_gfx(
+                                tile,
+                                crate::station_map::StationGfx::from_base(
+                                    (callback as u8 & !1).wrapping_add(axis.to_underlying()),
+                                ),
                             );
                         } else {
                             (self.shared.error_unknown_callback_result)(
@@ -4835,19 +4835,19 @@ impl Ctx<'_> {
             if world.is_dock_tile(tile) && world.is_dock_water_part(tile) {
                 let st = self.full_station(world.get_station_index(tile));
                 self.area_add((self.s.docking_area)(st), t);
-                (self.s.set_docking)(t.base(), true);
+                world.set_docking_tile(t, true);
             }
             if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
                 let st = (self.s.neutral_for_tile)(tile.base());
                 if !st.is_null() {
                     self.area_add((self.s.docking_area)(st), t);
-                    (self.s.set_docking)(t.base(), true);
+                    world.set_docking_tile(t, true);
                 }
             }
             if world.is_tile_type(tile, TileType::MP_STATION) && world.is_oil_rig(tile) {
                 let st = self.full_station(world.get_station_index(tile));
                 self.area_add((self.s.docking_area)(st), t);
-                (self.s.set_docking)(t.base(), true);
+                world.set_docking_tile(t, true);
             }
         }
     }
@@ -4923,7 +4923,7 @@ impl Ctx<'_> {
                 continue;
             }
             if self.is_possible_docking_tile(docking_tile) {
-                (self.s.set_docking)(docking_tile.base(), false);
+                crate::map_func::World::new(self.shared).set_docking_tile(docking_tile, false);
                 self.check_for_docking_tile(docking_tile);
             }
         }
@@ -5847,13 +5847,13 @@ impl Ctx<'_> {
                             };
                         }
                     }
-                    (self.shared.set_road_owner)(
-                        tile.base(),
-                        u8::from(rtt.to_underlying()),
+                    world.set_road_owner(
+                        tile,
+                        rtt,
                         if new_owner == Owner::INVALID_OWNER {
-                            CompanyID::OWNER_NONE.base()
+                            CompanyID::OWNER_NONE
                         } else {
-                            new_owner.base()
+                            new_owner
                         },
                     );
                 }
@@ -5916,7 +5916,7 @@ impl Ctx<'_> {
                 };
             }
             /* for buoys, owner of tile is owner of water, st->owner == OWNER_NONE */
-            (self.shared.set_tile_owner)(tile.base(), new_owner.base());
+            world.set_tile_owner(tile, new_owner);
             (self.s.station_list_classes_invalidate)();
         } else if world.is_drive_through_stop_tile(tile) {
             /* Remove the drive-through road stop */
@@ -5941,7 +5941,7 @@ impl Ctx<'_> {
             if (world.is_tile_type(tile, TileType::MP_WATER) || world.is_buoy_tile(tile))
                 && world.is_tile_owner(tile, old_owner)
             {
-                (self.shared.set_tile_owner)(tile.base(), CompanyID::OWNER_NONE.base());
+                world.set_tile_owner(tile, CompanyID::OWNER_NONE);
             }
         }
     }
@@ -6127,7 +6127,6 @@ crate::abi::layouts! {
         close_station_inspect,
         set_custom_rail_index,
         set_random_bits,
-        set_gfx,
 
         tile_flag_count,
         tile_flags,
@@ -6184,7 +6183,6 @@ crate::abi::layouts! {
         clear_airport,
         clear,
         restoration,
-        set_docking,
         set_ship_area,
         ship_station_area,
         docking_clear,

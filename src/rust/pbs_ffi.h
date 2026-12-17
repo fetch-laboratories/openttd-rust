@@ -24,8 +24,6 @@ struct OpenTTDPbsServices {
 	const OpenTTDRailMapServices *rail;
 	const OpenTTDTrainServices *train;
 	TrackBits (*depot_bits)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(depot_bits);
-	void (*set_depot)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_depot);
-	void (*set_wormhole)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_wormhole);
 	bool (*try_track)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(try_track);
 	void (*unreserve_track)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(unreserve_track);
 	bool (*show_reservation)() noexcept OPENTTD_SERVICE_DEFAULT(show_reservation);

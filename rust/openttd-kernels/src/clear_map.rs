@@ -10,7 +10,7 @@
 use crate::direction_type::DiagDirection;
 use crate::industry_type::IndustryID;
 use crate::map_func::{TileFields, TileTypeAccess, World};
-use crate::services_assert::native_check;
+use crate::services_assert::{native_assert, native_check};
 use crate::tile_type::TileIndex;
 use crate::tile_type::TileType;
 /// `IsSnowTile`.
@@ -191,6 +191,42 @@ pub(crate) fn get_fence(
             std::process::abort()
         }
     })
+}
+
+impl World<'_> {
+    /// `SetFence`: sets the type of fence (and whether there is one) for the given border.
+    /// Requires `IsClearGround(t, CLEAR_FIELDS)`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "SB<uint8_t> stores the promoted result of SetFence's uint h"
+    )]
+    pub(crate) fn set_fence(&self, t: TileIndex, side: DiagDirection, h: u32) {
+        native_assert!(self.assertions() => self.asserted(move |m| is_clear_ground(m, t, ClearGround::CLEAR_FIELDS)));
+        let m = &self.types;
+        match side {
+            DiagDirection::DIAGDIR_SE => {
+                let mut m4 = u32::from(Self::byte(m.m4(t)));
+                crate::bitmath_func::sb(&mut m4, 2, 3, h);
+                let _ = m.set_m4(t, m4 as u8);
+            }
+            DiagDirection::DIAGDIR_SW => {
+                let mut m4 = u32::from(Self::byte(m.m4(t)));
+                crate::bitmath_func::sb(&mut m4, 5, 3, h);
+                let _ = m.set_m4(t, m4 as u8);
+            }
+            DiagDirection::DIAGDIR_NE => {
+                let mut m3 = u32::from(Self::byte(m.m3(t)));
+                crate::bitmath_func::sb(&mut m3, 5, 3, h);
+                let _ = m.set_m3(t, m3 as u8);
+            }
+            DiagDirection::DIAGDIR_NW => {
+                let mut m6 = u32::from(Self::byte(m.m6(t)));
+                crate::bitmath_func::sb(&mut m6, 2, 3, h);
+                let _ = m.set_m6(t, m6 as u8);
+            }
+            _ => crate::services_assert::not_reached(),
+        }
+    }
 }
 
 /// One clear tile's reads and writes in `TileLoop_Clear` (`clear_cmd.cpp`), with its

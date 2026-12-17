@@ -646,21 +646,33 @@ mod bodies {
         use super::*;
         use std::cell::RefCell;
 
+        /// The reservation bits of `TUNNEL` and `OTHER_END` (`HasTunnelBridgeReservation`,
+        /// `m5` bit 4), read from the fixture's map when a call is observed.
+        type Reserved = (bool, bool);
         /// What the child observes, in call order.
         #[derive(Debug, PartialEq)]
         enum Call {
-            /// `Vehicle::Crash` of the record, through the ground table's `base_crash`.
-            Crash(*mut crate::vehicle_base::VehicleRecord),
-            /// `ModifyStationRatingAround`'s station table read.
-            Rating,
+            /// `Vehicle::Crash` of the record, through the ground table's `base_crash`, with the
+            /// wormhole reservations `TrainCrashed` has written before it.
+            Crash(*mut crate::vehicle_base::VehicleRecord, Reserved),
+            /// `ModifyStationRatingAround`'s station table read, with the reservations then.
+            Rating(Reserved),
             /// `SndPlayVehicleFx(SND_13_TRAIN_COLLISION, v)`.
             Sound(*mut crate::vehicle_base::VehicleRecord, SoundID),
-            /// `SetTunnelBridgeReservation(tile, true)`.
-            Wormhole(TileIndex),
         }
         thread_local! {
             static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<u32> = const { Cell::new(0) };
+            static MAP: Cell<*const crate::map_func::BaseTileLayout> =
+                const { Cell::new(std::ptr::null()) };
+        }
+        /// The two tunnel ends' reservation bits in the fixture's map.
+        #[allow(unsafe_code, reason = "loads from the fixture's map")]
+        fn reserved() -> Reserved {
+            let map = MAP.with(Cell::get);
+            // SAFETY: The fixture's leaked map; no reference into it is live.
+            let bit = |t: TileIndex| unsafe { (*map.add(t.base() as usize)).m5 } & 0x10 != 0;
+            (bit(TUNNEL), bit(OTHER_END))
         }
         extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
             FAILED.with(|f| f.set(f.get() + 1));
@@ -672,7 +684,7 @@ mod bodies {
         /// single.
         extern "C" fn base_crash(v: VehicleRef, flooded: bool) -> u32 {
             assert!(!flooded);
-            call(Call::Crash(v.0.as_ptr().cast()));
+            call(Call::Crash(v.0.as_ptr().cast(), reserved()));
             v.set_vehstatus(v.vehstatus().set(VehState::Crashed));
             4
         }
@@ -683,7 +695,7 @@ mod bodies {
             15
         }
         extern "C" fn station_commands() -> *const crate::station_cmd::CommandServicesTable {
-            call(Call::Rating);
+            call(Call::Rating(reserved()));
             thread_local! {
                 static TABLE: &'static crate::station_cmd::CommandServicesTable =
                     Box::leak(Box::new(crate::station_cmd::CommandServicesTable {
@@ -695,10 +707,6 @@ mod bodies {
         }
         extern "C" fn play_sound(v: VehicleRef, sound: u16) {
             call(Call::Sound(v.0.as_ptr().cast(), SoundID::from_base(sound)));
-        }
-        extern "C" fn set_wormhole(tile: u32, reserved: bool) {
-            assert!(reserved);
-            call(Call::Wormhole(TileIndex::from_base(tile)));
         }
 
         /// Tile (5, 5): plain rail with `TRACK_BIT_X`.
@@ -737,7 +745,6 @@ mod bodies {
                 p.set(Box::leak(Box::new(crate::pbs::PbsServices {
                     shared: f.shared,
                     try_track,
-                    set_wormhole,
                     show_reservation: hidden,
                     assertions: false,
                     ..crate::test_tables::PBS
@@ -759,6 +766,7 @@ mod bodies {
                     tile(t).m5 = dir.to_underlying();
                 }
             }
+            MAP.with(|m| m.set(f.base.cast_const()));
             f
         }
 
@@ -851,7 +859,7 @@ mod bodies {
             let crashes: Vec<_> = calls
                 .iter()
                 .filter_map(|c| match c {
-                    Call::Crash(r) => Some(*r),
+                    Call::Crash(r, _) => Some(*r),
                     _ => None,
                 })
                 .collect();
@@ -865,7 +873,7 @@ mod bodies {
             assert_eq!(
                 &calls[3..],
                 [
-                    Call::Rating,
+                    Call::Rating((false, false)),
                     Call::Sound(
                         v.record.cast(),
                         // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.
@@ -884,8 +892,10 @@ mod bodies {
         /// In a wormhole the body walks the vehicles on the train's tile and then those on
         /// the other end, each to the end: the train itself is skipped as its own wagon,
         /// the part on the entrance crashes before the one on the other end. Each
-        /// `TrainCrashed` re-reserves its part's wormhole, including the second one of
-        /// `v`, which finds it already crashed.
+        /// `TrainCrashed` re-reserves its part's wormhole after the crash, so each later
+        /// crash and the rating see the ends reserved so far. The second `TrainCrashed(v)`
+        /// writes `TUNNEL`'s bit again, the same value: the map cannot show that write, and a
+        /// source comparison with the original covers it.
         #[test]
         fn wormhole_walk_visits_the_tile_then_the_other_end() {
             if crate::services_assert::isolate_test_check(
@@ -905,16 +915,12 @@ mod bodies {
             assert_eq!(
                 calls,
                 [
-                    Call::Crash(v.record.cast()),
-                    Call::Wormhole(TUNNEL),
-                    Call::Crash(entrance.record.cast()),
-                    Call::Wormhole(TUNNEL),
+                    Call::Crash(v.record.cast(), (false, false)),
+                    Call::Crash(entrance.record.cast(), (true, false)),
                     // The second collision: `TrainCrashed(v)` crashes nothing but
                     // re-reserves `v`'s wormhole.
-                    Call::Wormhole(TUNNEL),
-                    Call::Crash(other.record.cast()),
-                    Call::Wormhole(OTHER_END),
-                    Call::Rating,
+                    Call::Crash(other.record.cast(), (true, false)),
+                    Call::Rating((true, true)),
                     Call::Sound(
                         v.record.cast(),
                         // `SND_13_TRAIN_COLLISION`, pinned: the body converts the named sound.

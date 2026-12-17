@@ -13,9 +13,10 @@
 //! the read runs only where the native build asserts. A reader whose precondition the native
 //! test fixtures probe, or that a caller holding only a `TileTypeAccess` reads, keeps its body
 //! as a function over `TileTypeAccess`, where `None` is a failed precondition, and its method
-//! runs that body through `World::asserted`. The tile builders and setters of the header stay
-//! typed map services.
-use crate::bitmath_func::{gb_u8, has_bit};
+//! runs that body through `World::asserted`. The setters and tile builders write their fields
+//! in place in the original's order.
+use crate::bitmath_func::{assign_bit8, gb_u8, has_bit, sb_u8};
+use crate::company_type::Owner;
 use crate::direction_func::xyns_to_diag_dir;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::map_func::{TileFields, TileTypeAccess, World};
@@ -46,7 +47,7 @@ const WBL_DEPOT_AXIS: u8 = 1;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WaterTileType(u8);
-crate::enum_type::impl_underlying!(WaterTileType, u8; #[cfg(test)] to_underlying);
+crate::enum_type::impl_underlying!(WaterTileType, u8; to_underlying);
 #[allow(non_upper_case_globals, reason = "WaterTileType enumerator spelling")]
 impl WaterTileType {
     /// Plain water.
@@ -63,7 +64,7 @@ impl WaterTileType {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WaterClass(u8);
-crate::enum_type::impl_underlying!(WaterClass, u8; to_underlying, #[cfg(any(test, feature = "native-test-support"))] from_underlying);
+crate::enum_type::impl_underlying!(WaterClass, u8; to_underlying, from_underlying);
 #[allow(non_upper_case_globals, reason = "WaterClass enumerator spelling")]
 impl WaterClass {
     /// Sea.
@@ -399,6 +400,97 @@ impl World<'_> {
             || self.is_tile_type(t, TileType::MP_STATION)
             || self.is_tile_type(t, TileType::MP_TUNNELBRIDGE))
             && has_bit(Self::byte(self.types.m1(t)), 7)
+    }
+
+    /// `SetWaterTileType`: set the water tile type of a tile.
+    #[inline]
+    pub(crate) fn set_water_tile_type(&self, t: TileIndex, r#type: WaterTileType) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_WATER));
+        let mut m5 = Self::byte(self.types.m5(t));
+        sb_u8(
+            &mut m5,
+            WBL_TYPE_BEGIN,
+            WBL_TYPE_COUNT,
+            r#type.to_underlying(),
+        );
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `SetWaterClass`: set the water class at a tile.
+    #[inline]
+    pub(crate) fn set_water_class(&self, t: TileIndex, wc: WaterClass) {
+        native_assert!(self.assertions() => self.has_tile_water_class(t));
+        let mut m1 = Self::byte(self.types.m1(t));
+        sb_u8(&mut m1, 5, 2, wc.to_underlying());
+        let _ = self.types.set_m1(t, m1);
+    }
+
+    /// `SetDockingTile`: set the docking tile state of a tile. This is used by pathfinding to
+    /// find suitable water tiles near docks/buoys.
+    #[inline]
+    pub(crate) fn set_docking_tile(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_WATER)
+            || self.is_tile_type(t, TileType::MP_RAILWAY)
+            || self.is_tile_type(t, TileType::MP_STATION)
+            || self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        let mut m1 = Self::byte(self.types.m1(t));
+        assign_bit8(&mut m1, 7, b);
+        let _ = self.types.set_m1(t, m1);
+    }
+
+    /// `SetNonFloodingWaterTile`: set the non-flooding water tile state of a tile.
+    #[inline]
+    pub(crate) fn set_non_flooding_water_tile(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_WATER));
+        let mut m3 = Self::byte(self.types.m3(t));
+        assign_bit8(&mut m3, 0, b);
+        let _ = self.types.set_m3(t, m3);
+    }
+
+    /// `MakeWater`: helper function to make a coast tile. `freeform_edges` reads
+    /// `construction.freeform_edges` for `SetTileType`'s assertion, only in asserting builds.
+    pub(crate) fn make_water(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        wc: WaterClass,
+        random_bits: u8,
+        freeform_edges: impl FnOnce() -> bool,
+    ) {
+        crate::tile_map::set_tile_type(self, t, TileType::MP_WATER, freeform_edges);
+        self.set_tile_owner(t, o);
+        self.set_water_class(t, wc);
+        self.set_docking_tile(t, false);
+        let m = &self.types;
+        let _ = (
+            m.set_m2(t, 0),
+            m.set_m3(t, 0),
+            m.set_m4(t, random_bits),
+            m.set_m5(t, 0),
+        );
+        self.set_water_tile_type(t, WaterTileType::Clear);
+        let mut m6 = Self::byte(m.m6(t));
+        sb_u8(&mut m6, 2, 6, 0);
+        let _ = (m.set_m6(t, m6), m.set_m7(t, 0), m.set_m8(t, 0));
+    }
+
+    /// `MakeSea`: make a sea tile.
+    #[inline]
+    pub(crate) fn make_sea(&self, t: TileIndex, freeform_edges: impl FnOnce() -> bool) {
+        self.make_water(t, Owner::OWNER_WATER, WaterClass::Sea, 0, freeform_edges);
+    }
+
+    /// `MakeCanal`: make a canal tile.
+    #[inline]
+    pub(crate) fn make_canal(
+        &self,
+        t: TileIndex,
+        o: Owner,
+        random_bits: u8,
+        freeform_edges: impl FnOnce() -> bool,
+    ) {
+        native_assert!(self.assertions() => o != Owner::OWNER_WATER);
+        self.make_water(t, o, WaterClass::Canal, random_bits, freeform_edges);
     }
 }
 

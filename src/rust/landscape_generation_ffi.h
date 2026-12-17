@@ -18,7 +18,6 @@ struct OpenTTDTerrainTemplate { uint32_t width, height; const uint8_t *data; };
 struct OpenTTDLandscapeGenerationServices {
 	const OpenTTDSharedServices *shared;
 	const OpenTTDClearServices *clear;
-	const OpenTTDWaterGroundServices *water;
 	const OpenTTDTreeServices *trees;
 	const OpenTTDLandscapeCommandServices *landscape_commands;
 	const OpenTTDWaterCommandServices *water_commands;

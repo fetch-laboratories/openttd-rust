@@ -111,7 +111,7 @@ RailType openttd_rust_rail_translate(uint8_t, const GRFFile *);
 RoadType openttd_rust_road_translate(RoadTramType, uint8_t, const GRFFile *);
 uint8_t openttd_rust_rail_reverse(RailType, const GRFFile *);
 uint8_t openttd_rust_road_reverse(RoadType, const GRFFile *);
-void openttd_rust_rail_saved_convert(const OpenTTDSharedServices *, const OpenTTDRailMapServices *, uint32_t);
+void openttd_rust_rail_saved_convert(const OpenTTDSharedServices *, uint32_t);
 void openttd_rust_road_saved_convert(const OpenTTDSharedServices *, uint32_t);
 void openttd_rust_rail_saved_reserve();
 void openttd_rust_road_saved_reserve();

@@ -201,8 +201,9 @@ spec_tables! {
     station: RailSpec, u16;
 }
 
-/// Test-only spec tables whose house table answers `grffile` and `get_sprite_group` and
-/// whose other members are unreachable; the other spec types have no table.
+/// Test-only spec tables whose house table answers `grffile` and `get_sprite_group`, and
+/// `override_id` with `INVALID_HOUSE_ID` (no house is overridden), and whose other members are
+/// unreachable; the other spec types have no table.
 #[cfg(test)]
 pub(crate) fn house_test_specs(
     grffile: extern "C" fn(*const HouseSpec) -> *const crate::newgrf::GRFFile,
@@ -217,6 +218,17 @@ pub(crate) fn house_test_specs(
         set_sprite_group: unreachable3,
         get_sprite_group,
     }));
+    extern "C" fn no_override(_: *const HouseSpec) -> u16 {
+        crate::house::INVALID_HOUSE_ID
+    }
+    let substitute = Box::leak(Box::new(SubstituteServices {
+        enabled: unreachable1,
+        override_id: no_override,
+        set_enabled: unreachable2,
+        set_override_id: unreachable2,
+        set_subst_id: unreachable2,
+        subst_id: unreachable1,
+    }));
     let house = Box::leak(Box::new(SpecServices {
         animated: std::ptr::null(),
         animation: std::ptr::null(),
@@ -230,7 +242,7 @@ pub(crate) fn house_test_specs(
         set_grf_file: unreachable2,
         set_local_id: unreachable2,
         standard,
-        substitute: std::ptr::null(),
+        substitute,
     }));
     Box::leak(Box::new(Specs {
         airport: std::ptr::null(),

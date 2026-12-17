@@ -4880,7 +4880,7 @@ mod protocol_tests {
         house_count: u32,
         writes: Vec<[u32; 4]>,
         /// The tiles `make_house` made houses, with their previous type bytes.
-        houses_made: Vec<(u32, u8)>,
+        houses_made: Vec<(u32, u8, u16)>,
         presentation: Vec<Presentation>,
     }
     thread_local! {
@@ -4964,24 +4964,32 @@ mod protocol_tests {
         f(&crate::map_func::World::new(&shared))
     }
     /// `MakeHouseTile`: recorded, and the tile becomes a house in the fixture's map through
-    /// `SetTileType`, which the house resolver's tile assertion reads.
+    /// `SetTileType`, which the house resolver's tile assertion reads, with the house ID in
+    /// `m8` as `SetHouseType` stores it, which `GetHouseType` reads.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "MakeHouseTile takes the house as a HouseID"
+    )]
     extern "C" fn make_house(tile: u32, town: u32, house: u32, construction: u32) {
         with(|w| w.writes.push([tile, town, house, construction]));
         let tile = TileIndex::from_base(tile);
         let previous = with_map(|map| {
             let previous = map.types.kind(tile).expect("a tile of the fixture map");
+            let m8 = map.types.m8(tile).expect("a tile of the fixture map");
             crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
-            previous
+            map.set_house_type(tile, house as u16);
+            (previous, m8)
         });
-        with(|w| w.houses_made.push((tile.base(), previous)));
+        with(|w| w.houses_made.push((tile.base(), previous.0, previous.1)));
     }
     /// Give the tiles `make_house` made houses their previous type bytes again, in reverse, so
     /// that the next check starts on the map the fixture's checks were written for.
     fn unmake_houses() {
         let made = with(|w| std::mem::take(&mut w.houses_made));
         with_map(|map| {
-            for (tile, previous) in made.into_iter().rev() {
+            for (tile, previous, m8) in made.into_iter().rev() {
                 let _ = map.types.set_kind(TileIndex::from_base(tile), previous);
+                let _ = map.types.set_m8(TileIndex::from_base(tile), m8);
             }
         });
     }
@@ -5126,9 +5134,6 @@ mod protocol_tests {
             completed: true,
             lift_has_destination: false,
         }
-    }
-    extern "C" fn house_type(_: u32) -> u16 {
-        2
     }
     extern "C" fn completed(_: u32) -> bool {
         true
@@ -5483,7 +5488,6 @@ mod protocol_tests {
         });
         houses.entry = house_entry;
         houses.loop_tile = loop_tile;
-        houses.house_type = house_type;
         houses.completed = completed;
         houses.town = house_town;
         houses.loop_spec = loop_spec;
@@ -5842,8 +5846,25 @@ mod protocol_tests {
         // SAFETY: The test's own services; no table reads them during this write.
         unsafe { (*services).tick_counter = second_tick };
         with(|w| (w.owner_reads, w.map_reads) = (0, 0));
+        // `AnimateTile_Town` reads `GetHouseType` of a house tile: the fixture's centre becomes
+        // house 2 in the map for the call, as `MakeHouseTile` leaves it, and then clear again.
+        let tile = TileIndex::from_base(2080);
+        let made = with_map(|map| {
+            let made = (map.types.kind(tile), map.types.m8(tile));
+            crate::tile_map::set_tile_type(map, tile, TileType::MP_HOUSE, || false);
+            map.set_house_type(tile, 2);
+            made
+        });
         // SAFETY: Live fixture tables and owner.
-        unsafe { house::animate(leaves, services, TileIndex::from_base(2080)) };
+        unsafe { house::animate(leaves, services, tile) };
+        with_map(|map| {
+            let _ = map
+                .types
+                .set_kind(tile, made.0.expect("a tile of the fixture map"));
+            let _ = map
+                .types
+                .set_m8(tile, made.1.expect("a tile of the fixture map"));
+        });
         assert_eq!(
             with(|w| (w.owner_reads, w.map_reads)),
             (0, 0),

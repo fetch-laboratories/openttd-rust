@@ -43,8 +43,6 @@ pub struct PbsServices {
     pub rail: *const RailMapServices,
     pub train: *const crate::train::Leaves,
     pub depot_bits: extern "C" fn(u32) -> TrackBits,
-    pub set_depot: extern "C" fn(u32, bool) -> (),
-    pub set_wormhole: extern "C" fn(u32, bool) -> (),
     pub try_track: extern "C" fn(u32, u8) -> bool,
     pub unreserve_track: extern "C" fn(u32, u8) -> (),
     pub show_reservation: extern "C" fn() -> bool,
@@ -263,14 +261,14 @@ impl<'a> Pbs<'a> {
                     return (self.0.try_track)(tile.base(), t.to_underlying());
                 }
                 if w.is_rail_depot(tile) && !(self.rail().depot_reserved)(tile.base()) {
-                    (self.0.set_depot)(tile.base(), true);
+                    w.set_depot_reservation(tile, true);
                     (s.mark_dirty)(tile.base()); // some GRFs change their appearance when tile is reserved
                     return true;
                 }
             }
             TileType::MP_ROAD => {
                 if w.is_level_crossing(tile) && !w.has_crossing_reservation(tile) {
-                    (s.set_crossing_reserved)(tile.base(), true);
+                    w.set_crossing_reservation(tile, true);
                     crate::train::update_level_crossing(self.train(), s, tile, false, false);
                     return true;
                 }
@@ -304,7 +302,7 @@ impl<'a> Pbs<'a> {
                 if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL
                     && w.get_tunnel_bridge_reservation_track_bits(tile) == TrackBits::TRACK_BIT_NONE
                 {
-                    (self.0.set_wormhole)(tile.base(), true);
+                    w.set_tunnel_bridge_reservation(tile, true);
                     return true;
                 }
             }
@@ -323,7 +321,7 @@ impl<'a> Pbs<'a> {
         match w.kind(tile) {
             TileType::MP_RAILWAY => {
                 if w.is_rail_depot(tile) {
-                    (self.0.set_depot)(tile.base(), false);
+                    w.set_depot_reservation(tile, false);
                     (s.mark_dirty)(tile.base());
                 } else if w.is_plain_rail(tile) {
                     (self.0.unreserve_track)(tile.base(), t.to_underlying());
@@ -331,7 +329,7 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_ROAD => {
                 if w.is_level_crossing(tile) {
-                    (s.set_crossing_reserved)(tile.base(), false);
+                    w.set_crossing_reservation(tile, false);
                     crate::train::update_level_crossing(self.train(), s, tile, true, false);
                 }
             }
@@ -343,7 +341,7 @@ impl<'a> Pbs<'a> {
             }
             TileType::MP_TUNNELBRIDGE => {
                 if w.get_tunnel_bridge_transport_type(tile) == TransportType::TRANSPORT_RAIL {
-                    (self.0.set_wormhole)(tile.base(), false);
+                    w.set_tunnel_bridge_reservation(tile, false);
                 }
             }
             _ => {}
@@ -958,8 +956,6 @@ crate::abi::layouts! {
         rail,
         train,
         depot_bits,
-        set_depot,
-        set_wormhole,
         try_track,
         unreserve_track,
         show_reservation,

@@ -5,22 +5,23 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The readers of `rail_map.h`, as `World` methods over the shared map descriptor.
+//! The readers and setters of `rail_map.h`, as `World` methods over the shared map descriptor.
 //!
 //! Each reads its field in place at the original's observation point and keeps the
 //! original's assertions: one on a value is `World::check`, one whose condition reads the
 //! map is `World::assert_with`, so that the read runs only where the native build asserts.
-//! The setters, reservation and depot bits of the header stay typed map services.
-use crate::bitmath_func::gb;
+//! Each setter writes its field in place, with the original's assertions.
+use crate::bitmath_func::{assign_bit8, assign_bit16, gb, sb, sb_u16};
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
 use crate::rail_type::RailType;
 use crate::services_assert::native_assert;
 use crate::signal_func::{signal_along_trackdir, signal_on_track};
-use crate::signal_type::{SignalState, SignalType};
+use crate::signal_type::{SignalState, SignalType, SignalVariant};
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_func::{
-    diag_dir_to_diag_track, is_valid_track, is_valid_trackdir, trackdir_to_track,
+    diag_dir_to_diag_track, is_valid_track, is_valid_trackdir, remove_first_track,
+    trackdir_to_track, tracks_overlap,
 };
 use crate::track_type::{Track, TrackBits, Trackdir};
 
@@ -150,6 +151,73 @@ impl World<'_> {
     #[inline]
     pub(crate) fn get_rail_type(&self, t: TileIndex) -> RailType {
         RailType::from_underlying(gb(u32::from(Self::word(self.types.m8(t))), 0, 6) as u8)
+    }
+
+    /// `SetRailType`: sets the rail type of the given tile.
+    #[inline]
+    pub(crate) fn set_rail_type(&self, t: TileIndex, r: RailType) {
+        let mut m8 = Self::word(self.types.m8(t));
+        sb_u16(&mut m8, 0, 6, u16::from(r.to_underlying()));
+        let _ = self.types.set_m8(t, m8);
+    }
+
+    /// `SetTrackReservation`: sets the reserved track bits of the tile.
+    #[inline]
+    pub(crate) fn set_track_reservation(&self, t: TileIndex, mut b: TrackBits) {
+        native_assert!(self.assertions() => self.is_plain_rail_tile(t));
+        native_assert!(self.assertions() => !tracks_overlap(b));
+        let track = remove_first_track(&mut b);
+        let mut m2 = Self::word(self.types.m2(t));
+        sb_u16(
+            &mut m2,
+            8,
+            3,
+            if track == Track::INVALID_TRACK {
+                0
+            } else {
+                u16::from(track.to_underlying()) + 1
+            },
+        );
+        assign_bit16(&mut m2, 11, b != TrackBits::TRACK_BIT_NONE);
+        let _ = self.types.set_m2(t, m2);
+    }
+
+    /// `SetDepotReservation`: set the reservation state of the depot.
+    #[inline]
+    pub(crate) fn set_depot_reservation(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.is_rail_depot(t));
+        let mut m5 = Self::byte(self.types.m5(t));
+        assign_bit8(&mut m5, 4, b);
+        let _ = self.types.set_m5(t, m5);
+    }
+
+    /// `SetSignalVariant`: set the signal variant of a track on a tile; `INVALID_TRACK` sets
+    /// both.
+    #[inline]
+    pub(crate) fn set_signal_variant(&self, t: TileIndex, track: Track, v: SignalVariant) {
+        let pos = if track == Track::TRACK_LOWER || track == Track::TRACK_RIGHT {
+            7
+        } else {
+            3
+        };
+        let mut m2 = Self::word(self.types.m2(t));
+        sb_u16(&mut m2, pos, 1, u16::from(v.to_underlying()));
+        if track == Track::INVALID_TRACK {
+            sb_u16(&mut m2, 7, 1, u16::from(v.to_underlying()));
+        }
+        let _ = self.types.set_m2(t, m2);
+    }
+
+    /// `SetSignalStates`: set the states of the signals (along/against the track direction).
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "SB<uint8_t> stores the promoted result of SetSignalStates' uint state"
+    )]
+    #[inline]
+    pub(crate) fn set_signal_states(&self, tile: TileIndex, state: u32) {
+        let mut m4 = u32::from(Self::byte(self.types.m4(tile)));
+        sb(&mut m4, 4, 4, state);
+        let _ = self.types.set_m4(tile, m4 as u8);
     }
 
     /// `GetTrackBits`: gets the track bits of the given tile.

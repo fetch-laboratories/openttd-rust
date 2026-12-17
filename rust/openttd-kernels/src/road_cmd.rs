@@ -47,9 +47,7 @@ use crate::road_func::{
     axis_to_road_bits, complement_road_bits, diag_dir_to_road_bits, is_straight_road,
     is_valid_road_bits, mirror_road_bits,
 };
-use crate::road_map::{
-    RoadTileType, get_any_road_bits, is_valid_disallowed_road_directions, set_road_type,
-};
+use crate::road_map::{RoadTileType, get_any_road_bits, is_valid_disallowed_road_directions};
 use crate::road_type::{DisallowedRoadDirections, ROADTRAMTYPES, RoadBits, RoadTramType, RoadType};
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
@@ -535,18 +533,6 @@ impl<'a> Ctx<'a> {
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.shared.mark_dirty)(tile.base());
     }
-    /// `SetTileOwner`.
-    fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
-        (self.shared.set_tile_owner)(tile.base(), owner.base());
-    }
-    /// `SetRoadType`.
-    fn set_road_type(&self, tile: TileIndex, rtt: RoadTramType, rt: RoadType) {
-        set_road_type(self.shared, tile, rtt, rt);
-    }
-    /// `SetRoadOwner`.
-    fn set_road_owner(&self, tile: TileIndex, rtt: RoadTramType, owner: Owner) {
-        (self.shared.set_road_owner)(tile.base(), u8::from(rtt.to_underlying()), owner.base());
-    }
     /// `SetRoadBits`.
     fn set_road_bits(&self, tile: TileIndex, r: RoadBits, rtt: RoadTramType) {
         (self.shared.set_road_bits)(
@@ -892,8 +878,10 @@ impl<'a> Ctx<'a> {
                             .wrapping_neg(),
                     );
 
-                    self.set_road_type(other_end, rtt, RoadType::INVALID_ROADTYPE);
-                    self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+                    self.world
+                        .set_road_type(other_end, rtt, RoadType::INVALID_ROADTYPE);
+                    self.world
+                        .set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
 
                     /* If the owner of the bridge sells all its road, also move the ownership
                      * to the owner of the other roadtype, unless the bridge owner is a town. */
@@ -901,8 +889,8 @@ impl<'a> Ctx<'a> {
                     if !self.world.is_tile_owner(tile, other_owner)
                         && !self.world.is_tile_owner(tile, Owner::OWNER_TOWN)
                     {
-                        self.set_tile_owner(tile, other_owner);
-                        self.set_tile_owner(other_end, other_owner);
+                        self.world.set_tile_owner(tile, other_owner);
+                        self.world.set_tile_owner(other_end, other_owner);
                     }
 
                     /* Mark tiles dirty that have been repaved */
@@ -924,7 +912,8 @@ impl<'a> Ctx<'a> {
                         self.world.get_road_owner(tile, rtt),
                         -2,
                     );
-                    self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+                    self.world
+                        .set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
                     self.mark_tile_dirty_by_tile(tile);
                 }
             }
@@ -1034,7 +1023,8 @@ impl<'a> Ctx<'a> {
                                 );
                             }
                             self.set_road_bits(tile, RoadBits::ROAD_NONE, rtt);
-                            self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+                            self.world
+                                .set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
                             self.mark_tile_dirty_by_tile(tile);
                         }
                     } else {
@@ -1100,7 +1090,7 @@ impl<'a> Ctx<'a> {
                             self.world.get_rail_type(tile).to_underlying(),
                         );
                         if reserved {
-                            (self.rail.set_track_reservation)(tile.base(), tracks.to_underlying());
+                            self.world.set_track_reservation(tile, tracks);
                         }
 
                         /* Update rail count for level crossings. The plain track should still be accounted
@@ -1116,7 +1106,8 @@ impl<'a> Ctx<'a> {
                             self.dirty_company_infrastructure_windows(c.id);
                         }
                     } else {
-                        self.set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
+                        self.world
+                            .set_road_type(tile, rtt, RoadType::INVALID_ROADTYPE);
                     }
                     self.mark_tile_dirty_by_tile(tile);
                     yapf_notify_track_layout_change(tile, railtrack);
@@ -1507,7 +1498,7 @@ impl<'a> Ctx<'a> {
                             },
                             town_id.base(),
                         );
-                        (self.shared.set_crossing_reserved)(tile.base(), reserved);
+                        self.world.set_crossing_reservation(tile, reserved);
                         crate::train::update_level_crossing(
                             self.train,
                             self.shared,
@@ -1676,8 +1667,8 @@ impl<'a> Ctx<'a> {
                 TileType::MP_ROAD => {
                     let rttype = self.world.get_road_tile_type(tile);
                     if existing == RoadBits::ROAD_NONE || rttype == RoadTileType::Crossing {
-                        self.set_road_type(tile, rtt, rt);
-                        self.set_road_owner(tile, rtt, company);
+                        self.world.set_road_type(tile, rtt, rt);
+                        self.world.set_road_owner(tile, rtt, company);
                         if rtt == RoadTramType::RTT_ROAD {
                             self.set_town_index(tile, town_id);
                         }
@@ -1691,10 +1682,10 @@ impl<'a> Ctx<'a> {
                     w::hit(w::ROAD_COMMANDS_BUILD_WORMHOLE);
                     let other_end = self.world.get_other_tunnel_bridge_end(tile);
 
-                    self.set_road_type(other_end, rtt, rt);
-                    self.set_road_type(tile, rtt, rt);
-                    self.set_road_owner(other_end, rtt, company);
-                    self.set_road_owner(tile, rtt, company);
+                    self.world.set_road_type(other_end, rtt, rt);
+                    self.world.set_road_type(tile, rtt, rt);
+                    self.world.set_road_owner(other_end, rtt, company);
+                    self.world.set_road_owner(tile, rtt, company);
 
                     /* Mark tiles dirty that have been repaved */
                     if self.world.is_bridge(tile) {
@@ -1708,8 +1699,8 @@ impl<'a> Ctx<'a> {
                 TileType::MP_STATION => {
                     w::hit(w::ROAD_COMMANDS_BUILD_STOP);
                     native_assert!(self.world.assertions() => self.world.is_drive_through_stop_tile(tile));
-                    self.set_road_type(tile, rtt, rt);
-                    self.set_road_owner(tile, rtt, company);
+                    self.world.set_road_type(tile, rtt, rt);
+                    self.world.set_road_owner(tile, rtt, company);
                 }
 
                 _ => (self.r.make_road)(
@@ -2358,10 +2349,10 @@ impl<'a> Ctx<'a> {
                     self.add_road_infrastructure(&old_company, rt, 2_u32.wrapping_neg());
                     self.add_road_infrastructure(&new_company, rt, 2);
 
-                    self.set_tile_owner(tile, new_owner);
+                    self.world.set_tile_owner(tile, new_owner);
                     for rtt in ROADTRAMTYPES {
                         if self.world.get_road_owner(tile, rtt) == old_owner {
-                            self.set_road_owner(tile, rtt, new_owner);
+                            self.world.set_road_owner(tile, rtt, new_owner);
                         }
                     }
                 }
@@ -2389,7 +2380,7 @@ impl<'a> Ctx<'a> {
                     }
                 }
 
-                self.set_road_owner(
+                self.world.set_road_owner(
                     tile,
                     rtt,
                     if new_owner == Owner::INVALID_OWNER {
@@ -2425,7 +2416,7 @@ impl<'a> Ctx<'a> {
                     LEVELCROSSING_TRACKBIT_FACTOR,
                 );
 
-                self.set_tile_owner(tile, new_owner);
+                self.world.set_tile_owner(tile, new_owner);
             }
         }
     }
@@ -2534,7 +2525,8 @@ impl<'a> Ctx<'a> {
         }
 
         if owner == Owner::OWNER_NONE {
-            self.set_road_owner(tile, get_road_tram_type(to_type), self.current_company());
+            self.world
+                .set_road_owner(tile, get_road_tram_type(to_type), self.current_company());
             self.update_company_road_infrastructure(
                 to_type,
                 self.current_company(),
@@ -2732,7 +2724,7 @@ impl<'a> Ctx<'a> {
                         }
 
                         /* Perform the conversion */
-                        self.set_road_type(tile, rtt, to_type);
+                        self.world.set_road_type(tile, rtt, to_type);
                         self.mark_tile_dirty_by_tile(tile);
 
                         /* update power of train on this tile */
@@ -2821,16 +2813,16 @@ impl<'a> Ctx<'a> {
                                 to_type,
                             );
                             crate::tunnelbridge::set_tunnel_bridge_owner(
+                                &self.world,
                                 tile,
                                 endtile,
                                 self.current_company(),
-                                self.shared,
                             );
                         }
 
                         /* Perform the conversion */
-                        self.set_road_type(tile, rtt, to_type);
-                        self.set_road_type(endtile, rtt, to_type);
+                        self.world.set_road_type(tile, rtt, to_type);
+                        self.world.set_road_type(endtile, rtt, to_type);
 
                         self.include_road_vehicles_on(&mut affected_rvs, tile);
                         self.include_road_vehicles_on(&mut affected_rvs, endtile);

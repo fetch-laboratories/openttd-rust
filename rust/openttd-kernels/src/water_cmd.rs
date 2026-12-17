@@ -246,10 +246,6 @@ impl<'a> Ctx<'a> {
     fn mark_tile_dirty_by_tile(&self, tile: TileIndex) {
         (self.shared.mark_dirty)(tile.base());
     }
-    /// `SetTileOwner`.
-    fn set_tile_owner(&self, tile: TileIndex, owner: Owner) {
-        (self.shared.set_tile_owner)(tile.base(), owner.base());
-    }
     /// `DirtyCompanyInfrastructureWindows`.
     fn dirty_company_infrastructure_windows(&self, company: CompanyID) {
         (self.command.infrastructure_dirty)(company.base());
@@ -261,18 +257,6 @@ impl<'a> Ctx<'a> {
     )]
     fn make_river(&self, t: TileIndex, random_bits: u32) {
         (self.a.restoration.make_river)(t.base(), random_bits as u8);
-    }
-    /// `MakeCanal(t, o, random_bits)`.
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "MakeCanal takes Random() as uint8_t random_bits"
-    )]
-    fn make_canal(&self, t: TileIndex, o: Owner, random_bits: u32) {
-        (self.a.restoration.make_canal)(t.base(), o.base(), random_bits as u8);
-    }
-    /// `MakeSea`.
-    fn make_sea(&self, t: TileIndex) {
-        (self.water.make_sea)(t.base());
     }
     /// `GetTropicZone`.
     fn get_tropic_zone(&self, tile: TileIndex) -> TropicZone {
@@ -823,11 +807,22 @@ impl<'a> Ctx<'a> {
                         }
 
                         WaterClass::Sea if tile_height_in(world, current_tile) == 0 => {
-                            self.make_sea(current_tile);
+                            self.world
+                                .make_sea(current_tile, || self.freeform_edges());
                         }
 
                         _ => {
-                            self.make_canal(current_tile, self.current_company(), self.random());
+                            #[allow(
+                                clippy::cast_possible_truncation,
+                                reason = "MakeCanal takes Random() as uint8_t random_bits"
+                            )]
+                            let random_bits = self.random() as u8;
+                            self.world.make_canal(
+                                current_tile,
+                                self.current_company(),
+                                random_bits,
+                                || self.freeform_edges(),
+                            );
                             if self.company_is_valid_id(self.current_company()) {
                                 self.add_water_infrastructure(self.current_company(), 1);
                                 self.dirty_company_infrastructure_windows(self.current_company());
@@ -999,7 +994,7 @@ impl<'a> Ctx<'a> {
                 self.add_water_infrastructure_of(&new, LOCK_DEPOT_TILE_FACTOR);
             }
 
-            self.set_tile_owner(tile, new_owner);
+            self.world.set_tile_owner(tile, new_owner);
             return;
         }
 
@@ -1021,7 +1016,7 @@ impl<'a> Ctx<'a> {
             if world.get_water_class(tile) == WaterClass::Canal && !is_lock_middle {
                 self.add_water_infrastructure_of(&old, u32::MAX);
             }
-            self.set_tile_owner(tile, Owner::OWNER_NONE);
+            self.world.set_tile_owner(tile, Owner::OWNER_NONE);
         }
         w::hit(w::WATER_CMD_OWNER);
     }

@@ -581,7 +581,7 @@ unsafe fn get_distance_from_nearby_house(
         let tile = map.tile_xy(spiral.x, spiral.y);
         if crate::map_func::World::new(unsafe { &*s.shared }).is_tile_type(tile, TileType::MP_HOUSE)
         {
-            let mut house = (unsafe { &*leaves.houses }.house_type)(tile.base());
+            let mut house = crate::map_func::World::new(unsafe { &*s.shared }).get_house_type(tile);
             let hs = (s.search_spec)(house);
             // must be one from a grf file
             // Always ignore origin house
@@ -794,7 +794,7 @@ pub(crate) unsafe fn house_get_variable(
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let nearby_house_id = (unsafe { &*l.houses }.house_type)(testtile.base());
+            let nearby_house_id = World::new(shared).get_house_type(testtile);
             let hs = (s.nearby_spec)(nearby_house_id);
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
@@ -828,7 +828,7 @@ pub(crate) unsafe fn house_get_variable(
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let house = (unsafe { &*l.houses }.house_type)(testtile.base());
+            let house = World::new(shared).get_house_type(testtile);
             if house < NEW_HOUSE_OFFSET {
                 0
             } else {

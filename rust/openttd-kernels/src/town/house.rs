@@ -170,7 +170,6 @@ pub struct HouseServices {
     pub entry: extern "C" fn(u32) -> HouseEntry,
     pub extra_flags: extern "C" fn(*const crate::house::HouseSpec) -> u8,
     pub loop_tile: extern "C" fn(u32) -> HouseLoopTile,
-    pub house_type: extern "C" fn(u32) -> u16,
     pub completed: extern "C" fn(u32) -> bool,
     pub protected: extern "C" fn(u32) -> bool,
     pub lift: extern "C" fn(u32) -> HouseLift,
@@ -178,7 +177,6 @@ pub struct HouseServices {
     pub cache: extern "C" fn(u32) -> HouseCache,
     pub age: extern "C" fn(u32) -> HouseAge,
     pub processing: extern "C" fn(u32) -> u8,
-    pub clean_type: extern "C" fn(u32) -> u16,
     pub town: extern "C" fn(u32) -> TownRef,
     pub loop_spec: extern "C" fn(u16) -> HouseLoopSpec,
     pub animation_spec: extern "C" fn(u16) -> HouseAnimationSpec,
@@ -191,13 +189,11 @@ pub struct HouseServices {
     pub reset_age: extern "C" fn(u32),
     pub set_age: extern "C" fn(u32, u8),
     pub set_lift_destination: extern "C" fn(u32, u8),
-    pub set_lift_position: extern "C" fn(u32, u8),
     pub halt_lift: extern "C" fn(u32),
     pub dec_processing: extern "C" fn(u32),
     pub set_processing: extern "C" fn(u32, u8),
     pub set_random_bits: extern "C" fn(u32, u8),
     pub set_random_triggers: extern "C" fn(u32, u8),
-    pub set_type: extern "C" fn(u32, u16),
 
     pub cargo_file: extern "C" fn(u16) -> *const std::ffi::c_void,
     pub convert_8bit: extern "C" fn(u16, u16, u16) -> bool,
@@ -336,10 +332,6 @@ impl<'a> House<'a> {
     /// `HouseSpec::Get(house)->callback_mask`.
     fn callback_mask(&self, house: HouseID) -> HouseCallbackMasks {
         HouseCallbackMasks::from_base((self.l.house_callbacks)(house))
-    }
-    /// `GetHouseType`.
-    fn get_house_type(&self, tile: TileIndex) -> HouseID {
-        (self.h.house_type)(tile.base())
     }
     /// `IsTileType(tile, MP_HOUSE)`.
     fn is_house_tile(&self, tile: TileIndex) -> bool {
@@ -515,7 +507,7 @@ impl<'a> House<'a> {
         sync: bool,
         random_bits: u16,
     ) {
-        let house = self.get_house_type(tile);
+        let house = crate::map_func::World::new(self.s).get_house_type(tile);
         let spec = (self.h.animation_spec)(house);
         // Check whether the matching trigger is enabled.
         if HouseCallbackMasks::from_base(spec.callbacks)
@@ -552,7 +544,7 @@ impl<'a> House<'a> {
         // We can't trigger a non-existent building...
         native_assert!(self.is_house_tile(tile));
 
-        let hid = self.get_house_type(tile);
+        let hid = crate::map_func::World::new(self.s).get_house_type(tile);
         let hs = crate::house::HouseSpec::get(self.s, hid);
         if !(self.s.specs().house().standard().has_sprite_groups)(hs) {
             return;
@@ -647,7 +639,7 @@ impl<'a> House<'a> {
         // Check callback 21, which determines if a house should be destroyed.
         if HouseCallbackMasks::from_base(hs.callbacks).test(HouseCallbackMask::Destruction) {
             let callback = CallbackID::CBID_HOUSE_DESTRUCTION;
-            let house = self.get_house_type(tile);
+            let house = crate::map_func::World::new(self.s).get_house_type(tile);
             // SAFETY: Live town; the destruction command follows resolution.
             let callback_res = unsafe {
                 super::resolver::get_house_callback(callback, 0, 0, house, town.shell, tile, false)
@@ -952,7 +944,10 @@ impl<'a> House<'a> {
     }
     /// `AnimateNewHouseTile` (`newgrf_house.cpp`).
     fn animate_new_house_tile(&self, tile: TileIndex) {
-        let hs = HouseSpec::get(self.s, self.get_house_type(tile));
+        let hs = HouseSpec::get(
+            self.s,
+            crate::map_func::World::new(self.s).get_house_type(tile),
+        );
         if hs.is_null() {
             return;
         }
@@ -969,7 +964,7 @@ impl<'a> House<'a> {
     /// `AnimateTile_Town`: animate a tile for a town. Only certain houses can be
     /// animated; the `NewGRF` house animation (`AnimationBase`) supersedes builtin lifts.
     fn animate_tile_town(&self, tile: TileIndex) {
-        let house = self.get_house_type(tile);
+        let house = crate::map_func::World::new(self.s).get_house_type(tile);
         if house >= NEW_HOUSE_OFFSET {
             self.animate_new_house_tile(tile);
             return;
@@ -1005,7 +1000,7 @@ impl<'a> House<'a> {
         let mut pos = i32::from(lift.position);
         let dest = i32::from(lift.destination) * 6;
         pos += if pos < dest { 1 } else { -1 };
-        (self.h.set_lift_position)(tile.base(), pos as u8);
+        crate::map_func::World::new(self.s).set_lift_position(tile, pos as u8);
         if pos == dest {
             witness::hit(W_LIFT_STOP);
             (self.h.halt_lift)(tile.base());
@@ -1091,7 +1086,7 @@ impl<'a> House<'a> {
     /// `GetFoundation_Town`: get the foundation for a house. This is a tile
     /// callback routine.
     fn get_foundation_town(&self, tile: TileIndex, tileh: Slope) -> Foundation {
-        let hid = self.get_house_type(tile);
+        let hid = crate::map_func::World::new(self.s).get_house_type(tile);
 
         /* For NewGRF house tiles we might not be drawing a foundation. We need to
          * account for this, as other structures should
@@ -1130,7 +1125,7 @@ impl<'a> House<'a> {
         tileh_new: Slope,
     ) {
         if (self.s.autoslope)() {
-            let mut house = self.get_house_type(tile);
+            let mut house = crate::map_func::World::new(self.s).get_house_type(tile);
             // Modifies house to the ID of the north tile.
             self.get_house_north_part(&mut house);
             // Here we differ from TTDP by checking BuildingFlag::NotSloped.
@@ -1141,7 +1136,7 @@ impl<'a> House<'a> {
             {
                 let mut allow_terraform = true;
                 // Call the autosloping callback per tile, not for the whole building at once.
-                let house = self.get_house_type(tile);
+                let house = crate::map_func::World::new(self.s).get_house_type(tile);
                 if self.callback_mask(house).test(HouseCallbackMask::Autoslope) {
                     let callback = CallbackID::CBID_HOUSE_AUTOSLOPE;
                     let town = (self.h.town)(tile.base());
@@ -1270,7 +1265,7 @@ impl<'a> House<'a> {
                         self.clear_town_house(
                             (self.h.town)(subtile.base()),
                             subtile,
-                            self.get_house_type(subtile),
+                            crate::map_func::World::new(self.s).get_house_type(subtile),
                         );
                     }
                 }
@@ -1457,7 +1452,7 @@ impl<'a> House<'a> {
         tile: TileIndex,
         trigger_cargoes: CargoTypes,
     ) {
-        let mut id = self.get_house_type(tile);
+        let mut id = crate::map_func::World::new(self.s).get_house_type(tile);
         let trigger_cargoes = CargoTypes::from_base(trigger_cargoes.base() & (self.h.watched)(id));
         // None of the trigger cargoes is watched?
         if trigger_cargoes.base() == 0 {
@@ -1478,7 +1473,10 @@ impl<'a> House<'a> {
             let cb_info = u32::from(r) << 16 | u32::from(y) << 8 | u32::from(x);
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_WATCHED_CARGO_ACCEPTED,
-                HouseSpec::get(self.s, self.get_house_type(part)),
+                HouseSpec::get(
+                    self.s,
+                    crate::map_func::World::new(self.s).get_house_type(part),
+                ),
                 town.shell,
                 part,
                 0,
@@ -1569,7 +1567,9 @@ impl<'a> House<'a> {
     }
     /// `IsTileType(tile, MP_HOUSE) && GetCleanHouseType(tile) == house_type`.
     fn is_house_part(&self, tile: TileIndex, house_type: u32) -> bool {
-        self.is_house_tile(tile) && u32::from((self.h.clean_type)(tile.base())) == house_type
+        self.is_house_tile(tile)
+            && u32::from(crate::map_func::World::new(self.s).get_clean_house_type(tile))
+                == house_type
     }
     /// `UpdateHousesAndTowns`: check the `HouseID`s and update the town population, the
     /// number of houses per town, the town radius and the max passengers of the town.
@@ -1578,11 +1578,11 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            let house_id = (self.h.clean_type)(t.base());
+            let house_id = crate::map_func::World::new(self.s).get_clean_house_type(t);
             if !(self.l.house_availability)(house_id).enabled && house_id >= NEW_HOUSE_OFFSET {
                 // The specs for this type of house are not available any more, so
                 // replace it with the substitute original house type.
-                (self.h.set_type)(t.base(), unsafe {
+                crate::map_func::World::new(self.s).set_house_type(t, unsafe {
                     (*crate::override_manager::house_mngr()).get_substitute_id(house_id)
                 });
             }
@@ -1592,7 +1592,7 @@ impl<'a> House<'a> {
             if !self.is_house_tile(t) {
                 continue;
             }
-            let mut house_type = (self.h.clean_type)(t.base());
+            let mut house_type = crate::map_func::World::new(self.s).get_clean_house_type(t);
             // Modifies 'house_type'!
             let north_tile = t + self.get_house_north_part(&mut house_type);
             let id = u32::from(house_type);
@@ -1635,7 +1635,7 @@ pub(super) fn trigger_house_animation_construction_stage_changed(
     let engine = house(leaves, services);
     // The original reads GetHouseType after construction for each part: the
     // stored ID can have a NewGRF override, including on CmdPlaceHouse.
-    let house_id = engine.get_house_type(tile);
+    let house_id = crate::map_func::World::new(engine.s).get_house_type(tile);
     engine.trigger_house_animation_construction_stage_changed(town, tile, house_id, true);
 }
 
@@ -1883,7 +1883,6 @@ crate::abi::layouts! {
         entry,
         extra_flags,
         loop_tile,
-        house_type,
         completed,
         protected => is_protected,
         lift,
@@ -1891,7 +1890,6 @@ crate::abi::layouts! {
         cache,
         age,
         processing,
-        clean_type,
         town,
         loop_spec,
         animation_spec,
@@ -1904,13 +1902,11 @@ crate::abi::layouts! {
         reset_age,
         set_age,
         set_lift_destination,
-        set_lift_position,
         halt_lift,
         dec_processing,
         set_processing,
         set_random_bits,
         set_random_triggers,
-        set_type,
         cargo_file,
         convert_8bit,
 
