@@ -3855,6 +3855,11 @@ class InputViewportTests(unittest.TestCase):
             short.write_bytes(self.old_save(6, view16, True, kinds))
             with self.assertRaisesRegex(RuntimeError, "short-view.sav: error"):
                 savegame.viewport_input(short, root / "copy.sav", (640, 480))
+            # From SLV_6 a save holds MAPS; one without it is refused.
+            no_maps = root / "no-maps.sav"
+            no_maps.write_bytes(self.old_save(18, view32, False, kinds))
+            with self.assertRaisesRegex(RuntimeError, "no-maps.sav: KeyError"):
+                savegame.viewport_input(no_maps, root / "copy.sav", (640, 480))
             # A viewport off an old map is refused rather than copied.
             off_map = root / "off-map.sav"
             off_map.write_bytes(

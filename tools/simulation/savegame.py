@@ -572,8 +572,8 @@ ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom 
 def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
     """VIEW and MAPS rows of a save from before table chunks (295), whose VIEW
     and MAPS are untabled (`_view_desc` and `_map_desc` at that version). Before
-    `SLV_6` VIEW's x and y are 16-bit, and a save without MAPS (before `SLV_6`'s
-    variable map sizes) has the old fixed 256 by 256 map. PATS there is
+    `SLV_6` VIEW's x and y are 16-bit, and the map has the old fixed 256 by 256 size
+    with no MAPS chunk. PATS there is
     positional, so `freeform_edges` is taken as on: its box is the smaller one,
     inside the other, and the viewport is copied only from a table save."""
 
@@ -584,9 +584,9 @@ def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
 
     # SLV_6 widened VIEW's x and y from 16 to 32 bits.
     x, y, zoom = struct.unpack(">hhB" if version < 6 else ">iiB", body("VIEW"))
-    dim_x, dim_y = (
-        struct.unpack(">II", body("MAPS")) if "MAPS" in chunks else (256, 256)
-    )
+    # Before SLV_6 every map is 256 by 256 and no save holds MAPS; a later save without
+    # it is refused.
+    dim_x, dim_y = (256, 256) if version < 6 else struct.unpack(">II", body("MAPS"))
     return [
         {"x": x, "y": y, "zoom": zoom},
         {"dim_x": dim_x, "dim_y": dim_y},
