@@ -357,10 +357,32 @@ def tto() -> OldSave:
     row(118, [Tile(kind=MP_STATION, m2=2, m5=m5) for m5 in (0x4B, 0x51)])
     row(120, [Tile(kind=MP_WATER, m1=OWNER_WATER, m2=3)])
     industry(save, 0, tile_index(100, 122), 0)
-    row(122, [Tile(kind=MP_INDUSTRY, m5=m5) for m5 in (0x24, 0x25, 0x27, 0x28, 0x2B, 0x2C, 0x01)])
+    row(
+        122,
+        [
+            Tile(kind=MP_INDUSTRY, m5=m5)
+            for m5 in (0x24, 0x25, 0x27, 0x28, 0x2B, 0x2C, 0x01)
+        ],
+    )
     # Two tunnels, rail and monorail, each with its far end three tiles on.
-    row(124, [Tile(kind=MP_TUNNELBRIDGE, m5=0x02), Tile(), Tile(), Tile(kind=MP_TUNNELBRIDGE, m5=0x00)])
-    row(126, [Tile(kind=MP_TUNNELBRIDGE, m5=0x0A), Tile(), Tile(), Tile(kind=MP_TUNNELBRIDGE, m5=0x08)])
+    row(
+        124,
+        [
+            Tile(kind=MP_TUNNELBRIDGE, m5=0x02),
+            Tile(),
+            Tile(),
+            Tile(kind=MP_TUNNELBRIDGE, m5=0x00),
+        ],
+    )
+    row(
+        126,
+        [
+            Tile(kind=MP_TUNNELBRIDGE, m5=0x0A),
+            Tile(),
+            Tile(),
+            Tile(kind=MP_TUNNELBRIDGE, m5=0x08),
+        ],
+    )
     # Rail, road over water and monorail over monorail bridges: head, middle, head.
     row(128, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x80, 0xC0, 0xA0)])
     row(

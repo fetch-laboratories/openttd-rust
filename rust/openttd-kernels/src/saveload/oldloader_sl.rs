@@ -204,7 +204,11 @@ fn convert_tto_tunnelbridge(w: &World<'_>, tile: TileIndex) {
         // tunnel entrance/exit
         let _ = m.set_m2(tile, 0);
         let _ = m.set_m3(tile, u8::from(has_bit(byte(m.m5(tile)), 3))); // monorail
-        let mask = if has_bit(byte(m.m5(tile)), 3) { 0x03 } else { 0x07 };
+        let mask = if has_bit(byte(m.m5(tile)), 3) {
+            0x03
+        } else {
+            0x07
+        };
         let _ = m.set_m5(tile, byte(m.m5(tile)) & mask); // direction, transport type (== 0 for rail)
     }
 }
@@ -340,7 +344,10 @@ fn read_ttdpatch_flags(ls: State) {
      * bump the assert value so it doesn't!
      * (1 multiplier == 850 vehicles
      * 1 vehicle   == 128 bytes */
-    #[allow(clippy::cast_sign_loss, reason = "the uint value takes the int expression")]
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "the uint value takes the int expression"
+    )]
     ls.set_bump_assert_value(((i32::from(ls.vehicle_multiplier()) - 1) * 850 * 128) as u32);
 
     /* The first 17 bytes are used by TTDP1, which translates to the first 9 m3s and first 8 m4s. */

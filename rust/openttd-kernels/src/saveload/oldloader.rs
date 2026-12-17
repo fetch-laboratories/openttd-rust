@@ -191,7 +191,10 @@ crate::abi::shared_records! {
     }
 }
 
-#[allow(unsafe_code, reason = "C runtime bindings for the native facade's file")]
+#[allow(
+    unsafe_code,
+    reason = "C runtime bindings for the native facade's file"
+)]
 unsafe extern "C" {
     fn fread(buffer: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
     fn ftell(file: *mut c_void) -> c_long;
@@ -206,7 +209,10 @@ unsafe extern "C" {
 const SEEK_SET: c_int = 0;
 
 /// `fread(buffer, 1, length, file)`.
-#[allow(unsafe_code, reason = "a C runtime call on the native facade's open file")]
+#[allow(
+    unsafe_code,
+    reason = "a C runtime call on the native facade's open file"
+)]
 fn read_file(file: *mut c_void, buffer: *mut u8, length: usize) -> usize {
     // SAFETY: `file` is the open `FILE *` of the native facade, and `buffer` holds `length`
     // writable bytes that no reference covers.
@@ -214,14 +220,20 @@ fn read_file(file: *mut c_void, buffer: *mut u8, length: usize) -> usize {
 }
 
 /// `ftell(file)`.
-#[allow(unsafe_code, reason = "a C runtime call on the native facade's open file")]
+#[allow(
+    unsafe_code,
+    reason = "a C runtime call on the native facade's open file"
+)]
 fn tell_file(file: *mut c_void) -> c_long {
     // SAFETY: `file` is the open `FILE *` of the native facade.
     unsafe { ftell(file) }
 }
 
 /// `fseek(file, offset, SEEK_SET)`, through `_fseeki64` where `stdafx.h` redefines it.
-#[allow(unsafe_code, reason = "a C runtime call on the native facade's open file")]
+#[allow(
+    unsafe_code,
+    reason = "a C runtime call on the native facade's open file"
+)]
 fn seek_file(file: *mut c_void, offset: c_long) -> c_int {
     // SAFETY: `file` is the open `FILE *` of the native facade.
     #[cfg(not(all(windows, target_pointer_width = "64")))]
@@ -342,8 +354,8 @@ impl State {
                     clippy::cast_possible_wrap,
                     reason = "static_cast<int> of fread's size_t count"
                 )]
-                let count = read_file((*ls).file, (&raw mut (*ls).buffer).cast(), BUFFER_SIZE)
-                    as c_int;
+                let count =
+                    read_file((*ls).file, (&raw mut (*ls).buffer).cast(), BUFFER_SIZE) as c_int;
 
                 /* We tried to read, but there is nothing in the file anymore.. */
                 if count == 0 {
@@ -536,8 +548,8 @@ pub(crate) fn load_chunk(
                     }
 
                     OldChunkType::OC_ASSERT => {
-                        let expected = (chunk.ptr as usize)
-                            .wrapping_add(ls.bump_assert_value() as usize);
+                        let expected =
+                            (chunk.ptr as usize).wrapping_add(ls.bump_assert_value() as usize);
                         debug!(
                             oldloader,
                             4,
@@ -573,9 +585,15 @@ fn verify_old_name_checksum(title: &[c_char], len: usize) -> bool {
 
     sum ^= 0xAAAA; // computed checksum
 
-    #[allow(clippy::cast_sign_loss, reason = "the uint16_t sum2 takes the promoted char")]
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "the uint16_t sum2 takes the promoted char"
+    )]
     let mut sum2 = i32::from(title[len - HEADER_CHECKSUM_SIZE]) as u16; // checksum in file
-    #[allow(clippy::cast_sign_loss, reason = "SB of the uint16_t takes the promoted char")]
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "SB of the uint16_t takes the promoted char"
+    )]
     crate::bitmath_func::sb_u16(
         &mut sum2,
         8,
