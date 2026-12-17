@@ -577,11 +577,12 @@ unsafe fn get_distance_from_nearby_house(
         map.size_x(),
         size_y,
     );
+    // The search's calls read specs and the map; none allocates the map or yields.
+    let world = crate::map_func::World::new(unsafe { &*s.shared });
     while !spiral.is_end() {
         let tile = map.tile_xy(spiral.x, spiral.y);
-        if crate::map_func::World::new(unsafe { &*s.shared }).is_tile_type(tile, TileType::MP_HOUSE)
-        {
-            let mut house = crate::map_func::World::new(unsafe { &*s.shared }).get_house_type(tile);
+        if world.is_tile_type(tile, TileType::MP_HOUSE) {
+            let mut house = world.get_house_type(tile);
             let hs = (s.search_spec)(house);
             // must be one from a grf file
             // Always ignore origin house
@@ -784,17 +785,12 @@ pub(crate) unsafe fn house_get_variable(
         },
         // Class and ID of nearby house tile.
         0x66 => {
-            let testtile = get_nearby_tile(
-                &World::new(shared),
-                parameter as u8,
-                tile,
-                true,
-                Axis::INVALID_AXIS,
-            );
+            let world = World::new(shared);
+            let testtile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let nearby_house_id = World::new(shared).get_house_type(testtile);
+            let nearby_house_id = world.get_house_type(testtile);
             let hs = (s.nearby_spec)(nearby_house_id);
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
@@ -818,17 +814,12 @@ pub(crate) unsafe fn house_get_variable(
         }
         // GRFID of nearby house tile.
         0x67 => {
-            let testtile = get_nearby_tile(
-                &World::new(shared),
-                parameter as u8,
-                tile,
-                true,
-                Axis::INVALID_AXIS,
-            );
+            let world = World::new(shared);
+            let testtile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let house = World::new(shared).get_house_type(testtile);
+            let house = world.get_house_type(testtile);
             if house < NEW_HOUSE_OFFSET {
                 0
             } else {
