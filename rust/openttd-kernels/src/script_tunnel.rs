@@ -317,7 +317,7 @@ mod tests {
                 plan.packed(),
                 packed(&tunnel(TransportType::TRANSPORT_RAIL))
             );
-            assert!(callback_values().is_empty());
+            assert_eq!(callback_values(), []);
         });
     }
 }

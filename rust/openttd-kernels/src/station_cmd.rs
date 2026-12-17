@@ -6558,7 +6558,7 @@ mod packing_tests {
         // CmdBuildRailStation(flags, TileIndex tile_org, RailType rt, Axis axis, uint8_t numtracks, uint8_t plat_len, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
         assert_eq!(
             packed(&CmdBuildRailStation {
-                tile_org: TileIndex::from_base(0x14131211),
+                tile_org: TileIndex::from_base(0x1413_1211),
                 rt: crate::rail_type::RailType::from_underlying(0x15),
                 axis: crate::direction_type::Axis::from_underlying(0x16),
                 numtracks: 0x17,
@@ -6576,7 +6576,7 @@ mod packing_tests {
         // CmdBuildRoadStop(flags, TileIndex tile, uint8_t width, uint8_t length, RoadStopType stop_type, bool is_drive_through, DiagDirection ddir, RoadType rt, RoadStopClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
         assert_eq!(
             packed(&CmdBuildRoadStop {
-                tile: TileIndex::from_base(0x23222120),
+                tile: TileIndex::from_base(0x2322_2120),
                 width: 0x24,
                 length: 0x25,
                 stop_type: crate::station_type::RoadStopType::from_underlying(0x26),
@@ -6596,7 +6596,7 @@ mod packing_tests {
         // CmdRemoveRoadStop(flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
         assert_eq!(
             packed(&CmdRemoveRoadStop {
-                tile: TileIndex::from_base(0x34333231),
+                tile: TileIndex::from_base(0x3433_3231),
                 width: 0x35,
                 height: 0x36,
                 stop_type: crate::station_type::RoadStopType::from_underlying(0x37),
@@ -6607,7 +6607,7 @@ mod packing_tests {
         // CmdBuildDock(flags, TileIndex tile, StationID station_to_join, bool adjacent)
         assert_eq!(
             packed(&CmdBuildDock {
-                tile: TileIndex::from_base(0x3C3B3A39),
+                tile: TileIndex::from_base(0x3C3B_3A39),
                 station_to_join: crate::station_type::StationID::from_base(0x3E3D),
                 adjacent: false,
             }),
@@ -6616,8 +6616,8 @@ mod packing_tests {
         // CmdRemoveFromRailStation(flags, TileIndex start, TileIndex end, bool keep_rail)
         assert_eq!(
             packed(&CmdRemoveFromRailStation {
-                start: TileIndex::from_base(0x43424140),
-                end: TileIndex::from_base(0x47464544),
+                start: TileIndex::from_base(0x4342_4140),
+                end: TileIndex::from_base(0x4746_4544),
                 keep_rail: true,
             }),
             [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x01]
@@ -6625,8 +6625,8 @@ mod packing_tests {
         // CmdRemoveFromRailWaypoint(flags, TileIndex start, TileIndex end, bool keep_rail)
         assert_eq!(
             packed(&CmdRemoveFromRailWaypoint {
-                start: TileIndex::from_base(0x4C4B4A49),
-                end: TileIndex::from_base(0x504F4E4D),
+                start: TileIndex::from_base(0x4C4B_4A49),
+                end: TileIndex::from_base(0x504F_4E4D),
                 keep_rail: false,
             }),
             [0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x00]

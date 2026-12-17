@@ -3626,7 +3626,7 @@ mod packing_tests {
         // CmdBuildTrainDepot(flags, TileIndex tile, RailType railtype, DiagDirection dir)
         assert_eq!(
             packed(&CmdBuildTrainDepot {
-                tile: TileIndex::from_base(0x14131211),
+                tile: TileIndex::from_base(0x1413_1211),
                 railtype: crate::rail_type::RailType::from_underlying(0x15),
                 dir: crate::direction_type::DiagDirection::from_underlying(0x16),
             }),
@@ -3635,7 +3635,7 @@ mod packing_tests {
         // CmdBuildSingleSignal(flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
         assert_eq!(
             packed(&CmdBuildSingleSignal {
-                tile: TileIndex::from_base(0x1A191817),
+                tile: TileIndex::from_base(0x1A19_1817),
                 track: crate::track_type::Track::from_underlying(0x1B),
                 sigtype: crate::signal_type::SignalType::from_underlying(0x1C),
                 sigvar: crate::signal_type::SignalVariant::from_underlying(0x1D),
@@ -3654,7 +3654,7 @@ mod packing_tests {
         // CmdRemoveSingleSignal(flags, TileIndex tile, Track track)
         assert_eq!(
             packed(&CmdRemoveSingleSignal {
-                tile: TileIndex::from_base(0x28272625),
+                tile: TileIndex::from_base(0x2827_2625),
                 track: crate::track_type::Track::from_underlying(0x29),
             }),
             [0x25, 0x26, 0x27, 0x28, 0x29]
@@ -3662,8 +3662,8 @@ mod packing_tests {
         // CmdConvertRail(flags, TileIndex tile, TileIndex area_start, RailType totype, bool diagonal)
         assert_eq!(
             packed(&CmdConvertRail {
-                tile: TileIndex::from_base(0x2D2C2B2A),
-                area_start: TileIndex::from_base(0x31302F2E),
+                tile: TileIndex::from_base(0x2D2C_2B2A),
+                area_start: TileIndex::from_base(0x3130_2F2E),
                 totype: crate::rail_type::RailType::from_underlying(0x32),
                 diagonal: false,
             }),
@@ -3672,8 +3672,8 @@ mod packing_tests {
         // CmdBuildRailroadTrack(flags, TileIndex end_tile, TileIndex start_tile, RailType railtype, Track track, bool auto_remove_signals, bool fail_on_obstacle)
         assert_eq!(
             packed(&CmdBuildRailroadTrack {
-                end_tile: TileIndex::from_base(0x37363534),
-                start_tile: TileIndex::from_base(0x3B3A3938),
+                end_tile: TileIndex::from_base(0x3736_3534),
+                start_tile: TileIndex::from_base(0x3B3A_3938),
                 railtype: crate::rail_type::RailType::from_underlying(0x3C),
                 track: crate::track_type::Track::from_underlying(0x3D),
                 auto_remove_signals: true,
@@ -3686,8 +3686,8 @@ mod packing_tests {
         // CmdRemoveRailroadTrack(flags, TileIndex end_tile, TileIndex start_tile, Track track)
         assert_eq!(
             packed(&CmdRemoveRailroadTrack {
-                end_tile: TileIndex::from_base(0x43424140),
-                start_tile: TileIndex::from_base(0x47464544),
+                end_tile: TileIndex::from_base(0x4342_4140),
+                start_tile: TileIndex::from_base(0x4746_4544),
                 track: crate::track_type::Track::from_underlying(0x48),
             }),
             [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48]

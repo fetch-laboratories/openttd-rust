@@ -2313,10 +2313,10 @@ mod packing_tests {
         // CmdBuildBridge(flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type), BridgeType being uint
         assert_eq!(
             packed(&CmdBuildBridge {
-                tile_end: TileIndex::from_base(0x14131211),
-                tile_start: TileIndex::from_base(0x18171615),
+                tile_end: TileIndex::from_base(0x1413_1211),
+                tile_start: TileIndex::from_base(0x1817_1615),
                 transport_type: crate::transport_type::TransportType::from_underlying(0x19),
-                bridge_type: 0x1D1C1B1A,
+                bridge_type: 0x1D1C_1B1A,
                 road_rail_type: 0x1E,
             }),
             [
@@ -2326,7 +2326,7 @@ mod packing_tests {
         // CmdBuildTunnel(flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type)
         assert_eq!(
             packed(&CmdBuildTunnel {
-                start_tile: TileIndex::from_base(0x2221201F),
+                start_tile: TileIndex::from_base(0x2221_201F),
                 transport_type: crate::transport_type::TransportType::from_underlying(0x23),
                 road_rail_type: 0x24,
             }),

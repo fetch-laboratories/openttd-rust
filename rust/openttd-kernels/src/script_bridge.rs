@@ -440,6 +440,10 @@ mod tests {
     /// end head with the second piece as its continuation, and the second plans the road
     /// before the bridge's start head with none.
     #[test]
+    #[allow(
+        clippy::used_underscore_items,
+        reason = "the original's `_BuildBridgeRoad1` and `_BuildBridgeRoad2`"
+    )]
     fn road_bridges_take_the_continuations_and_set_both_variables() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let fixture = Fixture::new();
@@ -509,7 +513,7 @@ mod tests {
                 assert!(build_bridge(&w, vehicle_type, 7, START, END, &mut plan));
                 assert!(!plan.use_callback);
                 assert_eq!(plan.packed(), packed(&bridge(transport_type, 0)));
-                assert!(callback_values().is_empty());
+                assert_eq!(callback_values(), []);
             });
         }
     }

@@ -15,12 +15,6 @@ impl Destination for Vec<u8> {
     }
 }
 
-impl<D: Destination> Destination for &mut D {
-    fn append(&mut self, bytes: &[u8]) {
-        (**self).append(bytes);
-    }
-}
-
 /// `EndianBufferWriter<Tcont>`: endian-aware buffer adapter that always writes values in little
 /// endian order.
 pub(crate) struct EndianBufferWriter<D: Destination = Vec<u8>> {

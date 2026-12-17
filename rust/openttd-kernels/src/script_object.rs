@@ -54,7 +54,7 @@ pub(crate) trait PackCommand {
     fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
 }
 
-impl Destination for CommandPlan {
+impl Destination for &mut CommandPlan {
     #[allow(
         clippy::cast_possible_truncation,
         reason = "the size is at most COMMAND_PLAN_CAPACITY"

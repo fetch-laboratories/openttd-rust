@@ -663,7 +663,8 @@ pub(crate) fn get_build_cost(shared: &crate::services::Services, build_type: Bui
 /// `ScriptTile::GetCargoAcceptance`: check how much cargo this tile accepts.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "GetCargoAcceptance passes SQInteger extents to GetAcceptanceAroundTiles' int parameters"
+    clippy::cast_possible_wrap,
+    reason = "GetCargoAcceptance passes SQInteger extents and (int)CA_UNMODIFIED to GetAcceptanceAroundTiles' int parameters"
 )]
 pub(crate) fn get_cargo_acceptance(
     w: &World<'_>,
@@ -702,7 +703,8 @@ pub(crate) fn get_cargo_acceptance(
 /// cargo.
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "GetCargoProduction passes SQInteger extents to GetProductionAroundTiles' int parameters"
+    clippy::cast_possible_wrap,
+    reason = "GetCargoProduction passes SQInteger extents and (int)CA_UNMODIFIED to GetProductionAroundTiles' int parameters"
 )]
 pub(crate) fn get_cargo_production(
     w: &World<'_>,

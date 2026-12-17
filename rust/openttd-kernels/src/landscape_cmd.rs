@@ -1489,7 +1489,7 @@ mod packing_tests {
         // CmdTerraformLand(flags, TileIndex tile, Slope slope, bool dir_up)
         assert_eq!(
             packed(&CmdTerraformLand {
-                tile: TileIndex::from_base(0x14131211),
+                tile: TileIndex::from_base(0x1413_1211),
                 slope: crate::slope_type::Slope::from_underlying(0x15),
                 dir_up: true,
             }),
@@ -1498,8 +1498,8 @@ mod packing_tests {
         // CmdLevelLand(flags, TileIndex tile, TileIndex start_tile, bool diagonal, LevelMode lm)
         assert_eq!(
             packed(&CmdLevelLand {
-                tile: TileIndex::from_base(0x1A191817),
-                start_tile: TileIndex::from_base(0x1E1D1C1B),
+                tile: TileIndex::from_base(0x1A19_1817),
+                start_tile: TileIndex::from_base(0x1E1D_1C1B),
                 diagonal: false,
                 lm: crate::map_type::LevelMode::from_underlying(0x20),
             }),
@@ -1508,7 +1508,7 @@ mod packing_tests {
         // CmdLandscapeClear(flags, TileIndex tile)
         assert_eq!(
             packed(&CmdLandscapeClear {
-                tile: TileIndex::from_base(0x24232221),
+                tile: TileIndex::from_base(0x2423_2221),
             }),
             [0x21, 0x22, 0x23, 0x24]
         );

@@ -1174,7 +1174,7 @@ mod packing_tests {
         // CmdBuildRailWaypoint(flags, TileIndex start_tile, Axis axis, uint8_t width, uint8_t height, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
         assert_eq!(
             packed(&CmdBuildRailWaypoint {
-                start_tile: TileIndex::from_base(0x14131211),
+                start_tile: TileIndex::from_base(0x1413_1211),
                 axis: crate::direction_type::Axis::from_underlying(0x15),
                 width: 0x16,
                 height: 0x17,
@@ -1190,7 +1190,7 @@ mod packing_tests {
         // CmdBuildBuoy(flags, TileIndex tile)
         assert_eq!(
             packed(&CmdBuildBuoy {
-                tile: TileIndex::from_base(0x2221201F),
+                tile: TileIndex::from_base(0x2221_201F),
             }),
             [0x1F, 0x20, 0x21, 0x22]
         );

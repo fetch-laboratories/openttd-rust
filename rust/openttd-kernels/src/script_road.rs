@@ -833,10 +833,10 @@ pub(crate) fn _build_road_internal(
         return false;
     }
 
-    let axis = if m.tile_y(start) != m.tile_y(end) {
-        Axis::AXIS_Y
-    } else {
+    let axis = if m.tile_y(start) == m.tile_y(end) {
         Axis::AXIS_X
+    } else {
+        Axis::AXIS_Y
     };
     plan.write(&CmdBuildLongRoad {
         end_tile: end,
@@ -848,8 +848,9 @@ pub(crate) fn _build_road_internal(
         } else {
             DisallowedRoadDirections::DRD_NONE
         },
-        start_half: (start < end) == !full,
-        end_half: (start < end) != !full,
+        // The original's `(start < end) == !full` and `(start < end) != !full`.
+        start_half: (start < end) != full,
+        end_half: (start < end) == full,
         is_ai: true,
     });
     true
@@ -857,6 +858,10 @@ pub(crate) fn _build_road_internal(
 
 /// `ScriptRoad::BuildRoad`: builds a road from the center of tile start to the center of tile
 /// end.
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
 pub(crate) fn build_road(
     w: &World<'_>,
     start: TileIndex,
@@ -868,6 +873,10 @@ pub(crate) fn build_road(
 
 /// `ScriptRoad::BuildOneWayRoad`: builds a one-way road from the center of tile start to the
 /// center of tile end.
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
 pub(crate) fn build_one_way_road(
     w: &World<'_>,
     start: TileIndex,
@@ -882,6 +891,10 @@ pub(crate) fn build_one_way_road(
 
 /// `ScriptRoad::BuildRoadFull`: builds a road from the edge of tile start to the edge of tile
 /// end (both included).
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
 pub(crate) fn build_road_full(
     w: &World<'_>,
     start: TileIndex,
@@ -893,6 +906,10 @@ pub(crate) fn build_road_full(
 
 /// `ScriptRoad::BuildOneWayRoadFull`: builds a one-way road from the edge of tile start to the
 /// edge of tile end (both included).
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadInternal`"
+)]
 pub(crate) fn build_one_way_road_full(
     w: &World<'_>,
     start: TileIndex,
@@ -1026,6 +1043,10 @@ pub(crate) fn _build_road_station_internal(
 }
 
 /// `ScriptRoad::BuildRoadStation`: builds a road bus or truck station.
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadStationInternal`"
+)]
 pub(crate) fn build_road_station(
     w: &World<'_>,
     tile: TileIndex,
@@ -1039,6 +1060,10 @@ pub(crate) fn build_road_station(
 
 /// `ScriptRoad::BuildDriveThroughRoadStation`: builds a drive-through road bus or truck
 /// station.
+#[allow(
+    clippy::used_underscore_items,
+    reason = "the original's `_BuildRoadStationInternal`"
+)]
 pub(crate) fn build_drive_through_road_station(
     w: &World<'_>,
     tile: TileIndex,
@@ -1081,10 +1106,10 @@ pub(crate) fn remove_road(
         end_tile: end,
         start_tile: start,
         rt: script_host::get_road_type(),
-        axis: if m.tile_y(start) != m.tile_y(end) {
-            Axis::AXIS_Y
-        } else {
+        axis: if m.tile_y(start) == m.tile_y(end) {
             Axis::AXIS_X
+        } else {
+            Axis::AXIS_Y
         },
         start_half: start < end,
         end_half: start >= end,
@@ -1123,10 +1148,10 @@ pub(crate) fn remove_road_full(
         end_tile: end,
         start_tile: start,
         rt: script_host::get_road_type(),
-        axis: if m.tile_y(start) != m.tile_y(end) {
-            Axis::AXIS_Y
-        } else {
+        axis: if m.tile_y(start) == m.tile_y(end) {
             Axis::AXIS_X
+        } else {
+            Axis::AXIS_Y
         },
         start_half: start >= end,
         end_half: start < end,

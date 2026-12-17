@@ -525,6 +525,10 @@ pub(crate) struct BuildNewGRFRailStation {
     clippy::cast_sign_loss,
     reason = "BuildNewGRFRailStation passes SQInteger counts and its std::min station size to uint8_t parameters"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one original body, `ScriptRail::BuildNewGRFRailStation`"
+)]
 pub(crate) fn build_new_grf_rail_station(
     w: &World<'_>,
     args: &BuildNewGRFRailStation,

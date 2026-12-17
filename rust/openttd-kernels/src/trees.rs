@@ -2878,8 +2878,8 @@ mod packing_tests {
         // CmdPlantTree(flags, TileIndex tile, TileIndex start_tile, uint8_t tree_to_plant, bool diagonal)
         assert_eq!(
             packed(&PlantTreeArgs {
-                tile: 0x14131211,
-                start_tile: 0x18171615,
+                tile: 0x1413_1211,
+                start_tile: 0x1817_1615,
                 tree_to_plant: 0x19,
                 diagonal: true,
             }),

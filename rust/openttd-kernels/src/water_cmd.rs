@@ -1292,7 +1292,7 @@ mod packing_tests {
         // CmdBuildShipDepot(flags, TileIndex tile, Axis axis)
         assert_eq!(
             packed(&CmdBuildShipDepot {
-                tile: TileIndex::from_base(0x14131211),
+                tile: TileIndex::from_base(0x1413_1211),
                 axis: crate::direction_type::Axis::from_underlying(0x15),
             }),
             [0x11, 0x12, 0x13, 0x14, 0x15]
@@ -1300,15 +1300,15 @@ mod packing_tests {
         // CmdBuildLock(flags, TileIndex tile)
         assert_eq!(
             packed(&CmdBuildLock {
-                tile: TileIndex::from_base(0x19181716),
+                tile: TileIndex::from_base(0x1918_1716),
             }),
             [0x16, 0x17, 0x18, 0x19]
         );
         // CmdBuildCanal(flags, TileIndex tile, TileIndex start_tile, WaterClass wc, bool diagonal)
         assert_eq!(
             packed(&CmdBuildCanal {
-                tile: TileIndex::from_base(0x1D1C1B1A),
-                start_tile: TileIndex::from_base(0x21201F1E),
+                tile: TileIndex::from_base(0x1D1C_1B1A),
+                start_tile: TileIndex::from_base(0x2120_1F1E),
                 wc: crate::water_map::WaterClass::from_underlying(0x22),
                 diagonal: false,
             }),

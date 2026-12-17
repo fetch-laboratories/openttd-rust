@@ -3305,7 +3305,7 @@ mod packing_tests {
         // CmdBuildRoad(flags, TileIndex tile, RoadBits pieces, RoadType rt, DisallowedRoadDirections toggle_drd, TownID town_id)
         assert_eq!(
             packed(&CmdBuildRoad {
-                tile: TileIndex::from_base(0x14131211),
+                tile: TileIndex::from_base(0x1413_1211),
                 pieces: crate::road_type::RoadBits::from_underlying(0x15),
                 rt: crate::road_type::RoadType::from_underlying(0x16),
                 toggle_drd: crate::road_type::DisallowedRoadDirections::from_underlying(0x17),
@@ -3316,8 +3316,8 @@ mod packing_tests {
         // CmdBuildLongRoad(flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, DisallowedRoadDirections drd, bool start_half, bool end_half, bool is_ai)
         assert_eq!(
             packed(&CmdBuildLongRoad {
-                end_tile: TileIndex::from_base(0x1D1C1B1A),
-                start_tile: TileIndex::from_base(0x21201F1E),
+                end_tile: TileIndex::from_base(0x1D1C_1B1A),
+                start_tile: TileIndex::from_base(0x2120_1F1E),
                 rt: crate::road_type::RoadType::from_underlying(0x22),
                 axis: crate::direction_type::Axis::from_underlying(0x23),
                 drd: crate::road_type::DisallowedRoadDirections::from_underlying(0x24),
@@ -3332,8 +3332,8 @@ mod packing_tests {
         // CmdRemoveLongRoad(flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, bool start_half, bool end_half)
         assert_eq!(
             packed(&CmdRemoveLongRoad {
-                end_tile: TileIndex::from_base(0x2B2A2928),
-                start_tile: TileIndex::from_base(0x2F2E2D2C),
+                end_tile: TileIndex::from_base(0x2B2A_2928),
+                start_tile: TileIndex::from_base(0x2F2E_2D2C),
                 rt: crate::road_type::RoadType::from_underlying(0x30),
                 axis: crate::direction_type::Axis::from_underlying(0x31),
                 start_half: true,
@@ -3346,7 +3346,7 @@ mod packing_tests {
         // CmdBuildRoadDepot(flags, TileIndex tile, RoadType rt, DiagDirection dir)
         assert_eq!(
             packed(&CmdBuildRoadDepot {
-                tile: TileIndex::from_base(0x37363534),
+                tile: TileIndex::from_base(0x3736_3534),
                 rt: crate::road_type::RoadType::from_underlying(0x38),
                 dir: crate::direction_type::DiagDirection::from_underlying(0x39),
             }),
@@ -3355,8 +3355,8 @@ mod packing_tests {
         // CmdConvertRoad(flags, TileIndex tile, TileIndex area_start, RoadType to_type, bool diagonal)
         assert_eq!(
             packed(&CmdConvertRoad {
-                tile: TileIndex::from_base(0x3D3C3B3A),
-                area_start: TileIndex::from_base(0x41403F3E),
+                tile: TileIndex::from_base(0x3D3C_3B3A),
+                area_start: TileIndex::from_base(0x4140_3F3E),
                 to_type: crate::road_type::RoadType::from_underlying(0x42),
                 diagonal: false,
             }),
