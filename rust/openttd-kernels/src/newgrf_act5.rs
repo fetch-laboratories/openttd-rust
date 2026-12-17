@@ -65,15 +65,6 @@ crate::abi::shared_records! {
     }
 }
 
-impl Action5Type {
-    /// The name's bytes.
-    #[allow(unsafe_code, reason = "the table's static name literals")]
-    fn name(&self) -> &'static [u8] {
-        // SAFETY: Every name of the table is a static literal.
-        unsafe { self.name.bytes() }
-    }
-}
-
 /// One row of the table.
 const fn action5_type(
     block_type: Action5BlockType,
@@ -284,6 +275,13 @@ static ACTION5_TYPES: Action5Types = Action5Types([
     ),
 ]);
 
+/// The name of the table's row `r#type`, for error messages.
+#[allow(unsafe_code, reason = "the static table's name literals")]
+fn action5_name(r#type: usize) -> &'static [u8] {
+    // SAFETY: Every name of the static table is a static literal.
+    unsafe { ACTION5_TYPES.0[r#type].name.bytes() }
+}
+
 /// `GetAction5Types`: the list of all action 5 types, for C++'s sprite aligner, which reads
 /// the table in place. `count` receives the table's length.
 #[allow(unsafe_code, reason = "export")]
@@ -373,6 +371,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
     // SAFETY: The module's contract; each access to `_cur_gps` ends with its statement.
     if r#type == 0x0D
         && num == 10
+        // SAFETY: The module's contract; the access ends with its statement.
         && s.flags(unsafe { (*gps).grfconfig })
             .test(GRFConfigFlag::System)
     {
@@ -384,6 +383,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         );
         for sprite in MISSING_SHORE_SPRITES {
             // `nfo_line++`: the line before the increment.
+            // SAFETY: The module's contract; the access ends with its statement.
             let (file, nfo_line) = unsafe {
                 let nfo_line = (*gps).nfo_line;
                 (*gps).nfo_line = nfo_line.wrapping_add(1);
@@ -407,6 +407,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
             r#type,
             num
         );
+        // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*gps).skip_sprites = i32::from(num) };
         return Ok(());
     }
@@ -420,7 +421,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         grf_msg!(
             1,
             "GraphicsNew: {} (type 0x{:02X}) do not allow an <offset> field. Ignoring offset.",
-            Bytes(action5_type.name()),
+            Bytes(action5_name(usize::from(r#type))),
             r#type
         );
         offset = 0;
@@ -432,11 +433,12 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         grf_msg!(
             1,
             "GraphicsNew: {} (type 0x{:02X}) count must be at least {}. Only {} were specified. Skipping.",
-            Bytes(action5_type.name()),
+            Bytes(action5_name(usize::from(r#type))),
             r#type,
             action5_type.min_sprites,
             num
         );
+        // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*gps).skip_sprites = i32::from(num) };
         return Ok(());
     }
@@ -446,7 +448,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         &mut num,
         offset,
         i32::from(action5_type.max_sprites),
-        action5_type.name(),
+        action5_name(usize::from(r#type)),
     );
     let mut replace = action5_type
         .sprite_base
@@ -458,7 +460,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         "GraphicsNew: Replacing sprites {} to {} of {} (type 0x{:02X}) at SpriteID 0x{:04X}",
         offset,
         i32::from(offset) + i32::from(num) - 1,
-        Bytes(action5_type.name()),
+        Bytes(action5_name(usize::from(r#type))),
         r#type,
         replace
     );
@@ -484,6 +486,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         r#type == 0x09 && i32::from(offset) + i32::from(num) <= i32::from(ONEWAY_SLOPE_N_OFFSET);
 
     while num > 0 {
+        // SAFETY: The module's contract; the access ends with its statement.
         let (load_index, file, nfo_line) = unsafe {
             (*gps).nfo_line = (*gps).nfo_line.wrapping_add(1);
             let load_index = if replace == 0 {
@@ -511,6 +514,7 @@ pub(crate) fn graphics_new(s: &Services, buf: &mut ByteReader) -> Result<(), OTT
         num -= 1;
     }
 
+    // SAFETY: The module's contract; the access ends with its statement.
     unsafe { (*gps).skip_sprites = i32::from(skip_num) };
     Ok(())
 }
@@ -530,6 +534,7 @@ pub(crate) fn skip_act5(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal
     // SAFETY: The module's contract; each access ends with its statement.
     unsafe { (*gps).skip_sprites = skip_sprites };
 
+    // SAFETY: The module's contract; the access ends with its statement.
     grf_msg!(3, "SkipAct5: Skipping {} sprites", unsafe {
         (*gps).skip_sprites
     });

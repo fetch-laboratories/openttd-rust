@@ -31,7 +31,7 @@ extern "C" const Action5Type *openttd_rust_action5_types(size_t *count);
  */
 inline std::span<const Action5Type> GetAction5Types()
 {
-	size_t count;
+	size_t count = 0;
 	const Action5Type *types = openttd_rust_action5_types(&count);
 	return {types, count};
 }
