@@ -27,6 +27,7 @@
    "rust/expanded.rs | openttd_rust_script_rail_build_rail_track": 1,
    "rust/expanded.rs | openttd_rust_script_rail_build_rail_waypoint": 1,
    "rust/expanded.rs | openttd_rust_script_rail_convert_rail_type": 1,
+   "rust/expanded.rs | openttd_rust_script_rail_maintenance_cost_factor": 1,
    "rust/expanded.rs | openttd_rust_script_rail_remove_rail_station_tile_rectangle": 1,
    "rust/expanded.rs | openttd_rust_script_rail_remove_rail_track": 1,
    "rust/expanded.rs | openttd_rust_script_rail_remove_rail_waypoint_tile_rectangle": 1,
@@ -892,5 +893,17 @@
   "reason": "Splitting the body would separate preconditions and reads from their original order and observation points.",
   "retiring_owner": "Phase 6 (G6)",
   "retirement_condition": "When the native tail retires and the body is split with it."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_rail.rs | fn openttd_rust_script_rail_maintenance_cost_factor | allow unsafe_code",
+  "operation": "script_rail::openttd_rust_script_rail_maintenance_cost_factor",
+  "source_contract": "The native facade's typed export: the script host passes its live service table (script_object.rs's contract).",
+  "reason": "`#[unsafe(no_mangle)]` exports the body to the native script API facade, whose static method the generated Squirrel registration binds (#1200's Decision 3).",
+  "retiring_owner": "Phase 6 (G6), with the script registration glue",
+  "retirement_condition": "When the Squirrel registration calls the Rust body without the native static method."
  }
 ]

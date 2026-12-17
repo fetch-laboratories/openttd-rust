@@ -98,7 +98,5 @@
 
 /* static */ SQInteger ScriptRail::GetMaintenanceCostFactor(RailType railtype)
 {
-	if (!ScriptRail::IsRailTypeAvailable(railtype)) return 0;
-
-	return ::GetRailTypeInfo((::RailType)railtype)->maintenance_multiplier;
+	return openttd_rust_script_rail_maintenance_cost_factor(&GetRustScriptHostServices(), railtype);
 }

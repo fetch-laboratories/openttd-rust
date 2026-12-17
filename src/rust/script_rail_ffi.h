@@ -46,5 +46,6 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail(OpenTTDScriptComma
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_rail(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_signal(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_signal(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_rail_maintenance_cost_factor(const OpenTTDScriptHostServices *, int32_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_RAIL_FFI_H */

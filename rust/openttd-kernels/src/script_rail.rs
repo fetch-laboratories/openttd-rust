@@ -1407,6 +1407,20 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, railtype: RailTy
     )
 }
 
+/// `ScriptRail::GetMaintenanceCostFactor`: get the maintenance cost factor of a railtype.
+pub(crate) fn get_maintenance_cost_factor(
+    shared: &crate::services::Services,
+    railtype: RailType,
+) -> i64 {
+    if !is_rail_type_available(shared, railtype) {
+        return 0;
+    }
+
+    i64::from(
+        crate::rail::get_rail_type_info(shared, game_rail_type(railtype)).maintenance_multiplier(),
+    )
+}
+
 // The exports below are the native `ScriptRail` facade's shims: each builds the entry's
 // `World` and calls the body. `script_rail.hpp` and `script_rail.cpp` pass tiles and script
 // enums as their base integers and read the results back the same way; the script `RailType`
@@ -1805,6 +1819,16 @@ pub extern "C" fn openttd_rust_script_rail_build_cost(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_max_speed(s: &Services, railtype: RailType) -> i64 {
     get_max_speed(s.command.shared, railtype)
+}
+
+/// `ScriptRail::GetMaintenanceCostFactor`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_maintenance_cost_factor(
+    s: &Services,
+    railtype: RailType,
+) -> i64 {
+    get_maintenance_cost_factor(s.command.shared, railtype)
 }
 
 #[cfg(test)]
