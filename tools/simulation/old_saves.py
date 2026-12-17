@@ -5,10 +5,25 @@ loader's own tables (`src/saveload/oldloader_sl.cpp`): a header whose last two b
 title's checksum, then one run-length stream that starts as zeros of the full length and
 gets fields written at the fixed offsets `main_chunk`'s `OCL_ASSERT` entries give. They show
 that both games read the same stream the same way, not that real files load (#1041).
+
+Each scenario loads its save in both games with `-d oldloader=4`, whose assertion points
+print the reader's position through the file. The first line of `game_start.scr` saves the
+upgraded world before the first tick, and `list_saves` prints the title the header gives,
+into a console log in the run folder; the check compares the two games' upgraded saves
+chunk by chunk, their `oldloader` lines and their title rows, and requires the date to have
+advanced where the game is not paused. The session probe loads the saves the original
+rejects (`rejected`), each with its own error.
 """
 
-from collections.abc import Iterable
+import re
+import shutil
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import core
+from .game import log_lines
 
 # `main_chunk`'s last assertion: the stream's length before TTDPatch's extra chunks.
 TTD_LENGTH = 0x97179
@@ -293,3 +308,261 @@ def industry(save: OldSave, number: int, xy: int, kind: int) -> None:
     type_offset = 36 if save.tto else 0
     record[type_offset] = kind
     save.edits[base] = bytes(record)
+
+
+UPGRADED = "oldloader-upgraded"
+TICKS = 300
+# The console log of `list_saves`, in the run folder.
+TITLES = "oldloader-titles.txt"
+
+
+def ttd() -> OldSave:
+    """Every arm of `FixTTDMapArray`: a station with the eight drive-through values,
+    signals with presignals and PBS bits, and one river tile for the draw."""
+    save = OldSave(tto=False, title="Synthetic TTD")
+    station(save, 0, tile_index(100, 100), 0x02 | 0x04)
+    for offset, m5 in enumerate(range(0x53, 0x5B)):
+        save.tiles[tile_index(100 + offset, 100)] = Tile(kind=MP_STATION, m5=m5)
+    for offset, m4 in enumerate((0x00, 0x02, 0x04, 0x06, 0x0E, 0x10, 0xF2)):
+        save.tiles[tile_index(100 + offset, 110)] = Tile(
+            kind=MP_RAILWAY, m2=0xC0, m3=0xC0, m4=m4, m5=0x41
+        )
+    # Plain track with PBS bits in m4.
+    save.tiles[tile_index(100, 111)] = Tile(kind=MP_RAILWAY, m4=0x30, m5=0x01)
+    save.tiles[tile_index(120, 120)] = Tile(kind=MP_WATER, m1=OWNER_WATER, m3=3)
+    return save
+
+
+def tto() -> OldSave:
+    """The arms of `FixTTOMapArray`, each on a row of its own."""
+    save = OldSave(tto=True, title="Synthetic TTO")
+
+    def row(y: int, tiles: list[Tile]) -> None:
+        for offset, tile in enumerate(tiles):
+            save.tiles[tile_index(100 + offset, y)] = tile
+
+    row(100, [Tile(kind=TTO_MONORAIL, m5=0x01), Tile(kind=TTO_MONORAIL, m5=0x02)])
+    row(102, [Tile(kind=MP_RAILWAY, m5=m5) for m5 in (0x58, 0x61, 0x40)])
+    depot(save, 0, tile_index(100, 104))
+    row(104, [Tile(kind=MP_RAILWAY, m2=7, m5=0xC0)])
+    row(106, [Tile(kind=MP_ROAD, m2=4, m5=0x05), Tile(kind=MP_ROAD, m2=1, m5=0x0A)])
+    row(108, [Tile(kind=MP_ROAD, m5=0x10), Tile(kind=MP_ROAD, m5=0x18)])
+    row(110, [Tile(kind=MP_HOUSE, m2=m2) for m2 in (0xC2, 0xC5, 0x47)])
+    row(112, [Tile(kind=MP_TREES, m5=0x1B), Tile(kind=MP_TREES, m5=0xC2)])
+    station(save, 0, tile_index(100, 114), 0x01, tile_index(100, 114), 1)
+    station(save, 1, tile_index(100, 116), 0x01, tile_index(100, 116), 1)
+    station(save, 2, tile_index(100, 118), 0x02 | 0x04)
+    row(114, [Tile(kind=MP_STATION, m2=0, m5=0x00)])
+    row(116, [Tile(kind=MP_STATION, m2=1, m5=0x09)])
+    row(118, [Tile(kind=MP_STATION, m2=2, m5=m5) for m5 in (0x4B, 0x51)])
+    row(120, [Tile(kind=MP_WATER, m1=OWNER_WATER, m2=3)])
+    industry(save, 0, tile_index(100, 122), 0)
+    row(122, [Tile(kind=MP_INDUSTRY, m5=m5) for m5 in (0x24, 0x25, 0x27, 0x28, 0x2B, 0x2C, 0x01)])
+    # Two tunnels, rail and monorail, each with its far end three tiles on.
+    row(124, [Tile(kind=MP_TUNNELBRIDGE, m5=0x02), Tile(), Tile(), Tile(kind=MP_TUNNELBRIDGE, m5=0x00)])
+    row(126, [Tile(kind=MP_TUNNELBRIDGE, m5=0x0A), Tile(), Tile(), Tile(kind=MP_TUNNELBRIDGE, m5=0x08)])
+    # Rail, road over water and monorail over monorail bridges: head, middle, head.
+    row(128, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x80, 0xC0, 0xA0)])
+    row(
+        130,
+        [
+            Tile(kind=MP_TUNNELBRIDGE, m5=0x82),
+            Tile(kind=MP_TUNNELBRIDGE, m1=OWNER_WATER, m5=0xCA),
+            Tile(kind=MP_TUNNELBRIDGE, m5=0xA2),
+        ],
+    )
+    row(132, [Tile(kind=MP_TUNNELBRIDGE, m5=m5) for m5 in (0x86, 0xFE, 0xA6)])
+    row(134, [Tile(kind=MP_OBJECT, m2=5, m5=0x00)])
+    return save
+
+
+def ttdp(active: bool) -> OldSave:
+    """Vehicle multiplier 2, so the assertion offsets move; the `TTDp` header; extra
+    chunks 0x3, 0x8004 with one GRF, active or not, and one unknown ID."""
+    save = OldSave(
+        tto=False,
+        title="Synthetic TTDPatch",
+        vehicle_multiplier=2,
+        tiles={
+            0: Tile(m3=2),
+            TILES - 3: Tile(kind=MP_VOID, m1=0, m3=ord("T"), m4=ord("T")),
+            TILES - 2: Tile(kind=MP_VOID, m1=0, m3=ord("D"), m4=ord("p")),
+            TILES - 1: Tile(kind=MP_VOID, m1=0, m3=3),
+        },
+    )
+    # The first entry is TTDPatch's Action D hack, which the loader skips.
+    grfs = (0x0000FFFF).to_bytes(4, "little") + b"\x01"
+    grfs += (0x12345678).to_bytes(4, "little") + bytes([1 if active else 0])
+    save.extra = [
+        ExtraChunk(0x3, (0x02061234).to_bytes(4, "little") + bytes(6)),
+        ExtraChunk(0x8004, grfs),
+        ExtraChunk(0x0777, b"abc"),
+    ]
+    return save
+
+
+@dataclass(frozen=True)
+class Input:
+    """A synthetic save; `paused` where `AfterLoadGame` leaves the game paused."""
+
+    name: str
+    build: Callable[[], OldSave]
+    title: str
+    paused: bool = False
+
+
+INPUTS = (
+    Input("oldloader-ttd", ttd, "(TTD) Synthetic TTD"),
+    Input("oldloader-tto", tto, "(TTO) Synthetic TTO"),
+    Input("oldloader-ttdp", lambda: ttdp(False), "(TTD) Synthetic TTDPatch"),
+    # The active GRF is missing, so `AfterLoadGame` sets `PauseMode::Error`, which the
+    # console cannot clear: only the upgraded save is compared.
+    Input("oldloader-ttdp-grf", lambda: ttdp(True), "(TTD) Synthetic TTDPatch", True),
+)
+
+# The saves the original rejects, each on its own path: an unknown header, a stream cut
+# in the first map part, `SlErrorCorrupt` through a native frame, a procedure that returns
+# false, and a TTO tile type `FixTTOMapArray` refuses.
+REJECTED: dict[str, Callable[[], OldSave]] = {
+    "oldloader-checksum": lambda: OldSave(tto=False, title="Bad", header_edits={47: 0}),
+    "oldloader-cut": lambda: OldSave(tto=False, title="Cut", truncate=TTD.map1 + 1000),
+    "oldloader-ttd-vehicle": lambda: OldSave(
+        tto=False, title="Vehicle", vehicle_edits={0: b"\x16"}
+    ),
+    "oldloader-tto-vehicle": lambda: OldSave(
+        tto=True, title="Vehicle", vehicle_edits={0: b"\x27"}
+    ),
+    "oldloader-tto-tile": lambda: OldSave(
+        tto=True, title="Tile", tiles={tile_index(10, 10): Tile(kind=12)}
+    ),
+}
+
+
+class Scenario(core.Scenario):
+    oldloader: str
+
+
+def write(name: str, save: OldSave, folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{name}.sv1"
+    path.write_bytes(encode(save))
+    return path
+
+
+def rejected(folder: Path) -> list[Path]:
+    """The rejected saves, for the session probe's `legacy-rejected/`."""
+    return [
+        write(name, build(), folder / "legacy-rejected")
+        for name, build in REJECTED.items()
+    ]
+
+
+def by_name() -> dict[str, Input]:
+    return {entry.name: entry for entry in INPUTS}
+
+
+def scenarios(soak: bool) -> list[Scenario]:
+    del soak
+    return [
+        Scenario(
+            name=entry.name,
+            kind="save",
+            oldloader=entry.name,
+            # Written by `prepare`.
+            save="",
+            console=[f"save {UPGRADED}", "exec oldloader-titles.scr", "unpause"],
+            ticks=TICKS,
+            snapshot_minimum=0,
+        )
+        for entry in INPUTS
+    ]
+
+
+def prepare(
+    scenario: Mapping[str, Any],
+    binaries: dict[str, Path],
+    builds: dict[str, Path],
+    out: Path,
+    timeout: int,
+    env: dict[str, str],
+    result: dict[str, Any],
+) -> Mapping[str, Any]:
+    del binaries, builds, timeout, env, result
+    entry = by_name()[scenario["oldloader"]]
+    path = write(entry.name, entry.build(), out / scenario["name"] / "input")
+    return dict(scenario, save=str(path))
+
+
+def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
+    """The input in the save folder, for `list_saves`, and the script that logs it."""
+    source = Path(scenario["save"])
+    (run_dir / "save").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, run_dir / "save" / source.name)
+    (run_dir / "oldloader-titles.scr").write_text(
+        f'script "{run_dir / TITLES}"\nlist_saves\nscript\n'
+    )
+
+
+def game_args(scenario: Mapping[str, Any]) -> list[str]:
+    del scenario
+    return ["-d", "oldloader=4"]
+
+
+def oldloader_lines(run_dir: Path) -> list[str]:
+    return [line for line in log_lines(run_dir) if line.startswith("dbg: [oldloader:")]
+
+
+def title_rows(run_dir: Path) -> list[str]:
+    """The listed rows, without the log's opening and closing lines, which name its path."""
+    path = run_dir / TITLES
+    if not path.is_file():
+        return []
+    return [
+        row
+        for row in path.read_text(errors="surrogateescape").splitlines()
+        if re.match(r"\d+\) ", row)
+    ]
+
+
+def check(
+    scenario: Mapping[str, Any],
+    run: core.Run,
+    mode: str,
+    role: str,
+    result: dict[str, Any],
+) -> None:
+    """Both games' upgraded saves, reader positions and title rows; a running date."""
+    entry = by_name()[scenario["oldloader"]]
+    run_dir = run["dir"]
+    upgraded = run_dir / "save" / f"{UPGRADED}.sav"
+    problems = result["problems"]
+    if not upgraded.is_file():
+        problems.append(f"{mode}: {role} wrote no {UPGRADED}.sav")
+        return
+    if not oldloader_lines(run_dir):
+        problems.append(f"{mode}: {role} printed no oldloader lines")
+    if not any(entry.title in row for row in title_rows(run_dir)):
+        problems.append(f"{mode}: {role} listed no {entry.title!r} save")
+    if not entry.paused:
+        exit_save = run_dir / "save/autosave/exit.sav"
+        if not exit_save.is_file() or (
+            core.rows(exit_save, "DATE")[0]["date"]
+            <= core.rows(upgraded, "DATE")[0]["date"]
+        ):
+            problems.append(f"{mode}: {role} date did not advance")
+    if role != "candidate":
+        return
+    reference = run_dir.parent / "reference"
+    if oldloader_lines(reference) != oldloader_lines(run_dir):
+        problems.append(f"{mode}: oldloader lines differ")
+    if title_rows(reference) != title_rows(run_dir):
+        problems.append(f"{mode}: list_saves rows differ")
+    other = reference / "save" / f"{UPGRADED}.sav"
+    if not other.is_file():
+        return
+    for difference in core.compare_saves(
+        other, upgraded, scenario["name"], 10, core.empty_stats()
+    ):
+        result["differences"].append(
+            {**difference, "snapshot": f"{mode}/{UPGRADED}.sav"}
+        )

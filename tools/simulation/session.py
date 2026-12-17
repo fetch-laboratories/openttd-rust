@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import NotRequired, cast
 
-from . import core, landscape, legacy_saves
+from . import core, landscape, legacy_saves, old_saves
 from .console_adapter import console_adapter, prepared_console
 
 STATES = (
@@ -177,7 +177,7 @@ def prepare(
     folder = out / scenario["name"] / "input"
     source, _ = core.normalize(Path(scenario["save"]), folder / "source")
     # Old saves the original rejects, each loaded after the partial save.
-    rejected = legacy_saves.rejected(folder)
+    rejected = legacy_saves.rejected(folder) + old_saves.rejected(folder)
     # Captures run before core sets "witnesses"; a distinct candidate counts branches.
     scenario = {
         **scenario,
@@ -211,7 +211,9 @@ def prepare(
             lines = [
                 line
                 for line in capture["log"]
-                if line.startswith(("SESSION ", "dbg: [sl:0] Game load failed"))
+                if line.startswith(
+                    ("SESSION ", "dbg: [sl:0] Game load failed", "dbg: [oldloader:")
+                )
             ]
             captures[f"{mode}-{role}"] = lines
             required = {
@@ -224,6 +226,7 @@ def prepare(
                 "missing-load",
                 "partial-load",
                 *(f"legacy-rejected-{path.stem}" for path in rejected),
+                "old-missing-load",
                 "landscaping-live-rates",
                 "configured-dimensions-differ",
                 "configured-dimensions-generated",
@@ -254,6 +257,7 @@ def prepare(
         for state in (
             *STATES,
             *(f"legacy-rejected-{path.stem}" for path in rejected),
+            "old-missing-load",
         ):
             paths = [
                 folder / role / f"states-{mode}" / f"{state}.sav"

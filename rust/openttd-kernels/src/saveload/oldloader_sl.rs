@@ -1,0 +1,495 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! The map parts of `oldloader_sl.cpp`: reading the old map arrays, the `TTDPatch` flags kept in
+//! them, and converting the TTD and TTO map arrays.
+//!
+//! The map procedures stand in the native `main_chunk` as their own exports; the native
+//! procedures that still call `ReadTTDPatchFlags`, `FixTTDMapArray` and `FixTTOMapArray` call
+//! their exports where the original calls them. Each body reads and writes the map through
+//! one `map_func::World`. The old loader allocates the map before the first part only for TTO,
+//! through `Map::Allocate` in `LoadOldMapPart1`, before that body builds its `World`; nothing
+//! else these bodies call allocates the map or yields the game-state mutex. The calls out are
+//! `Random`, `Map::Allocate` and the native file read. `SetTileType`'s assertion reads
+//! `construction.freeform_edges`, which the load cleared, at the call.
+
+use super::SavegameType;
+use super::oldloader::{
+    LoadgameState, OLD_CHUNK_DONE, OLD_CHUNK_THREW, OldChunkStatus, State, Threw,
+};
+use crate::bitmath_func::{gb_u8, has_bit, sb_u16};
+use crate::company_type::Owner;
+use crate::debug::debug;
+use crate::map_func::{Map, World};
+use crate::services::Services;
+use crate::tile_map::set_tile_type;
+use crate::tile_type::{TileIndex, TileType};
+
+/// `OLD_MAP_SIZE` in `oldloader.h`.
+const OLD_MAP_SIZE: u32 = 256;
+
+/// `FixOldMapArray`.
+fn fix_old_map_array(ls: State, w: &World<'_>) {
+    /* TTO/TTD/TTDP savegames could have buoys at tile 0
+     * (without assigned station struct) */
+    w.make_sea(TileIndex::from_base(0), || {
+        ls.shared().settings().freeform_edges()
+    });
+}
+
+/// `FixTTDMapArray`.
+fn fix_ttd_map_array(ls: State) {
+    let s = ls.shared();
+    let w = World::new(s);
+    let m = &w.types;
+    for tile in Map::iterate(m.count()) {
+        match w.kind(tile) {
+            TileType::MP_STATION => {
+                let _ = m.set_m4(tile, 0); // We do not understand this TTDP station mapping (yet)
+                let m5 = World::byte(m.m5(tile));
+                match m5 {
+                    /* We have drive through stops at a totally different place */
+                    0x53 | 0x54 => {
+                        let _ = m.set_m5(tile, m5.wrapping_add(170 - 0x53)); // Bus drive through
+                    }
+                    0x57 | 0x58 => {
+                        let _ = m.set_m5(tile, m5.wrapping_add(168 - 0x57)); // Truck drive through
+                    }
+                    0x55 | 0x56 => {
+                        let _ = m.set_m5(tile, m5.wrapping_add(170 - 0x55)); // Bus tram stop
+                    }
+                    0x59 | 0x5A => {
+                        let _ = m.set_m5(tile, m5.wrapping_add(168 - 0x59)); // Truck tram stop
+                    }
+                    _ => {}
+                }
+            }
+
+            TileType::MP_RAILWAY => {
+                /* We save presignals different from TTDPatch, convert them */
+                if gb_u8(World::byte(m.m5(tile)), 6, 2) == 1 {
+                    // RailTileType::Signals
+                    /* This byte is always zero in TTD for this type of tile */
+                    let m4 = World::byte(m.m4(tile));
+                    if m4 != 0 {
+                        /* Convert the presignals to our own format */
+                        let _ = m.set_m4(tile, (m4 >> 1) & 7);
+                    }
+                }
+                /* TTDPatch stores PBS things in L6 and all elsewhere; so we'll just
+                 * clear it for ourselves and let OTTD's rebuild PBS itself */
+                let m4 = World::byte(m.m4(tile));
+                let _ = m.set_m4(tile, m4 & 0xF); // Only keep the lower four bits; upper four is PBS
+            }
+
+            /* if water class == 3, make river there */
+            TileType::MP_WATER if gb_u8(World::byte(m.m3(tile)), 0, 2) == 3 => {
+                set_tile_type(&w, tile, TileType::MP_WATER, || {
+                    s.settings().freeform_edges()
+                });
+                w.set_tile_owner(tile, Owner::OWNER_WATER);
+                let _ = m.set_m2(tile, 0);
+                let _ = m.set_m3(tile, 2); // WaterClass::River
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    reason = "the uint8_t m4 takes Random()"
+                )]
+                let _ = m.set_m4(tile, s.random() as u8);
+                let _ = m.set_m5(tile, 0);
+            }
+
+            _ => {}
+        }
+    }
+
+    fix_old_map_array(ls, &w);
+}
+
+/// `FixTTOMapArray`'s rail arm: false where TTO has no such rail tile.
+fn convert_tto_railway(w: &World<'_>, tile: TileIndex) -> bool {
+    let m = &w.types;
+    let byte = World::byte;
+    match gb_u8(byte(m.m5(tile)), 6, 2) {
+        0 => {} // RailTileType::Normal
+        1 => {
+            // RailTileType::Signals
+            let m5 = byte(m.m5(tile));
+            let _ = m.set_m4(tile, (!m5 & 1) << 2); // signal variant (present only in OTTD)
+            let mut m2 = World::word(m.m2(tile));
+            sb_u16(&mut m2, 6, 2, u16::from(gb_u8(byte(m.m5(tile)), 3, 2))); // signal status
+            let _ = m.set_m2(tile, m2);
+            let _ = m.set_m3(tile, byte(m.m3(tile)) | 0xC0); // both signals are present
+            let _ = m.set_m5(tile, if has_bit(byte(m.m5(tile)), 5) { 2 } else { 1 }); // track direction (only X or Y)
+            let _ = m.set_m5(tile, byte(m.m5(tile)) | 0x40); // RailTileType::Signals
+        }
+        3 => {
+            // RailTileType::Depot
+            let _ = m.set_m2(tile, 0);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// `FixTTOMapArray`'s road (depot) or level crossing arm: false where TTO has no such
+/// road tile.
+fn convert_tto_road(w: &World<'_>, tile: TileIndex) -> bool {
+    let m = &w.types;
+    let byte = World::byte;
+    match gb_u8(byte(m.m5(tile)), 4, 4) {
+        0 => {
+            // RoadTileType::Normal
+            if World::word(m.m2(tile)) == 4 {
+                let _ = m.set_m2(tile, 5); // 'small trees' -> Roadside::Trees
+            }
+        }
+        1 => {
+            // RoadTileType::Crossing (there aren't monorail crossings in TTO)
+            let _ = m.set_m3(tile, byte(m.m1(tile))); // set owner of road = owner of rail
+        }
+        2 => {} // RoadTileType::Depot
+        _ => return false,
+    }
+    true
+}
+
+/// `FixTTOMapArray`'s industry arm.
+fn convert_tto_industry(w: &World<'_>, tile: TileIndex) {
+    let m = &w.types;
+    let byte = World::byte;
+    let _ = m.set_m3(tile, 0);
+    match byte(m.m5(tile)) {
+        0x24 => {
+            // farm silo
+            let _ = m.set_m5(tile, 0x25);
+        }
+        // farm, factory
+        0x25 | 0x27 | 0x28 | 0x29 | 0x2A | 0x2B => {
+            let _ = m.set_m5(tile, byte(m.m5(tile)) - 1);
+        }
+        m5 => {
+            if m5 >= 0x2C {
+                let _ = m.set_m5(tile, m5.wrapping_add(3)); // iron ore mine, steel mill or bank
+            }
+        }
+    }
+}
+
+/// `FixTTOMapArray`'s tunnel and bridge arm.
+fn convert_tto_tunnelbridge(w: &World<'_>, tile: TileIndex) {
+    let m = &w.types;
+    let byte = World::byte;
+    if has_bit(byte(m.m5(tile)), 7) {
+        // bridge
+        let m5 = byte(m.m5(tile));
+        let _ = m.set_m5(tile, m5 & 0xE1); // copy bits 7..5, 1
+        if gb_u8(m5, 1, 2) == 1 {
+            let _ = m.set_m5(tile, byte(m.m5(tile)) | 0x02); // road bridge
+        }
+        if gb_u8(m5, 1, 2) == 3 {
+            let _ = m.set_m2(tile, World::word(m.m2(tile)) | 0xA0); // monorail bridge -> tubular, steel bridge
+        }
+        if has_bit(m5, 6) {
+            // middle bridge part
+            let _ = m.set_m3(tile, if has_bit(m5, 2) { 0x10 } else { 0 }); // track subtype on bridge
+            if gb_u8(m5, 3, 2) == 3 {
+                let _ = m.set_m3(tile, byte(m.m3(tile)) | 1); // track subtype under bridge
+            }
+            if gb_u8(m5, 3, 2) == 1 {
+                let _ = m.set_m5(tile, byte(m.m5(tile)) | 0x08); // set for road/water under (0 for rail/clear)
+            }
+        } else {
+            // bridge head
+            let _ = m.set_m3(tile, u8::from(gb_u8(m5, 1, 2) == 3)); // track subtype (1 for monorail, 0 for others)
+        }
+    } else {
+        // tunnel entrance/exit
+        let _ = m.set_m2(tile, 0);
+        let _ = m.set_m3(tile, u8::from(has_bit(byte(m.m5(tile)), 3))); // monorail
+        let mask = if has_bit(byte(m.m5(tile)), 3) { 0x03 } else { 0x07 };
+        let _ = m.set_m5(tile, byte(m.m5(tile)) & mask); // direction, transport type (== 0 for rail)
+    }
+}
+
+/// `FixTTOMapArray`'s body for one tile: false at a type TTO does not have.
+fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
+    let m = &w.types;
+    let byte = World::byte;
+    let mut tt = w.kind(tile);
+    if tt.to_underlying() == 11 {
+        /* TTO has a different way of storing monorail.
+         * Instead of using bits in m3 it uses a different tile type. */
+        let _ = m.set_m3(tile, 1); // rail type = monorail (in TTD)
+        set_tile_type(w, tile, TileType::MP_RAILWAY, || {
+            s.settings().freeform_edges()
+        });
+        let _ = m.set_m2(tile, 1); // set monorail ground to RailGroundType::Grass
+        tt = TileType::MP_RAILWAY;
+    }
+
+    match tt {
+        TileType::MP_CLEAR => {}
+
+        TileType::MP_RAILWAY => return convert_tto_railway(w, tile),
+
+        TileType::MP_ROAD => return convert_tto_road(w, tile),
+
+        TileType::MP_HOUSE => {
+            #[allow(
+                clippy::cast_possible_truncation,
+                reason = "the uint8_t m3 takes the int expression"
+            )]
+            let _ = m.set_m3(tile, (World::word(m.m2(tile)) & 0xC0) as u8); // construction stage
+            let _ = m.set_m2(tile, World::word(m.m2(tile)) & 0x3F); // building type
+            if World::word(m.m2(tile)) >= 5 {
+                let _ = m.set_m2(tile, World::word(m.m2(tile)).wrapping_add(1)); // skip "large office block on snow"
+            }
+        }
+
+        TileType::MP_TREES => {
+            let _ = m.set_m3(tile, gb_u8(byte(m.m5(tile)), 3, 3)); // type of trees
+            let _ = m.set_m5(tile, byte(m.m5(tile)) & 0xC7); // number of trees and growth status
+        }
+
+        TileType::MP_STATION => {
+            let m5 = byte(m.m5(tile));
+            let _ = m.set_m3(tile, u8::from((0x08..=0x0F).contains(&m5))); // monorail -> 1, others 0 (rail, road, airport, dock)
+            if byte(m.m5(tile)) >= 8 {
+                let _ = m.set_m5(tile, byte(m.m5(tile)) - 8); // shift for monorail
+            }
+            if byte(m.m5(tile)) >= 0x42 {
+                let _ = m.set_m5(tile, byte(m.m5(tile)).wrapping_add(1)); // skip heliport
+            }
+        }
+
+        // `MP_WATER` writes `m3 = m2 = 0`: `m2` first, as `MP_OBJECT` does.
+        TileType::MP_WATER | TileType::MP_OBJECT => {
+            let _ = m.set_m2(tile, 0);
+            let _ = m.set_m3(tile, 0);
+        }
+
+        TileType::MP_VOID => {
+            let _ = m.set_m5(tile, 0);
+            let _ = m.set_m3(tile, 0);
+            let _ = m.set_m2(tile, 0);
+        }
+
+        TileType::MP_INDUSTRY => convert_tto_industry(w, tile),
+
+        TileType::MP_TUNNELBRIDGE => convert_tto_tunnelbridge(w, tile),
+
+        _ => return false,
+    }
+    true
+}
+
+/// `FixTTOMapArray`: false at the first tile of a type TTO does not have, with the tiles
+/// before it converted.
+fn fix_tto_map_array(ls: State) -> bool {
+    let s = ls.shared();
+    let w = World::new(s);
+    for tile in Map::iterate(w.types.count()) {
+        if !convert_tto_tile(s, &w, tile) {
+            return false;
+        }
+    }
+
+    fix_old_map_array(ls, &w);
+
+    true
+}
+
+/// `ClearOldMap3`.
+fn clear_old_map3(w: &World<'_>, t: TileIndex) {
+    let _ = w.types.set_m3(t, 0);
+    let _ = w.types.set_m4(t, 0);
+}
+
+/// `ReadTTDPatchFlags`.
+fn read_ttdpatch_flags(ls: State) {
+    if ls.read_ttdpatch_flags() {
+        return;
+    }
+
+    ls.set_read_ttdpatch_flags(true);
+
+    /* Set default values */
+    ls.set_vehicle_multiplier(1);
+    ls.set_ttdp_version(0);
+    ls.set_old_extra_chunk_nums(0);
+    ls.set_bump_assert_value(0);
+
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        ls.resize_vehicle_names(800);
+        return;
+    }
+
+    let w = World::new(ls.shared());
+    let m = &w.types;
+
+    /* TTDPatch misuses old map3 (now m3/m4) for flags.. read them! */
+    ls.set_vehicle_multiplier(World::byte(m.m3(TileIndex::from_base(0))));
+    /* Somehow.... there was an error in some savegames, so 0 becomes 1
+     * and 1 becomes 2. The rest of the values are okay */
+    if ls.vehicle_multiplier() < 2 {
+        ls.set_vehicle_multiplier(ls.vehicle_multiplier() + 1);
+    }
+
+    ls.resize_vehicle_names(usize::from(ls.vehicle_multiplier()) * 850);
+
+    /* TTDPatch increases the Vehicle-part in the middle of the game,
+     * so if the multiplier is anything else but 1, the assert fails..
+     * bump the assert value so it doesn't!
+     * (1 multiplier == 850 vehicles
+     * 1 vehicle   == 128 bytes */
+    #[allow(clippy::cast_sign_loss, reason = "the uint value takes the int expression")]
+    ls.set_bump_assert_value(((i32::from(ls.vehicle_multiplier()) - 1) * 850 * 128) as u32);
+
+    /* The first 17 bytes are used by TTDP1, which translates to the first 9 m3s and first 8 m4s. */
+    for i in 0..=8u32 {
+        // check tile 0, too
+        let tile = TileIndex::from_base(i);
+        if World::byte(m.m3(tile)) != 0 || (i != 8 && World::byte(m.m4(tile)) != 0) {
+            ls.set_savegame_type(SavegameType::SGT_TTDP1);
+        }
+    }
+
+    /* Check if we have a modern TTDPatch savegame (has extra data all around) */
+    let ttdp2_header_first = TileIndex::from_base(m.count() - 3);
+    let ttdp2_header_second = TileIndex::from_base(m.count() - 2);
+    if World::byte(m.m3(ttdp2_header_first)) == b'T'
+        && World::byte(m.m4(ttdp2_header_first)) == b'T'
+        && World::byte(m.m3(ttdp2_header_second)) == b'D'
+        && World::byte(m.m4(ttdp2_header_second)) == b'p'
+    {
+        ls.set_savegame_type(SavegameType::SGT_TTDP2);
+    }
+
+    let extra_chunk_tile = TileIndex::from_base(if ls.savegame_type() == SavegameType::SGT_TTDP2 {
+        m.count() - 1
+    } else {
+        1
+    });
+    ls.set_old_extra_chunk_nums(
+        u16::from(World::byte(m.m3(extra_chunk_tile)))
+            | u16::from(World::byte(m.m4(extra_chunk_tile))) << 8,
+    );
+
+    /* Clean the misused places */
+    for i in 0..9 {
+        clear_old_map3(&w, TileIndex::from_base(i));
+    }
+    let first = w.dimensions.tile_xy(0, Map::max_y(w.size_y())).base();
+    for i in first..m.count() {
+        clear_old_map3(&w, TileIndex::from_base(i));
+    }
+
+    if ls.savegame_type() == SavegameType::SGT_TTDP2 {
+        debug!(oldloader, 2, "Found TTDPatch game");
+    }
+
+    debug!(
+        oldloader,
+        3,
+        "Vehicle-multiplier is set to {} ({} vehicles)",
+        ls.vehicle_multiplier(),
+        i32::from(ls.vehicle_multiplier()) * 850
+    );
+}
+
+/// `LoadOldMapPart1`.
+fn load_old_map_part1(ls: State) -> Result<(), Threw> {
+    if ls.savegame_type() == SavegameType::SGT_TTO {
+        (ls.services().map_allocate)(OLD_MAP_SIZE, OLD_MAP_SIZE);
+    }
+
+    let w = World::new(ls.shared());
+    let m = &w.types;
+    for t in Map::iterate(m.count()) {
+        let _ = m.set_m1(t, ls.read_byte()?);
+    }
+    for t in Map::iterate(m.count()) {
+        let _ = m.set_m2(t, u16::from(ls.read_byte()?));
+    }
+
+    if ls.savegame_type() != SavegameType::SGT_TTO {
+        /* old map3 is split into to m3 and m4 */
+        for t in Map::iterate(m.count()) {
+            let _ = m.set_m3(t, ls.read_byte()?);
+            let _ = m.set_m4(t, ls.read_byte()?);
+        }
+        let mut it = Map::iterate(m.count());
+        while it.len() != 0 {
+            let b = ls.read_byte()?;
+            for i in (0..8).step_by(2) {
+                if let Some(t) = it.next() {
+                    let _ = m.set_m6(t, gb_u8(b, i, 2));
+                }
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// `LoadOldMapPart2`.
+fn load_old_map_part2(ls: State) -> Result<(), Threw> {
+    let w = World::new(ls.shared());
+    let m = &w.types;
+    for t in Map::iterate(m.count()) {
+        let _ = m.set_kind(t, ls.read_byte()?);
+    }
+    for t in Map::iterate(m.count()) {
+        let _ = m.set_m5(t, ls.read_byte()?);
+    }
+
+    Ok(())
+}
+
+/// `ReadTTDPatchFlags`, which `LoadOldVehicle` and `LoadTTDPatchExtraChunks` call.
+///
+/// # Safety
+/// `ls` is the live state of the running load.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_oldloader_read_ttdpatch_flags(ls: *mut LoadgameState) {
+    read_ttdpatch_flags(State(ls));
+}
+
+/// `FixTTDMapArray`, which `LoadTTDMain` calls.
+///
+/// # Safety
+/// `ls` is the live state of the running load.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_oldloader_fix_ttd_map_array(ls: *mut LoadgameState) {
+    fix_ttd_map_array(State(ls));
+}
+
+/// `FixTTOMapArray`, which `LoadTTOMain` calls: 1 when converted, 0 when it returns false.
+///
+/// # Safety
+/// `ls` is the live state of the running load.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_oldloader_fix_tto_map_array(ls: *mut LoadgameState) -> u8 {
+    u8::from(fix_tto_map_array(State(ls)))
+}
+
+/// `LoadOldMapPart1`, the `main_chunk` procedure.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_map_part1(
+    ls: *mut LoadgameState,
+    _num: i32,
+) -> OldChunkStatus {
+    load_old_map_part1(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
+
+/// `LoadOldMapPart2`, the `main_chunk` procedure.
+#[allow(unsafe_code, reason = "a C ABI export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_oldloader_load_old_map_part2(
+    ls: *mut LoadgameState,
+    _num: i32,
+) -> OldChunkStatus {
+    load_old_map_part2(State(ls)).map_or(OLD_CHUNK_THREW, |()| OLD_CHUNK_DONE)
+}
