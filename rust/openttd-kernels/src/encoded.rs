@@ -1123,13 +1123,19 @@ mod tests {
         }
     }
 
-    /// The upstream `FixSCCEncoded` test case (`src/tests/string_func.cpp` in the original),
-    /// with its inputs and expectations.
-    #[test]
-    fn fix_scc_encoded_matches_upstream_cases() {
-        use super::{SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING, SCC_RECORD_SEPARATOR};
+    /// The upstream `FixSCCEncoded` test case's inputs, `fix_code` arguments and
+    /// expectations (`src/tests/string_func.cpp` in the original).
+    fn upstream_fix_cases() -> Vec<(&'static str, bool, Vec<u8>)> {
+        let mut cases = upstream_code_cases().to_vec();
+        cases.extend(upstream_parameter_cases());
+        cases
+    }
+
+    /// The cases of `upstream_fix_cases` up to one numeric parameter.
+    fn upstream_code_cases() -> [(&'static str, bool, Vec<u8>); 6] {
+        use super::{SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
         use Part::{Char, Str};
-        let cases: [(&str, bool, Vec<u8>); 11] = [
+        [
             // Test conversion of empty string.
             ("", false, Vec::new()),
             // Test conversion of old code to new code.
@@ -1172,6 +1178,14 @@ mod tests {
                     Str("-1"),
                 ]),
             ),
+        ]
+    }
+
+    /// The cases of `upstream_fix_cases` with two or more parameters.
+    fn upstream_parameter_cases() -> [(&'static str, bool, Vec<u8>); 5] {
+        use super::{SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING, SCC_RECORD_SEPARATOR};
+        use Part::{Char, Str};
+        [
             // Test conversion with two numeric parameters.
             (
                 "\u{E000}3:12:2",
@@ -1250,8 +1264,13 @@ mod tests {
                     Str("BarBaz"),
                 ]),
             ),
-        ];
-        for (input, fix_code, expected) in cases {
+        ]
+    }
+
+    /// The upstream `FixSCCEncoded` test case, with its inputs and expectations.
+    #[test]
+    fn fix_scc_encoded_matches_upstream_cases() {
+        for (input, fix_code, expected) in upstream_fix_cases() {
             let src = input.as_bytes();
             assert_eq!(
                 fixed(src, fix_scc_encoded(src, fix_code)),

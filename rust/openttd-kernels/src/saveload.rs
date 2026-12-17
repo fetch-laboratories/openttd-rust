@@ -172,7 +172,7 @@ impl SaveLoadVersion {
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
-    /// Current savegame version of OpenTTD: `SAVEGAME_VERSION` in `saveload.cpp`, one below
+    /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
     /// `SL_MAX_VERSION` (363).
     const SAVEGAME_VERSION: Self = Self(362);
 }

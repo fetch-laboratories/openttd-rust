@@ -31,14 +31,14 @@ pub struct Chunk {
     /// Unique ID (4 letters).
     pub id: u32,
     /// Type of the chunk.
-    pub chunk_type: ChunkType,
+    pub r#type: ChunkType,
     /// The native handler.
     pub handler: *const ChunkHandler,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDSaveLoadChunk" ["probe"] => Chunk { id, chunk_type => type, handler };
+    "OpenTTDSaveLoadChunk" ["probe"] => Chunk { id, r#type => type, handler };
 }
 
 /// `ChunkHandler::GetName`: the four letters of a chunk ID, each converted to `char`.
@@ -168,14 +168,14 @@ fn load_check_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> Status
 /// `SlSaveChunk`: save a chunk of data (eg. vehicles, stations, etc.). Each chunk is prefixed
 /// by an ID identifying it, followed by data, and terminator where appropriate.
 pub(super) fn save_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> Status {
-    if chunk.chunk_type == ChunkType::CH_READONLY {
+    if chunk.r#type == ChunkType::CH_READONLY {
         return Ok(());
     }
 
     write_uint32(chunk.id);
     debug!(sl, 2, "Saving chunk {}", Name(chunk.id));
 
-    let block_mode = chunk.chunk_type;
+    let block_mode = chunk.r#type;
     shared(|s| {
         s.block_mode = block_mode.0;
         s.expect_table_header = block_mode.is_table();

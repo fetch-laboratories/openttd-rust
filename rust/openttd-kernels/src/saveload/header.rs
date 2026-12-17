@@ -128,7 +128,7 @@ fn calc_table_header(
 }
 
 /// `SlTableHeader`: save or load a table header. A table-header can never contain more than
-/// 65535 fields. When loading, `saveloads` receives the ordered SaveLoad array to use.
+/// 65535 fields. When loading, `saveloads` receives the ordered `SaveLoad` array to use.
 pub(super) fn table_header(
     services: &OpenTTDSaveLoadServices,
     slt: Table,
@@ -140,168 +140,183 @@ pub(super) fn table_header(
 
     match action() {
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
-            // Build a key lookup mapping based on the available fields.
-            let mut key_lookup = BTreeMap::new();
-            for sld in slt.entries(services) {
-                if !descriptor::is_object_valid_in_savegame(&descriptor::read(sld)) {
-                    continue;
-                }
-
-                let name = string_bytes(services, descriptor::name(services, sld));
-                // Check that there is only one active SaveLoad for a given name.
-                native_assert!(!key_lookup.contains_key(&name));
-                key_lookup.insert(name, sld);
-            }
-
-            loop {
-                let mut file_type: u8 = 0;
-                save_load_conv(
-                    services,
-                    (&raw mut file_type).cast(),
-                    VarType::from(VarTypes::SLE_UINT8),
-                )?;
-                if VarTypes(u16::from(file_type)) == VarTypes::SLE_FILE_END {
-                    break;
-                }
-
-                std_string(services, key, VarType::from(VarTypes::SLE_STR))?;
-                let name = string_bytes(services, key);
-
-                let Some(&sld) = key_lookup.get(&name) else {
-                    // SLA_LOADCHECK triggers this debug statement a lot and is perfectly
-                    // normal.
-                    let level = if action() == SaveLoadAction::SLA_LOAD {
-                        2
-                    } else {
-                        6
-                    };
-                    debug!(
-                        sl,
-                        level,
-                        "Field '{}' of type 0x{:02x} not found, skipping",
-                        Bytes(&name),
-                        file_type
-                    );
-
-                    let file_type_mask = VarTypes::SLE_FILE_TYPE_MASK.0 as u8;
-                    let (saveload_type, skip_handler) =
-                        match VarTypes(u16::from(file_type & file_type_mask)) {
-                            // Strings are always marked with SLE_FILE_HAS_LENGTH_FIELD, as
-                            // they are a list of chars.
-                            VarTypes::SLE_FILE_STRING => (SaveLoadType::SL_STDSTR, false),
-
-                            // Structs are always marked with SLE_FILE_HAS_LENGTH_FIELD as
-                            // SL_STRUCT is seen as a list of 0/1 in length.
-                            VarTypes::SLE_FILE_STRUCT => (SaveLoadType::SL_STRUCTLIST, true),
-
-                            _ => {
-                                let length_field = VarTypes::SLE_FILE_HAS_LENGTH_FIELD.0 as u8;
-                                if file_type & length_field != 0 {
-                                    (SaveLoadType::SL_ARR, false)
-                                } else {
-                                    (SaveLoadType::SL_VAR, false)
-                                }
-                            }
-                        };
-
-                    // We don't know this field, so read to nothing.
-                    let conv = (VarType::from(file_type)
-                        & VarType::from(VarTypes::SLE_FILE_TYPE_MASK))
-                        | VarType::from(VarTypes::SLE_VAR_NULL);
-                    native((services.header_append_unknown)(
-                        saveloads,
-                        key,
-                        saveload_type,
-                        conv,
-                        u8::from(skip_handler),
-                    ))?;
-                    continue;
-                };
-
-                // Validate the type of the field. If it is changed, the savegame should have
-                // been bumped so we know how to do the conversion. If this error triggers,
-                // that clearly didn't happen and this is a friendly poke to the developer to
-                // bump the savegame version and add conversion code.
-                let correct_type = descriptor::savegame_file_type(services, &descriptor::read(sld));
-                if correct_type != file_type {
-                    debug!(
-                        sl,
-                        1,
-                        "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found",
-                        Bytes(&name),
-                        correct_type,
-                        file_type
-                    );
-                    return Err(corrupt("Field type is different than expected"));
-                }
-                native((services.header_append)(saveloads, sld))?;
-            }
-
-            for sld in items(services, saveloads).entries(services) {
-                if descriptor::read(sld).cmd.is_struct() {
-                    let sub = description(services, sld)?;
-                    store_sub_table(services, sld, |sub_saveloads| {
-                        table_header(services, sub, sub_saveloads, key)
-                    })?;
-                }
-            }
-
-            Ok(())
+            load_table_header(services, slt, saveloads, key)
         }
-
-        SaveLoadAction::SLA_SAVE => {
-            // Automatically calculate the length?
-            if need_length() != NeedLength::NL_NONE {
-                let length = calc_table_header(services, slt)?;
-                set_length(services, length);
-                if need_length() == NeedLength::NL_CALCLENGTH {
-                    return Ok(());
-                }
-            }
-
-            for sld in slt.entries(services) {
-                let entry = descriptor::read(sld);
-                if !descriptor::is_object_valid_in_savegame(&entry) {
-                    continue;
-                }
-                let name = descriptor::name(services, sld);
-                // Make sure we are not storing empty keys.
-                native_assert!(!string_bytes(services, name).is_empty());
-
-                let file_type = descriptor::savegame_file_type(services, &entry);
-                native_assert!(VarTypes(u16::from(file_type)) != VarTypes::SLE_FILE_END);
-
-                save_type(services, file_type)?;
-                std_string(services, name, VarType::from(VarTypes::SLE_STR))?;
-            }
-
-            // Add an end-of-header marker.
-            save_type(services, VarTypes::SLE_FILE_END.0 as u8)?;
-
-            // After the table, write down any sub-tables we might have.
-            for sld in slt.entries(services) {
-                let entry = descriptor::read(sld);
-                if !descriptor::is_object_valid_in_savegame(&entry) {
-                    continue;
-                }
-                if entry.cmd.is_struct() {
-                    // SlCalcTableHeader already looks in sub-lists, so avoid the length being
-                    // added twice.
-                    let old_need_length =
-                        shared(|s| std::mem::replace(&mut s.need_length, NeedLength::NL_NONE.0));
-
-                    let sub = description(services, sld)?;
-                    table_header(services, sub, saveloads, key)?;
-
-                    shared(|s| s.need_length = old_need_length);
-                }
-            }
-
-            Ok(())
-        }
-
+        SaveLoadAction::SLA_SAVE => save_table_header(services, slt, saveloads, key),
         _ => not_reached(services),
     }
+}
+
+/// `SlTableHeader` when loading: read the header and fill `saveloads`.
+fn load_table_header(
+    services: &OpenTTDSaveLoadServices,
+    slt: Table,
+    saveloads: *mut c_void,
+    key: *mut c_void,
+) -> Status {
+    // Build a key lookup mapping based on the available fields.
+    let mut key_lookup = BTreeMap::new();
+    for sld in slt.entries(services) {
+        if !descriptor::is_object_valid_in_savegame(&descriptor::read(sld)) {
+            continue;
+        }
+
+        let name = string_bytes(services, descriptor::name(services, sld));
+        // Check that there is only one active SaveLoad for a given name.
+        native_assert!(!key_lookup.contains_key(&name));
+        key_lookup.insert(name, sld);
+    }
+
+    loop {
+        let mut file_type: u8 = 0;
+        save_load_conv(
+            services,
+            (&raw mut file_type).cast(),
+            VarType::from(VarTypes::SLE_UINT8),
+        )?;
+        if VarTypes(u16::from(file_type)) == VarTypes::SLE_FILE_END {
+            break;
+        }
+
+        std_string(services, key, VarType::from(VarTypes::SLE_STR))?;
+        let name = string_bytes(services, key);
+
+        let Some(&sld) = key_lookup.get(&name) else {
+            // SLA_LOADCHECK triggers this debug statement a lot and is perfectly
+            // normal.
+            let level = if action() == SaveLoadAction::SLA_LOAD {
+                2
+            } else {
+                6
+            };
+            debug!(
+                sl,
+                level,
+                "Field '{}' of type 0x{:02x} not found, skipping",
+                Bytes(&name),
+                file_type
+            );
+
+            let file_type_mask = VarTypes::SLE_FILE_TYPE_MASK.0 as u8;
+            let (saveload_type, skip_handler) =
+                match VarTypes(u16::from(file_type & file_type_mask)) {
+                    // Strings are always marked with SLE_FILE_HAS_LENGTH_FIELD, as
+                    // they are a list of chars.
+                    VarTypes::SLE_FILE_STRING => (SaveLoadType::SL_STDSTR, false),
+
+                    // Structs are always marked with SLE_FILE_HAS_LENGTH_FIELD as
+                    // SL_STRUCT is seen as a list of 0/1 in length.
+                    VarTypes::SLE_FILE_STRUCT => (SaveLoadType::SL_STRUCTLIST, true),
+
+                    _ => {
+                        let length_field = VarTypes::SLE_FILE_HAS_LENGTH_FIELD.0 as u8;
+                        if file_type & length_field != 0 {
+                            (SaveLoadType::SL_ARR, false)
+                        } else {
+                            (SaveLoadType::SL_VAR, false)
+                        }
+                    }
+                };
+
+            // We don't know this field, so read to nothing.
+            let conv = (VarType::from(file_type) & VarType::from(VarTypes::SLE_FILE_TYPE_MASK))
+                | VarType::from(VarTypes::SLE_VAR_NULL);
+            native((services.header_append_unknown)(
+                saveloads,
+                key,
+                saveload_type,
+                conv,
+                u8::from(skip_handler),
+            ))?;
+            continue;
+        };
+
+        // Validate the type of the field. If it is changed, the savegame should have
+        // been bumped so we know how to do the conversion. If this error triggers,
+        // that clearly didn't happen and this is a friendly poke to the developer to
+        // bump the savegame version and add conversion code.
+        let correct_type = descriptor::savegame_file_type(services, &descriptor::read(sld));
+        if correct_type != file_type {
+            debug!(
+                sl,
+                1,
+                "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found",
+                Bytes(&name),
+                correct_type,
+                file_type
+            );
+            return Err(corrupt("Field type is different than expected"));
+        }
+        native((services.header_append)(saveloads, sld))?;
+    }
+
+    for sld in items(services, saveloads).entries(services) {
+        if descriptor::read(sld).cmd.is_struct() {
+            let sub = description(services, sld)?;
+            store_sub_table(services, sld, |sub_saveloads| {
+                table_header(services, sub, sub_saveloads, key)
+            })?;
+        }
+    }
+
+    Ok(())
+}
+
+/// `SlTableHeader` when saving: write the header and its sub-tables.
+fn save_table_header(
+    services: &OpenTTDSaveLoadServices,
+    slt: Table,
+    saveloads: *mut c_void,
+    key: *mut c_void,
+) -> Status {
+    // Automatically calculate the length?
+    if need_length() != NeedLength::NL_NONE {
+        let length = calc_table_header(services, slt)?;
+        set_length(services, length);
+        if need_length() == NeedLength::NL_CALCLENGTH {
+            return Ok(());
+        }
+    }
+
+    for sld in slt.entries(services) {
+        let entry = descriptor::read(sld);
+        if !descriptor::is_object_valid_in_savegame(&entry) {
+            continue;
+        }
+        let name = descriptor::name(services, sld);
+        // Make sure we are not storing empty keys.
+        native_assert!(!string_bytes(services, name).is_empty());
+
+        let file_type = descriptor::savegame_file_type(services, &entry);
+        native_assert!(VarTypes(u16::from(file_type)) != VarTypes::SLE_FILE_END);
+
+        save_type(services, file_type)?;
+        std_string(services, name, VarType::from(VarTypes::SLE_STR))?;
+    }
+
+    // Add an end-of-header marker.
+    save_type(services, VarTypes::SLE_FILE_END.0 as u8)?;
+
+    // After the table, write down any sub-tables we might have.
+    for sld in slt.entries(services) {
+        let entry = descriptor::read(sld);
+        if !descriptor::is_object_valid_in_savegame(&entry) {
+            continue;
+        }
+        if entry.cmd.is_struct() {
+            // SlCalcTableHeader already looks in sub-lists, so avoid the length being
+            // added twice.
+            let old_need_length =
+                shared(|s| std::mem::replace(&mut s.need_length, NeedLength::NL_NONE.0));
+
+            let sub = description(services, sld)?;
+            table_header(services, sub, saveloads, key)?;
+
+            shared(|s| s.need_length = old_need_length);
+        }
+    }
+
+    Ok(())
 }
 
 /// `SlCompatTableHeader`: load a table header in a savegame compatible way. If the savegame
@@ -313,7 +328,7 @@ pub(super) fn table_header(
 pub(super) fn compat_table_header(
     services: &OpenTTDSaveLoadServices,
     slt: Table,
-    slct: CompatTable,
+    compat: CompatTable,
     saveloads: *mut c_void,
     key: *mut c_void,
 ) -> Status {
@@ -335,19 +350,19 @@ pub(super) fn compat_table_header(
         key_lookup.entry(name).or_default().push(sld);
     }
 
-    for slc in slct.entries(services) {
-        let compat = descriptor::read_compat(slc);
+    for slc in compat.entries(services) {
+        let entry = descriptor::read_compat(slc);
         let name = string_bytes(services, descriptor::compat_name(services, slc));
         if name.is_empty() {
             // In old savegames there can be data we no longer care for. We skip this by
             // simply reading the amount of bytes indicated and send those to /dev/null.
-            let conv = file_type(VarType::from(compat.null_type)).or(VarTypes::SLE_VAR_NULL);
+            let conv = file_type(VarType::from(entry.null_type)).or(VarTypes::SLE_VAR_NULL);
             native((services.header_append_null)(
                 saveloads,
                 VarType::from(conv),
-                compat.null_length,
-                compat.version_from,
-                compat.version_to,
+                entry.null_length,
+                entry.version_from,
+                entry.version_to,
             ))?;
         } else {
             // If this branch triggers, it means that an entry in the SaveLoadCompat list is

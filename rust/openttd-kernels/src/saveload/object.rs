@@ -144,7 +144,9 @@ fn object_member(
 
             match action() {
                 SaveLoadAction::SLA_SAVE => {
-                    write_byte(read_value(services, ptr, VarType::from(VarTypes::SLE_VAR_U8)) as u8)
+                    write_byte(
+                        read_value(services, ptr, VarType::from(VarTypes::SLE_VAR_U8)) as u8,
+                    );
                 }
                 SaveLoadAction::SLA_LOAD_CHECK
                 | SaveLoadAction::SLA_LOAD
@@ -219,7 +221,7 @@ fn object_member(
     Ok(())
 }
 
-/// `SlObject`: main SaveLoad function for `object` and its table `slt`.
+/// `SlObject`: main `SaveLoad` function for `object` and its table `slt`.
 pub(super) fn object(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
