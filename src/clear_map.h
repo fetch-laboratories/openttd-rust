@@ -194,25 +194,6 @@ inline uint GetFence(Tile t, DiagDirection side)
 	}
 }
 
-/**
- * Sets the type of fence (and whether there is one) for the given border.
- * @param t the tile to check for fences
- * @param side the border to check
- * @param h 0 if there is no fence, otherwise the fence type
- * @pre IsClearGround(t, CLEAR_FIELDS)
- */
-inline void SetFence(Tile t, DiagDirection side, uint h)
-{
-	assert(IsClearGround(t, CLEAR_FIELDS));
-	switch (side) {
-		default: NOT_REACHED();
-		case DIAGDIR_SE: SB(t.m4(), 2, 3, h); break;
-		case DIAGDIR_SW: SB(t.m4(), 5, 3, h); break;
-		case DIAGDIR_NE: SB(t.m3(), 5, 3, h); break;
-		case DIAGDIR_NW: SB(t.m6(), 2, 3, h); break;
-	}
-}
-
 
 /**
  * Make a clear tile.

@@ -261,7 +261,7 @@ impl HouseSpec {
     }
 }
 
-/// `GetTranslatedHouseID`: do HouseID translation (substitution) for NewGRF houses. Returns the
+/// `GetTranslatedHouseID`: do `HouseID` translation (substitution) for `NewGRF` houses. Returns the
 /// house's override ID where it has one, otherwise the house ID itself.
 pub(crate) fn get_translated_house_id(shared: &crate::services::Services, hid: HouseID) -> HouseID {
     let hs = HouseSpec::get(shared, hid);

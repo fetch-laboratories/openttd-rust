@@ -21,7 +21,7 @@ use crate::town::house::HouseServices;
 )]
 impl World<'_> {
     /// `GetCleanHouseType`: get the type of this house, which is an index into the house spec
-    /// array, without doing any NewGRF related translations.
+    /// array, without doing any `NewGRF` related translations.
     #[inline]
     pub(crate) fn get_clean_house_type(&self, t: TileIndex) -> HouseID {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));

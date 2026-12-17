@@ -77,6 +77,7 @@
 
 #include "../rust/tile_loop_cursor.h"
 
+#include "../rust/afterload_ffi.h"
 #include "../rust/animation_ffi.h"
 #include "../safeguards.h"
 
@@ -84,103 +85,12 @@ extern Company *DoStartupNewCompany(bool is_ai, CompanyID company = CompanyID::I
 extern void ClearOldOrders();
 
 /**
- * Makes a tile canal or water depending on the surroundings.
- *
- * Must only be used for converting old savegames. Use WaterClass now.
- *
- * This as for example docks and shipdepots do not store
- * whether the tile used to be canal or 'normal' water.
- * @param t the tile to change.
- * @param include_invalid_water_class Also consider WaterClass::Invalid, i.e. industry tiles on land
+ * Raise the SlErrorCorrupt a Rust conversion reached.
+ * @param message The message it returned, or nullptr if it finished.
  */
-void SetWaterClassDependingOnSurroundings(Tile t, bool include_invalid_water_class)
+static void RaiseCorrupt(const char *message)
 {
-	/* If the slope is not flat, we always assume 'land' (if allowed). Also for one-corner-raised-shores.
-	 * Note: Wrt. autosloping under industry tiles this is the most fool-proof behaviour. */
-	if (!IsTileFlat(t)) {
-		if (include_invalid_water_class) {
-			SetWaterClass(t, WaterClass::Invalid);
-			return;
-		} else {
-			SlErrorCorrupt("Invalid water class for dry tile");
-		}
-	}
-
-	/* Mark tile dirty in all cases */
-	MarkTileDirtyByTile(t);
-
-	if (TileX(t) == 0 || TileY(t) == 0 || TileX(t) == Map::MaxX() - 1 || TileY(t) == Map::MaxY() - 1) {
-		/* tiles at map borders are always WaterClass::Sea */
-		SetWaterClass(t, WaterClass::Sea);
-		return;
-	}
-
-	bool has_water = false;
-	bool has_canal = false;
-	bool has_river = false;
-
-	for (DiagDirection dir = DIAGDIR_BEGIN; dir < DIAGDIR_END; dir++) {
-		Tile neighbour = TileAddByDiagDir(t, dir);
-		switch (GetTileType(neighbour)) {
-			case MP_WATER:
-				/* clear water and shipdepots have already a WaterClass associated */
-				if (IsCoast(neighbour)) {
-					has_water = true;
-				} else if (!IsLock(neighbour)) {
-					switch (GetWaterClass(neighbour)) {
-						case WaterClass::Sea:   has_water = true; break;
-						case WaterClass::Canal: has_canal = true; break;
-						case WaterClass::River: has_river = true; break;
-						default: SlErrorCorrupt("Invalid water class for tile");
-					}
-				}
-				break;
-
-			case MP_RAILWAY:
-				/* Shore or flooded halftile */
-				has_water |= (GetRailGroundType(neighbour) == RailGroundType::HalfTileWater);
-				break;
-
-			case MP_TREES:
-				/* trees on shore */
-				has_water |= (GB(neighbour.m2(), 4, 2) == TREE_GROUND_SHORE);
-				break;
-
-			default: break;
-		}
-	}
-
-	if (!has_water && !has_canal && !has_river && include_invalid_water_class) {
-		SetWaterClass(t, WaterClass::Invalid);
-		return;
-	}
-
-	if (has_river && !has_canal) {
-		SetWaterClass(t, WaterClass::River);
-	} else if (has_canal || !has_water) {
-		SetWaterClass(t, WaterClass::Canal);
-	} else {
-		SetWaterClass(t, WaterClass::Sea);
-	}
-}
-
-static void ConvertTownOwner()
-{
-	for (auto tile : Map::Iterate()) {
-		switch (GetTileType(tile)) {
-			case MP_ROAD:
-				if (GB(tile.m5(), 4, 2) == to_underlying(RoadTileType::Crossing) && HasBit(tile.m3(), 7)) {
-					tile.m3() = OWNER_TOWN.base();
-				}
-				[[fallthrough]];
-
-			case MP_TUNNELBRIDGE:
-				if (tile.m1() & 0x80) SetTileOwner(tile, OWNER_TOWN);
-				break;
-
-			default: break;
-		}
-	}
+	if (message != nullptr) SlErrorCorrupt(message);
 }
 
 /* since savegame version 4.1, exclusive transport rights are stored at towns */
@@ -203,15 +113,6 @@ static const uint8_t convert_currency[] = {
 static void UpdateCurrencies()
 {
 	_settings_game.locale.currency = convert_currency[_settings_game.locale.currency];
-}
-
-/* Up to revision 1413 the invisible tiles at the southern border have not been
- * MP_VOID, even though they should have. This is fixed by this function
- */
-static void UpdateVoidTiles()
-{
-	for (uint x = 0; x < Map::SizeX(); x++) MakeVoid(TileXY(x, Map::MaxY()));
-	for (uint y = 0; y < Map::SizeY(); y++) MakeVoid(TileXY(Map::MaxX(), y));
 }
 
 static inline RailType UpdateRailType(RailType rt, RailType min)
@@ -631,21 +532,11 @@ bool AfterLoadGame()
 		_settings_game.construction.map_height_limit = 15;
 
 		/* In old savegame versions, the heightlevel was coded in bits 0..3 of the type field */
-		for (auto t : Map::Iterate()) {
-			t.height() = GB(t.type(), 0, 4);
-			SB(t.type(), 0, 2, GB(t.m6(), 0, 2));
-			SB(t.m6(), 0, 2, 0);
-			if (MayHaveBridgeAbove(t)) {
-				SB(t.type(), 2, 2, GB(t.m6(), 6, 2));
-				SB(t.m6(), 6, 2, 0);
-			} else {
-				SB(t.type(), 2, 2, 0);
-			}
-		}
+		openttd_rust_afterload_move_height_level(&GetRustSharedServices());
 	}
 
 	/* in version 2.1 of the savegame, town owner was unified. */
-	if (IsSavegameVersionBefore(SLV_2, 1)) ConvertTownOwner();
+	if (IsSavegameVersionBefore(SLV_2, 1)) openttd_rust_afterload_convert_town_owner(&GetRustSharedServices());
 
 	/* from version 4.1 of the savegame, exclusive rights are stored at towns */
 	if (IsSavegameVersionBefore(SLV_4, 1)) UpdateExclusiveRights();
@@ -657,13 +548,7 @@ bool AfterLoadGame()
 	 * OWNER_NONE, not OWNER_WATER.. I can't replicate it for the current
 	 * (4.3) version, so I just check when versions are older, and then
 	 * walk through the whole map.. */
-	if (IsSavegameVersionBefore(SLV_4, 3)) {
-		for (const auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_WATER) && GetTileOwner(t) >= MAX_COMPANIES) {
-				SetTileOwner(t, OWNER_WATER);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_4, 3)) openttd_rust_afterload_water_owner(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_84)) {
 		for (Company *c : Company::Iterate()) {
@@ -841,7 +726,7 @@ bool AfterLoadGame()
 	 * This problem appears in savegame version 21 too, see r3455. But after loading the
 	 * savegame and saving again, the buggy map array could be converted to new savegame
 	 * version. It didn't show up before r12070. */
-	if (IsSavegameVersionBefore(SLV_87)) UpdateVoidTiles();
+	if (IsSavegameVersionBefore(SLV_87)) openttd_rust_afterload_update_void_tiles(&GetRustSharedServices());
 
 	/* Fix the cache for cargo payments. */
 	for (CargoPayment *cp : CargoPayment::Iterate()) {
@@ -852,87 +737,16 @@ bool AfterLoadGame()
 	if (IsSavegameVersionBefore(SLV_WATER_TILE_TYPE)) {
 		/* Prior to SLV_WATER_TILE_TYPE, the water tile type was stored differently from the enumeration. This has to be
 		 * converted before SLV_72 and SLV_82 conversions which use GetWaterTileType. */
-		static constexpr uint8_t WBL_COAST_FLAG = 0; ///< Flag for coast.
-
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_WATER)) continue;
-
-			switch (GB(t.m5(), 4, 4)) {
-				case 0x0: /* Previously WBL_TYPE_NORMAL, Clear water or coast. */
-					SetWaterTileType(t, HasBit(t.m5(), WBL_COAST_FLAG) ? WaterTileType::Coast : WaterTileType::Clear);
-					break;
-
-				case 0x1: SetWaterTileType(t, WaterTileType::Lock); break; /* Previously WBL_TYPE_LOCK */
-				case 0x8: SetWaterTileType(t, WaterTileType::Depot); break; /* Previously WBL_TYPE_DEPOT */
-				default: SetWaterTileType(t, WaterTileType::Clear); break; /* Shouldn't happen... */
-			}
-		}
+		openttd_rust_afterload_water_tile_type(&GetRustSharedServices());
 	}
 
-	if (IsSavegameVersionBefore(SLV_72)) {
-		/* Locks in very old savegames had OWNER_WATER as owner */
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				default: break;
-
-				case MP_WATER:
-					if (GetWaterTileType(t) == WaterTileType::Lock && GetTileOwner(t) == OWNER_WATER) SetTileOwner(t, OWNER_NONE);
-					break;
-
-				case MP_STATION: {
-					if (HasBit(t.m6(), 3)) SetBit(t.m6(), 2);
-					StationGfx gfx = GetStationGfx(t);
-					StationType st;
-					if (       IsInsideMM(gfx,   0,   8)) { // Rail station
-						st = StationType::Rail;
-						SetStationGfx(t, gfx - 0);
-					} else if (IsInsideMM(gfx,   8,  67)) { // Airport
-						st = StationType::Airport;
-						SetStationGfx(t, gfx - 8);
-					} else if (IsInsideMM(gfx,  67,  71)) { // Truck
-						st = StationType::Truck;
-						SetStationGfx(t, gfx - 67);
-					} else if (IsInsideMM(gfx,  71,  75)) { // Bus
-						st = StationType::Bus;
-						SetStationGfx(t, gfx - 71);
-					} else if (gfx == 75) {                 // Oil rig
-						st = StationType::Oilrig;
-						SetStationGfx(t, gfx - 75);
-					} else if (IsInsideMM(gfx,  76,  82)) { // Dock
-						st = StationType::Dock;
-						SetStationGfx(t, gfx - 76);
-					} else if (gfx == 82) {                 // Buoy
-						st = StationType::Buoy;
-						SetStationGfx(t, gfx - 82);
-					} else if (IsInsideMM(gfx,  83, 168)) { // Extended airport
-						st = StationType::Airport;
-						SetStationGfx(t, gfx - 83 + 67 - 8);
-					} else if (IsInsideMM(gfx, 168, 170)) { // Drive through truck
-						st = StationType::Truck;
-						SetStationGfx(t, gfx - 168 + GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET);
-					} else if (IsInsideMM(gfx, 170, 172)) { // Drive through bus
-						st = StationType::Bus;
-						SetStationGfx(t, gfx - 170 + GFX_TRUCK_BUS_DRIVETHROUGH_OFFSET);
-					} else {
-						/* Restore the signals */
-						ResetSignalHandlers();
-						return false;
-					}
-					SB(t.m6(), 3, 3, to_underlying(st));
-					break;
-				}
-			}
-		}
+	if (IsSavegameVersionBefore(SLV_72) && openttd_rust_afterload_station_types(&GetRustSharedServices()) == 0) {
+		/* Restore the signals */
+		ResetSignalHandlers();
+		return false;
 	}
 
-	if (IsSavegameVersionBefore(SLV_INCREASE_STATION_TYPE_FIELD_SIZE)) {
-		/* Expansion of station type field in m6 */
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_STATION)) {
-				ClrBit(t.m6(), 6);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_INCREASE_STATION_TYPE_FIELD_SIZE)) openttd_rust_afterload_station_type_field_size(&GetRustSharedServices());
 
 	for (const auto t : Map::Iterate()) {
 		switch (GetTileType(t)) {
@@ -1059,71 +873,12 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_48)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_RAILWAY:
-					if (IsPlainRail(t)) {
-						/* Swap ground type and signal type for plain rail tiles, so the
-						 * ground type uses the same bits as for depots and waypoints. */
-						uint tmp = GB(t.m4(), 0, 4);
-						SB(t.m4(), 0, 4, GB(t.m2(), 0, 4));
-						SB(t.m2(), 0, 4, tmp);
-					} else if (HasBit(t.m5(), 2)) {
-						/* Split waypoint and depot rail type and remove the subtype. */
-						ClrBit(t.m5(), 2);
-						ClrBit(t.m5(), 6);
-					}
-					break;
-
-				case MP_ROAD:
-					/* Swap m3 and m4, so the track type for rail crossings is the
-					 * same as for normal rail. */
-					std::swap(t.m3(), t.m4());
-					break;
-
-				default: break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_48)) openttd_rust_afterload_rail_ground_bits(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_61)) {
 		/* Added the RoadType */
 		bool old_bridge = IsSavegameVersionBefore(SLV_42);
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_ROAD:
-					SB(t.m5(), 6, 2, GB(t.m5(), 4, 2));
-					switch (GetRoadTileType(t)) {
-						default: SlErrorCorrupt("Invalid road tile type");
-						case RoadTileType::Normal:
-							SB(t.m4(), 0, 4, GB(t.m5(), 0, 4));
-							SB(t.m4(), 4, 4, 0);
-							SB(t.m6(), 2, 4, 0);
-							break;
-						case RoadTileType::Crossing:
-							SB(t.m4(), 5, 2, GB(t.m5(), 2, 2));
-							break;
-						case RoadTileType::Depot:    break;
-					}
-					SB(t.m7(), 6, 2, 1); // Set pre-NRT road type bits for conversion later.
-					break;
-
-				case MP_STATION:
-					if (IsStationRoadStop(t)) SB(t.m7(), 6, 2, 1);
-					break;
-
-				case MP_TUNNELBRIDGE:
-					/* Middle part of "old" bridges */
-					if (old_bridge && IsBridge(t) && HasBit(t.m5(), 6)) break;
-					if (((old_bridge && IsBridge(t)) ? (TransportType)GB(t.m5(), 1, 2) : GetTunnelBridgeTransportType(t)) == TRANSPORT_ROAD) {
-						SB(t.m7(), 6, 2, 1); // Set pre-NRT road type bits for conversion later.
-					}
-					break;
-
-				default: break;
-			}
-		}
+		RaiseCorrupt(openttd_rust_afterload_road_type_bits(&GetRustSharedServices(), old_bridge));
 	}
 
 	if (IsSavegameVersionBefore(SLV_114)) {
@@ -1194,36 +949,7 @@ bool AfterLoadGame()
 	}
 
 	/* Railtype moved from m3 to m8 in version SLV_EXTEND_RAILTYPES. */
-	if (IsSavegameVersionBefore(SLV_EXTEND_RAILTYPES)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_RAILWAY:
-					SetRailType(t, (RailType)GB(t.m3(), 0, 4));
-					break;
-
-				case MP_ROAD:
-					if (IsLevelCrossing(t)) {
-						SetRailType(t, (RailType)GB(t.m3(), 0, 4));
-					}
-					break;
-
-				case MP_STATION:
-					if (HasStationRail(t)) {
-						SetRailType(t, (RailType)GB(t.m3(), 0, 4));
-					}
-					break;
-
-				case MP_TUNNELBRIDGE:
-					if (GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL) {
-						SetRailType(t, (RailType)GB(t.m3(), 0, 4));
-					}
-					break;
-
-				default:
-					break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_EXTEND_RAILTYPES)) openttd_rust_afterload_rail_type_to_m8(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_42)) {
 		for (auto t : Map::Iterate()) {
@@ -1306,34 +1032,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_ROAD_TYPES)) {
-		/* Add road subtypes */
-		for (auto t : Map::Iterate()) {
-			bool has_road = false;
-			switch (GetTileType(t)) {
-				case MP_ROAD:
-					has_road = true;
-					break;
-				case MP_STATION:
-					has_road = IsAnyRoadStop(t);
-					break;
-				case MP_TUNNELBRIDGE:
-					has_road = GetTunnelBridgeTransportType(t) == TRANSPORT_ROAD;
-					break;
-				default:
-					break;
-			}
-
-			if (has_road) {
-				RoadType road_rt = HasBit(t.m7(), 6) ? ROADTYPE_ROAD : INVALID_ROADTYPE;
-				RoadType tram_rt = HasBit(t.m7(), 7) ? ROADTYPE_TRAM : INVALID_ROADTYPE;
-
-				assert(road_rt != INVALID_ROADTYPE || tram_rt != INVALID_ROADTYPE);
-				SetRoadTypes(t, road_rt, tram_rt);
-				SB(t.m7(), 6, 2, 0); // Clear pre-NRT road type bits.
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_ROAD_TYPES)) openttd_rust_afterload_road_subtypes(&GetRustSharedServices());
 
 	/* Elrails got added in rev 24 */
 	if (IsSavegameVersionBefore(SLV_24)) {
@@ -1393,39 +1092,7 @@ bool AfterLoadGame()
 
 	/* From version 15, we moved a semaphore bit from bit 2 to bit 3 in m4, making
 	 *  room for PBS. Now in version 21 move it back :P. */
-	if (IsSavegameVersionBefore(SLV_21) && !IsSavegameVersionBefore(SLV_15)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_RAILWAY:
-					if (HasSignals(t)) {
-						/* Original signal type/variant was stored in m4 but since saveload
-						 * version 48 they are in m2. The bits has been already moved to m2
-						 * (see the code somewhere above) so don't use m4, use m2 instead. */
-
-						/* convert PBS signals to combo-signals */
-						if (HasBit(t.m2(), 2)) SB(t.m2(), 0, 2, SIGTYPE_COMBO);
-
-						/* move the signal variant back */
-						SB(t.m2(), 2, 1, HasBit(t.m2(), 3) ? SIG_SEMAPHORE : SIG_ELECTRIC);
-						ClrBit(t.m2(), 3);
-					}
-
-					/* Clear PBS reservation on track */
-					if (!IsRailDepotTile(t)) {
-						SB(t.m4(), 4, 4, 0);
-					} else {
-						ClrBit(t.m3(), 6);
-					}
-					break;
-
-				case MP_STATION: // Clear PBS reservation on station
-					ClrBit(t.m3(), 6);
-					break;
-
-				default: break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_21) && !IsSavegameVersionBefore(SLV_15)) openttd_rust_afterload_semaphore_bit(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_25)) {
 		/* Remove obsolete VS_WAIT_FOR_SLOT state from road vehicles. */
@@ -1516,90 +1183,16 @@ bool AfterLoadGame()
 
 	/* From version 53, the map array was changed for house tiles to allow
 	 * space for newhouses grf features. A new byte, m7, was also added. */
-	if (IsSavegameVersionBefore(SLV_53)) {
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_HOUSE)) {
-				if (GB(t.m3(), 6, 2) != TOWN_HOUSE_COMPLETED) {
-					/* Move the construction stage from m3[7..6] to m5[5..4].
-					 * The construction counter does not have to move. */
-					SB(t.m5(), 3, 2, GB(t.m3(), 6, 2));
-					SB(t.m3(), 6, 2, 0);
+	if (IsSavegameVersionBefore(SLV_53)) openttd_rust_afterload_house_construction_bits(&GetRustSharedServices());
 
-					/* The "house is completed" bit is now in m6[2]. */
-					SetHouseCompleted(t, false);
-				} else {
-					/* The "lift has destination" bit has been moved from
-					 * m5[7] to m7[0]. */
-					AssignBit(t.m7(), 0, HasBit(t.m5(), 7));
-					ClrBit(t.m5(), 7);
+	if (IsSavegameVersionBefore(SLV_INCREASE_HOUSE_LIMIT)) openttd_rust_afterload_house_type_to_m8(&GetRustSharedServices());
 
-					/* The "lift is moving" bit has been removed, as it does
-					 * the same job as the "lift has destination" bit. */
-					ClrBit(t.m1(), 7);
-
-					/* The position of the lift goes from m1[7..0] to m6[7..2],
-					 * making m1 totally free, now. The lift position does not
-					 * have to be a full byte since the maximum value is 36. */
-					SetLiftPosition(t, GB(t.m1(), 0, 6 ));
-
-					t.m1() = 0;
-					t.m3() = 0;
-					SetHouseCompleted(t, true);
-				}
-			}
-		}
-	}
-
-	if (IsSavegameVersionBefore(SLV_INCREASE_HOUSE_LIMIT)) {
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_HOUSE)) {
-				/* House type is moved from m4 + m3[6] to m8. */
-				SetHouseType(t, t.m4() | (GB(t.m3(), 6, 1) << 8));
-				t.m4() = 0;
-				ClrBit(t.m3(), 6);
-			}
-		}
-	}
-
-	if (IsSavegameVersionBefore(SLV_PROTECT_PLACED_HOUSES)) {
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_HOUSE)) {
-				/* We now store house protection status in the map. Set this based on the house spec flags. */
-				const HouseSpec *hs = HouseSpec::Get(GetHouseType(t));
-				SetHouseProtected(t, hs->extra_flags.Test(HouseExtraFlag::BuildingIsProtected));
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_PROTECT_PLACED_HOUSES)) openttd_rust_afterload_house_protection(&GetRustSharedServices(), &GetRustTownServices());
 
 	/* Check and update house and town values */
 	UpdateHousesAndTowns();
 
-	if (IsSavegameVersionBefore(SLV_43)) {
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_INDUSTRY)) {
-				switch (GetIndustryGfx(t)) {
-					case GFX_POWERPLANT_SPARKS:
-						t.m3() = GB(t.m1(), 2, 5);
-						break;
-
-					case GFX_OILWELL_ANIMATED_1:
-					case GFX_OILWELL_ANIMATED_2:
-					case GFX_OILWELL_ANIMATED_3:
-						t.m3() = GB(t.m1(), 0, 2);
-						break;
-
-					case GFX_COAL_MINE_TOWER_ANIMATED:
-					case GFX_COPPER_MINE_TOWER_ANIMATED:
-					case GFX_GOLD_MINE_TOWER_ANIMATED:
-						 t.m3() = t.m1();
-						 break;
-
-					default: // No animation states to change
-						break;
-				}
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_43)) openttd_rust_afterload_industry_animation_state(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_45)) {
 		/* Originally just the fact that some cargo had been paid for was
@@ -1713,19 +1306,7 @@ bool AfterLoadGame()
 		_settings_game.difficulty.number_towns++;
 	}
 
-	if (IsSavegameVersionBefore(SLV_64)) {
-		/* Since now we allow different signal types and variants on a single tile.
-		 * Move signal states to m4 to make room and clone the signal type/variant. */
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_RAILWAY) && HasSignals(t)) {
-				/* move signal states */
-				SetSignalStates(t, GB(t.m2(), 4, 4));
-				SB(t.m2(), 4, 4, 0);
-				/* clone signal type and variant */
-				SB(t.m2(), 4, 3, GB(t.m2(), 0, 3));
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_64)) openttd_rust_afterload_signal_states(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_69)) {
 		/* In some old savegames a bit was cleared when it should not be cleared */
@@ -1743,16 +1324,7 @@ bool AfterLoadGame()
 
 	/* From version 82, old style canals (above sealevel (0), WATER owner) are no longer supported.
 	    Replace the owner for those by OWNER_NONE. */
-	if (IsSavegameVersionBefore(SLV_82)) {
-		for (const auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_WATER) &&
-					GetWaterTileType(t) == WaterTileType::Clear &&
-					GetTileOwner(t) == OWNER_WATER &&
-					TileHeight(t) != 0) {
-				SetTileOwner(t, OWNER_NONE);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_82)) openttd_rust_afterload_canal_owner(&GetRustSharedServices());
 
 	/*
 	 * Add the 'previous' owner to the ship depots so we can reset it with
@@ -1760,13 +1332,7 @@ bool AfterLoadGame()
 	 * someone can remove canals owned by somebody else and it prevents
 	 * making floods using the removal of ship depots.
 	 */
-	if (IsSavegameVersionBefore(SLV_83)) {
-		for (auto t : Map::Iterate()) {
-			if (IsShipDepotTile(t)) {
-				t.m4() = (TileHeight(t) == 0 ? OWNER_WATER : OWNER_NONE).base();
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_83)) openttd_rust_afterload_ship_depot_owner(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_74)) {
 		for (Station *st : Station::Iterate()) {
@@ -1803,14 +1369,7 @@ bool AfterLoadGame()
 	 * grassy trees were always drawn fully grassy. Furthermore, trees on rough
 	 * land used to have zero density, now they have full density. Therefore,
 	 * make all grassy/rough land trees have a density of 3. */
-	if (IsSavegameVersionBefore(SLV_81)) {
-		for (auto t : Map::Iterate()) {
-			if (GetTileType(t) == MP_TREES) {
-				TreeGround ground_type = (TreeGround)GB(t.m2(), 4, 2);
-				if (ground_type != TREE_GROUND_SNOW_DESERT) SB(t.m2(), 6, 2, 3);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_81)) openttd_rust_afterload_tree_density(&GetRustSharedServices());
 
 
 	if (IsSavegameVersionBefore(SLV_93)) {
@@ -1865,70 +1424,9 @@ bool AfterLoadGame()
 	}
 
 	/* The water class was moved/unified. */
-	if (IsSavegameVersionBefore(SLV_146)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_STATION:
-					switch (GetStationType(t)) {
-						case StationType::Oilrig:
-						case StationType::Dock:
-						case StationType::Buoy:
-							SetWaterClass(t, (WaterClass)GB(t.m3(), 0, 2));
-							SB(t.m3(), 0, 2, 0);
-							break;
+	if (IsSavegameVersionBefore(SLV_146)) openttd_rust_afterload_water_class(&GetRustSharedServices());
 
-						default:
-							SetWaterClass(t, WaterClass::Invalid);
-							break;
-					}
-					break;
-
-				case MP_WATER:
-					SetWaterClass(t, (WaterClass)GB(t.m3(), 0, 2));
-					SB(t.m3(), 0, 2, 0);
-					break;
-
-				case MP_OBJECT:
-					SetWaterClass(t, WaterClass::Invalid);
-					break;
-
-				default:
-					/* No water class. */
-					break;
-			}
-		}
-	}
-
-	if (IsSavegameVersionBefore(SLV_86)) {
-		for (auto t : Map::Iterate()) {
-			/* Move river flag and update canals to use water class */
-			if (IsTileType(t, MP_WATER)) {
-				if (GetWaterClass(t) != WaterClass::River) {
-					if (IsWater(t)) {
-						Owner o = GetTileOwner(t);
-						if (o == OWNER_WATER) {
-							MakeSea(t);
-						} else {
-							MakeCanal(t, o, Random());
-						}
-					} else if (IsShipDepot(t)) {
-						Owner o = (Owner)t.m4(); // Original water owner
-						SetWaterClass(t, o == OWNER_WATER ? WaterClass::Sea : WaterClass::Canal);
-					}
-				}
-			}
-		}
-
-		/* Update locks, depots, docks and buoys to have a water class based
-		 * on its neighbouring tiles. Done after river and canal updates to
-		 * ensure neighbours are correct. */
-		for (const auto t : Map::Iterate()) {
-			if (!IsTileFlat(t)) continue;
-
-			if (IsTileType(t, MP_WATER) && IsLock(t)) SetWaterClassDependingOnSurroundings(t, false);
-			if (IsTileType(t, MP_STATION) && (IsDock(t) || IsBuoy(t))) SetWaterClassDependingOnSurroundings(t, false);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_86)) RaiseCorrupt(openttd_rust_afterload_canal_water_class(&GetRustSharedServices()));
 
 	if (IsSavegameVersionBefore(SLV_87)) {
 		for (const auto t : Map::Iterate()) {
@@ -1977,15 +1475,7 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_91)) {
-		/* Increase HouseAnimationFrame from 5 to 7 bits */
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_HOUSE) && GetHouseType(t) >= NEW_HOUSE_OFFSET) {
-				SB(t.m6(), 2, 6, GB(t.m6(), 3, 5));
-				SB(t.m3(), 5, 1, 0);
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_91)) openttd_rust_afterload_house_animation_frame(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_62)) {
 		GroupStatistics::UpdateAfterLoad(); // Ensure statistics pool is initialised before trying to delete vehicles
@@ -2003,11 +1493,11 @@ bool AfterLoadGame()
 		for (auto t : Map::Iterate()) {
 			/* Set newly introduced WaterClass of industry tiles */
 			if (IsTileType(t, MP_STATION) && IsOilRig(t)) {
-				SetWaterClassDependingOnSurroundings(t, true);
+				RaiseCorrupt(openttd_rust_afterload_set_water_class_depending_on_surroundings(&GetRustSharedServices(), TileIndex(t).base(), true));
 			}
 			if (IsTileType(t, MP_INDUSTRY)) {
 				if (GetIndustrySpec(GetIndustryType(t))->behaviour.Test(IndustryBehaviour::BuiltOnWater)) {
-					SetWaterClassDependingOnSurroundings(t, true);
+					RaiseCorrupt(openttd_rust_afterload_set_water_class_depending_on_surroundings(&GetRustSharedServices(), TileIndex(t).base(), true));
 				} else {
 					SetWaterClass(t, WaterClass::Invalid);
 				}
@@ -2023,42 +1513,7 @@ bool AfterLoadGame()
 	/* Move the signal variant back up one bit for PBS. We don't convert the old PBS
 	 * format here, as an old layout wouldn't work properly anyway. To be safe, we
 	 * clear any possible PBS reservations as well. */
-	if (IsSavegameVersionBefore(SLV_100)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_RAILWAY:
-					if (HasSignals(t)) {
-						/* move the signal variant */
-						SetSignalVariant(t, TRACK_UPPER, HasBit(t.m2(), 2) ? SIG_SEMAPHORE : SIG_ELECTRIC);
-						SetSignalVariant(t, TRACK_LOWER, HasBit(t.m2(), 6) ? SIG_SEMAPHORE : SIG_ELECTRIC);
-						ClrBit(t.m2(), 2);
-						ClrBit(t.m2(), 6);
-					}
-
-					/* Clear PBS reservation on track */
-					if (IsRailDepot(t)) {
-						SetDepotReservation(t, false);
-					} else {
-						SetTrackReservation(t, TRACK_BIT_NONE);
-					}
-					break;
-
-				case MP_ROAD: // Clear PBS reservation on crossing
-					if (IsLevelCrossing(t)) SetCrossingReservation(t, false);
-					break;
-
-				case MP_STATION: // Clear PBS reservation on station
-					if (HasStationRail(t)) SetRailStationReservation(t, false);
-					break;
-
-				case MP_TUNNELBRIDGE: // Clear PBS reservation on tunnels/bridges
-					if (GetTunnelBridgeTransportType(t) == TRANSPORT_RAIL) SetTunnelBridgeReservation(t, false);
-					break;
-
-				default: break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_100)) openttd_rust_afterload_pbs_signal_variant(&GetRustSharedServices());
 
 	/* Reserve all tracks trains are currently on. */
 	if (IsSavegameVersionBefore(SLV_101)) {
@@ -2106,32 +1561,8 @@ bool AfterLoadGame()
 		}
 	}
 
-	if (IsSavegameVersionBefore(SLV_112)) {
-		for (auto t : Map::Iterate()) {
-			/* Check for HQ bit being set, instead of using map accessor,
-			 * since we've already changed it code-wise */
-			if (IsTileType(t, MP_OBJECT) && HasBit(t.m5(), 7)) {
-				/* Move size and part identification of HQ out of the m5 attribute,
-				 * on new locations */
-				t.m3() = GB(t.m5(), 0, 5);
-				t.m5() = OBJECT_HQ;
-			}
-		}
-	}
-	if (IsSavegameVersionBefore(SLV_144)) {
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_OBJECT)) continue;
-
-			/* Reordering/generalisation of the object bits. */
-			ObjectType type = t.m5();
-			SB(t.m6(), 2, 4, type == OBJECT_HQ ? GB(t.m3(), 2, 3) : 0);
-			t.m3() = type == OBJECT_HQ ? GB(t.m3(), 1, 1) | GB(t.m3(), 0, 1) << 4 : 0;
-
-			/* Make sure those bits are clear as well! */
-			t.m4() = 0;
-			t.m7() = 0;
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_112)) openttd_rust_afterload_hq_bits(&GetRustSharedServices());
+	if (IsSavegameVersionBefore(SLV_144)) openttd_rust_afterload_object_bits(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_147) && Object::GetNumItems() == 0) {
 		/* Make real objects for object tiles. */
@@ -2263,12 +1694,7 @@ bool AfterLoadGame()
 		openttd_rust_animation_afterload_remove_invalid();
 	}
 
-	if (IsSavegameVersionBefore(SLV_NONFLOODING_WATER_TILES)) {
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_WATER)) continue;
-			SetNonFloodingWaterTile(t, false);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_NONFLOODING_WATER_TILES)) openttd_rust_afterload_non_flooding_water(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_ANIMATED_TILE_STATE_IN_MAP)) {
 		openttd_rust_animation_afterload_set_state();
@@ -2394,23 +1820,7 @@ bool AfterLoadGame()
 
 	/* The bits for the tree ground and tree density have
 	 * been swapped (m2 bits 7..6 and 5..4. */
-	if (IsSavegameVersionBefore(SLV_135)) {
-		for (auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_CLEAR)) {
-				if (GetClearGround(t) == CLEAR_SNOW) { // CLEAR_SNOW becomes CLEAR_GRASS with IsSnowTile() set.
-					SetClearGroundDensity(t, CLEAR_GRASS, GetClearDensity(t));
-					SetBit(t.m3(), 4);
-				} else {
-					ClrBit(t.m3(), 4);
-				}
-			}
-			if (IsTileType(t, MP_TREES)) {
-				uint density = GB(t.m2(), 6, 2);
-				uint ground = GB(t.m2(), 4, 2);
-				t.m2() = ground << 6 | density << 4;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_135)) openttd_rust_afterload_snow_and_tree_bits(&GetRustSharedServices());
 
 	/* Wait counter and load/unload ticks got split. */
 	if (IsSavegameVersionBefore(SLV_136)) {
@@ -2424,41 +1834,7 @@ bool AfterLoadGame()
 	}
 
 	/* Airport tile animation uses animation frame instead of other graphics id */
-	if (IsSavegameVersionBefore(SLV_137)) {
-		struct AirportTileConversion {
-			uint8_t old_start;
-			uint8_t num_frames;
-		};
-		static const AirportTileConversion atcs[] = {
-			{31,  12}, // APT_RADAR_GRASS_FENCE_SW
-			{50,   4}, // APT_GRASS_FENCE_NE_FLAG
-			{62,   2}, // 1 unused tile
-			{66,  12}, // APT_RADAR_FENCE_SW
-			{78,  12}, // APT_RADAR_FENCE_NE
-			{101, 10}, // 9 unused tiles
-			{111,  8}, // 7 unused tiles
-			{119, 15}, // 14 unused tiles (radar)
-			{140,  4}, // APT_GRASS_FENCE_NE_FLAG_2
-		};
-		for (const auto t : Map::Iterate()) {
-			if (IsAirportTile(t)) {
-				StationGfx old_gfx = GetStationGfx(t);
-				uint8_t offset = 0;
-				for (const auto &atc : atcs) {
-					if (old_gfx < atc.old_start) {
-						SetStationGfx(t, old_gfx - offset);
-						break;
-					}
-					if (old_gfx < atc.old_start + atc.num_frames) {
-						SetAnimationFrame(t, old_gfx - atc.old_start);
-						SetStationGfx(t, atc.old_start - offset);
-						break;
-					}
-					offset += atc.num_frames - 1;
-				}
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_137)) openttd_rust_afterload_airport_animation_frame(&GetRustSharedServices());
 
 	/* Oilrig was moved from id 15 to 9. */
 	if (IsSavegameVersionBefore(SLV_139)) {
@@ -2525,36 +1901,7 @@ bool AfterLoadGame()
 	}
 
 	/* Move the animation frame to the same location (m7) for all objects. */
-	if (IsSavegameVersionBefore(SLV_147)) {
-		for (auto t : Map::Iterate()) {
-			switch (GetTileType(t)) {
-				case MP_HOUSE:
-					if (GetHouseType(t) >= NEW_HOUSE_OFFSET) {
-						uint per_proc = t.m7();
-						t.m7() = GB(t.m6(), 2, 6) | (GB(t.m3(), 5, 1) << 6);
-						SB(t.m3(), 5, 1, 0);
-						SB(t.m6(), 2, 6, std::min(per_proc, 63U));
-					}
-					break;
-
-				case MP_INDUSTRY: {
-					uint rand = t.m7();
-					t.m7() = t.m3();
-					t.m3() = rand;
-					break;
-				}
-
-				case MP_OBJECT:
-					t.m7() = t.m3();
-					t.m3() = 0;
-					break;
-
-				default:
-					/* For stations/airports it's already at m7 */
-					break;
-			}
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_147)) openttd_rust_afterload_animation_frame_to_m7(&GetRustSharedServices());
 
 	/* Add (random) colour to all objects. */
 	if (IsSavegameVersionBefore(SLV_148)) {
@@ -2877,23 +2224,7 @@ bool AfterLoadGame()
 		_settings_game.game_creation.snow_line_height /= TILE_HEIGHT;
 	}
 
-	if (IsSavegameVersionBefore(SLV_164) && !IsSavegameVersionBefore(SLV_32)) {
-		/* We store 4 fences in the field tiles instead of only SE and SW. */
-		for (auto t : Map::Iterate()) {
-			if (!IsTileType(t, MP_CLEAR) && !IsTileType(t, MP_TREES)) continue;
-			if (IsTileType(t, MP_CLEAR) && IsClearGround(t, CLEAR_FIELDS)) continue;
-			uint fence = GB(t.m4(), 5, 3);
-			if (fence != 0 && IsTileType(TileAddXY(t, 1, 0), MP_CLEAR) && IsClearGround(TileAddXY(t, 1, 0), CLEAR_FIELDS)) {
-				SetFence(TileAddXY(t, 1, 0), DIAGDIR_NE, fence);
-			}
-			fence = GB(t.m4(), 2, 3);
-			if (fence != 0 && IsTileType(TileAddXY(t, 0, 1), MP_CLEAR) && IsClearGround(TileAddXY(t, 0, 1), CLEAR_FIELDS)) {
-				SetFence(TileAddXY(t, 0, 1), DIAGDIR_NW, fence);
-			}
-			SB(t.m4(), 2, 3, 0);
-			SB(t.m4(), 5, 3, 0);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_164) && !IsSavegameVersionBefore(SLV_32)) openttd_rust_afterload_field_fences(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_165)) {
 		for (Town *t : Town::Iterate()) {
@@ -2927,14 +2258,7 @@ bool AfterLoadGame()
 	if (gcf_res != GLC_ALL_GOOD) StartupEngines();
 
 	/* The road owner of standard road stops was not properly accounted for. */
-	if (IsSavegameVersionBefore(SLV_172)) {
-		for (const auto t : Map::Iterate()) {
-			if (!IsBayRoadStopTile(t)) continue;
-			Owner o = GetTileOwner(t);
-			SetRoadOwner(t, RTT_ROAD, o);
-			SetRoadOwner(t, RTT_TRAM, o);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_172)) openttd_rust_afterload_road_stop_owner(&GetRustSharedServices());
 
 	if (IsSavegameVersionBefore(SLV_175)) {
 		/* Introduced tree planting limit. */
@@ -3179,12 +2503,7 @@ bool AfterLoadGame()
 		for (Industry *ind : Industry::Iterate()) if (ind->neutral_station != nullptr) ind->neutral_station->industry = ind;
 	}
 
-	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) {
-		/* Update water class for trees. */
-		for (const auto t : Map::Iterate()) {
-			if (IsTileType(t, MP_TREES)) SetWaterClass(t, GetTreeGround(t) == TREE_GROUND_SHORE ? WaterClass::Sea : WaterClass::Invalid);
-		}
-	}
+	if (IsSavegameVersionBefore(SLV_TREES_WATER_CLASS)) openttd_rust_afterload_tree_water_class(&GetRustSharedServices());
 
 	/* Update structures for multitile docks */
 	if (IsSavegameVersionBefore(SLV_MULTITILE_DOCKS)) {
