@@ -9,7 +9,8 @@ paths with different outcomes:
   the exit status and the rendered error or the printed save information.
 - Load: the game starts on the stream (`-g`, the path the console's `load` takes).
   A rejection prints `SaveOrLoad`'s error line, after which the intro game loads the
-  unmutated save, placed as the run's `opntitle.dat`, through the same codec. An
+  unmutated save, placed as the run's `opntitle.dat`, through the same codec; the
+  game's exit save is that recovered world, compared between the games. An
   accepted stream is saved by `game_start.scr` straight after the load; that save
   must carry the stream's own state (the date every bundled stream advances by one
   day) and lack what the mutation removed.
@@ -19,6 +20,7 @@ the scenario fails when either game departs from it. The list stays fixed: #890
 records that open-ended mutation can reach undefined behaviour in the original.
 """
 
+import re
 import shutil
 import struct
 import subprocess
@@ -83,8 +85,8 @@ OUTCOMES: dict[str, Outcome] = {
         "rejected: " + LOAD_FAILED + "Broken savegame - Invalid chunk type",
     ),
     "table-without-header": Outcome(
-        "assertion",
-        "assertion",
+        "assertion expect_table_header",
+        "assertion expect_table_header",
     ),
     "invalid-chunk-size": Outcome(
         "rejected: Broken savegame - Invalid chunk size iterating array - expected to be at position 197140, actually at 197139",
@@ -133,6 +135,10 @@ OUTCOMES: dict[str, Outcome] = {
     "trailing-bytes": Outcome(
         "ok",
         "loaded",
+    ),
+    "invalid-array-length": Outcome(
+        "rejected: Broken savegame - Unknown chunk type",
+        "rejected: " + LOAD_FAILED + "Broken savegame - Invalid array length",
     ),
     "repeated-element": Outcome(
         "ok",
@@ -286,6 +292,16 @@ def grow_riff(data: bytes, cid: str) -> bytes:
     ) + data[chunk.end :]
 
 
+def end_index(data: bytes, cid: str) -> bytes:
+    """A sparse chunk whose first element index reads as `SlIterateArray`'s end, -1, so the
+    handler stops before the array's terminator."""
+    at, body, end = layout(data, cid).elements[0]
+    index = Reader(data, body, end)
+    index.gamma()
+    element = b"\xf0\xff\xff\xff\xff" + data[index.pos : end]
+    return data[:at] + encode_gamma(len(element) + 1) + element + data[end:]
+
+
 def duplicate_element(data: bytes, cid: str) -> bytes:
     """A single-element chunk with its element twice."""
     at, _, end = layout(data, cid).elements[0]
@@ -344,8 +360,8 @@ STREAMS = (
     bundled("unknown-chunk", lambda data: rename_chunk(data, "SIGN", "SIGX")),
     bundled("invalid-chunk-type", lambda data: chunk_mode(data, "SIGN", 5)),
     bundled("table-without-header", lambda data: empty_table(data, "SIGN")),
-    # No handler leaves its array before the terminator, so this reaches the handler's own
-    # count check rather than the codec's "Invalid array length" (#1041).
+    bundled("invalid-array-length", lambda data: end_index(data, "VEHS")),
+    # A single-element chunk checks its own count before the codec's array end.
     bundled("repeated-element", lambda data: duplicate_element(data, "ANIT")),
     bundled("invalid-chunk-size", lambda data: grow_element(data, "DATE", 0)),
     Stream("riff-size", REGRESSION, lambda data: grow_riff(data, "DATE")),
@@ -395,12 +411,14 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 def crash(run_dir: Path) -> str | None:
     """The kind of a crash the game logged in `run_dir`. A failed assertion's file, line
-    and predicate text differ between the original and a Rust site, so only its kind
-    is compared."""
+    and predicate text differ between the original and a Rust site, so it is named by the
+    last name in its predicate."""
     for log in sorted(run_dir.glob("crash*.json.log")):
         for line in log.read_text(errors="surrogateescape").splitlines():
             if '"reason": "Assertion failed at line' in line:
-                return "assertion"
+                # The predicate's last name: `!_sl.expect_table_header` in the original,
+                # `!shared(|s| s.expect_table_header)` at the Rust site.
+                return "assertion " + re.findall(r"\w+", line.split(": ", 2)[2])[-1]
             if '"reason":' in line:
                 return "crash"
     return None
@@ -514,6 +532,31 @@ def recovered(run: core.Run, pristine: bytes) -> bool:
     return loaded == order and not any("[sl:0]" in line for line in after)
 
 
+def recovered_world(
+    stream: Stream, source: bytes, runs: dict[str, core.Run]
+) -> list[str]:
+    """The world the recovery load left, saved on exit in the same process: equal between
+    the games, and the unmutated save's (its date, not the stream's)."""
+    saves = {role: run["dir"] / "save/autosave/exit.sav" for role, run in runs.items()}
+    if not all(save.is_file() for save in saves.values()):
+        return [f"{stream.name}: no exit save after the recovery"]
+    problems = []
+    differences = core.compare_saves(
+        saves["reference"], saves["candidate"], NAME, 10, core.empty_stats()
+    )
+    if differences:
+        problems.append(f"{stream.name}: recovered worlds differ: {differences}")
+    recovered = parse_save(saves["candidate"].read_bytes())
+    if (
+        rows(recovered, "DATE")[0]["date"]
+        != rows(parse_save(source), "DATE")[0]["date"]
+    ):
+        problems.append(
+            f"{stream.name}: the recovered world is not the unmutated save's"
+        )
+    return problems
+
+
 def codec_lines(run: core.Run) -> list[str]:
     """The codec's chunk and field lines, in order: the reference must print the same."""
     return [line for line in run["log"] if "[sl:" in line]
@@ -555,6 +598,7 @@ def run_stream(
             for role, run in runs.items()
             if not recovered(run, source)
         ]
+        problems += recovered_world(stream, source, runs)
     return original, problems
 
 

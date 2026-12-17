@@ -336,7 +336,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 		std::vector<SaveLoad> &items = *static_cast<std::vector<SaveLoad> *>(saveloads);
 		*table = {items.data(), items.size()};
 	},
-	.header_sub_table = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDRustSaveLoadStatus (*build)(void *, void *), void *context) noexcept {
+	.header_sub_table = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadSubTableBuild *build, void *context) noexcept {
 		std::vector<SaveLoad> saveloads;
 		OpenTTDRustSaveLoadStatus status = build(context, &saveloads);
 		if (status == OPENTTD_RUST_SL_OK) SlDescriptor(sld).handler->load_description = std::move(saveloads);

@@ -2428,4 +2428,69 @@ mod tests {
         );
         assert_eq!(&text, b"x");
     }
+
+    /// `SlLoadChunk` on a table chunk whose data starts with the array terminator, read
+    /// from an in-place buffer: its status and the corruption message.
+    fn load_table_without_header() -> (Status, Vec<u8>) {
+        let mut bytes = [ChunkType::CH_TABLE.0, 0];
+        let start = bytes.as_mut_ptr();
+        shared(|s| {
+            s.read_cursor = start;
+            // SAFETY: One past the end of `bytes`.
+            s.read_end = unsafe { start.add(bytes.len()) };
+            s.next_offs = 0;
+        });
+        let chunk = Chunk {
+            id: u32::from_be_bytes(*b"SIGN"),
+            r#type: ChunkType::CH_TABLE,
+            handler: std::ptr::null(),
+        };
+        let result = chunks::load_chunk(&SERVICES, &chunk);
+        shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
+        (result, codec(|c| std::mem::take(&mut c.error)))
+    }
+
+    /// Where the native build does not assert, `SlIterateArray` returns the terminator and
+    /// `SlLoadChunk` rejects the chunk, as the original does with `NDEBUG`.
+    #[test]
+    fn table_chunk_without_header_is_corrupt_without_assertions() {
+        extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("an assertion was evaluated and failed");
+        }
+        if crate::services_assert::isolate_test_check(
+            "saveload::tests::table_chunk_without_header_is_corrupt_without_assertions",
+            fails,
+        ) {
+            return;
+        }
+        crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
+        assert_eq!(
+            load_table_without_header(),
+            (
+                Err(SL_STATUS_CORRUPT),
+                b"Table chunk without header".to_vec()
+            )
+        );
+    }
+
+    /// Where the native build asserts, the same chunk fails `SlIterateArray`'s assertion on
+    /// the expected table header; a policy that continues then rejects the chunk.
+    #[test]
+    fn table_chunk_without_header_fails_the_header_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "saveload::tests::table_chunk_without_header_fails_the_header_assertion",
+        ) {
+            return;
+        }
+        assert_eq!(
+            load_table_without_header(),
+            (
+                Err(SL_STATUS_CORRUPT),
+                b"Table chunk without header".to_vec()
+            )
+        );
+        let failures = crate::services_assert::failures();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].expression, "!shared(|s| s.expect_table_header)");
+    }
 }

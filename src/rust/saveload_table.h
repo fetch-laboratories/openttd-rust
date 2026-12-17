@@ -27,6 +27,9 @@ struct OpenTTDSaveLoadVector {
 	size_t (*size)(const void *vector);
 };
 
+/** Rust fills a sub-table: build(context, &vector) with a std::vector<SaveLoad>. */
+typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadSubTableBuild(void *context, void *saveloads);
+
 /** The instantiations of SlStorageHelper. */
 struct OpenTTDSaveLoadContainers {
 	OpenTTDSaveLoadList ref_list; ///< std::list<void *>.
@@ -103,7 +106,7 @@ struct OpenTTDSaveLoadServices {
 	bool (*header_append_unknown)(void *saveloads, void *key, SaveLoadType cmd, VarType conv, uint8_t skip_handler);
 	void (*header_items)(void *saveloads, OpenTTDSaveLoadTable *table);
 	/** A local empty vector that build(context, &vector) fills; moved into sld->handler->load_description when it returns OK. */
-	OpenTTDRustSaveLoadStatus (*header_sub_table)(const struct OpenTTDSaveLoadDescriptor *sld, OpenTTDRustSaveLoadStatus (*build)(void *context, void *saveloads), void *context);
+	OpenTTDRustSaveLoadStatus (*header_sub_table)(const struct OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadSubTableBuild *build, void *context);
 };
 
 #endif /* RUST_SAVELOAD_TABLE_H */
