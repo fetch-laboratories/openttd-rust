@@ -660,9 +660,11 @@ pub(crate) unsafe fn house_get_variable(
     }
     let dimensions = OnceCell::new();
     let map = || *dimensions.get_or_init(|| Map::from_log_x((l.map_log_x)()));
-    // The query's reads and callbacks neither allocate the map nor yield.
-    let world = World::new(shared);
-    let is_house = |tile: TileIndex| world.is_tile_type(tile, TileType::MP_HOUSE);
+    // The query's reads and callbacks neither allocate the map nor yield. The descriptor is
+    // loaded at its first use, so a variable whose helper loads its own loads it once.
+    let loaded = OnceCell::new();
+    let world = || loaded.get_or_init(|| World::new(shared));
+    let is_house = |tile: TileIndex| world().is_tile_type(tile, TileType::MP_HOUSE);
     match variable {
         // Construction stage.
         0x40 => {
@@ -704,7 +706,7 @@ pub(crate) unsafe fn house_get_variable(
         // Current animation frame.
         0x46 => {
             if is_house(tile) {
-                u32::from(world.get_animation_frame(tile))
+                u32::from(world().get_animation_frame(tile))
             } else {
                 0
             }
@@ -742,15 +744,15 @@ pub(crate) unsafe fn house_get_variable(
         }
         // Land info for nearby tiles.
         0x62 => (shared.nearby_tile_information)(
-            get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS).base(),
+            get_nearby_tile(world(), parameter as u8, tile, true, Axis::INVALID_AXIS).base(),
             // SAFETY: A resolver's file is live while it resolves.
             unsafe { s.resolver_grffile_of(ro) }.grf_version() >= 8,
         ),
         // Current animation frame of nearby house tiles.
         0x63 => {
-            let tile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
+            let tile = get_nearby_tile(world(), parameter as u8, tile, true, Axis::INVALID_AXIS);
             if is_house(tile) {
-                u32::from(world.get_animation_frame(tile))
+                u32::from(world().get_animation_frame(tile))
             } else {
                 0
             }
@@ -772,11 +774,12 @@ pub(crate) unsafe fn house_get_variable(
         },
         // Class and ID of nearby house tile.
         0x66 => {
-            let testtile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
+            let testtile =
+                get_nearby_tile(world(), parameter as u8, tile, true, Axis::INVALID_AXIS);
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let nearby_house_id = world.get_house_type(testtile);
+            let nearby_house_id = world().get_house_type(testtile);
             let hs = (s.nearby_spec)(nearby_house_id);
             // SAFETY: The evaluating record.
             let grffile = unsafe { (*ro).grffile };
@@ -800,11 +803,12 @@ pub(crate) unsafe fn house_get_variable(
         }
         // GRFID of nearby house tile.
         0x67 => {
-            let testtile = get_nearby_tile(&world, parameter as u8, tile, true, Axis::INVALID_AXIS);
+            let testtile =
+                get_nearby_tile(world(), parameter as u8, tile, true, Axis::INVALID_AXIS);
             if !is_house(testtile) {
                 return u32::MAX;
             }
-            let house = world.get_house_type(testtile);
+            let house = world().get_house_type(testtile);
             if house < NEW_HOUSE_OFFSET {
                 0
             } else {
