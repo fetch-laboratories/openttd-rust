@@ -663,15 +663,13 @@ mod bodies {
         thread_local! {
             static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
             static FAILED: Cell<u32> = const { Cell::new(0) };
-            static MAP: Cell<*const crate::map_func::BaseTileLayout> =
-                const { Cell::new(std::ptr::null()) };
+            static MAP: Cell<Option<&'static Services>> = const { Cell::new(None) };
         }
         /// The two tunnel ends' reservation bits in the fixture's map.
-        #[allow(unsafe_code, reason = "loads from the fixture's map")]
         fn reserved() -> Reserved {
-            let map = MAP.with(Cell::get);
-            // SAFETY: The fixture's leaked map; no reference into it is live.
-            let bit = |t: TileIndex| unsafe { (*map.add(t.base() as usize)).m5 } & 0x10 != 0;
+            let world =
+                crate::map_func::World::new(MAP.with(Cell::get).expect("the fixture's map"));
+            let bit = |t: TileIndex| crate::map_func::World::byte(world.types.m5(t)) & 0x10 != 0;
             (bit(TUNNEL), bit(OTHER_END))
         }
         extern "C" fn record_failure(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
@@ -766,7 +764,7 @@ mod bodies {
                     tile(t).m5 = dir.to_underlying();
                 }
             }
-            MAP.with(|m| m.set(f.base.cast_const()));
+            MAP.with(|m| m.set(Some(f.shared)));
             f
         }
 

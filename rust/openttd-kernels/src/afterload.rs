@@ -13,7 +13,9 @@
 //! them. Each export runs over the loaded map through one `map_func::World`: a load
 //! allocates the map before `AfterLoadGame` and nothing these bodies call allocates it again
 //! or yields the game-state mutex. The only calls out of a body are `Random`,
-//! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads.
+//! `MarkTileDirtyByTile`, `GetIndustryGfx` and the house spec reads. `SetTileType`'s
+//! assertion, reached through `MakeVoid` and `MakeWater`, reads
+//! `construction.freeform_edges` at the call.
 //!
 //! Several conversions read raw map bits because the accessor already has the new meaning;
 //! the original's comments at those reads say so. A conversion that reached
@@ -45,17 +47,6 @@ use crate::water_map::{WaterClass, WaterTileType};
 
 /// An `SlErrorCorrupt` message the C++ caller raises; null where the conversion finished.
 type Corrupt = *const c_char;
-
-/// The message of an `SlErrorCorrupt` the conversion reached.
-fn corrupt(message: &'static CStr) -> Corrupt {
-    message.as_ptr()
-}
-
-/// `_settings_game.construction.freeform_edges`, read by `SetTileType`'s assertion at the
-/// call.
-fn freeform_edges(s: &Services) -> impl FnOnce() -> bool + '_ {
-    || s.settings().freeform_edges()
-}
 
 /// `MayHaveBridgeAbove`: checks for the possibility that a bridge may be on this tile. These
 /// are in fact all the tile types on which a bridge can be found. Returns true if a bridge
@@ -177,7 +168,7 @@ pub extern "C" fn openttd_rust_afterload_set_water_class_depending_on_surroundin
         include_invalid_water_class,
     ) {
         Ok(()) => std::ptr::null(),
-        Err(message) => corrupt(message),
+        Err(message) => message.as_ptr(),
     }
 }
 
@@ -259,10 +250,12 @@ pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
     let map = w.dimensions;
     let max_y = Map::max_y(w.size_y());
     for x in 0..map.size_x() {
-        crate::void_map::make_void(&w, map.tile_xy(x, max_y), freeform_edges(s));
+        crate::void_map::make_void(&w, map.tile_xy(x, max_y), || s.settings().freeform_edges());
     }
     for y in 0..w.size_y() {
-        crate::void_map::make_void(&w, map.tile_xy(map.max_x(), y), freeform_edges(s));
+        crate::void_map::make_void(&w, map.tile_xy(map.max_x(), y), || {
+            s.settings().freeform_edges()
+        });
     }
 }
 
@@ -488,7 +481,7 @@ pub extern "C" fn openttd_rust_afterload_road_type_bits(s: &Services, old_bridge
                         let _ = m.set_m4(t, m4);
                     }
                     RoadTileType::Depot => {}
-                    _ => return corrupt(c"Invalid road tile type"),
+                    _ => return c"Invalid road tile type".as_ptr(),
                 }
                 set_pre_nrt_road(t);
             }
@@ -912,10 +905,10 @@ pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corr
             if w.is_water(t) {
                 let o = w.owner(t);
                 if o == Owner::OWNER_WATER {
-                    w.make_sea(t, freeform_edges(s));
+                    w.make_sea(t, || s.settings().freeform_edges());
                 } else {
                     let random_bits = s.random() as u8;
-                    w.make_canal(t, o, random_bits, freeform_edges(s));
+                    w.make_canal(t, o, random_bits, || s.settings().freeform_edges());
                 }
             } else if w.is_ship_depot(t) {
                 let o = Owner::from_base(World::byte(w.types.m4(t))); // Original water owner
@@ -943,13 +936,13 @@ pub extern "C" fn openttd_rust_afterload_canal_water_class(s: &Services) -> Corr
             && w.is_lock(t)
             && let Err(message) = set_water_class_depending_on_surroundings(s, &w, t, false)
         {
-            return corrupt(message);
+            return message.as_ptr();
         }
         if w.is_tile_type(t, TileType::MP_STATION)
             && (w.is_dock(t) || w.is_buoy(t))
             && let Err(message) = set_water_class_depending_on_surroundings(s, &w, t, false)
         {
-            return corrupt(message);
+            return message.as_ptr();
         }
     }
     std::ptr::null()

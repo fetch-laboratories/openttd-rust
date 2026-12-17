@@ -725,6 +725,10 @@ impl<'a> Ctx<'a> {
     }
 
     /// `CmdBuildCanal`: build a piece of canal.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "MakeCanal takes Random() as uint8_t random_bits"
+    )]
     fn cmd_build_canal(&self, cost: Cost<'_>, flags: DoCommandFlags, args: CmdBuildCanal) {
         let CmdBuildCanal {
             tile,
@@ -812,10 +816,6 @@ impl<'a> Ctx<'a> {
                         }
 
                         _ => {
-                            #[allow(
-                                clippy::cast_possible_truncation,
-                                reason = "MakeCanal takes Random() as uint8_t random_bits"
-                            )]
                             let random_bits = self.random() as u8;
                             self.world.make_canal(
                                 current_tile,
