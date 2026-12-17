@@ -210,6 +210,7 @@
       "rust/expanded.rs | newgrf_loading::Services.dup_sprite": 1,
       "rust/expanded.rs | newgrf_loading::Services.get_grf_sprite_offset": 1,
       "rust/expanded.rs | newgrf_loading::Services.load_next_sprite": 1,
+      "rust/expanded.rs | newgrf_loading::Services.param_value_size": 1,
       "rust/expanded.rs | newgrf_loading::Services.set_custom_message": 1,
       "rust/expanded.rs | newgrf_loading::Services.set_message": 1,
       "rust/expanded.rs | newgrf_loading::Services.set_unicode_glyph": 1,
@@ -228,7 +229,7 @@
       "rust/expanded.rs | services::Services.sound_entry_set_source": 1,
       "rust/expanded.rs | services::Services.sound_entry_set_volume": 1
     },
-    "reason": "#1192 PR 1, decisions 5 to 8: the ported actions call C++ bodies no Rust form exists for. The loader table gains one typed leaf each for LoadNextSprite, DupSprite, GetGRFSpriteOffset and SetUnicodeGlyph and GRFError's custom_message and message; the shared table gains the sound slots that SoundEntryRef shares with PR 2's SoundEffectChangeInfo and GRFFile's sound_offset and num_sounds. Fourteen ParseGrfAction slots go in the same change.",
+    "reason": "#1192 PR 1, decisions 5 to 8: the ported actions call C++ bodies no Rust form exists for. The loader table gains one typed leaf each for LoadNextSprite, DupSprite, GetGRFSpriteOffset and SetUnicodeGlyph and GRFError's custom_message, message and param_value.size(); the shared table gains the sound slots that SoundEntryRef shares with PR 2's SoundEffectChangeInfo and GRFFile's sound_offset and num_sounds. Fourteen ParseGrfAction slots go in the same change.",
     "existing_alternatives": "Keeping the seven action files in C++, which the work order ports; or one slot per call site, which the design-fault rule forbids.",
     "retiring_owner": "#1192",
     "retirement_condition": "The GRFError and GRFFile slots retire with #1192's PRs 4 and 3, the sound slots when F2 moves `_sounds`, the sprite and glyph leaves with phase 4's sprite cache and font ports."
