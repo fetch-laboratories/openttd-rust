@@ -213,14 +213,14 @@ pub(crate) fn house_test_specs(
     ) -> *const crate::newgrf_spritegroup::SpriteGroup,
 ) -> &'static Specs {
     use crate::test_tables::{unreachable1, unreachable2, unreachable3};
+    extern "C" fn no_override(_: *const HouseSpec) -> u16 {
+        crate::house::INVALID_HOUSE_ID
+    }
     let standard = Box::leak(Box::new(StandardServices {
         has_sprite_groups: unreachable1,
         set_sprite_group: unreachable3,
         get_sprite_group,
     }));
-    extern "C" fn no_override(_: *const HouseSpec) -> u16 {
-        crate::house::INVALID_HOUSE_ID
-    }
     let substitute = Box::leak(Box::new(SubstituteServices {
         enabled: unreachable1,
         override_id: no_override,

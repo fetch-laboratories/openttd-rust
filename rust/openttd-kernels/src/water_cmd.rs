@@ -816,11 +816,10 @@ impl<'a> Ctx<'a> {
                         }
 
                         _ => {
-                            let random_bits = self.random() as u8;
                             self.world.make_canal(
                                 current_tile,
                                 self.current_company(),
-                                random_bits,
+                                self.random() as u8,
                                 || self.freeform_edges(),
                             );
                             if self.company_is_valid_id(self.current_company()) {
