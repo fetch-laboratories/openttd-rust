@@ -342,6 +342,19 @@ inline bool HasCrossingReservation(Tile t)
 }
 
 /**
+ * Set the reservation state of the rail crossing
+ * @note Works for both waypoints and rail depots
+ * @param t the crossing tile
+ * @param b the reservation state
+ * @pre IsLevelCrossingTile(t)
+ */
+inline void SetCrossingReservation(Tile t, bool b)
+{
+	assert(IsLevelCrossingTile(t));
+	AssignBit(t.m5(), 4, b);
+}
+
+/**
  * Get the reserved track bits for a rail crossing
  * @param t the tile
  * @pre IsLevelCrossingTile(t)

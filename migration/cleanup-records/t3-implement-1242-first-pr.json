@@ -461,5 +461,19 @@
     "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/legacy_saves.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      7
+    ],
+    "operation": "legacy_saves.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
+    "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (admin_protocol.py, community_ai.py, session.py among them).",
+    "retiring_owner": "#1199",
+    "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
   }
 ]

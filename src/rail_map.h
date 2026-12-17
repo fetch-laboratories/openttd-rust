@@ -261,6 +261,18 @@ inline bool HasDepotReservation(Tile t)
 }
 
 /**
+ * Set the reservation state of the depot
+ * @pre IsRailDepot(t)
+ * @param t the depot tile
+ * @param b the reservation state
+ */
+inline void SetDepotReservation(Tile t, bool b)
+{
+	assert(IsRailDepot(t));
+	AssignBit(t.m5(), 4, b);
+}
+
+/**
  * Get the reserved track bits for a depot
  * @pre IsRailDepot(t)
  * @param t the tile

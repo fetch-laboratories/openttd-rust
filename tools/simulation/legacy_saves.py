@@ -20,7 +20,7 @@ import subprocess
 import tempfile
 import urllib.parse
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -179,6 +179,36 @@ def station_class(gfx: int) -> str:
     return "unconverted"
 
 
+# Each tile type's label: the class its conversions branch on, from (m3, m4, m5).
+LABELS: dict[int, Callable[[int, int, int], str]] = {
+    0: lambda m3, m4, m5: f"clear:{(m5 >> 2) & 7}",
+    1: lambda m3, m4, m5: f"rail:{m5 >> 6}",
+    2: lambda m3, m4, m5: f"road:{(m5 >> 4) & 3}",
+    3: lambda m3, m4, m5: f"house:{m3 >> 6}",
+    4: lambda m3, m4, m5: "trees",
+    5: lambda m3, m4, m5: f"station:{station_class(m5)}",
+    6: lambda m3, m4, m5: f"water:{m5 >> 4}",
+    8: lambda m3, m4, m5: f"industry:{m5}",
+    9: lambda m3, m4, m5: f"tunnelbridge:{m5 >> 4}",
+    10: lambda m3, m4, m5: f"object:{m5 >> 7}",
+}
+
+
+def extra_labels(
+    kind: int, version: int, m3: int, m4: int, m7: int | None
+) -> list[str]:
+    """Labels a tile adds beside its class: field fences, the old water class (moved
+    into the water class by `SLV_146`) and the pre-NRT road type bits in `m7`."""
+    labels = []
+    if kind in (0, 4) and m4 & 0xFC:
+        labels.append(f"{'clear' if kind == 0 else 'trees'}:fences")
+    if kind == 6 and version < 146:
+        labels.append(f"water:m3-{m3 & 3}")
+    if kind == 2 and m7 is not None and version < 210:
+        labels.append(f"road:m7-{m7 >> 6}")
+    return labels
+
+
 def inventory(data: bytes) -> dict[str, int]:
     """Tiles per tile type and the class each conversion branches on, read from the
     unconverted map arrays: rail and road tile types, station graphic ranges, water
@@ -191,37 +221,13 @@ def inventory(data: bytes) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for tile in range(map_size(chunks)):
         kind = kinds[tile] >> 4
-        if kind == 0:
-            label = f"clear:{(m5[tile] >> 2) & 7}"
-            if m4[tile] & 0xFC:
-                counts["clear:fences"] += 1
-        elif kind == 1:
-            label = f"rail:{m5[tile] >> 6}"
-        elif kind == 2:
-            label = f"road:{(m5[tile] >> 4) & 3}"
-            if m7 is not None and version < 210:
-                counts[f"road:m7-{m7[tile] >> 6}"] += 1
-        elif kind == 3:
-            label = f"house:{m3[tile] >> 6}"
-        elif kind == 4:
-            label = "trees"
-            if m4[tile] & 0xFC:
-                counts["trees:fences"] += 1
-        elif kind == 5:
-            label = f"station:{station_class(m5[tile])}"
-        elif kind == 6:
-            label = f"water:{m5[tile] >> 4}"
-            if version < 146:  # SLV_146 moves m3 bits 0 to 1 into the water class.
-                counts[f"water:m3-{m3[tile] & 3}"] += 1
-        elif kind == 8:
-            label = f"industry:{m5[tile]}"
-        elif kind == 9:
-            label = f"tunnelbridge:{m5[tile] >> 4}"
-        elif kind == 10:
-            label = f"object:{m5[tile] >> 7}"
-        else:
-            label = f"type:{kind}"
-        counts[label] += 1
+        label = LABELS.get(kind)
+        counts[label(m3[tile], m4[tile], m5[tile]) if label else f"type:{kind}"] += 1
+        counts.update(
+            extra_labels(
+                kind, version, m3[tile], m4[tile], None if m7 is None else m7[tile]
+            )
+        )
     return dict(sorted(counts.items()))
 
 
