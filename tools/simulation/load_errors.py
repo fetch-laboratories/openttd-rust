@@ -66,19 +66,95 @@ class Outcome:
 
 # From a run of the original (14ec60f248). `ok` is an accepted `LoadCheck`, `loaded` an
 # accepted load; a rejection names the error the game printed.
-OUTCOMES: dict[str, Outcome] = {}
+# The rendered error type of a failed load, with its colour codes.
+LOAD_FAILED = "\ue04eGame load failed...\ue055"
+OUTCOMES: dict[str, Outcome] = {
+    "truncated": Outcome(
+        "rejected: Broken savegame - Unexpected end of chunk",
+        "rejected: " + LOAD_FAILED + "Broken savegame - Unexpected end of chunk",
+    ),
+    "unknown-chunk": Outcome(
+        "rejected: Broken savegame - Unknown chunk type",
+        "rejected: " + LOAD_FAILED + "Broken savegame - Unknown chunk type",
+    ),
+    "invalid-chunk-type": Outcome(
+        "rejected: Broken savegame - Invalid chunk type",
+        "rejected: " + LOAD_FAILED + "Broken savegame - Invalid chunk type",
+    ),
+    "table-without-header": Outcome(
+        "assertion",
+        "assertion",
+    ),
+    "invalid-chunk-size": Outcome(
+        "rejected: Broken savegame - Invalid chunk size iterating array - expected to be at position 197140, actually at 197139",
+        "rejected: "
+        + LOAD_FAILED
+        + "Broken savegame - Invalid chunk size iterating array - expected to be at position 197140, actually at 197139",
+    ),
+    "riff-size": Outcome(
+        "rejected: Broken savegame - Invalid chunk size in RIFF in DATE - expected 30, got 29",
+        "rejected: "
+        + LOAD_FAILED
+        + "Broken savegame - Invalid chunk size in RIFF in DATE - expected 30, got 29",
+    ),
+    "field-type": Outcome(
+        "rejected: Broken savegame - Field type is different than expected",
+        "rejected: "
+        + LOAD_FAILED
+        + "Broken savegame - Field type is different than expected",
+    ),
+    "invalid-reference": Outcome(
+        "ok",
+        "rejected: " + LOAD_FAILED + "Broken savegame - Referencing invalid Town",
+    ),
+    "list-length": Outcome(
+        "rejected: Broken savegame - List exceeds storage size",
+        "rejected: " + LOAD_FAILED + "Broken savegame - List exceeds storage size",
+    ),
+    "array-length": Outcome(
+        "ok",
+        "rejected: "
+        + LOAD_FAILED
+        + "Broken savegame - Fixed-length array is of wrong length",
+    ),
+    "renamed-field": Outcome(
+        "ok",
+        "loaded",
+    ),
+    "renamed-struct": Outcome(
+        "ok",
+        "loaded",
+    ),
+    "duplicate-chunk": Outcome(
+        "ok",
+        "loaded",
+    ),
+    "trailing-bytes": Outcome(
+        "ok",
+        "loaded",
+    ),
+    "repeated-element": Outcome(
+        "ok",
+        "rejected: " + LOAD_FAILED + "Broken savegame - Too many ANIT entries",
+    ),
+}
 
 
 def uncompressed(path: Path) -> bytes:
-    """The save at `path` as an uncompressed OTTN stream."""
+    """The save at `path` as an uncompressed OTTN stream without its optional GLOG
+    history, which only the candidate would extend with a revision event
+    (`savegame.strip_glog`)."""
     import lzma
 
     packed = path.read_bytes()
     if packed[:4] == b"OTTX":
-        return b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-    if packed[:4] != b"OTTN":
+        data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
+    elif packed[:4] == b"OTTN":
+        data = packed
+    else:
         raise RuntimeError(f"{path} is neither OTTX nor OTTN")
-    return packed
+    begin, end = parse_save(data)["GLOG"]["span"]
+    return data[:begin] + data[end:]
 
 
 @dataclass(frozen=True)
@@ -278,7 +354,9 @@ STREAMS = (
     bundled("unknown-chunk", lambda data: rename_chunk(data, "SIGN", "SIGX")),
     bundled("invalid-chunk-type", lambda data: chunk_mode(data, "SIGN", 5)),
     bundled("table-without-header", lambda data: empty_table(data, "SIGN")),
-    bundled("invalid-array-length", lambda data: duplicate_element(data, "ANIT")),
+    # No handler leaves its array before the terminator, so this reaches the handler's own
+    # count check rather than the codec's "Invalid array length" (#1041).
+    bundled("repeated-element", lambda data: duplicate_element(data, "ANIT")),
     bundled("invalid-chunk-size", lambda data: grow_element(data, "DATE", 0)),
     Stream("riff-size", REGRESSION, lambda data: grow_riff(data, "DATE")),
     # SLE_FILE_I32 to SLE_FILE_U32.
@@ -325,8 +403,23 @@ def scenarios(soak: bool) -> list[Scenario]:
     ]
 
 
-def check_outcome(code: int, stdout: bytes, stderr: str) -> str:
-    """`openttd -q`'s outcome: `ok`, the rendered error, or the exit status."""
+def crash(run_dir: Path) -> str | None:
+    """The kind of a crash the game logged in `run_dir`. A failed assertion's file, line
+    and predicate text differ between the original and a Rust site, so only its kind
+    is compared."""
+    for log in sorted(run_dir.glob("crash*.json.log")):
+        for line in log.read_text(errors="surrogateescape").splitlines():
+            if '"reason": "Assertion failed at line' in line:
+                return "assertion"
+            if '"reason":' in line:
+                return "crash"
+    return None
+
+
+def check_outcome(run_dir: Path, code: int, stderr: str) -> str:
+    """`openttd -q`'s outcome: `ok`, the rendered error, a crash, or the exit status."""
+    if (kind := crash(run_dir)) is not None:
+        return kind
     if code == 0:
         return "ok"
     lines = stderr.splitlines()
@@ -357,7 +450,9 @@ def load_check(
         check=False,
     )
     stderr = result.stderr.decode(errors="surrogateescape")
-    return check_outcome(result.returncode, result.stdout, stderr), result.stdout
+    outcome = check_outcome(run_dir, result.returncode, stderr)
+    # A crash's output holds its own addresses and paths.
+    return outcome, b"" if outcome.startswith(("assertion", "crash")) else result.stdout
 
 
 def load(
@@ -412,11 +507,26 @@ def load(
 def load_outcome(run: core.Run) -> str:
     """The load's outcome: `loaded`, `SaveOrLoad`'s error line, or the exit status."""
     errors = [line for line in run["log"] if "[sl:0]" in line]
+    if (kind := crash(run["dir"])) is not None:
+        return kind
     if run["exit"] != 0:
         return f"exit {run['exit']}"
     if errors:
         return "rejected: " + errors[0].split("[sl:0] ", 1)[1]
     return "loaded" if (run["dir"] / "save/loaded.sav").is_file() else "no save"
+
+
+def recovered(run: core.Run, pristine: bytes) -> bool:
+    """After the rejection, the intro game loads the unmutated save through the same
+    codec: every chunk in order, with no further error."""
+    lines = codec_lines(run)
+    error = next(i for i, line in enumerate(lines) if "[sl:0]" in line)
+    after = lines[error + 1 :]
+    loaded = [
+        line.split("Loading chunk ", 1)[1] for line in after if "Loading chunk " in line
+    ]
+    order = [cid for cid, _ in iter_chunks(pristine)]
+    return loaded == order and not any("[sl:0]" in line for line in after)
 
 
 def codec_lines(run: core.Run) -> list[str]:
@@ -476,10 +586,19 @@ def prepare(
             )
         if outcomes["reference"].load == "loaded":
             problems += accepted(stream, source, runs)
+        elif outcomes["reference"].load.startswith("rejected"):
+            problems += [
+                f"{stream.name}: {role} did not recover with the unmutated save"
+                for role, run in runs.items()
+                if not recovered(run, source)
+            ]
     result["load_errors"] = {name: [o.check, o.load] for name, o in observed.items()}
     if problems:
         raise RuntimeError("load errors: " + "; ".join(problems))
-    return scenario
+    # The ordinary run loads the unmutated bundled save without its GLOG history.
+    ordinary = folder / "ordinary.sav"
+    ordinary.write_bytes(uncompressed(BUNDLED))
+    return {**scenario, "save": str(ordinary)}
 
 
 def accepted(stream: Stream, source: bytes, runs: dict[str, core.Run]) -> list[str]:
