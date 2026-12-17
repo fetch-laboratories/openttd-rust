@@ -90,7 +90,6 @@ DISCOVERY = Evidence(
         "List of GS Libraries:",
     ),
     absent_console=(
-        "ALPHA (v1)",
         "Short (v1)",
         "NoDate (v1)",
         "BadApi (v1)",
@@ -239,17 +238,34 @@ def missing(evidence: Evidence, log: list[str], console: list[str]) -> list[str]
         for m in evidence.absent_console
         if any(m in line for line in console)
     ]
+    # The pair that differs only in case keeps whichever the scan registered first.
     order = [
-        next((index for index, line in enumerate(console) if line.startswith(m)), -1)
+        next(
+            (
+                index
+                for index, line in enumerate(console)
+                if line.lower().startswith(m.lower())
+            ),
+            -1,
+        )
         for m in evidence.console_order
     ]
+    pair = [line for line in console if line.lower().startswith("     alpha (v1)")]
+    if evidence.console_order and len(pair) != 1:
+        problems.append(f"console: one of alpha and ALPHA, not {pair}")
     if -1 in order or order != sorted(order):
         problems.append(f"console order: {list(evidence.console_order)}")
     return problems
 
 
 # Scripts the random start may pick: the unique list's entries usable as random AIs.
-RANDOM_PICKS = ("DISC alpha", "DISC beta", "DISC twin v3", "DISC twin copy v3")
+RANDOM_PICKS = (
+    "DISC alpha",
+    "DISC ALPHA",
+    "DISC beta",
+    "DISC twin v3",
+    "DISC twin copy v3",
+)
 # The slot the unnamed start fills, after the seven named starts.
 RANDOM_SLOT = "[7] [P] DISC "
 
