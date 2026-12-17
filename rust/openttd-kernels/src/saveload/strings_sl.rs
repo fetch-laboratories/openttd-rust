@@ -278,7 +278,7 @@ mod tests {
     /// replaced. Other string IDs give an empty name.
     #[test]
     fn old_names_are_converted_by_version() {
-        let codec = TestCodec::new(SaveLoadVersion(36));
+        let mut codec = TestCodec::new(SaveLoadVersion(36));
         initialize_old_names();
         let cell = [
             b'A', 0xA4, 0xA6, 0xA8, 0xB4, 0xB8, 0xBC, 0xBD, 0xBE, 0x01, 0xE9, 0, b'Z',
@@ -294,9 +294,7 @@ mod tests {
         .collect();
         assert_eq!(copy_from_old_name(old_name(2)), expected.as_bytes());
         assert_eq!(copy_from_old_name(StringID::from_base(2)), b"");
-        drop(codec);
-
-        let _codec = TestCodec::new(SaveLoadVersion(37));
+        codec.set_version(SaveLoadVersion(37));
         // An invalid byte is skipped and an unprintable character replaced.
         with_old_names(|names| names[3] = vec![b'a', 0xFF, 0x01, b'b']);
         assert_eq!(copy_from_old_name(old_name(3)), b"a?b");

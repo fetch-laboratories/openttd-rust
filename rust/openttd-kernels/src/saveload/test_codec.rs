@@ -83,6 +83,11 @@ impl TestCodec {
         codec
     }
 
+    /// The file's version becomes `version`.
+    pub(super) fn set_version(&mut self, version: SaveLoadVersion) {
+        *self.version = version.0;
+    }
+
     /// The services the chunks run with: memory input that ends, the shared test table and
     /// the test industry builder.
     pub(super) fn services(&self) -> OpenTTDSaveLoadServices {
@@ -176,13 +181,19 @@ impl TestCodec {
     }
 }
 
-/// The gamma encoding of `value`, below `0x4000`.
+/// The gamma encoding of `value`, from the table of its forms.
 pub(super) fn gamma(value: usize) -> Vec<u8> {
+    let bytes = (value as u32).to_be_bytes();
     if value < 0x80 {
-        vec![value as u8]
+        vec![bytes[3]]
+    } else if value < 0x4000 {
+        vec![0x80 | bytes[2], bytes[3]]
+    } else if value < 0x20_0000 {
+        vec![0xC0 | bytes[1], bytes[2], bytes[3]]
+    } else if value < 0x1000_0000 {
+        vec![0xE0 | bytes[0], bytes[1], bytes[2], bytes[3]]
     } else {
-        assert!(value < 0x4000);
-        vec![0x80 | (value >> 8) as u8, value as u8]
+        vec![0xF0, bytes[0], bytes[1], bytes[2], bytes[3]]
     }
 }
 

@@ -293,9 +293,16 @@ fn save_load(
             match helper {
                 Storage::Vector(vector) => native((vector.reserve)(storage, length))?,
                 Storage::RustVector(vector) => {
-                    // The capacity check of the original's `std::vector::reserve`.
+                    // The capacity check of the original's `std::vector::reserve`. Where the
+                    // `Vec` cannot hold a length the native check allows, the reservation fails
+                    // through the same native throw, as the original's allocation throws.
                     native((services.vector_length_check)(vector.element_size, length))?;
-                    (vector.reserve)(storage, length);
+                    if !(vector.reserve)(storage, length) {
+                        native((services.vector_length_check)(
+                            vector.element_size,
+                            usize::MAX,
+                        ))?;
+                    }
                 }
                 Storage::List(_) => {}
             }
@@ -390,7 +397,8 @@ pub(super) struct RustVector {
     data: fn(vector: *mut c_void) -> *mut c_void,
     element_size: usize,
     emplace_back: fn(vector: *mut c_void) -> *mut c_void,
-    reserve: fn(vector: *mut c_void, length: usize),
+    /// `reserve(length)`; false when the `Vec` cannot hold `length` elements.
+    reserve: fn(vector: *mut c_void, length: usize) -> bool,
     size: fn(vector: *const c_void) -> usize,
 }
 
@@ -419,17 +427,21 @@ impl<T: Default> VecOps<T> {
         vector.as_mut_ptr().wrapping_add(vector.len() - 1).cast()
     }
 
-    fn reserve(vector: *mut c_void, length: usize) {
+    fn reserve(vector: *mut c_void, length: usize) -> bool {
         // SAFETY: The contract of `RustVector`.
         let vector = unsafe { &mut *vector.cast::<Vec<T>>() };
-        vector.reserve(length.saturating_sub(vector.len()));
+        vector
+            .try_reserve(length.saturating_sub(vector.len()))
+            .is_ok()
     }
 
     fn size(vector: *const c_void) -> usize {
         // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).len() }
     }
+}
 
+impl<T: Default> VecOps<T> {
     /// The operations of `Vec<T>`.
     const fn of() -> RustVector {
         RustVector {

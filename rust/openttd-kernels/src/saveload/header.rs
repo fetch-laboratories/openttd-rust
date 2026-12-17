@@ -11,7 +11,8 @@
 //! call builds its local vector, and moved into its handler's `load_description` only once
 //! complete, as the original assigns the vector the recursive call returns. The caller's
 //! `key` is a native `std::string` the header's field names are read into. A Rust table's
-//! result is a `Vec` of Rust entries and its key a `Vec<u8>`, with no native call.
+//! result is a `Vec` of Rust entries and its key a `Vec<u8>`; its only native calls are the
+//! capacity check of `std::string::resize` and the frames of the codec's reader.
 
 #![deny(unsafe_code)]
 use super::descriptor::{
@@ -203,9 +204,14 @@ impl Out<'_> {
 /// bytes and make them valid in place.
 fn load_key(services: &OpenTTDSaveLoadServices, key: &mut Vec<u8>) -> Status {
     let len = read_simple_gamma(services)? as usize;
-    // The capacity check of the original's `std::string::resize`.
+    // The capacity check of the original's `std::string::resize`. Where the `Vec` cannot hold
+    // a length the native check allows, the resize fails through the same native throw, as the
+    // original's allocation throws.
     native((services.string_length_check)(len))?;
     key.clear();
+    if key.try_reserve(len).is_err() {
+        native((services.string_length_check)(usize::MAX))?;
+    }
     key.resize(len, 0);
     read_bytes(services, key.as_mut_ptr(), len)?;
     let written = make_valid_in(
@@ -721,6 +727,29 @@ mod tests {
         assert_eq!(loaded.status, Err(super::super::SL_STATUS_NATIVE));
         // The name, the end of the header and the array terminator are left.
         assert_eq!(loaded.unread, 6 + 1 + 1);
+    }
+
+    /// On a 32-bit target a field name length the native check allows but a `Vec<u8>` cannot
+    /// hold (`0x8000_0000` bytes, past `isize::MAX`) fails through the native check's throw,
+    /// as the original's allocation throws, before the name is read.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn rust_table_key_past_its_capacity_fails_through_the_native_throw() {
+        static CHECKED: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+        extern "C" fn allows_all_but_max(length: usize) -> bool {
+            CHECKED.lock().unwrap().push(length);
+            length != usize::MAX
+        }
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = super::super::OpenTTDSaveLoadServices {
+            string_length_check: allows_all_but_max,
+            ..codec.services()
+        };
+        let header = [vec![FILE_U32], gamma(0x8000_0000), vec![0]].concat();
+        CHECKED.lock().unwrap().clear();
+        let loaded = TestCodec::load_with(&services, &PROBE, &array(CH_TABLE, Some(&header), &[]));
+        assert_eq!(loaded.status, Err(super::super::SL_STATUS_NATIVE));
+        assert_eq!(*CHECKED.lock().unwrap(), [0x8000_0000, usize::MAX]);
     }
 
     /// A header over a Rust table skips the fields the file declares and the table does not

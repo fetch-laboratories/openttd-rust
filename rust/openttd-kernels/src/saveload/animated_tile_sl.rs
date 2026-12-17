@@ -139,4 +139,36 @@ mod tests {
         assert_eq!(*CHECKED.lock().unwrap(), [(4, 0x3FFF)]);
         assert_eq!(loaded.unread, 1);
     }
+
+    /// A vector check that allows every length but the largest, which the native
+    /// `std::vector::reserve` refuses.
+    #[cfg(target_pointer_width = "32")]
+    extern "C" fn allows_all_but_max(element_size: usize, length: usize) -> bool {
+        CHECKED.lock().unwrap().push((element_size, length));
+        length != usize::MAX
+    }
+
+    /// On a 32-bit target a length the native check allows but a `Vec<u32>` cannot hold
+    /// (`0x2000_0000` elements are 2 GiB, past `isize::MAX` bytes) fails through the native
+    /// check's throw, as the original's allocation throws, before any allocation or read.
+    #[cfg(target_pointer_width = "32")]
+    #[test]
+    fn rust_vector_length_past_its_capacity_fails_through_the_native_throw() {
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = OpenTTDSaveLoadServices {
+            vector_length_check: allows_all_but_max,
+            ..codec.services()
+        };
+        let header = [field(0x06 | 0x10, b"tiles"), vec![0]].concat();
+        let row = gamma(0x2000_0000);
+        CHECKED.lock().unwrap().clear();
+        let loaded =
+            TestCodec::load_with(&services, &ANIT, &array(CH_TABLE, Some(&header), &[&row]));
+        assert_eq!(loaded.status, Err(SL_STATUS_NATIVE));
+        assert_eq!(
+            *CHECKED.lock().unwrap(),
+            [(4, 0x2000_0000), (4, usize::MAX)]
+        );
+        assert_eq!(loaded.unread, 1);
+    }
 }
