@@ -352,7 +352,7 @@ static void GrfSpriteActions(const char *phase)
 		Require(config != nullptr, "error-config");
 		fmt::print(stderr, "LOADING error {} config {} {} {} {}\n", phase, id, config->status, config->flags.Test(GRFConfigFlag::Unsafe), config->errors.size());
 		for (const GRFError &error : config->errors) {
-			fmt::print(stderr, "LOADING error {} entry {} {} {} {} {} {} {} {}\n", phase, id, error.nfo_line, error.severity, error.message, HexOrDash(error.custom_message), HexOrDash(error.data), error.param_value[0], error.param_value[1]);
+			fmt::print(stderr, "LOADING error {} entry {} {} {} {} {} {} {} {} {} {}\n", phase, id, error.nfo_line, error.severity, error.message, HexOrDash(error.custom_message), HexOrDash(error.data), error.param_value[0], error.param_value[1], error.severity == STR_NEWGRF_ERROR_MSG_FATAL, error.message == STR_NEWGRF_ERROR_READ_BOUNDS);
 		}
 	}
 }
@@ -385,7 +385,7 @@ static void BoundsScans(std::string_view folder)
 	for (const char *name : {"bounds-act1", "bounds-act5", "bounds-acta", "bounds-act11", "bounds-act12"}) {
 		GRFConfig config(fmt::format("{}/{}.grf", folder, name));
 		bool filled = FillGRFDetails(config, true, NO_DIRECTORY);
-		fmt::print(stderr, "LOADING bounds {} {} {} {} {} {}\n", name, filled, config.status, config.flags.Test(GRFConfigFlag::Unsafe), config.errors.size(), config.errors.empty() ? STR_NULL : config.errors.front().message);
+		fmt::print(stderr, "LOADING bounds {} {} {} {} {} {}\n", name, filled, config.status, config.flags.Test(GRFConfigFlag::Unsafe), config.errors.size(), !config.errors.empty() && config.errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS);
 	}
 }
 /** The base set's own shore and tram replacement, before any fixture loads. */

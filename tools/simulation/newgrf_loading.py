@@ -828,28 +828,32 @@ def sprite_error_checks(configs: dict[str, list[str]], errors: list[list[str]]) 
     """ER52's six errors in creation order: the init stage's three with bit 7, then the
     reserve stage's three; the fatal files are disabled (GCS_DISABLED, 1), with the error of
     a valid message kept; the bounds files are disabled with one error."""
+    # Each row: nfo_line, severity, message, custom_message, data, param_value[0..1], and
+    # whether the severity is STR_NEWGRF_ERROR_MSG_FATAL and the message
+    # STR_NEWGRF_ERROR_READ_BOUNDS, which the console compares by name.
     rows = [row[2:] for row in errors if row[1] == "ER52"]
-    # The read-bounds message, which each X file's single error carries.
-    bounds = {row[1]: row[4] for row in errors if row[1].startswith("X")}
-    # Each row: nfo_line, severity, message, custom_message, data, param_value[0..1].
+    keyed = {row[1]: row[2:] for row in errors if row[1] != "ER52"}
     return (
         configs.keys() == set(SPRITE_FILES)
         and configs["EF52"] == ["1", "false", "0"]
         and configs["EV52"] == ["1", "false", "1"]
         and configs["EL52"] == ["1", "false", "1"]
         and all(configs[x][0::2] == ["1", "1"] for x in ("XG52", "XE52", "XA52"))
-        and bounds.keys() == {"XG52", "XE52", "XA52"}
-        and len(set(bounds.values())) == 1
-        and [row[1] for row in errors if row[1] in ("EV52", "EL52")] == ["EV52", "EL52"]
+        and keyed.keys() == {"EV52", "EL52", "XG52", "XE52", "XA52"}
+        and all(keyed[x][7:] == ["true", "true"] for x in ("XG52", "XE52", "XA52"))
+        # The valid fatal messages keep their data: "V" and "L".
+        and keyed["EV52"][4:] == ["56", "0", "0", "true", "false"]
+        and keyed["EL52"][4:] == ["4C", "0", "0", "true", "false"]
+        and keyed["EV52"][2] == keyed["EL52"][2] != "0"
         and configs["ER52"][2] == "6"
         and len(rows) == 6
         and RAW_STRING_POINTER in rows[0][3]
         and PRINT_WORD_STRING_ID in rows[0][4]
-        and rows[1][5:] == ["34", "0"]
+        and rows[1][5:7] == ["34", "0"]
         and rows[2][3:5] == ["4F6E6C79", "-"]
         and PRINT_WORD_STRING_ID in rows[3][4]
-        and rows[3][5:] == ["17", "34"]
-        and rows[4][5:] == ["34", "0"]
+        and rows[3][5:7] == ["17", "34"]
+        and rows[4][5:7] == ["34", "0"]
     )
 
 
@@ -860,10 +864,43 @@ def comment_observations(log: list[str]) -> list[str]:
     ]
     if not any(comment.startswith("Fixture ") for comment in comments):
         raise RuntimeError("file-loaded GRF Action 0x0C comment missing")
-    return comments
+    # EL52's severity 3 without bit 7: the init stage (3) defers it before the reserve
+    # stage disables the file.
+    deferred = [
+        "GRFLoadError: " + line.split("GRFLoadError: ", 1)[1]
+        for line in log
+        if "error-fatal-late.grf:" in line and "GRFLoadError: Skipping" in line
+    ]
+    if not deferred or any(
+        line != "GRFLoadError: Skipping non-fatal GRFLoadError in stage 3"
+        for line in deferred
+    ):
+        raise RuntimeError("file-loaded GRF deferred fatal error missing")
+    return comments + deferred
 
 
 SpriteFields = Callable[[str], list[list[str]]]
+# table/sprites.h: SPR_SHORE_BASE, SPR_AQUEDUCT_BASE and the tramway base (5986)'s depots and
+# one-way block.
+SPR_SHORE_BASE = 5936
+SPR_AQUEDUCT_BASE = 5393
+SPR_TRAMWAY_DEPOT_WITH_TRACK = 5986 + 49
+SPR_TRAMWAY_DEPOT_NO_TRACK = 5986 + 113
+SPR_ONEWAY_BASE = 5986 + 119
+
+
+def fixture_sprites(version: int) -> set[int]:
+    """The sprite IDs the fixture's Action 5 and 0A blocks load at fixed places: the one-way
+    block at offset 2 with its duplicates at +6 and +12, the aqueduct block's first two,
+    the original shore sprites, the with-track depot and, in version 2, the shore block and
+    the no-track depot."""
+    oneway = {SPR_ONEWAY_BASE + 2 + n + slope for n in range(3) for slope in (0, 6, 12)}
+    fixed = oneway | {SPR_AQUEDUCT_BASE + 6, SPR_AQUEDUCT_BASE + 7, 4062, 4063}
+    fixed |= {SPR_TRAMWAY_DEPOT_WITH_TRACK}
+    if version == 2:
+        fixed |= set(range(SPR_SHORE_BASE, SPR_SHORE_BASE + 16))
+        fixed |= {SPR_TRAMWAY_DEPOT_NO_TRACK}
+    return fixed
 
 
 def sprite_rows_differ(fields: SpriteFields, version: int) -> bool:
@@ -881,10 +918,14 @@ def sprite_rows_differ(fields: SpriteFields, version: int) -> bool:
         != ((58, 31) if version == 1 else (73, 61))
         # SPR_SHORE_BASE's eighteen, then the two tram depots' six each, interleaved, then
         # the fixture's sprites in ascending order.
-        or ids[:18] != list(range(ids[0], ids[0] + 18))
-        or ids[18:30:2] != list(range(ids[18], ids[18] + 6))
-        or ids[19:30:2] != list(range(ids[19], ids[19] + 6))
+        or ids[:18] != list(range(SPR_SHORE_BASE, SPR_SHORE_BASE + 18))
+        or ids[18:30:2]
+        != list(range(SPR_TRAMWAY_DEPOT_WITH_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK + 6))
+        or ids[19:30:2]
+        != list(range(SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_NO_TRACK + 6))
         or ids[30:] != sorted(set(ids[30:]))
+        or not fixture_sprites(version)
+        <= {int(row[0]) for row in sprites if row[1].startswith("sprites-")}
         or [row[0] for row in sets] != ["5", "6"]
         or [row[2] for row in sets] != ["2", "2"]
         or int(sets[1][1]) - int(sets[0][1]) != 2
@@ -908,7 +949,9 @@ def sound_rows_differ(fields: SpriteFields, version: int) -> bool:
         or entries[count][5] != entries[1][5]
         or (version == 2 and entries[5][2:5] != ["128", "0", "-"])
         or (
-            version == 2 and [entries[4][2:5], entries[7][2:5]] != [["0", "0", "-"]] * 2
+            version == 2
+            and [entries[4], entries[7]]
+            != [["SA52", n, "0", "0", "-", "0", "0", "0"] for n in ("4", "7")]
         )
         or (version == 2 and entries[6][4] != "sounds-a")
     )
@@ -950,21 +993,14 @@ def base_and_bounds_differ(lines: list[str]) -> bool:
         for line in lines
         if line.startswith("LOADING bounds ")
     }
-    # The read-bounds message of the loaded XG52's single error.
-    read_bounds = [
-        line.split()[7]
-        for line in lines
-        if line.startswith("LOADING error first entry XG52 ")
-    ]
     return (
         base != [["3", "2"]]
         or base_ids != list(range(base_ids[0], base_ids[0] + 18) if base_ids else [1])
-        or len(read_bounds) != 1
         or bounds
         != {
-            name: ["true", "1", "false", "1", read_bounds[0]]
+            name: ["true", "1", "false", "1", "true"]
             if name != "bounds-act11"
-            else ["false", "0", "true", "0", "0"]
+            else ["false", "0", "true", "0", "false"]
             for name in BOUNDS_FILES
         }
     )
