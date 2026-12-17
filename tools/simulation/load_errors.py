@@ -22,7 +22,7 @@ records that open-ended mutation can reach undefined behaviour in the original.
 import shutil
 import struct
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -429,24 +429,27 @@ def check_outcome(run_dir: Path, code: int, stderr: str) -> str:
     return f"exit {code}"
 
 
-def load_check(
-    stream: Path,
-    binary: Path,
-    build: Path,
-    run_dir: Path,
-    timeout: int,
-    env: dict[str, str],
-) -> tuple[str, bytes]:
+@dataclass(frozen=True)
+class Game:
+    """One role's game: its binary and build, the per-game limit and environment."""
+
+    binary: Path
+    build: Path
+    timeout: int
+    env: dict[str, str]
+
+
+def load_check(game: Game, stream: Path, run_dir: Path) -> tuple[str, bytes]:
     """`openttd -q stream`: its outcome and its output, which both games must share."""
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
-    core.write_config(cast(core.Scenario, {"kind": "save"}), build, run_dir)
+    core.write_config(cast(core.Scenario, {"kind": "save"}), game.build, run_dir)
     result = subprocess.run(
-        [str(binary), "-x", "-c", str(run_dir / "openttd.cfg"), "-q", str(stream)],
-        cwd=build,
-        env=dict(env, HOME=str(run_dir), XDG_DATA_HOME=str(run_dir / "xdg-data")),
+        [str(game.binary), "-x", "-c", str(run_dir / "openttd.cfg"), "-q", str(stream)],
+        cwd=game.build,
+        env=dict(game.env, HOME=str(run_dir), XDG_DATA_HOME=str(run_dir / "xdg-data")),
         capture_output=True,
-        timeout=timeout,
+        timeout=game.timeout,
         check=False,
     )
     stderr = result.stderr.decode(errors="surrogateescape")
@@ -455,28 +458,20 @@ def load_check(
     return outcome, b"" if outcome.startswith(("assertion", "crash")) else result.stdout
 
 
-def load(
-    stream: Path,
-    pristine: Path,
-    binary: Path,
-    build: Path,
-    run_dir: Path,
-    timeout: int,
-    env: dict[str, str],
-) -> core.Run:
+def load(game: Game, stream: Path, pristine: Path, run_dir: Path) -> core.Run:
     """Start a game on `stream`; `game_start.scr` saves what it loaded, and the
     unmutated save is the intro game a rejection falls back to."""
     scenario = cast(
         core.Scenario,
         {"name": NAME, "kind": "save", "ticks": 1, "console": ["save loaded"]},
     )
-    core.prepare_run_dir(scenario, build, run_dir)
+    core.prepare_run_dir(scenario, game.build, run_dir)
     (run_dir / "baseset").mkdir()
     shutil.copy2(pristine, run_dir / "baseset/opntitle.dat")
     plan: core.Plan = {
         "dir": run_dir,
         "command": [
-            str(binary),
+            str(game.binary),
             "-x",
             "-c",
             str(run_dir / "openttd.cfg"),
@@ -489,14 +484,14 @@ def load(
             "sl=2",
         ],
         "env": dict(
-            env,
+            game.env,
             HOME=str(run_dir),
             XDG_DATA_HOME=str(run_dir / "xdg-data"),
             XDG_CONFIG_HOME=str(run_dir / "xdg-config"),
             XDG_CACHE_HOME=str(run_dir / "xdg-cache"),
         ),
-        "build": build,
-        "timeout": timeout,
+        "build": game.build,
+        "timeout": game.timeout,
         "isolate": False,
         "instructions": None,
         "native_threads": False,
@@ -534,6 +529,45 @@ def codec_lines(run: core.Run) -> list[str]:
     return [line for line in run["log"] if "[sl:" in line]
 
 
+def run_stream(
+    stream: Stream, games: Mapping[str, Game], folder: Path
+) -> tuple[Outcome, list[str]]:
+    """Both games on one stream: the original's outcome, and every departure."""
+    source = uncompressed(stream.source)
+    pristine = folder / f"{stream.source.stem}-{stream.name}-pristine.sav"
+    pristine.write_bytes(source)
+    mutated = folder / f"{stream.name}.sav"
+    mutated.write_bytes(stream.mutate(source))
+    outcomes, outputs, lines, runs = {}, {}, {}, {}
+    for role, game in games.items():
+        base = folder / role / stream.name
+        check, outputs[role] = load_check(game, mutated, base / "check")
+        runs[role] = load(game, mutated, pristine, base / "load")
+        lines[role] = codec_lines(runs[role])
+        outcomes[role] = Outcome(check, load_outcome(runs[role]))
+    original = outcomes["reference"]
+    problems = []
+    if outcomes["candidate"] != original:
+        problems.append(f"{stream.name}: {outcomes}")
+    if outputs["candidate"] != outputs["reference"]:
+        problems.append(f"{stream.name}: LoadCheck output differs")
+    if lines["candidate"] != lines["reference"]:
+        problems.append(f"{stream.name}: codec debug lines differ")
+    if OUTCOMES.get(stream.name) != original:
+        problems.append(
+            f"{stream.name}: original outcome {original} is not the frozen {OUTCOMES.get(stream.name)}"
+        )
+    if original.load == "loaded":
+        problems += accepted(stream, source, runs)
+    elif original.load.startswith("rejected"):
+        problems += [
+            f"{stream.name}: {role} did not recover with the unmutated save"
+            for role, run in runs.items()
+            if not recovered(run, source)
+        ]
+    return original, problems
+
+
 def prepare(
     scenario: Scenario,
     binaries: dict[str, Path],
@@ -547,52 +581,16 @@ def prepare(
         return scenario
     folder = out / scenario["name"] / "input"
     folder.mkdir(parents=True, exist_ok=True)
-    observed: dict[str, Outcome] = {}
+    games: dict[str, Game] = {
+        role: Game(binaries[role], builds[role], timeout, env) for role in core.ROLES
+    }
+    observed: dict[str, list[str]] = {}
     problems: list[str] = []
     for stream in STREAMS:
-        source = uncompressed(stream.source)
-        pristine = folder / f"{stream.source.stem}-{stream.name}-pristine.sav"
-        pristine.write_bytes(source)
-        mutated = folder / f"{stream.name}.sav"
-        mutated.write_bytes(stream.mutate(source))
-        outcomes: dict[str, Outcome] = {}
-        outputs, lines, runs = {}, {}, {}
-        for role in core.ROLES:
-            base = folder / role / stream.name
-            check, outputs[role] = load_check(
-                mutated, binaries[role], builds[role], base / "check", timeout, env
-            )
-            run = load(
-                mutated,
-                pristine,
-                binaries[role],
-                builds[role],
-                base / "load",
-                timeout,
-                env,
-            )
-            runs[role], lines[role] = run, codec_lines(run)
-            outcomes[role] = Outcome(check, load_outcome(run))
-        observed[stream.name] = outcomes["reference"]
-        if outcomes["candidate"] != outcomes["reference"]:
-            problems.append(f"{stream.name}: {outcomes}")
-        if outputs["candidate"] != outputs["reference"]:
-            problems.append(f"{stream.name}: LoadCheck output differs")
-        if lines["candidate"] != lines["reference"]:
-            problems.append(f"{stream.name}: codec debug lines differ")
-        if OUTCOMES.get(stream.name) != outcomes["reference"]:
-            problems.append(
-                f"{stream.name}: original outcome {outcomes['reference']} is not the frozen {OUTCOMES.get(stream.name)}"
-            )
-        if outcomes["reference"].load == "loaded":
-            problems += accepted(stream, source, runs)
-        elif outcomes["reference"].load.startswith("rejected"):
-            problems += [
-                f"{stream.name}: {role} did not recover with the unmutated save"
-                for role, run in runs.items()
-                if not recovered(run, source)
-            ]
-    result["load_errors"] = {name: [o.check, o.load] for name, o in observed.items()}
+        original, found = run_stream(stream, games, folder)
+        observed[stream.name] = [original.check, original.load]
+        problems += found
+    result["load_errors"] = observed
     if problems:
         raise RuntimeError("load errors: " + "; ".join(problems))
     # The ordinary run loads the unmutated bundled save without its GLOG history.

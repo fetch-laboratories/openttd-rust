@@ -97,5 +97,19 @@
     "source_contract": "The pointer is an element of a live SaveLoadCompatTable at the published stride, whose base sits at offset 0 (asserted in saveload.cpp)",
     "reason": "Copies a compat descriptor's scalar members by value, so no borrow of native memory survives the read.",
     "retirement_condition": "Retires when the compat tables are defined in Rust."
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/load_errors.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      7
+    ],
+    "operation": "load_errors.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
+    "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (session.py, signs.py, script_infrastructure.py among them).",
+    "retiring_owner": "#573",
+    "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
   }
 ]
