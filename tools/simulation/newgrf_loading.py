@@ -401,7 +401,7 @@ def fixtures(folder: Path, version: int) -> None:
         ("change-cargo", b"A0C5", [bytes((0, 11, 0, 1, 0))]),
         # Three properties announced, one present: the loop ends at the sprite's end.
         ("change-short", b"A0N5", [bytes((0, 5, 3, 1, 0, 8, 0))]),
-        # The canal handler, still C++, reads past the sprite.
+        # The canal handler reads past the sprite.
         ("change-bounds", b"A0B5", [bytes((0, 5, 1, 1, 0, 8))]),
         # The safety scan: bridge property 0x0D and an absent source are safe ...
         (
@@ -421,6 +421,344 @@ def fixtures(folder: Path, version: int) -> None:
 
 def word(value: int) -> bytes:
     return struct.pack("<H", value)
+
+
+def change(
+    feature: int, first: int, count: int, properties: Sequence[tuple[int, bytes]]
+) -> bytes:
+    """Action 0: <00> <feature> <num-props> <num-info> <id> (<property> <new-info>)...; each
+    property's bytes hold its values for all `count` IDs."""
+    ident = bytes((first,)) if first < 0xFF else b"\xff" + word(first)
+    return (
+        bytes((0, feature, len(properties), count))
+        + ident
+        + b"".join(bytes((prop,)) + value for prop, value in properties)
+    )
+
+
+@dataclass(frozen=True)
+class Act0File:
+    """One Action 0 fixture file: its name, GRFID and actions after Action 8."""
+
+    name: str
+    grfid: bytes
+    actions: tuple[Sprite, ...]
+
+
+def bridge_tables(first: int, tables: int) -> bytes:
+    """Property 0x0D's value: a table range and 32 sprite and palette words per table, a
+    recolour bit in the first entry of each; a table at or past NUM_BRIDGE_PIECES takes 32
+    dwords all the same."""
+    value = bytes((first, tables))
+    for table in range(first, first + tables):
+        for sprite in range(32):
+            image = 0x1000 + table * 32 + sprite
+            pal = 0x300 + sprite
+            if sprite == 0:
+                image |= 0x8000
+                pal |= 0x4000
+            value += word(image & 0xFFFF) + word(pal)
+    return value
+
+
+def act0_files(version: int) -> list[Act0File]:
+    """The fixture files of Action 0's badge, bridge, canal, cargo, global variable, object
+    and sound features. An unknown property, an invalid ID and a read past the end each
+    disable their file, so each such case is a file of its own."""
+    badges = change(0x08, 0, 2, [(0x18, b"t/a\0t/b\0")])
+    one_sound: list[Sprite] = (
+        [bytes((0x11,)) + word(1), b"\xffRIFF9"]
+        if version == 1
+        else [bytes((0x11,)) + word(1), *reals(1, 190)]
+    )
+    two_sounds: list[Sprite] = (
+        [bytes((0x11,)) + word(2), b"\xffRIFF9", b"\xffRIFF9"]
+        if version == 1
+        else [bytes((0x11,)) + word(2), *reals(2, 190)]
+    )
+    cargo = 63
+    return [
+        Act0File(
+            "act0-badges",
+            b"A0BD",
+            (
+                badges,
+                # The table appended at its size.
+                change(0x08, 2, 1, [(0x18, b"t/c\0")]),
+                change(0x15, 0, 2, [(0x08, b"t/a\0t/b\0")]),
+                # A defined tag remapped.
+                change(0x15, 0, 1, [(0x08, b"t/c\0")]),
+                # Flags truncated to the set's byte.
+                change(0x15, 0, 2, [(0x09, dword(0x01) + dword(0x102))]),
+            ),
+        ),
+        Act0File(
+            "act0-badge-undefined", b"A0BU", (change(0x15, 5, 1, [(0x09, dword(1))]),)
+        ),
+        # An unknown property on an undefined tag is an invalid ID.
+        Act0File("act0-badge-unknown", b"A0BK", (change(0x15, 5, 1, [(0x0A, b"\0")]),)),
+        Act0File(
+            "act0-badge-last", b"A0BL", (change(0x15, 0xFFFE, 1, [(0x08, b"x\0")]),)
+        ),
+        # The first tag's flags survive the second's truncated read.
+        Act0File(
+            "act0-badge-truncated",
+            b"A0BT",
+            (
+                change(0x15, 0, 2, [(0x08, b"t/d\0t/e\0")]),
+                change(0x15, 0, 2, [(0x09, dword(4))]),
+            ),
+        ),
+        # A badge table that starts neither at zero nor at its size.
+        Act0File(
+            "act0-badge-table-start", b"A0BW", (change(0x08, 3, 1, [(0x18, b"x\0")]),)
+        ),
+        Act0File(
+            "act0-bridges",
+            b"A0BR",
+            (
+                change(
+                    0x06,
+                    0,
+                    2,
+                    [
+                        (0x0D, bridge_tables(5, 3) + bridge_tables(0, 1)),
+                        (0x08, bytes((0, 5))),
+                        (0x09, bytes((1, 2))),
+                        (0x0A, bytes((17, 10))),
+                        (0x0B, bytes((3, 4))),
+                        (0x0C, word(0) + word(100)),
+                        (0x0E, bytes((1, 0))),
+                        (0x10, word(0x000E) + word(0x006D)),
+                        (0x11, word(0x002D) + word(0x4830)),
+                        (0x12, word(0x004E) + word(0x1234)),
+                        (
+                            0x15,
+                            bytes((8,))
+                            + bytes(range(1, 13))
+                            + word(0x5555) * 2
+                            + bytes((1, 0x0F, 0x0F)),
+                        ),
+                    ],
+                ),
+                # The long year and the word price overwrite bridge 0's byte forms; bridge 1
+                # keeps them.
+                change(0x06, 0, 1, [(0x0F, dword(0xFFFFFFFF)), (0x13, word(300))]),
+                change(0x06, 2, 1, [(0x0F, dword(6000000)), (0x13, word(400))]),
+                # Property 0x0D after 0x15 keeps the custom pillar flags; alone it sets the
+                # invalid flag.
+                change(0x06, 1, 2, [(0x0D, bridge_tables(2, 1) + bridge_tables(6, 1))]),
+            ),
+        ),
+        Act0File("act0-bridge-last", b"A0BX", (change(0x06, 13, 1, [(0x08, b"\0")]),)),
+        Act0File(
+            "act0-bridge-truncated", b"A0BY", (change(0x06, 3, 2, [(0x09, b"\x07")]),)
+        ),
+        Act0File(
+            "act0-canals",
+            b"A0CA",
+            (
+                change(0x05, 2, 2, [(0x08, bytes((1, 2))), (0x09, bytes((3, 4)))]),
+                # Features 2 and 3 bound, which no other fixture binds, so FinaliseCanals
+                # publishes their properties.
+                action2(0x05, 0, []),
+                bytes((3, 0x05, 2, 2, 3, 0)) + word(0),
+            ),
+        ),
+        Act0File("act0-canal-last", b"A0CL", (change(0x05, 8, 2, [(0x08, b"\0\0")]),)),
+        Act0File(
+            "act0-canal-truncated", b"A0CT", (change(0x05, 2, 2, [(0x09, b"\x05")]),)
+        ),
+        Act0File(
+            "act0-cargo",
+            b"A0CR",
+            (
+                # The callback and persistent texts the cargo strings reference.
+                bytes((4, 0x0B, 0xFF, 1)) + word(0xD000) + b"callback\0",
+                bytes((4, 0x0B, 0xFF, 1)) + word(0xD800) + b"persistent\0",
+                change(
+                    0x0B,
+                    cargo - 2,
+                    3,
+                    [
+                        (0x08, bytes((0xFF, 30, 31))),
+                        (0x09, word(0x0001) + word(0x002E) + word(0xD000)),
+                        (0x0A, word(0x0002) + word(0x004D) + word(0xD400)),
+                        (0x0B, word(0x0003) + word(0x0050) + word(0xD800)),
+                        (0x0C, word(0x0004) + word(0x008E) + word(0x0000)),
+                        (0x0D, word(0x0005) + word(0x00AD) + word(0x483B)),
+                        (0x0E, word(1) + word(2) + word(0xFFF)),
+                        (0x0F, bytes((16, 32, 48))),
+                        (0x10, bytes((1, 2, 3))),
+                        (0x11, bytes((4, 5, 6))),
+                        (0x12, dword(100) + dword(0xFFFFFFFF) + dword(5000)),
+                        (0x13, bytes((7, 8, 9))),
+                        (0x14, bytes((10, 11, 12))),
+                        (0x15, bytes((0, 1, 2))),
+                        (0x16, word(1) + word(0x8001) + word(0x4000)),
+                        (0x17, b"TSTATSTBTSTC"),
+                        (0x18, bytes((0x05, 0xFF, 0x07))),
+                        (0x19, word(1) * 3),
+                        (0x1A, bytes((1, 2, 0xFF))),
+                        (0x1D, word(0) + word(5) + word(1)),
+                        (0x1E, bytes((0x02, 0xFF, 0x09))),
+                        (0x1F, word(0) + word(3) + word(1)),
+                    ],
+                ),
+                # Units and amount strings mapped twice on cargo 62, which bit 30 makes
+                # valid so its strings are kept: the later one stays.
+                change(
+                    0x0B, cargo - 1, 1, [(0x1B, word(0x0051)), (0x1C, word(0x00D1))]
+                ),
+            ),
+        ),
+        # A label with a cargo translation table installs no fallback list.
+        Act0File(
+            "act0-cargo-table",
+            b"A0CB",
+            (
+                change(0x08, 0, 1, [(0x09, b"PASS")]),
+                change(0x0B, 60, 1, [(0x17, b"TSTD")]),
+            ),
+        ),
+        Act0File("act0-cargo-last", b"A0CX", (change(0x0B, 64, 1, [(0x08, b"\xff")]),)),
+        Act0File(
+            "act0-cargo-truncated", b"A0CZ", (change(0x0B, 58, 2, [(0x0F, b"\x09")]),)
+        ),
+        # The target of A0GL's override, which takes a copy of its translation table.
+        Act0File("act0-override-target", b"A0OT", ()),
+        Act0File(
+            "act0-global",
+            b"A0GL",
+            (
+                change(0x08, 0, 1, [(0x11, b"A0GLA0OT")]),
+                change(0x08, 0, 2, [(0x12, b"RAILELRL")]),
+                # Price 70 is the last of PR_END; 71 is out of range.
+                change(0x08, 70, 2, [(0x08, bytes((30, 30)))]),
+                *[
+                    change(
+                        0x08,
+                        currency,
+                        1,
+                        [
+                            (0x0A, word(0x4802)),
+                            (0x0B, dword(12345)),
+                            (0x0C, word(options)),
+                            (0x0D, b"\x01P\0Q"),
+                            (0x0E, b" kr\0"),
+                            (0x0F, word(2002)),
+                        ],
+                    )
+                    # A TTDPatch currency that converts, one past the table, one past the
+                    # currencies.
+                    for currency, options in ((2, 0x12C), (20, 0x007), (50, 0x12E))
+                ],
+                change(0x08, 1, 1, [(0x15, b"\x01")]),
+                change(0x08, 2, 1, [(0x15, b"\x14")]),
+                change(
+                    0x08,
+                    2,
+                    1,
+                    [
+                        (0x13, b"\x01\xc3\x9em\0\x02w\0\x03x\0\0"),
+                        (0x14, b"\x01nom\0\0"),
+                    ],
+                ),
+                change(
+                    0x08,
+                    0x7E,
+                    1,
+                    [(0x13, b"\x01m\0\0"), (0x14, b"\x01nom\0\0"), (0x15, b"\x01")],
+                ),
+            ),
+        ),
+        Act0File(
+            "act0-global-table-start",
+            b"A0GS",
+            (
+                # A label installs the fallback list, which the rejected table keeps while
+                # clearing its flag. Cargo 60's label is A0CB's.
+                change(0x0B, 60, 1, [(0x17, b"TSTD")]),
+                change(0x08, 1, 1, [(0x09, b"ABCD")]),
+            ),
+        ),
+        Act0File(
+            "act0-global-truncated", b"A0GT", (change(0x08, 70, 2, [(0x08, b"\x0a")]),)
+        ),
+        Act0File(
+            "act0-objects",
+            b"A0OJ",
+            (
+                change(0x08, 0, 1, [(0x18, b"t/a\0")]),
+                # Properties before the class are ignored, each by its width.
+                change(
+                    0x0F, 0, 1, [(0x0B, b"\x01"), (0x09, word(1)), (0x0E, dword(1))]
+                ),
+                change(
+                    0x0F,
+                    0,
+                    2,
+                    [
+                        (0x08, b"OTSTOTST"),
+                        (0x09, word(0x0008) + word(0x0009)),
+                        (0x0A, word(0x000A) + word(0x000B)),
+                        (0x0B, bytes((1, 2))),
+                        (0x0C, bytes((0x22, 0x30))),
+                        (0x0D, bytes((5, 6))),
+                        (0x0E, dword(700000) + dword(710000)),
+                        (0x0F, dword(800000) + dword(810000)),
+                        (0x10, word(0x100) + word(0x40)),
+                        (0x11, bytes((3, 1, 4, 0))),
+                        (0x12, bytes((2, 3))),
+                        (0x13, word(5) + word(6)),
+                        (0x15, word(0x1FF) + word(1)),
+                        (0x16, bytes((9, 10))),
+                        (0x17, bytes((2, 3))),
+                        (0x18, bytes((11, 12))),
+                        (0x19, word(3) + word(0) * 2 + word(5) + word(0)),
+                    ],
+                ),
+                # Object 1's list of one badge, then a list of none, which clears it.
+                change(0x0F, 1, 1, [(0x19, word(1) + word(0))]),
+                change(0x0F, 1, 1, [(0x19, word(0))]),
+                # The removal cost overwrites object 0's; object 1 keeps 0x0D's.
+                change(0x0F, 0, 1, [(0x14, b"\x07")]),
+                action2(0x0F, 0, []),
+                bytes((3, 0x0F, 2, 0, 1, 0)) + word(0),
+            ),
+        ),
+        # An unknown property before the class is ignored as unknown, which outranks the
+        # ignored property before it.
+        Act0File(
+            "act0-object-unknown",
+            b"A0OU",
+            (change(0x0F, 0, 1, [(0x0B, b"\x01"), (0x1A, b"\0")]),),
+        ),
+        # Objects 63999 and 64000 pass the 64000 a file may define.
+        Act0File(
+            "act0-object-last",
+            b"A0OL",
+            (change(0x0F, 63999, 2, [(0x08, b"ABCDEFGH")]),),
+        ),
+        Act0File("act0-sound-none", b"A0SN", (change(0x0C, 73, 1, [(0x08, b"\x01")]),)),
+        Act0File(
+            "act0-sound-last",
+            b"A0SL",
+            (*one_sound, change(0x0C, 73, 3, [(0x08, b"\x01\x02\x03")])),
+        ),
+        # The first sound's volume survives the second's truncated read.
+        Act0File(
+            "act0-sound-truncated",
+            b"A0ST",
+            (*two_sounds, change(0x0C, 73, 2, [(0x08, b"\x20")])),
+        ),
+    ]
+
+
+def act0_fixtures(folder: Path, version: int) -> None:
+    for fixture in act0_files(version):
+        actions = [info(fixture.grfid), *fixture.actions]
+        (folder / f"{fixture.name}.grf").write_bytes(grf(actions, version))
 
 
 def reals(count: int, first: int = 1) -> list[Sprite]:
@@ -553,7 +891,16 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         bytes((0x0B, 3, 0x7F, 2)) + b"L\x00",
     ]
     # Action 0 sets SA52's local sound 1 (ID 73 + 1) apart from the import's defaults.
-    sound_properties = bytes((0, 0x0C, 2, 1, 74, 0x08, 50, 0x09, 7))
+    sound_properties = [
+        bytes((0, 0x0C, 2, 1, 74, 0x08, 50, 0x09, 7)),
+        # SoundEffectChangeInfo: a volume above the maximum is clamped; a range of two IDs
+        # writes the first entry twice; an original sound is overwritten by the entry, and
+        # one past the originals is only logged.
+        change(0x0C, 75, 1, [(0x08, bytes((200,)))]),
+        change(0x0C, 75, 2, [(0x09, bytes((5, 6)))]),
+        change(0x0C, 75, 1, [(0x0A, bytes((5,)))]),
+        change(0x0C, 75, 1, [(0x0A, bytes((80,)))]),
+    ]
     sounds_a: list[Sprite] = [info(b"SA52")]
     if version == 1:
         sounds_a += [
@@ -563,7 +910,7 @@ def sprite_fixtures(folder: Path, version: int) -> None:
             # An unexpected real sprite and an unknown inner action are skipped.
             Inline(1),
             b"\x42xyz",
-            sound_properties,
+            *sound_properties,
         ]
     else:
         sounds_a += [
@@ -577,7 +924,7 @@ def sprite_fixtures(folder: Path, version: int) -> None:
             Real(175),
             # An inline sound, which version 2 rejects.
             b"\xffRIFF2",
-            sound_properties,
+            *sound_properties,
             # A second Action 0x11 with more entries: the ninth is out of range.
             bytes((0x11,)) + word(9),
             *[b"\x42z"] * 8,
@@ -647,6 +994,7 @@ def prepare(
     mode = scenario["newgrf_loading"]
     fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     sprite_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
+    act0_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     if mode in ("bindings", "reload"):
         text_fixtures(folder / "grfs")
         binding_fixtures(folder / "grfs")
@@ -808,6 +1156,43 @@ def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[st
     scans = [line.split()[2] for line in lines if line.startswith("LOADING safety ")]
     if sorted(scans) != sorted(SAFETY_FILES):
         raise RuntimeError("file-loaded Action 0 safety scan missing")
+    return lines
+
+
+# Lines of each kind Action0Records prints per phase: a config and a file line per fixture
+# file, bridges 0 to 4, cargoes 58 to 63, two currencies, two objects, five badges, the
+# overwritten original sound, the last price, whose multiplier A0GL sets, A0CA's two
+# published canal features and A0ST's two sounds.
+ACT0_KINDS = {
+    "config": 26,
+    "file": 26,
+    "bridge": 5,
+    "cargo": 6,
+    "currency": 2,
+    "object": 2,
+    "badge": 5,
+    "sound": 1,
+    "price": 1,
+    "water": 2,
+    "sound-entry": 2,
+}
+
+
+def act0_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+    """Require each phase's Action 0 record lines, which the roles' comparison then holds
+    candidate to reference."""
+    lines = [line for line in log if line.startswith("LOADING act0 ")]
+    for phase in phases:
+        for kind, count in ACT0_KINDS.items():
+            found = [
+                line
+                for line in lines
+                if line.startswith(f"LOADING act0 {phase} {kind} ")
+            ]
+            if len(found) != count:
+                raise RuntimeError(
+                    f"file-loaded Action 0 observation missing: {phase} {kind}"
+                )
     return lines
 
 
@@ -1107,6 +1492,7 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         if scenario["newgrf_loading"] != "reload"
         else []
     )
+    act0 = act0_observations(run["log"], phases)
     sprite_actions = sprite_action_observations(
         run["log"],
         phases,
@@ -1121,6 +1507,7 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         + text
         + bindings
         + change_info
+        + act0
         + sprite_actions
     )
     # Generated name bytes and style lookups are not saved; compare them across roles.

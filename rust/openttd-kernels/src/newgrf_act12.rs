@@ -8,7 +8,7 @@
 //! statement, so no borrow of it lives across a leaf.
 use crate::debug::grf_msg;
 use crate::gfx_type::FontSize;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps};
 
 /// `LoadFontGlyph`: Action 0x12.

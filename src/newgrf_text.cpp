@@ -24,7 +24,6 @@
 #include "strings_internal.h"
 #include "newgrf_storage.h"
 #include "newgrf_text.h"
-#include "newgrf/newgrf_stringmapping.h"
 #include "newgrf_cargo.h"
 #include "string_func.h"
 #include "timer/timer_game_calendar.h"
@@ -59,12 +58,23 @@ const OpenTTDGrfTextServices &GetRustGrfTextServices() noexcept
 		.num_cases = []() noexcept { return _current_language->num_cases; },
 		.num_genders = []() noexcept { return _current_language->num_genders; },
 		.plural_form = [](const LanguageMap *lm) noexcept { return lm->plural_form; },
-		.ttdp_string_id_to_ottd_string_id_mapping = [](uint32_t str) noexcept { return TTDPStringIDToOTTDStringIDMapping(GRFStringID{str}); },
 	};
 	return services;
 }
 
-static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288 && LANGUAGE_MAX_PLURAL_FORMS == 5);
+/**
+ * Used when setting an object's property to map to the GRF's strings
+ * while taking in consideration the "drift" between TTDPatch string system and OpenTTD's one
+ * @param grfid Id of the grf file.
+ * @param str GRF-local GRFStringID that we want to have the equivalent in OpenTTD.
+ * @return The properly adjusted StringID.
+ */
+StringID MapGRFStringID(uint32_t grfid, GRFStringID str)
+{
+	return openttd_rust_grf_text_map(grfid, str.base());
+}
+
+static_assert(TEXT_TAB_NEWGRF_START == 64 && TAB_SIZE_BITS == 11 && TAB_SIZE_NEWGRF == 524288 && LANGUAGE_MAX_PLURAL_FORMS == 5 && LANGUAGE_MAX_PLURAL == 15);
 
 /**
  * Get the mapping from the NewGRF supplied ID to OpenTTD's internal ID.

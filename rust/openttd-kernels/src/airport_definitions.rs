@@ -18,7 +18,7 @@ use crate::airport::{
 use crate::debug::grf_msg;
 use crate::direction_type::Direction;
 use crate::newgrf::GRFFileRef;
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::override_manager::{self, OverrideManagerBase};
 use crate::{newgrf_airport::AirportTileSpec as TileSpec, station_cmd::AirportSpec};
@@ -46,7 +46,6 @@ pub struct Services {
     airport_maintenance: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
     airport_max_year: unsafe extern "C" fn(*mut AirportSpec, i32) -> (),
     airport_min_year: unsafe extern "C" fn(*mut AirportSpec, i32) -> (),
-    airport_name: unsafe extern "C" fn(*mut AirportSpec, u16) -> (),
     airport_noise: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
     airport_publish: unsafe extern "C" fn(u8, *mut AirportSpec) -> (),
     airport_size_x: unsafe extern "C" fn(*mut AirportSpec, u8) -> (),
@@ -80,7 +79,6 @@ crate::abi::layouts! {
         airport_maintenance,
         airport_max_year,
         airport_min_year,
-        airport_name,
         airport_noise,
         airport_publish,
         airport_size_x,
@@ -106,7 +104,7 @@ pub(crate) unsafe fn airport_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     unsafe {
         let mut ret = ChangeInfoResult::CIR_SUCCESS;
@@ -300,13 +298,19 @@ pub(crate) unsafe fn airport_change_info(
 
                 0x0F => (s.airport_noise)(r#as, buf.read_byte()?),
 
-                0x10 => (s.airport_name)(r#as, buf.read_word()?),
+                0x10 => crate::newgrf_stringmapping::add_string_for_mapping(
+                    grffile,
+                    crate::newgrf_text_type::GRFStringID::from_base(u32::from(buf.read_word()?)),
+                    (s.shared().specs().airport().name)(r#as).cast(),
+                ),
 
                 // Maintenance cost factor
                 0x11 => (s.airport_maintenance)(r#as, buf.read_word()?),
 
                 // Badge list
-                0x12 => buf.assign_badge_list(
+                0x12 => crate::newgrf_act0::assign_badge_list(
+                    grffile,
+                    buf,
                     crate::newgrf::GrfSpecFeature::GSF_AIRPORTS,
                     (s.shared().specs().airport().badge_list)(r#as),
                 )?,
@@ -325,7 +329,7 @@ pub(crate) unsafe fn airport_tiles_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let animation = || s.shared().specs().airport_tile().animation();
     unsafe {
@@ -440,7 +444,9 @@ pub(crate) unsafe fn airport_tiles_change_info(
 
                 // Badge list. AirportTilesChangeInfo uses the tram feature for badge-seen
                 // bookkeeping.
-                0x12 => buf.assign_badge_list(
+                0x12 => crate::newgrf_act0::assign_badge_list(
+                    grffile,
+                    buf,
                     crate::newgrf::GrfSpecFeature::GSF_TRAMTYPES,
                     (s.shared().specs().airport_tile().badge_list)(tsp),
                 )?,

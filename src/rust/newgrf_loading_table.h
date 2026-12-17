@@ -30,7 +30,6 @@ struct OpenTTDGrfLoadingServices {
 	const OpenTTDHouseDefinitionServices *houses;
 	const OpenTTDIndustryDefinitionServices *industry;
 	const OpenTTDObjectClassServices *object_classes;
-	const OpenTTDByteReaderServices *reads;
 	const OpenTTDRoadStopClassServices *roadstop_classes;
 	const OpenTTDStationClassServices *station_classes;
 	const OpenTTDStationDefinitionServices *stations;
@@ -91,14 +90,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*set_display_opt)(uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(set_display_opt);
 	void (*set_tick_counter)(uint64_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tick_counter);
 
-	bool (*badge_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(badge_change_info);
-	bool (*bridge_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(bridge_change_info);
-	bool (*canal_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(canal_change_info);
-	bool (*cargo_reserve_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(cargo_reserve_info);
-	bool (*global_var_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(global_var_change_info);
-	bool (*global_var_reserve_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(global_var_reserve_info);
-	bool (*object_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(object_change_info);
-	bool (*sound_effect_change_info)(uint32_t, uint32_t, int32_t, ByteReader *, ChangeInfoResult *) noexcept OPENTTD_SERVICE_DEFAULT(sound_effect_change_info);
 	bool (*static_grf_info)(const uint8_t *, size_t) noexcept OPENTTD_SERVICE_DEFAULT(static_grf_info);
 
 	void (*clean_spritegroups)() noexcept OPENTTD_SERVICE_DEFAULT(clean_spritegroups);
@@ -106,7 +97,6 @@ struct OpenTTDGrfLoadingServices {
 	void (*finalise_canals)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_canals);
 	void (*finalise_objects)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_objects);
 	void (*finalise_prices)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_prices);
-	void (*finalise_strings)() noexcept OPENTTD_SERVICE_DEFAULT(finalise_strings);
 	void (*industry_legend)() noexcept OPENTTD_SERVICE_DEFAULT(industry_legend);
 	void (*initialize_sounds)() noexcept OPENTTD_SERVICE_DEFAULT(initialize_sounds);
 	void (*linkstats_legend)() noexcept OPENTTD_SERVICE_DEFAULT(linkstats_legend);

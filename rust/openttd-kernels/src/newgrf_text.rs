@@ -41,10 +41,6 @@ pub struct Services {
     num_genders: extern "C" fn() -> u8,
     /// `LanguageMap::plural_form` of a non-null map.
     plural_form: extern "C" fn(*const LanguageMap) -> i32,
-    /// `TTDPStringIDToOTTDStringIDMapping(str)` (`newgrf_stringmapping.cpp`): perform a mapping
-    /// from `TTDPatch`'s string IDs to `OpenTTD`'s string IDs, but only for the ones we are aware
-    /// off; the rest like likely unused and will show a warning.
-    pub(crate) ttdp_string_id_to_ottd_string_id_mapping: extern "C" fn(u32) -> u32,
 }
 crate::abi::layouts! {
     fn abi_layout;
@@ -55,7 +51,6 @@ crate::abi::layouts! {
         num_cases,
         num_genders,
         plural_form,
-        ttdp_string_id_to_ottd_string_id_mapping,
     };
 }
 
@@ -732,11 +727,11 @@ mod tests {
                 (0xd400, newgrf_string_id(0).base()),
                 (0xd800, STR_UNDEFINED.base()),
                 (0xffff, STR_UNDEFINED.base()),
-                (0x10000, 0x30000),
-                (1, 0x20001),
+                (0x10000, STR_EMPTY.base()),
+                (1, STR_EMPTY.base()),
             ] {
                 assert_eq!(
-                    map_grf_string_id(&services, 123, GRFStringID::from_base(local)).base(),
+                    map_grf_string_id(123, GRFStringID::from_base(local)).base(),
                     expected
                 );
             }

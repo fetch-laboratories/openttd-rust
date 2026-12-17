@@ -255,6 +255,8 @@ pub struct Services {
     pub station_catchment: extern "C" fn() -> *const crate::station::CatchmentServices,
     /// `GetRustStationCommandServices`: the station command table.
     pub station_commands: extern "C" fn() -> *const crate::station_cmd::CommandServicesTable,
+    /// `_rust_translation_tables`: the leaves of the four `NewGRF` translation tables.
+    pub translation_tables: *const crate::newgrf_translation::Tables,
     /// `GetRustTypeAvailabilityServices`: the type availability table.
     pub type_availability: extern "C" fn() -> *const crate::type_availability::Services,
     /// `GetRustWaterGroundServices`: the water table, resolved lazily to avoid native
@@ -400,12 +402,12 @@ pub struct Services {
     /// The first vehicle of `Vehicle::Iterate(from)`, or none past the end.
     pub vehicle_next: extern "C" fn(u32) -> Option<crate::vehicle::VehicleRef>,
     // NewGRF files and callbacks.
-    /// `AddStringForMapping(source, target)`: record a `NewGRF` string to map into the
-    /// `StringID` at `target` once the strings are loaded.
-    pub add_string_for_mapping:
-        extern "C" fn(crate::newgrf_text_type::GRFStringID, *mut crate::strings_type::StringID),
     /// `AllocateSound(num)` (`newgrf_sound.cpp`): the first of `num` new entries.
     pub allocate_sound: extern "C" fn(u32) -> *mut crate::sound_type::SoundEntry,
+    /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
+    pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
+    /// `badge->flags = static_cast<BadgeFlags>(flags)` of a badge `GetBadge` returned.
+    pub badge_set_flags: extern "C" fn(*mut crate::newgrf_badge::Badge, u8),
     /// `badge->grf_prop.SetGRFFile(grffile)` of a badge `GetBadge` returned.
     pub badge_set_grf_file:
         extern "C" fn(*mut crate::newgrf_badge::Badge, *const crate::newgrf::GRFFile),
@@ -419,6 +421,50 @@ pub struct Services {
         u8,
         *const crate::newgrf_spritegroup::SpriteGroup,
     ),
+    /// `BridgeSpec::ctrl_flags`.
+    pub bridge_spec_ctrl_flags: extern "C" fn(*const crate::bridge::BridgeSpec) -> u8,
+    /// `&_bridge[id]`, unchecked.
+    pub bridge_spec_get: extern "C" fn(u32) -> *mut crate::bridge::BridgeSpec,
+    /// `&BridgeSpec::material`, which a string mapping stores to.
+    pub bridge_spec_material:
+        extern "C" fn(*mut crate::bridge::BridgeSpec) -> *mut crate::strings_type::StringID,
+    /// Store `BridgeSpec::avail_year`.
+    pub bridge_spec_set_avail_year: extern "C" fn(*mut crate::bridge::BridgeSpec, i32),
+    /// Store `BridgeSpec::ctrl_flags`.
+    pub bridge_spec_set_ctrl_flags: extern "C" fn(*mut crate::bridge::BridgeSpec, u8),
+    /// Store `BridgeSpec::flags`.
+    pub bridge_spec_set_flags: extern "C" fn(*mut crate::bridge::BridgeSpec, u8),
+    /// Store `BridgeSpec::max_length`.
+    pub bridge_spec_set_max_length: extern "C" fn(*mut crate::bridge::BridgeSpec, u16),
+    /// Store `BridgeSpec::min_length`.
+    pub bridge_spec_set_min_length: extern "C" fn(*mut crate::bridge::BridgeSpec, u8),
+    /// Store `BridgeSpec::pillar_flags[piece][axis]`.
+    pub bridge_spec_set_pillar_flags:
+        extern "C" fn(*mut crate::bridge::BridgeSpec, usize, crate::direction_type::Axis, u8),
+    /// Store `BridgeSpec::price`.
+    pub bridge_spec_set_price: extern "C" fn(*mut crate::bridge::BridgeSpec, u16),
+    /// Store `BridgeSpec::speed`.
+    pub bridge_spec_set_speed: extern "C" fn(*mut crate::bridge::BridgeSpec, u16),
+    /// `BridgeSpec::sprite_table[piece].empty()`.
+    pub bridge_spec_sprite_table_empty:
+        extern "C" fn(*const crate::bridge::BridgeSpec, usize) -> bool,
+    /// `&BridgeSpec::sprite_table[piece][sprite]`, live until the table is resized.
+    pub bridge_spec_sprite_table_entry: extern "C" fn(
+        *mut crate::bridge::BridgeSpec,
+        usize,
+        usize,
+    )
+        -> *mut crate::newgrf_layout::PalSpriteID,
+    /// `BridgeSpec::sprite_table[piece].resize(size)`.
+    pub bridge_spec_sprite_table_piece_resize:
+        extern "C" fn(*mut crate::bridge::BridgeSpec, usize, usize),
+    /// `BridgeSpec::sprite_table.resize(size)`.
+    pub bridge_spec_sprite_table_resize: extern "C" fn(*mut crate::bridge::BridgeSpec, usize),
+    /// `BridgeSpec::sprite_table.size()`.
+    pub bridge_spec_sprite_table_size: extern "C" fn(*const crate::bridge::BridgeSpec) -> usize,
+    /// `&BridgeSpec::transport_name[index]`, which a string mapping stores to.
+    pub bridge_spec_transport_name:
+        extern "C" fn(*mut crate::bridge::BridgeSpec, usize) -> *mut crate::strings_type::StringID,
     /// `AppendCopyableBadgeList` over readable spans; output holds their combined capacity.
     pub copyable_badges: extern "C" fn(
         crate::newgrf_specs::BadgeSpan,
@@ -426,6 +472,22 @@ pub struct Services {
         u8,
         *mut u32,
     ) -> usize,
+    /// `_currency_specs[index].code.clear()`.
+    pub currency_spec_code_clear: extern "C" fn(usize),
+    /// Store `_currency_specs[index].name`.
+    pub currency_spec_set_name: extern "C" fn(usize, u32),
+    /// Store `_currency_specs[index].prefix` from validated bytes.
+    pub currency_spec_set_prefix: extern "C" fn(usize, *const u8, usize),
+    /// Store `_currency_specs[index].rate`.
+    pub currency_spec_set_rate: extern "C" fn(usize, u16),
+    /// Store `_currency_specs[index].separator` from validated bytes.
+    pub currency_spec_set_separator: extern "C" fn(usize, *const u8, usize),
+    /// Store `_currency_specs[index].suffix` from validated bytes.
+    pub currency_spec_set_suffix: extern "C" fn(usize, *const u8, usize),
+    /// Store `_currency_specs[index].symbol_pos`.
+    pub currency_spec_set_symbol_pos: extern "C" fn(usize, u8),
+    /// Store `_currency_specs[index].to_euro`.
+    pub currency_spec_set_to_euro: extern "C" fn(usize, i32),
     /// `ErrorUnknownCallbackResult(grfid, cbid, cb_res)`: record that a `NewGRF` returned an
     /// unknown/invalid callback result.
     pub error_unknown_callback_result: extern "C" fn(u32, crate::newgrf_callbacks::CallbackID, u16),
@@ -447,8 +509,12 @@ pub struct Services {
         *const crate::newgrf::GRFFile,
         crate::strings_type::StringID,
     ),
+    /// `GetLanguage(newgrflangid)` (`strings.cpp`): the metadata, or null.
+    pub get_language: extern "C" fn(u8) -> *const crate::language::LanguageMetadata,
     /// `GetNumSounds()` (`newgrf_sound.cpp`).
     pub get_num_sounds: extern "C" fn() -> u32,
+    /// `GetOrCreateBadge(label).index` (`newgrf_badge.cpp`).
+    pub get_or_create_badge: extern "C" fn(*const u8, usize) -> u32,
     /// `GetSound(sound_id)` (`newgrf_sound.cpp`): the entry, or null past the end.
     pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
     /// `ConvertBooleanCallback` for a non-null file.
@@ -499,6 +565,12 @@ pub struct Services {
     pub grf_file_at_or_null: extern "C" fn(usize) -> *mut c_void,
     /// `GRFFile::badge_list[index]` of a non-null file, as its base integer.
     pub grf_file_badge_list: extern "C" fn(*const crate::newgrf::GRFFile, usize) -> u32,
+    /// `GRFFile::badge_list.clear()` of a non-null file.
+    pub grf_file_badge_list_clear: extern "C" fn(*mut crate::newgrf::GRFFile),
+    /// `GRFFile::badge_list.push_back(index)` of a non-null file.
+    pub grf_file_badge_list_push_back: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
+    /// `GRFFile::badge_list.reserve(size)` of a non-null file.
+    pub grf_file_badge_list_reserve: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `std::size(GRFFile::badge_list)` of a non-null file.
     pub grf_file_badge_list_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::badge_map.find(id)` of a non-null file: whether it is found, and its badge's
@@ -537,6 +609,14 @@ pub struct Services {
     pub grf_file_housespec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::grfid` of a non-null file.
     pub grf_file_id: extern "C" fn(*const c_void) -> u32,
+    /// `GRFFile::language_map[langid].case_map.push_back({newgrf_id, openttd_id})` of a non-null file.
+    pub grf_file_language_map_case_map_push_back:
+        extern "C" fn(*mut crate::newgrf::GRFFile, u8, u8, u8),
+    /// `GRFFile::language_map[langid].gender_map.push_back({newgrf_id, openttd_id})` of a non-null file.
+    pub grf_file_language_map_gender_map_push_back:
+        extern "C" fn(*mut crate::newgrf::GRFFile, u8, u8, u8),
+    /// Store `GRFFile::language_map[langid].plural_form` of a non-null file.
+    pub grf_file_language_map_set_plural_form: extern "C" fn(*mut crate::newgrf::GRFFile, u8, i32),
     /// `GRFFile::filename` of a non-null file, live while the file is.
     pub grf_file_name: extern "C" fn(*const c_void) -> ByteSpan,
     /// `GRFFile::num_sounds` of a non-null file.
@@ -544,6 +624,11 @@ pub struct Services {
     /// `GRFFile::objectspec[id].get()` of a non-null file, unchecked.
     pub grf_file_objectspec_get:
         extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::objects::ObjectSpec,
+    /// `GRFFile::objectspec[id] = std::make_unique<ObjectSpec>()` of a non-null file, returning the new spec.
+    pub grf_file_objectspec_make_unique:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize) -> *mut crate::objects::ObjectSpec,
+    /// `GRFFile::objectspec.resize(size)` of a non-null file.
+    pub grf_file_objectspec_resize: extern "C" fn(*mut crate::newgrf::GRFFile, usize),
     /// `GRFFile::objectspec.size()` of a non-null file.
     pub grf_file_objectspec_size: extern "C" fn(*const crate::newgrf::GRFFile) -> usize,
     /// `GRFFile::param.resize(size)` of a non-null file.
@@ -570,6 +655,14 @@ pub struct Services {
         extern "C" fn(*const c_void) -> crate::type_registry::RoadTypeLabels,
     /// `GRFFile::roadtype_map` of a non-null file, read and written in place.
     pub grf_file_roadtype_map: extern "C" fn(*mut c_void) -> crate::type_registry::RoadTypeMap,
+    /// `GRFFile::badge_map[id] = index` of a non-null file.
+    pub grf_file_set_badge_map: extern "C" fn(*mut crate::newgrf::GRFFile, u16, u32),
+    /// Store `GRFFile::canal_local_properties[id].callback_mask` of a non-null file.
+    pub grf_file_set_canal_local_properties_callback_mask:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize, u8),
+    /// Store `GRFFile::canal_local_properties[id].flags` of a non-null file.
+    pub grf_file_set_canal_local_properties_flags:
+        extern "C" fn(*mut crate::newgrf::GRFFile, usize, u8),
     /// Store `GRFFile::cargo_list[id]` of a non-null file.
     pub grf_file_set_cargo_list: extern "C" fn(*mut c_void, u32, u32),
     /// Store `GRFFile::cargo_list_is_fallback` of a non-null file.
@@ -584,6 +677,8 @@ pub struct Services {
     pub grf_file_set_num_sounds: extern "C" fn(*mut crate::newgrf::GRFFile, u16),
     /// Store `GRFFile::param[index]` of a non-null file.
     pub grf_file_set_param: extern "C" fn(*mut crate::newgrf::GRFFile, usize, u32),
+    /// Store `GRFFile::price_base_multipliers[id]` of a non-null file.
+    pub grf_file_set_price_base_multipliers: extern "C" fn(*mut crate::newgrf::GRFFile, usize, i8),
     /// Store `GRFFile::sound_offset` of a non-null file.
     pub grf_file_set_sound_offset: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
     /// Store `GRFFile::traininfo_vehicle_pitch` of a non-null file.
@@ -617,8 +712,23 @@ pub struct Services {
     pub grf_parameter: extern "C" fn(*const c_void, u32) -> u32,
     /// `GRFFile::price_base_multipliers[price]`, or zero for a null file.
     pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
+    /// `&HouseSpec::building_name`, which a string mapping stores to.
+    pub house_spec_building_name:
+        extern "C" fn(*mut crate::house::HouseSpec) -> *mut crate::strings_type::StringID,
+    /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
+    pub language_metadata_get_case_index:
+        extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
+    /// `LanguageMetadata::GetGenderIndex(gender_str)` of a non-null language.
+    pub language_metadata_get_gender_index:
+        extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
+    /// `MarkBadgeSeen(index, feature)` (`newgrf_badge.cpp`).
+    pub mark_badge_seen: extern "C" fn(u32, u8),
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
+    /// `spec->callback_mask = static_cast<ObjectCallbackMasks>(callback_mask)` of a live spec.
+    pub object_spec_set_callback_mask: extern "C" fn(*mut crate::objects::ObjectSpec, u8),
+    /// Store `ObjectSpec::class_index` of a live spec.
+    pub object_spec_set_class_index: extern "C" fn(*mut crate::objects::ObjectSpec, u16),
     /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.
     pub sound_entry_assign: extern "C" fn(
         *mut crate::sound_type::SoundEntry,
@@ -739,6 +849,17 @@ impl Services {
         // SAFETY: C++ returns the process-lifetime sprite-group table; a test's stand-in
         // lives for the test process.
         unsafe { &*(self.sprite_groups)() }
+    }
+
+    /// The leaves of the four `NewGRF` translation tables.
+    #[allow(
+        unsafe_code,
+        reason = "a reference to the process-lifetime translation tables"
+    )]
+    pub(crate) fn translation_tables(&self) -> &crate::newgrf_translation::Tables {
+        // SAFETY: The module's contract: `translation_tables` points at the process-lifetime
+        // `_rust_translation_tables`.
+        unsafe { &*self.translation_tables }
     }
 
     /// Typed `NewGRF` specification leaves.
@@ -909,6 +1030,7 @@ crate::abi::layouts! {
         snow_line_support,
         station_catchment,
         station_commands,
+        translation_tables,
         type_availability,
         water_services,
         // Companies.
@@ -982,19 +1104,47 @@ crate::abi::layouts! {
         // Vehicles.
         vehicle_next,
         // NewGRF files and callbacks.
-        add_string_for_mapping,
         allocate_sound,
+        badge_list_assign,
+        badge_set_flags,
         badge_set_grf_file,
         badge_set_local_id,
         badge_set_name,
         badge_set_sprite_group,
+        bridge_spec_ctrl_flags,
+        bridge_spec_get,
+        bridge_spec_material,
+        bridge_spec_set_avail_year,
+        bridge_spec_set_ctrl_flags,
+        bridge_spec_set_flags,
+        bridge_spec_set_max_length,
+        bridge_spec_set_min_length,
+        bridge_spec_set_pillar_flags,
+        bridge_spec_set_price,
+        bridge_spec_set_speed,
+        bridge_spec_sprite_table_empty,
+        bridge_spec_sprite_table_entry,
+        bridge_spec_sprite_table_piece_resize,
+        bridge_spec_sprite_table_resize,
+        bridge_spec_sprite_table_size,
+        bridge_spec_transport_name,
         copyable_badges,
+        currency_spec_code_clear,
+        currency_spec_set_name,
+        currency_spec_set_prefix,
+        currency_spec_set_rate,
+        currency_spec_set_separator,
+        currency_spec_set_suffix,
+        currency_spec_set_symbol_pos,
+        currency_spec_set_to_euro,
         error_unknown_callback_result,
         get_badge,
         get_badge_variable_result,
         get_company_info,
         get_error_message_from_location_callback_result,
+        get_language,
         get_num_sounds,
+        get_or_create_badge,
         get_sound,
         grf_boolean_callback,
         grf_cargo_map,
@@ -1012,6 +1162,9 @@ crate::abi::layouts! {
         grf_file_airtspec_size,
         grf_file_at_or_null,
         grf_file_badge_list,
+        grf_file_badge_list_clear,
+        grf_file_badge_list_push_back,
+        grf_file_badge_list_reserve,
         grf_file_badge_list_size,
         grf_file_badge_map_find,
         grf_file_cargo_list,
@@ -1027,9 +1180,14 @@ crate::abi::layouts! {
         grf_file_housespec_shrink_to_fit,
         grf_file_housespec_size,
         grf_file_id,
+        grf_file_language_map_case_map_push_back,
+        grf_file_language_map_gender_map_push_back,
+        grf_file_language_map_set_plural_form,
         grf_file_name,
         grf_file_num_sounds,
         grf_file_objectspec_get,
+        grf_file_objectspec_make_unique,
+        grf_file_objectspec_resize,
         grf_file_objectspec_size,
         grf_file_param_resize,
         grf_file_param_size,
@@ -1041,6 +1199,9 @@ crate::abi::layouts! {
         grf_file_roadstops_size,
         grf_file_roadtype_list,
         grf_file_roadtype_map,
+        grf_file_set_badge_map,
+        grf_file_set_canal_local_properties_callback_mask,
+        grf_file_set_canal_local_properties_flags,
         grf_file_set_cargo_list,
         grf_file_set_cargo_list_is_fallback,
         grf_file_set_cargo_map,
@@ -1048,6 +1209,7 @@ crate::abi::layouts! {
         grf_file_set_grfid,
         grf_file_set_num_sounds,
         grf_file_set_param,
+        grf_file_set_price_base_multipliers,
         grf_file_set_sound_offset,
         grf_file_set_traininfo_vehicle_pitch,
         grf_file_set_traininfo_vehicle_width,
@@ -1063,7 +1225,13 @@ crate::abi::layouts! {
         grf_file_version,
         grf_parameter,
         grf_price_shift,
+        house_spec_building_name,
+        language_metadata_get_case_index,
+        language_metadata_get_gender_index,
+        mark_badge_seen,
         nearby_tile_information,
+        object_spec_set_callback_mask,
+        object_spec_set_class_index,
         sound_entry_assign,
         sound_entry_set_file,
         sound_entry_set_file_offset,
@@ -1197,10 +1365,12 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Only the snow line's fallback height, zero as the support table's was.
         settings: &FIXTURE_SETTINGS,
         snow_line_support: crate::snow_line::Support {
+            create: crate::test_tables::unreachable0,
             destroy: crate::test_tables::unreachable1,
         },
         station_catchment: crate::test_tables::unreachable0,
         station_commands: crate::test_tables::unreachable0,
+        translation_tables: std::ptr::null(),
         type_availability: crate::test_tables::unreachable0,
         water_services: crate::test_tables::unreachable0,
         // Companies.
@@ -1274,19 +1444,47 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Vehicles.
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
-        add_string_for_mapping: crate::test_tables::unreachable2,
         allocate_sound: crate::test_tables::unreachable1,
+        badge_list_assign: crate::test_tables::unreachable3,
+        badge_set_flags: crate::test_tables::unreachable2,
         badge_set_grf_file: crate::test_tables::unreachable2,
         badge_set_local_id: crate::test_tables::unreachable2,
         badge_set_name: crate::test_tables::unreachable2,
         badge_set_sprite_group: crate::test_tables::unreachable3,
+        bridge_spec_ctrl_flags: crate::test_tables::unreachable1,
+        bridge_spec_get: crate::test_tables::unreachable1,
+        bridge_spec_material: crate::test_tables::unreachable1,
+        bridge_spec_set_avail_year: crate::test_tables::unreachable2,
+        bridge_spec_set_ctrl_flags: crate::test_tables::unreachable2,
+        bridge_spec_set_flags: crate::test_tables::unreachable2,
+        bridge_spec_set_max_length: crate::test_tables::unreachable2,
+        bridge_spec_set_min_length: crate::test_tables::unreachable2,
+        bridge_spec_set_pillar_flags: crate::test_tables::unreachable4,
+        bridge_spec_set_price: crate::test_tables::unreachable2,
+        bridge_spec_set_speed: crate::test_tables::unreachable2,
+        bridge_spec_sprite_table_empty: crate::test_tables::unreachable2,
+        bridge_spec_sprite_table_entry: crate::test_tables::unreachable3,
+        bridge_spec_sprite_table_piece_resize: crate::test_tables::unreachable3,
+        bridge_spec_sprite_table_resize: crate::test_tables::unreachable2,
+        bridge_spec_sprite_table_size: crate::test_tables::unreachable1,
+        bridge_spec_transport_name: crate::test_tables::unreachable2,
         copyable_badges: crate::test_tables::unreachable4,
+        currency_spec_code_clear: crate::test_tables::unreachable1,
+        currency_spec_set_name: crate::test_tables::unreachable2,
+        currency_spec_set_prefix: crate::test_tables::unreachable3,
+        currency_spec_set_rate: crate::test_tables::unreachable2,
+        currency_spec_set_separator: crate::test_tables::unreachable3,
+        currency_spec_set_suffix: crate::test_tables::unreachable3,
+        currency_spec_set_symbol_pos: crate::test_tables::unreachable2,
+        currency_spec_set_to_euro: crate::test_tables::unreachable2,
         error_unknown_callback_result: crate::test_tables::unreachable3,
         get_badge: crate::test_tables::unreachable1,
         get_badge_variable_result: crate::test_tables::unreachable4,
         get_company_info: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
+        get_language: crate::test_tables::unreachable1,
         get_num_sounds: crate::test_tables::unreachable0,
+        get_or_create_badge: crate::test_tables::unreachable2,
         get_sound: crate::test_tables::unreachable1,
         grf_boolean_callback: crate::test_tables::unreachable3,
         grf_cargo_map: crate::test_tables::unreachable2,
@@ -1304,6 +1502,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_airtspec_size: crate::test_tables::unreachable1,
         grf_file_at_or_null: crate::test_tables::unreachable1,
         grf_file_badge_list: crate::test_tables::unreachable2,
+        grf_file_badge_list_clear: crate::test_tables::unreachable1,
+        grf_file_badge_list_push_back: crate::test_tables::unreachable2,
+        grf_file_badge_list_reserve: crate::test_tables::unreachable2,
         grf_file_badge_list_size: crate::test_tables::unreachable1,
         grf_file_badge_map_find: crate::test_tables::unreachable3,
         grf_file_cargo_list: crate::test_tables::unreachable1,
@@ -1319,9 +1520,14 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_housespec_shrink_to_fit: crate::test_tables::unreachable1,
         grf_file_housespec_size: crate::test_tables::unreachable1,
         grf_file_id: crate::test_tables::unreachable1,
+        grf_file_language_map_case_map_push_back: crate::test_tables::unreachable4,
+        grf_file_language_map_gender_map_push_back: crate::test_tables::unreachable4,
+        grf_file_language_map_set_plural_form: crate::test_tables::unreachable3,
         grf_file_name: crate::test_tables::unreachable1,
         grf_file_num_sounds: crate::test_tables::unreachable1,
         grf_file_objectspec_get: crate::test_tables::unreachable2,
+        grf_file_objectspec_make_unique: crate::test_tables::unreachable2,
+        grf_file_objectspec_resize: crate::test_tables::unreachable2,
         grf_file_objectspec_size: crate::test_tables::unreachable1,
         grf_file_param_resize: crate::test_tables::unreachable2,
         grf_file_param_size: crate::test_tables::unreachable1,
@@ -1333,6 +1539,9 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_roadstops_size: crate::test_tables::unreachable1,
         grf_file_roadtype_list: crate::test_tables::unreachable1,
         grf_file_roadtype_map: crate::test_tables::unreachable1,
+        grf_file_set_badge_map: crate::test_tables::unreachable3,
+        grf_file_set_canal_local_properties_callback_mask: crate::test_tables::unreachable3,
+        grf_file_set_canal_local_properties_flags: crate::test_tables::unreachable3,
         grf_file_set_cargo_list: crate::test_tables::unreachable3,
         grf_file_set_cargo_list_is_fallback: crate::test_tables::unreachable2,
         grf_file_set_cargo_map: crate::test_tables::unreachable3,
@@ -1340,6 +1549,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_set_grfid: crate::test_tables::unreachable2,
         grf_file_set_num_sounds: crate::test_tables::unreachable2,
         grf_file_set_param: crate::test_tables::unreachable3,
+        grf_file_set_price_base_multipliers: crate::test_tables::unreachable3,
         grf_file_set_sound_offset: crate::test_tables::unreachable2,
         grf_file_set_traininfo_vehicle_pitch: crate::test_tables::unreachable2,
         grf_file_set_traininfo_vehicle_width: crate::test_tables::unreachable2,
@@ -1355,7 +1565,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_version: crate::test_tables::unreachable1,
         grf_parameter: crate::test_tables::unreachable2,
         grf_price_shift: crate::test_tables::unreachable2,
+        house_spec_building_name: crate::test_tables::unreachable1,
+        language_metadata_get_case_index: crate::test_tables::unreachable3,
+        language_metadata_get_gender_index: crate::test_tables::unreachable3,
+        mark_badge_seen: crate::test_tables::unreachable2,
         nearby_tile_information: crate::test_tables::unreachable2,
+        object_spec_set_callback_mask: crate::test_tables::unreachable2,
+        object_spec_set_class_index: crate::test_tables::unreachable2,
         sound_entry_assign: crate::test_tables::unreachable3,
         sound_entry_set_file: crate::test_tables::unreachable3,
         sound_entry_set_file_offset: crate::test_tables::unreachable3,

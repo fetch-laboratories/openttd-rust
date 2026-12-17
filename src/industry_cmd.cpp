@@ -69,7 +69,6 @@
 #include "rust/services_map.h"
 #include "rust/tile_animation_services.h"
 #include "rust/orders_ffi.h"
-#include "rust/newgrf_text_table.h"
 const OpenTTDIndustryConstructionServices &GetIndustryConstructionServices();
 const OpenTTDIndustryGenerationServices &GetIndustryGenerationServices();
 static const OpenTTDIndustryCommandServices &GetIndustryCommandServices();
@@ -711,7 +710,6 @@ static const OpenTTDIndustryServices _industry_services = {
 		AutoRestoreBackup<CompanyID> current(_current_company, OWNER_NONE);
 		Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, TileIndex(tile));
 	},
-	.text = &GetRustGrfTextServices(),
 	.set_dirty = [](void *i) noexcept { SetWindowDirty(WC_INDUSTRY_VIEW, RustIndustry(i)->index); },
 	.destroy = [](void *i) noexcept { delete RustIndustry(i); },
 	.create = [](uint8_t type, uint8_t creation) noexcept -> void * { return CreateNewIndustry(RandomTile(), type, static_cast<IndustryAvailabilityCallType>(creation)); },

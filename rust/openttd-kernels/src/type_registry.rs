@@ -19,8 +19,8 @@ use crate::engine_type::VehicleAccelerationModel;
 use crate::game_state::GameState;
 use crate::map_func::{Map, World};
 use crate::newgrf::{GRFFile, GRFFileRef};
-use crate::newgrf_bytereader::BadgeList;
 use crate::newgrf_commons::LabelObject;
+use crate::newgrf_specs::BadgeList;
 use crate::rail::{RailTypeFlag, RailTypeFlags, RailTypeInfo, RailTypeInfoRef, get_rail_type_info};
 use crate::rail_type::{RailType, RailTypeLabel, RailTypes};
 use crate::road::{

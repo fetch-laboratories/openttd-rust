@@ -1,7 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file newgrf_act2_services.inc Action 2's table: one leaf per constructor, member or container operation of the sprite groups and layouts. */
 #include "newgrf_act2_table.h"
-#include "newgrf_bytereader_services.h"
+#include "../newgrf/newgrf_internal.h"
 // Scalar enum aliases have explicit uint8_t representation, including unnamed grammar values.
 static_assert(std::is_same_v<std::underlying_type_t<DeterministicSpriteGroupAdjustOperation>, uint8_t> && std::is_same_v<std::underlying_type_t<DeterministicSpriteGroupAdjustType>, uint8_t>);
 static_assert(std::is_same_v<std::underlying_type_t<VarSpriteGroupScope>, uint8_t> && std::is_same_v<std::underlying_type_t<RandomizedSpriteGroupCompareMode>, uint8_t>);

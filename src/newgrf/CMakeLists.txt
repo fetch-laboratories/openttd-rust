@@ -1,12 +1,4 @@
 add_files(
-    newgrf_act0_badges.cpp
-    newgrf_act0_bridges.cpp
-    newgrf_act0_canals.cpp
-    newgrf_act0_cargo.cpp
-    newgrf_act0_globalvar.cpp
-    newgrf_act0_objects.cpp
-    newgrf_act0_sounds.cpp
-    newgrf_act0.cpp
     newgrf_act2.cpp
     newgrf_act6.cpp
     newgrf_act7_9.cpp
@@ -16,10 +8,7 @@ add_files(
     newgrf_actf.cpp
     newgrf_act10.cpp
     newgrf_act14.cpp
-    newgrf_bytereader.cpp
     newgrf_bytereader.h
     newgrf_internal_vehicle.h
     newgrf_internal.h
-    newgrf_stringmapping.cpp
-    newgrf_stringmapping.h
 )

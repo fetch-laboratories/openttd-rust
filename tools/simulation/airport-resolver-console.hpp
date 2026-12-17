@@ -200,11 +200,9 @@ static void AirportDefinitionPartialReads()
 	GRFFile file; file.grf_version = 8; file.grfid = AirportDefinitionID('P');
 	AutoRestoreBackup current(_cur_gps.grffile, &file);
 	auto read = [&](bool tile, uint first, uint last, int property, std::span<const uint8_t> data) {
-		ByteReader reader(data.data(), data.size()); int result = -1; bool bounds = false;
-		try { result = tile ? GrfChangeInfoHandler<GSF_AIRPORTTILES>::Activation(first, last, property, reader) : GrfChangeInfoHandler<GSF_AIRPORTS>::Activation(first, last, property, reader); }
-		catch (const OTTDByteReaderSignal &) { bounds = true; }
-		fmt::print(stderr, "STCMD airport-def-partial {} {} {} {} {} {} {}\n", tile, first, last, property, result, bounds, reader.Remaining());
-		return std::pair(result, bounds);
+		const ChangeInfoFixtureResult read = tile ? ChangeInfoFixture<GSF_AIRPORTTILES>(GLS_ACTIVATION, first, last, property, data) : ChangeInfoFixture<GSF_AIRPORTS>(GLS_ACTIVATION, first, last, property, data);
+		fmt::print(stderr, "STCMD airport-def-partial {} {} {} {} {} {} {}\n", tile, first, last, property, read.result, read.bounds, read.remaining);
+		return std::pair(read.result, read.bounds);
 	};
 	const std::array<uint8_t, 1> zero{0}, one{1}, disable{255};
 	StationNeed(read(false, 0, 1, 9, {}).first == CIR_UNKNOWN && file.airportspec.size() == 1 && file.airportspec[0] == nullptr, __LINE__);

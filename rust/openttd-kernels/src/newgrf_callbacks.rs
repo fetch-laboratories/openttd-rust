@@ -680,7 +680,7 @@ callback_mask_set!(
     u8,
     set_u8,
     "`CanalCallbackMasks`, `EnumBitSet<CanalCallbackMask, uint8_t>`.",
-    []
+    [base, from_base]
 );
 callback_mask_set!(
     CargoCallbackMasks,
@@ -688,11 +688,7 @@ callback_mask_set!(
     u8,
     set_u8,
     "`CargoCallbackMasks`, `EnumBitSet<CargoCallbackMask, uint8_t>`.",
-    [
-        #[cfg(test)]
-        base,
-        from_base
-    ]
+    [base, from_base]
 );
 callback_mask_set!(
     IndustryCallbackMasks,
@@ -716,7 +712,7 @@ callback_mask_set!(
     u8,
     set_u8,
     "`ObjectCallbackMasks`, `EnumBitSet<ObjectCallbackMask, uint8_t>`.",
-    [from_base]
+    [base, from_base]
 );
 callback_mask_set!(
     AirportTileCallbackMasks,

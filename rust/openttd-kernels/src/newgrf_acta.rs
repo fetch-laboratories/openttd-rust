@@ -11,7 +11,7 @@ use crate::debug::grf_msg;
 use crate::gfx_type::SpriteID;
 use crate::math::is_inside_mm;
 use crate::newgrf::ShoreReplacement;
-use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_loading::{Services, cur_gps, is_grm_reserved_sprite};
 use crate::sprites::{SPR_OPENTTD_BASE, SPR_ORIGINALSHORE_END, SPR_ORIGINALSHORE_START};
 

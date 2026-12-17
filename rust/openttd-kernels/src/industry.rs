@@ -511,8 +511,6 @@ pub struct Services {
     pub fence_wanted: unsafe extern "C" fn(u32, u8) -> bool,
     pub tile_completed: unsafe extern "C" fn(*mut ShellHandle, u32) -> bool,
     pub harvest: unsafe extern "C" fn(u32),
-    /// Shared text owner services for `MapGRFStringID`.
-    pub text: *const crate::newgrf_text::Services,
     pub set_dirty: unsafe extern "C" fn(*mut ShellHandle),
     pub destroy: unsafe extern "C" fn(*mut ShellHandle),
     pub create: unsafe extern "C" fn(u8, u8) -> *mut ShellHandle,
@@ -1173,7 +1171,6 @@ fn change_industry_production(
             if has_bit(res, 8) {
                 let grfid = unsafe { (*spec_of(owner)).grf_prop.grfid };
                 str = crate::newgrf_stringmapping::map_grf_string_id(
-                    unsafe { &*svc.text },
                     grfid,
                     crate::newgrf_text_type::GRFStringID::from_base(gb(reg[0] as u32, 0, 16)),
                 );
@@ -2936,7 +2933,6 @@ crate::abi::layouts! {
         fence_wanted,
         tile_completed,
         harvest,
-        text,
         set_dirty,
         destroy,
         create,
@@ -3205,7 +3201,6 @@ mod production_policy_tests {
             fence_wanted: unexpected_fence_wanted,
             tile_completed: unexpected_tile_completed,
             harvest: unexpected_harvest,
-            text: ptr::null(),
             set_dirty: dirty,
             destroy: unexpected_destroy,
             create: unexpected_create,

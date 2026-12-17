@@ -29,7 +29,7 @@ use crate::engine_type::{
     RailVehicleTypes, VisualEffect,
 };
 use crate::newgrf::{CargoLabelChoice, GRFFileRef, GrfSpecFeature};
-use crate::newgrf_bytereader::{ByteReaderRef, OTTDByteReaderSignal, Read};
+use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::VehicleCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
 use crate::newgrf_properties::PropertyID;
@@ -62,7 +62,7 @@ pub(crate) fn rail_vehicle_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
@@ -500,7 +500,11 @@ pub(crate) fn rail_vehicle_change_info(
             }
 
             // Badge list
-            0x33 => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_TRAINS)?),
+            0x33 => e.set_badges(crate::newgrf_act0::read_badge_list(
+                grffile,
+                buf,
+                GrfSpecFeature::GSF_TRAINS,
+            )?),
 
             // List of track types
             0x34 => {
@@ -559,7 +563,7 @@ pub(crate) fn road_vehicle_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
@@ -843,7 +847,11 @@ pub(crate) fn road_vehicle_change_info(
             }
 
             // Badge list
-            0x2A => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_ROADVEHICLES)?),
+            0x2A => e.set_badges(crate::newgrf_act0::read_badge_list(
+                grffile,
+                buf,
+                GrfSpecFeature::GSF_ROADVEHICLES,
+            )?),
 
             _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }
@@ -874,7 +882,7 @@ pub(crate) fn ship_vehicle_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
@@ -1129,7 +1137,11 @@ pub(crate) fn ship_vehicle_change_info(
             }
 
             // Badge list
-            0x26 => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_SHIPS)?),
+            0x26 => e.set_badges(crate::newgrf_act0::read_badge_list(
+                grffile,
+                buf,
+                GrfSpecFeature::GSF_SHIPS,
+            )?),
 
             _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }
@@ -1160,7 +1172,7 @@ pub(crate) fn aircraft_vehicle_change_info(
     first: u32,
     last: u32,
     prop: i32,
-    buf: &mut ByteReaderRef<'_>,
+    buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     let mut ret = ChangeInfoResult::CIR_SUCCESS;
 
@@ -1384,7 +1396,11 @@ pub(crate) fn aircraft_vehicle_change_info(
             }
 
             // Badge list
-            0x24 => e.set_badges(buf.read_badge_list(GrfSpecFeature::GSF_AIRCRAFT)?),
+            0x24 => e.set_badges(crate::newgrf_act0::read_badge_list(
+                grffile,
+                buf,
+                GrfSpecFeature::GSF_AIRCRAFT,
+            )?),
 
             _ => ret = common_vehicle_change_info(ei, prop, buf)?,
         }

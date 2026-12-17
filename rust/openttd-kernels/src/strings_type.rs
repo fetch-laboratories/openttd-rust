@@ -7,6 +7,9 @@
 
 //! `strings_type.h` values. `services.cpp` asserts every value.
 
+/// `MAX_LANG`: maximum number of languages supported by the game, and the `NewGRF` specs.
+pub const MAX_LANG: u32 = 0x7F;
+
 /// `BUILTIN_TOWNNAME_GENERATOR_COUNT`: the number of builtin generators for town names.
 pub const BUILTIN_TOWNNAME_GENERATOR_COUNT: u32 = 21;
 
