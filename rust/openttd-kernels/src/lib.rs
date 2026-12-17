@@ -231,6 +231,7 @@ mod script_host;
 mod script_list;
 mod script_map;
 mod script_marine;
+mod script_object;
 mod script_rail;
 mod script_railtypelist;
 mod script_road;

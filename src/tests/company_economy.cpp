@@ -176,7 +176,6 @@ static uint8_t FixtureLocal() noexcept { return 0; }
 static CompanyFinances *FixtureFinances(uint8_t id) noexcept { return id < fixture_companies.size() && fixture_companies[id] != nullptr ? &fixture_companies[id]->Finances() : nullptr; }
 static void FixtureNoop(uint8_t) noexcept {}
 static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(c))); }
-static uint32_t FixtureRandomNext(uint32_t) noexcept { return 0; }
 static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 static void FixtureReset(bool networking, bool server)
 {
@@ -218,7 +217,7 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_frame.tcp = &fixture_network_tcp;
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices & { return fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices & { return fixture_network_command; };
-	fixture_services.script_random_next = FixtureRandomNext; fixture_services.new_competitor_timeout_reset = FixtureTimeout;
+	fixture_services.new_competitor_timeout_reset = FixtureTimeout;
 	fixture_identity = GetRustCompanyIdentityServices();
 	fixture_identity.company = [](uint8_t id) noexcept { return FixtureCompany(id); };
 	fixture_identity.company_if_valid = [](uint8_t id) noexcept { return FixtureCompany(id); };

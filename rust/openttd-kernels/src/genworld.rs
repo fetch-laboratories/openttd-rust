@@ -253,10 +253,10 @@ pub struct WorldServices {
     pub place_cursor: extern "C" fn(),
     /// `PrepareGenerateWorldProgress`.
     pub prepare_progress: extern "C" fn(),
+    /// `&_random`, which `ScriptObject::InitializeRandomizers` copies.
+    pub random: *const crate::random_func::Randomizer,
     /// `_random.SetSeed(seed)`.
     pub random_seed: extern "C" fn(u32),
-    /// `ScriptObject::InitializeRandomizers`.
-    pub randomizers: extern "C" fn(),
     /// `ResetObjectToPlace`.
     pub reset_object: extern "C" fn(),
     /// `ResetWindowSystem`.
@@ -450,7 +450,8 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         (s.random_seed)(parent.shared().settings().generation_seed());
         world.set_generating_world_progress(GenWorldProgress::GWP_MAP_INIT, 2)?;
         (s.place_cursor)();
-        (s.randomizers)();
+        // SAFETY: C++ fills `random` with `&_random`, which nothing writes during the call.
+        unsafe { crate::script_object::initialize_randomizers(s.random) };
 
         crate::newgrf_storage::switch_mode(
             crate::newgrf_storage::PersistentStorageMode::PSM_ENTER_GAMELOOP,
@@ -1026,8 +1027,8 @@ crate::abi::layouts! {
         modal,
         place_cursor,
         prepare_progress,
+        random,
         random_seed,
-        randomizers,
         reset_object,
         reset_windows,
         script_exists,
