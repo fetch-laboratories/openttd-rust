@@ -5,6 +5,7 @@ import hashlib
 import lzma
 import re
 import struct
+import zlib
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
@@ -426,14 +427,22 @@ def strip_glog(data: Buffer, target: Path) -> Chunks:
     return check
 
 
+def unpack(packed: Buffer) -> bytes | None:
+    """The uncompressed OTTN data of an OTTX (LZMA), OTTZ (zlib) or OTTN save; None for
+    any other container. The original writes OTTZ by default before 1.1."""
+    if packed[:4] == b"OTTX":
+        return b"OTTN" + bytes(packed[4:8]) + lzma.decompress(packed[8:])
+    if packed[:4] == b"OTTZ":
+        return b"OTTN" + bytes(packed[4:8]) + zlib.decompress(packed[8:])
+    return bytes(packed) if packed[:4] == b"OTTN" else None
+
+
 def normalize(source: Path, directory: Path) -> tuple[Path, dict[str, Any]]:
     """Keep every original chunk byte except optional GLOG history."""
     packed = source.read_bytes()
-    data = (
-        b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-        if packed[:4] == b"OTTX"
-        else packed
-    )
+    data = unpack(packed)
+    if data is None:
+        raise Corrupt(f"{source.name} is neither OTTX, OTTZ nor OTTN")
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "owner-uncompressed.sav").write_bytes(data)
     normalized = directory / "rail-input.sav"
@@ -562,19 +571,22 @@ ZOOM_LEVELS = range(6)  # The default zoom_min and zoom_max leave a loaded zoom 
 
 def legacy_viewport(chunks: Chunks, version: int) -> list[Row | None]:
     """VIEW and MAPS rows of a save from before table chunks (295), whose VIEW
-    and MAPS are untabled (`_view_desc` and `_map_desc` at that version). PATS there is
+    and MAPS are untabled (`_view_desc` and `_map_desc` at that version). Before
+    `SLV_6` VIEW's x and y are 16-bit, and a save without MAPS (before `SLV_6`'s
+    variable map sizes) has the old fixed 256 by 256 map. PATS there is
     positional, so `freeform_edges` is taken as on: its box is the smaller one,
     inside the other, and the viewport is copied only from a table save."""
-    if version < 6:  # SLV_6 widened VIEW's x and y to 32 bits.
-        raise Corrupt(f"save version {version} has a 16-bit VIEW")
 
     def body(cid: str) -> Buffer:
         # CH_RIFF until SLV_RIFF_TO_ARRAY (294), then one CH_ARRAY element.
         chunk = chunks[cid]
         return chunk["raw"] if chunk["kind"] == 0 else chunk["elements"][0][1]
 
-    x, y, zoom = struct.unpack(">iiB", body("VIEW"))
-    dim_x, dim_y = struct.unpack(">II", body("MAPS"))
+    # SLV_6 widened VIEW's x and y from 16 to 32 bits.
+    x, y, zoom = struct.unpack(">hhB" if version < 6 else ">iiB", body("VIEW"))
+    dim_x, dim_y = (
+        struct.unpack(">II", body("MAPS")) if "MAPS" in chunks else (256, 256)
+    )
     return [
         {"x": x, "y": y, "zoom": zoom},
         {"dim_x": dim_x, "dim_y": dim_y},
@@ -588,23 +600,36 @@ def read_viewport(
     """A save's uncompressed data, chunks, VIEW, MAPS and PATS rows and MAPH bytes."""
     packed = source.read_bytes()
     try:
-        if packed[:4] == b"OTTX":
-            data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-        elif packed[:4] == b"OTTN":
-            data = packed
-        else:
-            raise refuse(f"container {bytes(packed[:4])!r} is neither OTTX nor OTTN")
+        unpacked = unpack(packed)
+        if unpacked is None:
+            raise refuse(
+                f"container {bytes(packed[:4])!r} is neither OTTX, OTTZ nor OTTN"
+            )
+        data = unpacked
+        version = int.from_bytes(data[4:6], "big")
         chunks = parse_save(data, source.name)
         fields = (
-            legacy_viewport(chunks, int.from_bytes(data[4:6], "big"))
+            legacy_viewport(chunks, version)
             if chunks["VIEW"]["header"] is None
             else [
                 decode_element(chunks[cid], chunks[cid]["elements"][0][1])
                 for cid in ("VIEW", "MAPS", "PATS")
             ]
         )
-        heights = chunks["MAPH"]["raw"]
-    except (Corrupt, lzma.LZMAError, KeyError, IndexError, struct.error) as error:
+        # Before SLV_194 each tile's height is the low four bits of its MAPT byte.
+        heights = (
+            bytes(kind & 0x0F for kind in chunks["MAPT"]["raw"])
+            if version < 194
+            else chunks["MAPH"]["raw"]
+        )
+    except (
+        Corrupt,
+        lzma.LZMAError,
+        zlib.error,
+        KeyError,
+        IndexError,
+        struct.error,
+    ) as error:
         raise refuse(f"{type(error).__name__}: {error}") from error
     required = (
         ("x", "y", "zoom"),
