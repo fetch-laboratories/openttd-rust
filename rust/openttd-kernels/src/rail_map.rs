@@ -178,6 +178,8 @@ impl World<'_> {
                 u16::from(track.to_underlying()) + 1
             },
         );
+        let _ = self.types.set_m2(t, m2);
+        let mut m2 = Self::word(self.types.m2(t));
         assign_bit16(&mut m2, 11, b != TrackBits::TRACK_BIT_NONE);
         let _ = self.types.set_m2(t, m2);
     }
@@ -202,10 +204,12 @@ impl World<'_> {
         };
         let mut m2 = Self::word(self.types.m2(t));
         sb_u16(&mut m2, pos, 1, u16::from(v.to_underlying()));
-        if track == Track::INVALID_TRACK {
-            sb_u16(&mut m2, 7, 1, u16::from(v.to_underlying()));
-        }
         let _ = self.types.set_m2(t, m2);
+        if track == Track::INVALID_TRACK {
+            let mut m2 = Self::word(self.types.m2(t));
+            sb_u16(&mut m2, 7, 1, u16::from(v.to_underlying()));
+            let _ = self.types.set_m2(t, m2);
+        }
     }
 
     /// `SetSignalStates`: set the states of the signals (along/against the track direction).

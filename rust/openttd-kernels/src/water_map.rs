@@ -447,7 +447,8 @@ impl World<'_> {
         let _ = self.types.set_m3(t, m3);
     }
 
-    /// `MakeWater`: helper function to make a coast tile. `freeform_edges` reads
+    /// `MakeWater`: make a clear water tile of the given owner, water class and random bits.
+    /// `freeform_edges` reads
     /// `construction.freeform_edges` for `SetTileType`'s assertion, only in asserting builds.
     pub(crate) fn make_water(
         &self,
