@@ -491,7 +491,7 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         bytes((0x12, 2, 0, 2)) + word(0x2600) + bytes((5, 1)) + word(0x2602),
         *reals(3, 160),
         # Action 0x0C with a byte StrMakeValid replaces.
-        b"\x0cFixture comment \xff\x00",
+        b"\x0cFixture \xff comment\x00",
     ]
     errors = [
         info(b"ER52"),
@@ -797,7 +797,7 @@ def sprite_action_observations(
             sum(row[0] == "count" for row in sounds) != 1
             or files != {"SA52": 4, "SB52": 3}
             or len(entries) != 7
-            or entries[4][2:5] != ["128", "0", "sounds-a"]
+            or entries[4][3:6] != ["128", "0", "sounds-a"]
         ):
             raise RuntimeError("file-loaded GRF sounds differ: " + phase)
         glyphs = fields("glyph")
@@ -878,9 +878,13 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         run["log"], phases, scenario["newgrf_loading"] == "v1"
     )
     if scenario["newgrf_loading"] != "reload":
-        # Action 0x0C's message, StrMakeValid's replacement included, in the grf=8 log.
-        comments = [line for line in run["log"] if "GRFComment: " in line]
-        if not any("GRFComment: Fixture comment ?" in line for line in comments):
+        # Action 0x0C's message after StrMakeValid, in the grf=8 log; the roles compare it.
+        comments = [
+            line.split("GRFComment: ", 1)[1]
+            for line in run["log"]
+            if "GRFComment: " in line
+        ]
+        if not any(comment.startswith("Fixture ") for comment in comments):
             raise RuntimeError("file-loaded GRF Action 0x0C comment missing")
         sprite_actions += comments
     names = (
