@@ -278,8 +278,10 @@ def prepare(
             if not all(path.is_file() for path in paths):
                 raise RuntimeError(f"{mode}: missing {state} session save")
             differences = core.compare_saves(
-                *paths, scenario["name"], 10, core.empty_stats()
+                *paths, scenario["name"], 10**6, core.empty_stats()
             )
+            if state == old_saves.SESSION_LOAD:
+                differences = old_saves.without_unset_engine_index(differences)
             if differences:
                 raise RuntimeError(
                     f"{mode}: {state} session state differs: {differences}"

@@ -491,6 +491,35 @@ def rejected(folder: Path) -> list[Path]:
     ]
 
 
+# `FixTTOEngines` rebuilds each default engine by placement new outside the engine pool,
+# which leaves its `index` unset, and `StartupOneEngine` seeds the engine's reliability
+# draw with that `index`: the original gives these fields different values from one run
+# to the next on the same save and seed. Every other field of the TTO load is compared.
+UNSET_ENGINE_INDEX_FIELDS = frozenset(
+    {
+        "reliability",
+        "reliability_start",
+        "reliability_max",
+        "reliability_final",
+        "duration_phase_1",
+        "duration_phase_2",
+        "duration_phase_3",
+    }
+)
+
+
+def without_unset_engine_index(
+    differences: list[core.Difference],
+) -> list[core.Difference]:
+    """The TTO load's differences but those the unset engine index decides."""
+    return [
+        difference
+        for difference in differences
+        if difference["chunk"] != "ENGN"
+        or difference["field"] not in UNSET_ENGINE_INDEX_FIELDS
+    ]
+
+
 def session_load(folder: Path) -> Path:
     """The TTO save, for the session probe."""
     return write(SESSION_LOAD, tto(), folder)
