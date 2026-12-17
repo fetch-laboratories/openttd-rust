@@ -327,8 +327,8 @@
     "operation": "afterload::openttd_rust_afterload_set_water_class_depending_on_surroundings",
     "source_contract": "AfterLoadGame's SLV_99 conversion calls the export for each oil rig and water-built industry tile, after the map is allocated and before the game loop, with the process-lifetime shared table",
     "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
-    "retiring_owner": "#1242",
-    "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
+    "retiring_owner": "#635",
+    "retirement_condition": "Retires when #635 ports SLV_99, which removes the two remaining native calls to the export."
   },
   {
     "kind": "suppression",
