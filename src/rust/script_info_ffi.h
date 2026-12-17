@@ -12,12 +12,7 @@ struct OpenTTDContentInfo;
 struct OpenTTDScriptScannerServices;
 
 /** The subclass of a ScriptInfo shell, which is also the kind of scripts a scanner registers (`ScriptInfoKind` in `script_info.rs`). */
-enum class ScriptInfoKind : uint8_t {
-	AIInfo = 0,
-	GameInfo = 1,
-	AILibrary = 2,
-	GameLibrary = 3,
-};
+enum class ScriptInfoKind : uint8_t { AIInfo = 0, GameInfo = 1, AILibrary = 2, GameLibrary = 3 };
 
 extern "C" {
 OpenTTDScriptInfo *OPENTTD_RUST_CALL openttd_rust_script_info_new(ScriptInfo *shell, uint8_t kind);

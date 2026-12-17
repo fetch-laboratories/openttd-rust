@@ -64,28 +64,27 @@ template <> SQInteger PushClassName<AIInfo, ScriptType::AI>(HSQUIRRELVM vm) { sq
 	SQInteger res = ScriptInfo::Constructor(vm, *info);
 	if (res != 0) return res;
 
-	OpenTTDScriptInfo &record = info->Record();
 	if (info->engine->MethodExists(info->SQ_instance, "MinVersionToLoad")) {
-		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &record.min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
-		if (record.min_loadable_version < 0) return SQ_ERROR;
+		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &info->Record().min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
+		if (info->Record().min_loadable_version < 0) return SQ_ERROR;
 	} else {
-		record.min_loadable_version = info->GetVersion();
+		info->Record().min_loadable_version = info->GetVersion();
 	}
 	/* When there is an UseAsRandomAI function, call it. */
 	if (info->engine->MethodExists(info->SQ_instance, "UseAsRandomAI")) {
-		if (!info->engine->CallBoolMethod(info->SQ_instance, "UseAsRandomAI", &record.use_as_random, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info->engine->CallBoolMethod(info->SQ_instance, "UseAsRandomAI", &info->Record().use_as_random, MAX_GET_OPS)) return SQ_ERROR;
 	} else {
-		record.use_as_random = true;
+		info->Record().use_as_random = true;
 	}
 	/* Try to get the API version the AI is written for. */
 	if (info->engine->MethodExists(info->SQ_instance, "GetAPIVersion")) {
-		if (!info->CallStringMethod("GetAPIVersion", record.api_version, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info->CallStringMethod("GetAPIVersion", info->Record().api_version, MAX_GET_OPS)) return SQ_ERROR;
 		if (!CheckAPIVersion(info->GetAPIVersion())) {
 			sq_throwerror(vm, fmt::format("Loading info.nut from ({}.{}): GetAPIVersion returned invalid version", info->GetName(), info->GetVersion()));
 			return SQ_ERROR;
 		}
 	} else {
-		RustBytesAssign(record.api_version, "0.7");
+		RustBytesAssign(info->Record().api_version, "0.7");
 	}
 
 	/* Remove the link to the real instance, else it might get deleted by RegisterAI() */

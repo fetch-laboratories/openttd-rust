@@ -199,8 +199,7 @@ ScriptInstance::ScriptData *ScriptConfig::GetToLoadData()
 const OpenTTDScriptConfigLabel *FindLabel(const ScriptConfigItem &config_item, int value)
 {
 	auto it = std::ranges::lower_bound(config_item.labels, value, std::less{}, &OpenTTDScriptConfigLabel::value);
-	if (it == std::end(config_item.labels) || it->value != value) return nullptr;
-	return it;
+	return it != std::end(config_item.labels) && it->value == value ? it : nullptr;
 }
 
 static std::pair<StringParameter, StringParameter> GetValueParams(const ScriptConfigItem &config_item, int value)

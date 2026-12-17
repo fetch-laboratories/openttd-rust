@@ -55,22 +55,21 @@ template <> SQInteger PushClassName<GameInfo, ScriptType::GS>(HSQUIRRELVM vm) { 
 	SQInteger res = ScriptInfo::Constructor(vm, *info);
 	if (res != 0) return res;
 
-	OpenTTDScriptInfo &record = info->Record();
 	if (info->engine->MethodExists(info->SQ_instance, "MinVersionToLoad")) {
-		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &record.min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
-		if (record.min_loadable_version < 0) return SQ_ERROR;
+		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &info->Record().min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
+		if (info->Record().min_loadable_version < 0) return SQ_ERROR;
 	} else {
-		record.min_loadable_version = info->GetVersion();
+		info->Record().min_loadable_version = info->GetVersion();
 	}
 	/* When there is an IsSelectable function, call it. */
 	if (info->engine->MethodExists(info->SQ_instance, "IsDeveloperOnly")) {
-		if (!info->engine->CallBoolMethod(info->SQ_instance, "IsDeveloperOnly", &record.is_developer_only, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info->engine->CallBoolMethod(info->SQ_instance, "IsDeveloperOnly", &info->Record().is_developer_only, MAX_GET_OPS)) return SQ_ERROR;
 	} else {
-		record.is_developer_only = false;
+		info->Record().is_developer_only = false;
 	}
 	/* Try to get the API version the AI is written for. */
 	if (!info->CheckMethod("GetAPIVersion")) return SQ_ERROR;
-	if (!info->CallStringMethod("GetAPIVersion", record.api_version, MAX_GET_OPS)) return SQ_ERROR;
+	if (!info->CallStringMethod("GetAPIVersion", info->Record().api_version, MAX_GET_OPS)) return SQ_ERROR;
 	if (!CheckAPIVersion(info->GetAPIVersion())) {
 		sq_throwerror(vm, fmt::format("Loading info.nut from ({}.{}): GetAPIVersion returned invalid version", info->GetName(), info->GetVersion()));
 		return SQ_ERROR;

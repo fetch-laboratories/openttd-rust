@@ -52,23 +52,22 @@ bool ScriptInfo::CheckMethod(std::string_view name) const
 	}
 
 	/* Get location information of the scanner */
-	OpenTTDScriptInfo &record = info.Record();
-	RustBytesAssign(record.main_script, info.scanner->GetMainScript());
-	RustBytesAssign(record.tar_file, info.scanner->GetTarFile());
+	RustBytesAssign(info.Record().main_script, info.scanner->GetMainScript());
+	RustBytesAssign(info.Record().tar_file, info.scanner->GetTarFile());
 
 	/* Cache the data the info file gives us. */
-	if (!info.CallStringMethod("GetAuthor", record.author, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.CallStringMethod("GetName", record.name, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.CallStringMethod("GetShortName", record.short_name, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.CallStringMethod("GetDescription", record.description, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.CallStringMethod("GetDate", record.date, MAX_GET_OPS)) return SQ_ERROR;
-	if (!info.engine->CallIntegerMethod(info.SQ_instance, "GetVersion", &record.version, MAX_GET_OPS)) return SQ_ERROR;
-	if (record.version < 0) return SQ_ERROR;
-	if (!info.CallStringMethod("CreateInstance", record.instance_name, MAX_CREATEINSTANCE_OPS)) return SQ_ERROR;
+	if (!info.CallStringMethod("GetAuthor", info.Record().author, MAX_GET_OPS)) return SQ_ERROR;
+	if (!info.CallStringMethod("GetName", info.Record().name, MAX_GET_OPS)) return SQ_ERROR;
+	if (!info.CallStringMethod("GetShortName", info.Record().short_name, MAX_GET_OPS)) return SQ_ERROR;
+	if (!info.CallStringMethod("GetDescription", info.Record().description, MAX_GET_OPS)) return SQ_ERROR;
+	if (!info.CallStringMethod("GetDate", info.Record().date, MAX_GET_OPS)) return SQ_ERROR;
+	if (!info.engine->CallIntegerMethod(info.SQ_instance, "GetVersion", &info.Record().version, MAX_GET_OPS)) return SQ_ERROR;
+	if (info.Record().version < 0) return SQ_ERROR;
+	if (!info.CallStringMethod("CreateInstance", info.Record().instance_name, MAX_CREATEINSTANCE_OPS)) return SQ_ERROR;
 
 	/* The GetURL function is optional. */
 	if (info.engine->MethodExists(info.SQ_instance, "GetURL")) {
-		if (!info.CallStringMethod("GetURL", record.url, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info.CallStringMethod("GetURL", info.Record().url, MAX_GET_OPS)) return SQ_ERROR;
 	}
 
 	/* Check if we have settings */
