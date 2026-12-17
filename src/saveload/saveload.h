@@ -13,6 +13,7 @@
 #include "saveload_error.hpp"
 #include "../fileio_type.h"
 #include "../fios.h"
+#include "../rust/saveload_descriptor_ffi.h"
 
 /** SaveLoad versions
  * Previous savegame versions, the trunk revision where they were
@@ -728,19 +729,14 @@ enum SaveLoadType : uint8_t {
 	SL_REFVECTOR   = 12, ///< Save/load a vector of #SL_REF elements.
 };
 
-typedef void *SaveLoadAddrProc(void *base, size_t extra);
-
 /** SaveLoad type struct. Do NOT use this directly but use the SLE_ macros defined just below! */
-struct SaveLoad {
+struct SaveLoad : OpenTTDSaveLoadDescriptor {
 	std::string name;    ///< Name of this field (optional, used for tables).
-	SaveLoadType cmd;    ///< The action to take with the saved/loaded type, All types need different action.
-	VarType conv;        ///< Type of the variable to be saved; this field combines both FileVarType and MemVarType.
-	uint16_t length;       ///< (Conditional) length of the variable (eg. arrays) (max array size is 65536 elements).
-	SaveLoadVersion version_from;   ///< Save/load the variable starting from this savegame version.
-	SaveLoadVersion version_to;     ///< Save/load the variable before this savegame version.
-	SaveLoadAddrProc *address_proc; ///< Callback proc the get the actual variable address in memory.
-	size_t extra_data;              ///< Extra data for the callback proc.
 	std::shared_ptr<SaveLoadHandler> handler; ///< Custom handler for Save/Load procs.
+
+	SaveLoad() : OpenTTDSaveLoadDescriptor{} {}
+	SaveLoad(std::string name, SaveLoadType cmd, VarType conv, uint16_t length, SaveLoadVersion version_from, SaveLoadVersion version_to, SaveLoadAddrProc *address_proc, size_t extra_data, std::shared_ptr<SaveLoadHandler> handler) :
+		OpenTTDSaveLoadDescriptor{cmd, conv, length, version_from, version_to, address_proc, extra_data}, name(std::move(name)), handler(std::move(handler)) {}
 };
 
 /**
@@ -751,12 +747,12 @@ struct SaveLoad {
  * savegames we still need to know the correct order. This struct is the glue
  * to make that happen.
  */
-struct SaveLoadCompat {
+struct SaveLoadCompat : OpenTTDSaveLoadCompatDescriptor {
 	std::string name; ///< Name of the field.
-	VarTypes null_type; ///< The type associated with the NULL field; defaults to SLE_FILE_U8 to just count bytes.
-	uint16_t null_length; ///< Length of the NULL field.
-	SaveLoadVersion version_from; ///< Save/load the variable starting from this savegame version.
-	SaveLoadVersion version_to; ///< Save/load the variable before this savegame version.
+
+	SaveLoadCompat() : OpenTTDSaveLoadCompatDescriptor{} {}
+	SaveLoadCompat(std::string name, VarTypes null_type, uint16_t null_length, SaveLoadVersion version_from, SaveLoadVersion version_to) :
+		OpenTTDSaveLoadCompatDescriptor{null_type, null_length, version_from, version_to}, name(std::move(name)) {}
 };
 
 /**
@@ -979,16 +975,6 @@ inline constexpr bool SlCheckVarSize(SaveLoadType cmd, VarType type, size_t leng
  * @param to       Last savegame version that has the list.
  */
 #define SLE_CONDVECTOR(base, variable, type, from, to) SLE_GENERAL(SL_VECTOR, base, variable, type, 0, from, to, 0)
-
-/**
- * Storage of a deque of #SL_VAR elements in some savegame versions.
- * @param base     Name of the class or struct containing the list.
- * @param variable Name of the variable in the class or struct referenced by \a base.
- * @param type     Storage of the data in memory and in the savegame.
- * @param from     First savegame version that has the list.
- * @param to       Last savegame version that has the list.
- */
-#define SLE_CONDDEQUE(base, variable, type, from, to) SLE_GENERAL(SL_DEQUE, base, variable, type, 0, from, to, 0)
 
 /**
  * Storage of a vector of #SL_VAR elements in some savegame versions.
@@ -1331,12 +1317,9 @@ size_t SlGetStructListLength(size_t limit);
 void SlAutolength(AutolengthProc *proc, int arg);
 size_t SlGetFieldLength();
 void SlSetLength(size_t length);
-size_t SlCalcObjMemberLength(const void *object, const SaveLoad &sld);
-size_t SlCalcObjLength(const void *object, const SaveLoadTable &slt);
 
 uint8_t SlReadByte();
 void SlReadString(std::string &str, size_t length);
-void SlWriteByte(uint8_t b);
 
 void SlGlobList(const SaveLoadTable &slt);
 void SlCopy(void *object, size_t length, VarType conv);

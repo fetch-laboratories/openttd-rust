@@ -1,0 +1,405 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! List-like members from `saveload.cpp`: `SlStorageHelper`, `SlRefList`, `SlRefVector`,
+//! `SlVector` and their length functions.
+//!
+//! The containers stay native: one typed record per container type (`src/rust/
+//! saveload_table.h`) reaches its size, clear, reserve and append. A vector is walked in
+//! place over its contiguous elements; a list through its native iterator. Nothing a member
+//! conversion calls changes the container it walks, as in the original's range loops.
+//! Growing a container can throw on a corrupt length, so `reserve` and `emplace_back` are
+//! native frames.
+
+use super::{
+    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
+    SaveLoadVersion, Status, VarType, VarTypes, action, calc_conv_file_len, gamma_length, mem_type,
+    native, need_length, not_reached, read_simple_gamma, read_uint16, read_uint32, save_load_conv,
+    save_load_ref, set_length, std_string, version_before, write_simple_gamma,
+};
+use crate::services_assert::native_assert;
+use std::ffi::c_void;
+
+/// `std::list<void *>`'s operations.
+#[repr(C)]
+pub struct List {
+    /// `clear()`.
+    pub clear: extern "C" fn(list: *mut c_void),
+    /// `&emplace_back()`; false when it threw.
+    pub emplace_back: extern "C" fn(list: *mut c_void, item: *mut *mut c_void) -> bool,
+    /// The element after the iterator in `cursor` (the first when `cursor` is null), which
+    /// `cursor` then holds; null at the end.
+    pub next: extern "C" fn(list: *mut c_void, cursor: *mut *mut c_void) -> *mut c_void,
+    /// `size()`.
+    pub size: extern "C" fn(list: *const c_void) -> usize,
+}
+
+/// `std::vector<T>`'s operations, for one element type `T`.
+#[repr(C)]
+pub struct Vector {
+    /// `clear()`.
+    pub clear: extern "C" fn(vector: *mut c_void),
+    /// `data()`.
+    pub data: extern "C" fn(vector: *mut c_void) -> *mut c_void,
+    /// `sizeof(T)`.
+    pub element_size: usize,
+    /// `&emplace_back()`; false when it threw.
+    pub emplace_back: extern "C" fn(vector: *mut c_void, item: *mut *mut c_void) -> bool,
+    /// `reserve(length)`; false when it threw.
+    pub reserve: extern "C" fn(vector: *mut c_void, length: usize) -> bool,
+    /// `size()`.
+    pub size: extern "C" fn(vector: *const c_void) -> usize,
+}
+
+/// The containers `SlStorageHelper` is instantiated for.
+#[repr(C)]
+pub struct Containers {
+    /// `std::list<void *>`, for `SlRefList`.
+    pub ref_list: List,
+    /// `std::vector<void *>`, for `SlRefVector`.
+    pub ref_vector: Vector,
+    /// `std::vector<int16_t>`.
+    pub vector_i16: Vector,
+    /// `std::vector<int32_t>`.
+    pub vector_i32: Vector,
+    /// `std::vector<int64_t>`.
+    pub vector_i64: Vector,
+    /// `std::vector<int8_t>`.
+    pub vector_i8: Vector,
+    /// `std::vector<std::string>`.
+    pub vector_string: Vector,
+    /// `std::vector<uint16_t>`.
+    pub vector_u16: Vector,
+    /// `std::vector<uint32_t>`.
+    pub vector_u32: Vector,
+    /// `std::vector<uint64_t>`.
+    pub vector_u64: Vector,
+    /// `std::vector<uint8_t>`.
+    pub vector_u8: Vector,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "OpenTTDSaveLoadContainers" ["probe"] => Containers {
+        ref_list,
+        ref_vector,
+        vector_i16,
+        vector_i32,
+        vector_i64,
+        vector_i8,
+        vector_string,
+        vector_u16,
+        vector_u32,
+        vector_u64,
+        vector_u8,
+    };
+    "OpenTTDSaveLoadList" ["probe"] => List { clear, emplace_back, next, size };
+    "OpenTTDSaveLoadVector" ["probe"] => Vector {
+        clear,
+        data,
+        element_size,
+        emplace_back,
+        reserve,
+        size,
+    };
+}
+
+/// The process-lifetime container records of `services`.
+#[allow(unsafe_code, reason = "reads the native container records")]
+fn containers(services: &OpenTTDSaveLoadServices) -> &Containers {
+    // SAFETY: `containers` points to a static native table that lives for the process.
+    unsafe { &*services.containers }
+}
+
+/// One instantiation of `SlStorageHelper`.
+#[derive(Clone, Copy)]
+enum Storage<'a> {
+    List(&'a List),
+    Vector(&'a Vector),
+}
+
+impl Storage<'_> {
+    fn size(self, storage: *mut c_void) -> usize {
+        match self {
+            Self::List(list) => (list.size)(storage),
+            Self::Vector(vector) => (vector.size)(storage),
+        }
+    }
+
+    fn clear(self, storage: *mut c_void) {
+        match self {
+            Self::List(list) => (list.clear)(storage),
+            Self::Vector(vector) => (vector.clear)(storage),
+        }
+    }
+
+    fn emplace_back(self, storage: *mut c_void) -> Result<*mut c_void, OpenTTDRustSaveLoadStatus> {
+        let mut item = std::ptr::null_mut();
+        native(match self {
+            Self::List(list) => (list.emplace_back)(storage, &raw mut item),
+            Self::Vector(vector) => (vector.emplace_back)(storage, &raw mut item),
+        })?;
+        Ok(item)
+    }
+
+    /// `for (auto &item : *list)`: run `f` on each element in order.
+    fn for_each(self, storage: *mut c_void, mut f: impl FnMut(*mut c_void) -> Status) -> Status {
+        match self {
+            Self::List(list) => {
+                let mut cursor = std::ptr::null_mut();
+                loop {
+                    let item = (list.next)(storage, &raw mut cursor);
+                    if item.is_null() {
+                        return Ok(());
+                    }
+                    f(item)?;
+                }
+            }
+            Self::Vector(vector) => {
+                let data = (vector.data)(storage);
+                for i in 0..(vector.size)(storage) {
+                    f(data.wrapping_byte_add(i * vector.element_size))?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// `SlStorageHelper::SlCalcLen`: internal templated helper to return the size in bytes of a
+/// list-like type.
+fn calc_len(
+    services: &OpenTTDSaveLoadServices,
+    helper: Storage<'_>,
+    storage: *mut c_void,
+    conv: VarType,
+    cmd: SaveLoadType,
+) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+    native_assert!(cmd == SaveLoadType::SL_VAR || cmd == SaveLoadType::SL_REF);
+
+    let type_size = gamma_length(helper.size(storage)) as i32;
+    let item_conv = if cmd == SaveLoadType::SL_VAR {
+        conv
+    } else {
+        VarType::from(VarTypes::SLE_FILE_U32)
+    };
+    let item_size = i32::from(calc_conv_file_len(services, item_conv)?);
+    Ok(helper
+        .size(storage)
+        .wrapping_mul(item_size as usize)
+        .wrapping_add(type_size as usize))
+}
+
+/// `SlStorageHelper::SlSaveLoadMember`.
+fn save_load_member(
+    services: &OpenTTDSaveLoadServices,
+    cmd: SaveLoadType,
+    item: *mut c_void,
+    conv: VarType,
+) -> Status {
+    match cmd {
+        SaveLoadType::SL_VAR => save_load_conv(services, item, conv),
+        SaveLoadType::SL_REF => save_load_ref(services, item, conv),
+        SaveLoadType::SL_STDSTR => std_string(services, item, conv),
+        _ => not_reached(services),
+    }
+}
+
+/// `SlStorageHelper::SlSaveLoad`: internal templated helper to save/load a list-like type.
+fn save_load(
+    services: &OpenTTDSaveLoadServices,
+    helper: Storage<'_>,
+    storage: *mut c_void,
+    conv: VarType,
+    cmd: SaveLoadType,
+) -> Status {
+    native_assert!(
+        cmd == SaveLoadType::SL_VAR
+            || cmd == SaveLoadType::SL_REF
+            || cmd == SaveLoadType::SL_STDSTR
+    );
+
+    match action() {
+        SaveLoadAction::SLA_SAVE => {
+            write_simple_gamma(helper.size(storage));
+
+            helper.for_each(storage, |item| save_load_member(services, cmd, item, conv))
+        }
+
+        SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
+            let length = match cmd {
+                SaveLoadType::SL_VAR => {
+                    if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
+                        read_uint32(services)? as usize
+                    } else {
+                        read_simple_gamma(services)? as usize
+                    }
+                }
+                SaveLoadType::SL_REF => {
+                    if version_before(SaveLoadVersion::SLV_69) {
+                        usize::from(read_uint16(services)?)
+                    } else if version_before(SaveLoadVersion::SLV_SAVELOAD_LIST_LENGTH) {
+                        read_uint32(services)? as usize
+                    } else {
+                        read_simple_gamma(services)? as usize
+                    }
+                }
+                SaveLoadType::SL_STDSTR => read_simple_gamma(services)? as usize,
+                _ => not_reached(services),
+            };
+
+            helper.clear(storage);
+            if let Storage::Vector(vector) = helper {
+                native((vector.reserve)(storage, length))?;
+            }
+
+            // Load each value and push to the end of the storage.
+            for _ in 0..length {
+                let data = helper.emplace_back(storage)?;
+                save_load_member(services, cmd, data, conv)?;
+            }
+            Ok(())
+        }
+
+        SaveLoadAction::SLA_PTRS => {
+            helper.for_each(storage, |item| save_load_member(services, cmd, item, conv))
+        }
+
+        SaveLoadAction::SLA_NULL => {
+            helper.clear(storage);
+            Ok(())
+        }
+
+        _ => not_reached(services),
+    }
+}
+
+/// `SlCalcRefListLen`: return the size in bytes of a list.
+pub(super) fn calc_ref_list_len(
+    services: &OpenTTDSaveLoadServices,
+    list: *mut c_void,
+    conv: VarType,
+) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+    let helper = Storage::List(&containers(services).ref_list);
+    calc_len(services, helper, list, conv, SaveLoadType::SL_REF)
+}
+
+/// `SlRefList`: save/load a list.
+pub(super) fn ref_list(
+    services: &OpenTTDSaveLoadServices,
+    list: *mut c_void,
+    conv: VarType,
+) -> Status {
+    // Automatically calculate the length?
+    if need_length() != NeedLength::NL_NONE {
+        let length = calc_ref_list_len(services, list, conv)?;
+        set_length(services, length);
+        // Determine length only?
+        if need_length() == NeedLength::NL_CALCLENGTH {
+            return Ok(());
+        }
+    }
+
+    let helper = Storage::List(&containers(services).ref_list);
+    save_load(services, helper, list, conv, SaveLoadType::SL_REF)
+}
+
+/// `SlCalcRefVectorLen`: return the size in bytes of a vector.
+pub(super) fn calc_ref_vector_len(
+    services: &OpenTTDSaveLoadServices,
+    vector: *mut c_void,
+    conv: VarType,
+) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+    let helper = Storage::Vector(&containers(services).ref_vector);
+    calc_len(services, helper, vector, conv, SaveLoadType::SL_REF)
+}
+
+/// `SlRefVector`: save/load a vector.
+pub(super) fn ref_vector(
+    services: &OpenTTDSaveLoadServices,
+    vector: *mut c_void,
+    conv: VarType,
+) -> Status {
+    // Automatically calculate the length?
+    if need_length() != NeedLength::NL_NONE {
+        let length = calc_ref_vector_len(services, vector, conv)?;
+        set_length(services, length);
+        // Determine length only?
+        if need_length() == NeedLength::NL_CALCLENGTH {
+            return Ok(());
+        }
+    }
+
+    let helper = Storage::Vector(&containers(services).ref_vector);
+    save_load(services, helper, vector, conv, SaveLoadType::SL_REF)
+}
+
+/// The `std::vector` of the integer memory type of `conv`, or none for another type.
+fn integer_vector(containers: &Containers, conv: VarType) -> Option<&Vector> {
+    Some(match mem_type(conv) {
+        VarTypes::SLE_VAR_I8 => &containers.vector_i8,
+        VarTypes::SLE_VAR_U8 => &containers.vector_u8,
+        VarTypes::SLE_VAR_I16 => &containers.vector_i16,
+        VarTypes::SLE_VAR_U16 => &containers.vector_u16,
+        VarTypes::SLE_VAR_I32 => &containers.vector_i32,
+        VarTypes::SLE_VAR_U32 => &containers.vector_u32,
+        VarTypes::SLE_VAR_I64 => &containers.vector_i64,
+        VarTypes::SLE_VAR_U64 => &containers.vector_u64,
+        _ => return None,
+    })
+}
+
+/// `SlCalcVectorLen`: return the size in bytes of a `std::vector`.
+pub(super) fn calc_vector_len(
+    services: &OpenTTDSaveLoadServices,
+    vector: *mut c_void,
+    conv: VarType,
+) -> Result<usize, OpenTTDRustSaveLoadStatus> {
+    match integer_vector(containers(services), conv) {
+        Some(helper) => calc_len(
+            services,
+            Storage::Vector(helper),
+            vector,
+            conv,
+            SaveLoadType::SL_VAR,
+        ),
+        // `SLE_VAR_BL` is not supported. Strings are a length-prefixed field type in the
+        // savegame table format, these may not be directly stored in another length-prefixed
+        // container type.
+        None => not_reached(services),
+    }
+}
+
+/// `SlVector`: save/load a `std::vector`.
+pub(super) fn vector(
+    services: &OpenTTDSaveLoadServices,
+    vector: *mut c_void,
+    conv: VarType,
+) -> Status {
+    let containers = containers(services);
+    if let Some(helper) = integer_vector(containers, conv) {
+        return save_load(
+            services,
+            Storage::Vector(helper),
+            vector,
+            conv,
+            SaveLoadType::SL_VAR,
+        );
+    }
+    match mem_type(conv) {
+        VarTypes::SLE_VAR_STR => {
+            // Strings are a length-prefixed field type in the savegame table format, these
+            // may not be directly stored in another length-prefixed container type. This is
+            // permitted for load-related actions, because invalid fields of this type are
+            // present from SLV_COMPANY_ALLOW_LIST up to SLV_COMPANY_ALLOW_LIST_V2.
+            native_assert!(action() != SaveLoadAction::SLA_SAVE);
+            save_load(
+                services,
+                Storage::Vector(&containers.vector_string),
+                vector,
+                conv,
+                SaveLoadType::SL_STDSTR,
+            )
+        }
+        // `SLE_VAR_BL` is not supported.
+        _ => not_reached(services),
+    }
+}

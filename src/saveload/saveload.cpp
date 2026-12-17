@@ -52,9 +52,11 @@
 #include "saveload_filter.h"
 #include "../rust/encoded_adapter.hpp"
 #include "../rust/saveload_ffi.h"
+#include "../rust/saveload_table.h"
 #include "../rust/services_saveload.h"
 
 #include <atomic>
+#include <bit>
 #ifdef __EMSCRIPTEN__
 #	include <emscripten.h>
 #endif
@@ -123,15 +125,17 @@ static SaveLoadParams _sl; ///< Parameters used for/at saveload.
 
 /** Codec action, length, array, block and header state and buffer cursors, owned by Rust. */
 static OpenTTDRustSaveLoadCodec &_codec = [] () -> OpenTTDRustSaveLoadCodec & {
-	static_assert(sizeof(SaveLoadVersion) == sizeof(uint16_t) && SLV_4 == 4 && SLV_69 == 69 && SLV_169 == 169 && SLV_SAVELOAD_LIST_LENGTH == 293 && SLV_ENCODED_STRING_FORMAT == 350 && SLV_FIX_SCC_ENCODED_NEGATIVE == 353);
+	static_assert(sizeof(SaveLoadVersion) == sizeof(uint16_t) && SL_MAX_VERSION == 363 && SLV_4 == 4 && SLV_69 == 69 && SLV_169 == 169 && SLV_SAVELOAD_LIST_LENGTH == 293 && SLV_ENCODED_STRING_FORMAT == 350 && SLV_FIX_SCC_ENCODED_NEGATIVE == 353);
 	static_assert(SLF_ALLOW_CONTROL == 1 << 8 && SLF_ALLOW_NEWLINE == 1 << 9 && SLF_REPLACE_TABCRLF == 1 << 10);
+	static_assert(SL_VAR == 0 && SL_STRUCT == 2 && SL_STDSTR == 4 && SL_DEQUE == 6 && SL_STRUCTLIST == 9 && SL_NULL == 11 && SL_REFVECTOR == 12);
+	static_assert(SLE_FILE_STRUCT == 11 && SLE_FILE_HAS_LENGTH_FIELD == 1 << 4 && CH_TYPE_MASK == 0xf && CH_READONLY == 0x10);
 	static_assert(REF_VEHICLE == 1 && REF_LINK_GRAPH_JOB == 11 && REF_VEHICLE_RECORD == 12 && REF_VEHICLE_RECORD_OLD == 13 && sizeof(size_t) == sizeof(void *));
 	OpenTTDRustSaveLoadCodec &codec = *openttd_rust_saveload_codec();
-	codec.version = reinterpret_cast<const uint16_t *>(&_sl_version);
+	codec.version = reinterpret_cast<uint16_t *>(&_sl_version);
 	codec.minor_version = &_sl_minor_version;
 	return codec;
 }();
-/** Exception caught by a native filter frame under a Rust codec entry, until rethrown. */
+/** Exception caught by a native frame under a Rust codec entry, until rethrown. */
 static std::exception_ptr _sl_native_exception;
 
 /** Store the exception of a native operation called from the Rust codec. */
@@ -141,6 +145,105 @@ static bool SlNativeFrame(F &&operation) noexcept
 	try { operation(); }
 	catch (...) { _sl_native_exception = std::current_exception(); return false; }
 	return true;
+}
+
+/**
+ * Handler that is assigned when there is a struct read in the savegame which
+ * is not known to the code. This means we are going to skip it.
+ */
+class SlSkipHandler : public SaveLoadHandler {
+	void Save(void *) const override
+	{
+		NOT_REACHED();
+	}
+
+	void Load(void *object) const override
+	{
+		size_t length = SlGetStructListLength(UINT32_MAX);
+		for (; length > 0; length--) {
+			SlObject(object, this->GetLoadDescription());
+		}
+	}
+
+	void LoadCheck(void *object) const override
+	{
+		this->Load(object);
+	}
+
+	virtual SaveLoadTable GetDescription() const override
+	{
+		return {};
+	}
+
+	virtual SaveLoadCompatTable GetCompatDescription() const override
+	{
+		NOT_REACHED();
+	}
+};
+
+/** std::vector<T>'s operations for the codec. */
+template <typename T>
+static constexpr OpenTTDSaveLoadVector SlVectorOperations()
+{
+	using Vector = std::vector<T>;
+	return {
+		.clear = [](void *vector) noexcept { static_cast<Vector *>(vector)->clear(); },
+		.data = [](void *vector) noexcept -> void * { return static_cast<Vector *>(vector)->data(); },
+		.element_size = sizeof(T),
+		.emplace_back = [](void *vector, void **item) noexcept { return SlNativeFrame([&] { *item = &static_cast<Vector *>(vector)->emplace_back(); }); },
+		.reserve = [](void *vector, size_t length) noexcept { return SlNativeFrame([&] { static_cast<Vector *>(vector)->reserve(length); }); },
+		.size = [](const void *vector) noexcept { return static_cast<const Vector *>(vector)->size(); },
+	};
+}
+
+/** The codec walks a list through its iterator, stored in place of a pointer. */
+using SlRefListType = std::list<void *>;
+static_assert(sizeof(SlRefListType::iterator) == sizeof(void *) && std::is_trivially_copyable_v<SlRefListType::iterator>);
+
+static const OpenTTDSaveLoadContainers _sl_containers = {
+	.ref_list = {
+		.clear = [](void *list) noexcept { static_cast<SlRefListType *>(list)->clear(); },
+		.emplace_back = [](void *list, void **item) noexcept { return SlNativeFrame([&] { *item = &static_cast<SlRefListType *>(list)->emplace_back(); }); },
+		.next = [](void *list, void **cursor) noexcept -> void * {
+			SlRefListType &l = *static_cast<SlRefListType *>(list);
+			auto it = *cursor == nullptr ? l.begin() : std::next(std::bit_cast<SlRefListType::iterator>(*cursor));
+			if (it == l.end()) return nullptr;
+			*cursor = std::bit_cast<void *>(it);
+			return &*it;
+		},
+		.size = [](const void *list) noexcept { return static_cast<const SlRefListType *>(list)->size(); },
+	},
+	.ref_vector = SlVectorOperations<void *>(),
+	.vector_i16 = SlVectorOperations<int16_t>(),
+	.vector_i32 = SlVectorOperations<int32_t>(),
+	.vector_i64 = SlVectorOperations<int64_t>(),
+	.vector_i8 = SlVectorOperations<int8_t>(),
+	.vector_string = SlVectorOperations<std::string>(),
+	.vector_u16 = SlVectorOperations<uint16_t>(),
+	.vector_u32 = SlVectorOperations<uint32_t>(),
+	.vector_u64 = SlVectorOperations<uint64_t>(),
+	.vector_u8 = SlVectorOperations<uint8_t>(),
+};
+
+/* The descriptors derive from their Rust-defined bases, which sit at offset 0. The derived
+ * structs are not standard-layout, so offsetof is conditionally supported; Itanium and MSVC
+ * place a single non-virtual base first. */
+#if defined(__GNUC__)
+#	pragma GCC diagnostic push
+#	pragma GCC diagnostic ignored "-Winvalid-offsetof"
+#endif
+static_assert(offsetof(SaveLoad, cmd) == offsetof(OpenTTDSaveLoadDescriptor, cmd) && offsetof(SaveLoad, extra_data) == offsetof(OpenTTDSaveLoadDescriptor, extra_data));
+static_assert(offsetof(SaveLoadCompat, null_type) == offsetof(OpenTTDSaveLoadCompatDescriptor, null_type) && offsetof(SaveLoadCompat, version_to) == offsetof(OpenTTDSaveLoadCompatDescriptor, version_to));
+static constexpr size_t SL_DESCRIPTOR_NAME = offsetof(SaveLoad, name);
+static constexpr size_t SL_COMPAT_NAME = offsetof(SaveLoadCompat, name);
+#if defined(__GNUC__)
+#	pragma GCC diagnostic pop
+#endif
+
+/** The SaveLoad that derives from @p sld. */
+static const SaveLoad &SlDescriptor(const OpenTTDSaveLoadDescriptor *sld)
+{
+	return *static_cast<const SaveLoad *>(sld);
 }
 
 static const OpenTTDSaveLoadServices _sl_services = {
@@ -187,9 +290,60 @@ static const OpenTTDSaveLoadServices _sl_services = {
 		});
 	},
 	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
+
+	.chunk_fix_pointers = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->FixPointers(); }); },
+	.chunk_load = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Load(); }); },
+	.chunk_load_check = [](const ChunkHandler *ch, size_t len) noexcept { return SlNativeFrame([&] { ch->LoadCheck(len); }); },
+	.chunk_save = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Save(); }); },
+
+	.compat_name = SL_COMPAT_NAME,
+	.compat_stride = sizeof(SaveLoadCompat),
+	.containers = &_sl_containers,
+	.descriptor_name = SL_DESCRIPTOR_NAME,
+	.descriptor_stride = sizeof(SaveLoad),
+
+	.handler_compat_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table) noexcept {
+		return SlNativeFrame([&] {
+			SaveLoadCompatTable slct = SlDescriptor(sld).handler->GetCompatDescription();
+			*table = {slct.data(), slct.size()};
+		});
+	},
+	.handler_description = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadTable *table) noexcept {
+		return SlNativeFrame([&] {
+			SaveLoadTable slt = SlDescriptor(sld).handler->GetDescription();
+			*table = {slt.data(), slt.size()};
+		});
+	},
+	.handler_fix_pointers = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->FixPointers(object); }); },
+	.handler_load = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->Load(object); }); },
+	.handler_load_check = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->LoadCheck(object); }); },
+	.handler_save = [](const OpenTTDSaveLoadDescriptor *sld, void *object) noexcept { return SlNativeFrame([&] { SlDescriptor(sld).handler->Save(object); }); },
+
+	.header_append = [](void *saveloads, const OpenTTDSaveLoadDescriptor *sld) noexcept { return SlNativeFrame([&] { static_cast<std::vector<SaveLoad> *>(saveloads)->push_back(SlDescriptor(sld)); }); },
+	.header_append_null = [](void *saveloads, VarType conv, uint16_t length, SaveLoadVersion version_from, SaveLoadVersion version_to) noexcept {
+		return SlNativeFrame([&] { static_cast<std::vector<SaveLoad> *>(saveloads)->emplace_back("", SL_NULL, conv, length, version_from, version_to, nullptr, 0, nullptr); });
+	},
+	.header_append_unknown = [](void *saveloads, void *key, SaveLoadType cmd, VarType conv, uint8_t skip_handler) noexcept {
+		return SlNativeFrame([&] {
+			std::shared_ptr<SaveLoadHandler> handler = nullptr;
+			if (skip_handler != 0) handler = std::make_shared<SlSkipHandler>();
+			static_cast<std::vector<SaveLoad> *>(saveloads)->emplace_back(std::move(*static_cast<std::string *>(key)), cmd, conv, 1, SL_MIN_VERSION, SL_MAX_VERSION, nullptr, 0, std::move(handler));
+		});
+	},
+	.header_free = [](void *saveloads) noexcept { delete static_cast<std::vector<SaveLoad> *>(saveloads); },
+	.header_items = [](void *saveloads, OpenTTDSaveLoadTable *table) noexcept {
+		std::vector<SaveLoad> &items = *static_cast<std::vector<SaveLoad> *>(saveloads);
+		*table = {items.data(), items.size()};
+	},
+	.header_new = [](void **saveloads) noexcept { return SlNativeFrame([&] { *saveloads = new std::vector<SaveLoad>(); }); },
+	.header_store = [](const OpenTTDSaveLoadDescriptor *sld, void *saveloads) noexcept {
+		std::unique_ptr<std::vector<SaveLoad>> table(static_cast<std::vector<SaveLoad> *>(saveloads));
+		SlDescriptor(sld).handler->load_description = std::move(*table);
+	},
 };
 
-static const std::vector<ChunkHandlerRef> &ChunkHandlers()
+/** The registered chunk handlers, in save order. */
+static std::span<const OpenTTDSaveLoadChunk> ChunkHandlers()
 {
 	/* These define the chunks */
 	extern const ChunkHandlerTable _gamelog_chunk_handlers;
@@ -269,12 +423,12 @@ static const std::vector<ChunkHandlerRef> &ChunkHandlers()
 		_randomizer_chunk_handlers,
 	};
 
-	static std::vector<ChunkHandlerRef> _chunk_handlers;
+	static std::vector<OpenTTDSaveLoadChunk> _chunk_handlers;
 
 	if (_chunk_handlers.empty()) {
 		for (auto &chunk_handler_table : _chunk_handler_tables) {
-			for (auto &chunk_handler : chunk_handler_table) {
-				_chunk_handlers.push_back(chunk_handler);
+			for (const ChunkHandler &chunk_handler : chunk_handler_table) {
+				_chunk_handlers.push_back({chunk_handler.id, chunk_handler.type, &chunk_handler});
 			}
 		}
 	}
@@ -282,22 +436,16 @@ static const std::vector<ChunkHandlerRef> &ChunkHandlers()
 	return _chunk_handlers;
 }
 
-/** Null all pointers (convert index -> nullptr) */
-static void SlNullPointers()
+static void SlRaise(OpenTTDRustSaveLoadStatus status);
+
+/**
+ * Run a Rust chunk traversal over the registered chunk handlers and raise its failure.
+ * @param traversal The traversal's entry.
+ */
+static void SlChunks(OpenTTDRustSaveLoadStatus (*traversal)(const OpenTTDSaveLoadServices *, const OpenTTDSaveLoadChunk *, size_t))
 {
-	_codec.action = SLA_NULL;
-
-	/* We don't want any savegame conversion code to run
-	 * during NULLing; especially those that try to get
-	 * pointers from other pools. */
-	_sl_version = SAVEGAME_VERSION;
-
-	for (const ChunkHandler &ch : ChunkHandlers()) {
-		Debug(sl, 3, "Nulling pointers for {}", ch.GetName());
-		ch.FixPointers();
-	}
-
-	assert(_codec.action == SLA_NULL);
+	std::span<const OpenTTDSaveLoadChunk> chunks = ChunkHandlers();
+	SlRaise(traversal(&_sl_services, chunks.data(), chunks.size()));
 }
 
 /**
@@ -323,7 +471,7 @@ static void SlNullPointers()
 	 * the pointers are actually filled with indices, which means that
 	 * when we access them during cleaning the pool dereferences of
 	 * those indices will be made with segmentation faults as result. */
-	if (_codec.action == SLA_LOAD || _codec.action == SLA_PTRS) SlNullPointers();
+	if (_codec.action == SLA_LOAD || _codec.action == SLA_PTRS) SlChunks(openttd_rust_saveload_null_pointers);
 
 	/* Logging could be active. */
 	_gamelog.StopAnyAction();
@@ -402,122 +550,6 @@ uint8_t SlReadByte()
 	return *_codec.read_cursor++;
 }
 
-/**
- * Wrapper for writing a byte to the dumper.
- * @param b The byte to write.
- */
-void SlWriteByte(uint8_t b)
-{
-	if (_codec.write_cursor == _codec.write_end) openttd_rust_saveload_grow();
-	*_codec.write_cursor++ = b;
-}
-
-static inline int SlReadUint16()
-{
-	uint16_t x;
-	SlRaise(openttd_rust_saveload_read_uint16(&_sl_services, &x));
-	return x;
-}
-
-static inline uint32_t SlReadUint32()
-{
-	uint32_t x;
-	SlRaise(openttd_rust_saveload_read_uint32(&_sl_services, &x));
-	return x;
-}
-
-static inline void SlWriteUint32(uint32_t v)
-{
-	openttd_rust_saveload_write_uint32(v);
-}
-
-/** Read a gamma-encoded index or length. */
-static uint SlReadSimpleGamma()
-{
-	uint32_t i;
-	SlRaise(openttd_rust_saveload_read_gamma(&_sl_services, &i));
-	return i;
-}
-
-/** Write a gamma-encoded index or length. */
-static void SlWriteSimpleGamma(size_t i)
-{
-	openttd_rust_saveload_write_gamma(i);
-}
-
-/** Return how many bytes used to encode a gamma value */
-static inline uint SlGetGammaLength(size_t i)
-{
-	return openttd_rust_saveload_gamma_length(i);
-}
-
-static inline uint SlReadArrayLength()
-{
-	return SlReadSimpleGamma();
-}
-
-static inline void SlWriteArrayLength(size_t length)
-{
-	SlWriteSimpleGamma(length);
-}
-
-static inline uint SlGetArrayLength(size_t length)
-{
-	return SlGetGammaLength(length);
-}
-
-/**
- * Return the type as saved/loaded inside the savegame.
- */
-static uint8_t GetSavegameFileType(const SaveLoad &sld)
-{
-	switch (sld.cmd) {
-		case SL_VAR:
-			return GetVarFileType(sld.conv); break;
-
-		case SL_STDSTR:
-		case SL_ARR:
-		case SL_VECTOR:
-		case SL_DEQUE:
-			return GetVarFileType(sld.conv) | SLE_FILE_HAS_LENGTH_FIELD; break;
-
-		case SL_REF:
-			return IsSavegameVersionBefore(SLV_69) ? SLE_FILE_U16 : SLE_FILE_U32;
-
-		case SL_REFLIST:
-		case SL_REFVECTOR:
-			return (IsSavegameVersionBefore(SLV_69) ? SLE_FILE_U16 : SLE_FILE_U32) | SLE_FILE_HAS_LENGTH_FIELD;
-
-		case SL_SAVEBYTE:
-			return SLE_FILE_U8;
-
-		case SL_STRUCT:
-		case SL_STRUCTLIST:
-			return SLE_FILE_STRUCT | SLE_FILE_HAS_LENGTH_FIELD;
-
-		default: NOT_REACHED();
-	}
-}
-
-/**
- * Return the size in bytes of a certain type of normal/atomic variable
- * as it appears in a saved game. See VarTypes
- * @param conv VarType type of variable that is used for calculating the size
- * @return Return the size of this type in bytes
- */
-static inline uint8_t SlCalcConvFileLen(VarType conv)
-{
-	uint8_t length;
-	SlRaise(openttd_rust_saveload_conv_file_len(&_sl_services, conv, &length));
-	return length;
-}
-
-/** Return the size in bytes of a reference (pointer) */
-static inline size_t SlCalcRefLen()
-{
-	return openttd_rust_saveload_ref_len();
-}
-
 void SlSetArrayIndex(uint index)
 {
 	openttd_rust_saveload_set_array_index(index);
@@ -583,53 +615,6 @@ void WriteValue(void *ptr, VarType conv, int64_t val)
 }
 
 /**
- * Handle all conversion and typechecking of variables here.
- * @param ptr The object being filled/read
- * @param conv VarType type of the current element of the struct
- */
-static void SlSaveLoadConv(void *ptr, VarType conv)
-{
-	SlRaise(openttd_rust_saveload_conv(&_sl_services, ptr, conv));
-}
-
-/**
- * Calculate the gross length of the string that it
- * will occupy in the savegame. This includes the real length, returned
- * by SlCalcNetStringLen and the length that the index will occupy.
- * @param ptr Pointer to the \c std::string.
- * @return The gross length of the string.
- */
-static inline size_t SlCalcStdStringLen(const void *ptr)
-{
-	return openttd_rust_saveload_std_string_len(&_sl_services, ptr);
-}
-
-/**
- * Scan the string for old values of SCC_ENCODED and fix it to it's new, value.
- * Note that at the moment this runs, the string has not been validated yet
- * because the validation looks for SCC_ENCODED. If there is something invalid,
- * just bail out and do not continue trying to replace the tokens.
- * @param str the string to fix.
- */
-void FixSCCEncoded(std::string &str, bool fix_code)
-{
-	auto result = OwnRustEncoded(openttd_rust_encoded_legacy(reinterpret_cast<const uint8_t *>(str.data()), str.size(), fix_code));
-	if (openttd_rust_encoded_view(result.get()).apply == 0) return;
-	str = CopyRustEncoded(result, str);
-}
-
-/**
- * Scan the string for SCC_ENCODED_NUMERIC with negative values, and reencode them as uint64_t.
- * @param str the string to fix.
- */
-void FixSCCEncodedNegative(std::string &str)
-{
-	auto result = OwnRustEncoded(openttd_rust_encoded_negatives(reinterpret_cast<const uint8_t *>(str.data()), str.size()));
-	if (openttd_rust_encoded_view(result.get()).apply == 0) return;
-	str = CopyRustEncoded(result, str);
-}
-
-/**
  * Read the given amount of bytes from the buffer into the string.
  * @param str The string to write to.
  * @param length The amount of bytes to read into the string.
@@ -638,16 +623,6 @@ void FixSCCEncodedNegative(std::string &str)
 void SlReadString(std::string &str, size_t length)
 {
 	SlRaise(openttd_rust_saveload_read_string(&_sl_services, &str, length));
-}
-
-/**
- * Save/Load a \c std::string.
- * @param ptr the string being manipulated
- * @param conv must be SLE_FILE_STRING
- */
-static void SlStdString(void *ptr, VarType conv)
-{
-	SlRaise(openttd_rust_saveload_std_string(&_sl_services, ptr, conv));
 }
 
 /**
@@ -661,504 +636,6 @@ static void SlStdString(void *ptr, VarType conv)
 void SlCopy(void *object, size_t length, VarType conv)
 {
 	SlRaise(openttd_rust_saveload_copy(&_sl_services, object, length, conv));
-}
-
-/**
- * Return the size in bytes of a certain type of atomic array
- * @param length The length of the array counted in elements
- * @param conv VarType type of the variable that is used in calculating the size
- */
-static inline size_t SlCalcArrayLen(size_t length, VarType conv)
-{
-	size_t result;
-	SlRaise(openttd_rust_saveload_array_len(&_sl_services, length, conv, &result));
-	return result;
-}
-
-/**
- * Save/Load the length of the array followed by the array of SL_VAR elements.
- * @param array The array being manipulated
- * @param length The length of the array in elements
- * @param conv VarType type of the atomic array (int, uint8_t, uint64_t, etc.)
- */
-static void SlArray(void *array, size_t length, VarType conv)
-{
-	SlRaise(openttd_rust_saveload_array(&_sl_services, array, length, conv));
-}
-
-/**
- * Handle conversion for references.
- * @param ptr The object being filled/read.
- * @param conv VarType type of the current element of the struct.
- */
-void SlSaveLoadRef(void *ptr, VarType conv)
-{
-	SlRaise(openttd_rust_saveload_ref(&_sl_services, ptr, conv));
-}
-
-/**
- * Template class to help with list-like types.
- */
-template <template <typename, typename> typename Tstorage, typename Tvar, typename Tallocator = std::allocator<Tvar>>
-class SlStorageHelper {
-	typedef Tstorage<Tvar, Tallocator> SlStorageT;
-public:
-	/**
-	 * Internal templated helper to return the size in bytes of a list-like type.
-	 * @param storage The storage to find the size of
-	 * @param conv VarType type of variable that is used for calculating the size
-	 * @param cmd The SaveLoadType ware are saving/loading.
-	 */
-	static size_t SlCalcLen(const void *storage, VarType conv, SaveLoadType cmd = SL_VAR)
-	{
-		assert(cmd == SL_VAR || cmd == SL_REF);
-
-		const SlStorageT *list = static_cast<const SlStorageT *>(storage);
-
-		int type_size = SlGetArrayLength(list->size());
-		int item_size = SlCalcConvFileLen(cmd == SL_VAR ? conv : (VarType)SLE_FILE_U32);
-		return list->size() * item_size + type_size;
-	}
-
-	static void SlSaveLoadMember(SaveLoadType cmd, Tvar *item, VarType conv)
-	{
-		switch (cmd) {
-			case SL_VAR: SlSaveLoadConv(item, conv); break;
-			case SL_REF: SlSaveLoadRef(item, conv); break;
-			case SL_STDSTR: SlStdString(item, conv); break;
-			default:
-				NOT_REACHED();
-		}
-	}
-
-	/**
-	 * Internal templated helper to save/load a list-like type.
-	 * @param storage The storage being manipulated.
-	 * @param conv VarType type of variable that is used for calculating the size.
-	 * @param cmd The SaveLoadType ware are saving/loading.
-	 */
-	static void SlSaveLoad(void *storage, VarType conv, SaveLoadType cmd = SL_VAR)
-	{
-		assert(cmd == SL_VAR || cmd == SL_REF || cmd == SL_STDSTR);
-
-		SlStorageT *list = static_cast<SlStorageT *>(storage);
-
-		switch (_codec.action) {
-			case SLA_SAVE:
-				SlWriteArrayLength(list->size());
-
-				for (auto &item : *list) {
-					SlSaveLoadMember(cmd, &item, conv);
-				}
-				break;
-
-			case SLA_LOAD_CHECK:
-			case SLA_LOAD: {
-				size_t length;
-				switch (cmd) {
-					case SL_VAR: length = IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH) ? SlReadUint32() : SlReadArrayLength(); break;
-					case SL_REF: length = IsSavegameVersionBefore(SLV_69) ? SlReadUint16() : IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH) ? SlReadUint32() : SlReadArrayLength(); break;
-					case SL_STDSTR: length = SlReadArrayLength(); break;
-					default: NOT_REACHED();
-				}
-
-				list->clear();
-				if constexpr (std::is_same_v<SlStorageT, std::vector<Tvar, Tallocator>>) {
-					list->reserve(length);
-				}
-
-				/* Load each value and push to the end of the storage. */
-				for (size_t i = 0; i < length; i++) {
-					Tvar &data = list->emplace_back();
-					SlSaveLoadMember(cmd, &data, conv);
-				}
-				break;
-			}
-
-			case SLA_PTRS:
-				for (auto &item : *list) {
-					SlSaveLoadMember(cmd, &item, conv);
-				}
-				break;
-
-			case SLA_NULL:
-				list->clear();
-				break;
-
-			default: NOT_REACHED();
-		}
-	}
-};
-
-/**
- * Return the size in bytes of a list.
- * @param list The std::list to find the size of.
- * @param conv VarType type of variable that is used for calculating the size.
- */
-static inline size_t SlCalcRefListLen(const void *list, VarType conv)
-{
-	return SlStorageHelper<std::list, void *>::SlCalcLen(list, conv, SL_REF);
-}
-
-/**
- * Save/Load a list.
- * @param list The list being manipulated.
- * @param conv VarType type of variable that is used for calculating the size.
- */
-static void SlRefList(void *list, VarType conv)
-{
-	/* Automatically calculate the length? */
-	if (_codec.need_length != NL_NONE) {
-		SlSetLength(SlCalcRefListLen(list, conv));
-		/* Determine length only? */
-		if (_codec.need_length == NL_CALCLENGTH) return;
-	}
-
-	SlStorageHelper<std::list, void *>::SlSaveLoad(list, conv, SL_REF);
-}
-
-/**
- * Return the size in bytes of a vector.
- * @param vector The std::vector to find the size of.
- * @param conv VarType type of variable that is used for calculating the size.
- */
-static size_t SlCalcRefVectorLen(const void *vector, VarType conv)
-{
-	return SlStorageHelper<std::vector, void *>::SlCalcLen(vector, conv, SL_REF);
-}
-
-/**
- * Save/Load a vector.
- * @param vector The vector being manipulated.
- * @param conv VarType type of variable that is used for calculating the size.
- */
-static void SlRefVector(void *vector, VarType conv)
-{
-	/* Automatically calculate the length? */
-	if (_codec.need_length != NL_NONE) {
-		SlSetLength(SlCalcRefVectorLen(vector, conv));
-		/* Determine length only? */
-		if (_codec.need_length == NL_CALCLENGTH) return;
-	}
-
-	SlStorageHelper<std::vector, void *>::SlSaveLoad(vector, conv, SL_REF);
-}
-
-/**
- * Return the size in bytes of a std::deque.
- * @param deque The std::deque to find the size of
- * @param conv VarType type of variable that is used for calculating the size
- */
-static inline size_t SlCalcDequeLen(const void *deque, VarType conv)
-{
-	switch (GetVarMemType(conv)) {
-		case SLE_VAR_BL: return SlStorageHelper<std::deque, bool>::SlCalcLen(deque, conv);
-		case SLE_VAR_I8: return SlStorageHelper<std::deque, int8_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_U8: return SlStorageHelper<std::deque, uint8_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_I16: return SlStorageHelper<std::deque, int16_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_U16: return SlStorageHelper<std::deque, uint16_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_I32: return SlStorageHelper<std::deque, int32_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_U32: return SlStorageHelper<std::deque, uint32_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_I64: return SlStorageHelper<std::deque, int64_t>::SlCalcLen(deque, conv);
-		case SLE_VAR_U64: return SlStorageHelper<std::deque, uint64_t>::SlCalcLen(deque, conv);
-
-		case SLE_VAR_STR:
-			/* Strings are a length-prefixed field type in the savegame table format,
-			 * these may not be directly stored in another length-prefixed container type. */
-			NOT_REACHED();
-
-		default: NOT_REACHED();
-	}
-}
-
-/**
- * Save/load a std::deque.
- * @param deque The std::deque being manipulated
- * @param conv VarType type of variable that is used for calculating the size
- */
-static void SlDeque(void *deque, VarType conv)
-{
-	switch (GetVarMemType(conv)) {
-		case SLE_VAR_BL: SlStorageHelper<std::deque, bool>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_I8: SlStorageHelper<std::deque, int8_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_U8: SlStorageHelper<std::deque, uint8_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_I16: SlStorageHelper<std::deque, int16_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_U16: SlStorageHelper<std::deque, uint16_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_I32: SlStorageHelper<std::deque, int32_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_U32: SlStorageHelper<std::deque, uint32_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_I64: SlStorageHelper<std::deque, int64_t>::SlSaveLoad(deque, conv); break;
-		case SLE_VAR_U64: SlStorageHelper<std::deque, uint64_t>::SlSaveLoad(deque, conv); break;
-
-		case SLE_VAR_STR:
-			/* Strings are a length-prefixed field type in the savegame table format,
-			 * these may not be directly stored in another length-prefixed container type.
-			 * This is permitted for load-related actions, because invalid fields of this type are present
-			 * from SLV_COMPANY_ALLOW_LIST up to SLV_COMPANY_ALLOW_LIST_V2. */
-			assert(_codec.action != SLA_SAVE);
-			SlStorageHelper<std::deque, std::string>::SlSaveLoad(deque, conv, SL_STDSTR);
-			break;
-
-		default: NOT_REACHED();
-	}
-}
-
-/**
- * Return the size in bytes of a std::vector.
- * @param vector The std::vector to find the size of
- * @param conv VarType type of variable that is used for calculating the size
- */
-static inline size_t SlCalcVectorLen(const void *vector, VarType conv)
-{
-	switch (GetVarMemType(conv)) {
-		case SLE_VAR_BL: NOT_REACHED(); // Not supported
-		case SLE_VAR_I8: return SlStorageHelper<std::vector, int8_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_U8: return SlStorageHelper<std::vector, uint8_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_I16: return SlStorageHelper<std::vector, int16_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_U16: return SlStorageHelper<std::vector, uint16_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_I32: return SlStorageHelper<std::vector, int32_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_U32: return SlStorageHelper<std::vector, uint32_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_I64: return SlStorageHelper<std::vector, int64_t>::SlCalcLen(vector, conv);
-		case SLE_VAR_U64: return SlStorageHelper<std::vector, uint64_t>::SlCalcLen(vector, conv);
-
-		case SLE_VAR_STR:
-			/* Strings are a length-prefixed field type in the savegame table format,
-			 * these may not be directly stored in another length-prefixed container type. */
-			NOT_REACHED();
-
-		default: NOT_REACHED();
-	}
-}
-
-/**
- * Save/load a std::vector.
- * @param vector The std::vector being manipulated
- * @param conv VarType type of variable that is used for calculating the size
- */
-static void SlVector(void *vector, VarType conv)
-{
-	switch (GetVarMemType(conv)) {
-		case SLE_VAR_BL: NOT_REACHED(); // Not supported
-		case SLE_VAR_I8: SlStorageHelper<std::vector, int8_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_U8: SlStorageHelper<std::vector, uint8_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_I16: SlStorageHelper<std::vector, int16_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_U16: SlStorageHelper<std::vector, uint16_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_I32: SlStorageHelper<std::vector, int32_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_U32: SlStorageHelper<std::vector, uint32_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_I64: SlStorageHelper<std::vector, int64_t>::SlSaveLoad(vector, conv); break;
-		case SLE_VAR_U64: SlStorageHelper<std::vector, uint64_t>::SlSaveLoad(vector, conv); break;
-
-		case SLE_VAR_STR:
-			/* Strings are a length-prefixed field type in the savegame table format,
-			 * these may not be directly stored in another length-prefixed container type.
-			 * This is permitted for load-related actions, because invalid fields of this type are present
-			 * from SLV_COMPANY_ALLOW_LIST up to SLV_COMPANY_ALLOW_LIST_V2. */
-			assert(_codec.action != SLA_SAVE);
-			SlStorageHelper<std::vector, std::string>::SlSaveLoad(vector, conv, SL_STDSTR);
-			break;
-
-		default: NOT_REACHED();
-	}
-}
-
-/** Are we going to save this object or not? */
-static inline bool SlIsObjectValidInSavegame(const SaveLoad &sld)
-{
-	return (_sl_version >= sld.version_from && _sl_version < sld.version_to);
-}
-
-/**
- * Calculate the size of the table header.
- * @param slt The SaveLoad table with objects to save/load.
- * @return size of given object.
- */
-static size_t SlCalcTableHeader(const SaveLoadTable &slt)
-{
-	size_t length = 0;
-
-	for (auto &sld : slt) {
-		if (!SlIsObjectValidInSavegame(sld)) continue;
-
-		length += SlCalcConvFileLen(SLE_UINT8);
-		length += SlCalcStdStringLen(&sld.name);
-	}
-
-	length += SlCalcConvFileLen(SLE_UINT8); // End-of-list entry.
-
-	for (auto &sld : slt) {
-		if (!SlIsObjectValidInSavegame(sld)) continue;
-		if (sld.cmd == SL_STRUCTLIST || sld.cmd == SL_STRUCT) {
-			length += SlCalcTableHeader(sld.handler->GetDescription());
-		}
-	}
-
-	return length;
-}
-
-/**
- * Calculate the size of an object.
- * @param object to be measured.
- * @param slt The SaveLoad table with objects to save/load.
- * @return size of given object.
- */
-size_t SlCalcObjLength(const void *object, const SaveLoadTable &slt)
-{
-	size_t length = 0;
-
-	/* Need to determine the length and write a length tag. */
-	for (auto &sld : slt) {
-		length += SlCalcObjMemberLength(object, sld);
-	}
-	return length;
-}
-
-size_t SlCalcObjMemberLength(const void *object, const SaveLoad &sld)
-{
-	assert(_codec.action == SLA_SAVE);
-
-	if (!SlIsObjectValidInSavegame(sld)) return 0;
-
-	switch (sld.cmd) {
-		case SL_VAR: return SlCalcConvFileLen(sld.conv);
-		case SL_REF: return SlCalcRefLen();
-		case SL_ARR: return SlCalcArrayLen(sld.length, sld.conv);
-		case SL_REFLIST: return SlCalcRefListLen(GetVariableAddress(object, sld), sld.conv);
-		case SL_REFVECTOR: return SlCalcRefVectorLen(GetVariableAddress(object, sld), sld.conv);
-		case SL_DEQUE: return SlCalcDequeLen(GetVariableAddress(object, sld), sld.conv);
-		case SL_VECTOR: return SlCalcVectorLen(GetVariableAddress(object, sld), sld.conv);
-		case SL_STDSTR: return SlCalcStdStringLen(GetVariableAddress(object, sld));
-		case SL_SAVEBYTE: return 1; // a byte is logically of size 1
-		case SL_NULL: return SlCalcConvFileLen(sld.conv) * sld.length;
-
-		case SL_STRUCT:
-		case SL_STRUCTLIST: {
-			uint8_t old_need_length = _codec.need_length;
-			size_t old_obj_len = _codec.obj_len;
-
-			_codec.need_length = NL_CALCLENGTH;
-			_codec.obj_len = 0;
-
-			/* Pretend that we are saving to collect the object size. Other
-			 * means are difficult, as we don't know the length of the list we
-			 * are about to store. */
-			sld.handler->Save(const_cast<void *>(object));
-			size_t length = _codec.obj_len;
-
-			_codec.obj_len = old_obj_len;
-			_codec.need_length = old_need_length;
-
-			if (sld.cmd == SL_STRUCT) {
-				length += SlGetArrayLength(1);
-			}
-
-			return length;
-		}
-
-		default: NOT_REACHED();
-	}
-	return 0;
-}
-
-static bool SlObjectMember(void *object, const SaveLoad &sld)
-{
-	if (!SlIsObjectValidInSavegame(sld)) return false;
-
-	VarType conv = GB(sld.conv, 0, 8);
-	switch (sld.cmd) {
-		case SL_VAR:
-		case SL_REF:
-		case SL_ARR:
-		case SL_REFLIST:
-		case SL_REFVECTOR:
-		case SL_DEQUE:
-		case SL_VECTOR:
-		case SL_STDSTR: {
-			void *ptr = GetVariableAddress(object, sld);
-
-			switch (sld.cmd) {
-				case SL_VAR: SlSaveLoadConv(ptr, conv); break;
-				case SL_REF: SlSaveLoadRef(ptr, conv); break;
-				case SL_ARR: SlArray(ptr, sld.length, conv); break;
-				case SL_REFLIST: SlRefList(ptr, conv); break;
-				case SL_REFVECTOR: SlRefVector(ptr, conv); break;
-				case SL_DEQUE: SlDeque(ptr, conv); break;
-				case SL_VECTOR: SlVector(ptr, conv); break;
-				case SL_STDSTR: SlStdString(ptr, sld.conv); break;
-				default: NOT_REACHED();
-			}
-			break;
-		}
-
-		/* SL_SAVEBYTE writes a value to the savegame to identify the type of an object.
-		 * When loading, the value is read explicitly with SlReadByte() to determine which
-		 * object description to use. */
-		case SL_SAVEBYTE: {
-			void *ptr = GetVariableAddress(object, sld);
-
-			switch (_codec.action) {
-				case SLA_SAVE: SlWriteByte(*(uint8_t *)ptr); break;
-				case SLA_LOAD_CHECK:
-				case SLA_LOAD:
-				case SLA_PTRS:
-				case SLA_NULL: break;
-				default: NOT_REACHED();
-			}
-			break;
-		}
-
-		case SL_NULL: {
-			assert(GetVarMemType(sld.conv) == SLE_VAR_NULL);
-
-			switch (_codec.action) {
-				case SLA_LOAD_CHECK:
-				case SLA_LOAD: SlSkipBytes(SlCalcConvFileLen(sld.conv) * sld.length); break;
-				case SLA_SAVE: for (int i = 0; i < SlCalcConvFileLen(sld.conv) * sld.length; i++) SlWriteByte(0); break;
-				case SLA_PTRS:
-				case SLA_NULL: break;
-				default: NOT_REACHED();
-			}
-			break;
-		}
-
-		case SL_STRUCT:
-		case SL_STRUCTLIST:
-			switch (_codec.action) {
-				case SLA_SAVE: {
-					if (sld.cmd == SL_STRUCT) {
-						/* Store in the savegame if this struct was written or not. */
-						SlSetStructListLength(SlCalcObjMemberLength(object, sld) > SlGetArrayLength(1) ? 1 : 0);
-					}
-					sld.handler->Save(object);
-					break;
-				}
-
-				case SLA_LOAD_CHECK: {
-					if (sld.cmd == SL_STRUCT && !IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH)) {
-						SlGetStructListLength(1);
-					}
-					sld.handler->LoadCheck(object);
-					break;
-				}
-
-				case SLA_LOAD: {
-					if (sld.cmd == SL_STRUCT && !IsSavegameVersionBefore(SLV_SAVELOAD_LIST_LENGTH)) {
-						SlGetStructListLength(1);
-					}
-					sld.handler->Load(object);
-					break;
-				}
-
-				case SLA_PTRS:
-					sld.handler->FixPointers(object);
-					break;
-
-				case SLA_NULL: break;
-				default: NOT_REACHED();
-			}
-			break;
-
-		default: NOT_REACHED();
-	}
-	return true;
 }
 
 /**
@@ -1189,50 +666,8 @@ size_t SlGetStructListLength(size_t limit)
  */
 void SlObject(void *object, const SaveLoadTable &slt)
 {
-	/* Automatically calculate the length? */
-	if (_codec.need_length != NL_NONE) {
-		SlSetLength(SlCalcObjLength(object, slt));
-		if (_codec.need_length == NL_CALCLENGTH) return;
-	}
-
-	for (auto &sld : slt) {
-		SlObjectMember(object, sld);
-	}
+	SlRaise(openttd_rust_saveload_object(&_sl_services, object, slt.data(), slt.size()));
 }
-
-/**
- * Handler that is assigned when there is a struct read in the savegame which
- * is not known to the code. This means we are going to skip it.
- */
-class SlSkipHandler : public SaveLoadHandler {
-	void Save(void *) const override
-	{
-		NOT_REACHED();
-	}
-
-	void Load(void *object) const override
-	{
-		size_t length = SlGetStructListLength(UINT32_MAX);
-		for (; length > 0; length--) {
-			SlObject(object, this->GetLoadDescription());
-		}
-	}
-
-	void LoadCheck(void *object) const override
-	{
-		this->Load(object);
-	}
-
-	virtual SaveLoadTable GetDescription() const override
-	{
-		return {};
-	}
-
-	virtual SaveLoadCompatTable GetCompatDescription() const override
-	{
-		NOT_REACHED();
-	}
-};
 
 /**
  * Save or Load a table header.
@@ -1242,127 +677,10 @@ class SlSkipHandler : public SaveLoadHandler {
  */
 std::vector<SaveLoad> SlTableHeader(const SaveLoadTable &slt)
 {
-	/* You can only use SlTableHeader if you are a CH_TABLE. */
-	assert(_codec.block_mode == CH_TABLE || _codec.block_mode == CH_SPARSE_TABLE);
-
-	switch (_codec.action) {
-		case SLA_LOAD_CHECK:
-		case SLA_LOAD: {
-			std::vector<SaveLoad> saveloads;
-
-			/* Build a key lookup mapping based on the available fields. */
-			std::map<std::string, const SaveLoad *> key_lookup;
-			for (auto &sld : slt) {
-				if (!SlIsObjectValidInSavegame(sld)) continue;
-
-				/* Check that there is only one active SaveLoad for a given name. */
-				assert(key_lookup.find(sld.name) == key_lookup.end());
-				key_lookup[sld.name] = &sld;
-			}
-
-			while (true) {
-				uint8_t type = 0;
-				SlSaveLoadConv(&type, SLE_UINT8);
-				if (type == SLE_FILE_END) break;
-
-				std::string key;
-				SlStdString(&key, SLE_STR);
-
-				auto sld_it = key_lookup.find(key);
-				if (sld_it == key_lookup.end()) {
-					/* SLA_LOADCHECK triggers this debug statement a lot and is perfectly normal. */
-					Debug(sl, _codec.action == SLA_LOAD ? 2 : 6, "Field '{}' of type 0x{:02x} not found, skipping", key, type);
-
-					std::shared_ptr<SaveLoadHandler> handler = nullptr;
-					SaveLoadType saveload_type;
-					switch (type & SLE_FILE_TYPE_MASK) {
-						case SLE_FILE_STRING:
-							/* Strings are always marked with SLE_FILE_HAS_LENGTH_FIELD, as they are a list of chars. */
-							saveload_type = SL_STDSTR;
-							break;
-
-						case SLE_FILE_STRUCT:
-							/* Structs are always marked with SLE_FILE_HAS_LENGTH_FIELD as SL_STRUCT is seen as a list of 0/1 in length. */
-							saveload_type = SL_STRUCTLIST;
-							handler = std::make_shared<SlSkipHandler>();
-							break;
-
-						default:
-							saveload_type = (type & SLE_FILE_HAS_LENGTH_FIELD) ? SL_ARR : SL_VAR;
-							break;
-					}
-
-					/* We don't know this field, so read to nothing. */
-					saveloads.emplace_back(std::move(key), saveload_type, ((VarType)type & SLE_FILE_TYPE_MASK) | SLE_VAR_NULL, 1, SL_MIN_VERSION, SL_MAX_VERSION, nullptr, 0, std::move(handler));
-					continue;
-				}
-
-				/* Validate the type of the field. If it is changed, the
-				 * savegame should have been bumped so we know how to do the
-				 * conversion. If this error triggers, that clearly didn't
-				 * happen and this is a friendly poke to the developer to bump
-				 * the savegame version and add conversion code. */
-				uint8_t correct_type = GetSavegameFileType(*sld_it->second);
-				if (correct_type != type) {
-					Debug(sl, 1, "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found", key, correct_type, type);
-					SlErrorCorrupt("Field type is different than expected");
-				}
-				saveloads.emplace_back(*sld_it->second);
-			}
-
-			for (auto &sld : saveloads) {
-				if (sld.cmd == SL_STRUCTLIST || sld.cmd == SL_STRUCT) {
-					sld.handler->load_description = SlTableHeader(sld.handler->GetDescription());
-				}
-			}
-
-			return saveloads;
-		}
-
-		case SLA_SAVE: {
-			/* Automatically calculate the length? */
-			if (_codec.need_length != NL_NONE) {
-				SlSetLength(SlCalcTableHeader(slt));
-				if (_codec.need_length == NL_CALCLENGTH) break;
-			}
-
-			for (auto &sld : slt) {
-				if (!SlIsObjectValidInSavegame(sld)) continue;
-				/* Make sure we are not storing empty keys. */
-				assert(!sld.name.empty());
-
-				uint8_t type = GetSavegameFileType(sld);
-				assert(type != SLE_FILE_END);
-
-				SlSaveLoadConv(&type, SLE_UINT8);
-				SlStdString(const_cast<std::string *>(&sld.name), SLE_STR);
-			}
-
-			/* Add an end-of-header marker. */
-			uint8_t type = SLE_FILE_END;
-			SlSaveLoadConv(&type, SLE_UINT8);
-
-			/* After the table, write down any sub-tables we might have. */
-			for (auto &sld : slt) {
-				if (!SlIsObjectValidInSavegame(sld)) continue;
-				if (sld.cmd == SL_STRUCTLIST || sld.cmd == SL_STRUCT) {
-					/* SlCalcTableHeader already looks in sub-lists, so avoid the length being added twice. */
-					uint8_t old_need_length = _codec.need_length;
-					_codec.need_length = NL_NONE;
-
-					SlTableHeader(sld.handler->GetDescription());
-
-					_codec.need_length = old_need_length;
-				}
-			}
-
-			break;
-		}
-
-		default: NOT_REACHED();
-	}
-
-	return std::vector<SaveLoad>();
+	std::vector<SaveLoad> saveloads;
+	std::string key;
+	SlRaise(openttd_rust_saveload_table_header(&_sl_services, slt.data(), slt.size(), &saveloads, &key));
+	return saveloads;
 }
 
 /**
@@ -1380,51 +698,9 @@ std::vector<SaveLoad> SlTableHeader(const SaveLoadTable &slt)
  */
 std::vector<SaveLoad> SlCompatTableHeader(const SaveLoadTable &slt, const SaveLoadCompatTable &slct)
 {
-	assert(_codec.action == SLA_LOAD || _codec.action == SLA_LOAD_CHECK);
-	/* CH_TABLE / CH_SPARSE_TABLE always have a header. */
-	if (_codec.block_mode == CH_TABLE || _codec.block_mode == CH_SPARSE_TABLE) return SlTableHeader(slt);
-
 	std::vector<SaveLoad> saveloads;
-
-	/* Build a key lookup mapping based on the available fields. */
-	std::map<std::string, std::vector<const SaveLoad *>> key_lookup;
-	for (auto &sld : slt) {
-		/* All entries should have a name; otherwise the entry should just be removed. */
-		assert(!sld.name.empty());
-
-		key_lookup[sld.name].push_back(&sld);
-	}
-
-	for (auto &slc : slct) {
-		if (slc.name.empty()) {
-			/* In old savegames there can be data we no longer care for. We
-			 * skip this by simply reading the amount of bytes indicated and
-			 * send those to /dev/null. */
-			saveloads.emplace_back("", SL_NULL, GetVarFileType(slc.null_type) | SLE_VAR_NULL, slc.null_length, slc.version_from, slc.version_to, nullptr, 0, nullptr);
-		} else {
-			auto sld_it = key_lookup.find(slc.name);
-			/* If this branch triggers, it means that an entry in the
-			 * SaveLoadCompat list is not mentioned in the SaveLoad list. Did
-			 * you rename a field in one and not in the other? */
-			if (sld_it == key_lookup.end()) {
-				/* This isn't an assert, as that leaves no information what
-				 * field was to blame. This way at least we have breadcrumbs. */
-				Debug(sl, 0, "internal error: saveload compatibility field '{}' not found", slc.name);
-				SlErrorCorrupt("Internal error with savegame compatibility");
-			}
-			for (auto &sld : sld_it->second) {
-				saveloads.push_back(*sld);
-			}
-		}
-	}
-
-	for (auto &sld : saveloads) {
-		if (!SlIsObjectValidInSavegame(sld)) continue;
-		if (sld.cmd == SL_STRUCTLIST || sld.cmd == SL_STRUCT) {
-			sld.handler->load_description = SlCompatTableHeader(sld.handler->GetDescription(), sld.handler->GetCompatDescription());
-		}
-	}
-
+	std::string key;
+	SlRaise(openttd_rust_saveload_compat_table_header(&_sl_services, slt.data(), slt.size(), slct.data(), slct.size(), &saveloads, &key));
 	return saveloads;
 }
 
@@ -1464,215 +740,6 @@ void ChunkHandler::LoadCheck(size_t len) const
 		default:
 			NOT_REACHED();
 	}
-}
-
-/**
- * Load a chunk of data (eg vehicles, stations, etc.)
- * @param ch The chunkhandler that will be used for the operation
- */
-static void SlLoadChunk(const ChunkHandler &ch)
-{
-	uint8_t m = SlReadByte();
-
-	_codec.block_mode = m & CH_TYPE_MASK;
-	_codec.obj_len = 0;
-	_codec.expect_table_header = (_codec.block_mode == CH_TABLE || _codec.block_mode == CH_SPARSE_TABLE);
-
-	/* The header should always be at the start. Read the length; the
-	 * Load() should as first action process the header. */
-	if (_codec.expect_table_header) {
-		if (SlIterateArray() != INT32_MAX) SlErrorCorrupt("Table chunk without header");
-	}
-
-	switch (_codec.block_mode) {
-		case CH_TABLE:
-		case CH_ARRAY:
-			_codec.array_index = 0;
-			ch.Load();
-			if (_codec.next_offs != 0) SlErrorCorrupt("Invalid array length");
-			break;
-		case CH_SPARSE_TABLE:
-		case CH_SPARSE_ARRAY:
-			ch.Load();
-			if (_codec.next_offs != 0) SlErrorCorrupt("Invalid array length");
-			break;
-		case CH_RIFF: {
-			/* Read length */
-			size_t len = (SlReadByte() << 16) | ((m >> 4) << 24);
-			len += SlReadUint16();
-			_codec.obj_len = len;
-			size_t start_pos = openttd_rust_saveload_read_size();
-			size_t endoffs = start_pos + len;
-			ch.Load();
-
-			if (openttd_rust_saveload_read_size() != endoffs) {
-				SlErrorCorruptFmt("Invalid chunk size in RIFF in {} - expected {}, got {}", ch.GetName(), len, openttd_rust_saveload_read_size() - start_pos);
-			}
-			break;
-		}
-		default:
-			SlErrorCorrupt("Invalid chunk type");
-			break;
-	}
-
-	if (_codec.expect_table_header) SlErrorCorrupt("Table chunk without header");
-}
-
-/**
- * Load a chunk of data for checking savegames.
- * If the chunkhandler is nullptr, the chunk is skipped.
- * @param ch The chunkhandler that will be used for the operation
- */
-static void SlLoadCheckChunk(const ChunkHandler &ch)
-{
-	uint8_t m = SlReadByte();
-
-	_codec.block_mode = m & CH_TYPE_MASK;
-	_codec.obj_len = 0;
-	_codec.expect_table_header = (_codec.block_mode == CH_TABLE || _codec.block_mode == CH_SPARSE_TABLE);
-
-	/* The header should always be at the start. Read the length; the
-	 * LoadCheck() should as first action process the header. */
-	if (_codec.expect_table_header) {
-		if (SlIterateArray() != INT32_MAX) SlErrorCorrupt("Table chunk without header");
-	}
-
-	switch (_codec.block_mode) {
-		case CH_TABLE:
-		case CH_ARRAY:
-			_codec.array_index = 0;
-			ch.LoadCheck();
-			break;
-		case CH_SPARSE_TABLE:
-		case CH_SPARSE_ARRAY:
-			ch.LoadCheck();
-			break;
-		case CH_RIFF: {
-			/* Read length */
-			size_t len = (SlReadByte() << 16) | ((m >> 4) << 24);
-			len += SlReadUint16();
-			_codec.obj_len = len;
-			size_t start_pos = openttd_rust_saveload_read_size();
-			size_t endoffs = start_pos + len;
-			ch.LoadCheck(len);
-
-			if (openttd_rust_saveload_read_size() != endoffs) {
-				SlErrorCorruptFmt("Invalid chunk size in RIFF in {} - expected {}, got {}", ch.GetName(), len, openttd_rust_saveload_read_size() - start_pos);
-			}
-			break;
-		}
-		default:
-			SlErrorCorrupt("Invalid chunk type");
-			break;
-	}
-
-	if (_codec.expect_table_header) SlErrorCorrupt("Table chunk without header");
-}
-
-/**
- * Save a chunk of data (eg. vehicles, stations, etc.). Each chunk is
- * prefixed by an ID identifying it, followed by data, and terminator where appropriate
- * @param ch The chunkhandler that will be used for the operation
- */
-static void SlSaveChunk(const ChunkHandler &ch)
-{
-	if (ch.type == CH_READONLY) return;
-
-	SlWriteUint32(ch.id);
-	Debug(sl, 2, "Saving chunk {}", ch.GetName());
-
-	_codec.block_mode = ch.type;
-	_codec.expect_table_header = (_codec.block_mode == CH_TABLE || _codec.block_mode == CH_SPARSE_TABLE);
-
-	_codec.need_length = (_codec.expect_table_header || _codec.block_mode == CH_RIFF) ? NL_WANTLENGTH : NL_NONE;
-
-	switch (_codec.block_mode) {
-		case CH_RIFF:
-			ch.Save();
-			break;
-		case CH_TABLE:
-		case CH_ARRAY:
-			_codec.last_array_index = 0;
-			SlWriteByte(_codec.block_mode);
-			ch.Save();
-			SlWriteArrayLength(0); // Terminate arrays
-			break;
-		case CH_SPARSE_TABLE:
-		case CH_SPARSE_ARRAY:
-			SlWriteByte(_codec.block_mode);
-			ch.Save();
-			SlWriteArrayLength(0); // Terminate arrays
-			break;
-		default: NOT_REACHED();
-	}
-
-	if (_codec.expect_table_header) SlErrorCorrupt("Table chunk without header");
-}
-
-/** Save all chunks */
-static void SlSaveChunks()
-{
-	for (auto &ch : ChunkHandlers()) {
-		SlSaveChunk(ch);
-	}
-
-	/* Terminator */
-	SlWriteUint32(0);
-}
-
-/**
- * Find the ChunkHandler that will be used for processing the found
- * chunk in the savegame or in memory
- * @param id the chunk in question
- * @return returns the appropriate chunkhandler
- */
-static const ChunkHandler *SlFindChunkHandler(uint32_t id)
-{
-	for (const ChunkHandler &ch : ChunkHandlers()) if (ch.id == id) return &ch;
-	return nullptr;
-}
-
-/** Load all chunks */
-static void SlLoadChunks()
-{
-	uint32_t id;
-	const ChunkHandler *ch;
-
-	for (id = SlReadUint32(); id != 0; id = SlReadUint32()) {
-		Debug(sl, 2, "Loading chunk {:c}{:c}{:c}{:c}", id >> 24, id >> 16, id >> 8, id);
-
-		ch = SlFindChunkHandler(id);
-		if (ch == nullptr) SlErrorCorrupt("Unknown chunk type");
-		SlLoadChunk(*ch);
-	}
-}
-
-/** Load all chunks for savegame checking */
-static void SlLoadCheckChunks()
-{
-	uint32_t id;
-	const ChunkHandler *ch;
-
-	for (id = SlReadUint32(); id != 0; id = SlReadUint32()) {
-		Debug(sl, 2, "Loading chunk {:c}{:c}{:c}{:c}", id >> 24, id >> 16, id >> 8, id);
-
-		ch = SlFindChunkHandler(id);
-		if (ch == nullptr) SlErrorCorrupt("Unknown chunk type");
-		SlLoadCheckChunk(*ch);
-	}
-}
-
-/** Fix all pointers (convert index -> pointer) */
-static void SlFixPointers()
-{
-	_codec.action = SLA_PTRS;
-
-	for (const ChunkHandler &ch : ChunkHandlers()) {
-		Debug(sl, 3, "Fixing pointers for {}", ch.GetName());
-		ch.FixPointers();
-	}
-
-	assert(_codec.action == SLA_PTRS);
 }
 
 
@@ -2379,7 +1446,7 @@ static SaveOrLoadResult DoSave(std::shared_ptr<SaveFilter> writer, bool threaded
 	_sl_version = SAVEGAME_VERSION;
 
 	SaveViewportBeforeSaveGame();
-	SlSaveChunks();
+	SlChunks(openttd_rust_saveload_save_chunks);
 
 	SaveFileStart();
 
@@ -2527,11 +1594,11 @@ static SaveOrLoadResult DoLoad(std::shared_ptr<LoadFilter> reader, bool load_che
 	if (load_check) {
 		/* Load chunks into _load_check_data.
 		 * No pools are loaded. References are not possible, and thus do not need resolving. */
-		SlLoadCheckChunks();
+		SlChunks(openttd_rust_saveload_load_check_chunks);
 	} else {
 		/* Load chunks and resolve references */
-		SlLoadChunks();
-		SlFixPointers();
+		SlChunks(openttd_rust_saveload_load_chunks);
+		SlChunks(openttd_rust_saveload_fix_pointers);
 	}
 
 	ClearSaveLoadState();
