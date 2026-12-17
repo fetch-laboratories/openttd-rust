@@ -420,3 +420,97 @@ pub extern "C" fn openttd_rust_script_bridge_min_length(
 pub extern "C" fn openttd_rust_script_bridge_other_end(s: &Services, tile: TileIndex) -> u32 {
     get_other_bridge_end(&script_host::world(s), tile).base()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script_host::test_support::{callback_values, last_error, with_active_host};
+    use crate::script_object::packed;
+    use crate::script_object::test_support::{COMPANY, Fixture};
+    use crate::script_types::ScriptErrorType;
+
+    /// The fixture map's tiles at (10, 10) and (14, 10): a bridge's start and end in one row.
+    const START: TileIndex = TileIndex::from_base(10 * 64 + 10);
+    const END: TileIndex = TileIndex::from_base(10 * 64 + 14);
+
+    /// `BuildBridge` for road sets both callback variables, start then end, and plans the
+    /// bridge with the road continuation; rail and water set neither and take no callback.
+    /// The road pieces read the two variables, the first as their `end` and the second as their
+    /// `start`, as the original names them: the first piece plans the road beyond the bridge's
+    /// end head with the second piece as its continuation, and the second plans the road
+    /// before the bridge's start head with none.
+    #[test]
+    fn road_bridges_take_the_continuations_and_set_both_variables() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let fixture = Fixture::new();
+        let w = fixture.world();
+        let bridge = |transport_type, road_rail_type| CmdBuildBridge {
+            tile_end: END,
+            tile_start: START,
+            transport_type,
+            bridge_type: 7,
+            road_rail_type,
+        };
+        with_active_host(COMPANY, || {
+            let mut plan = CommandPlan::new();
+            assert!(build_bridge(
+                &w,
+                VehicleType::VT_ROAD,
+                7,
+                START,
+                END,
+                &mut plan
+            ));
+            assert!(plan.use_callback);
+            assert_eq!(
+                plan.packed(),
+                packed(&bridge(TransportType::TRANSPORT_ROAD, 0))
+            );
+            assert_eq!(
+                callback_values(),
+                [START.base().cast_signed(), END.base().cast_signed()]
+            );
+
+            let mut plan = CommandPlan::new();
+            assert!(_build_bridge_road1(&w, &mut plan));
+            assert!(plan.use_callback);
+            assert_eq!(
+                plan.packed(),
+                packed(&CmdBuildRoad {
+                    tile: TileIndex::from_base(10 * 64 + 15),
+                    pieces: crate::road_type::RoadBits::ROAD_NE,
+                    rt: crate::road_type::RoadType::ROADTYPE_ROAD,
+                    toggle_drd: DisallowedRoadDirections::DRD_NONE,
+                    town_id: TownID::Invalid,
+                })
+            );
+
+            let mut plan = CommandPlan::new();
+            assert!(_build_bridge_road2(&w, &mut plan));
+            assert!(!plan.use_callback);
+            assert_eq!(
+                plan.packed(),
+                packed(&CmdBuildRoad {
+                    tile: TileIndex::from_base(10 * 64 + 9),
+                    pieces: crate::road_type::RoadBits::ROAD_SW,
+                    rt: crate::road_type::RoadType::ROADTYPE_ROAD,
+                    toggle_drd: DisallowedRoadDirections::DRD_NONE,
+                    town_id: TownID::Invalid,
+                })
+            );
+            assert_eq!(last_error(), ScriptErrorType::ERR_NONE);
+        });
+        for (vehicle_type, transport_type) in [
+            (VehicleType::VT_RAIL, TransportType::TRANSPORT_RAIL),
+            (VehicleType::VT_WATER, TransportType::TRANSPORT_WATER),
+        ] {
+            with_active_host(COMPANY, || {
+                let mut plan = CommandPlan::new();
+                assert!(build_bridge(&w, vehicle_type, 7, START, END, &mut plan));
+                assert!(!plan.use_callback);
+                assert_eq!(plan.packed(), packed(&bridge(transport_type, 0)));
+                assert!(callback_values().is_empty());
+            });
+        }
+    }
+}

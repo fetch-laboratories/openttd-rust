@@ -6544,3 +6544,92 @@ mod docking_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildRailStation(flags, TileIndex tile_org, RailType rt, Axis axis, uint8_t numtracks, uint8_t plat_len, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildRailStation {
+                tile_org: TileIndex::from_base(0x14131211),
+                rt: crate::rail_type::RailType::from_underlying(0x15),
+                axis: crate::direction_type::Axis::from_underlying(0x16),
+                numtracks: 0x17,
+                plat_len: 0x18,
+                spec_class: crate::newgrf_station::StationClassID::from_underlying(0x1A19),
+                spec_index: 0x1C1B,
+                station_to_join: crate::station_type::StationID::from_base(0x1E1D),
+                adjacent: false,
+            }),
+            [
+                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E,
+                0x00
+            ]
+        );
+        // CmdBuildRoadStop(flags, TileIndex tile, uint8_t width, uint8_t length, RoadStopType stop_type, bool is_drive_through, DiagDirection ddir, RoadType rt, RoadStopClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildRoadStop {
+                tile: TileIndex::from_base(0x23222120),
+                width: 0x24,
+                length: 0x25,
+                stop_type: crate::station_type::RoadStopType::from_underlying(0x26),
+                is_drive_through: false,
+                ddir: crate::direction_type::DiagDirection::from_underlying(0x28),
+                rt: crate::road_type::RoadType::from_underlying(0x29),
+                spec_class: crate::newgrf_roadstop::RoadStopClassID::from_underlying(0x2B2A),
+                spec_index: 0x2D2C,
+                station_to_join: crate::station_type::StationID::from_base(0x2F2E),
+                adjacent: true,
+            }),
+            [
+                0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x00, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D,
+                0x2E, 0x2F, 0x01
+            ]
+        );
+        // CmdRemoveRoadStop(flags, TileIndex tile, uint8_t width, uint8_t height, RoadStopType stop_type, bool remove_road)
+        assert_eq!(
+            packed(&CmdRemoveRoadStop {
+                tile: TileIndex::from_base(0x34333231),
+                width: 0x35,
+                height: 0x36,
+                stop_type: crate::station_type::RoadStopType::from_underlying(0x37),
+                remove_road: true,
+            }),
+            [0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x01]
+        );
+        // CmdBuildDock(flags, TileIndex tile, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildDock {
+                tile: TileIndex::from_base(0x3C3B3A39),
+                station_to_join: crate::station_type::StationID::from_base(0x3E3D),
+                adjacent: false,
+            }),
+            [0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x00]
+        );
+        // CmdRemoveFromRailStation(flags, TileIndex start, TileIndex end, bool keep_rail)
+        assert_eq!(
+            packed(&CmdRemoveFromRailStation {
+                start: TileIndex::from_base(0x43424140),
+                end: TileIndex::from_base(0x47464544),
+                keep_rail: true,
+            }),
+            [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x01]
+        );
+        // CmdRemoveFromRailWaypoint(flags, TileIndex start, TileIndex end, bool keep_rail)
+        assert_eq!(
+            packed(&CmdRemoveFromRailWaypoint {
+                start: TileIndex::from_base(0x4C4B4A49),
+                end: TileIndex::from_base(0x504F4E4D),
+                keep_rail: false,
+            }),
+            [0x49, 0x4A, 0x4B, 0x4C, 0x4D, 0x4E, 0x4F, 0x50, 0x00]
+        );
+    }
+}

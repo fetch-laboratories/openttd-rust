@@ -1475,3 +1475,42 @@ crate::abi::layouts! {
         trees,
     };
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdTerraformLand(flags, TileIndex tile, Slope slope, bool dir_up)
+        assert_eq!(
+            packed(&CmdTerraformLand {
+                tile: TileIndex::from_base(0x14131211),
+                slope: crate::slope_type::Slope::from_underlying(0x15),
+                dir_up: true,
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15, 0x01]
+        );
+        // CmdLevelLand(flags, TileIndex tile, TileIndex start_tile, bool diagonal, LevelMode lm)
+        assert_eq!(
+            packed(&CmdLevelLand {
+                tile: TileIndex::from_base(0x1A191817),
+                start_tile: TileIndex::from_base(0x1E1D1C1B),
+                diagonal: false,
+                lm: crate::map_type::LevelMode::from_underlying(0x20),
+            }),
+            [0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x00, 0x20]
+        );
+        // CmdLandscapeClear(flags, TileIndex tile)
+        assert_eq!(
+            packed(&CmdLandscapeClear {
+                tile: TileIndex::from_base(0x24232221),
+            }),
+            [0x21, 0x22, 0x23, 0x24]
+        );
+    }
+}

@@ -180,6 +180,100 @@ pub unsafe extern "C" fn openttd_rust_script_object_initialize_randomizers(
     unsafe { initialize_randomizers(random) };
 }
 
+/// Test-only: the tables a script API body reads, over a map fixture.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use crate::company_type::CompanyID;
+    use crate::services::Services;
+    use crate::station::{BaseStation, CatchmentServices};
+    use crate::station_type::StationID;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// The company the fixture's company mode executes as; only it is valid.
+    pub(crate) const COMPANY: CompanyID = CompanyID::from_base(0);
+
+    /// How many stations the bodies looked up since the fixture was made.
+    pub(crate) static STATION_LOOKUPS: AtomicU32 = AtomicU32::new(0);
+
+    extern "C" fn company_valid(company: u8) -> bool {
+        company == COMPANY.base()
+    }
+    extern "C" fn station_if_valid(_: StationID) -> *mut BaseStation {
+        STATION_LOOKUPS.fetch_add(1, Ordering::Relaxed);
+        std::ptr::null_mut()
+    }
+    const CATCHMENT: CatchmentServices = CatchmentServices {
+        station_if_valid,
+        ..crate::test_tables::CATCHMENT
+    };
+    extern "C" fn station_catchment() -> *const CatchmentServices {
+        &CATCHMENT
+    }
+    extern "C" fn company(_: CompanyID) -> *mut crate::company_type::OpenTTDCompany {
+        std::ptr::NonNull::dangling().as_ptr()
+    }
+    extern "C" fn avail_railtypes(
+        _: *mut crate::company_type::OpenTTDCompany,
+    ) -> crate::rail_type::RailTypes {
+        crate::rail_type::RailTypes::from_base(u64::MAX)
+    }
+    extern "C" fn avail_roadtypes(
+        _: *mut crate::company_type::OpenTTDCompany,
+    ) -> crate::road_type::RoadTypes {
+        crate::road_type::RoadTypes::from_base(u64::MAX)
+    }
+    const IDENTITY: crate::company_identity::Services = crate::company_identity::Services {
+        company,
+        company_if_valid: company,
+        ..crate::test_tables::COMPANY_IDENTITY
+    };
+    extern "C" fn no() -> bool {
+        false
+    }
+    const ENVIRONMENT: crate::services::EnvironmentServices =
+        crate::services::EnvironmentServices {
+            editor: no,
+            freeform_edges: no,
+        };
+    const TYPES: crate::type_availability::Services = crate::type_availability::Services {
+        avail_railtypes,
+        avail_roadtypes,
+        environment: &ENVIRONMENT,
+        identity: &IDENTITY,
+        ..crate::test_tables::TYPE_AVAILABILITY
+    };
+    extern "C" fn type_availability() -> *const crate::type_availability::Services {
+        &TYPES
+    }
+
+    /// A 64x64 map of clear tiles and the shared table over it: the fixture's company is the
+    /// only valid one and has every rail and road type, and no station ID names a station.
+    pub(crate) struct Fixture {
+        _map: crate::trees::tests::TestMap,
+        pub(crate) shared: &'static Services,
+    }
+
+    impl Fixture {
+        pub(crate) fn new() -> Self {
+            let map = crate::trees::tests::install(6, crate::tile_type::TileType::MP_CLEAR, false);
+            STATION_LOOKUPS.store(0, Ordering::Relaxed);
+            let shared = Box::leak(Box::new(Services {
+                map: crate::map_func::fixture::statics(),
+                company_valid,
+                station_catchment,
+                type_availability,
+                ..crate::test_tables::SHARED
+            }));
+            Self { _map: map, shared }
+        }
+
+        /// The fixture's `World`.
+        pub(crate) fn world(&self) -> crate::map_func::World<'static> {
+            crate::map_func::World::new(self.shared)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -3612,3 +3612,85 @@ mod tests {
         assert_eq!(pieces(TrackBits::TRACK_BIT_HORZ), 2);
     }
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildTrainDepot(flags, TileIndex tile, RailType railtype, DiagDirection dir)
+        assert_eq!(
+            packed(&CmdBuildTrainDepot {
+                tile: TileIndex::from_base(0x14131211),
+                railtype: crate::rail_type::RailType::from_underlying(0x15),
+                dir: crate::direction_type::DiagDirection::from_underlying(0x16),
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15, 0x16]
+        );
+        // CmdBuildSingleSignal(flags, TileIndex tile, Track track, SignalType sigtype, SignalVariant sigvar, bool convert_signal, bool skip_existing_signals, bool ctrl_pressed, SignalType cycle_start, SignalType cycle_stop, uint8_t num_dir_cycle, uint8_t signals_copy)
+        assert_eq!(
+            packed(&CmdBuildSingleSignal {
+                tile: TileIndex::from_base(0x1A191817),
+                track: crate::track_type::Track::from_underlying(0x1B),
+                sigtype: crate::signal_type::SignalType::from_underlying(0x1C),
+                sigvar: crate::signal_type::SignalVariant::from_underlying(0x1D),
+                convert_signal: true,
+                skip_existing_signals: false,
+                ctrl_pressed: true,
+                cycle_start: crate::signal_type::SignalType::from_underlying(0x21),
+                cycle_stop: crate::signal_type::SignalType::from_underlying(0x22),
+                num_dir_cycle: 0x23,
+                signals_copy: 0x24,
+            }),
+            [
+                0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01, 0x00, 0x01, 0x21, 0x22, 0x23, 0x24
+            ]
+        );
+        // CmdRemoveSingleSignal(flags, TileIndex tile, Track track)
+        assert_eq!(
+            packed(&CmdRemoveSingleSignal {
+                tile: TileIndex::from_base(0x28272625),
+                track: crate::track_type::Track::from_underlying(0x29),
+            }),
+            [0x25, 0x26, 0x27, 0x28, 0x29]
+        );
+        // CmdConvertRail(flags, TileIndex tile, TileIndex area_start, RailType totype, bool diagonal)
+        assert_eq!(
+            packed(&CmdConvertRail {
+                tile: TileIndex::from_base(0x2D2C2B2A),
+                area_start: TileIndex::from_base(0x31302F2E),
+                totype: crate::rail_type::RailType::from_underlying(0x32),
+                diagonal: false,
+            }),
+            [0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x00]
+        );
+        // CmdBuildRailroadTrack(flags, TileIndex end_tile, TileIndex start_tile, RailType railtype, Track track, bool auto_remove_signals, bool fail_on_obstacle)
+        assert_eq!(
+            packed(&CmdBuildRailroadTrack {
+                end_tile: TileIndex::from_base(0x37363534),
+                start_tile: TileIndex::from_base(0x3B3A3938),
+                railtype: crate::rail_type::RailType::from_underlying(0x3C),
+                track: crate::track_type::Track::from_underlying(0x3D),
+                auto_remove_signals: true,
+                fail_on_obstacle: false,
+            }),
+            [
+                0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x01, 0x00
+            ]
+        );
+        // CmdRemoveRailroadTrack(flags, TileIndex end_tile, TileIndex start_tile, Track track)
+        assert_eq!(
+            packed(&CmdRemoveRailroadTrack {
+                end_tile: TileIndex::from_base(0x43424140),
+                start_tile: TileIndex::from_base(0x47464544),
+                track: crate::track_type::Track::from_underlying(0x48),
+            }),
+            [0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48]
+        );
+    }
+}

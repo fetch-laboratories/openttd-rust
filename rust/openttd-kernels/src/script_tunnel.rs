@@ -278,3 +278,46 @@ pub extern "C" fn openttd_rust_script_tunnel_remove_tunnel(
 ) -> u8 {
     u8::from(remove_tunnel(&script_host::world(s), tile, plan))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script_host::test_support::{callback_values, with_active_host};
+    use crate::script_object::packed;
+    use crate::script_object::test_support::{COMPANY, Fixture};
+
+    /// `BuildTunnel` for road sets the one callback variable to the start and plans the tunnel
+    /// with the road continuation; rail sets none and takes no callback.
+    #[test]
+    fn road_tunnels_take_the_continuation_and_set_the_start() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let fixture = Fixture::new();
+        let w = fixture.world();
+        let start = TileIndex::from_base(10 * 64 + 10);
+        let tunnel = |transport_type| CmdBuildTunnel {
+            start_tile: start,
+            transport_type,
+            road_rail_type: 0,
+        };
+        with_active_host(COMPANY, || {
+            let mut plan = CommandPlan::new();
+            assert!(build_tunnel(&w, VehicleType::VT_ROAD, start, &mut plan));
+            assert!(plan.use_callback);
+            assert_eq!(
+                plan.packed(),
+                packed(&tunnel(TransportType::TRANSPORT_ROAD))
+            );
+            assert_eq!(callback_values(), [start.base().cast_signed()]);
+        });
+        with_active_host(COMPANY, || {
+            let mut plan = CommandPlan::new();
+            assert!(build_tunnel(&w, VehicleType::VT_RAIL, start, &mut plan));
+            assert!(!plan.use_callback);
+            assert_eq!(
+                plan.packed(),
+                packed(&tunnel(TransportType::TRANSPORT_RAIL))
+            );
+            assert!(callback_values().is_empty());
+        });
+    }
+}

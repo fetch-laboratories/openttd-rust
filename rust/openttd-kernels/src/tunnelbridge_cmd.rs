@@ -2299,3 +2299,38 @@ mod tests {
         BUILD_TUNNEL_ENDTILE.store(before, Ordering::Relaxed);
     }
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildBridge(flags, TileIndex tile_end, TileIndex tile_start, TransportType transport_type, BridgeType bridge_type, uint8_t road_rail_type), BridgeType being uint
+        assert_eq!(
+            packed(&CmdBuildBridge {
+                tile_end: TileIndex::from_base(0x14131211),
+                tile_start: TileIndex::from_base(0x18171615),
+                transport_type: crate::transport_type::TransportType::from_underlying(0x19),
+                bridge_type: 0x1D1C1B1A,
+                road_rail_type: 0x1E,
+            }),
+            [
+                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E
+            ]
+        );
+        // CmdBuildTunnel(flags, TileIndex start_tile, TransportType transport_type, uint8_t road_rail_type)
+        assert_eq!(
+            packed(&CmdBuildTunnel {
+                start_tile: TileIndex::from_base(0x2221201F),
+                transport_type: crate::transport_type::TransportType::from_underlying(0x23),
+                road_rail_type: 0x24,
+            }),
+            [0x1F, 0x20, 0x21, 0x22, 0x23, 0x24]
+        );
+    }
+}

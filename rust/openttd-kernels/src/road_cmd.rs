@@ -3291,3 +3291,76 @@ crate::abi::layouts! {
 pub(crate) fn road_vehicles_are_built(mut kinds: impl Iterator<Item = VehicleType>) -> bool {
     kinds.any(|kind| kind == VehicleType::VEH_ROAD)
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildRoad(flags, TileIndex tile, RoadBits pieces, RoadType rt, DisallowedRoadDirections toggle_drd, TownID town_id)
+        assert_eq!(
+            packed(&CmdBuildRoad {
+                tile: TileIndex::from_base(0x14131211),
+                pieces: crate::road_type::RoadBits::from_underlying(0x15),
+                rt: crate::road_type::RoadType::from_underlying(0x16),
+                toggle_drd: crate::road_type::DisallowedRoadDirections::from_underlying(0x17),
+                town_id: crate::town_type::TownID::from_base(0x1918),
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19]
+        );
+        // CmdBuildLongRoad(flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, DisallowedRoadDirections drd, bool start_half, bool end_half, bool is_ai)
+        assert_eq!(
+            packed(&CmdBuildLongRoad {
+                end_tile: TileIndex::from_base(0x1D1C1B1A),
+                start_tile: TileIndex::from_base(0x21201F1E),
+                rt: crate::road_type::RoadType::from_underlying(0x22),
+                axis: crate::direction_type::Axis::from_underlying(0x23),
+                drd: crate::road_type::DisallowedRoadDirections::from_underlying(0x24),
+                start_half: false,
+                end_half: true,
+                is_ai: false,
+            }),
+            [
+                0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x00, 0x01, 0x00
+            ]
+        );
+        // CmdRemoveLongRoad(flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, bool start_half, bool end_half)
+        assert_eq!(
+            packed(&CmdRemoveLongRoad {
+                end_tile: TileIndex::from_base(0x2B2A2928),
+                start_tile: TileIndex::from_base(0x2F2E2D2C),
+                rt: crate::road_type::RoadType::from_underlying(0x30),
+                axis: crate::direction_type::Axis::from_underlying(0x31),
+                start_half: true,
+                end_half: false,
+            }),
+            [
+                0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x01, 0x00
+            ]
+        );
+        // CmdBuildRoadDepot(flags, TileIndex tile, RoadType rt, DiagDirection dir)
+        assert_eq!(
+            packed(&CmdBuildRoadDepot {
+                tile: TileIndex::from_base(0x37363534),
+                rt: crate::road_type::RoadType::from_underlying(0x38),
+                dir: crate::direction_type::DiagDirection::from_underlying(0x39),
+            }),
+            [0x34, 0x35, 0x36, 0x37, 0x38, 0x39]
+        );
+        // CmdConvertRoad(flags, TileIndex tile, TileIndex area_start, RoadType to_type, bool diagonal)
+        assert_eq!(
+            packed(&CmdConvertRoad {
+                tile: TileIndex::from_base(0x3D3C3B3A),
+                area_start: TileIndex::from_base(0x41403F3E),
+                to_type: crate::road_type::RoadType::from_underlying(0x42),
+                diagonal: false,
+            }),
+            [0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F, 0x40, 0x41, 0x42, 0x00]
+        );
+    }
+}

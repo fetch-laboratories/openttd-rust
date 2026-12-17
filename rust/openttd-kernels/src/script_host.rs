@@ -889,6 +889,47 @@ pub unsafe extern "C" fn openttd_rust_script_event_waiting(host: *mut Host) -> u
     u8::from(is_event_waiting(unsafe { owner(host) }))
 }
 
+/// Test-only: an active script instance, as `ScriptObject::ActiveInstance` makes one.
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::*;
+
+    /// Run `f` with a fresh host executing as `company` active, with the default road and rail
+    /// types, and free the host after. The context is process-wide: callers hold
+    /// `town::tests::GLOBAL_LOCK`.
+    #[allow(unsafe_code, reason = "the process-wide active-instance context")]
+    pub(crate) fn with_active_host<R>(company: CompanyID, f: impl FnOnce() -> R) -> R {
+        let mut owner = Owner::new(std::ptr::null_mut());
+        owner.host.company = company;
+        owner.host.road_type = RoadType::ROADTYPE_ROAD;
+        owner.host.rail_type = RailType::RAILTYPE_RAIL;
+        let host = Box::into_raw(owner).cast::<Host>();
+        // SAFETY: The caller serializes the context.
+        let saved = unsafe { std::mem::replace(&mut (*CONTEXT.get()).active, host) };
+        let result = f();
+        // SAFETY: As above; `host` came from `Box::into_raw` and nothing else holds it.
+        unsafe {
+            (*CONTEXT.get()).active = saved;
+            drop(Box::from_raw(host.cast::<Owner>()));
+        }
+        result
+    }
+
+    /// The active instance's callback variables.
+    #[allow(unsafe_code, reason = "the active instance's host owner")]
+    pub(crate) fn callback_values() -> Vec<i32> {
+        // SAFETY: The module's active-instance contract; the borrow ends here.
+        unsafe { get_storage_owner() }.callback_value.clone()
+    }
+
+    /// `ScriptObject::GetLastError` of the active instance.
+    #[allow(unsafe_code, reason = "the active instance's host")]
+    pub(crate) fn last_error() -> ScriptErrorType {
+        // SAFETY: The module's active-instance contract.
+        unsafe { (*get_storage()).last_error }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

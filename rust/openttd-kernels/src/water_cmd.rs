@@ -1278,3 +1278,41 @@ crate::abi::layouts! {
         water,
     };
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildShipDepot(flags, TileIndex tile, Axis axis)
+        assert_eq!(
+            packed(&CmdBuildShipDepot {
+                tile: TileIndex::from_base(0x14131211),
+                axis: crate::direction_type::Axis::from_underlying(0x15),
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15]
+        );
+        // CmdBuildLock(flags, TileIndex tile)
+        assert_eq!(
+            packed(&CmdBuildLock {
+                tile: TileIndex::from_base(0x19181716),
+            }),
+            [0x16, 0x17, 0x18, 0x19]
+        );
+        // CmdBuildCanal(flags, TileIndex tile, TileIndex start_tile, WaterClass wc, bool diagonal)
+        assert_eq!(
+            packed(&CmdBuildCanal {
+                tile: TileIndex::from_base(0x1D1C1B1A),
+                start_tile: TileIndex::from_base(0x21201F1E),
+                wc: crate::water_map::WaterClass::from_underlying(0x22),
+                diagonal: false,
+            }),
+            [0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x00]
+        );
+    }
+}

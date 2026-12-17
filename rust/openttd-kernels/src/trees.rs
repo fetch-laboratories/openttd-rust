@@ -2864,3 +2864,26 @@ pub(crate) mod tests {
         unreachable!("tile 4294967233 is off the map");
     }
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdPlantTree(flags, TileIndex tile, TileIndex start_tile, uint8_t tree_to_plant, bool diagonal)
+        assert_eq!(
+            packed(&PlantTreeArgs {
+                tile: 0x14131211,
+                start_tile: 0x18171615,
+                tree_to_plant: 0x19,
+                diagonal: true,
+            }),
+            [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x01]
+        );
+    }
+}

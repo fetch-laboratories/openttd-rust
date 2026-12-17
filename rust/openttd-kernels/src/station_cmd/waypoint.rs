@@ -1160,3 +1160,39 @@ pub unsafe extern "C" fn openttd_rust_waypoint_build_buoy(
         },
     );
 }
+
+#[cfg(test)]
+mod packing_tests {
+    use super::*;
+    use crate::script_object::packed;
+
+    /// Each argument struct with distinct field values packs to the little-endian bytes of
+    /// its command's parameters in their order and native widths (`misc/endian_buffer.hpp`),
+    /// as the network and `ScriptObject::DoPlanned` read them.
+    #[test]
+    fn arguments_pack_as_the_native_parameter_tuple() {
+        // CmdBuildRailWaypoint(flags, TileIndex start_tile, Axis axis, uint8_t width, uint8_t height, StationClassID spec_class, uint16_t spec_index, StationID station_to_join, bool adjacent)
+        assert_eq!(
+            packed(&CmdBuildRailWaypoint {
+                start_tile: TileIndex::from_base(0x14131211),
+                axis: crate::direction_type::Axis::from_underlying(0x15),
+                width: 0x16,
+                height: 0x17,
+                spec_class: crate::newgrf_station::StationClassID::from_underlying(0x1918),
+                spec_index: 0x1B1A,
+                station_to_join: crate::station_type::StationID::from_base(0x1D1C),
+                adjacent: true,
+            }),
+            [
+                0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01
+            ]
+        );
+        // CmdBuildBuoy(flags, TileIndex tile)
+        assert_eq!(
+            packed(&CmdBuildBuoy {
+                tile: TileIndex::from_base(0x2221201F),
+            }),
+            [0x1F, 0x20, 0x21, 0x22]
+        );
+    }
+}
