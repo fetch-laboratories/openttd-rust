@@ -2399,8 +2399,8 @@ pub unsafe extern "C" fn openttd_rust_fleet_alter_group(
             mode: AlterGroupMode::from_underlying(mode),
             group_id: GroupID::from_base(group_id),
             parent_id: GroupID::from_base(parent_id),
-            // SAFETY: This function's contract; `std::string::data()` is never null.
-            text: unsafe { std::slice::from_raw_parts(text.data, text.size) },
+            // SAFETY: This function's contract; the input span is live for this call.
+            text: unsafe { text.bytes() },
         },
     );
 }

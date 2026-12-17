@@ -153,7 +153,7 @@ impl CommandServices {
 /// Synchronous borrowed bytes, including embedded NULs. The producing entry
 /// specifies lifetime; no native callback may retain this view after mutation.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ByteSpan {
     /// Readable bytes for the producing entry's specified lifetime.
     pub data: *const u8,
@@ -161,6 +161,11 @@ pub struct ByteSpan {
     pub size: usize,
 }
 impl ByteSpan {
+    /// An empty byte span; safe to pass across FFI without allocating.
+    pub(crate) const EMPTY: Self = Self {
+        data: std::ptr::null(),
+        size: 0,
+    };
     /// A span over `bytes`, live while they are.
     pub(crate) const fn of(bytes: &[u8]) -> Self {
         Self {
@@ -177,13 +182,9 @@ impl ByteSpan {
         reason = "a slice over native bytes whose lifetime the producing entry states"
     )]
     pub(crate) unsafe fn bytes<'a>(self) -> &'a [u8] {
-        if self.size == 0 {
-            &[]
-        } else {
-            // SAFETY: The caller's obligation: the span denotes live readable bytes for
-            // the returned lifetime.
-            unsafe { std::slice::from_raw_parts(self.data, self.size) }
-        }
+        // SAFETY: The caller's obligation: the span denotes live readable bytes for
+        // the returned lifetime.
+        unsafe { ffi_slice(self.data, self.size) }
     }
     /// Byte equality of two live spans, as `std::string` or `std::string_view` `==`.
     #[allow(
@@ -192,15 +193,13 @@ impl ByteSpan {
     )]
     pub(crate) fn same_bytes(self, other: Self) -> bool {
         self.size == other.size
-            && (self.size == 0
-                // SAFETY: The module's contract: both spans name live readable bytes for
-                // the producing entry.
-                || unsafe {
-                    std::slice::from_raw_parts(self.data, self.size)
-                        == std::slice::from_raw_parts(other.data, other.size)
-                })
+            // SAFETY: The module's contract: both spans name live readable bytes for
+            // the producing entry.
+            && unsafe { ffi_slice(self.data, self.size) == ffi_slice(other.data, other.size) }
     }
 }
+
+pub(crate) use crate::game_state::{ffi_slice, ffi_slice_mut};
 
 /// Opaque native `Train` shell; never dereferenced in Rust.
 #[repr(C)]

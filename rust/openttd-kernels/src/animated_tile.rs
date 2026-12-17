@@ -39,7 +39,7 @@ pub struct Services {
     /// `AnimateTile_Town`'s tables.
     pub town: *const Leaves,
 }
-static REGISTRY: GameState<*const Services> = GameState::new(std::ptr::null());
+static REGISTRY: crate::game_state::ServiceSlot<Services> = crate::game_state::ServiceSlot::null();
 /// Install the immutable native table at `InitializeAnimatedTiles`, before play.
 /// Native fixtures temporarily install a stack table and restore its predecessor.
 /// No owner borrow spans installation; the previous table is never dereferenced.
