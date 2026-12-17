@@ -58,6 +58,12 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "town_cmd.h"
 #include "townname_func.h"
 #include "table/strings.h"
+/* Actions 1, 5, 0A, 0B, 11 and 12. */
+#include "fontcache/spritefontcache.h"
+#include "newgrf_sound.h"
+#include "spritecache.h"
+#include "spriteloader/sprite_file_type.hpp"
+#include "table/sprites.h"
 
 static uint32_t ID(const char *text)
 {
@@ -302,6 +308,54 @@ static void Inspect(bool reload)
 	fmt::print(stderr, "LOADING state {} {} {} {} {}\n", id.base(), partial_id.base(), file->GetParam(3), broken->errors.front().nfo_line, broken->errors.front().param_value[0]);
 	fmt::print(stderr, "LOADING {} true\n", reload ? "reload" : "complete");
 }
+static std::string HexOrDash(std::string_view text)
+{
+	return text.empty() ? "-" : Hex(text);
+}
+/** Actions 1, 5, 0A, 0B, 0C, 11 and 12: loaded features, sprites, sets, sounds, glyphs and errors, which saves omit. */
+static void GrfSpriteActions(const char *phase)
+{
+	if (GetGRFConfig(ID("SP52")) == nullptr) return;
+	fmt::print(stderr, "LOADING features {} {} {}\n", phase, to_underlying(_loaded_newgrf_features.shore), to_underlying(_loaded_newgrf_features.tram));
+	auto sprite = [&](SpriteID id) {
+		const SpriteFile *file = GetOriginFile(id);
+		fmt::print(stderr, "LOADING sprite {} {} {} {}\n", phase, id, file == nullptr ? std::string{"-"} : file->GetSimplifiedFilename(), GetSpriteLocalID(id));
+	};
+	for (SpriteID id = SPR_SHORE_BASE; id < SPR_SHORE_BASE + SHORE_SPRITE_COUNT; id++) sprite(id);
+	for (SpriteID id = 0; id < 6; id++) { sprite(SPR_TRAMWAY_DEPOT_WITH_TRACK + id); sprite(SPR_TRAMWAY_DEPOT_NO_TRACK + id); }
+	for (SpriteID id = 0; id <= GetMaxSpriteID(); id++) {
+		const SpriteFile *file = GetOriginFile(id);
+		if (file != nullptr && file->GetSimplifiedFilename().starts_with("sprites-")) sprite(id);
+	}
+	for (uint8_t feature : {5, 6}) {
+		const auto *result = dynamic_cast<const ResultSpriteGroup *>(_water_feature[feature].group);
+		Require(result != nullptr && _water_feature[feature].grffile == GetFileByGRFID(ID("SP52")), "sprite-set-binding");
+		fmt::print(stderr, "LOADING sprite-set {} {} {} {}\n", phase, feature, result->sprite, result->num_sprites);
+	}
+	fmt::print(stderr, "LOADING sound {} count {}\n", phase, GetNumSounds());
+	for (const char *id : {"SA52", "SB52"}) {
+		const GRFFile *file = GetFileByGRFID(ID(id));
+		Require(file != nullptr, "sound-file");
+		fmt::print(stderr, "LOADING sound {} file {} {} {}\n", phase, id, file->sound_offset, file->num_sounds);
+		for (uint i = 0; i < file->num_sounds; i++) {
+			const SoundEntry *sound = GetSound(file->sound_offset + i);
+			const auto *source = static_cast<const SpriteFile *>(sound->file);
+			fmt::print(stderr, "LOADING sound {} entry {} {} {} {} {} {} {} {}\n", phase, id, i, sound->volume, sound->priority, source == nullptr ? std::string{"-"} : source->GetSimplifiedFilename(), sound->file_offset, to_underlying(sound->source), sound->grf_container_ver);
+		}
+	}
+	SpriteFontCache normal(FS_NORMAL), small(FS_SMALL);
+	for (char32_t key : {char32_t{0x2600}, char32_t{0x2601}, char32_t{0x2602}}) {
+		fmt::print(stderr, "LOADING glyph {} {:X} {} {}\n", phase, static_cast<uint32_t>(key), normal.MapCharToGlyph(key), small.MapCharToGlyph(key));
+	}
+	for (const char *id : {"SP52", "ER52", "EF52", "EV52", "EL52", "SA52", "SB52", "XG52", "XE52", "XA52"}) {
+		const GRFConfig *config = GetGRFConfig(ID(id));
+		Require(config != nullptr, "error-config");
+		fmt::print(stderr, "LOADING error {} config {} {} {} {}\n", phase, id, config->status, config->flags.Test(GRFConfigFlag::Unsafe), config->errors.size());
+		for (const GRFError &error : config->errors) {
+			fmt::print(stderr, "LOADING error {} entry {} {} {} {} {} {} {} {} {} {}\n", phase, id, error.nfo_line, error.severity, error.message, HexOrDash(error.custom_message), HexOrDash(error.data), error.param_value[0], error.param_value[1], error.severity == STR_NEWGRF_ERROR_MSG_FATAL, error.message == STR_NEWGRF_ERROR_READ_BOUNDS);
+		}
+	}
+}
 /** Action 0's dispatch: each file's status, error and features. */
 static void ChangeInfoCases(const char *phase)
 {
@@ -325,10 +379,30 @@ static void ChangeInfoCases(const char *phase)
 		Require(config->status == expected.status && message == expected.message && param == expected.param && file->grf_features.base() == expected.features, fmt::format("change-info-{}", expected.id).c_str());
 	}
 }
+/** The skip bodies' reads past the end in the safety scan of static files that are not loaded. */
+static void BoundsScans(std::string_view folder)
+{
+	for (const char *name : {"bounds-act1", "bounds-act5", "bounds-acta", "bounds-act11", "bounds-act12"}) {
+		GRFConfig config(fmt::format("{}/{}.grf", folder, name));
+		bool filled = FillGRFDetails(config, true, NO_DIRECTORY);
+		fmt::print(stderr, "LOADING bounds {} {} {} {} {} {}\n", name, filled, config.status, config.flags.Test(GRFConfigFlag::Unsafe), config.errors.size(), !config.errors.empty() && config.errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS);
+	}
+}
+/** The base set's own shore and tram replacement, before any fixture loads. */
+static void BaseSetShore()
+{
+	_grfconfig.clear();
+	ReloadNewGRFData();
+	fmt::print(stderr, "LOADING features base {} {}\n", to_underlying(_loaded_newgrf_features.shore), to_underlying(_loaded_newgrf_features.tram));
+	for (SpriteID id = SPR_SHORE_BASE; id < SPR_SHORE_BASE + SHORE_SPRITE_COUNT; id++) {
+		const SpriteFile *file = GetOriginFile(id);
+		fmt::print(stderr, "LOADING sprite base {} {} {}\n", id, file == nullptr ? std::string{"-"} : file->GetSimplifiedFilename(), GetSpriteLocalID(id));
+	}
+}
 /** SafeChangeInfo through the static scan of three files that are not loaded. */
 static void SafetyScans(std::string_view folder)
 {
-	for (auto [name, safe] : {std::pair{"safety-bridge", true}, std::pair{"safety-source", false}, std::pair{"safety-property", false}}) {
+	for (auto [name, safe] : {std::pair{"safety-bridge", true}, std::pair{"safety-source", false}, std::pair{"safety-property", false}, std::pair{"sounds-a", false}}) {
 		GRFConfig config(fmt::format("{}/{}.grf", folder, name));
 		bool filled = FillGRFDetails(config, true, NO_DIRECTORY);
 		bool unsafe = config.flags.Test(GRFConfigFlag::Unsafe);
@@ -403,9 +477,10 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		/* Interactive RNG is unsaved; observe it from a deterministic reload command seed. */
 		_interactive_random.SetSeed(0x61700001);
 		if (GetGRFConfig(ID("TX52")) != nullptr) { Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack"); ReloadNewGRFData(); }
-		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); SeasonalSnow("inspect", true); return true;
+		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); SeasonalSnow("inspect", true); return true;
 	}
 	if (args.size() < 3) return false;
+	BaseSetShore();
 	SetRandomSeed(0x47100001);
 	_grfconfig.clear();
 	bool strings = std::filesystem::exists(std::filesystem::path(args[2]) / "text-modern.grf");
@@ -413,6 +488,8 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	std::vector<const char *> files{"main", "graph-broken", "broken", "victim", "fatal", "before", "after", "names-a", "names-bad", "names-b", "names-short", "snow", "snow-duplicate", "change-unknown", "change-invalid-id", "change-past-end", "change-signals", "change-cargo", "change-short", "change-bounds"};
 	if (strings) files.insert(files.end(), {"translation-before", "text-modern", "text-old", "text-translate", "text-translate7", "translation-bounds"});
 	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
+	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
+	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
 	for (const char *name : files) {
 		auto c = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
 		Require(FillGRFDetails(*c, false, NO_DIRECTORY), "file-scan");
@@ -424,6 +501,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	_grfconfig.push_back(std::move(missing));
 	/* The non-static source of a safety scan is a config of the list. */
 	SafetyScans(args[2]);
+	BoundsScans(args[2]);
 	_settings_game.vehicle.dynamic_engines = false;
 	ReloadNewGRFData();
 	if (strings) Require(GetGRFConfig(ID("BE52"))->status == GCS_ACTIVATED, "binding-empty-predecessor");
@@ -437,12 +515,14 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfTownStyles("first", true);
 	GrfStrings("first");
 	GrfBindings("first");
+	GrfSpriteActions("first");
 	ReloadNewGRFData();
 	Inspect(false);
 	ChangeInfoCases("reload");
 	GrfTownStyles("reload", true);
 	GrfStrings("reload");
 	GrfBindings("reload");
+	GrfSpriteActions("reload");
 	SeasonalSnow("reload", true);
 	GrfTownNameTowns();
 	EngineID id = GetNewEngineID(GetFileByGRFID(ID("R471")), VEH_ROAD, 0);

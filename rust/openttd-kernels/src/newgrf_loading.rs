@@ -23,7 +23,7 @@ use crate::engine_capabilities::{index, iterate_type};
 use crate::engine_type::EngineMiscFlag;
 use crate::fileio_type::Subdirectory;
 use crate::game_state::GameState;
-use crate::gfx_type::SpriteID;
+use crate::gfx_type::{FontSize, SpriteID};
 use crate::landscape_type::LandscapeTypes;
 use crate::livery::LiveryScheme;
 use crate::newgrf::{
@@ -45,7 +45,10 @@ use crate::road_type::{RoadTramType, RoadType, RoadTypeLabel};
 use crate::services::ByteSpan;
 use crate::services_assert::native_assert;
 use crate::sprite_file_type::SpriteFile;
-use crate::sprites::{SPR_2CCMAP_BASE, SPR_SHORE_BASE, SPR_SLOPES_BASE};
+use crate::sprites::{
+    SPR_2CCMAP_BASE, SPR_FLAT_GRASS_TILE, SPR_ORIGINALSHORE_START, SPR_ROAD_DEPOT, SPR_SHORE_BASE,
+    SPR_SLOPES_BASE, SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK,
+};
 use crate::string_type::{StdString, StringValidationSetting, StringValidationSettings};
 use crate::string_validation::make_valid;
 use crate::strings_type::StringID;
@@ -107,20 +110,20 @@ crate::abi::layouts! {
         station_classes, stations, text, types,
         filename, flags, get_name, grfid, info, md5sum, name, set_flag, set_grfid, set_status,
         status, version,
-        clear_errors, errors_emplace_back, errors_find, set_data, set_param_value,
-        get_container_version, get_pos, read_block, read_byte, read_dword,
-        read_grf_sprite_offsets, read_word, seek_to, skip_bytes, skip_sprite_data,
+        clear_errors, errors_emplace_back, errors_find, param_value_size, set_custom_message,
+        set_data,
+        set_message, set_param_value,
+        dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
+        read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
+        set_unicode_glyph, skip_bytes, skip_sprite_data,
         add_grf_text_to_list, config_at, exists, get_file_by_filename,
         grf_files_clear, grf_files_reserve, grfconfig_size, init_file, open_cached,
         open_temporary, std_string_view, user_error,
         display_opt, set_display_opt, set_tick_counter,
         badge_change_info, bridge_change_info, canal_change_info, cargo_reserve_info,
-        global_var_change_info, global_var_reserve_info, graphics_new, grf_comment,
-        grf_load_error, grf_sound, load_font_glyph, new_sprite_set, object_change_info,
-        skip_act1, skip_act11, skip_act12, skip_act5, skip_act_a, sound_effect_change_info,
-        sprite_replace, static_grf_info,
-        activate_shore, activate_tram_depot, clean_spritegroups, finalise_badges,
-        finalise_canals, finalise_objects, finalise_prices, finalise_strings, industry_legend,
+        global_var_change_info, global_var_reserve_info, object_change_info,
+        sound_effect_change_info, static_grf_info,
+        clean_spritegroups, finalise_badges, finalise_canals, finalise_objects, finalise_prices, finalise_strings, industry_legend,
         initialize_sounds, linkstats_legend, reset_badges, reset_bridges, reset_currencies,
         reset_faces, reset_objects, reset_prices, reset_water_features, sort_industries
     };
@@ -425,31 +428,45 @@ pub struct Services {
     /// `std::ranges::find(GRFConfig::errors, nfo_line, &GRFError::nfo_line)`: the error, or
     /// null for the end.
     pub(crate) errors_find: extern "C" fn(*mut GRFConfig, u32) -> *mut GRFError,
+    /// `GRFError::param_value.size()`.
+    pub(crate) param_value_size: extern "C" fn(*const GRFError) -> usize,
+    /// Store `GRFError::custom_message`.
+    pub(crate) set_custom_message: extern "C" fn(*mut GRFError, *const u8, usize),
     /// Store `GRFError::data`.
     pub(crate) set_data: extern "C" fn(*mut GRFError, *const u8, usize),
+    /// Store `GRFError::message`.
+    pub(crate) set_message: extern "C" fn(*mut GRFError, StringID),
     /// Store `GRFError::param_value[index]`.
     pub(crate) set_param_value: extern "C" fn(*mut GRFError, usize, u32),
 
+    /// `DupSprite(old_spr, new_spr)` (`spritecache.cpp`).
+    pub(crate) dup_sprite: extern "C" fn(SpriteID, SpriteID),
     /// `SpriteFile::GetContainerVersion`.
-    get_container_version: extern "C" fn(*const SpriteFile) -> u8,
+    pub(crate) get_container_version: extern "C" fn(*const SpriteFile) -> u8,
+    /// `GetGRFSpriteOffset(id)` (`spritecache.cpp`).
+    pub(crate) get_grf_sprite_offset: extern "C" fn(u32) -> usize,
     /// `SpriteFile::GetPos`.
-    get_pos: extern "C" fn(*const SpriteFile) -> usize,
+    pub(crate) get_pos: extern "C" fn(*const SpriteFile) -> usize,
+    /// `LoadNextSprite(load_index, file, file_sprite_id)` (`spritecache.cpp`).
+    pub(crate) load_next_sprite: extern "C" fn(SpriteID, *mut SpriteFile, u32) -> bool,
     /// `SpriteFile::ReadBlock`.
     read_block: extern "C" fn(*mut SpriteFile, *mut u8, usize),
     /// `SpriteFile::ReadByte`.
-    read_byte: extern "C" fn(*mut SpriteFile) -> u8,
+    pub(crate) read_byte: extern "C" fn(*mut SpriteFile) -> u8,
     /// `SpriteFile::ReadDword`.
-    read_dword: extern "C" fn(*mut SpriteFile) -> u32,
+    pub(crate) read_dword: extern "C" fn(*mut SpriteFile) -> u32,
     /// `ReadGRFSpriteOffsets` (`spritecache.cpp`).
     read_grf_sprite_offsets: extern "C" fn(*mut SpriteFile),
     /// `SpriteFile::ReadWord`.
-    read_word: extern "C" fn(*mut SpriteFile) -> u16,
+    pub(crate) read_word: extern "C" fn(*mut SpriteFile) -> u16,
     /// `SpriteFile::SeekTo`.
     seek_to: extern "C" fn(*mut SpriteFile, usize, c_int),
+    /// `SetUnicodeGlyph(size, key, sprite)` (`fontcache/spritefontcache.cpp`).
+    pub(crate) set_unicode_glyph: extern "C" fn(FontSize, u32, SpriteID),
     /// `SpriteFile::SkipBytes`.
-    skip_bytes: extern "C" fn(*mut SpriteFile, usize),
+    pub(crate) skip_bytes: extern "C" fn(*mut SpriteFile, usize),
     /// `SkipSpriteData` (`spritecache.cpp`).
-    skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
+    pub(crate) skip_sprite_data: extern "C" fn(*mut SpriteFile, u8, u16) -> bool,
 
     /// `AddGRFTextToList(list, langid, grfid, allow_newlines, text_to_add)` (`newgrf_text.cpp`).
     add_grf_text_to_list: extern "C" fn(*mut GRFTextWrapper, u8, u32, bool, *const u8, usize),
@@ -497,41 +514,13 @@ pub struct Services {
     pub(crate) global_var_change_info: ChangeInfoLeaf,
     /// `GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve`.
     pub(crate) global_var_reserve_info: ChangeInfoLeaf,
-    /// `GrfActionHandler<0x05>::Activation`.
-    graphics_new: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x0C>::Init`.
-    grf_comment: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x0B>::Init`.
-    grf_load_error: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x11>::Init`.
-    grf_sound: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x12>::Activation`.
-    load_font_glyph: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x01>::Activation`.
-    new_sprite_set: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfChangeInfoHandler<GSF_OBJECTS>::Activation`.
     pub(crate) object_change_info: ChangeInfoLeaf,
-    /// `GrfActionHandler<0x01>::FileScan`.
-    skip_act1: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x11>::FileScan`.
-    skip_act11: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x12>::FileScan`.
-    skip_act12: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x05>::FileScan`.
-    skip_act5: extern "C" fn(*const u8, usize) -> bool,
-    /// `GrfActionHandler<0x0A>::FileScan`.
-    skip_act_a: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfChangeInfoHandler<GSF_SOUNDFX>::Activation`.
     pub(crate) sound_effect_change_info: ChangeInfoLeaf,
-    /// `GrfActionHandler<0x0A>::Activation`.
-    sprite_replace: extern "C" fn(*const u8, usize) -> bool,
     /// `GrfActionHandler<0x14>::FileScan`.
     static_grf_info: extern "C" fn(*const u8, usize) -> bool,
 
-    /// `ActivateOldShore` (`newgrf.cpp`).
-    activate_shore: extern "C" fn(),
-    /// `ActivateOldTramDepot` (`newgrf.cpp`).
-    activate_tram_depot: extern "C" fn(),
     /// `_spritegroup_pool.CleanPool()`.
     clean_spritegroups: extern "C" fn(),
     /// `FinaliseBadges` (`newgrf.cpp`).
@@ -668,7 +657,7 @@ fn filename_view(s: &Services, config: *const GRFConfig) -> ByteSpan {
 
 /// `StrMakeValid(name)` of a name read from a pseudo sprite.
 #[allow(unsafe_code, reason = "the pseudo sprite's live bytes")]
-fn str_make_valid(name: (*const u8, usize)) -> Vec<u8> {
+pub(crate) fn str_make_valid(name: (*const u8, usize)) -> Vec<u8> {
     // SAFETY: The reader returns bytes of its pseudo sprite, which outlives the call.
     make_valid(
         unsafe { std::slice::from_raw_parts(name.0, name.1) },
@@ -777,13 +766,6 @@ pub(crate) fn grf_unsafe(s: &Services) {
 
     // Skip remainder of GRF
     unsafe { (*cur_gps()).skip_sprites = -1 };
-}
-
-/// [`grf_unsafe`] for C++'s `GRFUnsafe`, which the C++ action handlers call.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_unsafe(s: &Services) {
-    grf_unsafe(s);
 }
 
 /// `ResetNewGRF`: reset and clear all `NewGRFs`.
@@ -924,13 +906,9 @@ pub(crate) fn reset_new_grf_data(s: &Services) {
         settings
             .used_liveries
             .write(1 << LiveryScheme::LS_DEFAULT.to_underlying());
-        settings
-            .shore
-            .write(ShoreReplacement::SHORE_REPLACE_NONE.to_underlying());
-        settings
-            .tram
-            .write(TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE.to_underlying());
     }
+    settings.set_shore(ShoreReplacement::SHORE_REPLACE_NONE);
+    settings.set_tram(TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE);
 
     // Clear all GRF overrides
     unsafe { &mut *crate::engine_loading::GRF_ID_OVERRIDES.get() }.clear();
@@ -2415,7 +2393,11 @@ fn define_goto_label(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteR
 /// currently loading `NewGRF`. Returns true iff the `NewGRF` has reserved a range equal to or
 /// greater than the provided range.
 #[allow(unsafe_code, reason = "the loader's static (the module's contract)")]
-fn is_grm_reserved_sprite(s: &Services, first_sprite: SpriteID, num_sprites: u16) -> bool {
+pub(crate) fn is_grm_reserved_sprite(
+    s: &Services,
+    first_sprite: SpriteID,
+    num_sprites: u16,
+) -> bool {
     let grfid = cur_grffile(s).grfid();
     // SAFETY: The module's contract; the borrow ends with the loop, which calls nothing.
     for (location, &(sprite, count)) in unsafe { &*GRM_SPRITES.get() } {
@@ -2430,17 +2412,6 @@ fn is_grm_reserved_sprite(s: &Services, first_sprite: SpriteID, num_sprites: u16
         }
     }
     false
-}
-
-/// [`is_grm_reserved_sprite`] for C++'s Action 0x0A.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_reserved_sprite_abi(
-    s: &Services,
-    first_sprite: SpriteID,
-    num_sprites: u16,
-) -> u8 {
-    u8::from(is_grm_reserved_sprite(s, first_sprite, num_sprites))
 }
 
 /// One C++ action handler's call: `ParseGrfAction` returns false where the handler threw.
@@ -2500,11 +2471,11 @@ fn invoke_grf_action_handler(
             let mut reader = unsafe { ByteReaderRef::over(&mut storage, buf.tail(), s.reads()) };
             crate::newgrf_act0::feature_change_info(s, &mut reader)
         }
-        (0x01, G::GLS_ACTIVATION) => parse(s.new_sprite_set, buf),
+        (0x01, G::GLS_ACTIVATION) => crate::newgrf_act1::new_sprite_set(s, buf),
         (
             0x01,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
-        ) => parse(s.skip_act1, buf),
+        ) => crate::newgrf_act1::skip_act1(buf),
         (0x02, G::GLS_ACTIVATION) => crate::newgrf_act2::new_sprite_group(s, buf),
         (0x03 | 0x0F | 0x11, G::GLS_SAFETYSCAN) => {
             grf_unsafe(s);
@@ -2512,23 +2483,28 @@ fn invoke_grf_action_handler(
         }
         (0x03, G::GLS_ACTIVATION) => crate::newgrf_act3::loading::feature_map_sprite_group(s, buf),
         (0x04, G::GLS_ACTIVATION) => crate::newgrf_text::actions::feature_new_name(s, buf),
-        (0x05, G::GLS_ACTIVATION) => parse(s.graphics_new, buf),
+        (0x05, G::GLS_ACTIVATION) => crate::newgrf_act5::graphics_new(s, buf),
         (
             0x05,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
-        ) => parse(s.skip_act5, buf),
+        ) => crate::newgrf_act5::skip_act5(buf),
         (0x06, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => cfg_apply(s, buf),
         (0x07, G::GLS_RESERVE | G::GLS_ACTIVATION)
         | (0x09, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => skip_if(s, buf),
         (0x08, G::GLS_FILESCAN) => scan_info(s, buf),
         (0x08, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => grf_info(s, buf),
-        (0x0A, G::GLS_ACTIVATION) => parse(s.sprite_replace, buf),
+        (0x0A, G::GLS_ACTIVATION) => crate::newgrf_acta::sprite_replace(s, buf),
         (
             0x0A,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
-        ) => parse(s.skip_act_a, buf),
-        (0x0B, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => parse(s.grf_load_error, buf),
-        (0x0C, G::GLS_INIT | G::GLS_ACTIVATION) => parse(s.grf_comment, buf),
+        ) => crate::newgrf_acta::skip_act_a(buf),
+        (0x0B, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => {
+            crate::newgrf_actb::grf_load_error(s, buf)
+        }
+        (0x0C, G::GLS_INIT | G::GLS_ACTIVATION) => {
+            crate::newgrf_actc::grf_comment(buf);
+            Ok(())
+        }
         (0x0D, G::GLS_SAFETYSCAN) => safe_param_set(s, buf),
         (0x0D, G::GLS_INIT | G::GLS_RESERVE | G::GLS_ACTIVATION) => param_set(s, buf),
         (0x0E, G::GLS_SAFETYSCAN) => safe_grf_inhibit(s, buf),
@@ -2536,13 +2512,15 @@ fn invoke_grf_action_handler(
         // SAFETY: The module's contract.
         (0x0F, G::GLS_INIT) => unsafe { crate::newgrf_townname::feature_town_name(s, buf) },
         (0x10, G::GLS_LABELSCAN) => define_goto_label(s, buf),
-        (0x11, G::GLS_FILESCAN | G::GLS_LABELSCAN | G::GLS_RESERVE) => parse(s.skip_act11, buf),
-        (0x11, G::GLS_INIT | G::GLS_ACTIVATION) => parse(s.grf_sound, buf),
-        (0x12, G::GLS_ACTIVATION) => parse(s.load_font_glyph, buf),
+        (0x11, G::GLS_FILESCAN | G::GLS_LABELSCAN | G::GLS_RESERVE) => {
+            crate::newgrf_act11::skip_act11(buf)
+        }
+        (0x11, G::GLS_INIT | G::GLS_ACTIVATION) => crate::newgrf_act11::grf_sound(s, buf),
+        (0x12, G::GLS_ACTIVATION) => crate::newgrf_act12::load_font_glyph(s, buf),
         (
             0x12,
             G::GLS_FILESCAN | G::GLS_SAFETYSCAN | G::GLS_LABELSCAN | G::GLS_INIT | G::GLS_RESERVE,
-        ) => parse(s.skip_act12, buf),
+        ) => crate::newgrf_act12::skip_act12(buf),
         (0x13, G::GLS_ACTIVATION) => crate::newgrf_text::actions::translate_grf_strings(s, buf),
         (0x14, G::GLS_FILESCAN) => parse(s.static_grf_info, buf),
         // The empty handlers of the six stages.
@@ -2850,6 +2828,75 @@ pub extern "C" fn openttd_rust_grf_load_file(
     load_new_grf_file(s, config, stage, subdir, temporary);
 }
 
+/// `ActivateOldShore`: relocates the old shore sprites at new positions.
+///
+/// 1. If shore sprites are neither loaded by `Action5` nor `ActionA`, the extra sprites from
+///    openttd(w/d).grf are used. (`SHORE_REPLACE_ONLY_NEW`)
+/// 2. If a newgrf replaces some shore sprites by `ActionA`. The (maybe also replaced) grass tiles
+///    are used for corner shores. (`SHORE_REPLACE_ACTION_A`)
+/// 3. If a newgrf replaces shore sprites by `Action5` any shore replacement by `ActionA` has no
+///    effect. (`SHORE_REPLACE_ACTION_5`)
+fn activate_old_shore(s: &Services) {
+    let settings = s.shared().settings();
+    // Use default graphics, if no shore sprites were loaded.
+    // Should not happen, as the base set's extra grf should include some.
+    if settings.shore() == ShoreReplacement::SHORE_REPLACE_NONE {
+        settings.set_shore(ShoreReplacement::SHORE_REPLACE_ACTION_A);
+    }
+
+    if settings.shore() != ShoreReplacement::SHORE_REPLACE_ACTION_5 {
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 1, SPR_SHORE_BASE + 1); // SLOPE_W
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 2, SPR_SHORE_BASE + 2); // SLOPE_S
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 6, SPR_SHORE_BASE + 3); // SLOPE_SW
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START, SPR_SHORE_BASE + 4); // SLOPE_E
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 4, SPR_SHORE_BASE + 6); // SLOPE_SE
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 3, SPR_SHORE_BASE + 8); // SLOPE_N
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 7, SPR_SHORE_BASE + 9); // SLOPE_NW
+        (s.dup_sprite)(SPR_ORIGINALSHORE_START + 5, SPR_SHORE_BASE + 12); // SLOPE_NE
+    }
+
+    if settings.shore() == ShoreReplacement::SHORE_REPLACE_ACTION_A {
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 16, SPR_SHORE_BASE); // SLOPE_STEEP_S
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 17, SPR_SHORE_BASE + 5); // SLOPE_STEEP_W
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 7, SPR_SHORE_BASE + 7); // SLOPE_WSE
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 15, SPR_SHORE_BASE + 10); // SLOPE_STEEP_N
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 11, SPR_SHORE_BASE + 11); // SLOPE_NWS
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 13, SPR_SHORE_BASE + 13); // SLOPE_ENW
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 14, SPR_SHORE_BASE + 14); // SLOPE_SEN
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 18, SPR_SHORE_BASE + 15); // SLOPE_STEEP_E
+
+        // XXX - SLOPE_EW, SLOPE_NS are currently not used.
+        //       If they would be used somewhen, then these grass tiles will most like not look as needed
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 5, SPR_SHORE_BASE + 16); // SLOPE_EW
+        (s.dup_sprite)(SPR_FLAT_GRASS_TILE + 10, SPR_SHORE_BASE + 17); // SLOPE_NS
+    }
+}
+
+/// `ActivateOldTramDepot`: relocate the old tram depot sprites to the new position, if no new
+/// ones were loaded.
+fn activate_old_tram_depot(s: &Services) {
+    if s.shared().settings().tram() == TramReplacement::TRAMWAY_REPLACE_DEPOT_WITH_TRACK {
+        (s.dup_sprite)(SPR_ROAD_DEPOT, SPR_TRAMWAY_DEPOT_NO_TRACK); // use road depot graphics for "no tracks"
+        (s.dup_sprite)(
+            SPR_TRAMWAY_DEPOT_WITH_TRACK + 1,
+            SPR_TRAMWAY_DEPOT_NO_TRACK + 1,
+        );
+        (s.dup_sprite)(SPR_ROAD_DEPOT + 2, SPR_TRAMWAY_DEPOT_NO_TRACK + 2); // use road depot graphics for "no tracks"
+        (s.dup_sprite)(
+            SPR_TRAMWAY_DEPOT_WITH_TRACK + 3,
+            SPR_TRAMWAY_DEPOT_NO_TRACK + 3,
+        );
+        (s.dup_sprite)(
+            SPR_TRAMWAY_DEPOT_WITH_TRACK + 4,
+            SPR_TRAMWAY_DEPOT_NO_TRACK + 4,
+        );
+        (s.dup_sprite)(
+            SPR_TRAMWAY_DEPOT_WITH_TRACK + 5,
+            SPR_TRAMWAY_DEPOT_NO_TRACK + 5,
+        );
+    }
+}
+
 /// `AfterLoadGRFs`: finish loading `NewGRFs` and execute needed post-processing.
 #[allow(
     unsafe_code,
@@ -2920,10 +2967,10 @@ fn after_load_grfs(s: &Services) {
     crate::engine_loading::commit_vehicle_list_order_changes(engine);
 
     // Load old shore sprites in new position, if they were replaced by ActionA
-    (s.activate_shore)();
+    activate_old_shore(s);
 
     // Load old tram depot sprites in new position, if no new ones are present
-    (s.activate_tram_depot)();
+    activate_old_tram_depot(s);
 
     // Set up custom rail types
     crate::type_registry::init_rail_types();
@@ -3281,17 +3328,24 @@ pub(crate) const TEST_TABLE: Services = Services {
     clear_errors: crate::test_tables::unreachable1,
     errors_emplace_back: crate::test_tables::unreachable4,
     errors_find: crate::test_tables::unreachable2,
+    param_value_size: crate::test_tables::unreachable1,
+    set_custom_message: crate::test_tables::unreachable3,
     set_data: crate::test_tables::unreachable3,
+    set_message: crate::test_tables::unreachable2,
     set_param_value: crate::test_tables::unreachable3,
 
+    dup_sprite: crate::test_tables::unreachable2,
     get_container_version: crate::test_tables::unreachable1,
+    get_grf_sprite_offset: crate::test_tables::unreachable1,
     get_pos: crate::test_tables::unreachable1,
+    load_next_sprite: crate::test_tables::unreachable3,
     read_block: crate::test_tables::unreachable3,
     read_byte: crate::test_tables::unreachable1,
     read_dword: crate::test_tables::unreachable1,
     read_grf_sprite_offsets: crate::test_tables::unreachable1,
     read_word: crate::test_tables::unreachable1,
     seek_to: crate::test_tables::unreachable3,
+    set_unicode_glyph: crate::test_tables::unreachable3,
     skip_bytes: crate::test_tables::unreachable2,
     skip_sprite_data: crate::test_tables::unreachable3,
 
@@ -3318,24 +3372,10 @@ pub(crate) const TEST_TABLE: Services = Services {
     cargo_reserve_info: crate::test_tables::unreachable5,
     global_var_change_info: crate::test_tables::unreachable5,
     global_var_reserve_info: crate::test_tables::unreachable5,
-    graphics_new: crate::test_tables::unreachable2,
-    grf_comment: crate::test_tables::unreachable2,
-    grf_load_error: crate::test_tables::unreachable2,
-    grf_sound: crate::test_tables::unreachable2,
-    load_font_glyph: crate::test_tables::unreachable2,
-    new_sprite_set: crate::test_tables::unreachable2,
     object_change_info: crate::test_tables::unreachable5,
-    skip_act1: crate::test_tables::unreachable2,
-    skip_act11: crate::test_tables::unreachable2,
-    skip_act12: crate::test_tables::unreachable2,
-    skip_act5: crate::test_tables::unreachable2,
-    skip_act_a: crate::test_tables::unreachable2,
     sound_effect_change_info: crate::test_tables::unreachable5,
-    sprite_replace: crate::test_tables::unreachable2,
     static_grf_info: crate::test_tables::unreachable2,
 
-    activate_shore: crate::test_tables::unreachable0,
-    activate_tram_depot: crate::test_tables::unreachable0,
     clean_spritegroups: crate::test_tables::unreachable0,
     finalise_badges: crate::test_tables::unreachable0,
     finalise_canals: crate::test_tables::unreachable0,

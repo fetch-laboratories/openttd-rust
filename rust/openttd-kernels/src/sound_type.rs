@@ -7,6 +7,30 @@
 
 //! Shared `sound_type.h` values.
 
+/// `SoundSource`: where a sound's data comes from.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SoundSource(u8);
+#[allow(
+    non_upper_case_globals,
+    reason = "the enumerator names of the original enum class SoundSource (sound_type.h)"
+)]
+impl SoundSource {
+    /// `SoundSource::BasesetOldFormat`.
+    pub const BasesetOldFormat: Self = Self(0);
+    /// `SoundSource::BasesetNewFormat`.
+    pub const BasesetNewFormat: Self = Self(1);
+    /// `SoundSource::NewGRF`.
+    pub const NewGRF: Self = Self(2);
+}
+
+/// `SoundEntry`: a sound's data and source. A C++ record of `newgrf_sound.cpp`'s `_sounds`,
+/// opaque to Rust and written through `newgrf_sound::SoundEntryRef`.
+#[repr(C)]
+pub struct SoundEntry {
+    _private: [u8; 0],
+}
+
 /// Baseset sound effects in TTD/`NewGRF` order. The first two samples in the baseset
 /// occur at position 39 here; enum names identify baseset positions, so names 02
 /// through 28 are off by two (see the original `_sound_idx` translation table).
@@ -183,3 +207,6 @@ impl From<SoundFx> for SoundID {
         Self(u16::from(value.0))
     }
 }
+
+/// `SOUND_EFFECT_MAX_VOLUME`.
+pub const SOUND_EFFECT_MAX_VOLUME: u8 = 128;

@@ -98,6 +98,8 @@ impl StringControlCode {
     pub const SCC_PURPLE: Self = Self(0xe046);
     /// `SCC_PUSH_COLOUR` from `table/control_codes.h`.
     pub const SCC_PUSH_COLOUR: Self = Self(0xe054);
+    /// `SCC_RAW_STRING_POINTER` from `table/control_codes.h`.
+    pub const SCC_RAW_STRING_POINTER: Self = Self(0xe03b);
     /// `SCC_RED` from `table/control_codes.h`.
     pub const SCC_RED: Self = Self(0xe045);
     /// `SCC_RIGHT_ARROW` from `table/control_codes.h`.

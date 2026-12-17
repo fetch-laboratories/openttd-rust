@@ -10,6 +10,16 @@ pub type PaletteID = u32;
 /// `MILLISECONDS_PER_TICK`.
 pub(crate) const MILLISECONDS_PER_TICK: u32 = 27;
 
+/// `FontSize`: available font sizes.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FontSize(u8);
+crate::enum_type::impl_underlying!(FontSize, u8);
+impl FontSize {
+    /// `FS_END`: one past the last font size.
+    pub const FS_END: Self = Self(4);
+}
+
 /// Native `gfx_type.h::Colours`, retaining every underlying `u8` value.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

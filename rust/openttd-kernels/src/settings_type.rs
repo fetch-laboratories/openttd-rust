@@ -483,6 +483,26 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.used_liveries.read() }
     }
+    /// `_loaded_newgrf_features.shore`; one field-sized load.
+    pub(crate) fn shore(&self) -> crate::newgrf::ShoreReplacement {
+        // SAFETY: As `road_side`.
+        crate::newgrf::ShoreReplacement::from_underlying(unsafe { self.shore.read() })
+    }
+    /// `_loaded_newgrf_features.shore = shore`; one field-sized store.
+    pub(crate) fn set_shore(&self, shore: crate::newgrf::ShoreReplacement) {
+        // SAFETY: As `road_side`; no reference to the field is live.
+        unsafe { self.shore.write(shore.to_underlying()) }
+    }
+    /// `_loaded_newgrf_features.tram`; one field-sized load.
+    pub(crate) fn tram(&self) -> crate::newgrf::TramReplacement {
+        // SAFETY: As `road_side`.
+        crate::newgrf::TramReplacement::from_underlying(unsafe { self.tram.read() })
+    }
+    /// `_loaded_newgrf_features.tram = tram`; one field-sized store.
+    pub(crate) fn set_tram(&self, tram: crate::newgrf::TramReplacement) {
+        // SAFETY: As `road_side`; no reference to the field is live.
+        unsafe { self.tram.write(tram.to_underlying()) }
+    }
     /// `_settings_client.network.reload_cfg`; one field-sized load.
     pub(crate) fn reload_cfg(&self) -> bool {
         // SAFETY: As `road_side`.
