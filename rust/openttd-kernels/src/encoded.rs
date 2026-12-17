@@ -1092,4 +1092,222 @@ mod tests {
         let oracle = oracle::parse(ORACLE);
         assert_eq!(oracle::check(&oracle, "encoded", cases), 3528);
     }
+
+    /// A part of `Compose` in `src/tests/string_func.cpp`: a character or a string.
+    enum Part<'a> {
+        Char(u32),
+        Str(&'a str),
+    }
+
+    /// `Compose`: the string of the parts in order.
+    fn compose(parts: &[Part<'_>]) -> Vec<u8> {
+        let mut result = Vec::new();
+        for part in parts {
+            match part {
+                Part::Char(codepoint) => {
+                    let encoded = crate::utf8::encode(*codepoint);
+                    result.extend_from_slice(&encoded.bytes[..encoded.length]);
+                }
+                Part::Str(text) => result.extend_from_slice(text.as_bytes()),
+            }
+        }
+        result
+    }
+
+    /// The string a native fix leaves: the output when it applies, else the input.
+    fn fixed(src: &[u8], output: Output) -> Vec<u8> {
+        if output.view().apply == 0 {
+            src.to_vec()
+        } else {
+            output.into_bytes().as_slice().to_vec()
+        }
+    }
+
+    /// The upstream `FixSCCEncoded` test case's inputs, `fix_code` arguments and
+    /// expectations (`src/tests/string_func.cpp` in the original).
+    fn upstream_fix_cases() -> Vec<(&'static str, bool, Vec<u8>)> {
+        let mut cases = upstream_code_cases().to_vec();
+        cases.extend(upstream_parameter_cases());
+        cases
+    }
+
+    /// The cases of `upstream_fix_cases` up to one numeric parameter.
+    fn upstream_code_cases() -> [(&'static str, bool, Vec<u8>); 6] {
+        use super::{SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
+        use Part::{Char, Str};
+        [
+            // Test conversion of empty string.
+            ("", false, Vec::new()),
+            // Test conversion of old code to new code.
+            ("\u{E028}0", true, compose(&[Char(SCC_ENCODED), Str("0")])),
+            // Test conversion of two old codes to new codes.
+            (
+                "\u{E028}0:\u{E028}1",
+                true,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("0"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED),
+                    Str("1"),
+                ]),
+            ),
+            // Test conversion with no parameter.
+            ("\u{E000}1", false, compose(&[Char(SCC_ENCODED), Str("1")])),
+            // Test conversion with one numeric parameter.
+            (
+                "\u{E000}22:1",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("22"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_NUMERIC),
+                    Str("1"),
+                ]),
+            ),
+            // Test conversion with signed numeric parameter.
+            (
+                "\u{E000}22:-1",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("22"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_NUMERIC),
+                    Str("-1"),
+                ]),
+            ),
+        ]
+    }
+
+    /// The cases of `upstream_fix_cases` with two or more parameters.
+    fn upstream_parameter_cases() -> [(&'static str, bool, Vec<u8>); 5] {
+        use super::{SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_ENCODED_STRING, SCC_RECORD_SEPARATOR};
+        use Part::{Char, Str};
+        [
+            // Test conversion with two numeric parameters.
+            (
+                "\u{E000}3:12:2",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("3"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_NUMERIC),
+                    Str("12"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_NUMERIC),
+                    Str("2"),
+                ]),
+            ),
+            // Test conversion with one string parameter.
+            (
+                "\u{E000}4:\"Foo\"",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("4"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Foo"),
+                ]),
+            ),
+            // Test conversion with two string parameters.
+            (
+                "\u{E000}55:\"Foo\":\"Bar\"",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("55"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Foo"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Bar"),
+                ]),
+            ),
+            // Test conversion with two string parameters surrounding a numeric parameter.
+            (
+                "\u{E000}6:\"Foo\":7CA:\"Bar\"",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("6"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Foo"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_NUMERIC),
+                    Str("7CA"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Bar"),
+                ]),
+            ),
+            // Test conversion with one sub-string and two string parameters.
+            (
+                "\u{E000}777:\u{E000}8888:\"Foo\":\"BarBaz\"",
+                false,
+                compose(&[
+                    Char(SCC_ENCODED),
+                    Str("777"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED),
+                    Str("8888"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("Foo"),
+                    Char(SCC_RECORD_SEPARATOR),
+                    Char(SCC_ENCODED_STRING),
+                    Str("BarBaz"),
+                ]),
+            ),
+        ]
+    }
+
+    /// The upstream `FixSCCEncoded` test case, with its inputs and expectations.
+    #[test]
+    fn fix_scc_encoded_matches_upstream_cases() {
+        for (input, fix_code, expected) in upstream_fix_cases() {
+            let src = input.as_bytes();
+            assert_eq!(
+                fixed(src, fix_scc_encoded(src, fix_code)),
+                expected,
+                "{input:?}"
+            );
+        }
+    }
+
+    /// The upstream `FixSCCEncodedNegative` test case, with its inputs and expectations.
+    #[test]
+    fn fix_scc_encoded_negative_matches_upstream_cases() {
+        use super::{SCC_ENCODED, SCC_ENCODED_NUMERIC, SCC_RECORD_SEPARATOR};
+        use Part::{Char, Str};
+        let positive = compose(&[
+            Char(SCC_ENCODED),
+            Str("777"),
+            Char(SCC_RECORD_SEPARATOR),
+            Char(SCC_ENCODED_NUMERIC),
+            Str("ffffffffffffffff"),
+        ]);
+        let negative = compose(&[
+            Char(SCC_ENCODED),
+            Str("777"),
+            Char(SCC_RECORD_SEPARATOR),
+            Char(SCC_ENCODED_NUMERIC),
+            Str("-1"),
+        ]);
+
+        assert_eq!(fixed(b"", fix_scc_encoded_negative(b"")), b"");
+        assert_eq!(
+            fixed(&positive, fix_scc_encoded_negative(&positive)),
+            positive
+        );
+        assert_eq!(
+            fixed(&negative, fix_scc_encoded_negative(&negative)),
+            positive
+        );
+    }
 }

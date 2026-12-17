@@ -121,19 +121,29 @@ impl std::ops::BitAnd for GrfMiscBits {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShoreReplacement(u8);
-crate::enum_type::impl_underlying!(ShoreReplacement, u8; to_underlying);
+crate::enum_type::impl_underlying!(ShoreReplacement, u8);
 impl ShoreReplacement {
     /// No shore sprites were replaced.
     pub const SHORE_REPLACE_NONE: Self = Self(0);
+    /// Shore sprites were replaced by Action5.
+    pub const SHORE_REPLACE_ACTION_5: Self = Self(1);
+    /// Shore sprites were replaced by `ActionA` (using grass tiles for the corner-shores).
+    pub const SHORE_REPLACE_ACTION_A: Self = Self(2);
+    /// Only corner-shores were loaded by Action5 (openttd(w/d).grf only).
+    pub const SHORE_REPLACE_ONLY_NEW: Self = Self(3);
 }
 /// `TramReplacement`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TramReplacement(u8);
-crate::enum_type::impl_underlying!(TramReplacement, u8; to_underlying);
+crate::enum_type::impl_underlying!(TramReplacement, u8);
 impl TramReplacement {
     /// No tram depot graphics were loaded.
     pub const TRAMWAY_REPLACE_DEPOT_NONE: Self = Self(0);
+    /// Electrified depot graphics with tram track were loaded.
+    pub const TRAMWAY_REPLACE_DEPOT_WITH_TRACK: Self = Self(1);
+    /// Electrified depot graphics without tram track were loaded.
+    pub const TRAMWAY_REPLACE_DEPOT_NO_TRACK: Self = Self(2);
 }
 
 /// `GrfSpecFeature`.
@@ -425,6 +435,26 @@ impl<'a> GRFFileRef<'a> {
         // Note: We implicitly test for number < this->param.size() and return 0 for invalid
         // parameters. In fact this is the more important test, as param is zeroed anyway.
         (self.shared.grf_parameter)(self.file(), number)
+    }
+
+    /// `GRFFile::sound_offset`.
+    pub(crate) fn sound_offset(self) -> u32 {
+        (self.shared.grf_file_sound_offset)(self.as_ptr())
+    }
+
+    /// Store `GRFFile::sound_offset`.
+    pub(crate) fn set_sound_offset(self, sound_offset: u32) {
+        (self.shared.grf_file_set_sound_offset)(self.grffile.as_ptr(), sound_offset);
+    }
+
+    /// `GRFFile::num_sounds`.
+    pub(crate) fn num_sounds(self) -> u16 {
+        (self.shared.grf_file_num_sounds)(self.as_ptr())
+    }
+
+    /// Store `GRFFile::num_sounds`.
+    pub(crate) fn set_num_sounds(self, num_sounds: u16) {
+        (self.shared.grf_file_set_num_sounds)(self.grffile.as_ptr(), num_sounds);
     }
 
     /// `GRFFile::param.size()`.

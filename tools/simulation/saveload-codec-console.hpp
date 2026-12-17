@@ -10,7 +10,7 @@
 	openttd_rust_saveload_dumper_close();
 	openttd_rust_saveload_reader_close();
 	_codec = {};
-	_codec.version = reinterpret_cast<const uint16_t *>(&_sl_version);
+	_codec.version = reinterpret_cast<uint16_t *>(&_sl_version);
 	_codec.minor_version = &_sl_minor_version;
 	_codec.action = action;
 }
@@ -20,6 +20,20 @@
 	ConsoleResetCodec(SLA_LOAD);
 	_sl.read_filter = std::move(filter);
 	openttd_rust_saveload_reader_open(_sl.read_filter.get());
+}
+/* The reference's static chunk helpers, over the Rust codec's registry records. */
+[[maybe_unused]] static const OpenTTDSaveLoadChunk *SlFindChunkHandler(uint32_t id)
+{
+	for (const OpenTTDSaveLoadChunk &ch : ChunkHandlers()) if (ch.id == id) return &ch;
+	return nullptr;
+}
+[[maybe_unused]] static void SlLoadChunk(const OpenTTDSaveLoadChunk &ch)
+{
+	SlRaise(openttd_rust_saveload_load_chunk(&_sl_services, &ch));
+}
+[[maybe_unused]] static void SlSaveChunk(const OpenTTDSaveLoadChunk &ch)
+{
+	SlRaise(openttd_rust_saveload_save_chunk(&_sl_services, &ch));
 }
 #endif
 #endif /* SAVELOAD_CODEC_CONSOLE_HPP */

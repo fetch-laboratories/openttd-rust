@@ -397,6 +397,8 @@ pub struct Services {
     /// `StringID` at `target` once the strings are loaded.
     pub add_string_for_mapping:
         extern "C" fn(crate::newgrf_text_type::GRFStringID, *mut crate::strings_type::StringID),
+    /// `AllocateSound(num)` (`newgrf_sound.cpp`): the first of `num` new entries.
+    pub allocate_sound: extern "C" fn(u32) -> *mut crate::sound_type::SoundEntry,
     /// `badge->grf_prop.SetGRFFile(grffile)` of a badge `GetBadge` returned.
     pub badge_set_grf_file:
         extern "C" fn(*mut crate::newgrf_badge::Badge, *const crate::newgrf::GRFFile),
@@ -438,6 +440,10 @@ pub struct Services {
         *const crate::newgrf::GRFFile,
         crate::strings_type::StringID,
     ),
+    /// `GetNumSounds()` (`newgrf_sound.cpp`).
+    pub get_num_sounds: extern "C" fn() -> u32,
+    /// `GetSound(sound_id)` (`newgrf_sound.cpp`): the entry, or null past the end.
+    pub get_sound: extern "C" fn(u16) -> *mut crate::sound_type::SoundEntry,
     /// `ConvertBooleanCallback` for a non-null file.
     pub grf_boolean_callback: extern "C" fn(*const c_void, u16, u16) -> bool,
     /// `GRFFile::cargo_map` entry of a non-null file.
@@ -526,6 +532,8 @@ pub struct Services {
     pub grf_file_id: extern "C" fn(*const c_void) -> u32,
     /// `GRFFile::filename` of a non-null file, live while the file is.
     pub grf_file_name: extern "C" fn(*const c_void) -> ByteSpan,
+    /// `GRFFile::num_sounds` of a non-null file.
+    pub grf_file_num_sounds: extern "C" fn(*const crate::newgrf::GRFFile) -> u16,
     /// `GRFFile::objectspec[id].get()` of a non-null file, unchecked.
     pub grf_file_objectspec_get:
         extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::objects::ObjectSpec,
@@ -565,12 +573,18 @@ pub struct Services {
     pub grf_file_set_grf_version: extern "C" fn(*mut crate::newgrf::GRFFile, u8),
     /// Store `GRFFile::grfid` of a non-null file.
     pub grf_file_set_grfid: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
+    /// Store `GRFFile::num_sounds` of a non-null file.
+    pub grf_file_set_num_sounds: extern "C" fn(*mut crate::newgrf::GRFFile, u16),
     /// Store `GRFFile::param[index]` of a non-null file.
     pub grf_file_set_param: extern "C" fn(*mut crate::newgrf::GRFFile, usize, u32),
+    /// Store `GRFFile::sound_offset` of a non-null file.
+    pub grf_file_set_sound_offset: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
     /// Store `GRFFile::traininfo_vehicle_pitch` of a non-null file.
     pub grf_file_set_traininfo_vehicle_pitch: extern "C" fn(*mut crate::newgrf::GRFFile, i32),
     /// Store `GRFFile::traininfo_vehicle_width` of a non-null file.
     pub grf_file_set_traininfo_vehicle_width: extern "C" fn(*mut crate::newgrf::GRFFile, u32),
+    /// `GRFFile::sound_offset` of a non-null file.
+    pub grf_file_sound_offset: extern "C" fn(*const crate::newgrf::GRFFile) -> u32,
     /// `GRFFile::stations[id].get()` of a non-null file, unchecked.
     pub grf_file_stations_get:
         extern "C" fn(*const crate::newgrf::GRFFile, usize) -> *mut crate::station_cmd::RailSpec,
@@ -598,6 +612,31 @@ pub struct Services {
     pub grf_price_shift: extern "C" fn(*const c_void, u32) -> i32,
     /// `GetNearbyTileInformation`.
     pub nearby_tile_information: extern "C" fn(u32, bool) -> u32,
+    /// `base[index] = *source`: the native assignment of a whole `SoundEntry`.
+    pub sound_entry_assign: extern "C" fn(
+        *mut crate::sound_type::SoundEntry,
+        usize,
+        *const crate::sound_type::SoundEntry,
+    ),
+    /// Store `base[index].file`.
+    pub sound_entry_set_file: extern "C" fn(
+        *mut crate::sound_type::SoundEntry,
+        usize,
+        *mut crate::sprite_file_type::SpriteFile,
+    ),
+    /// Store `base[index].file_offset`.
+    pub sound_entry_set_file_offset:
+        extern "C" fn(*mut crate::sound_type::SoundEntry, usize, usize),
+    /// Store `base[index].grf_container_ver`.
+    pub sound_entry_set_grf_container_ver:
+        extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
+    /// Store `base[index].priority`.
+    pub sound_entry_set_priority: extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
+    /// Store `base[index].source`.
+    pub sound_entry_set_source:
+        extern "C" fn(*mut crate::sound_type::SoundEntry, usize, crate::sound_type::SoundSource),
+    /// Store `base[index].volume`.
+    pub sound_entry_set_volume: extern "C" fn(*mut crate::sound_type::SoundEntry, usize, u8),
     /// The sprite-group table, `GetRustSpriteGroupServices()`.
     pub sprite_groups: extern "C" fn() -> *const crate::newgrf_spritegroup::Services,
     /// `GetTerrainType`.
@@ -937,6 +976,7 @@ crate::abi::layouts! {
         vehicle_next,
         // NewGRF files and callbacks.
         add_string_for_mapping,
+        allocate_sound,
         badge_set_grf_file,
         badge_set_local_id,
         badge_set_name,
@@ -947,6 +987,8 @@ crate::abi::layouts! {
         get_badge_variable_result,
         get_company_info,
         get_error_message_from_location_callback_result,
+        get_num_sounds,
+        get_sound,
         grf_boolean_callback,
         grf_cargo_map,
         grf_file_airportspec_clear,
@@ -979,6 +1021,7 @@ crate::abi::layouts! {
         grf_file_housespec_size,
         grf_file_id,
         grf_file_name,
+        grf_file_num_sounds,
         grf_file_objectspec_get,
         grf_file_objectspec_size,
         grf_file_param_resize,
@@ -996,9 +1039,12 @@ crate::abi::layouts! {
         grf_file_set_cargo_map,
         grf_file_set_grf_version,
         grf_file_set_grfid,
+        grf_file_set_num_sounds,
         grf_file_set_param,
+        grf_file_set_sound_offset,
         grf_file_set_traininfo_vehicle_pitch,
         grf_file_set_traininfo_vehicle_width,
+        grf_file_sound_offset,
         grf_file_stations_get,
         grf_file_stations_make_unique,
         grf_file_stations_resize,
@@ -1011,6 +1057,13 @@ crate::abi::layouts! {
         grf_parameter,
         grf_price_shift,
         nearby_tile_information,
+        sound_entry_assign,
+        sound_entry_set_file,
+        sound_entry_set_file_offset,
+        sound_entry_set_grf_container_ver,
+        sound_entry_set_priority,
+        sound_entry_set_source,
+        sound_entry_set_volume,
         sprite_groups,
         terrain_type,
         water_feature,
@@ -1215,6 +1268,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         vehicle_next: crate::test_tables::unreachable1,
         // NewGRF files and callbacks.
         add_string_for_mapping: crate::test_tables::unreachable2,
+        allocate_sound: crate::test_tables::unreachable1,
         badge_set_grf_file: crate::test_tables::unreachable2,
         badge_set_local_id: crate::test_tables::unreachable2,
         badge_set_name: crate::test_tables::unreachable2,
@@ -1225,6 +1279,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         get_badge_variable_result: crate::test_tables::unreachable4,
         get_company_info: crate::test_tables::unreachable2,
         get_error_message_from_location_callback_result: crate::test_tables::unreachable6,
+        get_num_sounds: crate::test_tables::unreachable0,
+        get_sound: crate::test_tables::unreachable1,
         grf_boolean_callback: crate::test_tables::unreachable3,
         grf_cargo_map: crate::test_tables::unreachable2,
         grf_file_airportspec_clear: crate::test_tables::unreachable1,
@@ -1257,6 +1313,7 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_housespec_size: crate::test_tables::unreachable1,
         grf_file_id: crate::test_tables::unreachable1,
         grf_file_name: crate::test_tables::unreachable1,
+        grf_file_num_sounds: crate::test_tables::unreachable1,
         grf_file_objectspec_get: crate::test_tables::unreachable2,
         grf_file_objectspec_size: crate::test_tables::unreachable1,
         grf_file_param_resize: crate::test_tables::unreachable2,
@@ -1274,9 +1331,12 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_file_set_cargo_map: crate::test_tables::unreachable3,
         grf_file_set_grf_version: crate::test_tables::unreachable2,
         grf_file_set_grfid: crate::test_tables::unreachable2,
+        grf_file_set_num_sounds: crate::test_tables::unreachable2,
         grf_file_set_param: crate::test_tables::unreachable3,
+        grf_file_set_sound_offset: crate::test_tables::unreachable2,
         grf_file_set_traininfo_vehicle_pitch: crate::test_tables::unreachable2,
         grf_file_set_traininfo_vehicle_width: crate::test_tables::unreachable2,
+        grf_file_sound_offset: crate::test_tables::unreachable1,
         grf_file_stations_get: crate::test_tables::unreachable2,
         grf_file_stations_make_unique: crate::test_tables::unreachable2,
         grf_file_stations_resize: crate::test_tables::unreachable2,
@@ -1289,6 +1349,13 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         grf_parameter: crate::test_tables::unreachable2,
         grf_price_shift: crate::test_tables::unreachable2,
         nearby_tile_information: crate::test_tables::unreachable2,
+        sound_entry_assign: crate::test_tables::unreachable3,
+        sound_entry_set_file: crate::test_tables::unreachable3,
+        sound_entry_set_file_offset: crate::test_tables::unreachable3,
+        sound_entry_set_grf_container_ver: crate::test_tables::unreachable3,
+        sound_entry_set_priority: crate::test_tables::unreachable3,
+        sound_entry_set_source: crate::test_tables::unreachable3,
+        sound_entry_set_volume: crate::test_tables::unreachable3,
         sprite_groups: crate::test_tables::unreachable0,
         terrain_type: crate::test_tables::unreachable1,
         water_feature: crate::test_tables::unreachable1,

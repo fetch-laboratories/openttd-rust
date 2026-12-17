@@ -316,6 +316,7 @@
   "roads-service-refresh",
   "roads-service-retain",
   "roads-yapf-penalties",
+  "saveload-load-errors",
   "script-host-generated",
   "script-host-reload",
   "script-infrastructure-tile",

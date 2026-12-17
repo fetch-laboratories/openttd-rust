@@ -1,18 +1,21 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Save/load codec owner from `saveload.cpp`: codec state, read buffer and memory dumper
-//! cursors, and gamma/array-length encoding, plus native save/load completion results.
+//! cursors, gamma/array-length encoding, member conversion and the traversals over
+//! objects ([`object`]), list-like members ([`containers`]), table headers ([`header`])
+//! and chunks ([`chunks`]), plus native save/load completion results.
 //!
 //! One process-wide [`Codec`] holds the state the original keeps in `_sl`, `_next_offs`,
 //! `ReadBuffer` and `MemoryDumper`. Its [`OpenTTDRustSaveLoadCodec`] head has a C layout
-//! that native `SlReadByte`/`SlWriteByte` and unported codec code access in place.
+//! that native `SlReadByte` and the native chunk handlers access in place.
 //! Saving to memory and loading run under the game-state mutex; the `ottd:savegame`
 //! thread flushes and closes the dumper while the main thread holds `saveinprogress`
 //! and touches no codec state, as in the original.
 //!
 //! Errors never unwind Rust frames. A Rust-detected corruption stores its message and
-//! returns [`SL_STATUS_CORRUPT`]; the native facade then calls `SlErrorCorrupt`. A native
-//! filter exception is caught by its named native frame, which keeps the exception and
-//! returns failure; Rust returns [`SL_STATUS_NATIVE`] and the facade rethrows it.
+//! returns [`SL_STATUS_CORRUPT`]; the native facade then calls `SlErrorCorrupt`. An
+//! exception of a native filter, chunk or object handler, or container or table
+//! operation is caught by its named native frame, which keeps the exception and returns
+//! failure; Rust returns [`SL_STATUS_NATIVE`] and the facade rethrows it.
 //! `SlError` may reenter the codec through `SlNullPointers` from either point, so no
 //! borrow of the codec is held across a native call.
 
@@ -30,6 +33,15 @@ use crate::game_state::GameState;
 use crate::services_assert::{native_assert, native_check};
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use std::ffi::c_void;
+
+pub(crate) mod chunks;
+pub(crate) mod containers;
+pub(crate) mod descriptor;
+pub(crate) mod header;
+pub(crate) mod object;
+
+use chunks::{Chunk, ChunkHandler};
+use descriptor::{CompatDescriptor, CompatTable, Descriptor, Table};
 
 /// `SaveOrLoadResult` in `saveload.h`.
 #[repr(transparent)]
@@ -80,22 +92,68 @@ impl NeedLength {
     const NL_CALCLENGTH: Self = Self(2);
 }
 
-/// `ChunkType` in `saveload.h`; `SaveLoadParams::block_mode` holds one as a `uint8_t`.
+/// `ChunkType` in `saveload.h`: the type of a chunk. `SaveLoadParams::block_mode` holds one
+/// as a `uint8_t`.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct ChunkType(u8);
+pub struct ChunkType(u8);
 impl ChunkType {
     const CH_RIFF: Self = Self(0);
     const CH_ARRAY: Self = Self(1);
     const CH_SPARSE_ARRAY: Self = Self(2);
     const CH_TABLE: Self = Self(3);
     const CH_SPARSE_TABLE: Self = Self(4);
+    /// All `ChunkType` values have to be within this mask.
+    const CH_TYPE_MASK: u8 = 0xf;
+    /// Chunk is never saved.
+    const CH_READONLY: Self = Self(0x10);
+
+    /// `CH_TABLE` or `CH_SPARSE_TABLE`: a chunk whose data starts with a table header.
+    fn is_table(self) -> bool {
+        self == Self::CH_TABLE || self == Self::CH_SPARSE_TABLE
+    }
+}
+
+/// `SaveLoadType` in `saveload.h`: type of data saved.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SaveLoadType(u8);
+impl SaveLoadType {
+    /// Save/load a variable.
+    const SL_VAR: Self = Self(0);
+    /// Save/load a reference.
+    const SL_REF: Self = Self(1);
+    /// Save/load a struct.
+    const SL_STRUCT: Self = Self(2);
+    /// Save/load a `std::string`.
+    const SL_STDSTR: Self = Self(4);
+    /// Save/load a fixed-size array of `SL_VAR` elements.
+    const SL_ARR: Self = Self(5);
+    /// Save/load a deque of `SL_VAR` elements.
+    const SL_DEQUE: Self = Self(6);
+    /// Save/load a vector of `SL_VAR` elements.
+    const SL_VECTOR: Self = Self(7);
+    /// Save/load a list of `SL_REF` elements.
+    const SL_REFLIST: Self = Self(8);
+    /// Save/load a list of structs.
+    const SL_STRUCTLIST: Self = Self(9);
+    /// Save (but not load) a byte.
+    const SL_SAVEBYTE: Self = Self(10);
+    /// Save null-bytes and load to nowhere.
+    const SL_NULL: Self = Self(11);
+    /// Save/load a vector of `SL_REF` elements.
+    const SL_REFVECTOR: Self = Self(12);
+
+    /// `SL_STRUCT` or `SL_STRUCTLIST`: an entry with a handler and a sub-table.
+    fn is_struct(self) -> bool {
+        self == Self::SL_STRUCT || self == Self::SL_STRUCTLIST
+    }
 }
 
 /// `SaveLoadVersion` in `saveload.h`, with the versions the codec tests.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct SaveLoadVersion(u16);
+pub struct SaveLoadVersion(u16);
 impl SaveLoadVersion {
     /// 4.0     1
     /// 4.1   122 0.3.3, 0.3.4
@@ -114,6 +172,9 @@ impl SaveLoadVersion {
     const SLV_ENCODED_STRING_FORMAT: Self = Self(350);
     /// 353  PR#14049 Fix encoding of negative parameters.
     const SLV_FIX_SCC_ENCODED_NEGATIVE: Self = Self(353);
+    /// Current savegame version of `OpenTTD`: `SAVEGAME_VERSION` in `saveload.cpp`, one below
+    /// `SL_MAX_VERSION` (363).
+    const SAVEGAME_VERSION: Self = Self(362);
 }
 
 /// `SLRefType` in `saveload.h`. `SlSaveLoadRef` narrows its `VarType` to this byte.
@@ -173,6 +234,13 @@ impl VarTypes {
     /// `StringID` offset into strings-array.
     const SLE_FILE_STRINGID: Self = Self(9);
     const SLE_FILE_STRING: Self = Self(10);
+    const SLE_FILE_STRUCT: Self = Self(11);
+    /* 4 more possible file-primitives */
+
+    /// Mask to get the file-type (and not any flags).
+    const SLE_FILE_TYPE_MASK: Self = Self(0xf);
+    /// Bit stored in savegame to indicate field has a length field for each entry.
+    const SLE_FILE_HAS_LENGTH_FIELD: Self = Self(1 << 4);
 
     /* 4 bits allocated a maximum of 16 types for NumberType */
     const SLE_VAR_BL: Self = Self(0 << 4);
@@ -203,6 +271,10 @@ impl VarTypes {
     const SLE_INT32: Self = Self::SLE_FILE_I32.or(Self::SLE_VAR_I32);
     const SLE_UINT32: Self = Self::SLE_FILE_U32.or(Self::SLE_VAR_U32);
     const SLE_STRINGID: Self = Self::SLE_FILE_STRINGID.or(Self::SLE_VAR_U32);
+    const SLE_STRING: Self = Self::SLE_FILE_STRING.or(Self::SLE_VAR_STR);
+
+    /* Shortcut values */
+    const SLE_STR: Self = Self::SLE_STRING;
 
     /* 8 bits allocated for a maximum of 8 flags.
      * Flags directing saving/loading of a variable */
@@ -270,8 +342,8 @@ pub struct OpenTTDRustSaveLoadCodec {
     pub array_index: i32,
     /// `_sl.last_array_index`: in the case of an array, the last position.
     pub last_array_index: i32,
-    /// `&_sl_version`, set once by native code.
-    pub version: *const u16,
+    /// `&_sl_version`, set once by native code; `SlNullPointers` writes it.
+    pub version: *mut u16,
     /// `&_sl_minor_version`, set once by native code.
     pub minor_version: *const u8,
     /// `_sl.action`: are we doing a save or a load atm.
@@ -350,6 +422,65 @@ pub struct OpenTTDSaveLoadServices {
     ) -> bool,
     /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
     pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
+
+    /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */
+    pub chunk_fix_pointers: extern "C" fn(ch: *const ChunkHandler) -> bool,
+    pub chunk_load: extern "C" fn(ch: *const ChunkHandler) -> bool,
+    pub chunk_load_check: extern "C" fn(ch: *const ChunkHandler, len: usize) -> bool,
+    pub chunk_save: extern "C" fn(ch: *const ChunkHandler) -> bool,
+
+    /* The containers `SlStorageHelper` reaches, and the strides of the descriptor tables
+     * with the offsets of their `name` members. */
+    pub compat_name: usize,
+    pub compat_stride: usize,
+    pub containers: *const containers::Containers,
+    pub descriptor_name: usize,
+    pub descriptor_stride: usize,
+
+    /* `SaveLoadHandler` frames on `sld->handler`; false when the virtual threw. */
+    pub handler_compat_description:
+        extern "C" fn(sld: *const Descriptor, table: *mut CompatTable) -> bool,
+    pub handler_description: extern "C" fn(sld: *const Descriptor, table: *mut Table) -> bool,
+    pub handler_fix_pointers: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
+    pub handler_load: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
+    pub handler_load_check: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
+    pub handler_save: extern "C" fn(sld: *const Descriptor, object: *mut c_void) -> bool,
+
+    /* A table header's result, a native `std::vector<SaveLoad>`: an append is false when it
+     * threw. */
+    /// `push_back(*sld)`.
+    pub header_append: extern "C" fn(saveloads: *mut c_void, sld: *const Descriptor) -> bool,
+    /// `emplace_back("", SL_NULL, conv, length, version_from, version_to, nullptr, 0,
+    /// nullptr)`.
+    pub header_append_null: extern "C" fn(
+        saveloads: *mut c_void,
+        conv: VarType,
+        length: u16,
+        version_from: SaveLoadVersion,
+        version_to: SaveLoadVersion,
+    ) -> bool,
+    /// `emplace_back(std::move(*key), cmd, conv, 1, SL_MIN_VERSION, SL_MAX_VERSION, nullptr,
+    /// 0, handler)`, where `handler` is a new `SlSkipHandler` when `skip_handler` is 1 and
+    /// null otherwise.
+    pub header_append_unknown: extern "C" fn(
+        saveloads: *mut c_void,
+        key: *mut c_void,
+        cmd: SaveLoadType,
+        conv: VarType,
+        skip_handler: u8,
+    ) -> bool,
+    /// The span of the vector's elements.
+    pub header_items: extern "C" fn(saveloads: *mut c_void, table: *mut Table),
+    /// A local empty vector, which `build(context, &vector)` fills and, when it returns
+    /// `SL_STATUS_OK`, is moved into `sld->handler->load_description`; returns its status.
+    pub header_sub_table: extern "C" fn(
+        sld: *const Descriptor,
+        build: extern "C" fn(
+            context: *mut c_void,
+            saveloads: *mut c_void,
+        ) -> OpenTTDRustSaveLoadStatus,
+        context: *mut c_void,
+    ) -> OpenTTDRustSaveLoadStatus,
 }
 
 struct Codec {
@@ -363,7 +494,7 @@ struct Codec {
     /// `MemoryDumper::blocks`.
     blocks: Vec<Box<[u8]>>,
     /// Message of the last corruption the codec detected.
-    error: String,
+    error: Vec<u8>,
 }
 
 static CODEC: GameState<Codec> = GameState::new(Codec {
@@ -376,7 +507,7 @@ static CODEC: GameState<Codec> = GameState::new(Codec {
         next_offs: 0,
         array_index: 0,
         last_array_index: 0,
-        version: std::ptr::null(),
+        version: std::ptr::null_mut(),
         minor_version: std::ptr::null(),
         action: 0,
         need_length: NeedLength::NL_NONE.0,
@@ -387,7 +518,7 @@ static CODEC: GameState<Codec> = GameState::new(Codec {
     read_filter: std::ptr::null_mut(),
     read: 0,
     blocks: Vec::new(),
-    error: String::new(),
+    error: Vec::new(),
 });
 
 /// Run `f` on the codec. The borrow ends before `f` returns; never call native code in `f`.
@@ -416,7 +547,18 @@ fn block_mode() -> ChunkType {
     ChunkType(shared(|s| s.block_mode))
 }
 
-fn corrupt(message: String) -> OpenTTDRustSaveLoadStatus {
+/// A native frame's result: false when the native operation threw and its frame kept the
+/// exception.
+fn native(completed: bool) -> Status {
+    if completed {
+        Ok(())
+    } else {
+        Err(SL_STATUS_NATIVE)
+    }
+}
+
+fn corrupt(message: impl Into<Vec<u8>>) -> OpenTTDRustSaveLoadStatus {
+    let message = message.into();
     codec(|c| c.error = message);
     SL_STATUS_CORRUPT
 }
@@ -550,6 +692,13 @@ fn version_before_minor(major: SaveLoadVersion, minor: u8) -> bool {
         let version = SaveLoadVersion(*version);
         version < major || (minor > 0 && version == major && *minor_version < minor)
     }
+}
+
+/// `_sl_version = version`.
+fn set_version(version: SaveLoadVersion) {
+    let pointer = shared(|s| s.version);
+    // SAFETY: Native code points the codec at `_sl_version` before any save or load.
+    unsafe { *pointer = version.0 };
 }
 
 /// `_sl_version`.
@@ -895,10 +1044,9 @@ fn copy_bytes(services: &OpenTTDSaveLoadServices, ptr: *mut u8, length: usize) -
 /// `ReadValue`: a signed-long version of the value of a setting. `conv` can be a non-clean
 /// type, e.g. one with other flags, because it is parsed.
 ///
-/// # Safety
-/// `ptr` points to a value of the memory type of `conv`.
-unsafe fn read_value(services: &OpenTTDSaveLoadServices, ptr: *const c_void, conv: VarType) -> i64 {
-    // SAFETY: The caller's contract.
+/// The game passes a `ptr` that points to a value of the memory type of `conv`.
+fn read_value(services: &OpenTTDSaveLoadServices, ptr: *const c_void, conv: VarType) -> i64 {
+    // SAFETY: The pointer the game passes, as documented above.
     unsafe {
         match mem_type(conv) {
             VarTypes::SLE_VAR_BL => i64::from(ptr.cast::<u8>().read_unaligned() != 0),
@@ -919,15 +1067,14 @@ unsafe fn read_value(services: &OpenTTDSaveLoadServices, ptr: *const c_void, con
 /// `WriteValue`: write the value of a setting. `conv` can be a non-clean type, e.g. with
 /// other flags; it is parsed upon read.
 ///
-/// # Safety
-/// `ptr` points to a value of the memory type of `conv`.
-unsafe fn write_value(
+/// The game passes a `ptr` that points to a value of the memory type of `conv`.
+fn write_value(
     services: &OpenTTDSaveLoadServices,
     ptr: *mut c_void,
     conv: VarType,
     val: i64,
 ) -> Status {
-    // SAFETY: The caller's contract.
+    // SAFETY: The pointer the game passes, as documented above.
     unsafe {
         match mem_type(conv) {
             VarTypes::SLE_VAR_BL => ptr.cast::<bool>().write_unaligned(val != 0),
@@ -955,17 +1102,11 @@ unsafe fn write_value(
 /// of saving, read in the actual value from the struct and then write them to file, endian
 /// safely. Loading a value goes exactly the opposite way.
 ///
-/// # Safety
-/// `ptr` points to a value of the memory type of `conv`.
-unsafe fn save_load_conv(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    conv: VarType,
-) -> Status {
+/// The game passes a `ptr` that points to a value of the memory type of `conv`.
+fn save_load_conv(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarType) -> Status {
     match action() {
         SaveLoadAction::SLA_SAVE => {
-            // SAFETY: The caller's contract.
-            let x = unsafe { read_value(services, ptr, conv) };
+            let x = read_value(services, ptr, conv);
             // Write the value to the file and check if its value is in the desired range.
             match file_type(conv) {
                 VarTypes::SLE_FILE_I8 => {
@@ -1005,8 +1146,7 @@ unsafe fn save_load_conv(
                 _ => not_reached(services),
             };
             // Write the value to the struct. These ARE endian safe.
-            // SAFETY: The caller's contract.
-            unsafe { write_value(services, ptr, conv, x) }?;
+            write_value(services, ptr, conv, x)?;
         }
         SaveLoadAction::SLA_PTRS | SaveLoadAction::SLA_NULL => {}
         _ => not_reached(services),
@@ -1155,9 +1295,8 @@ fn calc_array_len(
 
 /// `SlArray`: save/load the length of the array followed by the array of `SL_VAR` elements.
 ///
-/// # Safety
-/// As [`copy_internal`].
-unsafe fn array(
+/// The game passes an `object` that holds `length` values of the memory type of `conv`.
+fn array(
     services: &OpenTTDSaveLoadServices,
     object: *mut c_void,
     mut length: usize,
@@ -1166,7 +1305,7 @@ unsafe fn array(
     match action() {
         SaveLoadAction::SLA_SAVE => {
             write_simple_gamma(length);
-            // SAFETY: The caller's contract.
+            // SAFETY: The pointer the game passes, as documented above.
             unsafe { copy_internal(services, object, length, conv) }
         }
         SaveLoadAction::SLA_LOAD_CHECK | SaveLoadAction::SLA_LOAD => {
@@ -1180,7 +1319,7 @@ unsafe fn array(
                     return Err(corrupt("Fixed-length array is of wrong length".to_owned()));
                 }
             }
-            // SAFETY: The caller's contract.
+            // SAFETY: The pointer the game passes, as documented above.
             unsafe { copy_internal(services, object, length, conv) }
         }
         SaveLoadAction::SLA_PTRS | SaveLoadAction::SLA_NULL => Ok(()),
@@ -1295,19 +1434,15 @@ fn int_to_reference(
 
 /// `SlSaveLoadRef`: handle conversion for references.
 ///
-/// # Safety
-/// `ptr` points to a pointer field that holds an index between load and pointer fixing.
-unsafe fn save_load_ref(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    conv: VarType,
-) -> Status {
+/// The game passes a `ptr` that points to a pointer field, which holds an index between load
+/// and pointer fixing.
+fn save_load_ref(services: &OpenTTDSaveLoadServices, ptr: *mut c_void, conv: VarType) -> Status {
     let ptr = ptr.cast::<*mut c_void>();
     // `(SLRefType)conv` narrows to the enum's byte.
     let rt = SLRefType(conv as u8);
     match action() {
         SaveLoadAction::SLA_SAVE => {
-            // SAFETY: The caller's contract.
+            // SAFETY: The pointer the game passes, as documented above.
             let obj = unsafe { ptr.read_unaligned() };
             write_uint32(reference_to_int(services, obj, rt) as u32);
         }
@@ -1317,17 +1452,17 @@ unsafe fn save_load_ref(
             } else {
                 read_uint32(services)? as usize
             };
-            // SAFETY: The caller's contract; size_t and pointers have the same size.
+            // SAFETY: The pointer the game passes, as documented above; size_t and pointers have the same size.
             unsafe { ptr.cast::<usize>().write_unaligned(index) };
         }
         SaveLoadAction::SLA_PTRS => {
-            // SAFETY: The caller's contract.
+            // SAFETY: The pointer the game passes, as documented above.
             let index = unsafe { ptr.cast::<usize>().read_unaligned() };
             let obj = int_to_reference(services, index, rt)?;
-            // SAFETY: The caller's contract.
+            // SAFETY: The pointer the game passes, as documented above.
             unsafe { ptr.write_unaligned(obj) };
         }
-        // SAFETY: The caller's contract.
+        // SAFETY: The pointer the game passes, as documented above.
         SaveLoadAction::SLA_NULL => unsafe { ptr.write_unaligned(std::ptr::null_mut()) },
         _ => not_reached(services),
     }
@@ -1340,6 +1475,39 @@ fn calc_std_string_len(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -
     let mut len = 0;
     (unsafe { &*services.shared }.string_data)(ptr, &raw mut len);
     len + gamma_length(len) as usize
+}
+
+/// The bytes of the `std::string` at `ptr`, live until a native call changes the string.
+///
+/// # Safety
+/// The caller ends the borrow before any native call.
+unsafe fn string_view<'a>(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> &'a [u8] {
+    let mut len = 0;
+    let data = (unsafe { &*services.shared }.string_data)(ptr, &raw mut len);
+    // SAFETY: `string_data` returns the string's live bytes; the caller's contract.
+    unsafe { crate::utf8::borrow(data, len) }
+}
+
+/// A copy of the bytes of the `std::string` at `ptr`, as a `std::map` key copies them.
+fn string_bytes(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> Vec<u8> {
+    // SAFETY: The bytes are copied before any native call.
+    unsafe { string_view(services, ptr) }.to_vec()
+}
+
+/// `size()` of the `std::string` at `ptr`.
+fn string_len(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> usize {
+    // SAFETY: Only the length is read.
+    unsafe { string_view(services, ptr) }.len()
+}
+
+/// `map.find(*ptr)`: the entry `map` keys by the bytes of the `std::string` at `ptr`.
+fn find_string<'m, V>(
+    services: &OpenTTDSaveLoadServices,
+    map: &'m std::collections::BTreeMap<Vec<u8>, V>,
+    ptr: *const c_void,
+) -> Option<&'m V> {
+    // SAFETY: The bytes are only compared with the map's keys, before any native call.
+    map.get(unsafe { string_view(services, ptr) })
 }
 
 /// `SlReadString`: read the given amount of bytes from the buffer into the string.
@@ -1580,12 +1748,6 @@ pub extern "C" fn openttd_rust_saveload_fill(
     status(fill(services))
 }
 
-/// `ReadBuffer::GetSize`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_read_size() -> usize {
-    read_size()
-}
-
 /// `std::make_unique<MemoryDumper>()`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_dumper_open() {
@@ -1598,12 +1760,6 @@ pub extern "C" fn openttd_rust_saveload_dumper_close() {
     dumper_close();
 }
 
-/// `MemoryDumper::WriteByte`'s new block, for native `SlWriteByte` at a full block.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_grow() {
-    grow();
-}
-
 /// `MemoryDumper::Flush` into the native `SaveFilter` `writer`.
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_saveload_flush(
@@ -1611,33 +1767,6 @@ pub extern "C" fn openttd_rust_saveload_flush(
     writer: *mut c_void,
 ) -> OpenTTDRustSaveLoadStatus {
     status(flush(services, writer))
-}
-
-/// `SlReadSimpleGamma`, also `SlReadSparseIndex` and `SlReadArrayLength`.
-///
-/// # Safety
-/// `value` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_read_gamma(
-    services: &OpenTTDSaveLoadServices,
-    value: *mut u32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(read_simple_gamma(services).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *value = v }
-    }))
-}
-
-/// `SlWriteSimpleGamma`, also `SlWriteSparseIndex` and `SlWriteArrayLength`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_write_gamma(i: usize) {
-    write_simple_gamma(i);
-}
-
-/// `SlGetGammaLength`, also `SlGetArrayLength`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_gamma_length(i: usize) -> u32 {
-    gamma_length(i)
 }
 
 /// `SlIterateArray`.
@@ -1672,42 +1801,6 @@ pub extern "C" fn openttd_rust_saveload_set_length(
     set_length(services, length);
 }
 
-/// `SlReadUint16`.
-///
-/// # Safety
-/// `value` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_read_uint16(
-    services: &OpenTTDSaveLoadServices,
-    value: *mut u16,
-) -> OpenTTDRustSaveLoadStatus {
-    status(read_uint16(services).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *value = v }
-    }))
-}
-
-/// `SlReadUint32`.
-///
-/// # Safety
-/// `value` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_read_uint32(
-    services: &OpenTTDSaveLoadServices,
-    value: *mut u32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(read_uint32(services).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *value = v }
-    }))
-}
-
-/// `SlWriteUint32`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_write_uint32(v: u32) {
-    write_uint32(v);
-}
-
 /// `ReadValue`.
 ///
 /// # Safety
@@ -1718,8 +1811,7 @@ pub unsafe extern "C" fn openttd_rust_saveload_read_value(
     ptr: *const c_void,
     conv: u32,
 ) -> i64 {
-    // SAFETY: The caller's contract.
-    unsafe { read_value(services, ptr, conv) }
+    read_value(services, ptr, conv)
 }
 
 /// `WriteValue`.
@@ -1733,38 +1825,7 @@ pub unsafe extern "C" fn openttd_rust_saveload_write_value(
     conv: u32,
     val: i64,
 ) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(unsafe { write_value(services, ptr, conv, val) })
-}
-
-/// `SlSaveLoadConv`.
-///
-/// # Safety
-/// `ptr` points to a value of the memory type of `conv`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_conv(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    conv: u32,
-) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(unsafe { save_load_conv(services, ptr, conv) })
-}
-
-/// `SlCalcConvFileLen`.
-///
-/// # Safety
-/// `length` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_conv_file_len(
-    services: &OpenTTDSaveLoadServices,
-    conv: u32,
-    length: *mut u8,
-) -> OpenTTDRustSaveLoadStatus {
-    status(calc_conv_file_len(services, conv).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *length = v }
-    }))
+    status(write_value(services, ptr, conv, val))
 }
 
 /// `SlCopy`.
@@ -1780,83 +1841,6 @@ pub unsafe extern "C" fn openttd_rust_saveload_copy(
 ) -> OpenTTDRustSaveLoadStatus {
     // SAFETY: The caller's contract.
     status(unsafe { copy(services, object, length, conv) })
-}
-
-/// `SlArray`.
-///
-/// # Safety
-/// `object` holds `length` values of the memory type of `conv`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_array(
-    services: &OpenTTDSaveLoadServices,
-    object: *mut c_void,
-    length: usize,
-    conv: u32,
-) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(unsafe { array(services, object, length, conv) })
-}
-
-/// `SlCalcArrayLen`.
-///
-/// # Safety
-/// `length` is writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_array_len(
-    services: &OpenTTDSaveLoadServices,
-    elements: usize,
-    conv: u32,
-    length: *mut usize,
-) -> OpenTTDRustSaveLoadStatus {
-    status(calc_array_len(services, elements, conv).map(|v| {
-        // SAFETY: The caller's contract.
-        unsafe { *length = v }
-    }))
-}
-
-/// `SlSaveLoadRef`.
-///
-/// # Safety
-/// `ptr` points to a reference field.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_ref(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    conv: u32,
-) -> OpenTTDRustSaveLoadStatus {
-    // SAFETY: The caller's contract.
-    status(unsafe { save_load_ref(services, ptr, conv) })
-}
-
-/// `SlCalcRefLen`.
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_saveload_ref_len() -> usize {
-    calc_ref_len()
-}
-
-/// `SlStdString`.
-///
-/// # Safety
-/// `ptr` points to a `std::string`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_std_string(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *mut c_void,
-    conv: u32,
-) -> OpenTTDRustSaveLoadStatus {
-    status(std_string(services, ptr, conv))
-}
-
-/// `SlCalcStdStringLen`.
-///
-/// # Safety
-/// `ptr` points to a `std::string`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_saveload_std_string_len(
-    services: &OpenTTDSaveLoadServices,
-    ptr: *const c_void,
-) -> usize {
-    calc_std_string_len(services, ptr)
 }
 
 /// `SlReadString`.
@@ -1913,6 +1897,185 @@ pub extern "C" fn openttd_rust_saveload_autolength(
     status(autolength(services, proc_, arg))
 }
 
+/// `SlObject`: save, load or fix `object` with its table.
+///
+/// # Safety
+/// `data` holds `count` live descriptors at the published stride, and `object` is the object
+/// they describe (null for globals).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_object(
+    services: &OpenTTDSaveLoadServices,
+    object: *mut c_void,
+    data: *const Descriptor,
+    count: usize,
+) -> OpenTTDRustSaveLoadStatus {
+    status(object::object(services, object, Table { data, count }))
+}
+
+/// `SlTableHeader`: when loading, `saveloads` (a `std::vector<SaveLoad>`) receives the table
+/// to load with; `key` is a `std::string` the field names are read into.
+///
+/// # Safety
+/// `data` holds `count` live descriptors at the published stride; `saveloads` and `key` are
+/// live native objects of those types.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_table_header(
+    services: &OpenTTDSaveLoadServices,
+    data: *const Descriptor,
+    count: usize,
+    saveloads: *mut c_void,
+    key: *mut c_void,
+) -> OpenTTDRustSaveLoadStatus {
+    status(header::table_header(
+        services,
+        Table { data, count },
+        saveloads,
+        key,
+    ))
+}
+
+/// `SlCompatTableHeader`, with the results of [`openttd_rust_saveload_table_header`].
+///
+/// # Safety
+/// As [`openttd_rust_saveload_table_header`]; `compat` holds `compat_count` live compat
+/// descriptors at the published stride.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_compat_table_header(
+    services: &OpenTTDSaveLoadServices,
+    data: *const Descriptor,
+    count: usize,
+    compat: *const CompatDescriptor,
+    compat_count: usize,
+    saveloads: *mut c_void,
+    key: *mut c_void,
+) -> OpenTTDRustSaveLoadStatus {
+    status(header::compat_table_header(
+        services,
+        Table { data, count },
+        CompatTable {
+            data: compat,
+            count: compat_count,
+        },
+        saveloads,
+        key,
+    ))
+}
+
+/// The registry of `count` chunk records at `chunks`.
+///
+/// # Safety
+/// `chunks` holds `count` records that live, unchanged, for the process (`ChunkHandlers()`).
+unsafe fn registry<'a>(chunks: *const Chunk, count: usize) -> &'a [Chunk] {
+    // SAFETY: The caller's contract.
+    unsafe { std::slice::from_raw_parts(chunks, count) }
+}
+
+/// `SlSaveChunks`.
+///
+/// # Safety
+/// `chunks` holds the `count` records of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_save_chunks(
+    services: &OpenTTDSaveLoadServices,
+    chunks: *const Chunk,
+    count: usize,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::save_chunks(services, unsafe {
+        registry(chunks, count)
+    }))
+}
+
+/// `SlLoadChunks`.
+///
+/// # Safety
+/// `chunks` holds the `count` records of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_load_chunks(
+    services: &OpenTTDSaveLoadServices,
+    chunks: *const Chunk,
+    count: usize,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::load_chunks(services, unsafe {
+        registry(chunks, count)
+    }))
+}
+
+/// `SlLoadCheckChunks`.
+///
+/// # Safety
+/// `chunks` holds the `count` records of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_load_check_chunks(
+    services: &OpenTTDSaveLoadServices,
+    chunks: *const Chunk,
+    count: usize,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::load_check_chunks(services, unsafe {
+        registry(chunks, count)
+    }))
+}
+
+/// `SlFixPointers`.
+///
+/// # Safety
+/// `chunks` holds the `count` records of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_fix_pointers(
+    services: &OpenTTDSaveLoadServices,
+    chunks: *const Chunk,
+    count: usize,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::fix_pointers(services, unsafe {
+        registry(chunks, count)
+    }))
+}
+
+/// `SlNullPointers`.
+///
+/// # Safety
+/// `chunks` holds the `count` records of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_null_pointers(
+    services: &OpenTTDSaveLoadServices,
+    chunks: *const Chunk,
+    count: usize,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::null_pointers(services, unsafe {
+        registry(chunks, count)
+    }))
+}
+
+/// `SlLoadChunk` on one registered chunk, for the native chunk probes alone.
+///
+/// # Safety
+/// `chunk` is a record of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_load_chunk(
+    services: &OpenTTDSaveLoadServices,
+    chunk: *const Chunk,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::load_chunk(services, unsafe { &*chunk }))
+}
+
+/// `SlSaveChunk` on one registered chunk, for the native chunk probes alone.
+///
+/// # Safety
+/// `chunk` is a record of the registry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_saveload_save_chunk(
+    services: &OpenTTDSaveLoadServices,
+    chunk: *const Chunk,
+) -> OpenTTDRustSaveLoadStatus {
+    // SAFETY: The caller's contract.
+    status(chunks::save_chunk(services, unsafe { &*chunk }))
+}
+
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDRustSaveLoadCodec" ["probe"] => OpenTTDRustSaveLoadCodec {
@@ -1962,6 +2125,26 @@ crate::abi::layouts! {
         string_resize,
         apply_encoded,
         autolength,
+        chunk_fix_pointers,
+        chunk_load,
+        chunk_load_check,
+        chunk_save,
+        compat_name,
+        compat_stride,
+        containers,
+        descriptor_name,
+        descriptor_stride,
+        handler_compat_description,
+        handler_description,
+        handler_fix_pointers,
+        handler_load,
+        handler_load_check,
+        handler_save,
+        header_append,
+        header_append_null,
+        header_append_unknown,
+        header_items,
+        header_sub_table,
     };
 }
 
@@ -2005,6 +2188,52 @@ mod tests {
     extern "C" fn unused_autolength(_: *const c_void, _: i32) -> bool {
         unreachable!("unused service")
     }
+    extern "C" fn unused_chunk(_: *const ChunkHandler) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_chunk_len(_: *const ChunkHandler, _: usize) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_compat(_: *const Descriptor, _: *mut CompatTable) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_description(_: *const Descriptor, _: *mut Table) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_handler(_: *const Descriptor, _: *mut c_void) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_append(_: *mut c_void, _: *const Descriptor) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_append_null(
+        _: *mut c_void,
+        _: VarType,
+        _: u16,
+        _: SaveLoadVersion,
+        _: SaveLoadVersion,
+    ) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_append_unknown(
+        _: *mut c_void,
+        _: *mut c_void,
+        _: SaveLoadType,
+        _: VarType,
+        _: u8,
+    ) -> bool {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_items(_: *mut c_void, _: *mut Table) {
+        unreachable!("unused service")
+    }
+    extern "C" fn unused_sub_table(
+        _: *const Descriptor,
+        _: extern "C" fn(*mut c_void, *mut c_void) -> OpenTTDRustSaveLoadStatus,
+        _: *mut c_void,
+    ) -> OpenTTDRustSaveLoadStatus {
+        unreachable!("unused service")
+    }
 
     const SERVICES: OpenTTDSaveLoadServices = OpenTTDSaveLoadServices {
         shared: std::ptr::null(),
@@ -2037,6 +2266,26 @@ mod tests {
         string_resize: unused_resize,
         apply_encoded: unused_apply,
         autolength: unused_autolength,
+        chunk_fix_pointers: unused_chunk,
+        chunk_load: unused_chunk,
+        chunk_load_check: unused_chunk_len,
+        chunk_save: unused_chunk,
+        compat_name: 0,
+        compat_stride: 0,
+        containers: std::ptr::null(),
+        descriptor_name: 0,
+        descriptor_stride: 0,
+        handler_compat_description: unused_compat,
+        handler_description: unused_description,
+        handler_fix_pointers: unused_handler,
+        handler_load: unused_handler,
+        handler_load_check: unused_handler,
+        handler_save: unused_handler,
+        header_append: unused_append,
+        header_append_null: unused_append_null,
+        header_append_unknown: unused_append_unknown,
+        header_items: unused_items,
+        header_sub_table: unused_sub_table,
     };
 
     /// Decode `bytes` from an in-place read buffer; returns the value and the bytes read.
@@ -2114,7 +2363,10 @@ mod tests {
         for prefix in [0xF8, 0xFF] {
             let (decoded, used) = read_gamma(&mut [prefix, 0, 0, 0, 0]);
             assert_eq!((decoded, used), (Err(SL_STATUS_CORRUPT), 1));
-            assert_eq!(codec(|c| std::mem::take(&mut c.error)), "Unsupported gamma");
+            assert_eq!(
+                codec(|c| std::mem::take(&mut c.error)),
+                b"Unsupported gamma"
+            );
         }
     }
 
@@ -2164,14 +2416,12 @@ mod tests {
         );
         // SAFETY: SLE_VAR_NAME delegates to the failing native frame without dereferencing ptr.
         assert_eq!(
-            unsafe {
-                write_value(
-                    &services,
-                    std::ptr::null_mut(),
-                    VarType::from(VarTypes::SLE_VAR_NAME),
-                    0,
-                )
-            },
+            write_value(
+                &services,
+                std::ptr::null_mut(),
+                VarType::from(VarTypes::SLE_VAR_NAME),
+                0,
+            ),
             Err(SL_STATUS_NATIVE)
         );
         assert_eq!(
@@ -2191,5 +2441,70 @@ mod tests {
             Err(SL_STATUS_NATIVE)
         );
         assert_eq!(&text, b"x");
+    }
+
+    /// `SlLoadChunk` on a table chunk whose data starts with the array terminator, read
+    /// from an in-place buffer: its status and the corruption message.
+    fn load_table_without_header() -> (Status, Vec<u8>) {
+        let mut bytes = [ChunkType::CH_TABLE.0, 0];
+        let start = bytes.as_mut_ptr();
+        shared(|s| {
+            s.read_cursor = start;
+            // SAFETY: One past the end of `bytes`.
+            s.read_end = unsafe { start.add(bytes.len()) };
+            s.next_offs = 0;
+        });
+        let chunk = Chunk {
+            id: u32::from_be_bytes(*b"SIGN"),
+            r#type: ChunkType::CH_TABLE,
+            handler: std::ptr::null(),
+        };
+        let result = chunks::load_chunk(&SERVICES, &chunk);
+        shared(|s| (s.read_cursor, s.read_end) = (std::ptr::null_mut(), std::ptr::null_mut()));
+        (result, codec(|c| std::mem::take(&mut c.error)))
+    }
+
+    /// Where the native build does not assert, `SlIterateArray` returns the terminator and
+    /// `SlLoadChunk` rejects the chunk, as the original does with `NDEBUG`.
+    #[test]
+    fn table_chunk_without_header_is_corrupt_without_assertions() {
+        extern "C" fn fails(_: *const u8, _: usize, _: *const u8, _: usize, _: u32) {
+            panic!("an assertion was evaluated and failed");
+        }
+        if crate::services_assert::isolate_test_check(
+            "saveload::tests::table_chunk_without_header_is_corrupt_without_assertions",
+            fails,
+        ) {
+            return;
+        }
+        crate::services_assert::bind_test_table(crate::test_tables::SHARED.not_reached, false);
+        assert_eq!(
+            load_table_without_header(),
+            (
+                Err(SL_STATUS_CORRUPT),
+                b"Table chunk without header".to_vec()
+            )
+        );
+    }
+
+    /// Where the native build asserts, the same chunk fails `SlIterateArray`'s assertion on
+    /// the expected table header; a policy that continues then rejects the chunk.
+    #[test]
+    fn table_chunk_without_header_fails_the_header_assertion() {
+        if crate::services_assert::isolate_test_record(
+            "saveload::tests::table_chunk_without_header_fails_the_header_assertion",
+        ) {
+            return;
+        }
+        assert_eq!(
+            load_table_without_header(),
+            (
+                Err(SL_STATUS_CORRUPT),
+                b"Table chunk without header".to_vec()
+            )
+        );
+        let failures = crate::services_assert::failures();
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].expression, "!shared(|s| s.expect_table_header)");
     }
 }

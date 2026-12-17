@@ -388,7 +388,7 @@ fn set_current_grf_lang_id(language_id: u8) {
 }
 
 /// `CheckGrfLangID`.
-fn check_grf_lang_id(lang_id: u8, grf_version: u8) -> bool {
+pub(crate) fn check_grf_lang_id(lang_id: u8, grf_version: u8) -> bool {
     if grf_version < 7 {
         return match GRFExtendedLanguages(current_lang_id()) {
             GRFExtendedLanguages::GRFLX_GERMAN => lang_id & GRFBaseLanguages::GRFLB_GERMAN.0 != 0,
