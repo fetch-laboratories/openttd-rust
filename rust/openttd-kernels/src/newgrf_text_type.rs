@@ -68,7 +68,11 @@ impl LanguageMap {
     /// internal ID. `gender` says whether to map genders or cases. Returns the, to `OpenTTD`'s
     /// internal ID, mapped index, or -1 if there is no mapping.
     pub(crate) fn get_mapping(&self, newgrf_id: i32, gender: bool) -> i32 {
-        let map = if gender { &self.gender_map } else { &self.case_map };
+        let map = if gender {
+            &self.gender_map
+        } else {
+            &self.case_map
+        };
         for m in map {
             if i32::from(m.newgrf_id) == newgrf_id {
                 return i32::from(m.openttd_id);
@@ -81,7 +85,11 @@ impl LanguageMap {
     /// `NewGRF` supplied ID. `gender` says whether to map genders or cases. Returns the, to
     /// the `NewGRF` supplied ID, mapped index, or -1 if there is no mapping.
     pub(crate) fn get_reverse_mapping(&self, openttd_id: i32, gender: bool) -> i32 {
-        let map = if gender { &self.gender_map } else { &self.case_map };
+        let map = if gender {
+            &self.gender_map
+        } else {
+            &self.case_map
+        };
         for m in map {
             if i32::from(m.openttd_id) == openttd_id {
                 return i32::from(m.newgrf_id);

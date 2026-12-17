@@ -17,20 +17,20 @@ use crate::house::HouseSpec;
 use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::math::clamp;
-use crate::newgrf_callbacks::CanalCallbackMasks;
-use crate::newgrf_config::GRFPalette;
 use crate::newgrf_airport::AirportTileSpec;
 use crate::newgrf_badge_type::BadgeID;
+use crate::newgrf_callbacks::CanalCallbackMasks;
+use crate::newgrf_config::GRFPalette;
 use crate::newgrf_engine::{TRAININFO_DEFAULT_VEHICLE_WIDTH, VEHICLEINFO_FULL_VEHICLE_WIDTH};
 use crate::newgrf_text_type::LanguageMap;
 use crate::objects::ObjectSpec;
 use crate::rail::get_rail_type_info;
 use crate::rail_type::{RailType, RailTypeLabel};
 use crate::road_type::{RoadType, RoadTypeLabel};
-use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
 use crate::services::Services as Shared;
 use crate::services_assert::native_assert;
 use crate::settings_type::SettingsProfile;
+use crate::station_cmd::{AirportSpec, RailSpec, RoadSpec};
 use crate::tile_type::TILE_HEIGHT;
 use crate::timer_game_calendar::{
     CalendarDate, CalendarTime, convert_date_to_ymd, convert_ymd_to_date, is_leap_year,
@@ -510,7 +510,10 @@ pub extern "C" fn openttd_rust_get_file_by_grfid(grfid: u32) -> *mut GRFFile {
 }
 
 /// `GetFileByFilename`: obtain a `NewGRF` file by its filename, or null.
-#[allow(unsafe_code, reason = "a borrow of each live file's name for one comparison")]
+#[allow(
+    unsafe_code,
+    reason = "a borrow of each live file's name for one comparison"
+)]
 pub(crate) fn get_file_by_filename(filename: &[u8]) -> *mut GRFFile {
     let (files, len) = grf_files();
     for index in 0..len {
@@ -531,7 +534,9 @@ pub(crate) fn grf_files_emplace_back(file: GRFFile) -> *mut GRFFile {
     // call.
     let files = unsafe { &mut *GRF_FILES.get() };
     files.push(file);
-    files.last_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut)
+    files
+        .last_mut()
+        .map_or(std::ptr::null_mut(), std::ptr::from_mut)
 }
 
 /// `_grf_files.size() < _grf_files.capacity()`: whether a file can be added without moving the
@@ -579,13 +584,12 @@ pub extern "C" fn openttd_rust_grf_files() -> GRFFiles {
 }
 
 /// `_loaded_newgrf_features`: indicates which are the newgrf features currently loaded ingame.
-static LOADED_NEWGRF_FEATURES: GameState<GRFLoadedFeatures> =
-    GameState::new(GRFLoadedFeatures {
-        has_2CC: false,
-        used_liveries: 0,
-        shore: ShoreReplacement::SHORE_REPLACE_NONE,
-        tram: TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE,
-    });
+static LOADED_NEWGRF_FEATURES: GameState<GRFLoadedFeatures> = GameState::new(GRFLoadedFeatures {
+    has_2CC: false,
+    used_liveries: 0,
+    shore: ShoreReplacement::SHORE_REPLACE_NONE,
+    tram: TramReplacement::TRAMWAY_REPLACE_DEPOT_NONE,
+});
 
 /// The storage C++ aliases as `_loaded_newgrf_features`.
 #[allow(unsafe_code, reason = "exports the storage under its C name")]
@@ -882,10 +886,11 @@ impl<'a> GRFFileRef<'a> {
         openttd_id: u8,
     ) {
         self.edit_language_map(langid, |map| {
-            map.gender_map.push(crate::newgrf_text_type::LanguageMapping {
-                newgrf_id,
-                openttd_id,
-            });
+            map.gender_map
+                .push(crate::newgrf_text_type::LanguageMapping {
+                    newgrf_id,
+                    openttd_id,
+                });
         });
     }
 
@@ -1299,7 +1304,11 @@ impl GRFFileRef<'_> {
 
     /// `GRFFile::housespec[id] = std::make_unique<HouseSpec>(*source)`: define the `HouseSpec`
     /// of local ID `id` as a copy of `source`, and return it.
-    pub(crate) fn housespec_make_unique(self, id: usize, source: *const HouseSpec) -> *mut HouseSpec {
+    pub(crate) fn housespec_make_unique(
+        self,
+        id: usize,
+        source: *const HouseSpec,
+    ) -> *mut HouseSpec {
         self.housespec_replace(id, (self.shared.house_spec_new)(source))
     }
 

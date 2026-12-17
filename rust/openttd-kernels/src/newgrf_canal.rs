@@ -49,7 +49,10 @@ pub extern "C" fn openttd_rust_water_feature() -> *mut [WaterFeature; CF_END] {
 
 /// `&_water_feature[feature]`, for a feature below `CF_END`.
 fn element(feature: usize) -> *mut WaterFeature {
-    WATER_FEATURE.get().cast::<WaterFeature>().wrapping_add(feature)
+    WATER_FEATURE
+        .get()
+        .cast::<WaterFeature>()
+        .wrapping_add(feature)
 }
 
 /// An element of `_water_feature`.
@@ -65,7 +68,10 @@ pub(crate) fn water_feature(feature: CanalFeature) -> WaterFeatureRef {
     }
 }
 
-#[allow(unsafe_code, reason = "stores to the process-wide array's live element")]
+#[allow(
+    unsafe_code,
+    reason = "stores to the process-wide array's live element"
+)]
 impl WaterFeatureRef {
     /// Store `WaterFeature::grffile`: the `NewGRF` where `group` belongs to.
     pub(crate) fn set_grffile(self, grffile: *const GRFFile) {

@@ -405,11 +405,15 @@ pub struct Services {
     /// `delete spec` of a `AirportSpec` a `GRFFile` owns (`~unique_ptr`).
     pub airport_spec_delete: extern "C" fn(*mut crate::station_cmd::AirportSpec),
     /// `new AirportSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub airport_spec_new: extern "C" fn(*const crate::station_cmd::AirportSpec) -> *mut crate::station_cmd::AirportSpec,
+    pub airport_spec_new: extern "C" fn(
+        *const crate::station_cmd::AirportSpec,
+    ) -> *mut crate::station_cmd::AirportSpec,
     /// `delete spec` of a `AirportTileSpec` a `GRFFile` owns (`~unique_ptr`).
     pub airport_tile_spec_delete: extern "C" fn(*mut crate::newgrf_airport::AirportTileSpec),
     /// `new AirportTileSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub airport_tile_spec_new: extern "C" fn(*const crate::newgrf_airport::AirportTileSpec) -> *mut crate::newgrf_airport::AirportTileSpec,
+    pub airport_tile_spec_new: extern "C" fn(
+        *const crate::newgrf_airport::AirportTileSpec,
+    ) -> *mut crate::newgrf_airport::AirportTileSpec,
     /// `badges = std::vector<BadgeID>(ids, ids + count)`: a spec's native badge list assigned the list `ReadBadgeList` returned.
     pub badge_list_assign: extern "C" fn(*mut crate::newgrf_specs::BadgeList, *const u32, usize),
     /// `badge->flags = static_cast<BadgeFlags>(flags)` of a badge `GetBadge` returned.
@@ -531,7 +535,8 @@ pub struct Services {
     /// `delete spec` of a `HouseSpec` a `GRFFile` owns (`~unique_ptr`).
     pub house_spec_delete: extern "C" fn(*mut crate::house::HouseSpec),
     /// `new HouseSpec(*source)` for a `GRFFile` (`std::make_unique`).
-    pub house_spec_new: extern "C" fn(*const crate::house::HouseSpec) -> *mut crate::house::HouseSpec,
+    pub house_spec_new:
+        extern "C" fn(*const crate::house::HouseSpec) -> *mut crate::house::HouseSpec,
     /// `LanguageMetadata::GetCaseIndex(case_str)` of a non-null language.
     pub language_metadata_get_case_index:
         extern "C" fn(*const crate::language::LanguageMetadata, *const u8, usize) -> u8,
