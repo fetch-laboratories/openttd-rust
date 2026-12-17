@@ -39,74 +39,6 @@ fn str_make_valid(str: &[u8]) -> Vec<u8> {
     )
 }
 
-/// The properties `GlobalVarChangeInfo` and `GlobalVarReserveInfo` both handle as a whole:
-/// the result, or `None` for a property handled per item.
-fn whole_table_property(
-    s: &Services,
-    grffile: GRFFileRef<'_>,
-    first: u32,
-    last: u32,
-    prop: i32,
-    buf: &mut ByteReader,
-) -> Option<Result<ChangeInfoResult, OTTDByteReaderSignal>> {
-    let tables = grffile.shared().translation_tables();
-    let engine = s.engine();
-    Some(match prop {
-        // Cargo Translation Table; loading during both reservation and activation stage (in case it is selected depending on defined cargos)
-        0x09 => {
-            /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
-            grffile.set_cargo_list_is_fallback(false);
-            load_translation_table(
-                &tables.cargo_list,
-                engine,
-                buf,
-                grffile,
-                first,
-                last,
-                b"Cargo",
-            )
-        }
-
-        // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
-        0x12 => load_translation_table(
-            &tables.railtype_list,
-            engine,
-            buf,
-            grffile,
-            first,
-            last,
-            b"Rail type",
-        ),
-
-        // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
-        0x16 => load_translation_table(
-            &tables.roadtype_list,
-            engine,
-            buf,
-            grffile,
-            first,
-            last,
-            b"Road type",
-        ),
-
-        // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
-        0x17 => load_translation_table(
-            &tables.tramtype_list,
-            engine,
-            buf,
-            grffile,
-            first,
-            last,
-            b"Tram type",
-        ),
-
-        // Badge translation table
-        0x18 => load_badge_translation_table(grffile, first, last, buf, b"Badge"),
-
-        _ => return None,
-    })
-}
-
 /// `LoadBadgeTranslationTable`: load the badge translation table, `grffile`'s `badge_list`.
 fn load_badge_translation_table(
     grffile: GRFFileRef<'_>,
@@ -186,8 +118,66 @@ pub(crate) fn global_var_change_info(
     buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     // Properties which are handled as a whole
-    if let Some(result) = whole_table_property(s, grffile, first, last, prop, buf) {
-        return result;
+    let tables = grffile.shared().translation_tables();
+    match prop {
+        // Cargo Translation Table; loading during both reservation and activation stage (in case it is selected depending on defined cargos)
+        0x09 => {
+            /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
+            grffile.set_cargo_list_is_fallback(false);
+            return load_translation_table(
+                &tables.cargo_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Cargo",
+            );
+        }
+
+        // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
+        0x12 => {
+            return load_translation_table(
+                &tables.railtype_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Rail type",
+            );
+        }
+
+        // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
+        0x16 => {
+            return load_translation_table(
+                &tables.roadtype_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Road type",
+            );
+        }
+
+        // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
+        0x17 => {
+            return load_translation_table(
+                &tables.tramtype_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Tram type",
+            );
+        }
+
+        // Badge translation table
+        0x18 => return load_badge_translation_table(grffile, first, last, buf, b"Badge"),
+
+        _ => {}
     }
 
     let shared = grffile.shared();
@@ -329,8 +319,10 @@ pub(crate) fn global_var_change_info(
                 buf.skip(8)?;
             }
 
-            // Gender translation table, case translation table, plural form translation
-            0x13..=0x15 => language_property(grffile, id, prop, buf)?,
+            0x13 // Gender translation table
+            | 0x14 // Case translation table
+            | 0x15 // Plural form translation
+            => language_property(grffile, id, prop, buf)?,
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -507,8 +499,66 @@ pub(crate) fn global_var_reserve_info(
     buf: &mut ByteReader,
 ) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
     // Properties which are handled as a whole
-    if let Some(result) = whole_table_property(s, grffile, first, last, prop, buf) {
-        return result;
+    let tables = grffile.shared().translation_tables();
+    match prop {
+        // Cargo Translation Table; loading during both reservation and activation stage (in case it is selected depending on defined cargos)
+        0x09 => {
+            /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
+            grffile.set_cargo_list_is_fallback(false);
+            return load_translation_table(
+                &tables.cargo_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Cargo",
+            );
+        }
+
+        // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
+        0x12 => {
+            return load_translation_table(
+                &tables.railtype_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Rail type",
+            );
+        }
+
+        // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
+        0x16 => {
+            return load_translation_table(
+                &tables.roadtype_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Road type",
+            );
+        }
+
+        // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
+        0x17 => {
+            return load_translation_table(
+                &tables.tramtype_list,
+                s.engine(),
+                buf,
+                grffile,
+                first,
+                last,
+                b"Tram type",
+            );
+        }
+
+        // Badge translation table
+        0x18 => return load_badge_translation_table(grffile, first, last, buf, b"Badge"),
+
+        _ => {}
     }
 
     // Properties which are handled per item
@@ -516,18 +566,23 @@ pub(crate) fn global_var_reserve_info(
 
     for _id in first..last {
         match prop {
-            // Cost base factor, plural form translation
-            0x08 | 0x15 => {
+            0x08 // Cost base factor
+            | 0x15 // Plural form translation
+            => {
                 buf.read_byte()?;
             }
 
-            // Currency display names, currency options, euro introduction dates
-            0x0A | 0x0C | 0x0F => {
+            0x0A // Currency display names
+            | 0x0C // Currency options
+            | 0x0F // Euro introduction dates
+            => {
                 buf.read_word()?;
             }
 
-            // Currency multipliers, currency prefix symbol, currency suffix symbol
-            0x0B | 0x0D | 0x0E => {
+            0x0B // Currency multipliers
+            | 0x0D // Currency prefix symbol
+            | 0x0E // Currency suffix symbol
+            => {
                 buf.read_dword()?;
             }
 
@@ -541,8 +596,9 @@ pub(crate) fn global_var_reserve_info(
                 set_new_grf_override(s, t);
             }
 
-            // Gender translation table, case translation table
-            0x13 | 0x14 => {
+            0x13 // Gender translation table
+            | 0x14 // Case translation table
+            => {
                 while buf.read_byte()? != 0 {
                     buf.read_string();
                 }
