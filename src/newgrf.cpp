@@ -213,15 +213,6 @@ EngineID GetNewEngineID(const GRFFile *file, VehicleType type, uint16_t internal
 	return &it->second;
 }
 
-/**
- * Set the current NewGRF as unsafe for static use
- * @note Used during safety scan on unsafe actions.
- */
-void GRFUnsafe(ByteReader &)
-{
-	openttd_rust_grf_unsafe(&GetRustGrfLoadingServices());
-}
-
 
 /**
  * Reset all NewGRF loaded data

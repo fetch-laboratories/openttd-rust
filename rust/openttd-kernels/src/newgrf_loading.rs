@@ -765,13 +765,6 @@ pub(crate) fn grf_unsafe(s: &Services) {
     unsafe { (*cur_gps()).skip_sprites = -1 };
 }
 
-/// [`grf_unsafe`] for C++'s `GRFUnsafe`, which the C++ action handlers call.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_unsafe(s: &Services) {
-    grf_unsafe(s);
-}
-
 /// `ResetNewGRF`: reset and clear all `NewGRFs`.
 #[allow(unsafe_code, reason = "the loader's statics (the module's contract)")]
 fn reset_new_grf(s: &Services) {
