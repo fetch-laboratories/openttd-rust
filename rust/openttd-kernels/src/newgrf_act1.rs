@@ -66,6 +66,7 @@ pub(crate) fn new_sprite_set(
             1,
             "NewSpriteSet: Unsupported feature 0x{:02X}, skipping {} sprites",
             feature.to_underlying(),
+            // SAFETY: The module's contract; the access ends with its statement.
             unsafe { (*gps).skip_sprites }
         );
         return Ok(());
@@ -117,6 +118,7 @@ pub(crate) fn skip_act1(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSignal
     // SAFETY: The module's contract; each access ends with its statement.
     unsafe { (*gps).skip_sprites = total(num_sets, num_ents) };
 
+    // SAFETY: The module's contract; the access ends with its statement.
     grf_msg!(3, "SkipAct1: Skipping {} sprites", unsafe {
         (*gps).skip_sprites
     });

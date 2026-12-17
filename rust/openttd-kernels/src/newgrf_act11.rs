@@ -238,6 +238,7 @@ pub(crate) fn skip_act11(buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
     // SAFETY: The module's contract; each access ends with its statement.
     unsafe { (*gps).skip_sprites = skip_sprites };
 
+    // SAFETY: The module's contract; the access ends with its statement.
     grf_msg!(3, "SkipAct11: Skipping {} sprites", unsafe {
         (*gps).skip_sprites
     });
