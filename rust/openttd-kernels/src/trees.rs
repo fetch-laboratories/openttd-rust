@@ -26,12 +26,14 @@ use crate::command_func::cmd_error;
 use crate::command_type::{DoCommandFlag, DoCommandFlags};
 use crate::company_type::CompanyID;
 use crate::economy_type::ExpensesType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::geometry_type::Point;
 use crate::landscape_type::LandscapeType;
 use crate::map_func::{Map, TileTypeAccess, World};
 use crate::math::{delta, is_inside_bs, is_inside_mm};
 use crate::openttd::GameMode;
 use crate::random_func::chance16_i;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandServices, Cost, Services};
 use crate::services_assert::{native_assert, not_reached};
 use crate::settings_type::TreePlacer;
@@ -134,6 +136,16 @@ crate::abi::shared_records! {
         pub tree_to_plant: u8,
         /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
         pub diagonal: bool,
+    }
+}
+
+impl PackCommand for PlantTreeArgs {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile)
+            .write_u32(self.start_tile)
+            .write_u8(self.tree_to_plant)
+            .write_bool(self.diagonal);
     }
 }
 

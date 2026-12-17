@@ -2,11 +2,30 @@
 //! Endian-aware buffer writer and reader (`misc/endian_buffer.hpp`), for the arguments of the
 //! commands Rust posts and reads.
 
-/// `EndianBufferWriter<std::vector<uint8_t>>`: endian-aware buffer adapter that always writes
-/// values in little endian order.
-pub(crate) struct EndianBufferWriter {
+/// The destination an [`EndianBufferWriter`] appends to: the original's `Tcont`, written
+/// through its back-insert iterator.
+pub(crate) trait Destination {
+    /// Append `bytes` at the end.
+    fn append(&mut self, bytes: &[u8]);
+}
+
+impl Destination for Vec<u8> {
+    fn append(&mut self, bytes: &[u8]) {
+        self.extend_from_slice(bytes);
+    }
+}
+
+impl<D: Destination> Destination for &mut D {
+    fn append(&mut self, bytes: &[u8]) {
+        (**self).append(bytes);
+    }
+}
+
+/// `EndianBufferWriter<Tcont>`: endian-aware buffer adapter that always writes values in little
+/// endian order.
+pub(crate) struct EndianBufferWriter<D: Destination = Vec<u8>> {
     /// The destination buffer.
-    buffer: Vec<u8>,
+    buffer: D,
 }
 
 impl EndianBufferWriter {
@@ -15,6 +34,13 @@ impl EndianBufferWriter {
         let mut writer = Self { buffer: Vec::new() };
         write(&mut writer);
         writer.buffer
+    }
+}
+
+impl<D: Destination> EndianBufferWriter<D> {
+    /// `EndianBufferWriter(Tcont &container)`: a writer appending to `buffer`.
+    pub(crate) fn new(buffer: D) -> Self {
+        Self { buffer }
     }
 
     /// `operator <<(bool data)`.
@@ -25,22 +51,29 @@ impl EndianBufferWriter {
     /// `operator <<(const T data)` with the fundamental `Write` of a one-byte value, or of an
     /// enum or a `ConvertibleThroughBase` over one, through its base.
     pub(crate) fn write_u8(&mut self, value: u8) -> &mut Self {
-        self.buffer.push(value);
+        self.buffer.append(&[value]);
+        self
+    }
+
+    /// `operator <<(const T data)` with the fundamental `Write` of a two-byte value, or of an
+    /// enum or a `ConvertibleThroughBase` over one, through its base.
+    pub(crate) fn write_u16(&mut self, value: u16) -> &mut Self {
+        self.buffer.append(&value.to_le_bytes());
         self
     }
 
     /// `operator <<(const T data)` with the fundamental `Write` of a four-byte value, or of an
     /// enum or a `ConvertibleThroughBase` over one, through its base.
     pub(crate) fn write_u32(&mut self, value: u32) -> &mut Self {
-        self.buffer.extend_from_slice(&value.to_le_bytes());
+        self.buffer.append(&value.to_le_bytes());
         self
     }
 
     /// `operator <<(std::string_view data)` with its `Write`: write overload for string
     /// values. Each byte, then a `'\0'`.
     pub(crate) fn write_string(&mut self, value: &[u8]) -> &mut Self {
-        self.buffer.extend_from_slice(value);
-        self.buffer.push(0);
+        self.buffer.append(value);
+        self.buffer.append(&[0]);
         self
     }
 }

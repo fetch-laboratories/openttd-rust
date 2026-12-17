@@ -25,6 +25,7 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{axis_to_diag_dir, diag_dir_to_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{Price, TUNNELBRIDGE_TRACKBIT_FACTOR};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::house::HouseZone;
 use crate::map_func::{Map, World};
 use crate::openttd::GameMode;
@@ -37,6 +38,7 @@ use crate::road::{road_build_cost, road_clear_cost, road_type_is_road, road_type
 use crate::road_cmd::RoadCommandServices;
 use crate::road_map::Roadside;
 use crate::road_type::{ROADTRAMTYPES, RoadType};
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_func::{complement_slope, get_inclined_slope_direction};
@@ -144,6 +146,17 @@ pub(crate) struct CmdBuildBridge {
     pub road_rail_type: u8,
 }
 
+impl PackCommand for CmdBuildBridge {
+    const PACKED_SIZE: usize = 14;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile_end.base())
+            .write_u32(self.tile_start.base())
+            .write_u8(self.transport_type.to_underlying())
+            .write_u32(self.bridge_type)
+            .write_u8(self.road_rail_type);
+    }
+}
+
 /// `CmdBuildTunnel`'s parameters.
 #[derive(Clone, Copy)]
 pub(crate) struct CmdBuildTunnel {
@@ -153,6 +166,15 @@ pub(crate) struct CmdBuildTunnel {
     pub transport_type: TransportType,
     /// Railtype or roadtype.
     pub road_rail_type: u8,
+}
+
+impl PackCommand for CmdBuildTunnel {
+    const PACKED_SIZE: usize = 6;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.start_tile.base())
+            .write_u8(self.transport_type.to_underlying())
+            .write_u8(self.road_rail_type);
+    }
 }
 
 /// `Company::Get(id)`, resolved at its first access in the entry.

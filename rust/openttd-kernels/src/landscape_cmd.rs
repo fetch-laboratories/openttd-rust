@@ -23,9 +23,11 @@ use crate::company_type::CompanyID;
 use crate::direction_type::DiagDirection;
 use crate::economy_type::Price;
 use crate::effectvehicle_func::EffectVehicleType;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::map_func::{self, Map};
 use crate::map_type::LevelMode;
 use crate::openttd::GameMode;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::services_assert::native_assert;
 use crate::slope_type::Slope;
@@ -85,25 +87,58 @@ struct CmdClearArea {
 }
 /// The arguments of `CmdTerraformLand`.
 #[derive(Clone, Copy)]
-struct CmdTerraformLand {
+pub(crate) struct CmdTerraformLand {
     /// Tile to terraform.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Corners to terraform (`SLOPE_xxx`).
-    slope: Slope,
+    pub(crate) slope: Slope,
     /// Direction; eg up (true) or down (false).
-    dir_up: bool,
+    pub(crate) dir_up: bool,
+}
+
+impl PackCommand for CmdTerraformLand {
+    const PACKED_SIZE: usize = 6;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.slope.to_underlying())
+            .write_bool(self.dir_up);
+    }
 }
 /// The arguments of `CmdLevelLand`.
 #[derive(Clone, Copy)]
-struct CmdLevelLand {
+pub(crate) struct CmdLevelLand {
     /// End tile of area-drag.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Start tile of area drag.
-    start_tile: TileIndex,
+    pub(crate) start_tile: TileIndex,
     /// Whether to use the Orthogonal (false) or Diagonal (true) iterator.
-    diagonal: bool,
+    pub(crate) diagonal: bool,
     /// Mode of leveling `LevelMode`.
-    lm: LevelMode,
+    pub(crate) lm: LevelMode,
+}
+
+impl PackCommand for CmdLevelLand {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u32(self.start_tile.base())
+            .write_bool(self.diagonal)
+            .write_u8(self.lm.to_underlying());
+    }
+}
+
+/// `CmdLandscapeClear`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdLandscapeClear {
+    /// Tile to clear.
+    pub(crate) tile: TileIndex,
+}
+
+impl PackCommand for CmdLandscapeClear {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base());
+    }
 }
 
 /// Set of tiles.

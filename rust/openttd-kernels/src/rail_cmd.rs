@@ -28,6 +28,7 @@ use crate::depot_func::can_build_depot_by_tileh;
 use crate::direction_func::is_valid_diag_direction;
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{LEVELCROSSING_TRACKBIT_FACTOR, Price};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::map_func::{Map, World};
 use crate::map_type::TileIndexDiffC;
 use crate::movement::get_rail_foundation;
@@ -44,6 +45,7 @@ use crate::rail_type::RailType;
 use crate::rail_yapf::yapf_notify_track_layout_change;
 use crate::road::road_no_level_crossing;
 use crate::road_type::{DisallowedRoadDirections, RoadBits, RoadTramType, RoadType};
+use crate::script_object::PackCommand;
 use crate::services::{
     CommandCost, CommandCostServices, CommandServices, Cost, RailMapServices, Services,
 };
@@ -247,42 +249,68 @@ struct RailTrackHelper {
 
 /// `CmdBuildTrainDepot`'s parameters.
 #[derive(Clone, Copy)]
-struct CmdBuildTrainDepot {
+pub(crate) struct CmdBuildTrainDepot {
     /// Position of the train depot.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Rail type.
-    railtype: RailType,
+    pub(crate) railtype: RailType,
     /// Entrance direction.
-    dir: DiagDirection,
+    pub(crate) dir: DiagDirection,
+}
+
+impl PackCommand for CmdBuildTrainDepot {
+    const PACKED_SIZE: usize = 6;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.railtype.to_underlying())
+            .write_u8(self.dir.to_underlying());
+    }
 }
 
 /// `CmdBuildSingleSignal`'s parameters.
 #[derive(Clone, Copy)]
-struct CmdBuildSingleSignal {
+pub(crate) struct CmdBuildSingleSignal {
     /// Tile where to build the signals.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Track orientation.
-    track: Track,
+    pub(crate) track: Track,
     /// Type of the signal.
-    sigtype: SignalType,
+    pub(crate) sigtype: SignalType,
     /// Variant of signal type (normal/semaphore).
-    sigvar: SignalVariant,
+    pub(crate) sigvar: SignalVariant,
     /// Convert the present signal type and variant.
-    convert_signal: bool,
+    pub(crate) convert_signal: bool,
     /// True doesn't modify an existing signal but doesn't fail either, false always sets the
     /// new signal type.
-    skip_existing_signals: bool,
+    pub(crate) skip_existing_signals: bool,
     /// True overrides signal/semaphore, or pre/exit/combo signal or toggles the variant
     /// (CTRL-toggle).
-    ctrl_pressed: bool,
+    pub(crate) ctrl_pressed: bool,
     /// Start the cycle from this signal type.
-    cycle_start: SignalType,
+    pub(crate) cycle_start: SignalType,
     /// Wrap around after this signal type.
-    cycle_stop: SignalType,
+    pub(crate) cycle_stop: SignalType,
     /// Cycle the signal direction this many times.
-    num_dir_cycle: u8,
+    pub(crate) num_dir_cycle: u8,
     /// Used for `CmdBuildManySignals()` to copy the direction of the first signal.
-    signals_copy: u8,
+    pub(crate) signals_copy: u8,
+}
+
+impl PackCommand for CmdBuildSingleSignal {
+    const PACKED_SIZE: usize = 14;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.track.to_underlying())
+            .write_u8(self.sigtype.to_underlying())
+            .write_u8(self.sigvar.to_underlying())
+            .write_bool(self.convert_signal)
+            .write_bool(self.skip_existing_signals)
+            .write_bool(self.ctrl_pressed)
+            .write_u8(self.cycle_start.to_underlying())
+            .write_u8(self.cycle_stop.to_underlying())
+            .write_u8(self.num_dir_cycle)
+            .write_u8(self.signals_copy);
+    }
 }
 
 /// `CmdSignalTrackHelper`'s parameters.
@@ -316,24 +344,91 @@ struct SignalTrackHelper {
 
 /// `CmdRemoveSingleSignal`'s parameters.
 #[derive(Clone, Copy)]
-struct CmdRemoveSingleSignal {
+pub(crate) struct CmdRemoveSingleSignal {
     /// Coordinates where the signal is being deleted from.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Track orientation.
-    track: Track,
+    pub(crate) track: Track,
+}
+
+impl PackCommand for CmdRemoveSingleSignal {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.track.to_underlying());
+    }
 }
 
 /// `CmdConvertRail`'s parameters.
 #[derive(Clone, Copy)]
-struct CmdConvertRail {
+pub(crate) struct CmdConvertRail {
     /// End tile of the rail conversion drag.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
     /// Start tile of the drag.
-    area_start: TileIndex,
+    pub(crate) area_start: TileIndex,
     /// New railtype to convert to.
-    totype: RailType,
+    pub(crate) totype: RailType,
     /// Build diagonally or not.
-    diagonal: bool,
+    pub(crate) diagonal: bool,
+}
+
+impl PackCommand for CmdConvertRail {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u32(self.area_start.base())
+            .write_u8(self.totype.to_underlying())
+            .write_bool(self.diagonal);
+    }
+}
+
+/// `CmdRemoveRailroadTrack`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdRemoveRailroadTrack {
+    /// End tile of drag.
+    pub(crate) end_tile: TileIndex,
+    /// Start tile of drag.
+    pub(crate) start_tile: TileIndex,
+    /// Track orientation.
+    pub(crate) track: Track,
+}
+
+impl PackCommand for CmdRemoveRailroadTrack {
+    const PACKED_SIZE: usize = 9;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.end_tile.base())
+            .write_u32(self.start_tile.base())
+            .write_u8(self.track.to_underlying());
+    }
+}
+
+/// `CmdBuildRailroadTrack`'s parameters.
+#[derive(Clone, Copy)]
+pub(crate) struct CmdBuildRailroadTrack {
+    /// End tile of drag.
+    pub(crate) end_tile: TileIndex,
+    /// Start tile of drag.
+    pub(crate) start_tile: TileIndex,
+    /// Railroad type normal/maglev (0 = normal, 1 = mono, 2 = maglev), only used for building.
+    pub(crate) railtype: RailType,
+    /// Track orientation.
+    pub(crate) track: Track,
+    /// False = build up to an obstacle, true = fail if an obstacle is found (used for AIs).
+    pub(crate) auto_remove_signals: bool,
+    /// False = error on signal in the way, true = auto remove signals when in the way.
+    pub(crate) fail_on_obstacle: bool,
+}
+
+impl PackCommand for CmdBuildRailroadTrack {
+    const PACKED_SIZE: usize = 12;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.end_tile.base())
+            .write_u32(self.start_tile.base())
+            .write_u8(self.railtype.to_underlying())
+            .write_u8(self.track.to_underlying())
+            .write_bool(self.auto_remove_signals)
+            .write_bool(self.fail_on_obstacle);
+    }
 }
 
 /// `TestAutoslopeOnRailTile`'s parameters.

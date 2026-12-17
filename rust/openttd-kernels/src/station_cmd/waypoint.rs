@@ -17,10 +17,12 @@ use crate::company_base::CompanyInfrastructure;
 use crate::company_type::CompanyID;
 use crate::direction_type::Axis;
 use crate::economy_type::ROAD_STOP_TRACKBIT_FACTOR;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::newgrf_roadstop::{RoadStopClass, RoadStopClassID};
 use crate::newgrf_station::{StationClass, StationClassID};
 use crate::rail_map::RailTileType;
 use crate::road_type::{RoadBits, RoadTramType, RoadType};
+use crate::script_object::PackCommand;
 use crate::slope_type::Slope;
 use crate::station_map::StationGfx;
 use crate::station_type::{
@@ -59,23 +61,37 @@ struct CmdMoveWaypointName {
 }
 /// `CmdBuildRailWaypoint`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildRailWaypoint {
+pub(crate) struct CmdBuildRailWaypoint {
     /// Northern most tile where waypoint will be built.
-    start_tile: TileIndex,
+    pub(crate) start_tile: TileIndex,
     /// Orientation (Axis).
-    axis: Axis,
+    pub(crate) axis: Axis,
     /// Width of waypoint.
-    width: u8,
+    pub(crate) width: u8,
     /// Height of waypoint.
-    height: u8,
+    pub(crate) height: u8,
     /// Custom station class.
-    spec_class: StationClassID,
+    pub(crate) spec_class: StationClassID,
     /// Custom station id.
-    spec_index: u16,
+    pub(crate) spec_index: u16,
     /// Station ID to join (`NEW_STATION` if build new one).
-    station_to_join: StationID,
+    pub(crate) station_to_join: StationID,
     /// Allow waypoints directly adjacent to other waypoints.
-    adjacent: bool,
+    pub(crate) adjacent: bool,
+}
+
+impl PackCommand for CmdBuildRailWaypoint {
+    const PACKED_SIZE: usize = 14;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.start_tile.base())
+            .write_u8(self.axis.to_underlying())
+            .write_u8(self.width)
+            .write_u8(self.height)
+            .write_u16(self.spec_class.to_underlying())
+            .write_u16(self.spec_index)
+            .write_u16(self.station_to_join.base())
+            .write_bool(self.adjacent);
+    }
 }
 /// `CmdBuildRoadWaypoint`'s arguments.
 #[derive(Clone, Copy)]
@@ -99,9 +115,16 @@ struct CmdBuildRoadWaypoint {
 }
 /// `CmdBuildBuoy`'s arguments.
 #[derive(Clone, Copy)]
-struct CmdBuildBuoy {
+pub(crate) struct CmdBuildBuoy {
     /// Tile where to place the buoy.
-    tile: TileIndex,
+    pub(crate) tile: TileIndex,
+}
+
+impl PackCommand for CmdBuildBuoy {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base());
+    }
 }
 /// A waypoint command's execution flags and its native result storage.
 #[derive(Clone, Copy)]

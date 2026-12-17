@@ -6,18 +6,26 @@
  */
 
 //! Everything to query and build marine (`script_marine.cpp`): the water depot, dock, buoy,
-//! lock and canal tile queries, water connectivity, build costs and the water-depot
-//! preconditions. The module contract is `script_tile.rs`'s.
+//! lock and canal tile queries, water connectivity, build costs and the bodies of the
+//! build and remove wrappers, which plan their command for `ScriptObject::DoPlanned`. The
+//! module contract is `script_tile.rs`'s.
 
 use crate::direction_type::Axis;
 use crate::economy_type::Price;
+use crate::landscape_cmd::CmdLandscapeClear;
 use crate::map_func::World;
-use crate::script_error::enforce_precondition;
+use crate::script_error::{enforce_company_mode_valid, enforce_precondition};
 use crate::script_host::{self, Services};
+use crate::script_object::CommandPlan;
+use crate::script_station::{STATION_JOIN_ADJACENT, STATION_NEW, is_valid_station};
+use crate::station_cmd::CmdBuildDock;
+use crate::station_cmd::waypoint::CmdBuildBuoy;
+use crate::station_type::StationID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackBits;
 use crate::transport_type::TransportType;
-use crate::water_map::WaterTileType;
+use crate::water_cmd::{CmdBuildCanal, CmdBuildLock, CmdBuildShipDepot};
+use crate::water_map::{WaterClass, WaterTileType};
 
 /// `ScriptMarine::BuildType`: types of water-related objects in the game.
 #[repr(transparent)]
@@ -127,27 +135,195 @@ pub(crate) fn are_water_tiles_connected(w: &World<'_>, t1: TileIndex, t2: TileIn
     gtts2 != TrackBits::TRACK_BIT_NONE
 }
 
-/// `ScriptMarine::BuildWaterDepot`'s preconditions after the native company-mode check: the
-/// depot's `Axis` the command takes, or `INVALID_AXIS` when a precondition fails.
-pub(crate) fn build_water_depot(w: &World<'_>, tile: TileIndex, front: TileIndex) -> Axis {
+/// `ScriptMarine::BuildWaterDepot`: builds a water depot on tile.
+pub(crate) fn build_water_depot(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
     let m = w.dimensions;
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(front)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(
         (m.tile_x(front) == m.tile_x(tile)) != (m.tile_y(front) == m.tile_y(tile)),
     ) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
 
-    if m.tile_x(front) == m.tile_x(tile) {
-        Axis::AXIS_Y
-    } else {
-        Axis::AXIS_X
+    plan.write(&CmdBuildShipDepot {
+        tile,
+        axis: if m.tile_x(front) == m.tile_x(tile) {
+            Axis::AXIS_Y
+        } else {
+            Axis::AXIS_X
+        },
+    });
+    true
+}
+
+/// `ScriptMarine::BuildDock`: builds a dock where tile is the tile still on land.
+pub(crate) fn build_dock(
+    w: &World<'_>,
+    tile: TileIndex,
+    station_id: StationID,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
     }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(
+        station_id == STATION_NEW
+            || station_id == STATION_JOIN_ADJACENT
+            || is_valid_station(w.shared, station_id),
+    ) {
+        return false;
+    }
+
+    plan.write(&CmdBuildDock {
+        tile,
+        station_to_join: if is_valid_station(w.shared, station_id) {
+            station_id
+        } else {
+            StationID::Invalid
+        },
+        adjacent: station_id != STATION_JOIN_ADJACENT,
+    });
+    true
+}
+
+/// `ScriptMarine::BuildBuoy`: builds a buoy on tile.
+pub(crate) fn build_buoy(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&CmdBuildBuoy { tile });
+    true
+}
+
+/// `ScriptMarine::BuildLock`: builds a lock on tile.
+pub(crate) fn build_lock(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&CmdBuildLock { tile });
+    true
+}
+
+/// `ScriptMarine::BuildCanal`: builds a canal on tile.
+pub(crate) fn build_canal(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&CmdBuildCanal {
+        tile,
+        start_tile: tile,
+        wc: WaterClass::Canal,
+        diagonal: false,
+    });
+    true
+}
+
+/// `ScriptMarine::RemoveWaterDepot`: removes a water depot.
+pub(crate) fn remove_water_depot(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(is_water_depot_tile(w, tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
+}
+
+/// `ScriptMarine::RemoveDock`: removes a dock.
+pub(crate) fn remove_dock(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(is_dock_tile(w, tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
+}
+
+/// `ScriptMarine::RemoveBuoy`: removes a buoy.
+pub(crate) fn remove_buoy(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(is_buoy_tile(w, tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
+}
+
+/// `ScriptMarine::RemoveLock`: removes a lock.
+pub(crate) fn remove_lock(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(is_lock_tile(w, tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
+}
+
+/// `ScriptMarine::RemoveCanal`: removes a canal.
+pub(crate) fn remove_canal(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(is_canal_tile(w, tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
 }
 
 /// `ScriptMarine::GetBuildCost`: get the base cost of building/clearing several things.
@@ -216,15 +392,121 @@ pub extern "C" fn openttd_rust_script_marine_tiles_connected(
     u8::from(are_water_tiles_connected(&script_host::world(s), t1, t2))
 }
 
-/// `ScriptMarine::BuildWaterDepot`'s preconditions.
+/// `ScriptMarine::BuildWaterDepot`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_marine_water_depot(
+pub extern "C" fn openttd_rust_script_marine_build_water_depot(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     front: TileIndex,
-) -> Axis {
-    build_water_depot(&script_host::world(s), tile, front)
+) -> u8 {
+    u8::from(build_water_depot(&script_host::world(s), tile, front, plan))
+}
+
+/// `ScriptMarine::BuildDock`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_build_dock(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    station_id: u16,
+) -> u8 {
+    u8::from(build_dock(
+        &script_host::world(s),
+        tile,
+        StationID::from_base(station_id),
+        plan,
+    ))
+}
+
+/// `ScriptMarine::BuildBuoy`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_build_buoy(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(build_buoy(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::BuildLock`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_build_lock(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(build_lock(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::BuildCanal`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_build_canal(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(build_canal(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::RemoveWaterDepot`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_remove_water_depot(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_water_depot(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::RemoveDock`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_remove_dock(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_dock(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::RemoveBuoy`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_remove_buoy(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_buoy(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::RemoveLock`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_remove_lock(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_lock(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptMarine::RemoveCanal`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_marine_remove_canal(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_canal(&script_host::world(s), tile, plan))
 }
 
 /// `ScriptMarine::GetBuildCost`.

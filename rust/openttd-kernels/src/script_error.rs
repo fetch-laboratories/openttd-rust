@@ -45,6 +45,15 @@ pub(crate) fn enforce_precondition_custom_error(
     condition
 }
 
+/// `EnforceCompanyModeValid`: helper to enforce the precondition that the company mode is
+/// valid.
+pub(crate) fn enforce_company_mode_valid(shared: &Services) -> bool {
+    enforce_precondition_custom_error(
+        script_companymode::is_valid(shared),
+        ScriptErrorType::ERR_PRECONDITION_INVALID_COMPANY,
+    )
+}
+
 /// `EnforceDeityOrCompanyModeValid`: helper to enforce the precondition that the company mode
 /// is valid or that we are a deity.
 pub(crate) fn enforce_deity_or_company_mode_valid(shared: &Services) -> bool {

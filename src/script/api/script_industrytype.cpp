@@ -19,11 +19,11 @@
 
 #include "../../safeguards.h"
 
+extern "C" uint8_t OPENTTD_RUST_CALL openttd_rust_script_industrytype_is_valid_industry_type(uint8_t);
+
 /* static */ bool ScriptIndustryType::IsValidIndustryType(IndustryType industry_type)
 {
-	if (industry_type >= NUM_INDUSTRYTYPES) return false;
-
-	return ::GetIndustrySpec(industry_type)->enabled;
+	return openttd_rust_script_industrytype_is_valid_industry_type(industry_type) != 0;
 }
 
 /* static */ bool ScriptIndustryType::IsRawIndustry(IndustryType industry_type)

@@ -5,16 +5,110 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! `script_object.cpp`'s randomizers: the random state each script draws from.
+//! `script_object.cpp` and `script_object.hpp`: the randomizers each script draws from, and
+//! the planned command a script API wrapper hands to the native command driver.
 //!
 //! The states are one process-wide array, which C++ reads and writes in place through
 //! `ScriptObject::GetRandomizer` (the script API, the randomizer chunk and afterload). Every
 //! access holds the game-state mutex or runs while loading or generating, so no two
 //! accesses overlap, and no Rust borrow of a state outlives the draw it makes.
+//!
+//! A wrapper's Rust body runs everything its original runs before
+//! `ScriptObject::Command<cmd>::Do`: the company-mode check, the preconditions and the
+//! argument computation. It writes the command's arguments to a [`CommandPlan`] on the native
+//! wrapper's stack and returns, and the native `ScriptObject::DoPlanned<cmd>` decodes them and
+//! calls `Do`, whose `DoCommandPrep` and `DoCommandProcessResult` throw into the Squirrel VM.
+//! No Rust frame is on the stack when they throw.
 
 use crate::company_type::Owner;
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::game_state::GameState;
 use crate::random_func::Randomizer;
+
+/// The bytes a [`CommandPlan`] holds: the longest packed argument tuple of a planned command
+/// fits.
+const COMMAND_PLAN_CAPACITY: usize = 32;
+
+crate::abi::shared_records! {
+    fn abi_record;
+    /// A script API wrapper's planned command, written by its Rust body on the native
+    /// wrapper's stack and read by `ScriptObject::DoPlanned`, which names the command.
+    "OpenTTDScriptCommandPlan" ["script_object"] => pub struct CommandPlan {
+        /// The command's arguments as `EndianBufferWriter::FromValue(args)` gives them for
+        /// `CommandTraits<cmd>::Args`.
+        pub args: [u8; 32],
+        /// The number of bytes of `args` written.
+        pub size: u32,
+        /// Whether `Do` takes the wrapper's callback.
+        pub use_callback: bool,
+    }
+}
+
+/// A command's argument struct, packed as the command's argument tuple.
+pub(crate) trait PackCommand {
+    /// The packed size: the sum of the widths of the command's parameters.
+    const PACKED_SIZE: usize;
+
+    /// `EndianBufferWriter::operator <<(const std::tuple<Targs...> &data)`: each parameter in
+    /// the command's order.
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>);
+}
+
+impl Destination for CommandPlan {
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "the size is at most COMMAND_PLAN_CAPACITY"
+    )]
+    fn append(&mut self, bytes: &[u8]) {
+        let start = self.size as usize;
+        let end = start + bytes.len();
+        self.args[start..end].copy_from_slice(bytes);
+        self.size = end as u32;
+    }
+}
+
+impl CommandPlan {
+    /// An empty plan, as the native wrapper declares it.
+    pub(crate) const fn new() -> Self {
+        Self {
+            args: [0; COMMAND_PLAN_CAPACITY],
+            size: 0,
+            use_callback: false,
+        }
+    }
+
+    /// Plan `args` for `ScriptObject::Command<cmd>::Do(args...)`, without a callback.
+    pub(crate) fn write<A: PackCommand>(&mut self, args: &A) {
+        self.write_planned(args, false);
+    }
+
+    /// Plan `args` for `ScriptObject::Command<cmd>::Do(callback, args...)`, with the
+    /// wrapper's callback.
+    pub(crate) fn write_with_callback<A: PackCommand>(&mut self, args: &A) {
+        self.write_planned(args, true);
+    }
+
+    fn write_planned<A: PackCommand>(&mut self, args: &A, use_callback: bool) {
+        const { assert!(A::PACKED_SIZE <= COMMAND_PLAN_CAPACITY) };
+        self.size = 0;
+        args.pack(&mut EndianBufferWriter::new(&mut *self));
+        self.use_callback = use_callback;
+    }
+
+    /// The packed arguments.
+    #[cfg(test)]
+    pub(crate) fn packed(&self) -> &[u8] {
+        &self.args[..self.size as usize]
+    }
+}
+
+/// The bytes `args` packs to, for the packing tests of the command modules.
+#[cfg(test)]
+pub(crate) fn packed<A: PackCommand>(args: &A) -> Vec<u8> {
+    let bytes = EndianBufferWriter::from_value(|w| args.pack(w));
+    assert_eq!(bytes.len(), A::PACKED_SIZE);
+    bytes
+}
 
 /// `OWNER_END` as the array's length.
 const OWNER_COUNT: usize = Owner::OWNER_END.base() as usize;

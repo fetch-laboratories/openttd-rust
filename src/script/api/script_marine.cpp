@@ -9,8 +9,6 @@
 
 #include "../../stdafx.h"
 #include "script_marine.hpp"
-#include "script_station.hpp"
-#include "../../station_base.h"
 #include "../../dock_cmd.h"
 #include "../../landscape_cmd.h"
 #include "../../station_cmd.h"
@@ -23,87 +21,50 @@
 
 /* static */ bool ScriptMarine::BuildWaterDepot(TileIndex tile, TileIndex front)
 {
-	EnforceCompanyModeValid(false);
-	uint8_t axis = openttd_rust_script_marine_water_depot(&GetRustScriptHostServices(), tile.base(), front.base());
-	if (axis == INVALID_AXIS) return false;
-
-	return ScriptObject::Command<CMD_BUILD_SHIP_DEPOT>::Do(tile, static_cast<Axis>(axis));
+	return ScriptObject::DoPlanned<CMD_BUILD_SHIP_DEPOT>(nullptr, &openttd_rust_script_marine_build_water_depot, tile.base(), front.base());
 }
 
 /* static */ bool ScriptMarine::BuildDock(TileIndex tile, StationID station_id)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, station_id == ScriptStation::STATION_NEW || station_id == ScriptStation::STATION_JOIN_ADJACENT || ScriptStation::IsValidStation(station_id));
-
-	return ScriptObject::Command<CMD_BUILD_DOCK>::Do(tile, ScriptStation::IsValidStation(station_id) ? station_id : StationID::Invalid(), station_id != ScriptStation::STATION_JOIN_ADJACENT);
+	return ScriptObject::DoPlanned<CMD_BUILD_DOCK>(nullptr, &openttd_rust_script_marine_build_dock, tile.base(), station_id.base());
 }
 
 /* static */ bool ScriptMarine::BuildBuoy(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_BUILD_BUOY>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_BUILD_BUOY>(nullptr, &openttd_rust_script_marine_build_buoy, tile.base());
 }
 
 /* static */ bool ScriptMarine::BuildLock(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_BUILD_LOCK>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_BUILD_LOCK>(nullptr, &openttd_rust_script_marine_build_lock, tile.base());
 }
 
 /* static */ bool ScriptMarine::BuildCanal(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_BUILD_CANAL>::Do(tile, tile, WaterClass::Canal, false);
+	return ScriptObject::DoPlanned<CMD_BUILD_CANAL>(nullptr, &openttd_rust_script_marine_build_canal, tile.base());
 }
 
 /* static */ bool ScriptMarine::RemoveWaterDepot(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, IsWaterDepotTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_marine_remove_water_depot, tile.base());
 }
 
 /* static */ bool ScriptMarine::RemoveDock(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, IsDockTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_marine_remove_dock, tile.base());
 }
 
 /* static */ bool ScriptMarine::RemoveBuoy(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, IsBuoyTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_marine_remove_buoy, tile.base());
 }
 
 /* static */ bool ScriptMarine::RemoveLock(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, IsLockTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_marine_remove_lock, tile.base());
 }
 
 /* static */ bool ScriptMarine::RemoveCanal(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-	EnforcePrecondition(false, IsCanalTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_marine_remove_canal, tile.base());
 }

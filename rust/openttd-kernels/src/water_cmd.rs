@@ -21,11 +21,13 @@ use crate::company_type::{CompanyID, Owner};
 use crate::direction_func::{is_valid_axis, reverse_diag_dir};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::{LOCK_DEPOT_TILE_FACTOR, Price};
+use crate::endian_buffer::{Destination, EndianBufferWriter};
 use crate::map_func::{Map, World};
 use crate::map_type::TileIndexDiffC;
 use crate::math::is_inside_mm;
 use crate::openttd::GameMode;
 use crate::rail_cmd::RailCommandServices;
+use crate::script_object::PackCommand;
 use crate::services::{CommandCost, CommandCostServices, CommandServices, Cost, Services};
 use crate::slope_func::{
     get_inclined_slope_direction, is_inclined_slope, is_slope_with_one_corner_raised,
@@ -97,6 +99,31 @@ pub(crate) struct CmdBuildCanal {
     pub wc: WaterClass,
     /// Whether to use the Orthogonal (0) or Diagonal (1) iterator.
     pub diagonal: bool,
+}
+
+impl PackCommand for CmdBuildShipDepot {
+    const PACKED_SIZE: usize = 5;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u8(self.axis.to_underlying());
+    }
+}
+
+impl PackCommand for CmdBuildLock {
+    const PACKED_SIZE: usize = 4;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base());
+    }
+}
+
+impl PackCommand for CmdBuildCanal {
+    const PACKED_SIZE: usize = 10;
+    fn pack<D: Destination>(&self, w: &mut EndianBufferWriter<D>) {
+        w.write_u32(self.tile.base())
+            .write_u32(self.start_tile.base())
+            .write_u8(self.wc.to_underlying())
+            .write_bool(self.diagonal);
+    }
 }
 
 /// `GetLockPartMinimalBridgeHeight`: get the minimal height required for a bridge above a
