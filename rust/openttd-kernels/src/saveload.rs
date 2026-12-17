@@ -472,11 +472,6 @@ pub struct OpenTTDSaveLoadServices {
     /// `max_size()`, for the integer `T` of `element_size` bytes; false when it threw.
     pub vector_length_check: extern "C" fn(element_size: usize, length: usize) -> bool,
 
-    /* The tables the Rust chunk handlers reach. */
-    /// The sprite groups' table, whose `industry_builder` is `RustIndustryBuilderState()`: the
-    /// Rust owner `_industry_builder` holds.
-    pub sprite_groups: *const crate::newgrf_spritegroup::Services,
-
     /* Chunk frames: each calls the `ChunkHandler` virtual; false when it threw. */
     pub chunk_fix_pointers: extern "C" fn(ch: *const ChunkHandler) -> bool,
     pub chunk_load: extern "C" fn(ch: *const ChunkHandler) -> bool,
@@ -806,6 +801,31 @@ fn calc_ref_len() -> usize {
     } else {
         4
     }
+}
+
+/// `SlGetFieldLength`: the length of the current object.
+fn get_field_length() -> usize {
+    shared(|s| s.obj_len)
+}
+
+/// The shared native services of `services`.
+fn shared_services(services: &OpenTTDSaveLoadServices) -> &crate::services::Services {
+    // SAFETY: `shared` is the process-wide shared table, live for the whole program.
+    unsafe { &*services.shared }
+}
+
+/// `SlCopy(values, values.size(), conv)` over `uint32_t` values; the callers' `conv` has the
+/// memory type `SLE_VAR_U32`.
+fn copy_u32(services: &OpenTTDSaveLoadServices, values: &mut [u32], conv: VarType) -> Status {
+    // SAFETY: `values` holds `values.len()` values of the memory type of `conv`.
+    unsafe { copy(services, values.as_mut_ptr().cast(), values.len(), conv) }
+}
+
+/// `SlCopy(nullptr, length, conv)` of a null variable, whose `conv` has the memory type
+/// `SLE_VAR_NULL`: skip `length` values of `conv`'s file type.
+fn copy_null(services: &OpenTTDSaveLoadServices, length: usize, conv: VarType) -> Status {
+    // SAFETY: A null-variable copy writes nothing.
+    unsafe { copy(services, std::ptr::null_mut(), length, conv) }
 }
 
 /// `SlSetArrayIndex`.
@@ -2218,7 +2238,6 @@ crate::abi::layouts! {
         autolength,
         string_length_check,
         vector_length_check,
-        sprite_groups,
         chunk_fix_pointers,
         chunk_load,
         chunk_load_check,
@@ -2364,7 +2383,6 @@ mod tests {
         autolength: unused_autolength,
         string_length_check: within_length,
         vector_length_check: within_vector_length,
-        sprite_groups: std::ptr::null(),
         chunk_fix_pointers: unused_chunk,
         chunk_load: unused_chunk,
         chunk_load_check: unused_chunk_len,

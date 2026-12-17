@@ -6,14 +6,16 @@
 //! `ResetOldNames`. Loading, the old loader and the conversions after loading are
 //! serialized by the game-state mutex; each access takes the one borrow of the array and
 //! ends it before it calls the codec.
+#![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::{
     ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, copy_bytes, corrupt,
-    iterate_array, shared, version_before,
+    get_field_length, iterate_array, version_before,
 };
 use crate::bitmath_func::gb;
 use crate::game_state::GameState;
+use crate::math::is_inside_mm;
 use crate::string_type::{StringValidationSetting, StringValidationSettings};
 use crate::strings_func::get_string_tab;
 use crate::strings_type::{SPECSTR_COMPANY_NAME_START, StringID, StringTab};
@@ -39,10 +41,13 @@ pub(crate) fn remap_old_string_id(s: StringID) -> StringID {
         0x9830 => STR_SV_SHIP_NAME,
         0xA02F => STR_SV_AIRCRAFT_NAME,
 
-        base if (0x300F..0x3030).contains(&base) => {
-            StringID::from_base(base - 0x300F + STR_SV_STNAME.base())
+        base => {
+            if is_inside_mm(base as usize, 0x300F, 0x3030) {
+                StringID::from_base(base - 0x300F + STR_SV_STNAME.base())
+            } else {
+                s
+            }
         }
-        _ => s,
     }
 }
 
@@ -159,7 +164,7 @@ impl RustChunkHandler for NameChunkHandler {
             if index as usize >= NUM_OLD_STRINGS {
                 return Err(corrupt("Invalid old name index"));
             }
-            let length = shared(|s| s.obj_len);
+            let length = get_field_length();
             if length > LEN_OLD_STRINGS {
                 return Err(corrupt("Invalid old name length"));
             }
@@ -178,6 +183,7 @@ impl RustChunkHandler for NameChunkHandler {
 /* Facades for the native callers. */
 
 /// `RemapOldStringID`.
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_string_remap(s: u32) -> u32 {
     remap_old_string_id(StringID::from_base(s)).base()
@@ -185,6 +191,7 @@ pub extern "C" fn openttd_rust_old_string_remap(s: u32) -> u32 {
 
 /// `CopyFromOldName`: `assign(result, data, length)` stores the clone of the custom name
 /// `id` into the caller's `std::string` at `result`.
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_name_copy(
     id: u32,
@@ -196,12 +203,14 @@ pub extern "C" fn openttd_rust_old_name_copy(
 }
 
 /// `InitializeOldNames`.
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_names_initialize() {
     initialize_old_names();
 }
 
 /// `ResetOldNames`.
+#[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_old_names_reset() {
     reset_old_names();
@@ -213,6 +222,7 @@ pub extern "C" fn openttd_rust_old_names_reset() {
 ///
 /// # Safety
 /// `data` holds `length` readable bytes.
+#[allow(unsafe_code, reason = "a C ABI export and the caller's bytes")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_old_name_store(index: usize, data: *const u8, length: usize) {
     // SAFETY: The caller's contract.
@@ -302,6 +312,7 @@ mod conversion_tests {
     use std::ffi::c_void;
 
     /// `std::string::resize` over a `Vec<u8>` the test owns.
+    #[allow(unsafe_code, reason = "the test's string and the codec's output slot")]
     extern "C" fn resize(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool {
         // SAFETY: The test passes its `Vec<u8>` and the codec its output slot.
         unsafe {

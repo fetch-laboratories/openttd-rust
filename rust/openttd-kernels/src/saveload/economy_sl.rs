@@ -3,6 +3,7 @@
 //! addresses `_economy`, a Rust static (`company.rs`), and the industry builder's daily
 //! change counter, which the builder `_industry_builder` holds for the process; the builder
 //! is resolved once per entry. `CAPY` stays native with the cargo payment pool.
+#![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{
@@ -11,8 +12,8 @@ use super::descriptor::{
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy, corrupt,
-    iterate_array, set_array_index, version_before,
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy_null,
+    corrupt, iterate_array, set_array_index, shared_services, version_before,
 };
 use crate::cargo_type::CargoType;
 use crate::company::Economy;
@@ -47,21 +48,16 @@ impl RustChunkHandler for PricChunkHandler {
 /// `SlCopy(nullptr, count, vt | SLE_VAR_NULL)`, then `SlCopy(nullptr, count, SLE_FILE_U16 |
 /// SLE_VAR_NULL)`: skip `count` values of `vt` and `count` of `SLE_FILE_U16`.
 fn skip_values(services: &OpenTTDSaveLoadServices, count: usize, vt: VarTypes) -> Status {
-    // SAFETY: A null-variable copy reads into nothing.
-    unsafe {
-        copy(
-            services,
-            std::ptr::null_mut(),
-            count,
-            VarType::from(vt.or(VarTypes::SLE_VAR_NULL)),
-        )?;
-        copy(
-            services,
-            std::ptr::null_mut(),
-            count,
-            VarType::from(VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_NULL)),
-        )
-    }
+    copy_null(
+        services,
+        count,
+        VarType::from(vt.or(VarTypes::SLE_VAR_NULL)),
+    )?;
+    copy_null(
+        services,
+        count,
+        VarType::from(VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_NULL)),
+    )
 }
 
 /// Cargo payment rates in pre 126 savegames.
@@ -176,17 +172,42 @@ static ECONOMY_SL_COMPAT: [SaveLoadCompat; 11] = [
     slc_var(b"industry_daily_change_counter"),
 ];
 
-/// `RustIndustryBuilderState()`, through the sprite groups' binding.
-fn industry_builder(services: &OpenTTDSaveLoadServices) -> *mut crate::industry::Builder {
-    // SAFETY: The services' process-lifetime sprite group table and its native leaf.
-    unsafe { ((*services.sprite_groups).industry_builder)() }
-}
-
 /// Economy variables.
 pub(super) struct EcmyChunkHandler;
 
 /// The chunk of the economy.
 pub(super) static ECMY: EcmyChunkHandler = EcmyChunkHandler;
+
+/// The industry builder, which `_industry_builder` holds for the process and the economy
+/// chunk reaches through the sprite groups' binding of `RustIndustryBuilderState()`.
+#[allow(
+    unsafe_code,
+    reason = "the native builder leaf and the builder it returns, live for the process"
+)]
+impl EcmyChunkHandler {
+    /// `RustIndustryBuilderState()`.
+    fn industry_builder(services: &OpenTTDSaveLoadServices) -> *mut crate::industry::Builder {
+        // SAFETY: The shared table's process-lifetime sprite group table and its native leaf.
+        unsafe { (shared_services(services).sprite_groups().industry_builder)() }
+    }
+
+    /// `StartupIndustryDailyChanges(init_counter)`.
+    fn startup_industry_daily_changes(
+        services: &OpenTTDSaveLoadServices,
+        builder: *mut crate::industry::Builder,
+        init_counter: bool,
+    ) {
+        let shared = shared_services(services);
+        // SAFETY: The live builder `_industry_builder` holds; the map is allocated.
+        unsafe {
+            crate::industry::startup_industry_daily_changes(
+                builder,
+                shared.map().log_x + shared.map_log_y(),
+                init_counter,
+            );
+        }
+    }
+}
 
 impl RustChunkHandler for EcmyChunkHandler {
     fn id(&self) -> u32 {
@@ -198,7 +219,7 @@ impl RustChunkHandler for EcmyChunkHandler {
     }
 
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let builder = industry_builder(services);
+        let builder = Self::industry_builder(services);
         let economy_desc = economy_desc(crate::industry::daily_counter(builder));
         sl_table_header(services, &economy_desc)?;
 
@@ -207,7 +228,7 @@ impl RustChunkHandler for EcmyChunkHandler {
     }
 
     fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
-        let builder = industry_builder(services);
+        let builder = Self::industry_builder(services);
         let economy_desc = economy_desc(crate::industry::daily_counter(builder));
         let slt = sl_compat_table_header(services, &economy_desc, &ECONOMY_SL_COMPAT)?;
 
@@ -220,15 +241,11 @@ impl RustChunkHandler for EcmyChunkHandler {
         }
 
         // old savegames will need to be initialized
-        // SAFETY: The live builder `_industry_builder` holds; the map is allocated.
-        let shared = unsafe { &*services.shared };
-        unsafe {
-            crate::industry::startup_industry_daily_changes(
-                builder,
-                shared.map().log_x + shared.map_log_y(),
-                version_before(SaveLoadVersion::SLV_102),
-            );
-        }
+        Self::startup_industry_daily_changes(
+            services,
+            builder,
+            version_before(SaveLoadVersion::SLV_102),
+        );
         Ok(())
     }
 }
@@ -292,7 +309,12 @@ mod tests {
         assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
         assert_eq!(loaded.error, b"Too many ECMY entries");
         assert_eq!(crate::company::economy_fluct(), 0x0102);
-        // SAFETY: The test holds the codec, which serializes `_economy`.
-        unsafe { (*crate::company::economy()).fluct = fluct };
+        // A single row restores the economy's fluctuation.
+        let restore = codec.load(
+            &ECMY,
+            &array(CH_TABLE, Some(&header), &[&fluct.to_be_bytes()]),
+        );
+        assert_eq!(restore.status, Ok(()));
+        assert_eq!(crate::company::economy_fluct(), fluct);
     }
 }

@@ -10,6 +10,7 @@
 //! Growing a container can throw on a corrupt length, so `reserve` and `emplace_back` are
 //! native frames.
 
+#![deny(unsafe_code)]
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SL_STATUS_OK, SaveLoadAction,
     SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, action, calc_conv_file_len,
@@ -393,47 +394,51 @@ pub(super) struct RustVector {
     size: fn(vector: *const c_void) -> usize,
 }
 
-mod rust_vector {
-    use super::RustVector;
-    use std::ffi::c_void;
+/// The operations of a `Vec<T>` a Rust table addresses.
+struct VecOps<T>(std::marker::PhantomData<T>);
 
-    fn clear<T>(vector: *mut c_void) {
+#[allow(
+    unsafe_code,
+    reason = "the vector a Rust table addresses, reached through its address"
+)]
+impl<T: Default> VecOps<T> {
+    fn clear(vector: *mut c_void) {
         // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).clear() }
     }
 
-    fn data<T>(vector: *mut c_void) -> *mut c_void {
+    fn data(vector: *mut c_void) -> *mut c_void {
         // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).as_mut_ptr().cast() }
     }
 
-    fn emplace_back<T: Default>(vector: *mut c_void) -> *mut c_void {
+    fn emplace_back(vector: *mut c_void) -> *mut c_void {
         // SAFETY: The contract of `RustVector`.
         let vector = unsafe { &mut *vector.cast::<Vec<T>>() };
         vector.push(T::default());
         vector.as_mut_ptr().wrapping_add(vector.len() - 1).cast()
     }
 
-    fn reserve<T>(vector: *mut c_void, length: usize) {
+    fn reserve(vector: *mut c_void, length: usize) {
         // SAFETY: The contract of `RustVector`.
         let vector = unsafe { &mut *vector.cast::<Vec<T>>() };
         vector.reserve(length.saturating_sub(vector.len()));
     }
 
-    fn size<T>(vector: *const c_void) -> usize {
+    fn size(vector: *const c_void) -> usize {
         // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).len() }
     }
 
     /// The operations of `Vec<T>`.
-    pub(super) const fn of<T: Default>() -> RustVector {
+    const fn of() -> RustVector {
         RustVector {
-            clear: clear::<T>,
-            data: data::<T>,
+            clear: Self::clear,
+            data: Self::data,
             element_size: size_of::<T>(),
-            emplace_back: emplace_back::<T>,
-            reserve: reserve::<T>,
-            size: size::<T>,
+            emplace_back: Self::emplace_back,
+            reserve: Self::reserve,
+            size: Self::size,
         }
     }
 }
@@ -442,14 +447,14 @@ mod rust_vector {
 /// type: a Rust table holds no string vector.
 fn rust_integer_vector(conv: VarType) -> Option<RustVector> {
     Some(match mem_type(conv) {
-        VarTypes::SLE_VAR_I8 => rust_vector::of::<i8>(),
-        VarTypes::SLE_VAR_U8 => rust_vector::of::<u8>(),
-        VarTypes::SLE_VAR_I16 => rust_vector::of::<i16>(),
-        VarTypes::SLE_VAR_U16 => rust_vector::of::<u16>(),
-        VarTypes::SLE_VAR_I32 => rust_vector::of::<i32>(),
-        VarTypes::SLE_VAR_U32 => rust_vector::of::<u32>(),
-        VarTypes::SLE_VAR_I64 => rust_vector::of::<i64>(),
-        VarTypes::SLE_VAR_U64 => rust_vector::of::<u64>(),
+        VarTypes::SLE_VAR_I8 => VecOps::<i8>::of(),
+        VarTypes::SLE_VAR_U8 => VecOps::<u8>::of(),
+        VarTypes::SLE_VAR_I16 => VecOps::<i16>::of(),
+        VarTypes::SLE_VAR_U16 => VecOps::<u16>::of(),
+        VarTypes::SLE_VAR_I32 => VecOps::<i32>::of(),
+        VarTypes::SLE_VAR_U32 => VecOps::<u32>::of(),
+        VarTypes::SLE_VAR_I64 => VecOps::<i64>::of(),
+        VarTypes::SLE_VAR_U64 => VecOps::<u64>::of(),
         _ => return None,
     })
 }

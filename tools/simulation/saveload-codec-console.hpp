@@ -21,11 +21,15 @@
 	_sl.read_filter = std::move(filter);
 	openttd_rust_saveload_reader_open(_sl.read_filter.get());
 }
-/* The reference's static chunk helpers, over the Rust codec's registry, which finds a chunk by its ID. */
-[[maybe_unused]] static const uint32_t *SlFindChunkHandler(uint32_t id)
+/* The reference's static chunk helpers. The Rust registry finds a chunk by its ID, so the
+ * lookup carries the ID and the reference's `*SlFindChunkHandler(id)` yields it. */
+struct ConsoleChunkId {
+	uint32_t id;
+	uint32_t operator*() const { return this->id; }
+};
+[[maybe_unused]] static ConsoleChunkId SlFindChunkHandler(uint32_t id)
 {
-	static std::set<uint32_t> ids;
-	return &*ids.insert(id).first;
+	return {id};
 }
 [[maybe_unused]] static void SlLoadChunk(uint32_t id)
 {

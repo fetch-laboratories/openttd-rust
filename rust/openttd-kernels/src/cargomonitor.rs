@@ -33,6 +33,7 @@ use std::ops::Bound::{Excluded, Unbounded};
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CargoMonitorID(u32);
+crate::strong_typedef_type::impl_base!(CargoMonitorID, u32);
 
 /// Map type for storing and updating active cargo monitor numbers and their amounts.
 type CargoMonitorMap = BTreeMap<CargoMonitorID, i32>;
@@ -411,26 +412,27 @@ pub extern "C" fn openttd_rust_monitor_delivery(key: u32, keep: bool) -> i32 {
     clippy::cast_sign_loss,
     reason = "`OverflowSafeInt32` saved as the chunk's `uint32_t` amount"
 )]
-fn next(map: &GameState<CargoMonitorMap>, after: Option<u32>) -> Option<(u32, u32)> {
+fn next(
+    map: &GameState<CargoMonitorMap>,
+    after: Option<CargoMonitorID>,
+) -> Option<(CargoMonitorID, u32)> {
     // SAFETY: As `clear_cargo_monitoring`; the borrow ends with the lookup.
     let map = unsafe { &*map.get() };
     let entry = match after {
         None => map.first_key_value(),
-        Some(after) => map
-            .range((Excluded(CargoMonitorID(after)), Unbounded))
-            .next(),
+        Some(after) => map.range((Excluded(after), Unbounded)).next(),
     };
-    entry.map(|(&number, &amount)| (number.0, amount as u32))
+    entry.map(|(&number, &amount)| (number, amount as u32))
 }
 
 /// The save code's walk over `_cargo_pickups`: the entry after the key `after`, or the first.
-pub(crate) fn next_pickup(after: Option<u32>) -> Option<(u32, u32)> {
+pub(crate) fn next_pickup(after: Option<CargoMonitorID>) -> Option<(CargoMonitorID, u32)> {
     next(&CARGO_PICKUPS, after)
 }
 
 /// The save code's walk over `_cargo_deliveries`: the entry after the key `after`, or the
 /// first.
-pub(crate) fn next_delivery(after: Option<u32>) -> Option<(u32, u32)> {
+pub(crate) fn next_delivery(after: Option<CargoMonitorID>) -> Option<(CargoMonitorID, u32)> {
     next(&CARGO_DELIVERIES, after)
 }
 
@@ -443,19 +445,19 @@ pub(crate) fn next_delivery(after: Option<u32>) -> Option<(u32, u32)> {
     clippy::cast_possible_wrap,
     reason = "the chunk's `uint32_t` amount stored as `OverflowSafeInt32`"
 )]
-fn insert(map: &GameState<CargoMonitorMap>, number: u32, amount: u32) {
+fn insert(map: &GameState<CargoMonitorMap>, number: CargoMonitorID, amount: u32) {
     // SAFETY: As `clear_cargo_monitoring`.
     unsafe { &mut *map.get() }
-        .entry(CargoMonitorID(number))
+        .entry(number)
         .or_insert(amount as i32);
 }
 
 /// The load code's `_cargo_pickups.insert(storage)`.
-pub(crate) fn insert_pickup(number: u32, amount: u32) {
+pub(crate) fn insert_pickup(number: CargoMonitorID, amount: u32) {
     insert(&CARGO_PICKUPS, number, amount);
 }
 
 /// The load code's `_cargo_deliveries.insert(storage)`.
-pub(crate) fn insert_delivery(number: u32, amount: u32) {
+pub(crate) fn insert_delivery(number: CargoMonitorID, amount: u32) {
     insert(&CARGO_DELIVERIES, number, amount);
 }

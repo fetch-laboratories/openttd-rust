@@ -8,6 +8,7 @@
 //! across it, since the handler reenters the codec through `SlObject`. `SlSkipHandler`,
 //! the handler a header gives a struct the code does not know, runs in Rust for both arms.
 
+#![deny(unsafe_code)]
 use super::descriptor::{self, Handler, Member, Table, View};
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,

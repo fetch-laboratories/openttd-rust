@@ -5,14 +5,15 @@
 //! the handler that the table addresses. Loading publishes the staged tiles to the queue on
 //! every return, a corrupt one included, so the queue holds what the original's in-place
 //! writes leave before the facade raises the error.
+#![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_vector};
 use super::header::{sl_compat_table_header, sl_table_header};
 use super::object::sl_object;
 use super::{
-    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy, corrupt,
-    iterate_array, set_array_index, shared, version_before,
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy_u32,
+    corrupt, get_field_length, iterate_array, set_array_index, version_before,
 };
 use crate::animated_tile::{animated_tile_indices, publish_animated_tiles};
 
@@ -39,15 +40,7 @@ fn load_tiles(services: &OpenTTDSaveLoadServices, animated_tiles: &mut Vec<u32>)
         } else {
             VarTypes::SLE_UINT32
         };
-        // SAFETY: `anim_list` holds 256 values of the memory type of `conv`.
-        unsafe {
-            copy(
-                services,
-                anim_list.as_mut_ptr().cast(),
-                256,
-                VarType::from(conv),
-            )
-        }?;
+        copy_u32(services, &mut anim_list, VarType::from(conv))?;
 
         for tile in anim_list {
             if tile == 0 {
@@ -59,18 +52,14 @@ fn load_tiles(services: &OpenTTDSaveLoadServices, animated_tiles: &mut Vec<u32>)
     }
 
     if version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) {
-        let count = shared(|s| s.obj_len) / size_of::<u32>();
+        let count = get_field_length() / size_of::<u32>();
         animated_tiles.clear();
         animated_tiles.resize(animated_tiles.len() + count, 0);
-        // SAFETY: `animated_tiles` holds `count` values of the memory type of `SLE_UINT32`.
-        return unsafe {
-            copy(
-                services,
-                animated_tiles.as_mut_ptr().cast(),
-                count,
-                VarType::from(VarTypes::SLE_UINT32),
-            )
-        };
+        return copy_u32(
+            services,
+            &mut animated_tiles[..],
+            VarType::from(VarTypes::SLE_UINT32),
+        );
     }
 
     let slt = sl_compat_table_header(services, &ANIMATED_TILE_DESC, &ANIMATED_TILE_SL_COMPAT)?;

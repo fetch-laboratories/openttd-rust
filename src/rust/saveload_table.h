@@ -83,9 +83,6 @@ struct OpenTTDSaveLoadServices {
 	bool (*string_length_check)(size_t length); ///< std::string::resize(length)'s length_error when length exceeds max_size().
 	bool (*vector_length_check)(size_t element_size, size_t length); ///< std::vector<T>::reserve(length)'s length_error, for the integer T of element_size bytes.
 
-	/* The tables the Rust chunk handlers reach. */
-	const struct OpenTTDSpriteGroupServices *sprite_groups; ///< Its industry_builder is RustIndustryBuilderState().
-
 	/* Chunk frames: each calls the ChunkHandler virtual. */
 	bool (*chunk_fix_pointers)(const struct ChunkHandler *ch);
 	bool (*chunk_load)(const struct ChunkHandler *ch);

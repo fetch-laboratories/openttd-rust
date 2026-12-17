@@ -3,6 +3,7 @@
 //! it came from, saved for each override manager. The rows are the manager's Rust-defined
 //! `EntityIDMapping` records (`override_manager.rs`), which the table addresses in place;
 //! nothing resizes them while a chunk runs.
+#![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_condvar, sle_var};
@@ -73,29 +74,28 @@ pub(super) struct NewGRFMappingChunkHandler {
 )]
 impl NewGRFMappingChunkHandler {
     /// `mapping.GetMaxMapping()`.
-    fn max_mapping(&self) -> u16 {
+    fn max_mapping(mapping: *mut OverrideManagerBase) -> u16 {
         // SAFETY: The manager is live; the borrow ends with the call.
-        unsafe { (*(self.mapping)()).max_entities() }
+        unsafe { (*mapping).max_entities() }
     }
 
     /// `&mapping.mappings[id]`, for an `id` below the manager's entity count, whose fields
     /// the codec reads and writes in place.
-    fn row(&self, id: u16) -> *mut EntityIDMapping {
+    fn row(mapping: *mut OverrideManagerBase, id: u16) -> *mut EntityIDMapping {
         // SAFETY: The manager is live; the borrow ends with the call.
-        unsafe { (*(self.mapping)()).mappings(id) }
+        unsafe { (*mapping).mappings(id) }
     }
 
-    /// `mappings[id].grfid == 0 && mappings[id].entity_id == 0`.
-    fn is_unset(&self, id: u16) -> bool {
-        let row = self.row(id);
+    /// `row.grfid == 0 && row.entity_id == 0`.
+    fn is_unset(row: *const EntityIDMapping) -> bool {
         // SAFETY: A row of the live manager, each field read in place.
         unsafe { (*row).grfid == 0 && (*row).entity_id == 0 }
     }
 
     /// `mapping.ResetMapping()`.
-    fn reset_mapping(&self) {
+    fn reset_mapping(mapping: *mut OverrideManagerBase) {
         // SAFETY: The manager is live; the borrow ends with the call.
-        unsafe { (*(self.mapping)()).reset_mapping() };
+        unsafe { (*mapping).reset_mapping() };
     }
 }
 
@@ -112,12 +112,14 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &NEWGRF_MAPPING_DESC)?;
 
-        for i in 0..self.max_mapping() {
-            if self.is_unset(i) {
+        let mapping = (self.mapping)();
+        for i in 0..Self::max_mapping(mapping) {
+            let row = Self::row(mapping, i);
+            if Self::is_unset(row) {
                 continue;
             }
             set_array_index(u32::from(i));
-            sl_object(services, self.row(i).cast(), &NEWGRF_MAPPING_DESC)?;
+            sl_object(services, row.cast(), &NEWGRF_MAPPING_DESC)?;
         }
         Ok(())
     }
@@ -129,9 +131,10 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
 
         /* Clear the current mapping stored.
          * This will create the manager if ever it is not yet done */
-        self.reset_mapping();
+        let mapping = (self.mapping)();
+        Self::reset_mapping(mapping);
 
-        let max_id = u32::from(self.max_mapping());
+        let max_id = u32::from(Self::max_mapping(mapping));
 
         loop {
             let index = iterate_array(services)?;
@@ -141,7 +144,7 @@ impl RustChunkHandler for NewGRFMappingChunkHandler {
             if index as u32 >= max_id {
                 return Err(corrupt("Too many NewGRF entity mappings"));
             }
-            sl_object(services, self.row(index as u16).cast(), &slt)?;
+            sl_object(services, Self::row(mapping, index as u16).cast(), &slt)?;
         }
     }
 }
@@ -167,6 +170,10 @@ mod tests {
     };
 
     /// Store `mapping` as entity `id`.
+    #[allow(
+        unsafe_code,
+        reason = "a row of the test manager, under the test codec"
+    )]
     fn set(id: u16, mapping: EntityIDMapping) {
         // SAFETY: The test manager, under the test codec.
         unsafe { *(*manager()).mappings(id) = mapping };

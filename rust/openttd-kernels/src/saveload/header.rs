@@ -13,6 +13,7 @@
 //! `key` is a native `std::string` the header's field names are read into. A Rust table's
 //! result is a `Vec` of Rust entries and its key a `Vec<u8>`, with no native call.
 
+#![deny(unsafe_code)]
 use super::descriptor::{
     self, CompatTable, CompatView, Handler, Member, SaveLoad, Sld, Table, View,
 };

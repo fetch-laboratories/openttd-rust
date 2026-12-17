@@ -2,6 +2,7 @@
 //! `cargomonitor_sl.cpp`: code handling saving and loading of cargo monitoring. The two maps
 //! are Rust's (`cargomonitor.rs`); a row is staged in a local [`TempStorage`] the table
 //! addresses, and each map is read or written only between codec calls.
+#![deny(unsafe_code)]
 
 use super::chunks::RustChunkHandler;
 use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_var};
@@ -12,16 +13,25 @@ use super::{
     set_array_index, version_before,
 };
 use crate::bitmath_func::{clr_bit, gb, sb};
-use crate::cargomonitor;
+use crate::cargomonitor::{self, CargoMonitorID};
 use crate::company_type::Owner;
 use std::mem::offset_of;
 
 /// Temporary storage of cargo monitoring data for loading or saving it.
 #[repr(C)]
-#[derive(Default)]
 struct TempStorage {
-    number: u32,
+    number: CargoMonitorID,
     amount: u32,
+}
+
+impl TempStorage {
+    /// The storage the handlers read into and write from.
+    fn new() -> Self {
+        Self {
+            number: CargoMonitorID::from_base(0),
+            amount: 0,
+        }
+    }
 }
 
 /// Description of the [`TempStorage`] structure for the purpose of load and save.
@@ -42,7 +52,8 @@ static CARGOMONITOR_PAIR_DESC: [SaveLoad; 2] = [
 static CARGOMONITOR_PAIR_SL_COMPAT: [SaveLoadCompat; 2] = [slc_var(b"number"), slc_var(b"amount")];
 
 /// `FixupCargoMonitor`.
-fn fixup_cargo_monitor(mut number: u32) -> u32 {
+fn fixup_cargo_monitor(number: CargoMonitorID) -> CargoMonitorID {
+    let mut number = number.base();
     /* Between SLV_EXTEND_CARGOTYPES and SLV_FIX_CARGO_MONITOR, the
      * CargoMonitorID structure had insufficient packing for more
      * than 32 cargo types. Here we have to shuffle bits to account
@@ -54,16 +65,16 @@ fn fixup_cargo_monitor(mut number: u32) -> u32 {
     sb(&mut number, 25, 4, company);
     sb(&mut number, 29, 3, 0);
     clr_bit(&mut number, 24);
-    number
+    CargoMonitorID::from_base(number)
 }
 
 /// One monitoring map's chunk: `_cargo_deliveries` for `CMDL`, `_cargo_pickups` for `CMPU`.
 pub(super) struct CargoMonitorChunkHandler {
     id: &'static [u8; 4],
     /// The map's entry after a key, or its first.
-    next: fn(Option<u32>) -> Option<(u32, u32)>,
+    next: fn(Option<CargoMonitorID>) -> Option<(CargoMonitorID, u32)>,
     /// `map.insert(storage)`.
-    insert: fn(u32, u32),
+    insert: fn(CargoMonitorID, u32),
     /// `ClearCargo*Monitoring()`.
     clear: fn(crate::company_type::CompanyID),
 }
@@ -96,7 +107,7 @@ impl RustChunkHandler for CargoMonitorChunkHandler {
     fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
         sl_table_header(services, &CARGOMONITOR_PAIR_DESC)?;
 
-        let mut storage = TempStorage::default();
+        let mut storage = TempStorage::new();
 
         let mut i = 0;
         let mut after = None;
@@ -117,7 +128,7 @@ impl RustChunkHandler for CargoMonitorChunkHandler {
             &CARGOMONITOR_PAIR_SL_COMPAT,
         )?;
 
-        let mut storage = TempStorage::default();
+        let mut storage = TempStorage::new();
         let fix = version_before(SaveLoadVersion::SLV_FIX_CARGO_MONITOR);
 
         (self.clear)(Owner::INVALID_OWNER);
@@ -144,15 +155,15 @@ mod tests {
     };
     use super::super::{SL_STATUS_CORRUPT, SaveLoadVersion};
     use super::{CMDL, CMPU, CargoMonitorChunkHandler};
-    use crate::cargomonitor;
+    use crate::cargomonitor::{self, CargoMonitorID};
 
     /// The rows of `handler`'s map, in key order.
     fn rows(handler: &CargoMonitorChunkHandler) -> Vec<(u32, u32)> {
         let mut rows = Vec::new();
         let mut after = None;
-        while let Some(row) = (handler.next)(after) {
-            rows.push(row);
-            after = Some(row.0);
+        while let Some((number, amount)) = (handler.next)(after) {
+            rows.push((number.base(), amount));
+            after = Some(number);
         }
         rows
     }
@@ -183,7 +194,7 @@ mod tests {
             .concat();
 
             (handler.clear)(crate::company_type::Owner::INVALID_OWNER);
-            (handler.insert)(7, 17);
+            (handler.insert)(CargoMonitorID::from_base(7), 17);
             let loaded = codec.load(handler, &array(CH_TABLE, Some(&bad_header), &[&row(1, 11)]));
             assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
             assert_eq!(loaded.error, b"Field type is different than expected");

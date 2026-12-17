@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! A codec over memory for the chunk tests: a chunk loads from a byte buffer and saves into
 //! the dumper, through the production codec and chunk entries.
+#![deny(unsafe_code)]
 
 use super::chunks::{self, Registered, RustChunkHandler};
 use super::tests::{CODEC_TEST, SERVICES};
@@ -12,6 +13,7 @@ use std::ffi::c_void;
 use std::sync::MutexGuard;
 
 /// The reader's end of input: a refill reads nothing.
+#[allow(unsafe_code, reason = "the codec's count output")]
 extern "C" fn end_of_input(_: *mut c_void, _: *mut u8, _: usize, read: *mut usize) -> bool {
     // SAFETY: The codec passes its writable count.
     unsafe { *read = 0 };
@@ -19,7 +21,7 @@ extern "C" fn end_of_input(_: *mut c_void, _: *mut u8, _: usize, read: *mut usiz
 }
 
 /// `RustIndustryBuilderState()` for the tests: one builder for the test binary.
-unsafe extern "C" fn test_builder() -> *mut crate::industry::Builder {
+extern "C" fn test_builder() -> *mut crate::industry::Builder {
     static BUILDER: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     std::ptr::with_exposed_provenance_mut(
         *BUILDER.get_or_init(|| {
@@ -28,14 +30,23 @@ unsafe extern "C" fn test_builder() -> *mut crate::industry::Builder {
     )
 }
 
+/// `GetRustSpriteGroupServices()` for the tests: the test table with the test builder, made
+/// once for the test binary.
+extern "C" fn test_sprite_groups() -> *const crate::newgrf_spritegroup::Services {
+    static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    std::ptr::with_exposed_provenance(*TABLE.get_or_init(|| {
+        let mut table = crate::newgrf_spritegroup::TEST_TABLE;
+        table.industry_builder = test_builder;
+        Box::into_raw(Box::new(table)).expose_provenance()
+    }))
+}
+
 /// The serialized test codec, with the version of the file it reads or writes.
 pub(super) struct TestCodec {
     _lock: MutexGuard<'static, ()>,
     version: Box<u16>,
     minor_version: Box<u8>,
     shared_services: Box<crate::services::Services>,
-    /// The sprite groups' table, with the test builder.
-    sprite_groups: Box<crate::newgrf_spritegroup::Services>,
 }
 
 /// The outcome of a load: its status, the corruption message and the bytes left unread.
@@ -59,15 +70,10 @@ impl TestCodec {
             _lock: lock,
             version: Box::new(version.0),
             minor_version: Box::new(0),
-            sprite_groups: Box::new({
-                let mut table = crate::newgrf_spritegroup::TEST_TABLE;
-                table.industry_builder = test_builder;
-                table
+            shared_services: Box::new(crate::services::Services {
+                sprite_groups: test_sprite_groups,
+                ..crate::services::fixture(std::ptr::null_mut(), unused_random)
             }),
-            shared_services: Box::new(crate::services::fixture(
-                std::ptr::null_mut(),
-                unused_random,
-            )),
         };
         let (version, minor) = (&raw mut *codec.version, &raw const *codec.minor_version);
         shared(|s| {
@@ -83,7 +89,6 @@ impl TestCodec {
         OpenTTDSaveLoadServices {
             shared: &raw const *self.shared_services,
             read: end_of_input,
-            sprite_groups: &raw const *self.sprite_groups,
             ..SERVICES
         }
     }
@@ -132,8 +137,7 @@ impl TestCodec {
             c.read = len;
             c.error.clear();
             c.shared.read_cursor = start;
-            // SAFETY: One past the end of `bytes`.
-            c.shared.read_end = unsafe { start.add(len) };
+            c.shared.read_end = start.wrapping_add(len);
             c.shared.next_offs = 0;
             c.shared.obj_len = 0;
             c.shared.array_index = 0;

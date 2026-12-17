@@ -8,6 +8,7 @@
 //! changes while it walks them, as in the original. Each member is a field-sized load where
 //! its caller uses it, so no borrow of native memory outlives the load.
 
+#![deny(unsafe_code)]
 use super::{
     OpenTTDSaveLoadServices, SaveLoadType, SaveLoadVersion, VarType, VarTypes, mem_type, version,
 };

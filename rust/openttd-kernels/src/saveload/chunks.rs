@@ -14,6 +14,7 @@
 //! it, since a handler reenters the codec and `SlError` reenters [`null_pointers`]. A Rust
 //! handler runs in no native frame and returns the codec's status.
 
+#![deny(unsafe_code)]
 use super::{
     ChunkType, NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction,
     SaveLoadVersion, Status, action, block_mode, corrupt, header, iterate_array, native,
