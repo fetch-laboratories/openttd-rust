@@ -45,6 +45,10 @@ pub(crate) unsafe fn set_dummy_ai(registry: *mut Registry, s: &Services, info: *
 
 /// `AIScannerInfo::SelectRandomAI`: select a random AI from the unique list.
 #[allow(unsafe_code, reason = "reads the records the registry owns")]
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "`uint num_random_ais = std::ranges::distance(random_ais)` (ai_scanner.cpp)"
+)]
 pub(crate) fn select_random_ai(registry: &Registry) -> *mut ScriptInfo {
     if crate::session::game_mode() == GameMode::GM_MENU {
         debug!(
@@ -63,10 +67,6 @@ pub(crate) fn select_random_ai(registry: &Registry) -> *mut ScriptInfo {
             .filter(|item| unsafe { (*item.info).use_as_random })
     };
 
-    #[allow(
-        clippy::cast_possible_truncation,
-        reason = "`uint num_random_ais = std::ranges::distance(random_ais)`"
-    )]
     let num_random_ais = random_ais().count() as u32;
     if num_random_ais == 0 {
         debug!(script, 0, "No suitable AI found, loading 'dummy' AI.");

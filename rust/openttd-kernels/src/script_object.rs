@@ -36,13 +36,11 @@ pub(crate) fn get_randomizer(owner: Owner) -> *mut Randomizer {
 
 /// `ScriptObject::GetRandomizer(owner).Next(limit)`: one draw from the owner's state, scaled
 /// to `[0, limit)`.
+#[allow(unsafe_code, reason = "one draw from the process-wide state")]
 pub(crate) fn random_next(owner: Owner, limit: u32) -> u32 {
     // SAFETY: The module's contract: the state is live process-wide storage, and the borrow
     // ends with the draw.
-    #[allow(unsafe_code, reason = "one draw from the process-wide state")]
-    unsafe {
-        (*get_randomizer(owner)).next_limited(limit)
-    }
+    unsafe { (*get_randomizer(owner)).next_limited(limit) }
 }
 
 /// `ScriptObject::InitializeRandomizers`: initialize/reset the script random states. The

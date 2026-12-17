@@ -269,6 +269,7 @@ impl Registry {
 
     /// `ScriptScanner::HasScript` and `FindMainScript`: the first script in the list order
     /// that matches `ci`, whose files are in the scanner's directory `dir`.
+    #[allow(unsafe_code, reason = "reads the records the registry owns")]
     fn find_same_script(
         &self,
         s: &Services,
@@ -279,7 +280,6 @@ impl Registry {
         self.info_list.iter().find_map(|item| {
             // SAFETY: Each entry points at a live record the registry owns, and the
             // checksum leaf reaches no registry or record.
-            #[allow(unsafe_code, reason = "reads a record the registry owns")]
             let info = unsafe { &*item.info };
             is_same_script(s, ci, md5sum, info, dir).then_some(info)
         })
