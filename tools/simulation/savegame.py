@@ -162,14 +162,20 @@ def read_save(path: Path) -> Chunks:
 
 
 def parse_save(data: Buffer, name: str = "save") -> Chunks:
+    """Return {chunk id: chunk}; a chunk present twice keeps its last copy."""
+    return Chunks(iter_chunks(data, name))
+
+
+def iter_chunks(data: Buffer, name: str = "save") -> Iterator[tuple[str, Chunk]]:
+    """Yield (chunk id, chunk) in file order, duplicates included."""
     if data[:4] != b"OTTN":
         raise Corrupt(f"{name} is not an uncompressed save")
-    reader, chunks = Reader(data, 8), Chunks()
+    reader = Reader(data, 8)
     while True:
         chunk_start = reader.pos
         cid = reader.take(4)
         if cid == b"\0\0\0\0":
-            return chunks
+            return
         mode = reader.byte()
         kind = mode & 0x0F
         chunk: Chunk = {
@@ -207,7 +213,7 @@ def parse_save(data: Buffer, name: str = "save") -> Chunks:
         # Chunk, header, element and sparse-index lengths decode to integers, so a
         # non-minimal gamma would otherwise compare equal.
         chunk["noncanonical"] = reader.noncanonical - before
-        chunks[cid.decode("latin-1")] = chunk
+        yield cid.decode("latin-1"), chunk
 
 
 def decode_element(chunk: Chunk, body: Buffer) -> Row | None:
@@ -308,15 +314,27 @@ def compare_saves(
     ref_path: Path, cand_path: Path, scenario: str, limit: int, stats: Stats
 ) -> list[Difference]:
     """Return difference records; stops after `limit` differences not in KNOWN_FAILURES."""
-    ref, cand = read_save(ref_path), read_save(cand_path)
+    ref_items = list(iter_chunks(ref_path.read_bytes(), ref_path.name))
+    cand_items = list(iter_chunks(cand_path.read_bytes(), cand_path.name))
+    ref, cand = Chunks(ref_items), Chunks(cand_items)
     records: list[Difference] = []
     unknown = 0
-    for cid in sorted(set(ref) | set(cand)):
-        stats["chunks"] += 1
+    # The chunks keyed by ID compare equal whatever order the codec wrote them in, or
+    # however often: the save's ordered list of IDs, duplicates included, does not.
+    ref_order = [cid for cid, _ in ref_items]
+    cand_order = [cid for cid, _ in cand_items]
+    order: list[tuple[str, str, object, object]] = []
+    if ref_order != cand_order:
+        order = [("", "chunk order", " ".join(ref_order), " ".join(cand_order))]
+    for cid in ["", *sorted(set(ref) | set(cand))]:
         diffs: Iterable[tuple[str, str, object, object]]
-        if cid not in ref or cid not in cand:
+        if not cid:
+            diffs = order
+        elif cid not in ref or cid not in cand:
+            stats["chunks"] += 1
             diffs = [("", "chunk", cid in ref, cid in cand)]
         else:
+            stats["chunks"] += 1
             diffs = compare_chunk(cid, ref[cid], cand[cid], stats)
         for element, field, ref_value, cand_value in diffs:
             record: Difference = {
