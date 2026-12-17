@@ -68,11 +68,11 @@ pub fn get_tunnel_bridge_length(map: Map, begin: TileIndex, end: TileIndex) -> u
 
 /// `SetTunnelBridgeOwner`: sets the ownership of the bridge/tunnel ramps.
 pub(crate) fn set_tunnel_bridge_owner(
+    w: &crate::map_func::World<'_>,
     begin: TileIndex,
     end: TileIndex,
     owner: Owner,
-    s: &Services,
 ) {
-    (s.set_tile_owner)(begin.base(), owner.base());
-    (s.set_tile_owner)(end.base(), owner.base());
+    w.set_tile_owner(begin, owner);
+    w.set_tile_owner(end, owner);
 }

@@ -5,10 +5,71 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! Inline helpers of `town_map.h` over the typed house map services.
+//! Inline helpers of `town_map.h`: the house type, completion, protection and lift fields read
+//! and written in place through the shared map descriptor, and the house age through the
+//! typed house map services.
+use crate::bitmath_func::{gb, sb_u8, sb_u16};
+use crate::house_type::HouseID;
+use crate::map_func::World;
 use crate::services_assert::native_assert;
-use crate::tile_type::TileIndex;
+use crate::tile_type::{TileIndex, TileType};
 use crate::town::house::HouseServices;
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetCleanHouseType's GB of m8 returns a 12-bit HouseID"
+)]
+impl World<'_> {
+    /// `GetCleanHouseType`: get the type of this house, which is an index into the house spec
+    /// array, without doing any `NewGRF` related translations.
+    #[inline]
+    pub(crate) fn get_clean_house_type(&self, t: TileIndex) -> HouseID {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
+        gb(u32::from(Self::word(self.types.m8(t))), 0, 12) as HouseID
+    }
+
+    /// `GetHouseType`: get the type of this house, which is an index into the house spec
+    /// array.
+    #[inline]
+    pub(crate) fn get_house_type(&self, t: TileIndex) -> HouseID {
+        crate::house::get_translated_house_id(self.shared, self.get_clean_house_type(t))
+    }
+
+    /// `SetHouseType`: set the house type.
+    #[inline]
+    pub(crate) fn set_house_type(&self, t: TileIndex, house_id: HouseID) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
+        let mut m8 = Self::word(self.types.m8(t));
+        sb_u16(&mut m8, 0, 12, house_id);
+        let _ = self.types.set_m8(t, m8);
+    }
+
+    /// `SetHouseProtected`: set a house as protected from removal by towns.
+    #[inline]
+    pub(crate) fn set_house_protected(&self, t: TileIndex, house_protected: bool) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
+        let mut m3 = Self::byte(self.types.m3(t));
+        sb_u8(&mut m3, 5, 1, u8::from(house_protected));
+        let _ = self.types.set_m3(t, m3);
+    }
+
+    /// `SetLiftPosition`: set the position of the lift on this animated house.
+    #[inline]
+    pub(crate) fn set_lift_position(&self, t: TileIndex, pos: u8) {
+        let mut m6 = Self::byte(self.types.m6(t));
+        sb_u8(&mut m6, 2, 6, pos);
+        let _ = self.types.set_m6(t, m6);
+    }
+
+    /// `SetHouseCompleted`: mark this house as been completed.
+    #[inline]
+    pub(crate) fn set_house_completed(&self, t: TileIndex, status: bool) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_HOUSE));
+        let mut m3 = Self::byte(self.types.m3(t));
+        sb_u8(&mut m3, 7, 1, u8::from(status));
+        let _ = self.types.set_m3(t, m3);
+    }
+}
 
 /// Increments the age of the house (`IncrementHouseAge`).
 /// `t` is the tile of this house.

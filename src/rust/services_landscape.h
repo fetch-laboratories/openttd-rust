@@ -43,7 +43,6 @@ inline bool RustClearFieldTile(uint32_t index) noexcept { return RustClearFieldT
 inline bool RustSnowTile(Tile tile) noexcept { return IsSnowTile(tile); }
 inline bool RustSnowTile(uint32_t index) noexcept { return RustSnowTile(Tile{TileIndex{index}}); }
 inline uint32_t RustFieldFence(Tile tile, DiagDirection direction) noexcept { return GetFence(tile, direction); }
-inline void RustSetFieldFence(uint32_t tile, DiagDirection direction, uint32_t fence) noexcept { SetFence(TileIndex{tile}, direction, fence); }
 inline void RustSetClearCounter(Tile tile, uint32_t counter) noexcept { SetClearCounter(tile, counter); }
 inline TreeGround RustTreeGround(Tile tile) noexcept { return GetTreeGround(tile); }
 inline int32_t RustTileZ(TileIndex tile) noexcept { return GetTileZ(tile); }

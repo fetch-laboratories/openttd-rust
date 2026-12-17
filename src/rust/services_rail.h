@@ -38,30 +38,23 @@ inline void RustRailSetSignalState(uint32_t tile, uint8_t td, uint8_t state) noe
 /* Rail command, depot and crossing leaves (rail_cmd.rs). */
 inline void RustSetRailCostMultiplier(RailTypeInfo *info, uint16_t value) noexcept { info->cost_multiplier = value; }
 inline RailType RustRailType(uint32_t tile) noexcept { return GetRailType(TileIndex(tile)); }
-inline void RustSetRailType(uint32_t tile, uint8_t rt) noexcept { SetRailType(TileIndex(tile), static_cast<RailType>(rt)); }
 inline RailGroundType RustRailGround(uint32_t tile) noexcept { return GetRailGroundType(TileIndex(tile)); }
 inline void RustSetRailGroundTyped(uint32_t tile, RailGroundType ground) noexcept { SetRailGroundType(TileIndex(tile), ground); }
 inline void RustSetTrackBits(uint32_t tile, uint8_t bits) noexcept { SetTrackBits(TileIndex(tile), static_cast<TrackBits>(bits)); }
 inline void RustSetPresentSignals(uint32_t tile, uint8_t signals) noexcept { SetPresentSignals(TileIndex(tile), signals); }
-inline void RustSetSignalStates(uint32_t tile, uint8_t states) noexcept { SetSignalStates(TileIndex(tile), states); }
 inline void RustSetHasSignals(uint32_t tile, bool signals) noexcept { SetHasSignals(TileIndex(tile), signals); }
 inline void RustSetSignalType(uint32_t tile, uint8_t track, uint8_t type) noexcept { SetSignalType(TileIndex(tile), static_cast<Track>(track), static_cast<SignalType>(type)); }
 inline SignalVariant RustSignalVariant(uint32_t tile, uint8_t track) noexcept { return GetSignalVariant(TileIndex(tile), static_cast<Track>(track)); }
-inline void RustSetSignalVariant(uint32_t tile, uint8_t track, uint8_t variant) noexcept { SetSignalVariant(TileIndex(tile), static_cast<Track>(track), static_cast<SignalVariant>(variant)); }
 inline void RustCycleSignalSide(uint32_t tile, uint8_t track) noexcept { CycleSignalSide(TileIndex(tile), static_cast<Track>(track)); }
 inline bool RustRail90Disallowed(uint8_t a, uint8_t b, bool def) noexcept { return Rail90DegTurnDisallowed(static_cast<RailType>(a), static_cast<RailType>(b), def); }
 inline bool RustOnewaySignalBlocking(uint32_t tile, uint8_t td) noexcept { return HasOnewaySignalBlockingTrackdir(TileIndex{tile}, static_cast<Trackdir>(td)); }
 inline bool RustHasPbsSignal(uint32_t tile, uint8_t td) noexcept { return HasPbsSignalOnTrackdir(TileIndex{tile}, static_cast<Trackdir>(td)); }
 inline bool RustShowTrackReservation() noexcept { return _settings_client.gui.show_track_reservation; }
 inline TrackBits RustRailReservation(uint32_t tile) noexcept { return GetRailReservationTrackBits(TileIndex(tile)); }
-inline void RustSetTrackReservation(uint32_t tile, uint8_t bits) noexcept { SetTrackReservation(TileIndex(tile), static_cast<TrackBits>(bits)); }
 inline bool RustDepotReserved(uint32_t tile) noexcept { return HasDepotReservation(TileIndex(tile)); }
-inline void RustSetDepotReservation(uint32_t tile, bool reserved) noexcept { SetDepotReservation(TileIndex{tile}, reserved); }
 inline void RustSetDepotExit(uint32_t tile, uint8_t dir) noexcept { SetRailDepotExitDirection(TileIndex(tile), static_cast<DiagDirection>(dir)); }
 inline void RustMakeRailNormal(uint32_t tile, uint8_t owner, uint8_t bits, uint8_t rt) noexcept { MakeRailNormal(TileIndex(tile), Owner(owner), static_cast<TrackBits>(bits), static_cast<RailType>(rt)); }
 inline void RustMakeRailDepot(uint32_t tile, uint8_t owner, uint16_t depot, uint8_t dir, uint8_t rt) noexcept { MakeRailDepot(TileIndex(tile), Owner(owner), DepotID(depot), static_cast<DiagDirection>(dir), static_cast<RailType>(rt)); }
-inline void RustSetTunnelBridgeReservation(uint32_t tile, bool reserved) noexcept { SetTunnelBridgeReservation(TileIndex{tile}, reserved); }
-inline void RustSetTileOwner(uint32_t tile, uint8_t owner) noexcept { SetTileOwner(TileIndex(tile), Owner(owner)); }
 
 /* Shared signature adapters preserve existing legacy callback ABIs. Query is
  * compile-time and inline: each entry makes the same native query. */

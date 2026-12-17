@@ -65,16 +65,12 @@ pub struct WaterServices {
     pub company: *const crate::company::Services,
     /// The command result table.
     pub cost: *const CommandCostServices,
-    /// `MakeSea`.
-    pub make_sea: extern "C" fn(u32),
     /// The rail map leaves, for `SetRailGroundType`.
     pub rail: *const RailServices,
     /// The rail command table, for `FloodHalftile`.
     pub rail_commands: *const crate::rail_cmd::RailCommandServices,
     /// The road vehicle table, for `RoadVehicle::Crash`.
     pub road: *const crate::road::Leaves,
-    /// `SetNonFloodingWaterTile`.
-    pub set_non_flooding: extern "C" fn(u32, bool),
     /// `SetTreeGroundDensity`.
     pub set_tree_ground: extern "C" fn(u32, TreeGround, u32),
     /// The signal update context, for `UpdateSignalsInBuffer`.
@@ -186,8 +182,6 @@ impl WaterServices {
 /// Native packed-map leaves of the restored water classes.
 #[repr(C)]
 pub struct RestorationServices {
-    /// `MakeCanal(tile, owner, random_bits)`.
-    pub make_canal: extern "C" fn(u32, u8, u8),
     /// `MakeRiver(tile, random_bits)`.
     pub make_river: extern "C" fn(u32, u8),
 }
@@ -244,8 +238,10 @@ pub(crate) fn make_water_keeping_class(
 
     /* Maybe change to water */
     match wc {
-        WaterClass::Sea => (water.make_sea)(tile.base()),
-        WaterClass::Canal => (r.make_canal)(tile.base(), o.base(), s.random() as u8),
+        WaterClass::Sea => world.make_sea(tile, || s.settings().freeform_edges()),
+        WaterClass::Canal => {
+            world.make_canal(tile, o, s.random() as u8, || s.settings().freeform_edges());
+        }
         WaterClass::River => (r.make_river)(tile.base(), s.random() as u8),
         _ => {}
     }
@@ -425,7 +421,7 @@ impl<'a> Flood<'a> {
         for dir in all_directions() {
             let dest = tile + self.world.dimensions.tile_offs_by_dir(dir);
             if self.world.is_valid_tile(dest) && self.world.is_tile_type(dest, TileType::MP_WATER) {
-                (self.water.set_non_flooding)(dest.base(), false);
+                self.world.set_non_flooding_water_tile(dest, false);
                 hit(Witness::Wakeup);
             }
         }
@@ -586,7 +582,8 @@ impl<'a> Flood<'a> {
 
             /* flood flat tile */
             if self.water.landscape_clear_succeeded(target) {
-                (self.water.make_sea)(target.base());
+                self.world
+                    .make_sea(target, || self.shared().settings().freeform_edges());
                 self.mark_tile_dirty_by_tile(target);
                 flooded = true;
             }
@@ -754,7 +751,7 @@ pub(crate) fn tile_loop_water(c: &Flood<'_>, tile: TileIndex, tile_type: TileTyp
                 c.do_flood_tile(dest);
             }
             if !continue_flooding && c.world.is_tile_type(tile, TileType::MP_WATER) {
-                (c.water.set_non_flooding)(tile.base(), true);
+                c.world.set_non_flooding_water_tile(tile, true);
             }
         }
 
@@ -812,11 +809,9 @@ crate::abi::layouts! {
         commands,
         company,
         cost,
-        make_sea,
         rail,
         rail_commands,
         road,
-        set_non_flooding,
         set_tree_ground,
         signal_context,
         train,
@@ -824,7 +819,6 @@ crate::abi::layouts! {
         water_regions,
     };
     "OpenTTDWaterRestorationServices" ["common"] => RestorationServices {
-        make_canal,
         make_river,
     };
 }
@@ -882,12 +876,6 @@ pub(crate) fn fixture() -> WaterServices {
     extern "C" fn unused0<R>() -> R {
         panic!("unexpected water fixture service");
     }
-    extern "C" fn unused1<A, R>(_: A) -> R {
-        panic!("unexpected water fixture service");
-    }
-    extern "C" fn unused2<A, B, R>(_: A, _: B) -> R {
-        panic!("unexpected water fixture service");
-    }
     extern "C" fn unused3<A, B, C, R>(_: A, _: B, _: C) -> R {
         panic!("unexpected water fixture service");
     }
@@ -903,9 +891,7 @@ pub(crate) fn fixture() -> WaterServices {
         road: std::ptr::null(),
         aircraft: std::ptr::null(),
         signal_context: unused0,
-        set_non_flooding: unused2,
         set_tree_ground: unused3,
-        make_sea: unused1,
         water_regions: fixture_water_regions,
     }
 }

@@ -1,6 +1,7 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file session-console.cpp Actual session entries, reset/reload and unsaved exception effects. */
 #include "stdafx.h"
+#include <filesystem>
 #include "console_internal.h"
 #include "console_func.h"
 #include "openttd.h"
@@ -341,6 +342,15 @@ static bool SessionScenario(std::span<std::string_view> args)
 	SessionSave(folder, "missing-load");
 	SessionCheck("partial-load", !SafeLoad(std::string(std::getenv("HOME")) + "/partial.sav", SLO_LOAD, DFT_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
 	SessionSave(folder, "partial-load");
+	/* Old saves the original rejects in AfterLoadGame (legacy_saves.py): each recovers to a new editor world. */
+	std::vector<std::filesystem::path> rejected;
+	for (const auto &entry : std::filesystem::directory_iterator(std::string(std::getenv("HOME")) + "/legacy-rejected")) rejected.push_back(entry.path());
+	std::ranges::sort(rejected);
+	for (const auto &path : rejected) {
+		const std::string label = "legacy-rejected-" + path.stem().string();
+		SessionCheck(label, !SafeLoad(path.string(), SLO_LOAD, DFT_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
+		SessionSave(folder, label);
+	}
 	_file_to_saveload.SetMode(FIOS_TYPE_SCENARIO, SLO_LOAD); _file_to_saveload.name = folder + "/normal.sav";
 	SwitchToMode(SM_LOAD_GAME); SessionSave(folder, "play-scenario");
 	_file_to_saveload.SetMode(FIOS_TYPE_FILE, SLO_LOAD);

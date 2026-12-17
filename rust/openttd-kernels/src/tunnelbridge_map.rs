@@ -12,7 +12,7 @@
 //! original's assertions through `World::assert_with`, so that the read runs only where the
 //! native build asserts. `GetTunnelBridgeTransportType` keeps its body as a function over
 //! `TileTypeAccess` for the readers that probe it there, where `None` is a failed precondition.
-//! The setters stay typed map services.
+//! `SetTunnelBridgeReservation` writes its bit in place.
 use crate::bitmath_func::{gb_u8, has_bit};
 use crate::direction_type::DiagDirection;
 use crate::map_func::{TileTypeAccess, World};
@@ -67,6 +67,16 @@ impl World<'_> {
         native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
         native_assert!(self.assertions() => self.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL);
         has_bit(Self::byte(self.types.m5(t)), 4)
+    }
+
+    /// `SetTunnelBridgeReservation`: set the reservation state of the rail tunnel/bridge.
+    #[inline]
+    pub(crate) fn set_tunnel_bridge_reservation(&self, t: TileIndex, b: bool) {
+        native_assert!(self.assertions() => self.is_tile_type(t, TileType::MP_TUNNELBRIDGE));
+        native_assert!(self.assertions() => self.get_tunnel_bridge_transport_type(t) == TransportType::TRANSPORT_RAIL);
+        let mut m5 = Self::byte(self.types.m5(t));
+        crate::bitmath_func::assign_bit8(&mut m5, 4, b);
+        let _ = self.types.set_m5(t, m5);
     }
 
     /// `GetTunnelBridgeReservationTrackBits`: get the reserved track bits for a rail
