@@ -8,6 +8,7 @@
 /** @file script_road.cpp Implementation of ScriptRoad. */
 
 #include "../../stdafx.h"
+#include "script_road.hpp"
 #include "script_cargo.hpp"
 #include "../../landscape_cmd.h"
 #include "../../road_cmd.h"

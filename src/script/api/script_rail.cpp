@@ -9,6 +9,7 @@
 
 #include "../../stdafx.h"
 #include "script_rail.hpp"
+#include "../../rail.h"
 #include "../../strings_func.h"
 #include "../../rail_cmd.h"
 #include "../../station_cmd.h"
