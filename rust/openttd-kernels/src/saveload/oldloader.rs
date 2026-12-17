@@ -192,10 +192,6 @@ crate::abi::shared_records! {
     }
 }
 
-#[allow(
-    unsafe_code,
-    reason = "C runtime bindings for the native facade's file"
-)]
 unsafe extern "C" {
     fn fread(buffer: *mut c_void, size: usize, count: usize, file: *mut c_void) -> usize;
     fn ftell(file: *mut c_void) -> c_long;
@@ -342,6 +338,12 @@ impl State {
 
     /// `ReadByteFromFile`: reads a byte from a file (do not call yourself, use
     /// [`read_byte`]).
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        reason = "static_cast<int> of fread's size_t count, stored in the uint buffer_count"
+    )]
     fn read_byte_from_file(self) -> Result<u8, Threw> {
         let ls = self.0;
         // SAFETY: The module contract; the buffer is read and written only here.
@@ -350,11 +352,6 @@ impl State {
             and just return a byte per time */
             if (*ls).buffer_cur >= (*ls).buffer_count {
                 /* Read some new bytes from the file */
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_possible_wrap,
-                    reason = "static_cast<int> of fread's size_t count"
-                )]
                 let count =
                     read_file((*ls).file, (&raw mut (*ls).buffer).cast(), BUFFER_SIZE) as c_int;
 
@@ -364,7 +361,6 @@ impl State {
                     return Err(Threw);
                 }
 
-                #[allow(clippy::cast_sign_loss, reason = "the uint member takes the int count")]
                 {
                     (*ls).buffer_count = count as u32;
                 }
@@ -378,6 +374,10 @@ impl State {
     }
 
     /// `ReadByte`: reads a byte from the buffer and decompress if needed.
+    #[allow(
+        clippy::cast_sign_loss,
+        reason = "the uint chunk_size takes ReadByte's int expressions"
+    )]
     pub(crate) fn read_byte(self) -> Result<u8, Threw> {
         let ls = self.0;
         /* Old savegames have a nice compression algorithm (RLE)
@@ -392,10 +392,6 @@ impl State {
                 /* Read new chunk */
                 let new_byte = i8::from_ne_bytes([self.read_byte_from_file()?]);
 
-                #[allow(
-                    clippy::cast_sign_loss,
-                    reason = "the uint chunk_size takes the int expression"
-                )]
                 if new_byte < 0 {
                     /* Repeat next char for new_byte times */
                     (*ls).decoding = true;
@@ -432,12 +428,12 @@ fn read_uint32(ls: State) -> Result<u32, Threw> {
 }
 
 /// One `OCL_SIMPLE` value read from the file, by its file type.
+#[allow(
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "the (intN_t) casts of LoadChunk, then the uint64_t res"
+)]
 fn read_value(ls: State, kind: OldChunkType) -> Result<u64, Threw> {
-    #[allow(
-        clippy::cast_possible_wrap,
-        clippy::cast_sign_loss,
-        reason = "the (intN_t) casts of LoadChunk, then the uint64_t res"
-    )]
     Ok(match get_old_chunk_file_type(kind) {
         OldChunkType::OC_FILE_I8 => i64::from(ls.read_byte()? as i8) as u64,
         OldChunkType::OC_FILE_U8 => u64::from(ls.read_byte()?),
@@ -475,6 +471,10 @@ fn write_value(ptr: *mut u8, kind: OldChunkType, res: u64) {
 }
 
 /// `LoadChunk`: loads a chunk from the old savegame.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "LoadChunk passes the uint i as the procedure's int num"
+)]
 #[allow(unsafe_code, reason = "reads of a native OldChunks table")]
 pub(crate) fn load_chunk(
     ls: State,
@@ -540,7 +540,6 @@ pub(crate) fn load_chunk(
                         let Some(proc) = chunk.r#proc else {
                             not_reached()
                         };
-                        #[allow(clippy::cast_possible_wrap, reason = "the int parameter num")]
                         match proc(ls.0, i as i32) {
                             OLD_CHUNK_DONE => {}
                             OLD_CHUNK_FAILED => return Ok(false),
@@ -573,11 +572,14 @@ pub(crate) fn load_chunk(
 
 /// `VerifyOldNameChecksum`: verifies the title has a valid checksum. `title` holds the
 /// title and checksum; `len` is the length of the title to read/checksum.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "VerifyOldNameChecksum's uint16_t sum and sum2 take the promoted char"
+)]
 fn verify_old_name_checksum(title: &[c_char], len: usize) -> bool {
     let mut sum: u16 = 0;
     for &c in &title[..len - HEADER_CHECKSUM_SIZE] {
         // `sum += title[i]` adds the promoted `char`, which sign-extends where it is signed.
-        #[allow(clippy::cast_sign_loss, reason = "the uint16_t sum takes the int sum")]
         {
             sum = (i32::from(sum) + i32::from(c)) as u16;
         }
@@ -586,15 +588,7 @@ fn verify_old_name_checksum(title: &[c_char], len: usize) -> bool {
 
     sum ^= 0xAAAA; // computed checksum
 
-    #[allow(
-        clippy::cast_sign_loss,
-        reason = "the uint16_t sum2 takes the promoted char"
-    )]
     let mut sum2 = i32::from(title[len - HEADER_CHECKSUM_SIZE]) as u16; // checksum in file
-    #[allow(
-        clippy::cast_sign_loss,
-        reason = "SB of the uint16_t takes the promoted char"
-    )]
     crate::bitmath_func::sb_u16(
         &mut sum2,
         8,
@@ -619,6 +613,10 @@ fn title_name(prefix: &[u8], title: &[c_char]) -> Vec<u8> {
 }
 
 /// `DetermineOldSavegameTypeAndName`.
+#[allow(
+    clippy::cast_possible_wrap,
+    reason = "pos plus the int header sizes in DetermineOldSavegameTypeAndName"
+)]
 fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8>) {
     let pos = tell_file(f);
     let mut buffer: [c_char; TTD_HEADER_SIZE] = [0; TTD_HEADER_SIZE];
@@ -629,7 +627,6 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
         );
     }
 
-    #[allow(clippy::cast_possible_wrap, reason = "the int header sizes")]
     if verify_old_name_checksum(&buffer, TTO_HEADER_SIZE)
         && seek_file(f, pos + TTO_HEADER_SIZE as c_long) == 0
     {
@@ -639,7 +636,6 @@ fn determine_old_savegame_type_and_name(f: *mut c_void) -> (SavegameType, Vec<u8
         );
     }
 
-    #[allow(clippy::cast_possible_wrap, reason = "the int header sizes")]
     if verify_old_name_checksum(&buffer, TTD_HEADER_SIZE)
         && seek_file(f, pos + TTD_HEADER_SIZE as c_long) == 0
     {

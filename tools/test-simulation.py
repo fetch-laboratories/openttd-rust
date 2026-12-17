@@ -3939,16 +3939,18 @@ class InputViewportTests(unittest.TestCase):
             self.assertEqual(decode(data[header:]), stream)
             self.assertEqual(
                 len(stream),
-                save.layout.length + save.bump + sum(6 + len(c.body) for c in save.extra),
+                save.layout.length
+                + save.bump
+                + sum(6 + len(c.body) for c in save.extra),
             )
         # Literal runs longer than 128 bytes and repeats longer than 129 split.
         save = old_saves.ttd()
         save.edits[0x264 + 2000] = bytes(range(256)) * 2 + bytes(300)
-        self.assertEqual(
-            decode(old_saves.encode(save)[49:]), old_saves.stream(save)
-        )
+        self.assertEqual(decode(old_saves.encode(save)[49:]), old_saves.stream(save))
         cut = old_saves.OldSave(tto=False, title="Cut", truncate=1000)
-        self.assertEqual(decode(old_saves.encode(cut)[49:]), old_saves.stream(cut)[:1000])
+        self.assertEqual(
+            decode(old_saves.encode(cut)[49:]), old_saves.stream(cut)[:1000]
+        )
 
     def test_legacy_edits_change_only_their_listed_fields(self) -> None:
         """A legacy variant overwrites listed tiles of the raw map arrays, 16-bit MAP2

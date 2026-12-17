@@ -36,6 +36,10 @@ fn fix_old_map_array(ls: State, w: &World<'_>) {
 }
 
 /// `FixTTDMapArray`.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "FixTTDMapArray's uint8_t m4 takes Random()"
+)]
 fn fix_ttd_map_array(ls: State) {
     let s = ls.shared();
     let w = World::new(s);
@@ -88,10 +92,6 @@ fn fix_ttd_map_array(ls: State) {
                 w.set_tile_owner(tile, Owner::OWNER_WATER);
                 let _ = m.set_m2(tile, 0);
                 let _ = m.set_m3(tile, 2); // WaterClass::River
-                #[allow(
-                    clippy::cast_possible_truncation,
-                    reason = "the uint8_t m4 takes Random()"
-                )]
                 let _ = m.set_m4(tile, s.random() as u8);
                 let _ = m.set_m5(tile, 0);
             }
@@ -214,6 +214,10 @@ fn convert_tto_tunnelbridge(w: &World<'_>, tile: TileIndex) {
 }
 
 /// `FixTTOMapArray`'s body for one tile: false at a type TTO does not have.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "FixTTOMapArray's uint8_t m3 takes the house's int m2 expression"
+)]
 fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
     let m = &w.types;
     let byte = World::byte;
@@ -237,10 +241,6 @@ fn convert_tto_tile(s: &Services, w: &World<'_>, tile: TileIndex) -> bool {
         TileType::MP_ROAD => return convert_tto_road(w, tile),
 
         TileType::MP_HOUSE => {
-            #[allow(
-                clippy::cast_possible_truncation,
-                reason = "the uint8_t m3 takes the int expression"
-            )]
             let _ = m.set_m3(tile, (World::word(m.m2(tile)) & 0xC0) as u8); // construction stage
             let _ = m.set_m2(tile, World::word(m.m2(tile)) & 0x3F); // building type
             if World::word(m.m2(tile)) >= 5 {
@@ -308,6 +308,10 @@ fn clear_old_map3(w: &World<'_>, t: TileIndex) {
 }
 
 /// `ReadTTDPatchFlags`.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "ReadTTDPatchFlags' uint _bump_assert_value takes the int expression"
+)]
 fn read_ttdpatch_flags(ls: State) {
     if ls.read_ttdpatch_flags() {
         return;
@@ -344,10 +348,6 @@ fn read_ttdpatch_flags(ls: State) {
      * bump the assert value so it doesn't!
      * (1 multiplier == 850 vehicles
      * 1 vehicle   == 128 bytes */
-    #[allow(
-        clippy::cast_sign_loss,
-        reason = "the uint value takes the int expression"
-    )]
     ls.set_bump_assert_value(((i32::from(ls.vehicle_multiplier()) - 1) * 850 * 128) as u32);
 
     /* The first 17 bytes are used by TTDP1, which translates to the first 9 m3s and first 8 m4s. */
