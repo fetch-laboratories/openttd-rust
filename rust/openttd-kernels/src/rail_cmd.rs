@@ -3651,6 +3651,25 @@ mod packing_tests {
                 0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01, 0x00, 0x01, 0x21, 0x22, 0x23, 0x24
             ]
         );
+        // The second boolean pattern tells `convert_signal` from `ctrl_pressed`.
+        assert_eq!(
+            packed(&CmdBuildSingleSignal {
+                tile: TileIndex::from_base(0x1A19_1817),
+                track: crate::track_type::Track::from_underlying(0x1B),
+                sigtype: crate::signal_type::SignalType::from_underlying(0x1C),
+                sigvar: crate::signal_type::SignalVariant::from_underlying(0x1D),
+                convert_signal: true,
+                skip_existing_signals: true,
+                ctrl_pressed: false,
+                cycle_start: crate::signal_type::SignalType::from_underlying(0x21),
+                cycle_stop: crate::signal_type::SignalType::from_underlying(0x22),
+                num_dir_cycle: 0x23,
+                signals_copy: 0x24,
+            }),
+            [
+                0x17, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x01, 0x01, 0x00, 0x21, 0x22, 0x23, 0x24
+            ]
+        );
         // CmdRemoveSingleSignal(flags, TileIndex tile, Track track)
         assert_eq!(
             packed(&CmdRemoveSingleSignal {

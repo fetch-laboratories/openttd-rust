@@ -3329,6 +3329,22 @@ mod packing_tests {
                 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x00, 0x01, 0x00
             ]
         );
+        // The second boolean pattern tells `start_half` from `is_ai`.
+        assert_eq!(
+            packed(&CmdBuildLongRoad {
+                end_tile: TileIndex::from_base(0x1D1C_1B1A),
+                start_tile: TileIndex::from_base(0x2120_1F1E),
+                rt: crate::road_type::RoadType::from_underlying(0x22),
+                axis: crate::direction_type::Axis::from_underlying(0x23),
+                drd: crate::road_type::DisallowedRoadDirections::from_underlying(0x24),
+                start_half: true,
+                end_half: true,
+                is_ai: false,
+            }),
+            [
+                0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23, 0x24, 0x01, 0x01, 0x00
+            ]
+        );
         // CmdRemoveLongRoad(flags, TileIndex end_tile, TileIndex start_tile, RoadType rt, Axis axis, bool start_half, bool end_half)
         assert_eq!(
             packed(&CmdRemoveLongRoad {
