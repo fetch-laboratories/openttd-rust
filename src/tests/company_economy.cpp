@@ -276,17 +276,11 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 		fixture.services.company = &companies;
 		fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; return true; };
 		if (change_limit) fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; SessionFixture::active->max_competitors = 1; return true; };
-		/* The timeout draws once from OWNER_NONE's script state after the posts: seeded so,
-		 * Randomizer::Next gives 0xE02468AB, which scales to 4859 of 22200 / 4, so the
-		 * timeout is 22200 + 4859 - 22200 / 8. */
-		Randomizer &state = ScriptObject::GetRandomizer(OWNER_NONE);
-		const Randomizer saved = state;
-		state.state[0] = 0x01234567; state.state[1] = 0x89ABCDEF;
+		/* After the posts the timeout draws once from OWNER_NONE: Next gives 0xE02468AB, 4859 of 5550, so 22200 + 4859 - 2775. */
+		Randomizer &state = ScriptObject::GetRandomizer(OWNER_NONE), saved = std::exchange(state, Randomizer{{0x01234567, 0x89ABCDEF}});
 		CHECK(fixture.Run(GM_NORMAL));
 		CHECK(posts == (change_limit ? 1 : 2));
-		CHECK(fixture_trace == std::vector<std::string>{"timeout 24284"});
-		CHECK(state.state[0] == 0x225A849F);
-		state = saved;
+		CHECK((fixture_trace == std::vector<std::string>{"timeout 24284"} && std::exchange(state, saved).state[0] == 0x225A849F));
 		CHECK(*openttd_rust_company_tick() == (cursor + 1) % MAX_COMPANIES);
 	}
 }
