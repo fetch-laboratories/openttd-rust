@@ -718,6 +718,9 @@ def act0_files(version: int) -> list[Act0File]:
                         (0x19, word(3) + word(0) * 2 + word(5) + word(0)),
                     ],
                 ),
+                # Object 1's list of one badge, then a list of none, which clears it.
+                change(0x0F, 1, 1, [(0x19, word(1) + word(0))]),
+                change(0x0F, 1, 1, [(0x19, word(0))]),
                 # The removal cost overwrites object 0's; object 1 keeps 0x0D's.
                 change(0x0F, 0, 1, [(0x14, b"\x07")]),
                 action2(0x0F, 0, []),

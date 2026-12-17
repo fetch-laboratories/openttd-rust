@@ -156,8 +156,11 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
         grf_file_id,
         ..crate::test_tables::SHARED
     }));
-    // SAFETY: The file is stand-in storage only `grf_file_id` receives.
-    let file = unsafe { GRFFileRef::of(shared, std::ptr::dangling::<GRFFile>()) };
+    // The record the stub stands for: only `grf_file_id` receives its address.
+    let record = 0_u8;
+    // SAFETY: `record` is live for the test, and only `grf_file_id`, which does not read it,
+    // receives the pointer (`GRFFileRef::of`'s stand-in case).
+    let file = unsafe { GRFFileRef::of(shared, (&raw const record).cast::<GRFFile>()) };
     take_targets();
     CALLS.lock().unwrap().clear();
 
@@ -224,8 +227,11 @@ fn a_mapping_added_on_one_thread_finalises_on_another() {
     };
 
     std::thread::spawn(move || {
-        // SAFETY: The file is stand-in storage only `grf_file_id` receives.
-        let file = unsafe { GRFFileRef::of(shared(), std::ptr::dangling::<GRFFile>()) };
+        // The record the stub stands for: only `grf_file_id` receives its address.
+        let record = 0_u8;
+        // SAFETY: `record` is live for the thread, and only `grf_file_id`, which does not
+        // read it, receives the pointer (`GRFFileRef::of`'s stand-in case).
+        let file = unsafe { GRFFileRef::of(shared(), (&raw const record).cast::<GRFFile>()) };
         // Bit 0x400 of a callback text is masked out when it maps.
         let func = MappingFunc {
             call: record_call,
