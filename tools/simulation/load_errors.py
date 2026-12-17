@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
-from . import core
+from . import core, savegame
 from .savegame import (
     FILE_STRING,
     FILE_STRUCT,
@@ -38,6 +38,7 @@ from .savegame import (
     parse_save,
     read_value,
     rows,
+    without_glog,
 )
 from .savegame import gamma as encode_gamma
 
@@ -142,19 +143,8 @@ OUTCOMES: dict[str, Outcome] = {
 
 def uncompressed(path: Path) -> bytes:
     """The save at `path` as an uncompressed OTTN stream without its optional GLOG
-    history, which only the candidate would extend with a revision event
-    (`savegame.strip_glog`)."""
-    import lzma
-
-    packed = path.read_bytes()
-    if packed[:4] == b"OTTX":
-        data = b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-    elif packed[:4] == b"OTTN":
-        data = packed
-    else:
-        raise RuntimeError(f"{path} is neither OTTX nor OTTN")
-    begin, end = parse_save(data)["GLOG"]["span"]
-    return data[:begin] + data[end:]
+    history, which only the candidate would extend with a revision event."""
+    return without_glog(savegame.uncompressed(path.read_bytes()), path.name)
 
 
 @dataclass(frozen=True)

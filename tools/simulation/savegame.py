@@ -425,33 +425,42 @@ def rows(source: Path | Chunks, cid: str = "VEHS") -> dict[int, Row]:
     return cast(dict[int, Row], result)
 
 
-def strip_glog(data: Buffer, target: Path) -> Chunks:
-    """Write save bytes without optional GLOG history; other chunks keep every byte.
+def without_glog(data: Buffer, name: str = "save") -> bytes:
+    """Save bytes without optional GLOG history; other chunks keep every byte.
 
     Input fixtures only: a reference-produced revision log would make only the
     candidate append a load-revision event. Output GLOG is compared normally."""
-    chunks = parse_save(data)
+    chunks = parse_save(data, name)
     begin, end = chunks["GLOG"]["span"] if "GLOG" in chunks else (0, 0)
     normalized = bytes(data[:begin] + data[end:])
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(normalized)
-    check = read_save(target)
+    check = parse_save(normalized, name)
     if set(check) != set(chunks) - {"GLOG"} or any(
         data[slice(*chunks[cid]["span"])] != normalized[slice(*check[cid]["span"])]
         for cid in check
     ):
-        raise RuntimeError(f"{target.name} changed outside optional GLOG history")
-    return check
+        raise RuntimeError(f"{name} changed outside optional GLOG history")
+    return normalized
+
+
+def strip_glog(data: Buffer, target: Path) -> Chunks:
+    """Write `without_glog(data)` to `target`; return its chunks."""
+    normalized = without_glog(data, target.name)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(normalized)
+    return read_save(target)
+
+
+def uncompressed(packed: Buffer) -> bytes:
+    """An OTTX (LZMA) save as uncompressed OTTN bytes; other saves as they are."""
+    if packed[:4] == b"OTTX":
+        return b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
+    return bytes(packed)
 
 
 def normalize(source: Path, directory: Path) -> tuple[Path, dict[str, Any]]:
     """Keep every original chunk byte except optional GLOG history."""
     packed = source.read_bytes()
-    data = (
-        b"OTTN" + packed[4:8] + lzma.decompress(packed[8:])
-        if packed[:4] == b"OTTX"
-        else packed
-    )
+    data = uncompressed(packed)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "owner-uncompressed.sav").write_bytes(data)
     normalized = directory / "rail-input.sav"
