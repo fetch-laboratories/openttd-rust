@@ -23,6 +23,7 @@
       "rust/expanded.rs | saveload::containers::List.first": 1,
       "rust/expanded.rs | saveload::containers::List.next": 1,
       "rust/expanded.rs | saveload::containers::List.size": 1,
+      "rust/expanded.rs | saveload::containers::List.walk": 1,
       "rust/expanded.rs | saveload::containers::Vector.clear": 1,
       "rust/expanded.rs | saveload::containers::Vector.data": 1,
       "rust/expanded.rs | saveload::containers::Vector.emplace_back": 1,
@@ -30,7 +31,7 @@
       "rust/expanded.rs | saveload::containers::Vector.size": 1,
       "rust/expanded.rs | saveload::descriptor::Descriptor.address_proc": 1
     },
-    "reason": "#573's plan (Decisions 1-5): Rust runs every codec loop, and each native operation it reaches is one typed slot. The ChunkHandler virtuals (Save, Load, LoadCheck, FixPointers) and the SaveLoadHandler virtuals (Save, Load, LoadCheck, FixPointers, GetDescription, GetCompatDescription) are frames because handlers reenter the codec and throw through SlError; the header_* slots are the std::vector<SaveLoad> operations SlTableHeader and SlCompatTableHeader perform (push_back, emplace_back of an unknown field or a compat null, the element span, and the sub-table vector local to one frame with its assignment to load_description); the List and Vector records are the std::list and std::vector operations of SlStorageHelper; address_proc is the descriptor's own SaveLoadAddrProc member, now read in place. 15 exports and the codec's C++ wrapper bodies retire beside them.",
+    "reason": "#573's plan (Decisions 1-5): Rust runs every codec loop, and each native operation it reaches is one typed slot. The ChunkHandler virtuals (Save, Load, LoadCheck, FixPointers) and the SaveLoadHandler virtuals (Save, Load, LoadCheck, FixPointers, GetDescription, GetCompatDescription) are frames because handlers reenter the codec and throw through SlError; the header_* slots are the std::vector<SaveLoad> operations SlTableHeader and SlCompatTableHeader perform (push_back, emplace_back of an unknown field or a compat null, the element span, and the sub-table vector local to one frame with its assignment to load_description); the List and Vector records are the std::list and std::vector operations of SlStorageHelper, with the list walk's frame that scopes its iterator; address_proc is the descriptor's own SaveLoadAddrProc member, now read in place. 15 exports and the codec's C++ wrapper bodies retire beside them.",
     "existing_alternatives": "None: the handlers, the descriptors' name/handler and the containers stay native until their owners move them; a leaf call per registry index or per element was rejected by the plan.",
     "retiring_owner": "#1201 (S2) and #669's chunk-handler line for the handler, chunk and header slots; the phase-2 pool owners for the container records (#634, #635, #656/#598/#599, #907); address_proc with the descriptor macros.",
     "retirement_condition": "Each slot goes when no native handler, descriptor table or container of its kind is left for Rust to reach."
@@ -40,7 +41,7 @@
     "counter": "outside_cpp",
     "added": {
       "generated/abi-layout-probe.inc": 8,
-      "generated/abi-visit-OpenTTDSaveLoadList.hpp": 9,
+      "generated/abi-visit-OpenTTDSaveLoadList.hpp": 10,
       "generated/abi-visit-OpenTTDSaveLoadServices.hpp": 20,
       "generated/abi-visit-OpenTTDSaveLoadVector.hpp": 10
     },
@@ -122,5 +123,17 @@
     "reason": "The trampoline turns the context back into the build closure, which lives on this frame and is borrowed only for that call; the native vector is scoped to the frame as the original's recursive call scopes its local vector.",
     "retiring_owner": "#1201",
     "retirement_condition": "Retires when the table-header results are Rust-owned descriptor tables."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/containers.rs | fn walk_list | allow unsafe_code",
+    "operation": "saveload::containers::walk_list",
+    "source_contract": "The native list walk frame calls the walk callback once, synchronously, with the context it was given and the address of its own local std::list<void *>::iterator",
+    "reason": "The trampoline turns the context back into the walk closure, which lives on this frame and is borrowed only for that call; the iterator is scoped to the native frame as the original's range loop scopes it.",
+    "retiring_owner": "#634",
+    "retirement_condition": "Retires when the reference lists the codec walks are Rust-owned storage."
   }
 ]
