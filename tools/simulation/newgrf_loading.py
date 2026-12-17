@@ -581,7 +581,7 @@ def act0_files(version: int) -> list[Act0File]:
                     cargo - 2,
                     3,
                     [
-                        (0x08, bytes((0xFF, 0xFF, 31))),
+                        (0x08, bytes((0xFF, 30, 31))),
                         (0x09, word(0x0001) + word(0x002E) + word(0xD000)),
                         (0x0A, word(0x0002) + word(0x004D) + word(0xD400)),
                         (0x0B, word(0x0003) + word(0x0050) + word(0xD800)),
@@ -605,9 +605,10 @@ def act0_files(version: int) -> list[Act0File]:
                         (0x1F, word(0) + word(3) + word(1)),
                     ],
                 ),
-                # Units and amount strings mapped twice on cargo 61: the later one stays.
+                # Units and amount strings mapped twice on cargo 62, which bit 30 makes
+                # valid so its strings are kept: the later one stays.
                 change(
-                    0x0B, cargo - 2, 1, [(0x1B, word(0x0051)), (0x1C, word(0x00D1))]
+                    0x0B, cargo - 1, 1, [(0x1B, word(0x0051)), (0x1C, word(0x00D1))]
                 ),
             ),
         ),
