@@ -338,7 +338,7 @@
   "counter": "tools_cpp",
   "added": {
    "tools/simulation/change-info-fixture.hpp": 21,
-   "tools/simulation/newgrf-loading-console.cpp": 97,
+   "tools/simulation/newgrf-loading-console.cpp": 106,
    "tools/simulation/storage-console.inc": 5
   },
   "reason": "#1192 PR 2 Evidence: the change-info fixture helper that lets each console reach the Rust handlers on the candidate and the native members on the reference, the loading console's Action 0 observations, and the storage console's GetGlobalVariable shim.",
