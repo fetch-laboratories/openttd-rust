@@ -5,6 +5,8 @@
 #include "services_ffi.h"
 #include "abi-record-setting_addresses.h"
 #include "../strings_type.h"
+#include "../direction_type.h"
+#include "../gfx_type.h"
 
 struct OpenTTDSettingAddresses;
 struct Livery;
@@ -63,6 +65,11 @@ enum Trackdir : uint8_t;
 struct OpenTTDWaterGroundServices;
 enum RoadTramType : bool;
 struct OpenTTDTypeAvailabilityServices;
+struct OpenTTDTranslationTables;
+struct BridgeSpec;
+struct HouseSpec;
+struct ObjectSpec;
+struct LanguageMetadata;
 struct OpenTTDPbsServices;
 struct OpenTTDMovementServices;
 struct GRFFile;

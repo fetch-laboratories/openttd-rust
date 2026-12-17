@@ -13,6 +13,7 @@
 #include "../economy_func.h"
 #include "../newgrf_engine.h"
 #include "../table/strings.h"
+#include "../rust/newgrf_translation_table.h"
 #include "../rust/engine_ffi.h"
 #include "../rust/engine_loading_ffi.h"
 #include "../newgrf/newgrf_internal_vehicle.h"
