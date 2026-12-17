@@ -29,7 +29,7 @@ class Scenario(core.Scenario, total=False):
 
 Run = core.Run
 
-AI, SCENARIO, SOUNDS = 3, 5, 7
+AI, AI_LIBRARY, SCENARIO, SOUNDS = 3, 4, 5, 7
 SERVER_INFO, SERVER_CONTENT = 4, 6
 NULL_SOUNDS = int.from_bytes(b"NULL", "little")
 MD5 = bytes(range(16))
@@ -76,6 +76,43 @@ def archive(cid: int) -> bytes:
 
 FILES = {cid: archive(cid) for cid in (120, 121, 122, 123, 125, 126, 128)}
 
+
+def library(name: str, short: str) -> dict[str, bytes]:
+    """An installed AI library's files, which the scanner registers (#1194)."""
+    info = (
+        f"class {name}Info extends AILibrary {{\n"
+        '\tfunction GetAuthor() { return "OpenTTD-Rust"; }\n'
+        f'\tfunction GetName() {{ return "{name}"; }}\n'
+        f'\tfunction GetShortName() {{ return "{short}"; }}\n'
+        '\tfunction GetDescription() { return "Installed content."; }\n'
+        "\tfunction GetVersion() { return 1; }\n"
+        '\tfunction GetDate() { return "2026-12-17"; }\n'
+        f'\tfunction CreateInstance() {{ return "{name}"; }}\n'
+        '\tfunction GetCategory() { return "content"; }\n'
+        f"}}\nRegisterLibrary({name}Info());\n"
+    )
+    return {
+        "library.nut": info.encode(),
+        "main.nut": f"class {name} {{}}\n".encode(),
+    }
+
+
+def nut_checksum(files: dict[str, bytes]) -> bytes:
+    """`ScriptFileChecksumCreator`: the XOR of each `.nut` file's MD5."""
+    total = bytes(16)
+    for data in files.values():
+        total = bytes(
+            a ^ b for a, b in zip(total, hashlib.md5(data).digest(), strict=True)
+        )
+    return total
+
+
+# One library installed as a folder and one in a tar; each is offered with its files'
+# checksum (already here) and with another (an upgrade), witnessing both branches of
+# `IsSameScript`'s file scan.
+INSTALLED = {"ContentFolder": "CFLD", "ContentTar": "CTAR"}
+LIBRARIES = {name: library(name, short) for name, short in INSTALLED.items()}
+
 LISTS = {
     AI: [
         info(AI, 100, 1000, b"alpha", deps=(101, 102), uid=0x41, tags=(b"x", b"y")),
@@ -97,6 +134,18 @@ LISTS = {
         info(SOUNDS, 150, 10, b"here", uid=NULL_SOUNDS, md5=bytes(16)),
         info(SOUNDS, 151, 10, b"newer", uid=NULL_SOUNDS),
         info(SOUNDS, 152, 0, b"gone", uid=0x99),
+    ],
+    AI_LIBRARY: [
+        info(
+            AI_LIBRARY,
+            190 + index * 2 + other,
+            10,
+            name.lower().encode(),
+            uid=int.from_bytes(short.encode(), "little"),
+            md5=bytes(16) if other else nut_checksum(LIBRARIES[name]),
+        )
+        for index, (name, short) in enumerate(INSTALLED.items())
+        for other in (0, 1)
     ],
     SCENARIO: [
         info(SCENARIO, cid, len(data), f"s{cid}".encode(), uid=cid)
@@ -296,6 +345,10 @@ STEPS = [
     "wait info 2",
     "upgrade",
     "state",
+    # Installed AI libraries: already here, or an upgrade.
+    f"update {AI_LIBRARY}",
+    "wait info 4",
+    "state",
     # Downloads: HTTP, mirror failure, fallback URL, bad lines and cancellation.
     "unselectall",
     f"update {SCENARIO}",
@@ -355,6 +408,53 @@ def scenarios(soak: bool) -> list[Scenario]:
             short_checkpoint=True,
         )
     ]
+
+
+def install(scenario: dict[str, Any], run_dir: Path) -> None:
+    if "content_protocol" not in scenario:
+        return
+    folder = run_dir / "ai" / "library"
+    for name, files in LIBRARIES.items():
+        if name == "ContentTar":
+            folder.mkdir(parents=True, exist_ok=True)
+            with tarfile.open(
+                folder / f"{name}.tar", "w", format=tarfile.USTAR_FORMAT
+            ) as tar:
+                for file, data in files.items():
+                    member = tarfile.TarInfo(f"{name}/{file}")
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+            continue
+        (folder / name).mkdir(parents=True)
+        for file, data in files.items():
+            (folder / name / file).write_bytes(data)
+
+
+def library_states(trace: list[str]) -> list[str]:
+    """The last state and upgrade flag of each offered library."""
+    states: dict[str, str] = {}
+    for line in trace:
+        fields = line.split()
+        if line.startswith("CONTENT state ") and fields[2] in (
+            "190",
+            "191",
+            "192",
+            "193",
+        ):
+            states[fields[2]] = " ".join(
+                fields[2:3]
+                + [f for f in fields if f.startswith(("state=", "upgrade="))]
+            )
+    return [states.get(cid, f"{cid} absent") for cid in ("190", "191", "192", "193")]
+
+
+# Already here (state 3) for the matching checksum; an upgrade for the other.
+LIBRARY_STATES = [
+    "190 state=3 upgrade=false",
+    "191 state=0 upgrade=true",
+    "192 state=3 upgrade=false",
+    "193 state=0 upgrade=true",
+]
 
 
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
@@ -460,6 +560,8 @@ def prepare(
             json.dumps(traces[role], indent=2) + "\n"
         )
         missing = [marker for marker in REQUIRED if marker not in traces[role]]
+        if library_states(traces[role]) != LIBRARY_STATES:
+            missing.append(f"libraries {library_states(traces[role])}")
         if (
             run["exit"]
             or missing

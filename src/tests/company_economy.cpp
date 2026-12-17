@@ -35,6 +35,7 @@
 #include "../tile_map.h"
 #include "../openttd.h"
 #include "../rust/movement_ffi.h"
+#include "../script/api/script_object.hpp"
 #include "../rust/objectives_ffi.h"
 #include "../rust/shared_services_table.h"
 #include "../window_func.h"
@@ -176,7 +177,6 @@ static uint8_t FixtureLocal() noexcept { return 0; }
 static CompanyFinances *FixtureFinances(uint8_t id) noexcept { return id < fixture_companies.size() && fixture_companies[id] != nullptr ? &fixture_companies[id]->Finances() : nullptr; }
 static void FixtureNoop(uint8_t) noexcept {}
 static void FixtureAdminUpdate(const Company *c) noexcept { fixture_trace.push_back(fmt::format("admin {}", FixtureIndex(c))); }
-static uint32_t FixtureRandomNext(uint32_t) noexcept { return 0; }
 static void FixtureTimeout(uint32_t ticks) noexcept { fixture_trace.push_back(fmt::format("timeout {}", ticks)); }
 static void FixtureReset(bool networking, bool server)
 {
@@ -218,7 +218,7 @@ static void FixtureReset(bool networking, bool server)
 	fixture_network_frame.tcp = &fixture_network_tcp;
 	fixture_network_command.network = []() noexcept -> const OpenTTDNetworkFrameServices & { return fixture_network_frame; };
 	fixture_post.network = []() noexcept -> const OpenTTDNetworkCommandServices & { return fixture_network_command; };
-	fixture_services.script_random_next = FixtureRandomNext; fixture_services.new_competitor_timeout_reset = FixtureTimeout;
+	fixture_services.new_competitor_timeout_reset = FixtureTimeout;
 	fixture_identity = GetRustCompanyIdentityServices();
 	fixture_identity.company = [](uint8_t id) noexcept { return FixtureCompany(id); };
 	fixture_identity.company_if_valid = [](uint8_t id) noexcept { return FixtureCompany(id); };
@@ -276,8 +276,12 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 		fixture.services.company = &companies;
 		fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; return true; };
 		if (change_limit) fixture.services.post_ai = [](OpenTTDSessionFrame *) noexcept { CHECK(fixture_trace.empty()); ++posts; SessionFixture::active->max_competitors = 1; return true; };
+		/* After the posts the timeout draws once from OWNER_NONE: Next gives 0xE02468AB, 4859 of 5550, so 22200 + 4859 - 2775. */
+		Randomizer &state = ScriptObject::GetRandomizer(OWNER_NONE), saved = std::exchange(state, Randomizer{{0x01234567, 0x89ABCDEF}});
 		CHECK(fixture.Run(GM_NORMAL));
 		CHECK(posts == (change_limit ? 1 : 2));
+		const Randomizer drawn = std::exchange(state, saved);
+		CHECK((fixture_trace == std::vector<std::string>{"timeout 24284"} && drawn.state[0] == 0x225A849F));
 		CHECK(*openttd_rust_company_tick() == (cursor + 1) % MAX_COMPANIES);
 	}
 }

@@ -127,7 +127,7 @@ ScriptController::ScriptController(::CompanyID company) :
 		sq_pushstring(vm, fake_class);
 		sq_newclass(vm, SQFalse);
 		/* Load the library */
-		if (!engine.LoadScript(vm, lib->GetMainScript(), false)) {
+		if (!engine.LoadScript(vm, std::string{lib->GetMainScript()}, false)) {
 			throw sq_throwerror(vm, fmt::format("there was a compile error when importing '{}' version {}", library, version));
 		}
 		/* Create the fake class */

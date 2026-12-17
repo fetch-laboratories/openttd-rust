@@ -32,6 +32,7 @@ crate::abi::shared_records! {
     /// Process-lifetime addresses of canonical settings and the cheats Rust reads, shared by
     /// simulation owners.
     "OpenTTDSettingAddresses" ["setting_addresses"] => pub struct SettingAddresses {
+        pub ai_developer_tools: *const bool,
         pub ai_disable_veh_aircraft: *const bool,
         pub ai_disable_veh_roadveh: *const bool,
         pub ai_disable_veh_ship: *const bool,
@@ -406,6 +407,11 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.ai_disable_veh_ship.read() }
     }
+    /// `_settings_client.gui.ai_developer_tools`; one field-sized load.
+    pub(crate) fn ai_developer_tools(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.ai_developer_tools.read() }
+    }
     /// `_settings_game.ai.ai_disable_veh_aircraft`; one field-sized load.
     pub(crate) fn ai_disable_veh_aircraft(&self) -> bool {
         // SAFETY: As `road_side`.
@@ -719,6 +725,7 @@ impl SettingAddresses {
 impl SettingAddresses {
     /// A catalog with every address null; tests fill the fields their entry reads.
     pub(crate) const NULL: Self = Self {
+        ai_developer_tools: std::ptr::null(),
         ai_disable_veh_aircraft: std::ptr::null(),
         ai_disable_veh_roadveh: std::ptr::null(),
         ai_disable_veh_ship: std::ptr::null(),

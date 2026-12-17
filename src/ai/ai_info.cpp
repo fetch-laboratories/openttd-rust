@@ -22,7 +22,7 @@
  * Check if the API version provided by the AI is supported.
  * @param api_version The API version as provided by the AI.
  */
-static bool CheckAPIVersion(const std::string &api_version)
+static bool CheckAPIVersion(std::string_view api_version)
 {
 	return std::ranges::find(AIInfo::ApiVersions, api_version) != std::end(AIInfo::ApiVersions);
 }
@@ -65,26 +65,26 @@ template <> SQInteger PushClassName<AIInfo, ScriptType::AI>(HSQUIRRELVM vm) { sq
 	if (res != 0) return res;
 
 	if (info->engine->MethodExists(info->SQ_instance, "MinVersionToLoad")) {
-		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &info->min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
-		if (info->min_loadable_version < 0) return SQ_ERROR;
+		if (!info->engine->CallIntegerMethod(info->SQ_instance, "MinVersionToLoad", &info->Record().min_loadable_version, MAX_GET_OPS)) return SQ_ERROR;
+		if (info->Record().min_loadable_version < 0) return SQ_ERROR;
 	} else {
-		info->min_loadable_version = info->GetVersion();
+		info->Record().min_loadable_version = info->GetVersion();
 	}
 	/* When there is an UseAsRandomAI function, call it. */
 	if (info->engine->MethodExists(info->SQ_instance, "UseAsRandomAI")) {
-		if (!info->engine->CallBoolMethod(info->SQ_instance, "UseAsRandomAI", &info->use_as_random, MAX_GET_OPS)) return SQ_ERROR;
+		if (!info->engine->CallBoolMethod(info->SQ_instance, "UseAsRandomAI", &info->Record().use_as_random, MAX_GET_OPS)) return SQ_ERROR;
 	} else {
-		info->use_as_random = true;
+		info->Record().use_as_random = true;
 	}
 	/* Try to get the API version the AI is written for. */
 	if (info->engine->MethodExists(info->SQ_instance, "GetAPIVersion")) {
-		if (!info->engine->CallStringMethod(info->SQ_instance, "GetAPIVersion", &info->api_version, MAX_GET_OPS)) return SQ_ERROR;
-		if (!CheckAPIVersion(info->api_version)) {
+		if (!info->CallStringMethod("GetAPIVersion", info->Record().api_version, MAX_GET_OPS)) return SQ_ERROR;
+		if (!CheckAPIVersion(info->GetAPIVersion())) {
 			sq_throwerror(vm, fmt::format("Loading info.nut from ({}.{}): GetAPIVersion returned invalid version", info->GetName(), info->GetVersion()));
 			return SQ_ERROR;
 		}
 	} else {
-		info->api_version = "0.7";
+		RustBytesAssign(info->Record().api_version, "0.7");
 	}
 
 	/* Remove the link to the real instance, else it might get deleted by RegisterAI() */
@@ -100,7 +100,7 @@ template <> SQInteger PushClassName<AIInfo, ScriptType::AI>(HSQUIRRELVM vm) { sq
 	SQUserPointer instance;
 	sq_getinstanceup(vm, 2, &instance, nullptr);
 	AIInfo *info = (AIInfo *)instance;
-	info->api_version = *std::rbegin(AIInfo::ApiVersions);
+	RustBytesAssign(info->Record().api_version, *std::rbegin(AIInfo::ApiVersions));
 
 	SQInteger res = ScriptInfo::Constructor(vm, *info);
 	if (res != 0) return res;
@@ -112,17 +112,10 @@ template <> SQInteger PushClassName<AIInfo, ScriptType::AI>(HSQUIRRELVM vm) { sq
 	return 0;
 }
 
-AIInfo::AIInfo() :
-	min_loadable_version(0),
-	use_as_random(false)
+AIInfo::AIInfo() : ScriptInfo(ScriptInfoKind::AIInfo)
 {
 }
 
-bool AIInfo::CanLoadFromVersion(int version) const
-{
-	if (version == -1) return true;
-	return version >= this->min_loadable_version && version <= this->GetVersion();
-}
 
 
 /* static */ void AILibrary::RegisterAPI(Squirrel &engine)
@@ -144,7 +137,7 @@ bool AIInfo::CanLoadFromVersion(int version) const
 	}
 
 	/* Cache the category */
-	if (!library->CheckMethod("GetCategory") || !library->engine->CallStringMethod(library->SQ_instance, "GetCategory", &library->category, MAX_GET_OPS)) {
+	if (!library->CheckMethod("GetCategory") || !library->CallStringMethod("GetCategory", library->Record().category, MAX_GET_OPS)) {
 		return SQ_ERROR;
 	}
 

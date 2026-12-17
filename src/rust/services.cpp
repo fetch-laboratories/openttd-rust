@@ -276,6 +276,7 @@ static_assert(LS_DEFAULT == 0);
 static_assert(sizeof(BorderFlags) == sizeof(uint8_t));
 static_assert(sizeof(TimerGameCalendar::Year) == sizeof(int32_t));
 static const OpenTTDSettingAddresses _rust_setting_addresses{
+	.ai_developer_tools = &_settings_client.gui.ai_developer_tools,
 	.ai_disable_veh_aircraft = &_settings_game.ai.ai_disable_veh_aircraft,
 	.ai_disable_veh_roadveh = &_settings_game.ai.ai_disable_veh_roadveh,
 	.ai_disable_veh_ship = &_settings_game.ai.ai_disable_veh_ship,

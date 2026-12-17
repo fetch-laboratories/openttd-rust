@@ -11,14 +11,18 @@
 #define SCRIPT_SCANNER_HPP
 
 #include "../fileio_func.h"
-#include "../string_func.h"
+#include "../rust/script_info_ffi.h"
 
-using ScriptInfoList = std::map<std::string, class ScriptInfo *, CaseInsensitiveComparator>; ///< Type for the list of scripts.
+/** A list of scripts: its entries, sorted by #CaseInsensitiveComparator on their keys, live in the scanner's Rust registry (`script_scanner.rs`). */
+using ScriptInfoList = RustVector<OpenTTDScriptListEntry>;
+
+/** The leaves of the Rust registry. */
+const OpenTTDScriptScannerServices &GetRustScriptScannerServices();
 
 /** Scanner to help finding scripts. */
 class ScriptScanner : public FileScanner {
 public:
-	ScriptScanner();
+	explicit ScriptScanner(ScriptInfoKind kind);
 	virtual ~ScriptScanner();
 
 	virtual void Initialize() = 0;
@@ -41,12 +45,12 @@ public:
 	/**
 	 * Get the list of all registered scripts.
 	 */
-	const ScriptInfoList *GetInfoList() { return &this->info_list; }
+	const ScriptInfoList *GetInfoList() { return &this->registry->info_list; }
 
 	/**
 	 * Get the list of the latest version of all registered scripts.
 	 */
-	const ScriptInfoList *GetUniqueInfoList() { return &this->info_single_list; }
+	const ScriptInfoList *GetUniqueInfoList() { return &this->registry->info_single_list; }
 
 	/**
 	 * Register a ScriptInfo to the scanner.
@@ -55,10 +59,10 @@ public:
 
 	/**
 	 * Get the list of registered scripts to print on the console.
-	 * @param output_iterator The iterator to write the output to.
+	 * @param output The string to append the output to.
 	 * @param newest_only Whether to only show the newest scripts.
 	 */
-	void GetConsoleList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only) const;
+	void GetConsoleList(std::string &output, bool newest_only) const { openttd_rust_script_scanner_get_console_list(this->registry.get(), &output, newest_only); }
 
 	/**
 	 * Check whether we have a script with the exact characteristics as ci.
@@ -88,21 +92,14 @@ protected:
 	std::string main_script; ///< The full path of the script.
 	std::string tar_file;    ///< If, which tar file the script was in.
 
-	std::vector<std::unique_ptr<ScriptInfo>> info_vector;
-
-	ScriptInfoList info_list; ///< The list of all script.
-	ScriptInfoList info_single_list; ///< The list of all unique script. The best script (highest version) is shown.
+	struct RegistryDeleter { void operator()(OpenTTDScriptScanner *registry) const { openttd_rust_script_scanner_free(registry); } };
+	std::unique_ptr<OpenTTDScriptScanner, RegistryDeleter> registry; ///< The registered scripts and their lists.
 
 	/**
 	 * Initialize the scanner.
 	 * @param name The name of the scanner ("AIScanner", "GSScanner", ..).
 	 */
 	void Initialize(std::string_view name);
-
-	/**
-	 * Get the script name how to store the script in memory.
-	 */
-	virtual std::string GetScriptName(ScriptInfo &info) = 0;
 
 	/**
 	 * Get the filename to scan for this type of script.
@@ -118,11 +115,6 @@ protected:
 	 * Register the API for this ScriptInfo.
 	 */
 	virtual void RegisterAPI(class Squirrel &engine) = 0;
-
-	/**
-	 * Get the type of the script, in plural.
-	 */
-	virtual std::string_view GetScannerName() const = 0;
 
 	/**
 	 * Reset all allocated lists.

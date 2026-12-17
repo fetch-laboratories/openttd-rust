@@ -60,6 +60,11 @@ impl Randomizer {
         self.state[1] = s.rotate_right(3).wrapping_sub(1);
         self.state[1]
     }
+    /// `Randomizer::Next(limit)`: generate the next pseudo random number scaled to `limit`,
+    /// so it is in the interval `[0, limit)`.
+    pub fn next_limited(&mut self, limit: u32) -> u32 {
+        scale_to_limit(self.next(), limit)
+    }
     /// `Randomizer::SetSeed`: (re)set the state of the random number generator.
     pub fn set_seed(&mut self, seed: u32) {
         self.state[0] = seed;

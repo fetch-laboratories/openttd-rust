@@ -200,14 +200,14 @@
 	}
 }
 
-/* static */ void Game::GetConsoleList(std::back_insert_iterator<std::string> &output_iterator, bool newest_only)
+/* static */ void Game::GetConsoleList(std::string &output, bool newest_only)
 {
-	Game::scanner_info->GetConsoleList(output_iterator, newest_only);
+	Game::scanner_info->GetConsoleList(output, newest_only);
 }
 
-/* static */ void Game::GetConsoleLibraryList(std::back_insert_iterator<std::string> &output_iterator)
+/* static */ void Game::GetConsoleLibraryList(std::string &output)
 {
-	Game::scanner_library->GetConsoleList(output_iterator, true);
+	Game::scanner_library->GetConsoleList(output, true);
 }
 
 /* static */ const ScriptInfoList *Game::GetInfoList()

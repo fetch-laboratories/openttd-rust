@@ -937,9 +937,6 @@ mod competitor_tests {
     extern "C" fn no_companies() -> usize {
         0
     }
-    extern "C" fn no_random(_: u32) -> u32 {
-        0
-    }
     extern "C" fn reset_timeout(ticks: u32) {
         TRACE.with(|t| t.borrow_mut().push(format!("timeout {ticks}")));
     }
@@ -970,7 +967,6 @@ mod competitor_tests {
             new_competitor_timeout_has_fired: yes,
             ai_can_start_new: yes,
             company_count: no_companies,
-            script_random_next: no_random,
             new_competitor_timeout_reset: reset_timeout,
             ..COMPANY
         }
@@ -988,6 +984,14 @@ mod competitor_tests {
             let cursor = unsafe { *openttd_rust_company_tick() };
             MAX_COMPETITORS.set(2);
             INTERVAL.set(0);
+            // The timeout draws once from OWNER_NONE's script state: seeded [0x01234567,
+            // 0x89ABCDEF], `Randomizer::Next` gives 0xE02468AB, which scales to 4859 of the
+            // 22200 / 4 = 5550 range, so the timeout is 22200 + 4859 - 22200 / 8 = 24284.
+            let state = crate::script_object::get_randomizer(Owner::OWNER_NONE);
+            // SAFETY: The process-wide state, serialized by the lock.
+            let saved_state = unsafe { *state };
+            // SAFETY: As above.
+            unsafe { (*state).state = [0x0123_4567, 0x89AB_CDEF] };
             let mut tick = Tick::default();
             let mut posts = 0;
             while on_tick_companies(&s, &mut tick) {
@@ -1010,7 +1014,11 @@ mod competitor_tests {
             MAX_COMPETITORS.set(1);
             INTERVAL.set(0);
             assert_eq!(openttd_rust_company_competitor_timeout_abi(&s), 0);
-            assert_eq!(TRACE.with(|t| t.borrow().clone()), ["timeout 19425"]);
+            assert_eq!(TRACE.with(|t| t.borrow().clone()), ["timeout 24284"]);
+            // SAFETY: As above.
+            assert_eq!(unsafe { (*state).state }, [0x225A_849F, 0xE024_68AB]);
+            // SAFETY: As above.
+            unsafe { *state = saved_state };
             // SAFETY: As above.
             assert_eq!(
                 unsafe { *openttd_rust_company_tick() },

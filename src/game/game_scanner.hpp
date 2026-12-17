@@ -14,6 +14,7 @@
 
 class GameScannerInfo : public ScriptScanner {
 public:
+	GameScannerInfo() : ScriptScanner(ScriptInfoKind::GameInfo) {}
 	void Initialize() override;
 
 	/**
@@ -23,19 +24,18 @@ public:
 	 * @param force_exact_match Only match name+version, never latest.
 	 * @return nullptr if no match found, otherwise the game script that matched.
 	 */
-	class GameInfo *FindInfo(const std::string &name, int version, bool force_exact_match);
+	class GameInfo *FindInfo(std::string_view name, int version, bool force_exact_match);
 
 protected:
-	std::string GetScriptName(ScriptInfo &info) override;
 	std::string_view GetFileName() const override { return PATHSEP "info.nut"; }
 	Subdirectory GetDirectory() const override { return GAME_DIR; }
-	std::string_view GetScannerName() const override { return "Game Scripts"; }
 	void RegisterAPI(class Squirrel &engine) override;
 };
 
 
 class GameScannerLibrary : public ScriptScanner {
 public:
+	GameScannerLibrary() : ScriptScanner(ScriptInfoKind::GameLibrary) {}
 	void Initialize() override;
 
 	/**
@@ -44,13 +44,11 @@ public:
 	 * @param version The version the library should have.
 	 * @return The library if found, nullptr otherwise.
 	 */
-	class GameLibrary *FindLibrary(const std::string &library, int version);
+	class GameLibrary *FindLibrary(std::string_view library, int version);
 
 protected:
-	std::string GetScriptName(ScriptInfo &info) override;
 	std::string_view GetFileName() const override { return PATHSEP "library.nut"; }
 	Subdirectory GetDirectory() const override { return GAME_LIBRARY_DIR; }
-	std::string_view GetScannerName() const override { return "GS Libraries"; }
 	void RegisterAPI(class Squirrel &engine) override;
 };
 
