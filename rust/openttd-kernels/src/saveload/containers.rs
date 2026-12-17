@@ -147,6 +147,7 @@ fn walk_list<F: FnMut(*mut c_void) -> Status>(list: &List, mut body: F) -> Statu
 enum Storage<'a> {
     List(&'a List),
     Vector(&'a Vector),
+    RustVector(RustVector),
 }
 
 impl Storage<'_> {
@@ -154,6 +155,7 @@ impl Storage<'_> {
         match self {
             Self::List(list) => (list.size)(storage),
             Self::Vector(vector) => (vector.size)(storage),
+            Self::RustVector(vector) => (vector.size)(storage),
         }
     }
 
@@ -161,6 +163,7 @@ impl Storage<'_> {
         match self {
             Self::List(list) => (list.clear)(storage),
             Self::Vector(vector) => (vector.clear)(storage),
+            Self::RustVector(vector) => (vector.clear)(storage),
         }
     }
 
@@ -169,6 +172,7 @@ impl Storage<'_> {
         native(match self {
             Self::List(list) => (list.emplace_back)(storage, &raw mut item),
             Self::Vector(vector) => (vector.emplace_back)(storage, &raw mut item),
+            Self::RustVector(vector) => return Ok((vector.emplace_back)(storage)),
         })?;
         Ok(item)
     }
@@ -185,6 +189,13 @@ impl Storage<'_> {
                 Ok(())
             }),
             Self::Vector(vector) => {
+                let data = (vector.data)(storage);
+                for i in 0..(vector.size)(storage) {
+                    f(data.wrapping_byte_add(i * vector.element_size))?;
+                }
+                Ok(())
+            }
+            Self::RustVector(vector) => {
                 let data = (vector.data)(storage);
                 for i in 0..(vector.size)(storage) {
                     f(data.wrapping_byte_add(i * vector.element_size))?;
@@ -278,8 +289,10 @@ fn save_load(
             };
 
             helper.clear(storage);
-            if let Storage::Vector(vector) = helper {
-                native((vector.reserve)(storage, length))?;
+            match helper {
+                Storage::Vector(vector) => native((vector.reserve)(storage, length))?,
+                Storage::RustVector(vector) => (vector.reserve)(storage, length),
+                Storage::List(_) => {}
             }
 
             // Load each value and push to the end of the storage.
@@ -365,46 +378,52 @@ pub(super) fn ref_vector(
 
 /// `Vec<T>`'s operations, for the vectors of a Rust table, whose elements are integers.
 /// `vector` addresses a live `Vec<T>` that no other borrow reaches while the codec works on
-/// it.
+/// it; each operation's borrow ends before it returns.
+#[derive(Clone, Copy)]
+pub(super) struct RustVector {
+    clear: fn(vector: *mut c_void),
+    data: fn(vector: *mut c_void) -> *mut c_void,
+    element_size: usize,
+    emplace_back: fn(vector: *mut c_void) -> *mut c_void,
+    reserve: fn(vector: *mut c_void, length: usize),
+    size: fn(vector: *const c_void) -> usize,
+}
+
 mod rust_vector {
-    use super::Vector;
+    use super::RustVector;
     use std::ffi::c_void;
 
-    extern "C" fn clear<T>(vector: *mut c_void) {
-        // SAFETY: The module's contract.
+    fn clear<T>(vector: *mut c_void) {
+        // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).clear() }
     }
 
-    extern "C" fn data<T>(vector: *mut c_void) -> *mut c_void {
-        // SAFETY: The module's contract.
+    fn data<T>(vector: *mut c_void) -> *mut c_void {
+        // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).as_mut_ptr().cast() }
     }
 
-    extern "C" fn emplace_back<T: Default>(vector: *mut c_void, item: *mut *mut c_void) -> bool {
-        // SAFETY: The module's contract; `item` is the caller's output slot.
-        unsafe {
-            let vector = &mut *vector.cast::<Vec<T>>();
-            vector.push(T::default());
-            *item = vector.as_mut_ptr().add(vector.len() - 1).cast();
-        }
-        true
+    fn emplace_back<T: Default>(vector: *mut c_void) -> *mut c_void {
+        // SAFETY: The contract of `RustVector`.
+        let vector = unsafe { &mut *vector.cast::<Vec<T>>() };
+        vector.push(T::default());
+        vector.as_mut_ptr().wrapping_add(vector.len() - 1).cast()
     }
 
-    extern "C" fn reserve<T>(vector: *mut c_void, length: usize) -> bool {
-        // SAFETY: The module's contract.
+    fn reserve<T>(vector: *mut c_void, length: usize) {
+        // SAFETY: The contract of `RustVector`.
         let vector = unsafe { &mut *vector.cast::<Vec<T>>() };
         vector.reserve(length.saturating_sub(vector.len()));
-        true
     }
 
-    extern "C" fn size<T>(vector: *const c_void) -> usize {
-        // SAFETY: The module's contract.
+    fn size<T>(vector: *const c_void) -> usize {
+        // SAFETY: The contract of `RustVector`.
         unsafe { (*vector.cast::<Vec<T>>()).len() }
     }
 
     /// The operations of `Vec<T>`.
-    pub(super) const fn of<T: Default>() -> Vector {
-        Vector {
+    pub(super) const fn of<T: Default>() -> RustVector {
+        RustVector {
             clear: clear::<T>,
             data: data::<T>,
             element_size: size_of::<T>(),
@@ -415,28 +434,18 @@ mod rust_vector {
     }
 }
 
-/// The `Vec`s of a Rust table, one per integer memory type.
-static RUST_VECTOR_I8: Vector = rust_vector::of::<i8>();
-static RUST_VECTOR_U8: Vector = rust_vector::of::<u8>();
-static RUST_VECTOR_I16: Vector = rust_vector::of::<i16>();
-static RUST_VECTOR_U16: Vector = rust_vector::of::<u16>();
-static RUST_VECTOR_I32: Vector = rust_vector::of::<i32>();
-static RUST_VECTOR_U32: Vector = rust_vector::of::<u32>();
-static RUST_VECTOR_I64: Vector = rust_vector::of::<i64>();
-static RUST_VECTOR_U64: Vector = rust_vector::of::<u64>();
-
 /// The `Vec` of the integer memory type of `conv` for a Rust table, or none for another
 /// type: a Rust table holds no string vector.
-fn rust_integer_vector(conv: VarType) -> Option<&'static Vector> {
+fn rust_integer_vector(conv: VarType) -> Option<RustVector> {
     Some(match mem_type(conv) {
-        VarTypes::SLE_VAR_I8 => &RUST_VECTOR_I8,
-        VarTypes::SLE_VAR_U8 => &RUST_VECTOR_U8,
-        VarTypes::SLE_VAR_I16 => &RUST_VECTOR_I16,
-        VarTypes::SLE_VAR_U16 => &RUST_VECTOR_U16,
-        VarTypes::SLE_VAR_I32 => &RUST_VECTOR_I32,
-        VarTypes::SLE_VAR_U32 => &RUST_VECTOR_U32,
-        VarTypes::SLE_VAR_I64 => &RUST_VECTOR_I64,
-        VarTypes::SLE_VAR_U64 => &RUST_VECTOR_U64,
+        VarTypes::SLE_VAR_I8 => rust_vector::of::<i8>(),
+        VarTypes::SLE_VAR_U8 => rust_vector::of::<u8>(),
+        VarTypes::SLE_VAR_I16 => rust_vector::of::<i16>(),
+        VarTypes::SLE_VAR_U16 => rust_vector::of::<u16>(),
+        VarTypes::SLE_VAR_I32 => rust_vector::of::<i32>(),
+        VarTypes::SLE_VAR_U32 => rust_vector::of::<u32>(),
+        VarTypes::SLE_VAR_I64 => rust_vector::of::<i64>(),
+        VarTypes::SLE_VAR_U64 => rust_vector::of::<u64>(),
         _ => return None,
     })
 }
@@ -447,11 +456,11 @@ fn table_integer_vector(
     services: &OpenTTDSaveLoadServices,
     conv: VarType,
     rust: bool,
-) -> Option<&Vector> {
+) -> Option<Storage<'_>> {
     if rust {
-        rust_integer_vector(conv)
+        rust_integer_vector(conv).map(Storage::RustVector)
     } else {
-        integer_vector(containers(services), conv)
+        integer_vector(containers(services), conv).map(Storage::Vector)
     }
 }
 
@@ -478,13 +487,7 @@ pub(super) fn calc_vector_len(
     rust: bool,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
     match table_integer_vector(services, conv, rust) {
-        Some(helper) => calc_len(
-            services,
-            Storage::Vector(helper),
-            vector,
-            conv,
-            SaveLoadType::SL_VAR,
-        ),
+        Some(helper) => calc_len(services, helper, vector, conv, SaveLoadType::SL_VAR),
         // `SLE_VAR_BL` is not supported. Strings are a length-prefixed field type in the
         // savegame table format, these may not be directly stored in another length-prefixed
         // container type.
@@ -500,13 +503,7 @@ pub(super) fn vector(
     rust: bool,
 ) -> Status {
     if let Some(helper) = table_integer_vector(services, conv, rust) {
-        return save_load(
-            services,
-            Storage::Vector(helper),
-            vector,
-            conv,
-            SaveLoadType::SL_VAR,
-        );
+        return save_load(services, helper, vector, conv, SaveLoadType::SL_VAR);
     }
     match mem_type(conv) {
         VarTypes::SLE_VAR_STR if !rust => {

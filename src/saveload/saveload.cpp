@@ -51,7 +51,7 @@
 #include "saveload_internal.h"
 #include "saveload_filter.h"
 #include "../rust/encoded_adapter.hpp"
-#include "../rust/industry_adapter.hpp"
+#include "../rust/newgrf_spritegroup_table.h"
 #include "../rust/saveload_ffi.h"
 #include "../rust/saveload_table.h"
 #include "../rust/services_saveload.h"
@@ -285,7 +285,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 	},
 	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
 
-	.industry_builder = RustIndustryBuilderState,
+	.industry_builder = GetRustSpriteGroupServices().industry_builder,
 
 	.chunk_fix_pointers = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->FixPointers(); }); },
 	.chunk_load = [](const ChunkHandler *ch) noexcept { return SlNativeFrame([&] { ch->Load(); }); },

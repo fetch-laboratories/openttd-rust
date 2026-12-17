@@ -58,7 +58,7 @@ impl Out<'_> {
     fn key_bytes(&self, services: &OpenTTDSaveLoadServices) -> Vec<u8> {
         match self {
             Self::Native { key, .. } => string_bytes(services, *key),
-            Self::Rust { key, .. } => key.to_vec(),
+            Self::Rust { key, .. } => (*key).clone(),
         }
     }
 
@@ -186,7 +186,7 @@ impl Out<'_> {
                         Member::Rust(sld),
                         &mut Out::Rust {
                             saveloads: &mut sub_saveloads,
-                            key: &mut **key,
+                            key,
                         },
                     )?;
                     // The handler is new and its description unset.
@@ -642,14 +642,14 @@ pub(super) fn sl_table_header(
 pub(super) fn sl_compat_table_header(
     services: &OpenTTDSaveLoadServices,
     slt: &[SaveLoad],
-    slct: &[descriptor::SaveLoadCompat],
+    compat: &[descriptor::SaveLoadCompat],
 ) -> Result<Vec<SaveLoad>, OpenTTDRustSaveLoadStatus> {
     let mut saveloads = Vec::new();
     let mut key = Vec::new();
     compat_table_header(
         services,
         View::Rust(slt),
-        CompatView::Rust(slct),
+        CompatView::Rust(compat),
         &mut Out::Rust {
             saveloads: &mut saveloads,
             key: &mut key,

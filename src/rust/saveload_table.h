@@ -82,7 +82,7 @@ struct OpenTTDSaveLoadServices {
 	bool (*autolength)(const void *proc, int32_t arg);
 
 	/* The records the Rust chunk handlers reach. */
-	struct OpenTTDIndustryBuilder *(*industry_builder)(void); ///< RustIndustryBuilderState().
+	struct OpenTTDIndustryBuilder *(*industry_builder)(void); ///< RustIndustryBuilderState(), through the sprite groups' binding.
 
 	/* Chunk frames: each calls the ChunkHandler virtual. */
 	bool (*chunk_fix_pointers)(const struct ChunkHandler *ch);

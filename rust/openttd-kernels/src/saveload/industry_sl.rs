@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `industry_sl.cpp`'s NewGRF mapping chunks; its pool chunks stay native.
+//! `industry_sl.cpp`'s `NewGRF` mapping chunks; its pool chunks stay native.
 
 use super::newgrf_sl::NewGRFMappingChunkHandler;
 use crate::override_manager::{industile_mngr, industry_mngr};

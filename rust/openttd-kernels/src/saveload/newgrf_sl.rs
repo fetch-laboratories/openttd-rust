@@ -1,5 +1,5 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
-//! `newgrf_sl.cpp`'s `NewGRFMappingChunkHandler`: the mapping between a spec and the NewGRF
+//! `newgrf_sl.cpp`'s `NewGRFMappingChunkHandler`: the mapping between a spec and the `NewGRF`
 //! it came from, saved for each override manager. The rows are the manager's Rust-defined
 //! `EntityIDMapping` records (`override_manager.rs`), which the table addresses in place;
 //! nothing resizes them while a chunk runs.
@@ -15,7 +15,7 @@ use super::{
 use crate::override_manager::{EntityIDMapping, OverrideManagerBase};
 use std::mem::offset_of;
 
-/// Save and load the mapping between a spec and the NewGRF it came from.
+/// Save and load the mapping between a spec and the `NewGRF` it came from.
 static NEWGRF_MAPPING_DESC: [SaveLoad; 5] = [
     sle_var(
         b"grfid",

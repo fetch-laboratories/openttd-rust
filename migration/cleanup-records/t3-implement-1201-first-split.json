@@ -46,5 +46,16 @@
     "reason": "The one borrow of the process-wide old-name array; it ends before the codec or native code is called.",
     "retiring_owner": "S3 of #1201 and the phase-2 owners of engine_sl.cpp and waypoint_sl.cpp",
     "retirement_condition": "Retires when the old names have no native caller and their state moves into a safe owner."
+  },
+  {
+    "kind": "growth",
+    "counter": "tests_cpp",
+    "added": {
+      "src/tests/session.cpp": 15
+    },
+    "reason": "Holds the Rust chunk registry to the native records ChunkHandlers() fills: each native record has one native entry, each native entry one record, in the original's table order, and no ID appears twice. Neither a Rust test nor the harness sees the native records, and the saved stream omits read-only chunks (porting.md, tests in Rust and C++: an observation of the C++ boundary).",
+    "existing_alternatives": "The ordered chunk stream comparison covers only the chunks a save writes; a Rust test cannot reach ChunkHandlers().",
+    "retiring_owner": "#669's last chunk-handler owner",
+    "retirement_condition": "Retires with the native chunk records, when no native chunk handler is left."
   }
 ]

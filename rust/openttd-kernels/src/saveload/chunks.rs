@@ -103,8 +103,8 @@ enum Entry {
 }
 
 /// A native entry for the four letters of `id`.
-const fn native_entry(id: &[u8; 4]) -> Entry {
-    Entry::Native(u32::from_be_bytes(*id))
+const fn native_entry(id: [u8; 4]) -> Entry {
+    Entry::Native(u32::from_be_bytes(id))
 }
 
 /// The number of registered chunks.
@@ -114,112 +114,112 @@ const CHUNK_COUNT: usize = 71;
 /// its chunks in order.
 static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
     // _gamelog_chunk_handlers
-    native_entry(b"GLOG"),
+    native_entry(*b"GLOG"),
     // _map_chunk_handlers
-    native_entry(b"MAPS"),
-    native_entry(b"MAPT"),
-    native_entry(b"MAPH"),
-    native_entry(b"MAPO"),
-    native_entry(b"MAP2"),
-    native_entry(b"M3LO"),
-    native_entry(b"M3HI"),
-    native_entry(b"MAP5"),
-    native_entry(b"MAPE"),
-    native_entry(b"MAP7"),
-    native_entry(b"MAP8"),
+    native_entry(*b"MAPS"),
+    native_entry(*b"MAPT"),
+    native_entry(*b"MAPH"),
+    native_entry(*b"MAPO"),
+    native_entry(*b"MAP2"),
+    native_entry(*b"M3LO"),
+    native_entry(*b"M3HI"),
+    native_entry(*b"MAP5"),
+    native_entry(*b"MAPE"),
+    native_entry(*b"MAP7"),
+    native_entry(*b"MAP8"),
     // _misc_chunk_handlers
-    native_entry(b"DATE"),
-    native_entry(b"VIEW"),
+    native_entry(*b"DATE"),
+    native_entry(*b"VIEW"),
     // _name_chunk_handlers
     Entry::Rust(&super::strings_sl::NAME),
     // _cheat_chunk_handlers
-    native_entry(b"CHTS"),
+    native_entry(*b"CHTS"),
     // _setting_chunk_handlers
-    native_entry(b"OPTS"),
-    native_entry(b"PATS"),
+    native_entry(*b"OPTS"),
+    native_entry(*b"PATS"),
     // _veh_chunk_handlers
-    native_entry(b"VEHS"),
+    native_entry(*b"VEHS"),
     // _waypoint_chunk_handlers
-    native_entry(b"CHKP"),
+    native_entry(*b"CHKP"),
     // _depot_chunk_handlers
-    native_entry(b"DEPT"),
+    native_entry(*b"DEPT"),
     // _order_chunk_handlers
-    native_entry(b"BKOR"),
-    native_entry(b"ORDR"),
-    native_entry(b"ORDL"),
+    native_entry(*b"BKOR"),
+    native_entry(*b"ORDR"),
+    native_entry(*b"ORDL"),
     // _industry_chunk_handlers
-    native_entry(b"INDY"),
+    native_entry(*b"INDY"),
     Entry::Rust(&super::industry_sl::IIDS),
     Entry::Rust(&super::industry_sl::TIDS),
-    native_entry(b"IBLD"),
-    native_entry(b"ITBL"),
+    native_entry(*b"IBLD"),
+    native_entry(*b"ITBL"),
     // _economy_chunk_handlers
-    native_entry(b"CAPY"),
+    native_entry(*b"CAPY"),
     Entry::Rust(&super::economy_sl::PRIC),
     Entry::Rust(&super::economy_sl::CAPR),
     Entry::Rust(&super::economy_sl::ECMY),
     // _subsidy_chunk_handlers
-    native_entry(b"SUBS"),
+    native_entry(*b"SUBS"),
     // _cargomonitor_chunk_handlers
     Entry::Rust(&super::cargomonitor_sl::CMDL),
     Entry::Rust(&super::cargomonitor_sl::CMPU),
     // _goal_chunk_handlers
-    native_entry(b"GOAL"),
+    native_entry(*b"GOAL"),
     // _story_page_chunk_handlers
-    native_entry(b"STPE"),
-    native_entry(b"STPA"),
+    native_entry(*b"STPE"),
+    native_entry(*b"STPA"),
     // _league_chunk_handlers
-    native_entry(b"LEAE"),
-    native_entry(b"LEAT"),
+    native_entry(*b"LEAE"),
+    native_entry(*b"LEAT"),
     // _engine_chunk_handlers
-    native_entry(b"EIDS"),
-    native_entry(b"ENGN"),
-    native_entry(b"ENGS"),
+    native_entry(*b"EIDS"),
+    native_entry(*b"ENGN"),
+    native_entry(*b"ENGS"),
     // _town_chunk_handlers
     Entry::Rust(&super::town_sl::HIDS),
-    native_entry(b"CITY"),
+    native_entry(*b"CITY"),
     // _sign_chunk_handlers
-    native_entry(b"SIGN"),
+    native_entry(*b"SIGN"),
     // _station_chunk_handlers
-    native_entry(b"STNS"),
-    native_entry(b"STNN"),
-    native_entry(b"ROAD"),
+    native_entry(*b"STNS"),
+    native_entry(*b"STNN"),
+    native_entry(*b"ROAD"),
     // _company_chunk_handlers
-    native_entry(b"PLYR"),
+    native_entry(*b"PLYR"),
     // _ai_chunk_handlers
-    native_entry(b"AIPL"),
+    native_entry(*b"AIPL"),
     // _game_chunk_handlers
-    native_entry(b"GSTR"),
-    native_entry(b"GSDT"),
+    native_entry(*b"GSTR"),
+    native_entry(*b"GSDT"),
     // _animated_tile_chunk_handlers
     Entry::Rust(&super::animated_tile_sl::ANIT),
     // _newgrf_chunk_handlers
-    native_entry(b"NGRF"),
+    native_entry(*b"NGRF"),
     // _group_chunk_handlers
-    native_entry(b"GRPS"),
+    native_entry(*b"GRPS"),
     // _cargopacket_chunk_handlers
-    native_entry(b"CAPA"),
+    native_entry(*b"CAPA"),
     // _autoreplace_chunk_handlers
-    native_entry(b"ERNW"),
+    native_entry(*b"ERNW"),
     // _labelmaps_chunk_handlers
     Entry::Rust(&super::labelmaps_sl::RAIL),
     Entry::Rust(&super::labelmaps_sl::ROTT),
     // _linkgraph_chunk_handlers
-    native_entry(b"LGRP"),
-    native_entry(b"LGRJ"),
-    native_entry(b"LGRS"),
+    native_entry(*b"LGRP"),
+    native_entry(*b"LGRJ"),
+    native_entry(*b"LGRS"),
     // _airport_chunk_handlers
     Entry::Rust(&super::airport_sl::ATID),
     Entry::Rust(&super::airport_sl::APID),
     // _object_chunk_handlers
     Entry::Rust(&super::object_sl::OBID),
-    native_entry(b"OBJS"),
+    native_entry(*b"OBJS"),
     // _persistent_storage_chunk_handlers
-    native_entry(b"PSAC"),
+    native_entry(*b"PSAC"),
     // _water_region_chunk_handlers
     Entry::Rust(&super::water_regions_sl::WRGN),
     // _randomizer_chunk_handlers
-    native_entry(b"SRND"),
+    native_entry(*b"SRND"),
 ];
 
 /// No record for a native entry.
