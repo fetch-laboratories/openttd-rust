@@ -202,5 +202,69 @@
     "reason": "#1192 PR 1: the port keeps the original body whole, as the other loader actions do; splitting it would add functions the original lacks.",
     "retiring_owner": "#734",
     "retirement_condition": "Retires when function length is no longer force-warned or the body is split along a boundary the original has."
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | newgrf_loading::Services.dup_sprite": 1,
+      "rust/expanded.rs | newgrf_loading::Services.get_grf_sprite_offset": 1,
+      "rust/expanded.rs | newgrf_loading::Services.load_next_sprite": 1,
+      "rust/expanded.rs | newgrf_loading::Services.set_custom_message": 1,
+      "rust/expanded.rs | newgrf_loading::Services.set_message": 1,
+      "rust/expanded.rs | newgrf_loading::Services.set_unicode_glyph": 1,
+      "rust/expanded.rs | services::Services.allocate_sound": 1,
+      "rust/expanded.rs | services::Services.get_num_sounds": 1,
+      "rust/expanded.rs | services::Services.get_sound": 1,
+      "rust/expanded.rs | services::Services.grf_file_num_sounds": 1,
+      "rust/expanded.rs | services::Services.grf_file_set_num_sounds": 1,
+      "rust/expanded.rs | services::Services.grf_file_set_sound_offset": 1,
+      "rust/expanded.rs | services::Services.grf_file_sound_offset": 1,
+      "rust/expanded.rs | services::Services.sound_entry_assign": 1,
+      "rust/expanded.rs | services::Services.sound_entry_set_file": 1,
+      "rust/expanded.rs | services::Services.sound_entry_set_file_offset": 1,
+      "rust/expanded.rs | services::Services.sound_entry_set_grf_container_ver": 1,
+      "rust/expanded.rs | services::Services.sound_entry_set_priority": 1,
+      "rust/expanded.rs | services::Services.sound_entry_set_source": 1,
+      "rust/expanded.rs | services::Services.sound_entry_set_volume": 1
+    },
+    "reason": "#1192 PR 1, decisions 5 to 8: the ported actions call C++ bodies no Rust form exists for. The loader table gains one typed leaf each for LoadNextSprite, DupSprite, GetGRFSpriteOffset and SetUnicodeGlyph and GRFError's custom_message and message; the shared table gains the sound slots that SoundEntryRef shares with PR 2's SoundEffectChangeInfo and GRFFile's sound_offset and num_sounds. Fourteen ParseGrfAction slots go in the same change.",
+    "existing_alternatives": "Keeping the seven action files in C++, which the work order ports; or one slot per call site, which the design-fault rule forbids.",
+    "retiring_owner": "#1192",
+    "retirement_condition": "The GRFError and GRFFile slots retire with #1192's PRs 4 and 3, the sound slots when F2 moves `_sounds`, the sprite and glyph leaves with phase 4's sprite cache and font ports."
+  },
+  {
+    "kind": "growth",
+    "counter": "generated_records",
+    "added": {
+      "abi-record-action5.h": 8
+    },
+    "reason": "#1192 PR 1, decision 9: the Action 5 type table is defined once in Rust as a shared record, whose generated declaration replaces the C++ struct in newgrf_act5.h.",
+    "existing_alternatives": "A second copy of the table in C++, or a slot per member for Rust to read a C++ table; both rejected by the plan.",
+    "retiring_owner": "phase 5",
+    "retirement_condition": "Retires when the sprite aligner (newgrf_debug_gui.cpp) is ported and no C++ reads the table."
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-layout-action5.inc": 1,
+      "generated/abi-visit-OpenTTDSharedServices.hpp": 14
+    },
+    "reason": "#1192 PR 1: the generated layout check of the Action 5 record and the generated visitor lines of the shared table's fourteen new slots.",
+    "existing_alternatives": "None: the generator writes a layout check per shared record and a visitor line per slot.",
+    "retiring_owner": "#1192",
+    "retirement_condition": "Retires with the record and slots above."
+  },
+  {
+    "kind": "growth",
+    "counter": "tools_cpp",
+    "added": {
+      "tools/simulation/newgrf-loading-console.cpp": 51
+    },
+    "reason": "#1192 PR 1, Evidence: the loading console prints the loaded shore and tram features, the sprite cache's file and local ID, the Action 1 sets through their canal binding, every sound entry, the glyph map and every GRFError member, which the scenario requires in each phase before it compares the roles. Saves omit all of them, and nothing else observes these actions.",
+    "existing_alternatives": "newgrf_sets.py and community_newgrf.py load these actions but read none of their state back; a Rust test cannot reach the native sprite cache, sounds or glyph map.",
+    "retiring_owner": "#736",
+    "retirement_condition": "Retires with the loading console, when the sprite cache, sounds, fonts and GRF configs are Rust's and the scenario reads them there."
   }
 ]
