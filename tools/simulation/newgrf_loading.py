@@ -428,7 +428,18 @@ def reals(count: int, first: int = 1) -> list[Sprite]:
 
 
 # Each fixture GRF of the sprite, error and sound actions, by its config's GRFID.
-SPRITE_FILES = ("SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "XG52", "XE52")
+SPRITE_FILES = (
+    "SP52",
+    "ER52",
+    "EF52",
+    "EV52",
+    "EL52",
+    "SA52",
+    "SB52",
+    "XG52",
+    "XE52",
+    "XA52",
+)
 
 
 def sprite_fixtures(folder: Path, version: int) -> None:
@@ -536,6 +547,11 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         # Severity 3 with a valid message: the error survives the disable.
         bytes((0x0B, 0x83, 0x7F, 2)) + b"V\x00",
     ]
+    fatal_late = [
+        info(b"EL52"),
+        # Severity 3 without bit 7: the init stage defers it, the reserve stage disables.
+        bytes((0x0B, 3, 0x7F, 2)) + b"L\x00",
+    ]
     # Action 0 sets SA52's local sound 1 (ID 73 + 1) apart from the import's defaults.
     sound_properties = bytes((0, 0x0C, 2, 1, 74, 0x08, 50, 0x09, 7))
     sounds_a: list[Sprite] = [info(b"SA52")]
@@ -591,10 +607,13 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         ("errors", errors),
         ("error-fatal", fatal),
         ("error-fatal-valid", fatal_valid),
+        ("error-fatal-late", fatal_late),
         ("sounds-a", sounds_a),
         ("sounds-b", sounds_b),
         ("bounds-graphics", [info(b"XG52"), bytes((5, 0x89, 3))]),
         ("bounds-error", [info(b"XE52"), bytes((0x0B, 0x80, 0x7F))]),
+        # SkipAct11's word, read in the label scan.
+        ("bounds-sound", [info(b"XA52"), bytes((0x11, 1))]),
     ):
         (folder / f"{name}.grf").write_bytes(grf(actions, version))
 
@@ -810,13 +829,18 @@ def sprite_error_checks(configs: dict[str, list[str]], errors: list[list[str]]) 
     reserve stage's three; the fatal files are disabled (GCS_DISABLED, 1), with the error of
     a valid message kept; the bounds files are disabled with one error."""
     rows = [row[2:] for row in errors if row[1] == "ER52"]
+    # The read-bounds message, which each X file's single error carries.
+    bounds = {row[1]: row[4] for row in errors if row[1].startswith("X")}
     # Each row: nfo_line, severity, message, custom_message, data, param_value[0..1].
     return (
         configs.keys() == set(SPRITE_FILES)
         and configs["EF52"] == ["1", "false", "0"]
         and configs["EV52"] == ["1", "false", "1"]
-        and configs["XG52"][0::2] == ["1", "1"]
-        and configs["XE52"][0::2] == ["1", "1"]
+        and configs["EL52"] == ["1", "false", "1"]
+        and all(configs[x][0::2] == ["1", "1"] for x in ("XG52", "XE52", "XA52"))
+        and bounds.keys() == {"XG52", "XE52", "XA52"}
+        and len(set(bounds.values())) == 1
+        and [row[1] for row in errors if row[1] in ("EV52", "EL52")] == ["EV52", "EL52"]
         and configs["ER52"][2] == "6"
         and len(rows) == 6
         and RAW_STRING_POINTER in rows[0][3]
@@ -850,10 +874,17 @@ def sprite_rows_differ(fields: SpriteFields, version: int) -> bool:
     seven lines later."""
     sprites = fields("sprite")
     origin = {row[0]: row[2] for row in sprites if row[1].startswith("sprites-")}
+    ids = [int(row[0]) for row in sprites]
     sets = fields("sprite-set")
     return (
         (len(sprites), sum(row[1].startswith("sprites-") for row in sprites))
         != ((58, 31) if version == 1 else (73, 61))
+        # SPR_SHORE_BASE's eighteen, then the two tram depots' six each, interleaved, then
+        # the fixture's sprites in ascending order.
+        or ids[:18] != list(range(ids[0], ids[0] + 18))
+        or ids[18:30:2] != list(range(ids[18], ids[18] + 6))
+        or ids[19:30:2] != list(range(ids[19], ids[19] + 6))
+        or ids[30:] != sorted(set(ids[30:]))
         or [row[0] for row in sets] != ["5", "6"]
         or [row[2] for row in sets] != ["2", "2"]
         or int(sets[1][1]) - int(sets[0][1]) != 2
@@ -876,6 +907,9 @@ def sound_rows_differ(fields: SpriteFields, version: int) -> bool:
         or entries[count][2:5] != ["128", "0", "sounds-a"]
         or entries[count][5] != entries[1][5]
         or (version == 2 and entries[5][2:5] != ["128", "0", "-"])
+        or (
+            version == 2 and [entries[4][2:5], entries[7][2:5]] != [["0", "0", "-"]] * 2
+        )
         or (version == 2 and entries[6][4] != "sounds-a")
     )
 
@@ -906,17 +940,34 @@ def base_and_bounds_differ(lines: list[str]) -> bool:
     base = [
         line.split()[3:] for line in lines if line.startswith("LOADING features base ")
     ]
+    base_ids = [
+        int(line.split()[3])
+        for line in lines
+        if line.startswith("LOADING sprite base ")
+    ]
     bounds = {
-        line.split()[2]: line.split()[3:7]
+        line.split()[2]: line.split()[3:8]
         for line in lines
         if line.startswith("LOADING bounds ")
     }
-    return base != [["3", "2"]] or bounds != {
-        name: ["true", "1", "false", "1"]
-        if name != "bounds-act11"
-        else ["false", "0", "true", "0"]
-        for name in BOUNDS_FILES
-    }
+    # The read-bounds message of the loaded XG52's single error.
+    read_bounds = [
+        line.split()[7]
+        for line in lines
+        if line.startswith("LOADING error first entry XG52 ")
+    ]
+    return (
+        base != [["3", "2"]]
+        or base_ids != list(range(base_ids[0], base_ids[0] + 18) if base_ids else [1])
+        or len(read_bounds) != 1
+        or bounds
+        != {
+            name: ["true", "1", "false", "1", read_bounds[0]]
+            if name != "bounds-act11"
+            else ["false", "0", "true", "0", "0"]
+            for name in BOUNDS_FILES
+        }
+    )
 
 
 def sprite_action_observations(

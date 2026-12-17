@@ -347,7 +347,7 @@ static void GrfSpriteActions(const char *phase)
 	for (char32_t key : {char32_t{0x2600}, char32_t{0x2601}, char32_t{0x2602}}) {
 		fmt::print(stderr, "LOADING glyph {} {:X} {} {}\n", phase, static_cast<uint32_t>(key), normal.MapCharToGlyph(key), small.MapCharToGlyph(key));
 	}
-	for (const char *id : {"SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "XG52", "XE52"}) {
+	for (const char *id : {"SP52", "ER52", "EF52", "EV52", "EL52", "SA52", "SB52", "XG52", "XE52", "XA52"}) {
 		const GRFConfig *config = GetGRFConfig(ID(id));
 		Require(config != nullptr, "error-config");
 		fmt::print(stderr, "LOADING error {} config {} {} {} {}\n", phase, id, config->status, config->flags.Test(GRFConfigFlag::Unsafe), config->errors.size());
@@ -489,7 +489,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	if (strings) files.insert(files.end(), {"translation-before", "text-modern", "text-old", "text-translate", "text-translate7", "translation-bounds"});
 	if (strings) { files.insert(files.begin(), "bindings-empty"); files.insert(files.end(), {"bindings-main", "bindings-partial-ids", "bindings-after-ids", "bindings-partial-group", "bindings-after-group", "bindings-generic-a", "bindings-generic-b"}); }
 	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
-	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error"});
+	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
 	for (const char *name : files) {
 		auto c = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
 		Require(FillGRFDetails(*c, false, NO_DIRECTORY), "file-scan");
