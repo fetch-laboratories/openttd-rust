@@ -546,10 +546,13 @@ def recovered_world(
     )
     if differences:
         problems.append(f"{stream.name}: recovered worlds differ: {differences}")
-    recovered = parse_save(saves["candidate"].read_bytes())
-    if (
-        rows(recovered, "DATE")[0]["date"]
-        != rows(parse_save(source), "DATE")[0]["date"]
+    recovered, pristine = (
+        parse_save(saves["candidate"].read_bytes()),
+        parse_save(source),
+    )
+    # A save from before table chunks keeps DATE as RIFF bytes, which decode to no rows.
+    if pristine["DATE"]["header"] is not None and (
+        rows(recovered, "DATE")[0]["date"] != rows(pristine, "DATE")[0]["date"]
     ):
         problems.append(
             f"{stream.name}: the recovered world is not the unmutated save's"
