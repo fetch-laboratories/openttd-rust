@@ -471,7 +471,9 @@ def unpack(packed: Buffer) -> bytes | None:
 def normalize(source: Path, directory: Path) -> tuple[Path, dict[str, Any]]:
     """Keep every original chunk byte except optional GLOG history."""
     packed = source.read_bytes()
-    data = uncompressed(packed)
+    data = unpack(packed)
+    if data is None:
+        raise Corrupt(f"{source.name} is neither OTTX, OTTZ nor OTTN")
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "owner-uncompressed.sav").write_bytes(data)
     normalized = directory / "rail-input.sav"

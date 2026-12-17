@@ -3904,6 +3904,17 @@ class InputViewportTests(unittest.TestCase):
                 savegame.viewport_input(off_map, root / "copy.sav", (640, 480))
             self.assertFalse((root / "copy.sav").exists())
 
+    def test_normalize_refuses_another_container_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "unknown.sav"
+            source.write_bytes(b"OTTQ" + bytes(20))
+            with self.assertRaisesRegex(
+                savegame.Corrupt, "unknown.sav is neither OTTX, OTTZ nor OTTN"
+            ):
+                savegame.normalize(source, root / "out")
+            self.assertFalse((root / "out").exists())
+
     def test_legacy_edits_change_only_their_listed_fields(self) -> None:
         """A legacy variant overwrites listed tiles of the raw map arrays, 16-bit MAP2
         from `SLV_5`, and keeps every other byte and every length (#1242)."""
