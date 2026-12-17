@@ -292,12 +292,8 @@ pub unsafe extern "C" fn openttd_rust_bytes_lower(
     length: usize,
     offset: usize,
 ) -> u8 {
-    let bytes = if length == 0 {
-        &mut []
-    } else {
-        // SAFETY: Caller provides the exclusive initialized writable allocation.
-        unsafe { std::slice::from_raw_parts_mut(data, length) }
-    };
+    // SAFETY: Caller provides the exclusive initialized writable allocation.
+    let bytes = unsafe { crate::services::ffi_slice_mut(data, length) };
     u8::from(strtolower(bytes, offset))
 }
 
@@ -316,13 +312,9 @@ pub unsafe extern "C" fn openttd_rust_bytes_hex_encode(
     output: *mut u8,
 ) {
     // SAFETY: Caller provides disjoint input and twice-sized initialized output.
-    let bytes = unsafe { borrowed(data, length) };
-    let output = if length == 0 {
-        &mut []
-    } else {
-        // SAFETY: Exactly twice the input length, exclusive and disjoint.
-        unsafe { std::slice::from_raw_parts_mut(output, length * 2) }
-    };
+    let bytes = unsafe { crate::services::ffi_slice(data, length) };
+    // SAFETY: Exactly twice the input length, exclusive and disjoint.
+    let output = unsafe { crate::services::ffi_slice_mut(output, length * 2) };
     format_array_as_hex(bytes, output);
 }
 

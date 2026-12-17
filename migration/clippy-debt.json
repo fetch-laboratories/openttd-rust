@@ -2812,18 +2812,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/house.rs | impl BuildingFlags | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/house.rs | impl BuildingFlags | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/house.rs | impl HouseZones | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/house.rs | impl HouseZones | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/house.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -3227,9 +3215,6 @@
       1
     ],
     "rust/openttd-kernels/src/industry.rs | impl Drop for Accepted::fn drop | undocumented_unsafe_blocks | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industry.rs | impl IndustryControlFlags | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/industry.rs | impl Pair | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -4269,18 +4254,6 @@
       1,
       1
     ],
-    "rust/openttd-kernels/src/industrytype.rs | impl IndustryBehaviours | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industrytype.rs | impl IndustryBehaviours | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industrytype.rs | impl IndustryLifeTypes | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/industrytype.rs | impl IndustryLifeTypes | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
     "rust/openttd-kernels/src/industrytype.rs | impl SubstituteProps | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
@@ -4577,9 +4550,6 @@
     "rust/openttd-kernels/src/linkgraph_type.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1,
       1,
-      1
-    ],
-    "rust/openttd-kernels/src/livery.rs | impl LiveryFlags | allow_attributes | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/livery.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -8892,7 +8862,6 @@
       1,
       1,
       1,
-      1,
       1
     ],
     "rust/openttd-kernels/src/services_assert.rs | mod tests | allow_attributes | 4a33eacd5fa65f2b2e28": [
@@ -12108,12 +12077,6 @@
       1
     ],
     "rust/openttd-kernels/src/vehicle_base.rs | impl VehState | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_base.rs | impl VehStates | allow_attributes | 4a33eacd5fa65f2b2e28": [
-      1
-    ],
-    "rust/openttd-kernels/src/vehicle_base.rs | impl VehStates | allow_attributes_without_reason | 4a33eacd5fa65f2b2e28": [
       1
     ],
     "rust/openttd-kernels/src/vehicle_base.rs | module | allow_attributes | 4a33eacd5fa65f2b2e28": [

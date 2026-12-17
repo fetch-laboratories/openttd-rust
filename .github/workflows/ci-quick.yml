@@ -64,6 +64,8 @@ jobs:
       run: python3 tools/lint-ratchet.py clippy --base-ref "$BASE_REF"
     - name: Check Rust feature powerset
       run: python3 tools/check-rust-workspace.py --feature-powerset
+    - name: Check Rust third-party notices
+      run: python3 tools/update-third-party-notices.py --check
     - name: Audit Rust dependencies
       uses: rustsec/audit-check@v2.0.0
       with:

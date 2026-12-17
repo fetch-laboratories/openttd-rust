@@ -32,12 +32,8 @@ pub struct NameServices {
 /// # Safety
 /// Input bytes live for the synchronous call; empty native spans may be null.
 pub(super) unsafe fn bytes<'a>(value: ByteSpan) -> &'a [u8] {
-    if value.size == 0 {
-        &[]
-    } else {
-        // SAFETY: Producer guarantees readable bytes and full byte count.
-        unsafe { std::slice::from_raw_parts(value.data, value.size) }
-    }
+    // SAFETY: Producer guarantees readable bytes and full byte count.
+    unsafe { value.bytes() }
 }
 /// # Safety
 /// The owner is live and serialized by the game mutex. Returned bytes remain valid until its next name mutation or destruction.
@@ -50,11 +46,7 @@ pub unsafe extern "C" fn openttd_rust_town_name(state: *const State) -> ByteSpan
 /// The owner is live and serialized by the game mutex. Returned bytes remain valid until its next name mutation or destruction.
 pub(crate) unsafe fn town_name(state: *const State) -> ByteSpan {
     // SAFETY: Native shell supplies its live owner, serialized by the game mutex.
-    let name = unsafe { &(*state).name };
-    ByteSpan {
-        data: name.as_ptr(),
-        size: name.len(),
-    }
+    ByteSpan::of(unsafe { &(*state).name })
 }
 /// # Safety
 /// The owner is live and exclusively mutable; input bytes are readable for this call and may alias the current name.

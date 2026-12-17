@@ -53,18 +53,10 @@ impl VehicleEnterTileState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VehicleEnterTileStates(u8);
 crate::strong_typedef_type::impl_base!(VehicleEnterTileStates, u8);
-impl VehicleEnterTileStates {
-    /// Native bit set containing one element.
-    #[must_use]
-    pub const fn from_element(element: VehicleEnterTileState) -> Self {
-        Self(1 << element.0)
-    }
-    /// Native `BaseBitSet::Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: VehicleEnterTileState) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(
+    VehicleEnterTileStates, VehicleEnterTileState, u8;
+    from_element, test
+);
 
 /// `AddAcceptedCargo`: the tile type's `add_accepted_cargo_proc`, with a fresh
 /// dummy mask when the caller passes none. Only houses, industries and objects

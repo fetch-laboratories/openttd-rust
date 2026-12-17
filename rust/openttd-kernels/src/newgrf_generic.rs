@@ -227,7 +227,7 @@ struct GenericCallback {
 static GCL: GameState<[Vec<GenericCallback>; GrfSpecFeature::GSF_END.to_underlying() as usize]> =
     GameState::new([const { Vec::new() }; GrfSpecFeature::GSF_END.to_underlying() as usize]);
 /// The generic callback table, installed by `reset_generic_callbacks`.
-static SERVICES: GameState<*const Services> = GameState::new(ptr::null());
+static SERVICES: crate::game_state::ServiceSlot<Services> = crate::game_state::ServiceSlot::null();
 
 /// The generic callback table.
 #[allow(unsafe_code, reason = "the installed process-lifetime table")]

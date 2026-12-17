@@ -119,18 +119,7 @@ impl RoadTypeFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RoadTypeFlags(u8);
 crate::strong_typedef_type::impl_base!(RoadTypeFlags, u8; #[cfg(test)] base, from_base);
-impl RoadTypeFlags {
-    /// Set containing the named flag (the element is a bit position).
-    #[must_use]
-    pub const fn from_element(element: RoadTypeFlag) -> Self {
-        Self(1 << element.0)
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: RoadTypeFlag) -> bool {
-        crate::base_bitset_type::test(self.0 as u64, element.0)
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(RoadTypeFlags, RoadTypeFlag, u8; from_element, test);
 
 /// `RoadTypeSpriteGroup`: sprite groups for a road type.
 #[repr(transparent)]

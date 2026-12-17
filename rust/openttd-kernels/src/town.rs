@@ -117,34 +117,11 @@ impl TownFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownFlags(u8);
 crate::strong_typedef_type::impl_base!(TownFlags, u8);
-impl TownFlags {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native element-to-set conversion.
-    #[must_use]
-    pub const fn from_element(element: TownFlag) -> Self {
-        Self(1 << element.0)
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: TownFlag) -> bool {
-        self.0 & Self::from_element(element).0 != 0
-    }
-    /// Native `Reset` of one element.
-    pub fn reset(&mut self, element: TownFlag) {
-        self.0 &= !Self::from_element(element).0;
-    }
-    /// Native `Set` of one element.
-    pub fn set(&mut self, element: TownFlag) {
-        self.0 |= Self::from_element(element).0;
-    }
-    /// Native `Any` of a set.
-    #[must_use]
-    pub const fn any(self, other: Self) -> bool {
-        self.0 & other.0 != 0
-    }
-}
-crate::base_bitset_type::impl_bitset_ops!(TownFlags);
+crate::base_bitset_type::impl_enum_bitset!(
+    TownFlags, TownFlag, u8;
+    EMPTY, from_element, test, reset_mut, set_mut, any;
+    bitset_ops
+);
 
 /// Settings for town council attitudes (`town.h`), retaining every underlying byte.
 /// Rating tables index by the attitude's value; the lenient, tolerant and hostile
@@ -212,19 +189,7 @@ impl TownAction {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TownActions(u8);
 crate::strong_typedef_type::impl_base!(TownActions, u8; base);
-impl TownActions {
-    /// Empty native bit set.
-    pub const EMPTY: Self = Self(0);
-    /// Native `Set` of one element.
-    pub fn set(&mut self, element: TownAction) {
-        self.0 |= 1 << element.0;
-    }
-    /// Native `Test` of one element.
-    #[must_use]
-    pub const fn test(self, element: TownAction) -> bool {
-        self.0 & (1 << element.0) != 0
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(TownActions, TownAction, u8; EMPTY, set_mut, test);
 
 #[repr(C)]
 #[derive(Clone, Copy)]

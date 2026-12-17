@@ -20,11 +20,8 @@ pub use openttd_core::utf8::{Decoded, Encoded, at_byte, decode, encode, next, pr
 /// raw-pointer slice. Nothing is retained after the call.
 #[allow(unsafe_code)]
 pub unsafe fn borrow<'a>(data: *const u8, length: usize) -> &'a [u8] {
-    if length == 0 {
-        return &[];
-    }
     // SAFETY: The ABI caller supplies the documented readable, immutable span.
-    unsafe { std::slice::from_raw_parts(data, length) }
+    unsafe { crate::services::ffi_slice(data, length) }
 }
 
 crate::abi::layouts! {

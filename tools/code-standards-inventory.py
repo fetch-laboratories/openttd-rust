@@ -1295,19 +1295,15 @@ def function_rows(path: str, node: Node, data: bytes) -> list[Site]:
 
 
 def hand_built_bit(node: Node, data: bytes) -> bool:
-    """`1 << X.0`, `1 << X.base()` or `1 << X.to_underlying()` outside a set type's own
-    `Self(1 << ...)` constructor."""
-    if not re.fullmatch(
-        r"1\w*\s*<<\s*\(?[\w.:]+\.(?:0|base\(\)|to_underlying\(\))\)?"
-        r"(?:\s+as\s+\w+)?",
-        text(node, data),
-    ):
-        return False
-    call = node.parent.parent if node.parent else None
-    return not (
-        call is not None
-        and call.type == "call_expression"
-        and text(call.child_by_field_name("function"), data) == "Self"
+    """`1 << X.0`, `1 << X.base()` or `1 << X.to_underlying()`, including inside a
+    bitset's own `Self(1 << ...)` constructor (raw shifts abort on out-of-width values in
+    release builds; use `impl_enum_bitset!` or `base_bitset_type` instead)."""
+    return bool(
+        re.fullmatch(
+            r"1\w*\s*<<\s*\(?[\w.:]+\.(?:0|base\(\)|to_underlying\(\))\)?"
+            r"(?:\s+as\s+\w+)?",
+            text(node, data),
+        )
     )
 
 

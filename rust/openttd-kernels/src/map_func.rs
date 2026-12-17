@@ -48,10 +48,8 @@ fn native_debug() -> bool {
 /// Run `body` at the native `_DEBUG` projection (or not) on this test thread.
 #[cfg(test)]
 pub(crate) fn with_native_debug<T>(debug: bool, body: impl FnOnce() -> T) -> T {
-    let previous = TEST_NATIVE_DEBUG.replace(debug);
-    let result = body();
-    TEST_NATIVE_DEBUG.set(previous);
-    result
+    let _guard = crate::test_kit::ScopedTls::set(&TEST_NATIVE_DEBUG, debug);
+    body()
 }
 impl Map {
     /// `Map::Iterate`, over `Map::Size()` captured for a no-reset entry.
@@ -920,6 +918,133 @@ pub(crate) mod fixture {
     pub(crate) fn set_dimensions(log_x: u32, log_y: u32) {
         LOG_X.set(log_x);
         LOG_Y.set(log_y);
+    }
+
+    struct Snapshot {
+        allocation: TileTypeAllocation,
+        log_x: u32,
+        log_y: u32,
+    }
+
+    fn snapshot() -> Snapshot {
+        let assertions = STATICS.with(|s| {
+            // SAFETY: Thread-local cell; no reference to it is live.
+            unsafe { (*s.as_ptr()).assertions }
+        });
+        Snapshot {
+            allocation: TileTypeAllocation {
+                base: BASE.get(),
+                extended: EXTENDED.get(),
+                count: SIZE.get(),
+                assertions,
+            },
+            log_x: LOG_X.get(),
+            log_y: LOG_Y.get(),
+        }
+    }
+
+    /// Owned in-memory tile map installed into this thread's map fixture for a test,
+    /// restoring the previous fixture allocation on drop (no `Box::leak` required).
+    pub(crate) struct TestMap {
+        base: Box<[BaseTileLayout]>,
+        extended: Box<[ExtendedTileLayout]>,
+        shared: crate::services::Services,
+        previous: Snapshot,
+    }
+
+    impl TestMap {
+        /// Allocate a zeroed `2^log_x x 2^log_y` map (`MP_CLEAR` tiles) and bind this thread's
+        /// map fixture to it until dropped.
+        #[must_use]
+        pub(crate) fn new(log_x: u32, log_y: u32) -> Self {
+            let count = 1_usize << (log_x + log_y);
+            let base: Box<[BaseTileLayout]> = (0..count)
+                .map(|_| BaseTileLayout {
+                    kind: 0,
+                    height: 0,
+                    m2: 0,
+                    m1: 0,
+                    m3: 0,
+                    m4: 0,
+                    m5: 0,
+                })
+                .collect();
+            let extended: Box<[ExtendedTileLayout]> = (0..count)
+                .map(|_| ExtendedTileLayout {
+                    m6: 0,
+                    m7: 0,
+                    m8: 0,
+                })
+                .collect();
+            let previous = snapshot();
+            set(
+                TileTypeAllocation {
+                    base: base.as_ptr(),
+                    extended: extended.as_ptr(),
+                    count: u32::try_from(count).expect("test map fits in u32"),
+                    assertions: true,
+                },
+                log_x,
+            );
+            set_dimensions(log_x, log_y);
+            Self {
+                base,
+                extended,
+                shared: crate::services::Services {
+                    map: statics(),
+                    ..crate::test_tables::SHARED
+                },
+                previous,
+            }
+        }
+
+        /// Customize the map's [`crate::services::Services`] table before building a [`super::World`].
+        #[must_use]
+        pub(crate) fn with_shared(
+            mut self,
+            configure: impl FnOnce(&mut crate::services::Services),
+        ) -> Self {
+            configure(&mut self.shared);
+            self
+        }
+
+        /// Mutable access to a tile's base layout.
+        pub(crate) fn tile_mut(
+            &mut self,
+            tile: crate::tile_type::TileIndex,
+        ) -> &mut BaseTileLayout {
+            &mut self.base[tile.base() as usize]
+        }
+
+        /// Mutable access to a tile's extended layout (`m6`, `m7`, `m8`).
+        pub(crate) fn extended_mut(
+            &mut self,
+            tile: crate::tile_type::TileIndex,
+        ) -> &mut ExtendedTileLayout {
+            &mut self.extended[tile.base() as usize]
+        }
+
+        /// Set a tile's `TileType` (bits 4..7 of `BaseTileLayout::kind`), clearing lower bits.
+        pub(crate) fn set_tile_type(
+            &mut self,
+            tile: crate::tile_type::TileIndex,
+            kind: crate::tile_type::TileType,
+        ) {
+            self.tile_mut(tile).kind = kind.to_underlying() << 4;
+        }
+
+        /// Borrow a [`super::World`] backed by this map's tiles and service table.
+        #[must_use]
+        pub(crate) fn world(&self) -> super::World<'_> {
+            super::World::new(&self.shared)
+        }
+    }
+
+    impl Drop for TestMap {
+        fn drop(&mut self) {
+            set(self.previous.allocation, self.previous.log_x);
+            set_dimensions(self.previous.log_x, self.previous.log_y);
+        }
     }
 }
 

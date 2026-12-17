@@ -42,24 +42,4 @@ impl VehicleFlag {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VehicleFlags(u16);
 crate::strong_typedef_type::impl_base!(VehicleFlags, u16);
-impl VehicleFlags {
-    /// `EnumBitSet::Test`: whether `element` is in the set.
-    pub const fn test(self, element: VehicleFlag) -> bool {
-        self.0 & (1 << element.0) != 0
-    }
-    /// `EnumBitSet::Set`: the set with `element` added.
-    #[must_use]
-    pub const fn set(self, element: VehicleFlag) -> Self {
-        Self(self.0 | (1 << element.0))
-    }
-    /// `EnumBitSet::Reset`: the set with `element` removed.
-    #[must_use]
-    pub const fn reset(self, element: VehicleFlag) -> Self {
-        Self(self.0 & !(1 << element.0))
-    }
-    /// `EnumBitSet::Flip`: the set with `element` toggled.
-    #[must_use]
-    pub const fn flip(self, element: VehicleFlag) -> Self {
-        Self(self.0 ^ (1 << element.0))
-    }
-}
+crate::base_bitset_type::impl_enum_bitset!(VehicleFlags, VehicleFlag, u16; test, set, reset, flip);
