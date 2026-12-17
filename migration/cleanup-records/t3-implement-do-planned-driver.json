@@ -823,5 +823,89 @@
   "reason": "`#[unsafe(no_mangle)]` exports the body to the native script API facade, whose static method the generated Squirrel registration binds (#1200's Decision 1 and 3).",
   "retiring_owner": "Phase 6 (G6), with the script registration glue",
   "retirement_condition": "When the Squirrel registration calls the Rust body without the native static method."
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/script_road.rs | fn openttd_rust_script_road_build | allow clippy::used_underscore_items",
+  "to": "rust/openttd-kernels/src/script_road.rs | fn build_road | allow clippy::used_underscore_items"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/script_road.rs | fn openttd_rust_script_road_station | allow clippy::used_underscore_items",
+  "to": "rust/openttd-kernels/src/script_road.rs | fn build_road_station | allow clippy::used_underscore_items"
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_road.rs | fn build_drive_through_road_station | allow clippy::used_underscore_items",
+  "operation": "script_road::build_drive_through_road_station",
+  "source_contract": "The original wrapper calls its internal helper, which keeps the original's underscore name.",
+  "reason": "The body calls `_BuildRoadStationInternal`'s port under the original's name, as the original wrapper does (#1200's Decision 3).",
+  "retiring_owner": "Phase 6 (G6)",
+  "retirement_condition": "When the internal helpers' names follow the Rust convention across the script API."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_road.rs | fn build_one_way_road | allow clippy::used_underscore_items",
+  "operation": "script_road::build_one_way_road",
+  "source_contract": "The original wrapper calls its internal helper, which keeps the original's underscore name.",
+  "reason": "The body calls `_BuildRoadInternal`'s port under the original's name, as the original wrapper does (#1200's Decision 3).",
+  "retiring_owner": "Phase 6 (G6)",
+  "retirement_condition": "When the internal helpers' names follow the Rust convention across the script API."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_road.rs | fn build_one_way_road_full | allow clippy::used_underscore_items",
+  "operation": "script_road::build_one_way_road_full",
+  "source_contract": "The original wrapper calls its internal helper, which keeps the original's underscore name.",
+  "reason": "The body calls `_BuildRoadInternal`'s port under the original's name, as the original wrapper does (#1200's Decision 3).",
+  "retiring_owner": "Phase 6 (G6)",
+  "retirement_condition": "When the internal helpers' names follow the Rust convention across the script API."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_road.rs | fn build_road_full | allow clippy::used_underscore_items",
+  "operation": "script_road::build_road_full",
+  "source_contract": "The original wrapper calls its internal helper, which keeps the original's underscore name.",
+  "reason": "The body calls `_BuildRoadInternal`'s port under the original's name, as the original wrapper does (#1200's Decision 3).",
+  "retiring_owner": "Phase 6 (G6)",
+  "retirement_condition": "When the internal helpers' names follow the Rust convention across the script API."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_bridge.rs | mod tests > fn road_bridges_take_the_continuations_and_set_both_variables | allow clippy::used_underscore_items",
+  "operation": "script_bridge::tests",
+  "source_contract": "Test-only: calls the road-piece bodies under the original's names.",
+  "reason": "The test calls `_BuildBridgeRoad1` and `_BuildBridgeRoad2`'s ports under the original's names.",
+  "retiring_owner": "Phase 6 (G6)",
+  "retirement_condition": "When the internal helpers' names follow the Rust convention across the script API."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_rail.rs | fn build_new_grf_rail_station | allow clippy::too_many_lines",
+  "operation": "script_rail::build_new_grf_rail_station",
+  "source_contract": "One original body, `ScriptRail::BuildNewGRFRailStation`, with its ten preconditions, the AI purchase callback and two plans in the original's order.",
+  "reason": "Splitting the body would separate preconditions and reads from their original order and observation points.",
+  "retiring_owner": "Phase 6 (G6)",
+  "retirement_condition": "When the native tail retires and the body is split with it."
  }
 ]
