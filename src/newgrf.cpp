@@ -53,6 +53,7 @@
 #include "rust/cargo_registry_ffi.h"
 #include "rust/house_definition_services.hpp"
 #include "rust/industry_definition_ffi.h"
+#include "rust/newgrf_class_table.h"
 
 #include "rust/type_registry_ffi.h"
 

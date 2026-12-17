@@ -27,6 +27,7 @@
 #include "table/strings.h"
 
 #include "newgrf_class_func.h"
+#include "rust/newgrf_class_table.h"
 
 #include "rust/object_ffi.h"
 #include "rust/object_resolver_table.h"
