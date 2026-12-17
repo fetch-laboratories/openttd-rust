@@ -14,12 +14,21 @@
 use crate::bridge_type::BridgeType;
 use crate::direction_func::reverse_diag_dir;
 use crate::economy_type::Price;
+use crate::landscape_cmd::CmdLandscapeClear;
 use crate::map_func::World;
-use crate::road_type::RoadBits;
-use crate::script_error::enforce_precondition;
+use crate::road_cmd::CmdBuildRoad;
+use crate::road_type::DisallowedRoadDirections;
+use crate::script_error::{
+    enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
+};
 use crate::script_host::{self, Services};
+use crate::script_object::CommandPlan;
 use crate::script_vehicle::VehicleType;
+use crate::services_assert::not_reached;
 use crate::tile_type::TileIndex;
+use crate::town_type::TownID;
+use crate::transport_type::TransportType;
+use crate::tunnelbridge_cmd::CmdBuildBridge;
 use crate::tunnelbridge_cmd::TunnelBridgeServices;
 
 /// `ScriptBridge::IsValidBridge`: checks whether the given bridge type is valid.
@@ -47,13 +56,25 @@ pub(crate) fn get_bridge_type(w: &World<'_>, tile: TileIndex) -> BridgeType {
     w.get_bridge_type(tile)
 }
 
-/// `ScriptBridge::BuildBridge`'s preconditions after the native mode check.
+/// `ScriptBridge::BuildBridge`: build a bridge from one side of the river to the other side.
+/// For road, the two continuations build the road pieces at both ends.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "BuildBridge's SetCallbackVariable(index, tile.base()) and its script types passed to the uint8_t road_rail_type"
+)]
 pub(crate) fn build_bridge(
     w: &World<'_>,
     vehicle_type: VehicleType,
+    bridge_type: BridgeType,
     start: TileIndex,
     end: TileIndex,
+    plan: &mut CommandPlan,
 ) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(start != end) {
         return false;
@@ -89,43 +110,111 @@ pub(crate) fn build_bridge(
     ) {
         return false;
     }
-    enforce_precondition(
+    if !enforce_precondition(
         crate::script_companymode::is_valid(w.shared) || vehicle_type == VehicleType::VT_ROAD,
-    )
+    ) {
+        return false;
+    }
+
+    match vehicle_type {
+        VehicleType::VT_ROAD => {
+            script_host::set_callback_variable(0, start.base() as i32);
+            script_host::set_callback_variable(1, end.base() as i32);
+            plan.write_with_callback(&CmdBuildBridge {
+                tile_end: end,
+                tile_start: start,
+                transport_type: TransportType::TRANSPORT_ROAD,
+                bridge_type,
+                road_rail_type: crate::script_road::game_road_type(
+                    crate::script_road::get_current_road_type(),
+                )
+                .to_underlying(),
+            });
+        }
+        VehicleType::VT_RAIL => plan.write(&CmdBuildBridge {
+            tile_end: end,
+            tile_start: start,
+            transport_type: TransportType::TRANSPORT_RAIL,
+            bridge_type,
+            road_rail_type: crate::script_rail::current_rail_type().to_underlying(),
+        }),
+        VehicleType::VT_WATER => plan.write(&CmdBuildBridge {
+            tile_end: end,
+            tile_start: start,
+            transport_type: TransportType::TRANSPORT_WATER,
+            bridge_type,
+            road_rail_type: 0,
+        }),
+        _ => not_reached(),
+    }
+    true
 }
 
-/// `ScriptBridge::_BuildBridgeRoad1`'s arguments after the native mode check: build the piece
-/// of road on the 'start' side of the bridge. Returns the tile the command takes and writes
-/// its road bits.
-pub(crate) fn _build_bridge_road1(
-    w: &World<'_>,
-    end: TileIndex,
-    start: TileIndex,
-    road_bits: &mut RoadBits,
-) -> TileIndex {
+/// `ScriptBridge::_BuildBridgeRoad1`: internal function to help `BuildBridge` in case of road.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "_BuildBridgeRoad1's TileIndex(ScriptObject::GetCallbackVariable(index))"
+)]
+pub(crate) fn _build_bridge_road1(w: &World<'_>, plan: &mut CommandPlan) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
+        return false;
+    }
+
     /* Build the piece of road on the 'start' side of the bridge */
+    let end = TileIndex::from_base(script_host::get_callback_variable(0) as u32);
+    let start = TileIndex::from_base(script_host::get_callback_variable(1) as u32);
+
     let dir_1 = w.dimensions.diagdir_between_tiles(end, start);
     let dir_2 = reverse_diag_dir(dir_1);
 
-    *road_bits = crate::road_func::diag_dir_to_road_bits(dir_2);
-    start + w.dimensions.tile_offs_by_diag_dir(dir_1)
+    plan.write_with_callback(&CmdBuildRoad {
+        tile: start + w.dimensions.tile_offs_by_diag_dir(dir_1),
+        pieces: crate::road_func::diag_dir_to_road_bits(dir_2),
+        rt: crate::script_road::game_road_type(crate::script_road::get_current_road_type()),
+        toggle_drd: DisallowedRoadDirections::DRD_NONE,
+        town_id: TownID::Invalid,
+    });
+    true
 }
 
-/// `ScriptBridge::_BuildBridgeRoad2`'s arguments after the native mode check: build the piece
-/// of road on the 'end' side of the bridge. Returns the tile the command takes and writes its
-/// road bits.
-pub(crate) fn _build_bridge_road2(
-    w: &World<'_>,
-    end: TileIndex,
-    start: TileIndex,
-    road_bits: &mut RoadBits,
-) -> TileIndex {
+/// `ScriptBridge::_BuildBridgeRoad2`: internal function to help `BuildBridge` in case of road.
+#[allow(
+    clippy::cast_sign_loss,
+    reason = "_BuildBridgeRoad2's TileIndex(ScriptObject::GetCallbackVariable(index))"
+)]
+pub(crate) fn _build_bridge_road2(w: &World<'_>, plan: &mut CommandPlan) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
+        return false;
+    }
+
     /* Build the piece of road on the 'end' side of the bridge */
+    let end = TileIndex::from_base(script_host::get_callback_variable(0) as u32);
+    let start = TileIndex::from_base(script_host::get_callback_variable(1) as u32);
+
     let dir_1 = w.dimensions.diagdir_between_tiles(end, start);
     let dir_2 = reverse_diag_dir(dir_1);
 
-    *road_bits = crate::road_func::diag_dir_to_road_bits(dir_1);
-    end + w.dimensions.tile_offs_by_diag_dir(dir_2)
+    plan.write(&CmdBuildRoad {
+        tile: end + w.dimensions.tile_offs_by_diag_dir(dir_2),
+        pieces: crate::road_func::diag_dir_to_road_bits(dir_1),
+        rt: crate::script_road::game_road_type(crate::script_road::get_current_road_type()),
+        toggle_drd: DisallowedRoadDirections::DRD_NONE,
+        town_id: TownID::Invalid,
+    });
+    true
+}
+
+/// `ScriptBridge::RemoveBridge`: remove the bridge on the given tile.
+pub(crate) fn remove_bridge(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(is_bridge_tile(w, tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
 }
 
 /// `ScriptBridge::GetMaxSpeed`: get the maximum speed of a bridge, in km-ish/h.
@@ -223,24 +312,28 @@ pub extern "C" fn openttd_rust_script_bridge_type(s: &Services, tile: TileIndex)
     get_bridge_type(&script_host::world(s), tile)
 }
 
-/// `ScriptBridge::BuildBridge`'s preconditions, as a C byte.
+/// `ScriptBridge::BuildBridge`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_bridge_build(
+pub extern "C" fn openttd_rust_script_bridge_build_bridge(
+    plan: &mut CommandPlan,
     s: &Services,
     vehicle_type: VehicleType,
+    bridge_type: BridgeType,
     start: TileIndex,
     end: TileIndex,
 ) -> u8 {
     u8::from(build_bridge(
         &script_host::world(s),
         vehicle_type,
+        bridge_type,
         start,
         end,
+        plan,
     ))
 }
 
-/// `ScriptBridge::_BuildBridgeRoad1`'s tile, with its road bits written in place.
+/// `ScriptBridge::_BuildBridgeRoad1`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[allow(
     clippy::used_underscore_items,
@@ -248,15 +341,13 @@ pub extern "C" fn openttd_rust_script_bridge_build(
 )]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_bridge_build_bridge_road1(
+    plan: &mut CommandPlan,
     s: &Services,
-    end: TileIndex,
-    start: TileIndex,
-    road_bits: &mut RoadBits,
-) -> u32 {
-    _build_bridge_road1(&script_host::world(s), end, start, road_bits).base()
+) -> u8 {
+    u8::from(_build_bridge_road1(&script_host::world(s), plan))
 }
 
-/// `ScriptBridge::_BuildBridgeRoad2`'s tile, with its road bits written in place.
+/// `ScriptBridge::_BuildBridgeRoad2`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[allow(
     clippy::used_underscore_items,
@@ -264,12 +355,21 @@ pub extern "C" fn openttd_rust_script_bridge_build_bridge_road1(
 )]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_bridge_build_bridge_road2(
+    plan: &mut CommandPlan,
     s: &Services,
-    end: TileIndex,
-    start: TileIndex,
-    road_bits: &mut RoadBits,
-) -> u32 {
-    _build_bridge_road2(&script_host::world(s), end, start, road_bits).base()
+) -> u8 {
+    u8::from(_build_bridge_road2(&script_host::world(s), plan))
+}
+
+/// `ScriptBridge::RemoveBridge`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_bridge_remove_bridge(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(remove_bridge(&script_host::world(s), tile, plan))
 }
 
 /// `ScriptBridge::GetMaxSpeed`.

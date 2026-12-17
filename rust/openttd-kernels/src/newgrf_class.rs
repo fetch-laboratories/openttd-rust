@@ -133,6 +133,8 @@ pub(crate) trait ClassSpec: Sized + 'static {
 pub struct Services<T> {
     /// `static_cast<uint16_t>(spec->class_index)`.
     pub class_index: unsafe extern "C" fn(*const T) -> u16,
+    /// `spec->index`.
+    pub index: unsafe extern "C" fn(*const T) -> u16,
     /// `spec->index = index`.
     pub set_index: unsafe extern "C" fn(*mut T, u16),
     /// The object table, which only the object instantiation's `IsUIAvailable` reads; null
@@ -826,10 +828,10 @@ crate::abi::layouts! {
     "RoadStopClass" ["station_service"] => NewGRFClass<crate::station_cmd::RoadSpec> { global_id, name, index };
     "AirportClass" ["station_service"] => NewGRFClass<crate::station_cmd::AirportSpec> { global_id, name, index };
     "ObjectClass" ["station_service"] => NewGRFClass<crate::objects::ObjectSpec> { global_id, name, index };
-    "OpenTTDStationClassServices" ["station_service"] => Services<crate::station_cmd::RailSpec> { class_index, set_index, object, shared };
-    "OpenTTDRoadStopClassServices" ["station_service"] => Services<crate::station_cmd::RoadSpec> { class_index, set_index, object, shared };
-    "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, set_index, object, shared };
-    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, set_index, object, shared };
+    "OpenTTDStationClassServices" ["station_service"] => Services<crate::station_cmd::RailSpec> { class_index, index, set_index, object, shared };
+    "OpenTTDRoadStopClassServices" ["station_service"] => Services<crate::station_cmd::RoadSpec> { class_index, index, set_index, object, shared };
+    "OpenTTDAirportClassServices" ["station_service"] => Services<crate::station_cmd::AirportSpec> { class_index, index, set_index, object, shared };
+    "OpenTTDObjectClassServices" ["station_service"] => Services<crate::objects::ObjectSpec> { class_index, index, set_index, object, shared };
 }
 
 #[cfg(test)]
@@ -859,12 +861,16 @@ mod tests {
         // SAFETY: Every spec the tests pass is a live `StandIn`.
         unsafe { (*spec.cast::<StandIn>()).class_index }
     }
+    extern "C" fn index<T>(_: *const T) -> u16 {
+        unreachable!("no test reads a spec's index")
+    }
     extern "C" fn set_index<T>(_: *mut T, index: u16) {
         SET_INDEX.lock().unwrap().push(index);
     }
     fn services<T>(object: *const crate::objects::ObjectServices) -> &'static Services<T> {
         Box::leak(Box::new(Services {
             class_index: class_index::<T>,
+            index: index::<T>,
             set_index: set_index::<T>,
             object,
             shared: ptr::null(),

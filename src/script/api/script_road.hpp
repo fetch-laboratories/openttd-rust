@@ -579,17 +579,6 @@ public:
 	 */
 	static SQInteger GetMaintenanceCostFactor(RoadType roadtype);
 
-private:
-
-	/**
-	 * Internal function used by Build(OneWay)Road(Full).
-	 */
-	static bool _BuildRoadInternal(TileIndex start, TileIndex end, bool one_way, bool full);
-
-	/**
-	 * Internal function used by Build(DriveThrough)RoadStation.
-	 */
-	static bool _BuildRoadStationInternal(TileIndex tile, TileIndex front, RoadVehicleType road_veh_type, bool drive_through, StationID station_id);
 };
 
 #endif /* SCRIPT_ROAD_HPP */

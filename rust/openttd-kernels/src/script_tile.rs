@@ -20,16 +20,24 @@
 use crate::company_type::Owner;
 use crate::direction_type::DiagDirection;
 use crate::economy_type::Price;
+use crate::landscape_cmd::{CmdLandscapeClear, CmdLevelLand, CmdTerraformLand};
 use crate::map_func::World;
+use crate::map_type::LevelMode;
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
 use crate::script_company::{self, CompanyID};
-use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
+use crate::script_error::{
+    enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
+};
 use crate::script_host::{self, Services};
 use crate::script_map;
+use crate::script_object::CommandPlan;
+use crate::slope_type::Slope as GameSlope;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::TrackdirBits;
 use crate::tree_map::TreeGround;
+use crate::tree_map::TreeType;
+use crate::trees::PlantTreeArgs;
 
 /// `ScriptTile::Slope`: enumeration for the slope-type.
 #[repr(transparent)]
@@ -470,29 +478,148 @@ pub(crate) fn has_transport_type(
     }
 }
 
-/// `ScriptTile::PlantTreeRectangle`'s preconditions after the native company-mode check:
-/// the end tile the command takes, or `INVALID_TILE` when a precondition fails.
+/// `ScriptTile::RaiseTile`: raise the given corners of the tile.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::RaiseTile's (::Slope)slope"
+)]
+pub(crate) fn raise_tile(
+    w: &World<'_>,
+    tile: TileIndex,
+    slope: Slope,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+
+    plan.write(&CmdTerraformLand {
+        tile,
+        slope: GameSlope::from_underlying(slope.0 as u8),
+        dir_up: true,
+    });
+    true
+}
+
+/// `ScriptTile::LowerTile`: lower the given corners of the tile.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "ScriptTile::LowerTile's (::Slope)slope"
+)]
+pub(crate) fn lower_tile(
+    w: &World<'_>,
+    tile: TileIndex,
+    slope: Slope,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+
+    plan.write(&CmdTerraformLand {
+        tile,
+        slope: GameSlope::from_underlying(slope.0 as u8),
+        dir_up: false,
+    });
+    true
+}
+
+/// `ScriptTile::LevelTiles`: level all tiles in the rectangle between `start_tile` and
+/// `end_tile` so they are at the same height.
+pub(crate) fn level_tiles(
+    w: &World<'_>,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(start_tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+    if !enforce_precondition(i64::from(end_tile.base()) < script_map::get_map_size(w)) {
+        return false;
+    }
+
+    plan.write(&CmdLevelLand {
+        tile: end_tile,
+        start_tile,
+        diagonal: false,
+        lm: LevelMode::LM_LEVEL,
+    });
+    true
+}
+
+/// `ScriptTile::DemolishTile`: destroy everything on the given tile.
+pub(crate) fn demolish_tile(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_deity_or_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&CmdLandscapeClear { tile });
+    true
+}
+
+/// `ScriptTile::PlantTree`: create a random tree on a tile.
+pub(crate) fn plant_tree(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+
+    plan.write(&PlantTreeArgs {
+        tile: tile.base(),
+        start_tile: tile.base(),
+        tree_to_plant: TreeType::TREE_INVALID.to_underlying(),
+        diagonal: false,
+    });
+    true
+}
+
+/// `ScriptTile::PlantTreeRectangle`: create a random tree on a rectangle of tiles.
 pub(crate) fn plant_tree_rectangle(
     w: &World<'_>,
     tile: TileIndex,
     width: i64,
     height: i64,
-) -> TileIndex {
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
     if !enforce_precondition((1..=20).contains(&width)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
     if !enforce_precondition((1..=20).contains(&height)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
     let end_tile = tile_add_wrap(w, tile, width - 1, height - 1);
     if !enforce_precondition(w.is_valid_tile(end_tile)) {
-        return TileIndex::INVALID_TILE;
+        return false;
     }
 
-    end_tile
+    plan.write(&PlantTreeArgs {
+        tile: tile.base(),
+        start_tile: end_tile.base(),
+        tree_to_plant: TreeType::TREE_INVALID.to_underlying(),
+        diagonal: false,
+    });
+    true
 }
 
 /// `TileAddWrap(tile, addx, addy)`, with `construction.freeform_edges` read at the call; the
@@ -729,14 +856,84 @@ pub extern "C" fn openttd_rust_script_tile_build_cost(s: &Services, build_type: 
     get_build_cost(s.command.shared, build_type)
 }
 
-/// `ScriptTile::PlantTreeRectangle`'s preconditions; the end tile, or `INVALID_TILE`.
+/// `ScriptTile::RaiseTile`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_raise_tile(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    slope: Slope,
+) -> u8 {
+    u8::from(raise_tile(&script_host::world(s), tile, slope, plan))
+}
+
+/// `ScriptTile::LowerTile`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_lower_tile(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    slope: Slope,
+) -> u8 {
+    u8::from(lower_tile(&script_host::world(s), tile, slope, plan))
+}
+
+/// `ScriptTile::LevelTiles`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_level_tiles(
+    plan: &mut CommandPlan,
+    s: &Services,
+    start_tile: TileIndex,
+    end_tile: TileIndex,
+) -> u8 {
+    u8::from(level_tiles(
+        &script_host::world(s),
+        start_tile,
+        end_tile,
+        plan,
+    ))
+}
+
+/// `ScriptTile::DemolishTile`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_demolish_tile(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(demolish_tile(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptTile::PlantTree`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_plant_tree(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(plant_tree(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptTile::PlantTreeRectangle`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     width: i64,
     height: i64,
-) -> u32 {
-    plant_tree_rectangle(&script_host::world(s), tile, width, height).base()
+) -> u8 {
+    u8::from(plant_tree_rectangle(
+        &script_host::world(s),
+        tile,
+        width,
+        height,
+        plan,
+    ))
 }

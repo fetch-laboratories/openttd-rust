@@ -14,14 +14,40 @@
 //! a Rust frame: each precondition entry returns what the command needs, or the type's invalid
 //! value when a precondition fails, which the original's command arguments never hold.
 
+use crate::cargo_type::CargoType;
+use crate::debug::{Bytes, debug};
 use crate::direction_type::{Axis, DiagDirection};
 use crate::economy_type::Price;
+use crate::industry_type::IndustryType;
 use crate::map_func::World;
+use crate::newgrf::GrfSpecFeature;
+use crate::newgrf_callbacks::CALLBACK_FAILED;
+use crate::newgrf_class::{ClassIndex, ClassSpec};
+use crate::newgrf_generic::{
+    AIConstructionEvent, AiPurchaseCallback, get_ai_purchase_callback_result,
+};
+use crate::newgrf_station::{StationClass, StationClassID};
+use crate::rail_cmd::{
+    CmdBuildRailroadTrack, CmdBuildSingleSignal, CmdBuildTrainDepot, CmdConvertRail,
+    CmdRemoveRailroadTrack, CmdRemoveSingleSignal,
+};
 use crate::rail_type::RailType as GameRailType;
-use crate::script_error::{enforce_deity_or_company_mode_valid, enforce_precondition};
+use crate::script_cargo::is_valid_cargo;
+use crate::script_error::{
+    enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
+};
 use crate::script_host::{self, Services};
+use crate::script_industrytype::{INDUSTRYTYPE_TOWN, INDUSTRYTYPE_UNKNOWN, is_valid_industry_type};
 use crate::script_map;
+use crate::script_object::CommandPlan;
+use crate::script_station::{STATION_JOIN_ADJACENT, STATION_NEW, is_valid_station};
 use crate::script_tile::{self, TransportType};
+use crate::signal_type::SignalVariant;
+use crate::station_cmd::waypoint::CmdBuildRailWaypoint;
+use crate::station_cmd::{
+    CmdBuildRailStation, CmdRemoveFromRailStation, CmdRemoveFromRailWaypoint, RailSpec,
+};
+use crate::station_type::StationID;
 use crate::tile_type::{TileIndex, TileType};
 use crate::track_type::{Track, TrackBits, Trackdir};
 
@@ -187,6 +213,16 @@ pub(crate) fn get_current_rail_type() -> RailType {
     RailType(i32::from(script_host::get_rail_type().to_underlying()))
 }
 
+/// `(::RailType)GetCurrentRailType()`: the current `RailType` as the command's argument.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the script wrappers' (::RailType)GetCurrentRailType()"
+)]
+pub(crate) fn current_rail_type() -> GameRailType {
+    GameRailType::from_underlying(get_current_rail_type().0 as u8)
+}
+
 /// `ScriptRail::SetCurrentRailType`: set the `RailType` for all further `Build*Rail` calls.
 #[allow(
     clippy::cast_possible_truncation,
@@ -262,20 +298,40 @@ pub(crate) fn get_rail_type(w: &World<'_>, tile: TileIndex) -> RailType {
     RailType(i32::from(w.get_rail_type(tile).to_underlying()))
 }
 
-/// `ScriptRail::ConvertRailType`'s preconditions after the native company-mode check.
+/// `ScriptRail::ConvertRailType`: convert the tracks on all tiles within a rectangle to
+/// another `RailType`.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::ConvertRailType's (::RailType)convert_to"
+)]
 pub(crate) fn convert_rail_type(
     w: &World<'_>,
     start_tile: TileIndex,
     end_tile: TileIndex,
     convert_to: RailType,
+    plan: &mut CommandPlan,
 ) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(start_tile)) {
         return false;
     }
     if !enforce_precondition(w.is_valid_tile(end_tile)) {
         return false;
     }
-    enforce_precondition(is_rail_type_available(w.shared, convert_to))
+    if !enforce_precondition(is_rail_type_available(w.shared, convert_to)) {
+        return false;
+    }
+
+    plan.write(&CmdConvertRail {
+        tile: start_tile,
+        area_start: end_tile,
+        totype: GameRailType::from_underlying(convert_to.0 as u8),
+        diagonal: false,
+    });
+    true
 }
 
 /// `ScriptRail::GetRailDepotFrontTile`: gets the tile in front of a rail depot.
@@ -300,28 +356,35 @@ pub(crate) fn get_rail_station_direction(w: &World<'_>, tile: TileIndex) -> Rail
     ))
 }
 
-/// `ScriptRail::BuildRailDepot`'s preconditions after the native company-mode check: the
-/// entrance direction the command takes, or `INVALID_DIAGDIR` when a precondition fails.
-pub(crate) fn build_rail_depot(w: &World<'_>, tile: TileIndex, front: TileIndex) -> DiagDirection {
+/// `ScriptRail::BuildRailDepot`: build a rail depot.
+pub(crate) fn build_rail_depot(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(tile != front) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(front)) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(m.tile_x(tile) == m.tile_x(front) || m.tile_y(tile) == m.tile_y(front))
     {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
     if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
-        return DiagDirection::INVALID_DIAGDIR;
+        return false;
     }
 
-    match m.tile_x(tile).cmp(&m.tile_x(front)) {
+    let entrance_dir = match m.tile_x(tile).cmp(&m.tile_x(front)) {
         std::cmp::Ordering::Equal => {
             if m.tile_y(tile) < m.tile_y(front) {
                 DiagDirection::DIAGDIR_SE
@@ -331,18 +394,34 @@ pub(crate) fn build_rail_depot(w: &World<'_>, tile: TileIndex, front: TileIndex)
         }
         std::cmp::Ordering::Less => DiagDirection::DIAGDIR_SW,
         std::cmp::Ordering::Greater => DiagDirection::DIAGDIR_NE,
-    }
+    };
+
+    plan.write(&CmdBuildTrainDepot {
+        tile,
+        railtype: script_host::get_rail_type(),
+        dir: entrance_dir,
+    });
+    true
 }
 
-/// `ScriptRail::BuildRailStation`'s preconditions after the native company-mode check and
-/// before its `station_id` check.
+/// `ScriptRail::BuildRailStation`: build a rail station.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "ScriptRail::BuildRailStation passes SQInteger counts to the command's uint8_t parameters"
+)]
 pub(crate) fn build_rail_station(
     w: &World<'_>,
     tile: TileIndex,
     direction: RailTrack,
     num_platforms: i64,
     platform_length: i64,
+    station_id: StationID,
+    plan: &mut CommandPlan,
 ) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
         return false;
     }
@@ -357,59 +436,320 @@ pub(crate) fn build_rail_station(
     if !enforce_precondition(platform_length > 0 && platform_length <= 0xFF) {
         return false;
     }
-    enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type()))
+    if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
+        return false;
+    }
+    if !enforce_precondition(
+        station_id == STATION_NEW
+            || station_id == STATION_JOIN_ADJACENT
+            || is_valid_station(w.shared, station_id),
+    ) {
+        return false;
+    }
+
+    let adjacent = station_id != STATION_JOIN_ADJACENT;
+    plan.write(&CmdBuildRailStation {
+        tile_org: tile,
+        rt: current_rail_type(),
+        axis: if direction == RailTrack::RAILTRACK_NW_SE {
+            Axis::AXIS_Y
+        } else {
+            Axis::AXIS_X
+        },
+        numtracks: num_platforms as u8,
+        plat_len: platform_length as u8,
+        spec_class: StationClassID::STAT_CLASS_DFLT,
+        spec_index: 0,
+        station_to_join: if is_valid_station(w.shared, station_id) {
+            station_id
+        } else {
+            StationID::Invalid
+        },
+        adjacent,
+    });
+    true
 }
 
-/// `ScriptRail::BuildNewGRFRailStation`'s preconditions after the native company-mode check
-/// and before its `station_id` check.
+/// `ScriptRail::BuildNewGRFRailStation`'s parameters, in its order.
+#[derive(Clone, Copy)]
+pub(crate) struct BuildNewGRFRailStation {
+    /// Place to build the station.
+    pub(crate) tile: TileIndex,
+    /// The direction to build the station.
+    pub(crate) direction: RailTrack,
+    /// The number of platforms to build.
+    pub(crate) num_platforms: i64,
+    /// The length of each platform.
+    pub(crate) platform_length: i64,
+    /// The station to join, `ScriptStation::STATION_NEW` or
+    /// `ScriptStation::STATION_JOIN_ADJACENT`.
+    pub(crate) station_id: StationID,
+    /// The `CargoType` of the cargo that will be transported from / to this station.
+    pub(crate) cargo_type: CargoType,
+    /// The `IndustryType` of the industry you'll transport goods from,
+    /// `ScriptIndustryType::INDUSTRYTYPE_UNKNOWN` or `ScriptIndustryType::INDUSTRYTYPE_TOWN`.
+    pub(crate) source_industry: IndustryType,
+    /// The `IndustryType` of the industry you'll transport goods to,
+    /// `ScriptIndustryType::INDUSTRYTYPE_UNKNOWN` or `ScriptIndustryType::INDUSTRYTYPE_TOWN`.
+    pub(crate) goal_industry: IndustryType,
+    /// The manhattan distance you'll transport the cargo over.
+    pub(crate) distance: i64,
+    /// True if this is the source station, false otherwise.
+    pub(crate) source_station: bool,
+}
+
+/// `ScriptRail::BuildNewGRFRailStation`: build a `NewGRF` rail station. This calls callback 18
+/// to let a `NewGRF` provide the station class / id to build, so we don't end up with
+/// only the default stations on the map.
+///
+/// Its command tail stays native: the `NewGRF` station is built first, and the default
+/// station only when that command returned false. This writes the `NewGRF` station's plan to
+/// `spec_plan` when the callback named one, then the default station's to `default_plan`, and
+/// returns the number of plans written: 0 when a precondition refused, 1 for the default
+/// station alone, 2 for both. The default plan's `GetCurrentRailType()` is read here, before
+/// the first command, where the original reads it after that command returned false. Between
+/// the two positions lie only `DoCommandPrep`, `Execute` and `DoCommandProcessResult`'s
+/// failed or done arm, which run no script code and no callback, and the storage's rail type
+/// is written only by `ScriptRail::SetCurrentRailType`.
+#[allow(
+    unsafe_code,
+    reason = "the answering GRF file, used before the loader's next reset"
+)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "BuildNewGRFRailStation passes SQInteger counts and its std::min station size to uint8_t parameters"
+)]
 pub(crate) fn build_new_grf_rail_station(
     w: &World<'_>,
-    tile: TileIndex,
-    direction: RailTrack,
-    num_platforms: i64,
-    platform_length: i64,
-) -> bool {
+    args: &BuildNewGRFRailStation,
+    spec_plan: &mut CommandPlan,
+    default_plan: &mut CommandPlan,
+) -> u8 {
+    let BuildNewGRFRailStation {
+        tile,
+        direction,
+        num_platforms,
+        platform_length,
+        station_id,
+        cargo_type,
+        source_industry,
+        goal_industry,
+        distance,
+        source_station,
+    } = *args;
+    if !enforce_company_mode_valid(w.shared) {
+        return 0;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return false;
+        return 0;
     }
     if !enforce_precondition(
         direction == RailTrack::RAILTRACK_NW_SE || direction == RailTrack::RAILTRACK_NE_SW,
     ) {
-        return false;
+        return 0;
     }
     if !enforce_precondition(num_platforms > 0 && num_platforms <= 0xFF) {
-        return false;
+        return 0;
     }
     if !enforce_precondition(platform_length > 0 && platform_length <= 0xFF) {
-        return false;
+        return 0;
     }
-    enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type()))
+    if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
+        return 0;
+    }
+    if !enforce_precondition(
+        station_id == STATION_NEW
+            || station_id == STATION_JOIN_ADJACENT
+            || is_valid_station(w.shared, station_id),
+    ) {
+        return 0;
+    }
+    if !enforce_precondition(is_valid_cargo(cargo_type)) {
+        return 0;
+    }
+    if !enforce_precondition(
+        source_industry == INDUSTRYTYPE_UNKNOWN
+            || source_industry == INDUSTRYTYPE_TOWN
+            || is_valid_industry_type(source_industry),
+    ) {
+        return 0;
+    }
+    if !enforce_precondition(
+        goal_industry == INDUSTRYTYPE_UNKNOWN
+            || goal_industry == INDUSTRYTYPE_TOWN
+            || is_valid_industry_type(goal_industry),
+    ) {
+        return 0;
+    }
+
+    // SAFETY: The answering file is read below, before anything can reset the loader.
+    let res = unsafe {
+        get_ai_purchase_callback_result(&AiPurchaseCallback {
+            feature: GrfSpecFeature::GSF_STATIONS,
+            cargo_type,
+            default_selection: 0,
+            src_industry: source_industry,
+            dst_industry: goal_industry,
+            distance: (distance / 2).clamp(0, i64::from(u8::MAX)) as u8,
+            event: AIConstructionEvent::AICE_STATION_GET_STATION_ID,
+            count: u8::from(!source_station),
+            station_size: (num_platforms.min(15) << 4 | platform_length.min(15)) as u8,
+        })
+    };
+
+    let axis = if direction == RailTrack::RAILTRACK_NW_SE {
+        Axis::AXIS_Y
+    } else {
+        Axis::AXIS_X
+    };
+    let adjacent = station_id != STATION_JOIN_ADJACENT;
+    let to_join = if is_valid_station(w.shared, station_id) {
+        station_id
+    } else {
+        StationID::Invalid
+    };
+    let mut plans = 1;
+    if res.1 != CALLBACK_FAILED {
+        let file = res.0.expect("an answering file with the callback's result");
+        let spec = StationClass::get_by_grf(file.grfid(), res.1);
+        if spec.is_null() {
+            debug!(
+                grf,
+                1,
+                "{} returned an invalid station ID for 'AI construction/purchase selection (18)' callback",
+                Bytes(file.filename())
+            );
+        } else {
+            /* We might have gotten an usable station spec. Try to build it, but if it fails we'll fall back to the original station. */
+            let services = RailSpec::services();
+            // SAFETY: `GetByGrf` returns a live spec of the class registry, and the class
+            // table lives until the next reset.
+            let (spec_class, spec_index) = unsafe {
+                (
+                    StationClassID::from_index((services.class_index)(spec)),
+                    (services.index)(spec),
+                )
+            };
+            spec_plan.write(&CmdBuildRailStation {
+                tile_org: tile,
+                rt: current_rail_type(),
+                axis,
+                numtracks: num_platforms as u8,
+                plat_len: platform_length as u8,
+                spec_class,
+                spec_index,
+                station_to_join: to_join,
+                adjacent,
+            });
+            plans = 2;
+        }
+    }
+
+    default_plan.write(&CmdBuildRailStation {
+        tile_org: tile,
+        rt: current_rail_type(),
+        axis,
+        numtracks: num_platforms as u8,
+        plat_len: platform_length as u8,
+        spec_class: StationClassID::STAT_CLASS_DFLT,
+        spec_index: 0,
+        station_to_join: to_join,
+        adjacent,
+    });
+    plans
 }
 
-/// `ScriptRail::BuildRailWaypoint`'s preconditions after the native company-mode check: the
-/// waypoint's axis the command takes, or `INVALID_AXIS` when a precondition fails.
-pub(crate) fn build_rail_waypoint(w: &World<'_>, tile: TileIndex) -> Axis {
+/// `ScriptRail::BuildRailWaypoint`: build a rail waypoint.
+pub(crate) fn build_rail_waypoint(w: &World<'_>, tile: TileIndex, plan: &mut CommandPlan) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(is_rail_tile(w, tile)) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(
         get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NE_SW.0
             || get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NW_SE.0,
     ) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
     if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
-        return Axis::INVALID_AXIS;
+        return false;
     }
 
-    if get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NE_SW.0 {
-        Axis::AXIS_X
-    } else {
-        Axis::AXIS_Y
+    plan.write(&CmdBuildRailWaypoint {
+        start_tile: tile,
+        axis: if get_rail_tracks(w, tile) == RailTrack::RAILTRACK_NE_SW.0 {
+            Axis::AXIS_X
+        } else {
+            Axis::AXIS_Y
+        },
+        width: 1,
+        height: 1,
+        spec_class: StationClassID::STAT_CLASS_WAYP,
+        spec_index: 0,
+        station_to_join: StationID::Invalid,
+        adjacent: false,
+    });
+    true
+}
+
+/// `ScriptRail::RemoveRailWaypointTileRectangle`: remove all rail waypoint pieces within a
+/// rectangle on the map.
+pub(crate) fn remove_rail_waypoint_tile_rectangle(
+    w: &World<'_>,
+    tile: TileIndex,
+    tile2: TileIndex,
+    keep_rail: bool,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
     }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile2)) {
+        return false;
+    }
+
+    plan.write(&CmdRemoveFromRailWaypoint {
+        start: tile,
+        end: tile2,
+        keep_rail,
+    });
+    true
+}
+
+/// `ScriptRail::RemoveRailStationTileRectangle`: remove all rail station platform pieces
+/// within a rectangle on the map.
+pub(crate) fn remove_rail_station_tile_rectangle(
+    w: &World<'_>,
+    tile: TileIndex,
+    tile2: TileIndex,
+    keep_rail: bool,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile)) {
+        return false;
+    }
+    if !enforce_precondition(w.is_valid_tile(tile2)) {
+        return false;
+    }
+
+    plan.write(&CmdRemoveFromRailStation {
+        start: tile,
+        end: tile2,
+        keep_rail,
+    });
+    true
 }
 
 /// `ScriptRail::GetRailTracks`: get all `RailTrack`s on the tile.
@@ -432,55 +772,82 @@ pub(crate) fn get_rail_tracks(w: &World<'_>, tile: TileIndex) -> u32 {
     u32::from(w.get_track_bits(tile).to_underlying())
 }
 
-/// `ScriptRail::BuildRailTrack`'s preconditions after the native company-mode check: the
-/// track the command takes, or `INVALID_TRACK` when a precondition fails.
+/// `ScriptRail::BuildRailTrack`: build rail on the given tile.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "ScriptRail::BuildRailTrack's (::TrackBits)rail_track"
 )]
-pub(crate) fn build_rail_track(w: &World<'_>, tile: TileIndex, rail_track: RailTrack) -> Track {
+pub(crate) fn build_rail_track(
+    w: &World<'_>,
+    tile: TileIndex,
+    rail_track: RailTrack,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(rail_track.0 != 0) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(
         (rail_track.0 & !u32::from(TrackBits::TRACK_BIT_ALL.to_underlying())) == 0,
     ) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(crate::bitmath_func::kill_first_bit_u32(rail_track.0) == 0) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
-    crate::track_func::find_first_track(TrackBits::from_underlying(rail_track.0 as u8))
+    plan.write(&CmdBuildRailroadTrack {
+        end_tile: tile,
+        start_tile: tile,
+        railtype: current_rail_type(),
+        track: crate::track_func::find_first_track(TrackBits::from_underlying(rail_track.0 as u8)),
+        auto_remove_signals: false,
+        fail_on_obstacle: false,
+    });
+    true
 }
 
-/// `ScriptRail::RemoveRailTrack`'s preconditions after the native company-mode check: the
-/// track the command takes, or `INVALID_TRACK` when a precondition fails.
+/// `ScriptRail::RemoveRailTrack`: remove rail on the given tile.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "ScriptRail::RemoveRailTrack's (::TrackBits)rail_track"
 )]
-pub(crate) fn remove_rail_track(w: &World<'_>, tile: TileIndex, rail_track: RailTrack) -> Track {
+pub(crate) fn remove_rail_track(
+    w: &World<'_>,
+    tile: TileIndex,
+    rail_track: RailTrack,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(w.is_plain_rail_tile(tile) || w.is_level_crossing_tile(tile)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(get_rail_tracks(w, tile) & rail_track.0 != 0) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(crate::bitmath_func::kill_first_bit_u32(rail_track.0) == 0) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
-    crate::track_func::find_first_track(TrackBits::from_underlying(rail_track.0 as u8))
+    plan.write(&CmdRemoveRailroadTrack {
+        end_tile: tile,
+        start_tile: tile,
+        track: crate::track_func::find_first_track(TrackBits::from_underlying(rail_track.0 as u8)),
+    });
+    true
 }
 
 /// `ScriptRail::AreTilesConnected`: check if a tile connects two adjacent tiles. The tile
@@ -645,89 +1012,108 @@ fn simulate_drag(w: &World<'_>, from: TileIndex, tile: TileIndex, to: &mut TileI
     track
 }
 
-/// `ScriptRail::BuildRail`'s preconditions after the native company-mode check, then
-/// `SimulateDrag`: the track the command takes, with `to` adjusted, or `INVALID_TRACK` when a
-/// precondition fails.
+/// `ScriptRail::BuildRail`: build a rail connection between two tiles.
 pub(crate) fn build_rail(
     w: &World<'_>,
     from: TileIndex,
     tile: TileIndex,
-    to: &mut TileIndex,
-) -> Track {
+    mut to: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(w.is_valid_tile(from)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
-    if !enforce_precondition(w.is_valid_tile(*to)) {
-        return Track::INVALID_TRACK;
+    if !enforce_precondition(w.is_valid_tile(to)) {
+        return false;
     }
     if !enforce_precondition(m.distance_manhattan(from, tile) == 1) {
-        return Track::INVALID_TRACK;
+        return false;
     }
-    if !enforce_precondition(m.distance_manhattan(tile, *to) >= 1) {
-        return Track::INVALID_TRACK;
+    if !enforce_precondition(m.distance_manhattan(tile, to) >= 1) {
+        return false;
     }
     if !enforce_precondition(is_rail_type_available(w.shared, get_current_rail_type())) {
-        return Track::INVALID_TRACK;
+        return false;
     }
-    let diag_offset = tile_x(w, *to)
+    let diag_offset = tile_x(w, to)
         .wrapping_sub(tile_x(w, tile))
         .wrapping_abs()
-        .wrapping_sub(tile_y(w, *to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
+        .wrapping_sub(tile_y(w, to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
         .wrapping_abs();
     if !enforce_precondition(
         diag_offset <= 1
-            || (m.tile_x(from) == m.tile_x(tile) && m.tile_x(tile) == m.tile_x(*to))
-            || (m.tile_y(from) == m.tile_y(tile) && m.tile_y(tile) == m.tile_y(*to)),
+            || (m.tile_x(from) == m.tile_x(tile) && m.tile_x(tile) == m.tile_x(to))
+            || (m.tile_y(from) == m.tile_y(tile) && m.tile_y(tile) == m.tile_y(to)),
     ) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
-    simulate_drag(w, from, tile, to)
+    let track = simulate_drag(w, from, tile, &mut to);
+    plan.write(&CmdBuildRailroadTrack {
+        end_tile: to,
+        start_tile: tile,
+        railtype: current_rail_type(),
+        track,
+        auto_remove_signals: false,
+        fail_on_obstacle: true,
+    });
+    true
 }
 
-/// `ScriptRail::RemoveRail`'s preconditions after the native company-mode check, then
-/// `SimulateDrag`: the track the command takes, with `to` adjusted, or `INVALID_TRACK` when a
-/// precondition fails.
+/// `ScriptRail::RemoveRail`: remove a rail connection between two tiles.
 pub(crate) fn remove_rail(
     w: &World<'_>,
     from: TileIndex,
     tile: TileIndex,
-    to: &mut TileIndex,
-) -> Track {
+    mut to: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     let m = w.dimensions;
     if !enforce_precondition(w.is_valid_tile(from)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(w.is_valid_tile(tile)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
-    if !enforce_precondition(w.is_valid_tile(*to)) {
-        return Track::INVALID_TRACK;
+    if !enforce_precondition(w.is_valid_tile(to)) {
+        return false;
     }
     if !enforce_precondition(m.distance_manhattan(from, tile) == 1) {
-        return Track::INVALID_TRACK;
+        return false;
     }
-    if !enforce_precondition(m.distance_manhattan(tile, *to) >= 1) {
-        return Track::INVALID_TRACK;
+    if !enforce_precondition(m.distance_manhattan(tile, to) >= 1) {
+        return false;
     }
-    let diag_offset = tile_x(w, *to)
+    let diag_offset = tile_x(w, to)
         .wrapping_sub(tile_x(w, tile))
         .wrapping_abs()
-        .wrapping_sub(tile_y(w, *to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
+        .wrapping_sub(tile_y(w, to).wrapping_sub(tile_y(w, tile)).wrapping_abs())
         .wrapping_abs();
     if !enforce_precondition(
         diag_offset <= 1
-            || (m.tile_x(from) == m.tile_x(tile) && m.tile_x(tile) == m.tile_x(*to))
-            || (m.tile_y(from) == m.tile_y(tile) && m.tile_y(tile) == m.tile_y(*to)),
+            || (m.tile_x(from) == m.tile_x(tile) && m.tile_x(tile) == m.tile_x(to))
+            || (m.tile_y(from) == m.tile_y(tile) && m.tile_y(tile) == m.tile_y(to)),
     ) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
-    simulate_drag(w, from, tile, to)
+    let track = simulate_drag(w, from, tile, &mut to);
+    plan.write(&CmdRemoveRailroadTrack {
+        end_tile: to,
+        start_tile: tile,
+        track,
+    });
+    true
 }
 
 /// `ScriptRailSignalData`: contains information about the trackdir that belongs to a track
@@ -846,34 +1232,34 @@ fn is_valid_signal_type(signal_type: i32) -> bool {
     true
 }
 
-/// `ScriptRail::BuildSignal`'s preconditions after the native company-mode check: the track
-/// the command takes, with its signal type and cycle count, or `INVALID_TRACK` when a
-/// precondition fails.
+/// `ScriptRail::BuildSignal`: build a signal on a tile.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "ScriptRail::BuildSignal's (::SignalType) cast and its int data_index, used as an array index"
+    reason = "ScriptRail::BuildSignal's (::SignalType) cast, its int data_index, used as an array index, and its uint signal_cycles passed to the command's uint8_t"
 )]
 pub(crate) fn build_signal(
     w: &World<'_>,
     tile: TileIndex,
     front: TileIndex,
     signal: SignalType,
-    sig_type: &mut crate::signal_type::SignalType,
-    signal_cycles: &mut u32,
-) -> Track {
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(script_map::distance_manhattan(w, tile, front) == 1) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(w.is_plain_rail_tile(tile)) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(is_valid_signal_type(signal.0.cast_signed())) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
     let mut track = Track::INVALID_TRACK;
-    *signal_cycles = 0;
+    let mut signal_cycles: u32 = 0;
 
     let m = w.dimensions;
     let data_index = 2_u32
@@ -889,21 +1275,21 @@ pub(crate) fn build_signal(
             continue;
         }
         track = t;
-        *signal_cycles = data.signal_cycles;
+        signal_cycles = data.signal_cycles;
         break;
     }
     if !enforce_precondition(track != Track::INVALID_TRACK) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
     if signal.0 < SignalType::SIGNALTYPE_TWOWAY.0 {
         if signal != SignalType::SIGNALTYPE_PBS && signal != SignalType::SIGNALTYPE_PBS_ONEWAY {
-            *signal_cycles = signal_cycles.wrapping_add(1);
+            signal_cycles = signal_cycles.wrapping_add(1);
         }
     } else {
-        *signal_cycles = 0;
+        signal_cycles = 0;
     }
-    *sig_type = crate::signal_type::SignalType::from_underlying(if signal.0
+    let sig_type = crate::signal_type::SignalType::from_underlying(if signal.0
         >= SignalType::SIGNALTYPE_TWOWAY.0
     {
         signal.0 ^ SignalType::SIGNALTYPE_TWOWAY.0
@@ -911,21 +1297,41 @@ pub(crate) fn build_signal(
         signal.0
     } as u8);
 
-    track
+    plan.write(&CmdBuildSingleSignal {
+        tile,
+        track,
+        sigtype: sig_type,
+        sigvar: SignalVariant::SIG_ELECTRIC,
+        convert_signal: false,
+        skip_existing_signals: false,
+        ctrl_pressed: false,
+        cycle_start: crate::signal_type::SignalType::SIGTYPE_BLOCK,
+        cycle_stop: crate::signal_type::SignalType::SIGTYPE_BLOCK,
+        num_dir_cycle: signal_cycles as u8,
+        signals_copy: 0,
+    });
+    true
 }
 
-/// `ScriptRail::RemoveSignal`'s preconditions after the native company-mode check: the track
-/// the command takes, or `INVALID_TRACK` when a precondition fails.
+/// `ScriptRail::RemoveSignal`: remove a signal.
 #[allow(
     clippy::cast_sign_loss,
     reason = "RemoveSignal's int data_index, used as an array index"
 )]
-pub(crate) fn remove_signal(w: &World<'_>, tile: TileIndex, front: TileIndex) -> Track {
+pub(crate) fn remove_signal(
+    w: &World<'_>,
+    tile: TileIndex,
+    front: TileIndex,
+    plan: &mut CommandPlan,
+) -> bool {
+    if !enforce_company_mode_valid(w.shared) {
+        return false;
+    }
     if !enforce_precondition(script_map::distance_manhattan(w, tile, front) == 1) {
-        return Track::INVALID_TRACK;
+        return false;
     }
     if !enforce_precondition(get_signal_type(w, tile, front) != SignalType::SIGNALTYPE_NONE) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
     let mut track = Track::INVALID_TRACK;
@@ -946,10 +1352,11 @@ pub(crate) fn remove_signal(w: &World<'_>, tile: TileIndex, front: TileIndex) ->
         break;
     }
     if !enforce_precondition(track != Track::INVALID_TRACK) {
-        return Track::INVALID_TRACK;
+        return false;
     }
 
-    track
+    plan.write(&CmdRemoveSingleSignal { tile, track });
+    true
 }
 
 /// `ScriptRail::GetBuildCost`: get the base cost of building/clearing several things.
@@ -1104,10 +1511,11 @@ pub extern "C" fn openttd_rust_script_rail_type(s: &Services, tile: TileIndex) -
         .cast_unsigned()
 }
 
-/// `ScriptRail::ConvertRailType`'s preconditions, as a C byte.
+/// `ScriptRail::ConvertRailType`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_convert(
+pub extern "C" fn openttd_rust_script_rail_convert_rail_type(
+    plan: &mut CommandPlan,
     s: &Services,
     start_tile: TileIndex,
     end_tile: TileIndex,
@@ -1118,6 +1526,7 @@ pub extern "C" fn openttd_rust_script_rail_convert(
         start_tile,
         end_tile,
         convert_to,
+        plan,
     ))
 }
 
@@ -1135,26 +1544,29 @@ pub extern "C" fn openttd_rust_script_rail_station_direction(s: &Services, tile:
     get_rail_station_direction(&script_host::world(s), tile).0
 }
 
-/// `ScriptRail::BuildRailDepot`'s preconditions; the entrance direction, or `INVALID_DIAGDIR`.
+/// `ScriptRail::BuildRailDepot`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_depot(
+pub extern "C" fn openttd_rust_script_rail_build_rail_depot(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     front: TileIndex,
-) -> DiagDirection {
-    build_rail_depot(&script_host::world(s), tile, front)
+) -> u8 {
+    u8::from(build_rail_depot(&script_host::world(s), tile, front, plan))
 }
 
-/// `ScriptRail::BuildRailStation`'s preconditions before its `station_id` check, as a C byte.
+/// `ScriptRail::BuildRailStation`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail_station(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     direction: RailTrack,
     num_platforms: i64,
     platform_length: i64,
+    station_id: u16,
 ) -> u8 {
     u8::from(build_rail_station(
         &script_host::world(s),
@@ -1162,34 +1574,96 @@ pub extern "C" fn openttd_rust_script_rail_build_rail_station(
         direction,
         num_platforms,
         platform_length,
+        StationID::from_base(station_id),
+        plan,
     ))
 }
 
-/// `ScriptRail::BuildNewGRFRailStation`'s preconditions before its `station_id` check, as a C
-/// byte.
+/// `ScriptRail::BuildNewGRFRailStation`, with its parameters in its order as their base
+/// integers; the number of plans written.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_new_grf_rail_station(
+    spec_plan: &mut CommandPlan,
+    default_plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     direction: RailTrack,
     num_platforms: i64,
     platform_length: i64,
+    station_id: u16,
+    cargo_type: u8,
+    source_industry: u8,
+    goal_industry: u8,
+    distance: i64,
+    source_station: bool,
 ) -> u8 {
-    u8::from(build_new_grf_rail_station(
+    build_new_grf_rail_station(
+        &script_host::world(s),
+        &BuildNewGRFRailStation {
+            tile,
+            direction,
+            num_platforms,
+            platform_length,
+            station_id: StationID::from_base(station_id),
+            cargo_type: CargoType::from_base(cargo_type),
+            source_industry: IndustryType::from_base(source_industry),
+            goal_industry: IndustryType::from_base(goal_industry),
+            distance,
+            source_station,
+        },
+        spec_plan,
+        default_plan,
+    )
+}
+
+/// `ScriptRail::BuildRailWaypoint`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_build_rail_waypoint(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+) -> u8 {
+    u8::from(build_rail_waypoint(&script_host::world(s), tile, plan))
+}
+
+/// `ScriptRail::RemoveRailWaypointTileRectangle`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_rail_remove_rail_waypoint_tile_rectangle(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    tile2: TileIndex,
+    keep_rail: bool,
+) -> u8 {
+    u8::from(remove_rail_waypoint_tile_rectangle(
         &script_host::world(s),
         tile,
-        direction,
-        num_platforms,
-        platform_length,
+        tile2,
+        keep_rail,
+        plan,
     ))
 }
 
-/// `ScriptRail::BuildRailWaypoint`'s preconditions; the waypoint's axis, or `INVALID_AXIS`.
+/// `ScriptRail::RemoveRailStationTileRectangle`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_waypoint(s: &Services, tile: TileIndex) -> Axis {
-    build_rail_waypoint(&script_host::world(s), tile)
+pub extern "C" fn openttd_rust_script_rail_remove_rail_station_tile_rectangle(
+    plan: &mut CommandPlan,
+    s: &Services,
+    tile: TileIndex,
+    tile2: TileIndex,
+    keep_rail: bool,
+) -> u8 {
+    u8::from(remove_rail_station_tile_rectangle(
+        &script_host::world(s),
+        tile,
+        tile2,
+        keep_rail,
+        plan,
+    ))
 }
 
 /// `ScriptRail::GetRailTracks`.
@@ -1199,26 +1673,38 @@ pub extern "C" fn openttd_rust_script_rail_tracks(s: &Services, tile: TileIndex)
     get_rail_tracks(&script_host::world(s), tile)
 }
 
-/// `ScriptRail::BuildRailTrack`'s preconditions; the track, or `INVALID_TRACK`.
+/// `ScriptRail::BuildRailTrack`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_build_track(
+pub extern "C" fn openttd_rust_script_rail_build_rail_track(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     rail_track: RailTrack,
-) -> Track {
-    build_rail_track(&script_host::world(s), tile, rail_track)
+) -> u8 {
+    u8::from(build_rail_track(
+        &script_host::world(s),
+        tile,
+        rail_track,
+        plan,
+    ))
 }
 
-/// `ScriptRail::RemoveRailTrack`'s preconditions; the track, or `INVALID_TRACK`.
+/// `ScriptRail::RemoveRailTrack`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_script_rail_remove_track(
+pub extern "C" fn openttd_rust_script_rail_remove_rail_track(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     rail_track: RailTrack,
-) -> Track {
-    remove_rail_track(&script_host::world(s), tile, rail_track)
+) -> u8 {
+    u8::from(remove_rail_track(
+        &script_host::world(s),
+        tile,
+        rail_track,
+        plan,
+    ))
 }
 
 /// `ScriptRail::AreTilesConnected`, as a C byte.
@@ -1233,30 +1719,30 @@ pub extern "C" fn openttd_rust_script_rail_tiles_connected(
     u8::from(are_tiles_connected(&script_host::world(s), from, tile, to))
 }
 
-/// `ScriptRail::BuildRail`'s preconditions and `SimulateDrag`; the track, or
-/// `INVALID_TRACK`, with `to` adjusted in place.
+/// `ScriptRail::BuildRail`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_rail(
+    plan: &mut CommandPlan,
     s: &Services,
     from: TileIndex,
     tile: TileIndex,
-    to: &mut TileIndex,
-) -> Track {
-    build_rail(&script_host::world(s), from, tile, to)
+    to: TileIndex,
+) -> u8 {
+    u8::from(build_rail(&script_host::world(s), from, tile, to, plan))
 }
 
-/// `ScriptRail::RemoveRail`'s preconditions and `SimulateDrag`; the track, or
-/// `INVALID_TRACK`, with `to` adjusted in place.
+/// `ScriptRail::RemoveRail`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_rail(
+    plan: &mut CommandPlan,
     s: &Services,
     from: TileIndex,
     tile: TileIndex,
-    to: &mut TileIndex,
-) -> Track {
-    remove_rail(&script_host::world(s), from, tile, to)
+    to: TileIndex,
+) -> u8 {
+    u8::from(remove_rail(&script_host::world(s), from, tile, to, plan))
 }
 
 /// `ScriptRail::GetSignalType`.
@@ -1270,37 +1756,35 @@ pub extern "C" fn openttd_rust_script_rail_signal_type(
     get_signal_type(&script_host::world(s), tile, front).0
 }
 
-/// `ScriptRail::BuildSignal`'s preconditions; the track, or `INVALID_TRACK`, with the in-game
-/// signal type and the cycle count written through the two pointers.
+/// `ScriptRail::BuildSignal`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_build_signal(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     front: TileIndex,
     signal: SignalType,
-    sig_type: &mut crate::signal_type::SignalType,
-    signal_cycles: &mut u32,
-) -> Track {
-    build_signal(
+) -> u8 {
+    u8::from(build_signal(
         &script_host::world(s),
         tile,
         front,
         signal,
-        sig_type,
-        signal_cycles,
-    )
+        plan,
+    ))
 }
 
-/// `ScriptRail::RemoveSignal`'s preconditions; the track, or `INVALID_TRACK`.
+/// `ScriptRail::RemoveSignal`.
 #[allow(unsafe_code, reason = "the native facade's export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_rail_remove_signal(
+    plan: &mut CommandPlan,
     s: &Services,
     tile: TileIndex,
     front: TileIndex,
-) -> Track {
-    remove_signal(&script_host::world(s), tile, front)
+) -> u8 {
+    u8::from(remove_signal(&script_host::world(s), tile, front, plan))
 }
 
 /// `ScriptRail::GetBuildCost`.

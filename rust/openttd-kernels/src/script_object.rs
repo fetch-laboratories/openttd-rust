@@ -69,6 +69,7 @@ impl Destination for CommandPlan {
 
 impl CommandPlan {
     /// An empty plan, as the native wrapper declares it.
+    #[cfg(test)]
     pub(crate) const fn new() -> Self {
         Self {
             args: [0; COMMAND_PLAN_CAPACITY],

@@ -10,6 +10,7 @@
 #define OPENTTD_RUST_SCRIPT_RAIL_FFI_H
 #include <stdint.h>
 #include "call_ffi.h"
+struct OpenTTDScriptCommandPlan;
 struct OpenTTDScriptHostServices;
 struct OpenTTDScriptList;
 extern "C" {
@@ -22,15 +23,7 @@ void OPENTTD_RUST_CALL openttd_rust_script_rail_set_current_type(const OpenTTDSc
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_rail_type(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_rail_depot_front_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_rail_station_direction(const OpenTTDScriptHostServices *, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_rail(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_depot(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_waypoint(const OpenTTDScriptHostServices *, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_track(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_track(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 uint32_t OPENTTD_RUST_CALL openttd_rust_script_rail_signal_type(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_signal(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t, uint8_t *, uint32_t *);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_signal(const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_is_rail_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_is_level_crossing_tile(const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_is_depot_tile(const OpenTTDScriptHostServices *, uint32_t);
@@ -39,9 +32,19 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_is_waypoint_tile(const OpenTT
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_is_type_available(const OpenTTDScriptHostServices *, int32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_train_can_run(const OpenTTDScriptHostServices *, int32_t, int32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_tiles_connected(const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_convert(const OpenTTDScriptHostServices *, uint32_t, uint32_t, int32_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail_station(const OpenTTDScriptHostServices *, uint32_t, uint32_t, int64_t, int64_t);
-uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_new_grf_rail_station(const OpenTTDScriptHostServices *, uint32_t, uint32_t, int64_t, int64_t);
 void OPENTTD_RUST_CALL openttd_rust_script_rail_type_list(const OpenTTDScriptHostServices *, OpenTTDScriptList *);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_convert_rail_type(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, int32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail_depot(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail_station(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, int64_t, int64_t, uint16_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_new_grf_rail_station(OpenTTDScriptCommandPlan *, OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, int64_t, int64_t, uint16_t, uint8_t, uint8_t, uint8_t, int64_t, bool);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail_waypoint(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_rail_waypoint_tile_rectangle(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, bool);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_rail_station_tile_rectangle(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, bool);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail_track(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_rail_track(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_rail(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_rail(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_build_signal(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t, uint32_t);
+uint8_t OPENTTD_RUST_CALL openttd_rust_script_rail_remove_signal(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_RAIL_FFI_H */

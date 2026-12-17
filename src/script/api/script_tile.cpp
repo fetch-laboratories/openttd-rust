@@ -38,52 +38,32 @@
 
 /* static */ bool ScriptTile::RaiseTile(TileIndex tile, Slope slope)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, tile < ScriptMap::GetMapSize());
-
-	return ScriptObject::Command<CMD_TERRAFORM_LAND>::Do(tile, (::Slope)slope, true);
+	return ScriptObject::DoPlanned<CMD_TERRAFORM_LAND>(nullptr, &openttd_rust_script_tile_raise_tile, tile.base(), static_cast<uint32_t>(slope));
 }
 
 /* static */ bool ScriptTile::LowerTile(TileIndex tile, Slope slope)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, tile < ScriptMap::GetMapSize());
-
-	return ScriptObject::Command<CMD_TERRAFORM_LAND>::Do(tile, (::Slope)slope, false);
+	return ScriptObject::DoPlanned<CMD_TERRAFORM_LAND>(nullptr, &openttd_rust_script_tile_lower_tile, tile.base(), static_cast<uint32_t>(slope));
 }
 
 /* static */ bool ScriptTile::LevelTiles(TileIndex start_tile, TileIndex end_tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, start_tile < ScriptMap::GetMapSize());
-	EnforcePrecondition(false, end_tile < ScriptMap::GetMapSize());
-
-	return ScriptObject::Command<CMD_LEVEL_LAND>::Do(end_tile, start_tile, false, LM_LEVEL);
+	return ScriptObject::DoPlanned<CMD_LEVEL_LAND>(nullptr, &openttd_rust_script_tile_level_tiles, start_tile.base(), end_tile.base());
 }
 
 /* static */ bool ScriptTile::DemolishTile(TileIndex tile)
 {
-	EnforceDeityOrCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_LANDSCAPE_CLEAR>::Do(tile);
+	return ScriptObject::DoPlanned<CMD_LANDSCAPE_CLEAR>(nullptr, &openttd_rust_script_tile_demolish_tile, tile.base());
 }
 
 /* static */ bool ScriptTile::PlantTree(TileIndex tile)
 {
-	EnforceCompanyModeValid(false);
-	EnforcePrecondition(false, ::IsValidTile(tile));
-
-	return ScriptObject::Command<CMD_PLANT_TREE>::Do(tile, tile, TREE_INVALID, false);
+	return ScriptObject::DoPlanned<CMD_PLANT_TREE>(nullptr, &openttd_rust_script_tile_plant_tree, tile.base());
 }
 
 /* static */ bool ScriptTile::PlantTreeRectangle(TileIndex tile, SQInteger width, SQInteger height)
 {
-	EnforceCompanyModeValid(false);
-	TileIndex end_tile{openttd_rust_script_tile_plant_tree_rectangle(&GetRustScriptHostServices(), tile.base(), width, height)};
-	if (end_tile == INVALID_TILE) return false;
-
-	return ScriptObject::Command<CMD_PLANT_TREE>::Do(tile, end_tile, TREE_INVALID, false);
+	return ScriptObject::DoPlanned<CMD_PLANT_TREE>(nullptr, &openttd_rust_script_tile_plant_tree_rectangle, tile.base(), width, height);
 }
 
 /* static */ bool ScriptTile::IsWithinTownInfluence(TileIndex tile, TownID town_id)

@@ -11,6 +11,7 @@ struct OpenTTDObjectServices;
 struct OpenTTDSharedServices;
 template <typename T> struct OpenTTDGRFClassServices {
 	uint16_t (*class_index)(const T *) noexcept OPENTTD_SERVICE_DEFAULT(class_index);
+	uint16_t (*index)(const T *) noexcept OPENTTD_SERVICE_DEFAULT(index);
 	void (*set_index)(T *, uint16_t) noexcept OPENTTD_SERVICE_DEFAULT(set_index);
 	const OpenTTDObjectServices *object;
 	const OpenTTDSharedServices *shared;

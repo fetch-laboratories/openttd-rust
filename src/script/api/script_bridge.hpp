@@ -113,18 +113,6 @@ public:
 	static SQInteger GetMinLength(BridgeType bridge_type) { return openttd_rust_script_bridge_min_length(&GetRustTunnelBridgeServices(), bridge_type); }
 
 	/**
-	 * Internal function to help BuildBridge in case of road.
-	 * @api -all
-	 */
-	static bool _BuildBridgeRoad1();
-
-	/**
-	 * Internal function to help BuildBridge in case of road.
-	 * @api -all
-	 */
-	static bool _BuildBridgeRoad2();
-
-	/**
 	 * Build a bridge from one tile to the other.
 	 * As an extra for road, this functions builds two half-pieces of road on
 	 *  each end of the bridge, making it easier for you to connect it to your
