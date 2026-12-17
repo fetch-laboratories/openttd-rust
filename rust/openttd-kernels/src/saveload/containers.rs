@@ -4,17 +4,18 @@
 //!
 //! The containers stay native: one typed record per container type (`src/rust/
 //! saveload_table.h`) reaches its size, clear, reserve and append. A vector is walked in
-//! place over its contiguous elements; a list through its native iterator, which native code
-//! keeps and Rust holds only as an address. Nothing a member
+//! place over its contiguous elements; a list through its native iterator, which a native
+//! frame keeps for the walk and Rust holds only as an address. Nothing a member
 //! conversion calls changes the container it walks, as in the original's range loops.
 //! Growing a container can throw on a corrupt length, so `reserve` and `emplace_back` are
 //! native frames.
 
 use super::{
-    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
-    SaveLoadVersion, Status, VarType, VarTypes, action, calc_conv_file_len, gamma_length, mem_type,
-    native, need_length, not_reached, read_simple_gamma, read_uint16, read_uint32, save_load_conv,
-    save_load_ref, set_length, std_string, version_before, write_simple_gamma,
+    NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SL_STATUS_OK, SaveLoadAction,
+    SaveLoadType, SaveLoadVersion, Status, VarType, VarTypes, action, calc_conv_file_len,
+    gamma_length, mem_type, native, need_length, not_reached, read_simple_gamma, read_uint16,
+    read_uint32, save_load_conv, save_load_ref, set_length, status, std_string, version_before,
+    write_simple_gamma,
 };
 use crate::services_assert::native_assert;
 use std::ffi::c_void;
@@ -26,13 +27,19 @@ pub struct List {
     pub clear: extern "C" fn(list: *mut c_void),
     /// `&emplace_back()`; false when it threw.
     pub emplace_back: extern "C" fn(list: *mut c_void, item: *mut *mut c_void) -> bool,
-    /// `begin()`: the first element, or null for an empty list; `cursor` then holds the
-    /// address of the native iterator.
-    pub first: extern "C" fn(list: *mut c_void, cursor: *mut *mut c_void) -> *mut c_void,
+    /// `it = begin()` on the iterator at `cursor`: the first element, or null for an empty
+    /// list.
+    pub first: extern "C" fn(list: *mut c_void, cursor: *mut c_void) -> *mut c_void,
     /// `++it` on the iterator at `cursor`: the next element, or null at `end()`.
     pub next: extern "C" fn(list: *mut c_void, cursor: *mut c_void) -> *mut c_void,
     /// `size()`.
     pub size: extern "C" fn(list: *const c_void) -> usize,
+    /// `walk(context, &it)` with an iterator local to this native frame, as a range loop
+    /// scopes its iterator; returns the walk's status.
+    pub walk: extern "C" fn(
+        walk: extern "C" fn(context: *mut c_void, cursor: *mut c_void) -> OpenTTDRustSaveLoadStatus,
+        context: *mut c_void,
+    ) -> OpenTTDRustSaveLoadStatus,
 }
 
 /// `std::vector<T>`'s operations, for one element type `T`.
@@ -100,6 +107,7 @@ crate::abi::layouts! {
         first,
         next,
         size,
+        walk,
     };
     "OpenTTDSaveLoadVector" ["probe"] => Vector {
         clear,
@@ -116,6 +124,25 @@ crate::abi::layouts! {
 fn containers(services: &OpenTTDSaveLoadServices) -> &Containers {
     // SAFETY: `containers` points to a static native table that lives for the process.
     unsafe { &*services.containers }
+}
+
+/// Run `body` with the address of a list iterator that a native frame keeps for the call.
+#[allow(
+    unsafe_code,
+    reason = "a native frame calls back into the walk closure it is given"
+)]
+fn walk_list<F: FnMut(*mut c_void) -> Status>(list: &List, mut body: F) -> Status {
+    extern "C" fn trampoline<F: FnMut(*mut c_void) -> Status>(
+        context: *mut c_void,
+        cursor: *mut c_void,
+    ) -> OpenTTDRustSaveLoadStatus {
+        // SAFETY: `context` is the `body` closure below, live and unaliased for the call.
+        status(unsafe { &mut *context.cast::<F>() }(cursor))
+    }
+    match (list.walk)(trampoline::<F>, (&raw mut body).cast()) {
+        SL_STATUS_OK => Ok(()),
+        failure => Err(failure),
+    }
 }
 
 /// One instantiation of `SlStorageHelper`.
@@ -152,15 +179,14 @@ impl Storage<'_> {
     /// `for (auto &item : *list)`: run `f` on each element in order.
     fn for_each(self, storage: *mut c_void, mut f: impl FnMut(*mut c_void) -> Status) -> Status {
         match self {
-            Self::List(list) => {
-                let mut cursor = std::ptr::null_mut();
-                let mut item = (list.first)(storage, &raw mut cursor);
+            Self::List(list) => walk_list(list, |cursor| {
+                let mut item = (list.first)(storage, cursor);
                 while !item.is_null() {
                     f(item)?;
                     item = (list.next)(storage, cursor);
                 }
                 Ok(())
-            }
+            }),
             Self::Vector(vector) => {
                 let data = (vector.data)(storage);
                 for i in 0..(vector.size)(storage) {

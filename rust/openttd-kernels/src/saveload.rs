@@ -1477,23 +1477,27 @@ fn calc_std_string_len(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -
     len + gamma_length(len) as usize
 }
 
-/// The bytes of the `std::string` at `ptr`. The caller ends the borrow before any native
-/// call that can change or move the string.
-fn string_view<'a>(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> &'a [u8] {
+/// `f` of the bytes of the `std::string` at `ptr`, borrowed only for the call: `f` makes no
+/// native call that can change or move the string.
+fn with_string<R>(
+    services: &OpenTTDSaveLoadServices,
+    ptr: *const c_void,
+    f: impl for<'a> FnOnce(&'a [u8]) -> R,
+) -> R {
     let mut len = 0;
     let data = (unsafe { &*services.shared }.string_data)(ptr, &raw mut len);
-    // SAFETY: `string_data` returns the string's live bytes; the caller's contract.
-    unsafe { crate::utf8::borrow(data, len) }
+    // SAFETY: `string_data` returns the string's live bytes, which `f` leaves unchanged.
+    f(unsafe { crate::utf8::borrow(data, len) })
 }
 
 /// A copy of the bytes of the `std::string` at `ptr`, as a `std::map` key copies them.
 fn string_bytes(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> Vec<u8> {
-    string_view(services, ptr).to_vec()
+    with_string(services, ptr, <[u8]>::to_vec)
 }
 
 /// `size()` of the `std::string` at `ptr`.
 fn string_len(services: &OpenTTDSaveLoadServices, ptr: *const c_void) -> usize {
-    string_view(services, ptr).len()
+    with_string(services, ptr, <[u8]>::len)
 }
 
 /// `SlReadString`: read the given amount of bytes from the buffer into the string.

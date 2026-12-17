@@ -8,13 +8,17 @@
 #include <stddef.h>
 #include "saveload_ffi.h"
 
+/** Rust walks a list: walk(context, &it) with a std::list<void *>::iterator. */
+typedef OpenTTDRustSaveLoadStatus OpenTTDSaveLoadListWalk(void *context, void *cursor);
+
 /** std::list<void *>; emplace_back is a frame that returns false when it threw. */
 struct OpenTTDSaveLoadList {
 	void (*clear)(void *list);
 	bool (*emplace_back)(void *list, void **item);
-	void *(*first)(void *list, void **cursor); ///< The first element, or null; *cursor then addresses the native iterator.
+	void *(*first)(void *list, void *cursor); ///< it = begin() on the iterator at cursor: the first element, or null.
 	void *(*next)(void *list, void *cursor); ///< Advance the iterator at cursor: the next element, or null at the end.
 	size_t (*size)(const void *list);
+	OpenTTDRustSaveLoadStatus (*walk)(OpenTTDSaveLoadListWalk *walk, void *context); ///< walk(context, &it) with an iterator local to the call.
 };
 
 /** std::vector<T> for one element type; emplace_back and reserve are frames that return false when they threw. */

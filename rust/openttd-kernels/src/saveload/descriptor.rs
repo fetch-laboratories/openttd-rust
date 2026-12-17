@@ -157,7 +157,9 @@ impl Sld {
         // SAFETY: An element of a live table (module documentation).
         unsafe { (&raw const (*self.0).extra_data).read() }
     }
+}
 
+impl Sld {
     /// The `std::string name` of the descriptor.
     pub(super) fn name(self, services: &OpenTTDSaveLoadServices) -> *mut c_void {
         self.0
@@ -201,7 +203,9 @@ impl Slc {
         // SAFETY: An element of a live table (module documentation).
         unsafe { (&raw const (*self.0).version_to).read() }
     }
+}
 
+impl Slc {
     /// The `std::string name` of the compat descriptor.
     pub(super) fn name(self, services: &OpenTTDSaveLoadServices) -> *mut c_void {
         self.0

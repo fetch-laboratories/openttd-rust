@@ -196,24 +196,26 @@ static constexpr OpenTTDSaveLoadVector SlVectorOperations()
 }
 
 using SlRefListType = std::list<void *>;
-/** The iterator of the list the codec walks; no list walk nests in another. */
-static SlRefListType::iterator _sl_ref_list_cursor;
 
 static const OpenTTDSaveLoadContainers _sl_containers = {
 	.ref_list = {
 		.clear = [](void *list) noexcept { static_cast<SlRefListType *>(list)->clear(); },
 		.emplace_back = [](void *list, void **item) noexcept { return SlNativeFrame([&] { *item = &static_cast<SlRefListType *>(list)->emplace_back(); }); },
-		.first = [](void *list, void **cursor) noexcept -> void * {
+		.first = [](void *list, void *cursor) noexcept -> void * {
 			SlRefListType &l = *static_cast<SlRefListType *>(list);
-			_sl_ref_list_cursor = l.begin();
-			*cursor = &_sl_ref_list_cursor;
-			return _sl_ref_list_cursor == l.end() ? nullptr : &*_sl_ref_list_cursor;
+			SlRefListType::iterator &it = *static_cast<SlRefListType::iterator *>(cursor);
+			it = l.begin();
+			return it == l.end() ? nullptr : &*it;
 		},
 		.next = [](void *list, void *cursor) noexcept -> void * {
 			SlRefListType::iterator &it = *static_cast<SlRefListType::iterator *>(cursor);
 			return ++it == static_cast<SlRefListType *>(list)->end() ? nullptr : &*it;
 		},
 		.size = [](const void *list) noexcept { return static_cast<const SlRefListType *>(list)->size(); },
+		.walk = [](OpenTTDSaveLoadListWalk *walk, void *context) noexcept {
+			SlRefListType::iterator it;
+			return walk(context, &it);
+		},
 	},
 	.ref_vector = SlVectorOperations<void *>(),
 	.vector_i16 = SlVectorOperations<int16_t>(),
