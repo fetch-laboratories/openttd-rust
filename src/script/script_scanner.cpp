@@ -132,11 +132,11 @@ struct ScriptFileChecksumCreator : FileScanner {
  * @param main_script_span The full path of the script.
  * @param[out] md5sum The checksum.
  */
-static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByteSpan main_script_span, uint8_t (*md5sum)[16]) noexcept
+static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByteSpan main_script_span, uint8_t (*md5sum)[MD5_HASH_BYTES]) noexcept
 {
 	Subdirectory dir = static_cast<Subdirectory>(subdir);
 	ScriptFileChecksumCreator checksum(dir);
-	const std::string tar_filename(reinterpret_cast<const char *>(tar_file.data), tar_file.size);
+	std::string_view tar_filename(reinterpret_cast<const char *>(tar_file.data), tar_file.size);
 	TarList::iterator iter;
 	if (!tar_filename.empty() && (iter = _tar_list[dir].find(tar_filename)) != _tar_list[dir].end()) {
 		/* The main script is in a tar file, so find all files that
@@ -149,7 +149,7 @@ static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByte
 			auto ext = tar.first.rfind('.');
 			if (ext == std::string_view::npos || !StrEqualsIgnoreCase(tar.first.substr(ext), ".nut")) continue;
 
-			checksum.AddFile(tar.first, 0, tar_filename);
+			checksum.AddFile(tar.first, 0, iter->first);
 		}
 	} else {
 		/* There'll always be at least 1 path separator character in a script

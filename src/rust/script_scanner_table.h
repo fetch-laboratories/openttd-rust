@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include "byte_span_ffi.h"
 #include "service_defaults.hpp"
+#include "../3rdparty/md5/md5.h"
 
 class ScriptInfo;
 struct OpenTTDSharedServices;
@@ -13,6 +14,6 @@ struct OpenTTDScriptScannerServices {
 	const OpenTTDSharedServices *shared;
 
 	void (*info_delete)(ScriptInfo *) noexcept OPENTTD_SERVICE_DEFAULT(info_delete);
-	void (*script_checksum)(uint8_t, OpenTTDByteSpan, OpenTTDByteSpan, uint8_t (*)[16]) noexcept OPENTTD_SERVICE_DEFAULT(script_checksum);
+	void (*script_checksum)(uint8_t, OpenTTDByteSpan, OpenTTDByteSpan, uint8_t (*)[MD5_HASH_BYTES]) noexcept OPENTTD_SERVICE_DEFAULT(script_checksum);
 };
 #endif /* RUST_SCRIPT_SCANNER_TABLE_H */

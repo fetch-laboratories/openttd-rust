@@ -35,10 +35,6 @@ public:
 	 */
 	static SQInteger DummyConstructor(HSQUIRRELVM vm);
 
-	/**
-	 * Use this AI as a random AI.
-	 */
-	bool UseAsRandomAI() const { return this->Record().use_as_random; }
 
 	/**
 	 * Get the API version this AI is written for.
@@ -61,10 +57,6 @@ public:
 	 */
 	static SQInteger Constructor(HSQUIRRELVM vm);
 
-	/**
-	 * Get the category this library is in.
-	 */
-	std::string_view GetCategory() const { return RustBytesView(this->Record().category); }
 };
 
 #endif /* AI_INFO_HPP */

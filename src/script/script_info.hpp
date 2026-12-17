@@ -48,10 +48,6 @@ public:
 	 */
 	std::string_view GetName() const { return RustBytesView(this->record->name); }
 
-	/**
-	 * Get the 4 character long short name of the script.
-	 */
-	std::string_view GetShortName() const { return RustBytesView(this->record->short_name); }
 
 	/**
 	 * Get the description of the script.
@@ -63,10 +59,6 @@ public:
 	 */
 	int GetVersion() const { return this->record->version; }
 
-	/**
-	 * Get the last-modified date of the script.
-	 */
-	std::string_view GetDate() const { return RustBytesView(this->record->date); }
 
 	/**
 	 * Get the name of the instance of the script to create.

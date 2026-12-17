@@ -12,6 +12,7 @@ ordinary comparator also compares the full logs and exit saves.
 
 import shutil
 import tarfile
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -53,7 +54,6 @@ class Evidence:
 
 DISCOVERY = Evidence(
     log=(
-        "DISC twin v3",
         "DISC twin v1",
         "DISC settings",
         "DISC setting flag=1",
@@ -143,7 +143,7 @@ def scenarios(soak: bool) -> list[Scenario]:
     return [base, reload]
 
 
-def uses_ai(scenario: dict[str, Any]) -> bool:
+def uses_ai(scenario: Mapping[str, Any]) -> bool:
     return "script_discovery" in scenario
 
 
@@ -248,12 +248,37 @@ def missing(evidence: Evidence, log: list[str], console: list[str]) -> list[str]
     return problems
 
 
+# Scripts the random start may pick: the unique list's entries usable as random AIs.
+RANDOM_PICKS = ("DISC alpha", "DISC beta", "DISC twin v3", "DISC twin copy v3")
+# The slot the unnamed start fills, after the seven named starts.
+RANDOM_SLOT = "[7] [P] DISC "
+
+
+def run_problems(log: list[str], stdout: list[str]) -> list[str]:
+    """Markers that depend on the run: which of two equal `Twin` versions registered first,
+    the random pick, and that `LabelIter`'s second call was refused after its first call's
+    walk failed with a pair published."""
+    problems = []
+    first = next((line for line in log if "  1: " in line and "/TwinThree" in line), "")
+    winner = "DISC twin copy v3" if "/TwinThreeCopy/" in first else "DISC twin v3"
+    if not first or not any(line.endswith(winner) for line in log):
+        problems.append(f"log: the first registered Twin v3 starts ({winner})")
+    picks = [line.split("] [P] ", 1)[1] for line in log if RANDOM_SLOT in line]
+    if len(picks) != 1 or picks[0] not in RANDOM_PICKS:
+        problems.append(f"log: one random pick of {RANDOM_PICKS}, not {picks}")
+    if not any("DISC labeliter first failed" in line for line in stdout):
+        problems.append("stdout: DISC labeliter first failed")
+    if any("DISC labeliter second accepted" in line for line in stdout):
+        problems.append("unexpected stdout: DISC labeliter second accepted")
+    return problems
+
+
 def check(
-    scenario: dict[str, Any],
-    run: dict[str, Any],
-    mode: str,
-    role: str,
-    result: dict[str, Any],
+    scenario: Scenario,
+    run: core.Run,
+    mode: core.Mode,
+    role: core.Role,
+    result: core.Result,
 ) -> None:
     if not uses_ai(scenario):
         return
@@ -264,10 +289,17 @@ def check(
     evidence = DISCOVERY if scenario["script_discovery"] == "run" else RELOAD
     if role == "reference":
         problems = missing(evidence, run["log"], console)
+        if evidence is DISCOVERY:
+            stdout = run["stdout"].decode(errors="replace").splitlines()
+            problems += run_problems(run["log"], stdout)
         if problems:
             raise ValueError(
                 f"reference script discovery evidence incomplete: {problems}"
             )
-    result[f"{mode}_{role}_script_discovery"] = console
-    if role == "candidate" and console != result[f"{mode}_reference_script_discovery"]:
+    findings = core.findings(result)
+    findings[f"{mode}_{role}_script_discovery"] = console
+    if (
+        role == "candidate"
+        and console != findings[f"{mode}_reference_script_discovery"]
+    ):
         result["problems"].append(f"{mode}: script discovery console lists differ")

@@ -51,10 +51,6 @@ public:
 	 */
 	static SQInteger Constructor(HSQUIRRELVM vm);
 
-	/**
-	 * Get the category this library is in.
-	 */
-	std::string_view GetCategory() const { return RustBytesView(this->Record().category); }
 };
 
 #endif /* GAME_INFO_HPP */

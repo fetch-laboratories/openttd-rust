@@ -26,8 +26,9 @@ class LabelIterInfo extends AIInfo {
 	function UseAsRandomAI() { return false; }
 	function GetSettings() {
 		AddSetting({name = "s", description = "Iterated labels", min_value = 0, max_value = 10, default_value = 0, flags = CONFIG_NONE});
-		try { AddLabels("s", PairIterator(["_0", "_1"], ["zero", 1])); } catch (e) {}
+		try { AddLabels("s", PairIterator(["_0", "_1"], ["zero", 1])); } catch (e) { print("DISC labeliter first failed"); }
 		AddLabels("s", {_2 = "two"});
+		print("DISC labeliter second accepted");
 	}
 }
 RegisterAI(LabelIterInfo());
