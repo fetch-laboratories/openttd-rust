@@ -60,7 +60,6 @@ const OpenTTDClearServices &GetRustClearServices() noexcept;
 const OpenTTDRailServices &GetRustRailGroundServices() noexcept;
 const OpenTTDTunnelServices &GetRustTunnelGroundServices() noexcept;
 struct OpenTTDWaterRestorationServices {
-	void (*make_canal)(uint32_t, uint8_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_canal);
 	void (*make_river)(uint32_t, uint8_t) noexcept OPENTTD_SERVICE_DEFAULT(make_river);
 };
 const OpenTTDWaterRestorationServices &GetRustWaterRestorationServices() noexcept;
@@ -77,11 +76,9 @@ struct OpenTTDWaterGroundServices {
 	const OpenTTDCommandServices *commands;
 	const OpenTTDCompanyServices *company; ///< Current-company exchange.
 	const OpenTTDCommandCostServices *cost;
-	void (*make_sea)(uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(make_sea);
 	const OpenTTDRailServices *rail;
 	const OpenTTDRailCommandServices *rail_commands;
 	const OpenTTDRoadLeaves *road;
-	void (*set_non_flooding)(uint32_t, bool) noexcept OPENTTD_SERVICE_DEFAULT(set_non_flooding);
 	void (*set_tree_ground)(uint32_t, TreeGround, uint32_t) noexcept OPENTTD_SERVICE_DEFAULT(set_tree_ground);
 	OpenTTDSignalContext (*signal_context)() noexcept OPENTTD_SERVICE_DEFAULT(signal_context);
 	const OpenTTDTrainServices *train;

@@ -2001,7 +2001,7 @@ fn setup_farm_field_fence(
             if or == 1 && crate::random_func::chance16(s.shared(), 1, 7) {
                 or = 2;
             }
-            (s.shared().set_fence)(tile.base(), side, u32::from(or));
+            crate::map_func::World::new(s.shared()).set_fence(tile, side, u32::from(or));
         }
         tile += diff;
         size -= 1;

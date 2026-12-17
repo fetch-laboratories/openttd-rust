@@ -35,7 +35,6 @@ use crate::slope_func::{
 use crate::slope_type::Slope;
 use crate::tile_map::{is_inner_tile, set_tile_height, tile_height_in};
 use crate::tile_type::{MAX_TILE_HEIGHT, TileIndex, TileType, TropicZone};
-use crate::water::WaterServices;
 use crate::water_cmd::make_river_and_modify_desert_zone_around;
 use crate::water_map::WaterClass;
 use crate::witness as w;
@@ -77,8 +76,6 @@ pub struct GenerationServices {
     pub shared: *const Services,
     /// `MakeClear`, a native map writer.
     pub clear: *const ClearServices,
-    /// `MakeSea`, a native map writer.
-    pub water: *const WaterServices,
     /// `PlaceTree`'s tables.
     pub trees: *const crate::trees::TreeServices,
     /// `CMD_TERRAFORM_LAND`'s tables.
@@ -1733,15 +1730,11 @@ impl World<'_> {
 // water_cmd.cpp
 
 impl World<'_> {
-    /// `ConvertGroundTilesIntoWaterTiles`.
-    #[allow(
-        unsafe_code,
-        reason = "the module's entry contract: the call's live tables"
-    )]
+    /// `ConvertGroundTilesIntoWaterTiles`. The view stays valid through the loop: its only
+    /// calls are `MakeShore`, which writes one tile's fields, and `MakeSea`, which this view
+    /// writes; neither yields for generation progress nor reallocates the map.
     pub(crate) fn convert_ground_tiles_into_water_tiles(&self) {
         w::hit(w::GENERATION_WATERING);
-        // SAFETY: The module's entry contract.
-        let water = unsafe { &*self.a.water };
         let view = self.view();
         let map = view.dimensions;
         for tile in Map::iterate(view.types.count()) {
@@ -1752,7 +1745,7 @@ impl World<'_> {
                  * during the generation. */
                 match slope {
                     Slope::SLOPE_FLAT => {
-                        (water.make_sea)(tile.base());
+                        view.make_sea(tile, || self.settings().freeform_edges());
                     }
 
                     Slope::SLOPE_N | Slope::SLOPE_E | Slope::SLOPE_S | Slope::SLOPE_W => {
@@ -2090,7 +2083,7 @@ crate::abi::layouts! {
     "OpenTTDGenerationLoop" ["landscape"] => crate::landscape_generation::Loop {settings,services,};
     "OpenTTDGenerationLoopStorage" ["landscape"] => crate::landscape_generation::LoopStorage {storage,};
     "OpenTTDLandscapeGenerationServices" ["landscape"] => crate::landscape_generation::GenerationServices {
-        shared, clear, water, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
+        shared, clear, trees, landscape_commands, water_commands, set_progress, increase_progress, begin_loop, end_loop, terrain_template, file_to_saveload_detailed,
     };
 }
 

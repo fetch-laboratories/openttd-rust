@@ -2176,7 +2176,7 @@ pub(crate) fn change_tile_owner_object(
     if (r#type == ObjectType::OBJECT_OWNED_LAND || r#type >= ObjectType::NEW_OBJECT_OFFSET)
         && new_owner != Owner::INVALID_OWNER
     {
-        (c.shared.set_tile_owner)(tile.base(), new_owner.base());
+        map.set_tile_owner(tile, new_owner);
         if map.get_water_class(tile) == WaterClass::Canal {
             // SAFETY: `Company::Get(owner)->infrastructure` of live companies.
             unsafe {
@@ -2197,7 +2197,7 @@ pub(crate) fn change_tile_owner_object(
         if new_owner != Owner::INVALID_OWNER && !load(statues).test(new_owner) {
             // Transfer ownership to the new company
             store(statues, *load(statues).set(new_owner));
-            (c.shared.set_tile_owner)(tile.base(), new_owner.base());
+            map.set_tile_owner(tile, new_owner);
         } else {
             do_clear = true;
         }

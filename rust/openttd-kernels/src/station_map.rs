@@ -495,6 +495,12 @@ impl crate::map_func::World<'_> {
         native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
         StationGfx(Self::byte(self.types.m5(t)))
     }
+    /// `SetStationGfx`: set the station graphics of this tile.
+    #[inline]
+    pub(crate) fn set_station_gfx(&self, t: TileIndex, gfx: StationGfx) {
+        native_assert!(self.assertions() => self.kind(t) == TileType::MP_STATION);
+        let _ = self.types.set_m5(t, gfx.0);
+    }
     /// `GetStationIndex`: get `StationID` from a tile.
     #[allow(clippy::inline_always)]
     #[inline(always)]

@@ -173,7 +173,7 @@ uint8_t GetReverseRailTypeTranslation(RailType railtype, const GRFFile *grffile)
  */
 void ConvertRailTypes()
 {
-	openttd_rust_rail_saved_convert(&GetRustSharedServices(), &GetRustRailMapServices(), Map::Size());
+	openttd_rust_rail_saved_convert(&GetRustSharedServices(), Map::Size());
 }
 
 /** Populate railtype label list with current values. */

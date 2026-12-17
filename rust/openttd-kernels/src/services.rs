@@ -312,10 +312,6 @@ pub struct Services {
     pub map_max_x: extern "C" fn() -> u32,
     /// `Map::MaxY()`.
     pub map_max_y: extern "C" fn() -> u32,
-    /// `SetFence(t, side, h)`.
-    pub set_fence: extern "C" fn(u32, crate::direction_type::DiagDirection, u32),
-    /// `SetTileOwner(tile, owner)`.
-    pub set_tile_owner: extern "C" fn(u32, u8),
     /// `SetTropicZone`.
     pub set_tropic_zone: extern "C" fn(u32, u8),
     /// `GetTileMaxZ(tile)`.
@@ -365,16 +361,10 @@ pub struct Services {
     pub road_bits: extern "C" fn(u32, u8, bool) -> u8,
     /// `HasPowerOnRoad(enginetype, tiletype)`.
     pub road_powered: extern "C" fn(u8, u8) -> bool,
-    /// `SetCrossingReservation(tile, b)`.
-    pub set_crossing_reserved: extern "C" fn(u32, bool),
     /// `SetRoadBits(tile, r, rtt)`.
     pub set_road_bits: extern "C" fn(u32, u8, u8),
     /// `SetDisallowedRoadDirections(tile, drd)`.
     pub set_road_directions: extern "C" fn(u32, u8),
-    /// `SetRoadOwner(tile, rtt, o)`.
-    pub set_road_owner: extern "C" fn(u32, u8, u8),
-    /// `SetRoadType(tile, rtt, rt)`.
-    pub set_road_type: extern "C" fn(u32, u8, u8),
     // Stations and waypoints.
     /// `BaseStation::Get(station)`.
     pub base_station: extern "C" fn(u16) -> *mut crate::station::BaseStation,
@@ -853,13 +843,9 @@ crate::abi::layouts! {
         set_depot_exit,
         set_has_signals,
         set_present_signals,
-        set_rail_type,
         set_signal_state,
-        set_signal_states,
         set_signal_type,
-        set_signal_variant,
         set_track_bits,
-        set_track_reservation,
         signal_variant,
     };
     "OpenTTDCommandServices" ["probe"] => crate::services::CommandServices {
@@ -948,8 +934,6 @@ crate::abi::layouts! {
         make_snow,
         map_max_x,
         map_max_y,
-        set_fence,
-        set_tile_owner,
         set_tropic_zone,
         tile_max_z,
         tile_slope,
@@ -974,11 +958,8 @@ crate::abi::layouts! {
         // Road.
         road_bits,
         road_powered,
-        set_crossing_reserved,
         set_road_bits,
         set_road_directions,
-        set_road_owner,
-        set_road_type,
         // Stations and waypoints.
         base_station,
         for_each_station,
@@ -1167,14 +1148,12 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
     }
     extern "C" fn make_snow(_: u32, _: u32) {}
     extern "C" fn play_sound(_: u32, _: u16) {}
-    extern "C" fn set_fence(_: u32, _: crate::direction_type::DiagDirection, _: u32) {}
     extern "C" fn apply_foundation(
         _: crate::slope_type::Foundation,
         slope: crate::slope_type::Slope,
     ) -> FoundationSlope {
         FoundationSlope { z: 0, slope }
     }
-    extern "C" fn set_reserved(_: u32, _: bool) {}
     extern "C" fn set_three(_: u32, _: u8, _: u8) {}
     extern "C" fn two_types(_: u8, _: u8) -> bool {
         false
@@ -1247,8 +1226,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         make_snow,
         map_max_x: word0,
         map_max_y: word0,
-        set_fence,
-        set_tile_owner: zone,
         set_tropic_zone: zone,
         tile_max_z: height,
         tile_slope: byte,
@@ -1273,11 +1250,8 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         // Road.
         road_bits: bits,
         road_powered: two_types,
-        set_crossing_reserved: set_reserved,
         set_road_bits: set_three,
         set_road_directions: zone,
-        set_road_owner: set_three,
-        set_road_type: set_three,
         // Stations and waypoints.
         base_station: crate::test_tables::unreachable1,
         for_each_station,
@@ -1449,20 +1423,12 @@ pub struct RailMapServices {
     pub set_has_signals: extern "C" fn(u32, bool),
     /// `SetPresentSignals(tile, signals)`.
     pub set_present_signals: extern "C" fn(u32, u8),
-    /// `SetRailType(t, r)`.
-    pub set_rail_type: extern "C" fn(u32, u8),
     /// `SetSignalStateByTrackdir(tile, trackdir, state)`.
     pub set_signal_state: extern "C" fn(u32, u8, u8) -> (),
-    /// `SetSignalStates(tile, state)`.
-    pub set_signal_states: extern "C" fn(u32, u8),
     /// `SetSignalType(t, track, s)`.
     pub set_signal_type: extern "C" fn(u32, u8, u8),
-    /// `SetSignalVariant(t, track, v)`.
-    pub set_signal_variant: extern "C" fn(u32, u8, u8),
     /// `SetTrackBits(t, b)`.
     pub set_track_bits: extern "C" fn(u32, u8),
-    /// `SetTrackReservation(t, b)`.
-    pub set_track_reservation: extern "C" fn(u32, u8),
     /// `GetSignalVariant(t, track)`.
     pub signal_variant: extern "C" fn(u32, u8) -> crate::signal_type::SignalVariant,
 }
