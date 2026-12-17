@@ -430,12 +430,14 @@ function ProbeWater(who, b) {
 	Command(who, "bridge-skew", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b, b + 3 + 3 * sx); });
 	Command(who, "bridge-vehicle", function() : (b, sx) { return ApiBridge.BuildBridge(3, 0, b + sx, b + 5 * sx); });
 	Command(who, "bridge-type", function() : (b, sx) { return ApiBridge.BuildBridge(1, 13, b + 1, b + 1 + 5 * sx); });
-	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1, b + 1 + 5 * sx); });
+	/* The bridge's heads lie inside the free block, so the tile beyond each is open land
+	 * before the build; only the two road continuations build and connect the road there. */
+	Record(who, "bridge-road-approach-before", "end-road=" + Num(ApiRoad.IsRoadTile(b + 1 + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b + 1)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 7 * sx, b + 1 + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1, b + 1 + sx)));
+	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1 + sx, b + 1 + 6 * sx); });
+	Record(who, "bridge-road-approach", "end-road=" + Num(ApiRoad.IsRoadTile(b + 1 + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b + 1)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 7 * sx, b + 1 + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1, b + 1 + sx)));
 	Command(who, "bridge-rail", function() : (b, sx) { return ApiBridge.BuildBridge(0, 0, b + 3 + 5 * sx, b + 3); });
-	/* Only the two road continuations build the road beyond each head. */
-	Record(who, "bridge-road-approach", "end-road=" + Num(ApiRoad.IsRoadTile(b + 1 + 6 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b + 1 - sx)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 6 * sx, b + 1 + 5 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 - sx, b + 1)));
 	Command(who, "bridge-water", function() : (b, sx) { return ApiBridge.BuildBridge(2, 0, b + 5, b + 5 + 5 * sx); });
-	Record(who, "bridge-ends", ApiBridge.GetOtherBridgeEnd(b + 1) + " " + ApiBridge.GetOtherBridgeEnd(b + 3) + " " + ApiBridge.GetBridgeType(b + 1));
+	Record(who, "bridge-ends", ApiBridge.GetOtherBridgeEnd(b + 1 + sx) + " " + ApiBridge.GetOtherBridgeEnd(b + 3) + " " + ApiBridge.GetBridgeType(b + 1 + sx));
 	Command(who, "bridge-remove-bare", function() : (b, sx) { return ApiBridge.RemoveBridge(b + 7 + 7 * sx); });
 	Command(who, "bridge-remove", function() : (b) { return ApiBridge.RemoveBridge(b + 3); });
 	local slope = -1;
@@ -503,6 +505,9 @@ function ProbeTownTiles(who) {
 	local text = "";
 	foreach (rt in [0, 1, 2, 61, 62]) text += " " + rt + ":" + ApiRoad.GetMaintenanceCostFactor(rt) + ":" + ApiRoad.GetRoadTramType(rt) + ":" + ApiError.GetLastErrorString();
 	Record(who, "road.maintenance", text);
+	text = "";
+	foreach (rt in [-1, 0, 1, 2, 3, 63, 64, 256]) text += " " + rt + ":" + ApiRail.GetMaintenanceCostFactor(rt) + ":" + ApiError.GetLastErrorString();
+	Record(who, "rail.maintenance", text);
 }
 
 /* The default station BuildNewGRFRailStation builds when no NewGRF answers, on a levelled site. */
