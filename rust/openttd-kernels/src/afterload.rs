@@ -485,7 +485,7 @@ pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
 }
 
 /// `SLV_61`: added the `RoadType`. `old_bridge` is `IsSavegameVersionBefore(SLV_42)`.
-/// Returns `Invalid road tile type` where the original raised it, or null.
+/// Returns `Invalid road tile type` as the error where the original raised it.
 fn road_type_bits(s: &Services, old_bridge: bool) -> Result<(), &'static CStr> {
     let w = World::new(s);
     let m = &w.types;
@@ -999,7 +999,7 @@ pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
 
 /// `SLV_86`: move the river flag and update canals to use the water class, then give locks,
 /// docks and buoys a water class from their neighbours. Returns the `SlErrorCorrupt` message
-/// a lock, dock or buoy reached, or null.
+/// a lock, dock or buoy reached as the error.
 #[allow(
     clippy::cast_possible_truncation,
     reason = "MakeCanal takes Random() as uint8_t random_bits"

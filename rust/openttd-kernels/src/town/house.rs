@@ -48,7 +48,6 @@ use crate::table::strings::{
     STR_ERROR_LOCAL_AUTHORITY_REFUSES_TO_ALLOW_THIS, STR_ERROR_MUST_DEMOLISH_BRIDGE_FIRST,
     STR_ERROR_MUST_FOUND_TOWN_FIRST,
 };
-use crate::tile_map::is_tile_type;
 use crate::tile_type::{TileIndex, TileType};
 use crate::town_type::TownHandle;
 use crate::town_type::{
@@ -344,7 +343,8 @@ impl<'a> House<'a> {
     }
     /// `IsTileType(tile, MP_HOUSE)`.
     fn is_house_tile(&self, tile: TileIndex) -> bool {
-        is_tile_type(self.s, tile, crate::tile_type::TileType::MP_HOUSE)
+        self.world()
+            .is_tile_type(tile, crate::tile_type::TileType::MP_HOUSE)
     }
     /// `tile + TileDiffXY(x, y)`.
     fn tile_diff_xy(&self, tile: TileIndex, x: i32, y: i32) -> TileIndex {
