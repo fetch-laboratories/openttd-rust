@@ -88,6 +88,7 @@ impl RecordedCost {
     }
 }
 
+#[cfg(test)]
 thread_local! {
     static COST_SLOTS: RefCell<Vec<Option<RecordedCost>>> = const { RefCell::new(Vec::new()) };
 }
@@ -335,10 +336,9 @@ mod tests {
         thread_local! {
             static VALUE: Cell<u32> = const { Cell::new(7) };
         }
-        {
-            let _guard = ScopedTls::set(&VALUE, 42);
-            assert_eq!(VALUE.get(), 42);
-        }
+        let guard = ScopedTls::set(&VALUE, 42);
+        assert_eq!(VALUE.get(), 42);
+        drop(guard);
         assert_eq!(VALUE.get(), 7);
         let unwind = std::panic::catch_unwind(|| {
             let _guard = ScopedTls::set(&VALUE, 99);
@@ -432,14 +432,13 @@ mod tests {
             outer.world().kind(TileIndex::from_base(0)),
             crate::tile_type::TileType::MP_WATER
         );
-        {
-            let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
-            inner.set_tile_type(TileIndex::from_base(0), crate::tile_type::TileType::MP_ROAD);
-            assert_eq!(
-                inner.world().kind(TileIndex::from_base(0)),
-                crate::tile_type::TileType::MP_ROAD
-            );
-        }
+        let mut inner = crate::map_func::fixture::TestMap::new(1, 1);
+        inner.set_tile_type(TileIndex::from_base(0), crate::tile_type::TileType::MP_ROAD);
+        assert_eq!(
+            inner.world().kind(TileIndex::from_base(0)),
+            crate::tile_type::TileType::MP_ROAD
+        );
+        drop(inner);
         // Dropping `inner` restored `outer`'s thread-local map fixture allocation.
         assert_eq!(
             outer.world().kind(TileIndex::from_base(0)),

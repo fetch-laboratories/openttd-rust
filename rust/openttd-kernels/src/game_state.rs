@@ -110,28 +110,29 @@ mod tests {
         let first = 11_u32;
         let second = 22_u32;
         assert!(SLOT.exchange(&raw const first).is_null());
-        {
-            let _guard = SLOT.guard(&raw const second);
-            // SAFETY: `second` is live while `_guard` is held.
-            assert_eq!(unsafe { *SLOT.table() }, 22);
-        }
+        let guard = SLOT.guard(&raw const second);
+        // SAFETY: `second` is live while `guard` is held.
+        let value = unsafe { *SLOT.table() };
+        assert_eq!(value, 22);
+        drop(guard);
         // SAFETY: `first` is restored and live.
-        assert_eq!(unsafe { *SLOT.table() }, 11);
+        let restored = unsafe { *SLOT.table() };
+        assert_eq!(restored, 11);
         SLOT.exchange(std::ptr::null());
     }
 
     #[test]
     fn ffi_slice_helpers_accept_null_when_empty() {
         // SAFETY: Empty spans accept null pointers without dereferencing them.
-        assert_eq!(unsafe { ffi_slice::<u8>(std::ptr::null(), 0) }, &[]);
+        let empty = unsafe { ffi_slice::<u8>(std::ptr::null(), 0) };
+        assert_eq!(empty, &[]);
         // SAFETY: Empty mutable spans accept null pointers without dereferencing them.
-        assert_eq!(
-            unsafe { ffi_slice_mut::<u8>(std::ptr::null_mut(), 0) },
-            &mut []
-        );
+        let empty_mut = unsafe { ffi_slice_mut::<u8>(std::ptr::null_mut(), 0) };
+        assert_eq!(empty_mut, &mut []);
         let mut data = [1_u16, 2, 3];
-        // SAFETY: `data` is valid for reads and writes of 3 elements.
-        assert_eq!(unsafe { ffi_slice(data.as_ptr(), data.len()) }, &[1, 2, 3]);
+        // SAFETY: `data` is valid for reads of 3 elements.
+        let shared = unsafe { ffi_slice(data.as_ptr(), data.len()) };
+        assert_eq!(shared, &[1, 2, 3]);
         // SAFETY: `data` is exclusively accessible for 3 elements.
         let slice = unsafe { ffi_slice_mut(data.as_mut_ptr(), data.len()) };
         slice[1] = 9;

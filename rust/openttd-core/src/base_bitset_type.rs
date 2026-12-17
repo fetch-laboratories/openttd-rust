@@ -239,8 +239,9 @@ macro_rules! impl_bitset_ops {
     };
 }
 
-/// Implements `EnumBitSet<Element, Storage>` methods on an existing `#[repr(transparent)]`
-/// tuple struct over `u8`, `u16`, `u32`, or `u64`, routing every bit shift through
+/// Implements `EnumBitSet<Element, Storage>` methods on an existing `#[repr(transparent)]` tuple struct.
+///
+/// Supports `u8`, `u16`, `u32`, and `u64` storage and routes every bit shift through
 /// [`crate::base_bitset_type`]'s 64-bit wrapping shifts so out-of-width enum values never
 /// trigger release-mode shift-overflow aborts.
 ///
