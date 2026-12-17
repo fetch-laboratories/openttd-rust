@@ -60,5 +60,9 @@ void OPENTTD_RUST_CALL openttd_rust_script_tile_list_add_rectangle(const OpenTTD
 void OPENTTD_RUST_CALL openttd_rust_script_tile_list_add_tile(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_script_tile_list_remove_rectangle(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t, uint32_t);
 void OPENTTD_RUST_CALL openttd_rust_script_tile_list_remove_tile(const OpenTTDScriptHostServices *, OpenTTDScriptList *, uint32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_tile_cargo_acceptance(const OpenTTDScriptHostServices *, uint32_t, uint8_t, int64_t, int64_t, int64_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_tile_cargo_production(const OpenTTDScriptHostServices *, uint32_t, uint8_t, int64_t, int64_t, int64_t);
+uint16_t OPENTTD_RUST_CALL openttd_rust_script_tile_town_authority(const OpenTTDScriptHostServices *, uint32_t);
+uint16_t OPENTTD_RUST_CALL openttd_rust_script_tile_closest_town(const OpenTTDScriptHostServices *, uint32_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_TILE_FFI_H */

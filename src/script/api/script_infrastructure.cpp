@@ -9,118 +9,37 @@
 
 #include "../../stdafx.h"
 #include "script_infrastructure.hpp"
-#include "../../company_base.h"
-#include "../../rail.h"
-#include "../../road_func.h"
-#include "../../water.h"
-#include "../../station_func.h"
+#include "../../rust/script_infrastructure_ffi.h"
 
 #include "../../safeguards.h"
 
 
 /* static */ SQInteger ScriptInfrastructure::GetRailPieceCount(ScriptCompany::CompanyID company, ScriptRail::RailType railtype)
 {
-	company = ScriptCompany::ResolveCompanyID(company);
-	if (company == ScriptCompany::COMPANY_INVALID || (::RailType)railtype >= RAILTYPE_END) return 0;
-
-	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->infrastructure.rail[railtype];
+	return openttd_rust_script_infrastructure_rail_piece_count(&GetRustScriptHostServices(), company, railtype);
 }
 
 /* static */ SQInteger ScriptInfrastructure::GetRoadPieceCount(ScriptCompany::CompanyID company, ScriptRoad::RoadType roadtype)
 {
-	company = ScriptCompany::ResolveCompanyID(company);
-	if (company == ScriptCompany::COMPANY_INVALID || (::RoadType)roadtype >= ROADTYPE_END) return 0;
-
-	return ::Company::Get(ScriptCompany::FromScriptCompanyID(company))->infrastructure.road[roadtype];
+	return openttd_rust_script_infrastructure_road_piece_count(&GetRustScriptHostServices(), company, roadtype);
 }
 
 /* static */ SQInteger ScriptInfrastructure::GetInfrastructurePieceCount(ScriptCompany::CompanyID company, Infrastructure infra_type)
 {
-	company = ScriptCompany::ResolveCompanyID(company);
-	if (company == ScriptCompany::COMPANY_INVALID) return 0;
-
-	const ::Company *c = ::Company::Get(ScriptCompany::FromScriptCompanyID(company));
-	switch (infra_type) {
-		case INFRASTRUCTURE_RAIL:
-			return c->infrastructure.GetRailTotal();
-
-		case INFRASTRUCTURE_SIGNALS:
-			return c->infrastructure.signal;
-
-		case INFRASTRUCTURE_ROAD:
-			return c->infrastructure.GetRoadTotal() + c->infrastructure.GetTramTotal();
-
-		case INFRASTRUCTURE_CANAL:
-			return c->infrastructure.water;
-
-		case INFRASTRUCTURE_STATION:
-			return c->infrastructure.station;
-
-		case INFRASTRUCTURE_AIRPORT:
-			return c->infrastructure.airport;
-
-		default:
-			return 0;
-	}
+	return openttd_rust_script_infrastructure_piece_count(&GetRustScriptHostServices(), company, infra_type);
 }
 
 /* static */ Money ScriptInfrastructure::GetMonthlyRailCosts(ScriptCompany::CompanyID company, ScriptRail::RailType railtype)
 {
-	company = ScriptCompany::ResolveCompanyID(company);
-	if (company == ScriptCompany::COMPANY_INVALID || (::RailType)railtype >= RAILTYPE_END || !_settings_game.economy.infrastructure_maintenance) return 0;
-
-	const ::Company *c = ::Company::Get(ScriptCompany::FromScriptCompanyID(company));
-	return ::RailMaintenanceCost((::RailType)railtype, c->infrastructure.rail[railtype], c->infrastructure.GetRailTotal());
+	return openttd_rust_script_infrastructure_monthly_rail_costs(&GetRustScriptHostServices(), company, railtype);
 }
 
 /* static */ Money ScriptInfrastructure::GetMonthlyRoadCosts(ScriptCompany::CompanyID company, ScriptRoad::RoadType roadtype)
 {
-	company = ScriptCompany::ResolveCompanyID(company);
-	if (company == ScriptCompany::COMPANY_INVALID || (::RoadType)roadtype >= ROADTYPE_END || !_settings_game.economy.infrastructure_maintenance) return 0;
-
-	const ::Company *c = ::Company::Get(ScriptCompany::FromScriptCompanyID(company));
-	return ::RoadMaintenanceCost((::RoadType)roadtype, c->infrastructure.road[roadtype], RoadTypeIsRoad((::RoadType)roadtype) ? c->infrastructure.GetRoadTotal() : c->infrastructure.GetTramTotal());
+	return openttd_rust_script_infrastructure_monthly_road_costs(&GetRustScriptHostServices(), company, roadtype);
 }
 
 /* static */ Money ScriptInfrastructure::GetMonthlyInfrastructureCosts(ScriptCompany::CompanyID company, Infrastructure infra_type)
 {
-	company = ScriptCompany::ResolveCompanyID(company);
-	if (company == ScriptCompany::COMPANY_INVALID || !_settings_game.economy.infrastructure_maintenance) return 0;
-
-	const ::Company *c = ::Company::Get(ScriptCompany::FromScriptCompanyID(company));
-	switch (infra_type) {
-		case INFRASTRUCTURE_RAIL: {
-			Money cost;
-			uint32_t rail_total = c->infrastructure.GetRailTotal();
-			for (::RailType rt = ::RAILTYPE_BEGIN; rt != ::RAILTYPE_END; rt++) {
-				cost += RailMaintenanceCost(rt, c->infrastructure.rail[rt], rail_total);
-			}
-			return cost;
-		}
-
-		case INFRASTRUCTURE_SIGNALS:
-			return SignalMaintenanceCost(c->infrastructure.signal);
-
-		case INFRASTRUCTURE_ROAD: {
-			Money cost;
-			uint32_t road_total = c->infrastructure.GetRoadTotal();
-			uint32_t tram_total = c->infrastructure.GetTramTotal();
-			for (::RoadType rt = ::ROADTYPE_BEGIN; rt != ::ROADTYPE_END; rt++) {
-				cost += RoadMaintenanceCost(rt, c->infrastructure.road[rt], RoadTypeIsRoad(rt) ? road_total : tram_total);
-			}
-			return cost;
-		}
-
-		case INFRASTRUCTURE_CANAL:
-			return CanalMaintenanceCost(c->infrastructure.water);
-
-		case INFRASTRUCTURE_STATION:
-			return StationMaintenanceCost(c->infrastructure.station);
-
-		case INFRASTRUCTURE_AIRPORT:
-			return AirportMaintenanceCost(c->index);
-
-		default:
-			return 0;
-	}
+	return openttd_rust_script_infrastructure_monthly_costs(&GetRustScriptHostServices(), company, infra_type);
 }

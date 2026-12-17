@@ -86,6 +86,11 @@ pub(crate) fn game_road_type(road_type: RoadType) -> GameRoadType {
     GameRoadType::from_underlying(road_type.0 as u8)
 }
 
+/// The script `RoadType`'s integer, where the original uses it as an index.
+pub(crate) fn road_type_index(road_type: RoadType) -> i32 {
+    road_type.0
+}
+
 /// `ScriptRoad::IsRoadTile`: checks whether the given tile is actually a tile with road that
 /// can be used to traverse a tile. This excludes road depots and 'normal' road stations, but
 /// includes drive through stations.
@@ -1206,6 +1211,33 @@ pub(crate) fn get_max_speed(shared: &crate::services::Services, road_type: RoadT
     ))
 }
 
+/// `ScriptRoad::GetRoadTramType`: get the `RoadTramType` of the given `RoadType`.
+pub(crate) fn get_road_tram_type(roadtype: RoadType) -> RoadTramTypes {
+    RoadTramTypes(
+        1 << u8::from(
+            crate::road::availability::get_road_tram_type(game_road_type(roadtype)).to_underlying(),
+        ),
+    )
+}
+
+/// `ScriptRoad::GetMaintenanceCostFactor`: get the maintenance cost factor of a road type.
+pub(crate) fn get_maintenance_cost_factor(
+    shared: &crate::services::Services,
+    roadtype: RoadType,
+) -> i64 {
+    if !is_road_type_available(shared, roadtype) {
+        return 0;
+    }
+
+    i64::from(
+        crate::road::get_road_type_info(
+            crate::type_availability::services(shared),
+            game_road_type(roadtype),
+        )
+        .maintenance_multiplier(),
+    )
+}
+
 // The exports below are the native `ScriptRoad` facade's shims: each builds the entry's
 // `World` and calls the body. `script_road.hpp` and `script_road.cpp` pass tiles and script
 // enums as their base integers and read the results back the same way; the script `RoadType`
@@ -1565,4 +1597,21 @@ pub extern "C" fn openttd_rust_script_road_build_cost(
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_script_road_max_speed(s: &Services, road_type: RoadType) -> i64 {
     get_max_speed(s.command.shared, road_type)
+}
+
+/// `ScriptRoad::GetRoadTramType`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_road_tram_type(roadtype: RoadType) -> u32 {
+    u32::from(get_road_tram_type(roadtype).to_underlying())
+}
+
+/// `ScriptRoad::GetMaintenanceCostFactor`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_road_maintenance_cost_factor(
+    s: &Services,
+    roadtype: RoadType,
+) -> i64 {
+    get_maintenance_cost_factor(s.command.shared, roadtype)
 }

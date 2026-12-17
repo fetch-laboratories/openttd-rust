@@ -9,11 +9,7 @@
 
 #include "../../stdafx.h"
 #include "script_tile.hpp"
-#include "script_map.hpp"
 #include "script_town.hpp"
-#include "../../station_func.h"
-#include "../../town.h"
-#include "../../tree_map.h"
 #include "../../landscape_cmd.h"
 #include "../../terraform_cmd.h"
 #include "../../tree_cmd.h"
@@ -22,18 +18,12 @@
 
 /* static */ SQInteger ScriptTile::GetCargoAcceptance(TileIndex tile, CargoType cargo_type, SQInteger width, SQInteger height, SQInteger radius)
 {
-	if (!::IsValidTile(tile) || width <= 0 || height <= 0 || radius < 0 || !ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	CargoArray acceptance = ::GetAcceptanceAroundTiles(tile, width, height, _settings_game.station.modified_catchment ? radius : (int)CA_UNMODIFIED);
-	return acceptance[cargo_type];
+	return openttd_rust_script_tile_cargo_acceptance(&GetRustScriptHostServices(), tile.base(), cargo_type, width, height, radius);
 }
 
 /* static */ SQInteger ScriptTile::GetCargoProduction(TileIndex tile, CargoType cargo_type, SQInteger width, SQInteger height, SQInteger radius)
 {
-	if (!::IsValidTile(tile) || width <= 0 || height <= 0 || radius < 0 || !ScriptCargo::IsValidCargo(cargo_type)) return -1;
-
-	CargoArray produced = ::GetProductionAroundTiles(tile, width, height, _settings_game.station.modified_catchment ? radius : (int)CA_UNMODIFIED);
-	return produced[cargo_type];
+	return openttd_rust_script_tile_cargo_production(&GetRustScriptHostServices(), tile.base(), cargo_type, width, height, radius);
 }
 
 /* static */ bool ScriptTile::RaiseTile(TileIndex tile, Slope slope)
@@ -73,20 +63,10 @@
 
 /* static */ TownID ScriptTile::GetTownAuthority(TileIndex tile)
 {
-	if (!::IsValidTile(tile)) return TownID::Invalid();
-
-	Town *town = ::ClosestTownFromTile(tile, _settings_game.economy.dist_local_authority);
-	if (town == nullptr) return TownID::Invalid();
-
-	return town->index;
+	return TownID{openttd_rust_script_tile_town_authority(&GetRustScriptHostServices(), tile.base())};
 }
 
 /* static */ TownID ScriptTile::GetClosestTown(TileIndex tile)
 {
-	if (!::IsValidTile(tile)) return TownID::Invalid();
-
-	Town *town = ::ClosestTownFromTile(tile, UINT_MAX);
-	if (town == nullptr) return TownID::Invalid();
-
-	return town->index;
+	return TownID{openttd_rust_script_tile_closest_town(&GetRustScriptHostServices(), tile.base())};
 }

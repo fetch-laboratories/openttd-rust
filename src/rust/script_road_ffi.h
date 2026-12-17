@@ -47,5 +47,7 @@ uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road(OpenTTDScriptComm
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_full(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_depot(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t);
 uint8_t OPENTTD_RUST_CALL openttd_rust_script_road_remove_road_station(OpenTTDScriptCommandPlan *, const OpenTTDScriptHostServices *, uint32_t);
+uint32_t OPENTTD_RUST_CALL openttd_rust_script_road_road_tram_type(int32_t);
+int64_t OPENTTD_RUST_CALL openttd_rust_script_road_maintenance_cost_factor(const OpenTTDScriptHostServices *, int32_t);
 }
 #endif /* OPENTTD_RUST_SCRIPT_ROAD_FFI_H */

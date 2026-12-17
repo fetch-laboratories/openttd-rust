@@ -92,12 +92,10 @@
 
 /* static */ ScriptRoad::RoadTramTypes ScriptRoad::GetRoadTramType(RoadType roadtype)
 {
-	return (RoadTramTypes)(1 << ::GetRoadTramType((::RoadType)roadtype));
+	return static_cast<RoadTramTypes>(openttd_rust_script_road_road_tram_type(roadtype));
 }
 
 /* static */ SQInteger ScriptRoad::GetMaintenanceCostFactor(RoadType roadtype)
 {
-	if (!ScriptRoad::IsRoadTypeAvailable(roadtype)) return 0;
-
-	return GetRoadTypeInfo((::RoadType)roadtype)->maintenance_multiplier;
+	return openttd_rust_script_road_maintenance_cost_factor(&GetRustScriptHostServices(), roadtype);
 }

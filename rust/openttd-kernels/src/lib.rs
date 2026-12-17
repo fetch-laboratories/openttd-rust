@@ -244,6 +244,7 @@ pub mod script_goal;
 mod script_host;
 mod script_industrytype;
 mod script_info;
+mod script_infrastructure;
 mod script_list;
 mod script_map;
 mod script_marine;

@@ -17,6 +17,7 @@
 //! The script enums cross as the bits of their C++ value (`uint32_t`) and truncate where the
 //! original casts to the in-game `uint8_t` enum.
 
+use crate::cargo_type::CargoType;
 use crate::company_type::Owner;
 use crate::direction_type::DiagDirection;
 use crate::economy_type::Price;
@@ -25,6 +26,7 @@ use crate::map_func::World;
 use crate::map_type::LevelMode;
 use crate::road_map::RoadTileType;
 use crate::road_type::{RoadTramType, RoadType};
+use crate::script_cargo::is_valid_cargo;
 use crate::script_company::{self, CompanyID};
 use crate::script_error::{
     enforce_company_mode_valid, enforce_deity_or_company_mode_valid, enforce_precondition,
@@ -33,7 +35,10 @@ use crate::script_host::{self, Services};
 use crate::script_map;
 use crate::script_object::CommandPlan;
 use crate::slope_type::Slope as GameSlope;
+use crate::station::{Ctx, acceptance_around_tiles, production_around_tiles};
+use crate::station_type::CA_UNMODIFIED;
 use crate::tile_type::{TileIndex, TileType};
+use crate::town_type::{TownHandle, TownID};
 use crate::track_type::TrackdirBits;
 use crate::tree_map::TreeGround;
 use crate::tree_map::TreeType;
@@ -655,6 +660,118 @@ pub(crate) fn get_build_cost(shared: &crate::services::Services, build_type: Bui
     }
 }
 
+/// `ScriptTile::GetCargoAcceptance`: check how much cargo this tile accepts.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetCargoAcceptance passes SQInteger extents to GetAcceptanceAroundTiles' int parameters"
+)]
+pub(crate) fn get_cargo_acceptance(
+    w: &World<'_>,
+    tile: TileIndex,
+    cargo_type: CargoType,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    if !w.is_valid_tile(tile)
+        || width <= 0
+        || height <= 0
+        || radius < 0
+        || !is_valid_cargo(cargo_type)
+    {
+        return -1;
+    }
+
+    let c = Ctx::from_shared(w.shared);
+    let acceptance = acceptance_around_tiles(
+        tile,
+        width as i32,
+        height as i32,
+        if (c.c.modified_catchment)() {
+            radius as i32
+        } else {
+            CA_UNMODIFIED as i32
+        },
+        std::ptr::null_mut(),
+        &c,
+    );
+    i64::from(acceptance[usize::from(cargo_type.base())])
+}
+
+/// `ScriptTile::GetCargoProduction`: checks how many producers in the radius produces this
+/// cargo.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "GetCargoProduction passes SQInteger extents to GetProductionAroundTiles' int parameters"
+)]
+pub(crate) fn get_cargo_production(
+    w: &World<'_>,
+    tile: TileIndex,
+    cargo_type: CargoType,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    if !w.is_valid_tile(tile)
+        || width <= 0
+        || height <= 0
+        || radius < 0
+        || !is_valid_cargo(cargo_type)
+    {
+        return -1;
+    }
+
+    let c = Ctx::from_shared(w.shared);
+    let produced = production_around_tiles(
+        tile,
+        width as i32,
+        height as i32,
+        if (c.c.modified_catchment)() {
+            radius as i32
+        } else {
+            CA_UNMODIFIED as i32
+        },
+        &c,
+    );
+    i64::from(produced[usize::from(cargo_type.base())])
+}
+
+/// `t->index` of a town `ClosestTownFromTile` returned, or `TownID::Invalid()`.
+#[allow(unsafe_code, reason = "the process-lifetime station command table")]
+fn town_index(shared: &crate::services::Services, town: *const TownHandle) -> TownID {
+    if town.is_null() {
+        return TownID::Invalid;
+    }
+
+    // SAFETY: The station command table and its authority table live for the process.
+    let authority = unsafe { &*(*(shared.station_commands)()).authority };
+    authority.index(town)
+}
+
+/// `ScriptTile::GetTownAuthority`: find out which town has the local authority of a tile.
+pub(crate) fn get_town_authority(w: &World<'_>, tile: TileIndex) -> TownID {
+    if !w.is_valid_tile(tile) {
+        return TownID::Invalid;
+    }
+
+    let town = crate::town::spatial::closest_town_from_tile(
+        w.shared,
+        tile,
+        u32::from(crate::town::authority_distance(w.shared)),
+    );
+    town_index(w.shared, town)
+}
+
+/// `ScriptTile::GetClosestTown`: find the town that is closest to a tile.
+pub(crate) fn get_closest_town(w: &World<'_>, tile: TileIndex) -> TownID {
+    if !w.is_valid_tile(tile) {
+        return TownID::Invalid;
+    }
+
+    let town = crate::town::spatial::closest_town_from_tile(w.shared, tile, u32::MAX);
+    town_index(w.shared, town)
+}
+
 // The exports below are the native `ScriptTile` facade's shims: each builds the entry's
 // `World` and calls the body. `script_tile.hpp` passes tiles and script enums as their base
 // integers, which their wrappers keep, and reads the enums back the same way.
@@ -936,4 +1053,60 @@ pub extern "C" fn openttd_rust_script_tile_plant_tree_rectangle(
         height,
         plan,
     ))
+}
+
+/// `ScriptTile::GetCargoAcceptance`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_cargo_acceptance(
+    s: &Services,
+    tile: TileIndex,
+    cargo_type: u8,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    get_cargo_acceptance(
+        &script_host::world(s),
+        tile,
+        CargoType::from_base(cargo_type),
+        width,
+        height,
+        radius,
+    )
+}
+
+/// `ScriptTile::GetCargoProduction`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_cargo_production(
+    s: &Services,
+    tile: TileIndex,
+    cargo_type: u8,
+    width: i64,
+    height: i64,
+    radius: i64,
+) -> i64 {
+    get_cargo_production(
+        &script_host::world(s),
+        tile,
+        CargoType::from_base(cargo_type),
+        width,
+        height,
+        radius,
+    )
+}
+
+/// `ScriptTile::GetTownAuthority`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_town_authority(s: &Services, tile: TileIndex) -> u16 {
+    get_town_authority(&script_host::world(s), tile).base()
+}
+
+/// `ScriptTile::GetClosestTown`.
+#[allow(unsafe_code, reason = "the native facade's export")]
+#[unsafe(no_mangle)]
+pub extern "C" fn openttd_rust_script_tile_closest_town(s: &Services, tile: TileIndex) -> u16 {
+    get_closest_town(&script_host::world(s), tile).base()
 }

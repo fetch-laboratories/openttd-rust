@@ -213,14 +213,24 @@ pub(crate) fn get_current_rail_type() -> RailType {
     RailType(i32::from(script_host::get_rail_type().to_underlying()))
 }
 
-/// `(::RailType)GetCurrentRailType()`: the current `RailType` as the command's argument.
+/// `(::RailType)rail_type`: the script `RailType` as the game's.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "the script wrappers' (::RailType)GetCurrentRailType()"
+    reason = "the script API's (::RailType) casts of the script RailType"
 )]
+pub(crate) fn game_rail_type(rail_type: RailType) -> GameRailType {
+    GameRailType::from_underlying(rail_type.0 as u8)
+}
+
+/// `(::RailType)GetCurrentRailType()`: the current `RailType` as the command's argument.
 pub(crate) fn current_rail_type() -> GameRailType {
-    GameRailType::from_underlying(get_current_rail_type().0 as u8)
+    game_rail_type(get_current_rail_type())
+}
+
+/// The script `RailType`'s integer, where the original uses it as an index.
+pub(crate) fn rail_type_index(rail_type: RailType) -> i32 {
+    rail_type.0
 }
 
 /// `ScriptRail::SetCurrentRailType`: set the `RailType` for all further `Build*Rail` calls.
@@ -300,11 +310,6 @@ pub(crate) fn get_rail_type(w: &World<'_>, tile: TileIndex) -> RailType {
 
 /// `ScriptRail::ConvertRailType`: convert the tracks on all tiles within a rectangle to
 /// another `RailType`.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "ScriptRail::ConvertRailType's (::RailType)convert_to"
-)]
 pub(crate) fn convert_rail_type(
     w: &World<'_>,
     start_tile: TileIndex,
@@ -328,7 +333,7 @@ pub(crate) fn convert_rail_type(
     plan.write(&CmdConvertRail {
         tile: start_tile,
         area_start: end_tile,
-        totype: GameRailType::from_underlying(convert_to.0 as u8),
+        totype: game_rail_type(convert_to),
         diagonal: false,
     });
     true
