@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR 0057
 may change: user
 ---
 # Work order: cleanup, then readers, then storage

@@ -45,7 +45,7 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | --- | --- |
 | [0001](0001-full-rust-rewrite.md) | The whole game is rewritten in Rust, and the Rust build is the only build |
 | [0002](0002-original-game-is-the-specification.md) | The original game defines correct behaviour; improvements wait |
-| [0003](0003-work-order-cleanup-readers-storage.md) | Work order: cleanup, then readers, then storage |
+| [0003](0003-work-order-cleanup-readers-storage.md) | Work order: cleanup, then readers, then storage (superseded by 0057) |
 | [0004](0004-cleanup-before-porting.md) | Porting stays paused until the cleanup is finished |
 | [0005](0005-plan-only-the-next-phase.md) | Agents plan only the next phase |
 | [0006](0006-bundled-libraries-and-squirrel.md) | Bundled libraries are replaced by Rust libraries where they match; Squirrel is decided later |
@@ -104,3 +104,4 @@ By number and header, with a link to the file, for example [ADR 0049](0049-two-i
 | [0053](0053-a-fathom-takes-no-slot.md) | A fathom agent and the pull request it opens take no implementer slot |
 | [0054](0054-per-pass-counts-run-beside-review.md) | A pass's instruction count runs beside its review, and a rise is explained before merge |
 | [0056](0056-a-re-check-with-findings-gets-one-closure-check.md) | A re-check with findings gets one closure check |
+| [0057](0057-networking-moves-to-phase-5.md) | Work order: cleanup, readers, storage, support, then the interface with networking |
