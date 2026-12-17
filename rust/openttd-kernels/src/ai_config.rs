@@ -172,6 +172,9 @@ pub extern "C" fn openttd_rust_ai_config_swap(a: u8, b: u8) {
 #[allow(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_reset_settings(company: u8) {
+    /* Check for both newgame as current game if we can reload the AIInfo inside
+     *  the AIConfig. If not, remove the AI from the list (which will assign
+     *  a random new AI on reload). */
     // SAFETY: The module's contract; each borrow ends with its slot's reset, which calls
     // only the scanner lookup, `Debug` and a load-data release.
     let game = unsafe { &configs().game.0[usize::from(company)] };
@@ -230,9 +233,10 @@ mod tests {
 
     /// `get_config` with the session in `mode`.
     fn get_in(mode: GameMode, company: u8, source: ScriptSettingSource) -> *mut ScriptConfig {
+        let company = CompanyID::from_base(company);
         let saved = crate::session::game_mode();
         crate::session::set_game_mode(mode);
-        let config = get_config(CompanyID::from_base(company), source);
+        let config = get_config(company, source);
         crate::session::set_game_mode(saved);
         config
     }
