@@ -280,7 +280,8 @@ TEST_CASE("Company economy - session loop posts each competitor through its call
 		Randomizer &state = ScriptObject::GetRandomizer(OWNER_NONE), saved = std::exchange(state, Randomizer{{0x01234567, 0x89ABCDEF}});
 		CHECK(fixture.Run(GM_NORMAL));
 		CHECK(posts == (change_limit ? 1 : 2));
-		CHECK((fixture_trace == std::vector<std::string>{"timeout 24284"} && std::exchange(state, saved).state[0] == 0x225A849F));
+		const Randomizer drawn = std::exchange(state, saved);
+		CHECK((fixture_trace == std::vector<std::string>{"timeout 24284"} && drawn.state[0] == 0x225A849F));
 		CHECK(*openttd_rust_company_tick() == (cursor + 1) % MAX_COMPANIES);
 	}
 }

@@ -296,6 +296,12 @@ def check(
             raise ValueError(
                 f"reference script discovery evidence incomplete: {problems}"
             )
+    if role == "candidate" and evidence is DISCOVERY:
+        stdout = run["stdout"].decode(errors="replace").splitlines()
+        result["problems"] += [
+            f"{mode}: candidate {problem}"
+            for problem in run_problems(run["log"], stdout)
+        ]
     findings = core.findings(result)
     findings[f"{mode}_{role}_script_discovery"] = console
     if (
