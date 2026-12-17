@@ -5,7 +5,11 @@ set per run, observe what no other scenario registers: several scripts of one na
 the refusals of a short name, a missing method, an API version, a setting or its
 labels, the case-insensitive order, the unique list, the developer-only filter, the
 library key, a tar, the console lists with fmt's width, the random pick, and on a
-load the highest version that can load the saved one. The scripts print ``DISC``
+load the highest version that can load the saved one. The configurations show their
+settings strings: a start with a value string the parser must clamp, cut or drop, the
+``[ai_players]`` and ``[game_scripts]`` sections as the run loads and saves them, and a
+rescan with scripts running; on a load, the saved values clamped by the version that
+loads them and a Game Script left running by its rescan. The scripts print ``DISC``
 markers; the console lists go to a console log file in the run folder. The
 ordinary comparator also compares the full logs and exit saves.
 """
@@ -33,11 +37,21 @@ STARTS = [
     "start_ai Tarred",
     # An empty slot gets SelectRandomAI's pick.
     "start_ai",
+    # After the unnamed start, so the random pick's slot stays RANDOM_SLOT.
+    'start_ai Settings "ranged=9,medium=12x,flag=,a_b_c=99999999999,nosuch=3,ranged=-9,tail"',
 ]
+# With the AIs started: the configurations find their scripts again, and the new-game
+# configurations are written to the run's openttd.cfg.
+AFTER_STARTS = ["rescan_ai", "saveconfig"]
+CONFIG_SECTIONS = ("ai_players", "game_scripts")
+GUI = {"ai_developer_tools": "false", "show_date_in_logs": "false"}
 SETTINGS = {
+    # The first AI takes slot 0 of the new game; the second is not found and takes none.
+    "ai_players": {"Settings": "ranged=3,medium=50,nosuch=1", "NoSuchAI": "ranged=1"},
     "game_scripts": {"DevGS": ""},
-    "gui": {"ai_developer_tools": "false", "show_date_in_logs": "false"},
+    "gui": GUI,
 }
+RELOAD_SETTINGS = {"game_scripts": {"ReloadGS": "level=7"}, "gui": GUI}
 # The reload's input is saved once both AIs have printed their start.
 RELOAD_INPUT_TICKS = 200
 
@@ -50,6 +64,7 @@ class Evidence:
     console: tuple[str, ...]
     absent_console: tuple[str, ...]
     console_order: tuple[str, ...]
+    config: tuple[str, ...] = ()
 
 
 DISCOVERY = Evidence(
@@ -76,6 +91,11 @@ DISCOVERY = Evidence(
         "unknown setting property 'colour'",
         "Trying to add labels for non-defined setting 'nothing'",
         "The GameScript by the name 'DevGS' was no longer found",
+        "The AI by the name 'NoSuchAI' was no longer found, and removed from the list.",
+        "[8] [P] DISC setting flag=0",
+        "[8] [P] DISC setting ranged=-5",
+        "[8] [P] DISC setting medium=12",
+        "[8] [P] DISC setting a_b_c=0",
     ),
     console=(
         "List of AIs:",
@@ -103,9 +123,25 @@ DISCOVERY = Evidence(
     # Case-insensitive order: "beta" sorts between "alpha" and "NotRandom", which plain bytes
     # put after both, whichever spelling of "alpha" registered.
     console_order=("     alpha (v1)", "      beta (v1)", " NotRandom (v1)"),
+    # `saveconfig`'s new-game configurations: the loaded values in name order, and an
+    # unconfigured slot.
+    config=(
+        "[ai_players]",
+        "Settings = medium=50,ranged=3",
+        "none = ",
+        "[game_scripts]",
+    ),
 )
 RELOAD = Evidence(
-    log=("DISC reload v3", "A random other AI will be loaded in its place."),
+    log=(
+        "DISC reload v3",
+        "A random other AI will be loaded in its place.",
+        # Saved as 60 and 70 by version 2; version 3 clamps them as it loads them.
+        "DISC reload ingame=50",
+        "DISC reload fixed=40",
+        # `rescan_game` after the load found the running script in both slots.
+        "DISC reloadgs level=7",
+    ),
     console=(),
     absent_console=(),
     console_order=(),
@@ -138,7 +174,8 @@ def scenarios(soak: bool) -> list[Scenario]:
         "discovery_sets": ["after"],
         # Two 32-day snapshots follow the load.
         "ticks": 5000,
-        "console": ["unpause"],
+        "console": ["rescan_game", "unpause"],
+        "settings": RELOAD_SETTINGS,
     }
     return [base, reload]
 
@@ -177,7 +214,9 @@ def install(scenario: dict[str, Any], run_dir: Path) -> None:
                     tar.addfile(entry, data)
         shutil.rmtree(tarred)
     if scenario["script_discovery"] == "run":
-        (run_dir / SCRIPT).write_text(console_script(run_dir, [*STARTS, "unpause"]))
+        (run_dir / SCRIPT).write_text(
+            console_script(run_dir, [*STARTS, *AFTER_STARTS, "unpause"])
+        )
 
 
 def game_args(scenario: dict[str, Any]) -> list[str]:
@@ -203,7 +242,7 @@ def prepare(
         "script_discovery": "setup",
         "discovery_sets": ["before"],
         "ticks": RELOAD_INPUT_TICKS,
-        "console": ["start_ai Reload", "start_ai Gone", "unpause"],
+        "console": ["start_ai Reload ingame=60,fixed=70", "start_ai Gone", "unpause"],
     }
     run = core.run_game(
         setup,
@@ -230,9 +269,26 @@ def console_lines(run_dir: Path) -> list[str]:
     return [line for line in lines if not line.startswith("Console log ")]
 
 
-def missing(evidence: Evidence, log: list[str], console: list[str]) -> list[str]:
+def config_lines(run_dir: Path) -> list[str]:
+    """The script sections of the run's openttd.cfg, as `saveconfig` wrote them."""
+    path = run_dir / "openttd.cfg"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    kept: list[str] = []
+    keep = False
+    for line in lines:
+        if line.startswith("["):
+            keep = line.strip("[]") in CONFIG_SECTIONS
+        if keep and line:
+            kept.append(line)
+    return kept
+
+
+def missing(
+    evidence: Evidence, log: list[str], console: list[str], config: list[str]
+) -> list[str]:
     """The markers the run does not show, and those it shows that it must not."""
     problems = [f"log: {m}" for m in evidence.log if not any(m in line for line in log)]
+    problems += [f"openttd.cfg: {m}" for m in evidence.config if m not in config]
     problems += [f"console: {m}" for m in evidence.console if m not in console]
     problems += [
         f"unexpected console: {m}"
@@ -304,8 +360,9 @@ def check(
     run["log"] = [line.replace(folder, "<run>") for line in run["log"]]
     console = console_lines(Path(run["dir"]))
     evidence = DISCOVERY if scenario["script_discovery"] == "run" else RELOAD
+    config = config_lines(Path(run["dir"])) if evidence is DISCOVERY else []
     if role == "reference":
-        problems = missing(evidence, run["log"], console)
+        problems = missing(evidence, run["log"], console, config)
         if evidence is DISCOVERY:
             stdout = run["stdout"].decode(errors="replace").splitlines()
             problems += run_problems(run["log"], stdout)
@@ -321,8 +378,9 @@ def check(
         ]
     findings = core.findings(result)
     findings[f"{mode}_{role}_script_discovery"] = console
-    if (
-        role == "candidate"
-        and console != findings[f"{mode}_reference_script_discovery"]
-    ):
-        result["problems"].append(f"{mode}: script discovery console lists differ")
+    findings[f"{mode}_{role}_script_config"] = config
+    if role == "candidate":
+        if console != findings[f"{mode}_reference_script_discovery"]:
+            result["problems"].append(f"{mode}: script discovery console lists differ")
+        if config != findings[f"{mode}_reference_script_config"]:
+            result["problems"].append(f"{mode}: saved script configurations differ")
