@@ -968,7 +968,7 @@ pub(crate) fn production_around_tiles(
         if world.is_tile_type(tile, TileType::MP_INDUSTRY) {
             flat_insert(&mut industries, world.get_industry_index(tile));
         }
-        crate::tile_cmd::add_produced_cargo(&world, tile, &mut produced, c);
+        crate::tile_cmd::add_produced_cargo(world, tile, &mut produced, c);
     }
     // Loop over the seen industries. They produce cargo for
     // anything that is within 'rad' of any one of their tiles.
@@ -1014,11 +1014,11 @@ pub(crate) fn acceptance_around_tiles(
         // Ignore industry if it has a neutral station.
         if !(c.s.station_serve_neutral)()
             && world.is_tile_type(tile, TileType::MP_INDUSTRY)
-            && !(c.c.industry_neutral)(c.industry_by_tile(&world, tile)).is_null()
+            && !(c.c.industry_neutral)(c.industry_by_tile(world, tile)).is_null()
         {
             continue;
         }
-        crate::tile_cmd::add_accepted_cargo(&world, tile, &mut acceptance, always_accepted, c);
+        crate::tile_cmd::add_accepted_cargo(world, tile, &mut acceptance, always_accepted, c);
     }
     acceptance
 }
