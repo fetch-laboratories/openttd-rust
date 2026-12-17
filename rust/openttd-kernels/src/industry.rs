@@ -1576,6 +1576,11 @@ fn get_industry_game_play_probability(it: IndustryType, s: &Services) -> (u16, u
 fn build_fields(builder: *mut Builder) -> *mut BuilderFields {
     unsafe { ptr::addr_of_mut!((*builder).fields) }
 }
+/// `&_industry_builder.daily_counter`, which the economy chunk saves as
+/// `industry_daily_change_counter`.
+pub(crate) fn daily_counter(builder: *mut Builder) -> *mut u32 {
+    unsafe { ptr::addr_of_mut!((*build_fields(builder)).daily_counter) }
+}
 /// `IndustryBuildData::builddata[it]`.
 fn builddata(b: *mut BuilderFields, it: IndustryType) -> *mut BuildFields {
     unsafe { ptr::addr_of_mut!((*b).builddata[usize::from(it.base())]) }
@@ -2516,16 +2521,6 @@ pub(crate) fn industry_production_callback(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_industry_build_type_reset(fields: *mut BuildFields) {
     unsafe { (*fields).reset() };
-}
-/// # Safety
-/// As `startup_industry_daily_changes`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_industry_daily_start(
-    builder: *mut Builder,
-    map_bits: u32,
-    init_counter: u8,
-) {
-    unsafe { startup_industry_daily_changes(builder, map_bits, init_counter != 0) };
 }
 /// `StartupIndustryDailyChanges`: initialize the variables that will maintain the daily
 /// industry change system. `init_counter` specifies if the counter is required to be

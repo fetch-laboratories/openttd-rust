@@ -363,6 +363,102 @@ pub(super) fn ref_vector(
     save_load(services, helper, vector, conv, SaveLoadType::SL_REF)
 }
 
+/// `Vec<T>`'s operations, for the vectors of a Rust table, whose elements are integers.
+/// `vector` addresses a live `Vec<T>` that no other borrow reaches while the codec works on
+/// it.
+#[allow(
+    unsafe_code,
+    reason = "the vector a Rust table addresses, reached through its address"
+)]
+mod rust_vector {
+    use super::Vector;
+    use std::ffi::c_void;
+
+    extern "C" fn clear<T>(vector: *mut c_void) {
+        // SAFETY: The module's contract.
+        unsafe { (*vector.cast::<Vec<T>>()).clear() }
+    }
+
+    extern "C" fn data<T>(vector: *mut c_void) -> *mut c_void {
+        // SAFETY: The module's contract.
+        unsafe { (*vector.cast::<Vec<T>>()).as_mut_ptr().cast() }
+    }
+
+    extern "C" fn emplace_back<T: Default>(vector: *mut c_void, item: *mut *mut c_void) -> bool {
+        // SAFETY: The module's contract; `item` is the caller's output slot.
+        unsafe {
+            let vector = &mut *vector.cast::<Vec<T>>();
+            vector.push(T::default());
+            *item = vector.as_mut_ptr().add(vector.len() - 1).cast();
+        }
+        true
+    }
+
+    extern "C" fn reserve<T>(vector: *mut c_void, length: usize) -> bool {
+        // SAFETY: The module's contract.
+        let vector = unsafe { &mut *vector.cast::<Vec<T>>() };
+        vector.reserve(length.saturating_sub(vector.len()));
+        true
+    }
+
+    extern "C" fn size<T>(vector: *const c_void) -> usize {
+        // SAFETY: The module's contract.
+        unsafe { (*vector.cast::<Vec<T>>()).len() }
+    }
+
+    /// The operations of `Vec<T>`.
+    pub(super) const fn of<T: Default>() -> Vector {
+        Vector {
+            clear: clear::<T>,
+            data: data::<T>,
+            element_size: size_of::<T>(),
+            emplace_back: emplace_back::<T>,
+            reserve: reserve::<T>,
+            size: size::<T>,
+        }
+    }
+}
+
+/// The `Vec`s of a Rust table, one per integer memory type.
+static RUST_VECTOR_I8: Vector = rust_vector::of::<i8>();
+static RUST_VECTOR_U8: Vector = rust_vector::of::<u8>();
+static RUST_VECTOR_I16: Vector = rust_vector::of::<i16>();
+static RUST_VECTOR_U16: Vector = rust_vector::of::<u16>();
+static RUST_VECTOR_I32: Vector = rust_vector::of::<i32>();
+static RUST_VECTOR_U32: Vector = rust_vector::of::<u32>();
+static RUST_VECTOR_I64: Vector = rust_vector::of::<i64>();
+static RUST_VECTOR_U64: Vector = rust_vector::of::<u64>();
+
+/// The `Vec` of the integer memory type of `conv` for a Rust table, or none for another
+/// type: a Rust table holds no string vector.
+fn rust_integer_vector(conv: VarType) -> Option<&'static Vector> {
+    Some(match mem_type(conv) {
+        VarTypes::SLE_VAR_I8 => &RUST_VECTOR_I8,
+        VarTypes::SLE_VAR_U8 => &RUST_VECTOR_U8,
+        VarTypes::SLE_VAR_I16 => &RUST_VECTOR_I16,
+        VarTypes::SLE_VAR_U16 => &RUST_VECTOR_U16,
+        VarTypes::SLE_VAR_I32 => &RUST_VECTOR_I32,
+        VarTypes::SLE_VAR_U32 => &RUST_VECTOR_U32,
+        VarTypes::SLE_VAR_I64 => &RUST_VECTOR_I64,
+        VarTypes::SLE_VAR_U64 => &RUST_VECTOR_U64,
+        _ => return None,
+    })
+}
+
+/// The vector of the integer memory type of `conv`: a native `std::vector` for a native
+/// table, a `Vec` for a Rust one.
+fn table_integer_vector(
+    services: &OpenTTDSaveLoadServices,
+    conv: VarType,
+    rust: bool,
+) -> Option<&Vector> {
+    if rust {
+        rust_integer_vector(conv)
+    } else {
+        integer_vector(containers(services), conv)
+    }
+}
+
 /// The `std::vector` of the integer memory type of `conv`, or none for another type.
 fn integer_vector(containers: &Containers, conv: VarType) -> Option<&Vector> {
     Some(match mem_type(conv) {
@@ -383,8 +479,9 @@ pub(super) fn calc_vector_len(
     services: &OpenTTDSaveLoadServices,
     vector: *mut c_void,
     conv: VarType,
+    rust: bool,
 ) -> Result<usize, OpenTTDRustSaveLoadStatus> {
-    match integer_vector(containers(services), conv) {
+    match table_integer_vector(services, conv, rust) {
         Some(helper) => calc_len(
             services,
             Storage::Vector(helper),
@@ -404,9 +501,9 @@ pub(super) fn vector(
     services: &OpenTTDSaveLoadServices,
     vector: *mut c_void,
     conv: VarType,
+    rust: bool,
 ) -> Status {
-    let containers = containers(services);
-    if let Some(helper) = integer_vector(containers, conv) {
+    if let Some(helper) = table_integer_vector(services, conv, rust) {
         return save_load(
             services,
             Storage::Vector(helper),
@@ -416,7 +513,7 @@ pub(super) fn vector(
         );
     }
     match mem_type(conv) {
-        VarTypes::SLE_VAR_STR => {
+        VarTypes::SLE_VAR_STR if !rust => {
             // Strings are a length-prefixed field type in the savegame table format, these
             // may not be directly stored in another length-prefixed container type. This is
             // permitted for load-related actions, because invalid fields of this type are
@@ -424,7 +521,7 @@ pub(super) fn vector(
             native_assert!(action() != SaveLoadAction::SLA_SAVE);
             save_load(
                 services,
-                Storage::Vector(&containers.vector_string),
+                Storage::Vector(&containers(services).vector_string),
                 vector,
                 conv,
                 SaveLoadType::SL_STDSTR,

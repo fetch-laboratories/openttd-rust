@@ -117,7 +117,7 @@ static const SaveLoad _date_check_desc[] = {
 /* Save load date related variables as well as persistent tick counters
  * XXX: currently some unrelated stuff is just put here */
 struct DATEChunkHandler : ChunkHandler {
-	DATEChunkHandler() : ChunkHandler('DATE', CH_TABLE) {}
+	DATEChunkHandler() : ChunkHandler('DATE', CH_TABLE, true) {}
 
 	void Save() const override
 	{

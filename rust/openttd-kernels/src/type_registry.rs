@@ -1270,7 +1270,17 @@ pub extern "C" fn openttd_rust_road_reverse(rt: u8, file: Handle) -> u8 {
     get_reverse_road_type_translation(RoadType::from_underlying(rt), grf_file(file))
 }
 
-/// Shim for `ConvertRailTypes`.
+/// `AfterLoadLabelMaps` (`labelmaps_sl.cpp`): perform rail type and road type conversion if
+/// necessary.
+pub(crate) fn after_load_label_maps(shared: &Shared, map: &RailMapServices, count: u32) {
+    convert_rail_types(shared, map, count);
+    convert_road_types(shared, count);
+
+    set_current_rail_type_label_list();
+    set_current_road_type_label_list();
+}
+
+/// [`after_load_label_maps`], for the native callers in `afterload.cpp`.
 ///
 /// # Safety
 /// The tables are the caller's process-lifetime tables, and the map is in place.
@@ -1279,30 +1289,17 @@ pub extern "C" fn openttd_rust_road_reverse(rt: u8, file: Handle) -> u8 {
     reason = "export and the caller's process-lifetime tables"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_rail_saved_convert(
+pub unsafe extern "C" fn openttd_rust_after_load_label_maps(
     shared: *const Shared,
     map: *const RailMapServices,
     count: u32,
 ) {
     // SAFETY: The caller passes the process-lifetime tables.
-    convert_rail_types(unsafe { &*shared }, unsafe { &*map }, count);
-}
-
-/// Shim for `ConvertRoadTypes`.
-///
-/// # Safety
-/// The tables are the caller's process-lifetime tables, and the map is in place.
-#[allow(unsafe_code, reason = "export and the caller's process-lifetime table")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_road_saved_convert(shared: *const Shared, count: u32) {
-    // SAFETY: The caller passes the process-lifetime table.
-    convert_road_types(unsafe { &*shared }, count);
+    after_load_label_maps(unsafe { &*shared }, unsafe { &*map }, count);
 }
 
 /// `_railtype_list.reserve(RAILTYPE_END)`, of the `RAIL` chunk's `Load`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_saved_reserve() {
+pub(crate) fn reserve_rail_type_label_list() {
     with_registry(|r| {
         r.railtype_list
             .reserve(usize::from(RailType::RAILTYPE_END.to_underlying()));
@@ -1310,15 +1307,8 @@ pub extern "C" fn openttd_rust_rail_saved_reserve() {
 }
 
 /// `_railtype_list.push_back(lo)`, of the `RAIL` chunk's `Load`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_saved_append(label: u32, subtype: u8) {
-    with_registry(|r| {
-        r.railtype_list.push(LabelObject {
-            label: RailTypeLabel::from_base(label),
-            subtype,
-        });
-    });
+pub(crate) fn push_rail_type_label(lo: LabelObject<RailTypeLabel>) {
+    with_registry(|r| r.railtype_list.push(lo));
 }
 
 /// Shim for `ClearRailTypeLabelList`.
@@ -1328,17 +1318,8 @@ pub extern "C" fn openttd_rust_rail_saved_clear() {
     clear_rail_type_label_list();
 }
 
-/// Shim for `SetCurrentRailTypeLabelList`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_rail_saved_current() {
-    set_current_rail_type_label_list();
-}
-
 /// `_roadtype_list.reserve(ROADTYPE_END)`, of the `ROTT` chunk's `Load`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_saved_reserve() {
+pub(crate) fn reserve_road_type_label_list() {
     with_registry(|r| {
         r.roadtype_list
             .reserve(usize::from(RoadType::ROADTYPE_END.to_underlying()));
@@ -1346,15 +1327,8 @@ pub extern "C" fn openttd_rust_road_saved_reserve() {
 }
 
 /// `_roadtype_list.push_back(lo)`, of the `ROTT` chunk's `Load`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_saved_append(label: u32, subtype: u8) {
-    with_registry(|r| {
-        r.roadtype_list.push(LabelObject {
-            label: RoadTypeLabel::from_base(label),
-            subtype,
-        });
-    });
+pub(crate) fn push_road_type_label(lo: LabelObject<RoadTypeLabel>) {
+    with_registry(|r| r.roadtype_list.push(lo));
 }
 
 /// Shim for `ClearRoadTypeLabelList`.
@@ -1362,13 +1336,6 @@ pub extern "C" fn openttd_rust_road_saved_append(label: u32, subtype: u8) {
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_road_saved_clear() {
     clear_road_type_label_list();
-}
-
-/// Shim for `SetCurrentRoadTypeLabelList`.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_road_saved_current() {
-    set_current_road_type_label_list();
 }
 
 crate::abi::layouts! {

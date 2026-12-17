@@ -12,21 +12,6 @@
 
 #include "../saveload.h"
 
-/** Original field order for _economy_desc. */
-const SaveLoadCompat _economy_sl_compat[] = {
-	SLC_NULL(4, SL_MIN_VERSION, SLV_65),
-	SLC_NULL(8, SLV_65, SLV_144),
-	SLC_VAR("old_max_loan_unround"),
-	SLC_VAR("old_max_loan_unround_fract"),
-	SLC_VAR("inflation_prices"),
-	SLC_VAR("inflation_payment"),
-	SLC_VAR("fluct"),
-	SLC_VAR("interest_rate"),
-	SLC_VAR("infl_amount"),
-	SLC_VAR("infl_amount_pr"),
-	SLC_VAR("industry_daily_change_counter"),
-};
-
 /** Original field order for _cargopayment_desc. */
 const SaveLoadCompat _cargopayment_sl_compat[] = {
 	SLC_VAR("front"),

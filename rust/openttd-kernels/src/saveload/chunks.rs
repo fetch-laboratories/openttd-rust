@@ -1,20 +1,27 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 //! Chunk traversal from `saveload.cpp`: `SlLoadChunk`, `SlLoadCheckChunk`, `SlSaveChunk`,
 //! `SlSaveChunks`, `SlFindChunkHandler`, `SlLoadChunks`, `SlLoadCheckChunks`,
-//! `SlFixPointers` and `SlNullPointers`.
+//! `SlFixPointers` and `SlNullPointers`, the default `ChunkHandler::LoadCheck`, and the
+//! registry they walk.
 //!
-//! The registry is the native `ChunkHandlers()` list, flattened once into [`Chunk`] records
-//! that are never changed afterwards. Each `ChunkHandler` virtual runs in a named native
-//! frame; no codec state is borrowed across it, since a handler reenters the codec and
-//! `SlError` reenters [`null_pointers`].
+//! The registry is [`CHUNK_HANDLERS`], every chunk in the original's order: a Rust handler,
+//! or the ID of a native one. The native handlers are the records `ChunkHandlers()` fills,
+//! which live unchanged for the process; each native entry is resolved to its record once,
+//! when the registry is first used, as the original builds its vector once. A native entry
+//! with no record is left out of every walk, and a record with no entry is found by no
+//! lookup; `src/tests/session.cpp` holds the two to one another. Each native
+//! `ChunkHandler` virtual runs in a named native frame; no codec state is borrowed across
+//! it, since a handler reenters the codec and `SlError` reenters [`null_pointers`]. A Rust
+//! handler runs in no native frame and returns the codec's status.
 
 use super::{
     ChunkType, NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction,
-    SaveLoadVersion, Status, action, corrupt, iterate_array, native, not_reached, read_byte,
-    read_size, read_uint16, read_uint32, set_version, shared, write_byte, write_simple_gamma,
-    write_uint32,
+    SaveLoadVersion, Status, action, block_mode, corrupt, header, iterate_array, native,
+    not_reached, read_byte, read_size, read_uint16, read_uint32, set_version, shared, skip_array,
+    skip_bytes, write_byte, write_simple_gamma, write_uint32,
 };
 use crate::debug::{Char, debug};
+use crate::game_state::GameState;
 use crate::services_assert::native_assert;
 use std::fmt;
 
@@ -24,7 +31,8 @@ pub struct ChunkHandler {
     _private: [u8; 0],
 }
 
-/// One registered chunk handler: `ChunkHandler::id`, `ChunkHandler::type` and the handler.
+/// One registered native chunk handler: `ChunkHandler::id`, `ChunkHandler::type`, whether it
+/// overrides `LoadCheck`, and the handler.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Chunk {
@@ -32,13 +40,293 @@ pub struct Chunk {
     pub id: u32,
     /// Type of the chunk.
     pub r#type: ChunkType,
+    /// The handler overrides `ChunkHandler::LoadCheck`.
+    pub load_check: bool,
     /// The native handler.
     pub handler: *const ChunkHandler,
 }
 
 crate::abi::layouts! {
     fn abi_layout;
-    "OpenTTDSaveLoadChunk" ["probe"] => Chunk { id, r#type => type, handler };
+    "OpenTTDSaveLoadChunk" ["probe"] => Chunk { id, r#type => type, load_check, handler };
+}
+
+/// A chunk handler written in Rust: `ChunkHandler` and its virtuals.
+pub(super) trait RustChunkHandler: Sync {
+    /// Unique ID (4 letters).
+    fn id(&self) -> u32;
+
+    /// Type of the chunk.
+    fn r#type(&self) -> ChunkType;
+
+    /// Save the chunk. Must be overridden, unless Chunk type is `CH_READONLY`.
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        not_reached(services)
+    }
+
+    /// Load the chunk.
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status;
+
+    /// Fix the pointers. Pointers are saved using the index of the pointed object. On load,
+    /// pointers are filled with indices and need to be fixed to point to the real object.
+    /// Must be overridden if the chunk saves any pointer.
+    fn fix_pointers(&self, _services: &OpenTTDSaveLoadServices) -> Status {
+        Ok(())
+    }
+
+    /// Load the chunk for game preview. Default implementation just skips the data; `len` is
+    /// the number of bytes to skip.
+    fn load_check(&self, services: &OpenTTDSaveLoadServices, len: usize) -> Status {
+        default_load_check(services, len)
+    }
+}
+
+/// The default `ChunkHandler::LoadCheck`: skip the chunk's data.
+pub(super) fn default_load_check(services: &OpenTTDSaveLoadServices, len: usize) -> Status {
+    match block_mode() {
+        ChunkType::CH_TABLE | ChunkType::CH_SPARSE_TABLE => {
+            header::skip_table_header(services)?;
+            skip_array(services)
+        }
+        ChunkType::CH_ARRAY | ChunkType::CH_SPARSE_ARRAY => skip_array(services),
+        ChunkType::CH_RIFF => skip_bytes(services, len),
+        _ => not_reached(services),
+    }
+}
+
+/// An entry of the registry.
+enum Entry {
+    /// A handler written in Rust.
+    Rust(&'static dyn RustChunkHandler),
+    /// The ID of a native handler, one of the records `ChunkHandlers()` fills.
+    Native(u32),
+}
+
+/// A native entry for the four letters of `id`.
+const fn native_entry(id: &[u8; 4]) -> Entry {
+    Entry::Native(u32::from_be_bytes(*id))
+}
+
+/// The number of registered chunks.
+const CHUNK_COUNT: usize = 71;
+
+/// List of all chunks in a savegame: the original's tables in order, and within each table
+/// its chunks in order.
+static CHUNK_HANDLERS: [Entry; CHUNK_COUNT] = [
+    // _gamelog_chunk_handlers
+    native_entry(b"GLOG"),
+    // _map_chunk_handlers
+    native_entry(b"MAPS"),
+    native_entry(b"MAPT"),
+    native_entry(b"MAPH"),
+    native_entry(b"MAPO"),
+    native_entry(b"MAP2"),
+    native_entry(b"M3LO"),
+    native_entry(b"M3HI"),
+    native_entry(b"MAP5"),
+    native_entry(b"MAPE"),
+    native_entry(b"MAP7"),
+    native_entry(b"MAP8"),
+    // _misc_chunk_handlers
+    native_entry(b"DATE"),
+    native_entry(b"VIEW"),
+    // _name_chunk_handlers
+    Entry::Rust(&super::strings_sl::NAME),
+    // _cheat_chunk_handlers
+    native_entry(b"CHTS"),
+    // _setting_chunk_handlers
+    native_entry(b"OPTS"),
+    native_entry(b"PATS"),
+    // _veh_chunk_handlers
+    native_entry(b"VEHS"),
+    // _waypoint_chunk_handlers
+    native_entry(b"CHKP"),
+    // _depot_chunk_handlers
+    native_entry(b"DEPT"),
+    // _order_chunk_handlers
+    native_entry(b"BKOR"),
+    native_entry(b"ORDR"),
+    native_entry(b"ORDL"),
+    // _industry_chunk_handlers
+    native_entry(b"INDY"),
+    Entry::Rust(&super::industry_sl::IIDS),
+    Entry::Rust(&super::industry_sl::TIDS),
+    native_entry(b"IBLD"),
+    native_entry(b"ITBL"),
+    // _economy_chunk_handlers
+    native_entry(b"CAPY"),
+    Entry::Rust(&super::economy_sl::PRIC),
+    Entry::Rust(&super::economy_sl::CAPR),
+    Entry::Rust(&super::economy_sl::ECMY),
+    // _subsidy_chunk_handlers
+    native_entry(b"SUBS"),
+    // _cargomonitor_chunk_handlers
+    Entry::Rust(&super::cargomonitor_sl::CMDL),
+    Entry::Rust(&super::cargomonitor_sl::CMPU),
+    // _goal_chunk_handlers
+    native_entry(b"GOAL"),
+    // _story_page_chunk_handlers
+    native_entry(b"STPE"),
+    native_entry(b"STPA"),
+    // _league_chunk_handlers
+    native_entry(b"LEAE"),
+    native_entry(b"LEAT"),
+    // _engine_chunk_handlers
+    native_entry(b"EIDS"),
+    native_entry(b"ENGN"),
+    native_entry(b"ENGS"),
+    // _town_chunk_handlers
+    Entry::Rust(&super::town_sl::HIDS),
+    native_entry(b"CITY"),
+    // _sign_chunk_handlers
+    native_entry(b"SIGN"),
+    // _station_chunk_handlers
+    native_entry(b"STNS"),
+    native_entry(b"STNN"),
+    native_entry(b"ROAD"),
+    // _company_chunk_handlers
+    native_entry(b"PLYR"),
+    // _ai_chunk_handlers
+    native_entry(b"AIPL"),
+    // _game_chunk_handlers
+    native_entry(b"GSTR"),
+    native_entry(b"GSDT"),
+    // _animated_tile_chunk_handlers
+    Entry::Rust(&super::animated_tile_sl::ANIT),
+    // _newgrf_chunk_handlers
+    native_entry(b"NGRF"),
+    // _group_chunk_handlers
+    native_entry(b"GRPS"),
+    // _cargopacket_chunk_handlers
+    native_entry(b"CAPA"),
+    // _autoreplace_chunk_handlers
+    native_entry(b"ERNW"),
+    // _labelmaps_chunk_handlers
+    Entry::Rust(&super::labelmaps_sl::RAIL),
+    Entry::Rust(&super::labelmaps_sl::ROTT),
+    // _linkgraph_chunk_handlers
+    native_entry(b"LGRP"),
+    native_entry(b"LGRJ"),
+    native_entry(b"LGRS"),
+    // _airport_chunk_handlers
+    Entry::Rust(&super::airport_sl::ATID),
+    Entry::Rust(&super::airport_sl::APID),
+    // _object_chunk_handlers
+    Entry::Rust(&super::object_sl::OBID),
+    native_entry(b"OBJS"),
+    // _persistent_storage_chunk_handlers
+    native_entry(b"PSAC"),
+    // _water_region_chunk_handlers
+    Entry::Rust(&super::water_regions_sl::WRGN),
+    // _randomizer_chunk_handlers
+    native_entry(b"SRND"),
+];
+
+/// No record for a native entry.
+const UNRESOLVED: u16 = u16::MAX;
+
+/// The index of each native entry's record, set when the registry is first used.
+static RESOLVED: GameState<Option<[u16; CHUNK_COUNT]>> = GameState::new(None);
+
+/// A registered chunk handler.
+#[derive(Clone, Copy)]
+pub(super) enum Registered<'a> {
+    Rust(&'static dyn RustChunkHandler),
+    Native(&'a Chunk),
+}
+
+impl Registered<'_> {
+    /// `ChunkHandler::id`.
+    fn id(self) -> u32 {
+        match self {
+            Self::Rust(handler) => handler.id(),
+            Self::Native(chunk) => chunk.id,
+        }
+    }
+
+    /// `ChunkHandler::type`.
+    fn r#type(self) -> ChunkType {
+        match self {
+            Self::Rust(handler) => handler.r#type(),
+            Self::Native(chunk) => chunk.r#type,
+        }
+    }
+
+    /// `ChunkHandler::Load`.
+    fn load(self, services: &OpenTTDSaveLoadServices) -> Status {
+        match self {
+            Self::Rust(handler) => handler.load(services),
+            Self::Native(chunk) => native((services.chunk_load)(chunk.handler)),
+        }
+    }
+
+    /// `ChunkHandler::LoadCheck(len)`: a native handler's override in its frame, else the
+    /// default.
+    fn load_check(self, services: &OpenTTDSaveLoadServices, len: usize) -> Status {
+        match self {
+            Self::Rust(handler) => handler.load_check(services, len),
+            Self::Native(chunk) if chunk.load_check => {
+                native((services.chunk_load_check)(chunk.handler, len))
+            }
+            Self::Native(_) => default_load_check(services, len),
+        }
+    }
+
+    /// `ChunkHandler::Save`.
+    fn save(self, services: &OpenTTDSaveLoadServices) -> Status {
+        match self {
+            Self::Rust(handler) => handler.save(services),
+            Self::Native(chunk) => native((services.chunk_save)(chunk.handler)),
+        }
+    }
+
+    /// `ChunkHandler::FixPointers`.
+    fn fix_pointers(self, services: &OpenTTDSaveLoadServices) -> Status {
+        match self {
+            Self::Rust(handler) => handler.fix_pointers(services),
+            Self::Native(chunk) => native((services.chunk_fix_pointers)(chunk.handler)),
+        }
+    }
+}
+
+/// The index of each native entry's record in `records`.
+fn resolve(records: &[Chunk]) -> [u16; CHUNK_COUNT] {
+    let mut resolved = [UNRESOLVED; CHUNK_COUNT];
+    for (slot, entry) in resolved.iter_mut().zip(&CHUNK_HANDLERS) {
+        if let Entry::Native(id) = *entry
+            && let Some(index) = records.iter().position(|record| record.id == id)
+        {
+            *slot = index as u16;
+        }
+    }
+    resolved
+}
+
+/// The registered chunk handlers in order, over the native `records`.
+#[allow(
+    unsafe_code,
+    reason = "the process-wide resolution, set once under the codec's serialization"
+)]
+pub(super) fn registry(records: &[Chunk]) -> impl Iterator<Item = Registered<'_>> {
+    // SAFETY: Save, load and their error paths are serialized, and the borrow ends here.
+    let resolved = *unsafe { &mut *RESOLVED.get() }.get_or_insert_with(|| resolve(records));
+    CHUNK_HANDLERS
+        .iter()
+        .zip(resolved)
+        .filter_map(move |(entry, index)| match *entry {
+            Entry::Rust(handler) => Some(Registered::Rust(handler)),
+            Entry::Native(_) if index == UNRESOLVED => None,
+            Entry::Native(_) => Some(Registered::Native(&records[usize::from(index)])),
+        })
+}
+
+/// The ID of the registry's entry `index` and whether it is native; ID 0 past its end.
+pub(super) fn entry(index: usize) -> (u32, bool) {
+    match CHUNK_HANDLERS.get(index) {
+        Some(Entry::Rust(handler)) => (handler.id(), false),
+        Some(Entry::Native(id)) => (*id, true),
+        None => (0, false),
+    }
 }
 
 /// `ChunkHandler::GetName`: the four letters of a chunk ID, each converted to `char`.
@@ -87,11 +375,11 @@ fn begin_load(
 }
 
 /// A `CH_RIFF` chunk ends at the length its header gives.
-fn check_riff(chunk: &Chunk, len: usize, start_pos: usize) -> Status {
+fn check_riff(chunk: Registered<'_>, len: usize, start_pos: usize) -> Status {
     if read_size() != start_pos.wrapping_add(len) {
         return Err(corrupt(crate::debug::format(format_args!(
             "Invalid chunk size in RIFF in {} - expected {}, got {}",
-            Name(chunk.id),
+            Name(chunk.id()),
             len,
             read_size().wrapping_sub(start_pos)
         ))));
@@ -116,23 +404,23 @@ fn check_table_header() -> Status {
 }
 
 /// `SlLoadChunk`: load a chunk of data (eg vehicles, stations, etc.).
-pub(super) fn load_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> Status {
+pub(super) fn load_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'_>) -> Status {
     let m = read_byte(services)?;
     match begin_load(services, m)? {
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {
             shared(|s| s.array_index = 0);
-            native((services.chunk_load)(chunk.handler))?;
+            chunk.load(services)?;
             check_array_end()?;
         }
         ChunkType::CH_SPARSE_TABLE | ChunkType::CH_SPARSE_ARRAY => {
-            native((services.chunk_load)(chunk.handler))?;
+            chunk.load(services)?;
             check_array_end()?;
         }
         ChunkType::CH_RIFF => {
             let len = riff_length(services, m)?;
             shared(|s| s.obj_len = len);
             let start_pos = read_size();
-            native((services.chunk_load)(chunk.handler))?;
+            chunk.load(services)?;
             check_riff(chunk, len, start_pos)?;
         }
         _ => return Err(corrupt("Invalid chunk type")),
@@ -142,21 +430,21 @@ pub(super) fn load_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> S
 }
 
 /// `SlLoadCheckChunk`: load a chunk of data for checking savegames.
-fn load_check_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> Status {
+fn load_check_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'_>) -> Status {
     let m = read_byte(services)?;
     match begin_load(services, m)? {
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {
             shared(|s| s.array_index = 0);
-            native((services.chunk_load_check)(chunk.handler, 0))?;
+            chunk.load_check(services, 0)?;
         }
         ChunkType::CH_SPARSE_TABLE | ChunkType::CH_SPARSE_ARRAY => {
-            native((services.chunk_load_check)(chunk.handler, 0))?;
+            chunk.load_check(services, 0)?;
         }
         ChunkType::CH_RIFF => {
             let len = riff_length(services, m)?;
             shared(|s| s.obj_len = len);
             let start_pos = read_size();
-            native((services.chunk_load_check)(chunk.handler, len))?;
+            chunk.load_check(services, len)?;
             check_riff(chunk, len, start_pos)?;
         }
         _ => return Err(corrupt("Invalid chunk type")),
@@ -167,15 +455,15 @@ fn load_check_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> Status
 
 /// `SlSaveChunk`: save a chunk of data (eg. vehicles, stations, etc.). Each chunk is prefixed
 /// by an ID identifying it, followed by data, and terminator where appropriate.
-pub(super) fn save_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> Status {
-    if chunk.r#type == ChunkType::CH_READONLY {
+pub(super) fn save_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'_>) -> Status {
+    if chunk.r#type() == ChunkType::CH_READONLY {
         return Ok(());
     }
 
-    write_uint32(chunk.id);
-    debug!(sl, 2, "Saving chunk {}", Name(chunk.id));
+    write_uint32(chunk.id());
+    debug!(sl, 2, "Saving chunk {}", Name(chunk.id()));
 
-    let block_mode = chunk.r#type;
+    let block_mode = chunk.r#type();
     shared(|s| {
         s.block_mode = block_mode.0;
         s.expect_table_header = block_mode.is_table();
@@ -187,16 +475,16 @@ pub(super) fn save_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> S
     });
 
     match block_mode {
-        ChunkType::CH_RIFF => native((services.chunk_save)(chunk.handler))?,
+        ChunkType::CH_RIFF => chunk.save(services)?,
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {
             shared(|s| s.last_array_index = 0);
             write_byte(block_mode.0);
-            native((services.chunk_save)(chunk.handler))?;
+            chunk.save(services)?;
             write_simple_gamma(0); // Terminate arrays
         }
         ChunkType::CH_SPARSE_TABLE | ChunkType::CH_SPARSE_ARRAY => {
             write_byte(block_mode.0);
-            native((services.chunk_save)(chunk.handler))?;
+            chunk.save(services)?;
             write_simple_gamma(0); // Terminate arrays
         }
         _ => not_reached(services),
@@ -206,8 +494,8 @@ pub(super) fn save_chunk(services: &OpenTTDSaveLoadServices, chunk: &Chunk) -> S
 }
 
 /// `SlSaveChunks`: save all chunks.
-pub(super) fn save_chunks(services: &OpenTTDSaveLoadServices, chunks: &[Chunk]) -> Status {
-    for chunk in chunks {
+pub(super) fn save_chunks(services: &OpenTTDSaveLoadServices, records: &[Chunk]) -> Status {
+    for chunk in registry(records) {
         save_chunk(services, chunk)?;
     }
 
@@ -218,15 +506,15 @@ pub(super) fn save_chunks(services: &OpenTTDSaveLoadServices, chunks: &[Chunk]) 
 
 /// `SlFindChunkHandler`: find the `ChunkHandler` that will be used for processing the found
 /// chunk in the savegame or in memory.
-fn find_chunk_handler(chunks: &[Chunk], id: u32) -> Option<&Chunk> {
-    chunks.iter().find(|chunk| chunk.id == id)
+pub(super) fn find_chunk_handler(records: &[Chunk], id: u32) -> Option<Registered<'_>> {
+    registry(records).find(|chunk| chunk.id() == id)
 }
 
 /// The loop of `SlLoadChunks` and `SlLoadCheckChunks`, loading each chunk with `load`.
 fn load_each(
     services: &OpenTTDSaveLoadServices,
-    chunks: &[Chunk],
-    load: fn(&OpenTTDSaveLoadServices, &Chunk) -> Status,
+    records: &[Chunk],
+    load: fn(&OpenTTDSaveLoadServices, Registered<'_>) -> Status,
 ) -> Status {
     let mut id = read_uint32(services)?;
     while id != 0 {
@@ -240,7 +528,7 @@ fn load_each(
             Char(id as u8)
         );
 
-        let Some(chunk) = find_chunk_handler(chunks, id) else {
+        let Some(chunk) = find_chunk_handler(records, id) else {
             return Err(corrupt("Unknown chunk type"));
         };
         load(services, chunk)?;
@@ -250,22 +538,22 @@ fn load_each(
 }
 
 /// `SlLoadChunks`: load all chunks.
-pub(super) fn load_chunks(services: &OpenTTDSaveLoadServices, chunks: &[Chunk]) -> Status {
-    load_each(services, chunks, load_chunk)
+pub(super) fn load_chunks(services: &OpenTTDSaveLoadServices, records: &[Chunk]) -> Status {
+    load_each(services, records, load_chunk)
 }
 
 /// `SlLoadCheckChunks`: load all chunks for savegame checking.
-pub(super) fn load_check_chunks(services: &OpenTTDSaveLoadServices, chunks: &[Chunk]) -> Status {
-    load_each(services, chunks, load_check_chunk)
+pub(super) fn load_check_chunks(services: &OpenTTDSaveLoadServices, records: &[Chunk]) -> Status {
+    load_each(services, records, load_check_chunk)
 }
 
 /// `SlFixPointers`: fix all pointers (convert index -> pointer).
-pub(super) fn fix_pointers(services: &OpenTTDSaveLoadServices, chunks: &[Chunk]) -> Status {
+pub(super) fn fix_pointers(services: &OpenTTDSaveLoadServices, records: &[Chunk]) -> Status {
     shared(|s| s.action = SaveLoadAction::SLA_PTRS.0);
 
-    for chunk in chunks {
-        debug!(sl, 3, "Fixing pointers for {}", Name(chunk.id));
-        native((services.chunk_fix_pointers)(chunk.handler))?;
+    for chunk in registry(records) {
+        debug!(sl, 3, "Fixing pointers for {}", Name(chunk.id()));
+        chunk.fix_pointers(services)?;
     }
 
     native_assert!(action() == SaveLoadAction::SLA_PTRS);
@@ -273,16 +561,16 @@ pub(super) fn fix_pointers(services: &OpenTTDSaveLoadServices, chunks: &[Chunk])
 }
 
 /// `SlNullPointers`: null all pointers (convert index -> nullptr).
-pub(super) fn null_pointers(services: &OpenTTDSaveLoadServices, chunks: &[Chunk]) -> Status {
+pub(super) fn null_pointers(services: &OpenTTDSaveLoadServices, records: &[Chunk]) -> Status {
     shared(|s| s.action = SaveLoadAction::SLA_NULL.0);
 
     // We don't want any savegame conversion code to run during NULLing; especially those
     // that try to get pointers from other pools.
     set_version(SaveLoadVersion::SAVEGAME_VERSION);
 
-    for chunk in chunks {
-        debug!(sl, 3, "Nulling pointers for {}", Name(chunk.id));
-        native((services.chunk_fix_pointers)(chunk.handler))?;
+    for chunk in registry(records) {
+        debug!(sl, 3, "Nulling pointers for {}", Name(chunk.id()));
+        chunk.fix_pointers(services)?;
     }
 
     native_assert!(action() == SaveLoadAction::SLA_NULL);

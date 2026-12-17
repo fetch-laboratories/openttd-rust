@@ -219,15 +219,6 @@ void SetPriceBaseMultiplier(Price price, int factor)
 	openttd_rust_economy_set_price_multiplier(price, factor);
 }
 
-/**
- * Initialize the variables that will maintain the daily industry change system.
- * @param init_counter specifies if the counter is required to be initialized
- */
-void StartupIndustryDailyChanges(bool init_counter)
-{
-	openttd_rust_industry_daily_start(RustIndustryBuilderState(), Map::LogX() + Map::LogY(), init_counter);
-}
-
 
 /**
  * Resets economy to initial values

@@ -1,0 +1,116 @@
+/* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
+//! `animated_tile_sl.cpp`: code handling saving and loading of animated tiles.
+//!
+//! The table's vector is a staged copy of `_animated_tiles` (`animated_tile.rs`), a local of
+//! the handler that the table addresses. Loading publishes the staged tiles to the queue on
+//! every return, a corrupt one included, so the queue holds what the original's in-place
+//! writes leave before the facade raises the error.
+
+use super::chunks::RustChunkHandler;
+use super::descriptor::{SaveLoad, SaveLoadCompat, slc_var, sle_vector};
+use super::header::{sl_compat_table_header, sl_table_header};
+use super::object::sl_object;
+use super::{
+    ChunkType, OpenTTDSaveLoadServices, SaveLoadVersion, Status, VarType, VarTypes, copy, corrupt,
+    iterate_array, set_array_index, shared, version_before,
+};
+use crate::animated_tile::{animated_tile_indices, publish_animated_tiles};
+
+/// `SLEG_VECTOR("tiles", _animated_tiles, SLE_UINT32)`, over the staged copy.
+static ANIMATED_TILE_DESC: [SaveLoad; 1] = [sle_vector(b"tiles", 0, VarTypes::SLE_UINT32)];
+
+/// Original field order for `_animated_tile_desc`.
+static ANIMATED_TILE_SL_COMPAT: [SaveLoadCompat; 1] = [slc_var(b"tiles")];
+
+/// The `ANIT` chunk.
+pub(super) struct AnitChunkHandler;
+
+/// The chunk of the animated tiles.
+pub(super) static ANIT: AnitChunkHandler = AnitChunkHandler;
+
+/// `ANITChunkHandler::Load` over the staged `animated_tiles`.
+fn load_tiles(services: &OpenTTDSaveLoadServices, animated_tiles: &mut Vec<u32>) -> Status {
+    /* Before version 80 we did NOT have a variable length animated tile table */
+    if version_before(SaveLoadVersion::SLV_80) {
+        /* In pre version 6, we has 16bit per tile, now we have 32bit per tile, convert it ;) */
+        let mut anim_list = [0u32; 256];
+        let conv = if version_before(SaveLoadVersion::SLV_6) {
+            VarTypes::SLE_FILE_U16.or(VarTypes::SLE_VAR_U32)
+        } else {
+            VarTypes::SLE_UINT32
+        };
+        // SAFETY: `anim_list` holds 256 values of the memory type of `conv`.
+        unsafe {
+            copy(
+                services,
+                anim_list.as_mut_ptr().cast(),
+                256,
+                VarType::from(conv),
+            )
+        }?;
+
+        for tile in anim_list {
+            if tile == 0 {
+                break;
+            }
+            animated_tiles.push(tile);
+        }
+        return Ok(());
+    }
+
+    if version_before(SaveLoadVersion::SLV_RIFF_TO_ARRAY) {
+        let count = shared(|s| s.obj_len) / size_of::<u32>();
+        animated_tiles.clear();
+        animated_tiles.resize(animated_tiles.len() + count, 0);
+        // SAFETY: `animated_tiles` holds `count` values of the memory type of `SLE_UINT32`.
+        return unsafe {
+            copy(
+                services,
+                animated_tiles.as_mut_ptr().cast(),
+                count,
+                VarType::from(VarTypes::SLE_UINT32),
+            )
+        };
+    }
+
+    let slt = sl_compat_table_header(services, &ANIMATED_TILE_DESC, &ANIMATED_TILE_SL_COMPAT)?;
+
+    if iterate_array(services)? == -1 {
+        return Ok(());
+    }
+    sl_object(services, (&raw mut *animated_tiles).cast(), &slt)?;
+    if iterate_array(services)? != -1 {
+        return Err(corrupt("Too many ANIT entries"));
+    }
+    Ok(())
+}
+
+impl RustChunkHandler for AnitChunkHandler {
+    fn id(&self) -> u32 {
+        u32::from_be_bytes(*b"ANIT")
+    }
+
+    fn r#type(&self) -> ChunkType {
+        ChunkType::CH_TABLE
+    }
+
+    fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let mut animated_tiles = animated_tile_indices();
+
+        sl_table_header(services, &ANIMATED_TILE_DESC)?;
+
+        set_array_index(0);
+        sl_object(
+            services,
+            (&raw mut animated_tiles).cast(),
+            &ANIMATED_TILE_DESC,
+        )
+    }
+
+    fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+        let mut animated_tiles = animated_tile_indices();
+        let result = load_tiles(services, &mut animated_tiles);
+        publish_animated_tiles(&animated_tiles);
+        result
+    }
+}

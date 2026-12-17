@@ -21,19 +21,21 @@
 	_sl.read_filter = std::move(filter);
 	openttd_rust_saveload_reader_open(_sl.read_filter.get());
 }
-/* The reference's static chunk helpers, over the Rust codec's registry records. */
-[[maybe_unused]] static const OpenTTDSaveLoadChunk *SlFindChunkHandler(uint32_t id)
+/* The reference's static chunk helpers, over the Rust codec's registry, which finds a chunk by its ID. */
+[[maybe_unused]] static const uint32_t *SlFindChunkHandler(uint32_t id)
 {
-	for (const OpenTTDSaveLoadChunk &ch : ChunkHandlers()) if (ch.id == id) return &ch;
-	return nullptr;
+	static std::set<uint32_t> ids;
+	return &*ids.insert(id).first;
 }
-[[maybe_unused]] static void SlLoadChunk(const OpenTTDSaveLoadChunk &ch)
+[[maybe_unused]] static void SlLoadChunk(uint32_t id)
 {
-	SlRaise(openttd_rust_saveload_load_chunk(&_sl_services, &ch));
+	std::span<const OpenTTDSaveLoadChunk> chunks = ChunkHandlers();
+	SlRaise(openttd_rust_saveload_load_chunk(&_sl_services, chunks.data(), chunks.size(), id));
 }
-[[maybe_unused]] static void SlSaveChunk(const OpenTTDSaveLoadChunk &ch)
+[[maybe_unused]] static void SlSaveChunk(uint32_t id)
 {
-	SlRaise(openttd_rust_saveload_save_chunk(&_sl_services, &ch));
+	std::span<const OpenTTDSaveLoadChunk> chunks = ChunkHandlers();
+	SlRaise(openttd_rust_saveload_save_chunk(&_sl_services, chunks.data(), chunks.size(), id));
 }
 #endif
 #endif /* SAVELOAD_CODEC_CONSOLE_HPP */
