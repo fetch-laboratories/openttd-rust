@@ -66,6 +66,7 @@
 #include "../bridge.h"
 #include "../road_func.h"
 #include "../road_internal.h"
+#include "../spriteloader/sprite_file_type.hpp"
 #include "../pbs.h"
 #include "../train.h"
 #include "../linkgraph/linkgraph_type.h"
@@ -681,6 +682,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
 	.add_string_for_mapping = [](uint32_t source, StringID *target) noexcept { AddStringForMapping(GRFStringID{source}, target); },
+	.allocate_sound = [](uint32_t num) noexcept { return AllocateSound(num); },
 	.badge_set_grf_file = [](Badge *badge, const GRFFile *grffile) noexcept { badge->grf_prop.SetGRFFile(grffile); },
 	.badge_set_local_id = [](Badge *badge, uint16_t local_id) noexcept { badge->grf_prop.local_id = local_id; },
 	.badge_set_name = [](Badge *badge, StringID name) noexcept { badge->name = name; },
@@ -691,6 +693,8 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.get_badge_variable_result = [](const GRFFile *grffile, const BadgeID *badges, size_t count, uint32_t parameter) noexcept { return GetBadgeVariableResult(*grffile, std::span{badges, count}, parameter); },
 	.get_company_info = RustCompanyInfo,
 	.get_error_message_from_location_callback_result = [](OpenTTDCommandCost *out, uint16_t cb_res, const int32_t *textstack, size_t textstack_len, const GRFFile *grffile, StringID default_error) noexcept { *reinterpret_cast<CommandCost *>(out) = GetErrorMessageFromLocationCallbackResult(cb_res, {textstack, textstack_len}, grffile, default_error); },
+	.get_num_sounds = []() noexcept { return GetNumSounds(); },
+	.get_sound = [](uint16_t sound_id) noexcept { return GetSound(sound_id); },
 	.grf_boolean_callback = OpenTTDConvertBooleanCallback,
 	.grf_cargo_map = RustGRFCargoMap,
 	.grf_file_airportspec_clear = [](GRFFile *file) noexcept { file->airportspec.clear(); },
@@ -723,6 +727,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_housespec_size = [](const GRFFile *file) noexcept { return file->housespec.size(); },
 	.grf_file_id = RustGRFFileID,
 	.grf_file_name = RustGRFFileName,
+	.grf_file_num_sounds = [](const GRFFile *file) noexcept { return file->num_sounds; },
 	.grf_file_objectspec_get = [](const GRFFile *file, size_t id) noexcept { return file->objectspec[id].get(); },
 	.grf_file_objectspec_size = [](const GRFFile *file) noexcept { return file->objectspec.size(); },
 	.grf_file_param_resize = [](GRFFile *file, size_t size) noexcept { file->param.resize(size); },
@@ -740,9 +745,12 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_file_set_cargo_map = [](GRFFile *file, uint8_t cargo, uint8_t value) noexcept { file->cargo_map[cargo] = value; },
 	.grf_file_set_grf_version = [](GRFFile *file, uint8_t grf_version) noexcept { file->grf_version = grf_version; },
 	.grf_file_set_grfid = [](GRFFile *file, uint32_t grfid) noexcept { file->grfid = grfid; },
+	.grf_file_set_num_sounds = [](GRFFile *file, uint16_t num_sounds) noexcept { file->num_sounds = num_sounds; },
 	.grf_file_set_param = [](GRFFile *file, size_t index, uint32_t value) noexcept { file->param[index] = value; },
+	.grf_file_set_sound_offset = [](GRFFile *file, uint32_t sound_offset) noexcept { file->sound_offset = sound_offset; },
 	.grf_file_set_traininfo_vehicle_pitch = [](GRFFile *file, int32_t traininfo_vehicle_pitch) noexcept { file->traininfo_vehicle_pitch = traininfo_vehicle_pitch; },
 	.grf_file_set_traininfo_vehicle_width = [](GRFFile *file, uint32_t traininfo_vehicle_width) noexcept { file->traininfo_vehicle_width = traininfo_vehicle_width; },
+	.grf_file_sound_offset = [](const GRFFile *file) noexcept -> uint32_t { return file->sound_offset; },
 	.grf_file_stations_get = [](const GRFFile *file, size_t id) noexcept { return file->stations[id].get(); },
 	.grf_file_stations_make_unique = [](GRFFile *file, size_t id) noexcept { file->stations[id] = std::make_unique<StationSpec>(); return file->stations[id].get(); },
 	.grf_file_stations_resize = [](GRFFile *file, size_t size) noexcept { file->stations.resize(size); },
@@ -755,6 +763,13 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.grf_parameter = RustGRFParameter,
 	.grf_price_shift = RustGRFPriceShift,
 	.nearby_tile_information = RustNearbyTileInformation,
+	.sound_entry_assign = [](SoundEntry *base, size_t index, const SoundEntry *source) noexcept { base[index] = *source; },
+	.sound_entry_set_file = [](SoundEntry *base, size_t index, SpriteFile *file) noexcept { base[index].file = file; },
+	.sound_entry_set_file_offset = [](SoundEntry *base, size_t index, size_t file_offset) noexcept { base[index].file_offset = file_offset; },
+	.sound_entry_set_grf_container_ver = [](SoundEntry *base, size_t index, uint8_t grf_container_ver) noexcept { base[index].grf_container_ver = grf_container_ver; },
+	.sound_entry_set_priority = [](SoundEntry *base, size_t index, uint8_t priority) noexcept { base[index].priority = priority; },
+	.sound_entry_set_source = [](SoundEntry *base, size_t index, SoundSource source) noexcept { base[index].source = source; },
+	.sound_entry_set_volume = [](SoundEntry *base, size_t index, uint8_t volume) noexcept { base[index].volume = volume; },
 	.sprite_groups = []() noexcept { return &GetRustSpriteGroupServices(); },
 	.terrain_type = RustTerrainType,
 	.water_feature = [](uint8_t feature) noexcept { return &_water_feature[feature]; },

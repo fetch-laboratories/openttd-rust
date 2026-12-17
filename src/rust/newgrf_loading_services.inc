@@ -1,6 +1,6 @@
 /* This file is part of OpenTTD and is licensed under the GNU General Public License version 2. */
 /** @file newgrf_loading_services.inc Typed native loading services. */
-#include "newgrf_loading_ffi.h"
+#include "newgrf_loading_table.h"
 #include "newgrf_text_table.h"
 #include "newgrf_bytereader_services.h"
 #include "clock_ffi.h"
@@ -73,17 +73,23 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.clear_errors = [](GRFConfig *c) noexcept { c->errors.clear(); },
 		.errors_emplace_back = [](GRFConfig *c, StringID severity, uint32_t nfo_line, StringID message) noexcept { return &c->errors.emplace_back(severity, nfo_line, message); },
 		.errors_find = [](GRFConfig *c, uint32_t nfo_line) noexcept -> GRFError * { auto it = std::ranges::find(c->errors, nfo_line, &GRFError::nfo_line); return it == std::end(c->errors) ? nullptr : &*it; },
+		.set_custom_message = [](GRFError *error, const uint8_t *data, size_t size) noexcept { error->custom_message.assign(reinterpret_cast<const char *>(data), size); },
 		.set_data = [](GRFError *error, const uint8_t *data, size_t size) noexcept { error->data.assign(reinterpret_cast<const char *>(data), size); },
+		.set_message = [](GRFError *error, StringID message) noexcept { error->message = message; },
 		.set_param_value = [](GRFError *error, size_t index, uint32_t value) noexcept { error->param_value[index] = value; },
 
+		.dup_sprite = [](SpriteID old_spr, SpriteID new_spr) noexcept { DupSprite(old_spr, new_spr); },
 		.get_container_version = [](const SpriteFile *f) noexcept { return f->GetContainerVersion(); },
+		.get_grf_sprite_offset = [](uint32_t id) noexcept { return GetGRFSpriteOffset(id); },
 		.get_pos = [](const SpriteFile *f) noexcept { return f->GetPos(); },
+		.load_next_sprite = [](SpriteID load_index, SpriteFile *file, uint32_t file_sprite_id) noexcept { return LoadNextSprite(load_index, *file, file_sprite_id); },
 		.read_block = [](SpriteFile *f, uint8_t *data, size_t size) noexcept { f->ReadBlock(data, size); },
 		.read_byte = [](SpriteFile *f) noexcept { return f->ReadByte(); },
 		.read_dword = [](SpriteFile *f) noexcept { return f->ReadDword(); },
 		.read_grf_sprite_offsets = [](SpriteFile *f) noexcept { ReadGRFSpriteOffsets(*f); },
 		.read_word = [](SpriteFile *f) noexcept { return f->ReadWord(); },
 		.seek_to = [](SpriteFile *f, size_t pos, int mode) noexcept { f->SeekTo(pos, mode); },
+		.set_unicode_glyph = [](FontSize size, char32_t key, SpriteID sprite) noexcept { SetUnicodeGlyph(size, key, sprite); },
 		.skip_bytes = [](SpriteFile *f, size_t size) noexcept { f->SkipBytes(size); },
 		.skip_sprite_data = [](SpriteFile *f, uint8_t type, uint16_t size) noexcept { return SkipSpriteData(*f, type, size); },
 
@@ -110,24 +116,10 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.cargo_reserve_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_CARGOES>::Reserve>,
 		.global_var_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_GLOBALVAR>::Activation>,
 		.global_var_reserve_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_GLOBALVAR>::Reserve>,
-		.graphics_new = ParseGrfAction<&GrfActionHandler<0x05>::Activation>,
-		.grf_comment = ParseGrfAction<&GrfActionHandler<0x0C>::Init>,
-		.grf_load_error = ParseGrfAction<&GrfActionHandler<0x0B>::Init>,
-		.grf_sound = ParseGrfAction<&GrfActionHandler<0x11>::Init>,
-		.load_font_glyph = ParseGrfAction<&GrfActionHandler<0x12>::Activation>,
-		.new_sprite_set = ParseGrfAction<&GrfActionHandler<0x01>::Activation>,
 		.object_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_OBJECTS>::Activation>,
-		.skip_act1 = ParseGrfAction<&GrfActionHandler<0x01>::FileScan>,
-		.skip_act11 = ParseGrfAction<&GrfActionHandler<0x11>::FileScan>,
-		.skip_act12 = ParseGrfAction<&GrfActionHandler<0x12>::FileScan>,
-		.skip_act5 = ParseGrfAction<&GrfActionHandler<0x05>::FileScan>,
-		.skip_act_a = ParseGrfAction<&GrfActionHandler<0x0A>::FileScan>,
 		.sound_effect_change_info = ChangeInfoLeaf<&GrfChangeInfoHandler<GSF_SOUNDFX>::Activation>,
-		.sprite_replace = ParseGrfAction<&GrfActionHandler<0x0A>::Activation>,
 		.static_grf_info = ParseGrfAction<&GrfActionHandler<0x14>::FileScan>,
 
-		.activate_shore = []() noexcept { ActivateOldShore(); },
-		.activate_tram_depot = []() noexcept { ActivateOldTramDepot(); },
 		.clean_spritegroups = []() noexcept { _spritegroup_pool.CleanPool(); },
 		.finalise_badges = []() noexcept { FinaliseBadges(); },
 		.finalise_canals = []() noexcept { FinaliseCanals(); },

@@ -19,7 +19,7 @@
 #include "../rust/vehicle_record_ffi.h"
 #include "../rust/station_association_ffi.h"
 #include "../rust/station_definitions_ffi.h"
-#include "../rust/newgrf_loading_ffi.h"
+#include "../rust/newgrf_loading_table.h"
 #include "../table/strings.h"
 #include "../rust/station_resolver_ffi.h"
 #include "../rust/roadstop_resolver_ffi.h"
