@@ -616,10 +616,6 @@ fn shell(info: *mut Info) -> *mut ScriptInfo {
 }
 
 #[cfg(test)]
-#[allow(
-    unsafe_code,
-    reason = "the tests call the exports over their own records"
-)]
 mod tests {
     //! The registry's decisions the scenarios cannot observe, against expectations written from
     //! `script_scanner.cpp`, `ai_scanner.cpp` and `game_scanner.cpp`. Shells are distinct
@@ -648,6 +644,10 @@ mod tests {
         static DEVELOPER_TOOLS: Cell<bool> = const { Cell::new(false) };
     }
 
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     extern "C" fn delete(shell: *mut ScriptInfo) {
         let registry = OBSERVED.get();
         // SAFETY: The test's registry outlives the call, and no borrow of it is live.
@@ -667,6 +667,10 @@ mod tests {
         unsafe { openttd_rust_script_info_free(record) };
     }
 
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     extern "C" fn checksum(dir: Subdirectory, tar: ByteSpan, main: ByteSpan, out: *mut MD5Hash) {
         // SAFETY: The registry passes live record spans and its own hash.
         unsafe {
@@ -699,6 +703,10 @@ mod tests {
     }
 
     /// A record of `kind` for shell `n`, filled as a native constructor fills it.
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn script(n: usize, kind: ScriptInfoKind, name: &[u8], version: i32) -> *mut Info {
         let info = openttd_rust_script_info_new(shell(n), kind.base());
         // SAFETY: The record was just allocated and nothing else reaches it.
@@ -713,6 +721,10 @@ mod tests {
         info
     }
 
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn names(list: &NativeVec<ListEntry>) -> Vec<(Vec<u8>, *mut ScriptInfo)> {
         list.iter()
             // SAFETY: The entries point at the test's live records.
@@ -723,6 +735,10 @@ mod tests {
     /// Test 4: a developer-only Game Script enters the unique list only with the developer
     /// tools on; both enter the list of all scripts.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn developer_only_scripts_enter_the_unique_list_with_the_tools() {
         let s = services();
         for tools in [false, true] {
@@ -748,6 +764,10 @@ mod tests {
     /// Test 5: the content ID is the short name's first four bytes, little-endian; without
     /// `md5sum` it matches by ID alone, with no checksum; with it the files' checksum decides.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn same_script_by_id_and_checksum() {
         let s = services();
         let info = script(2, ScriptInfoKind::AI_INFO, b"Name", 1);
@@ -825,6 +845,10 @@ mod tests {
 
     /// Test 6: in the menu, or with no AI usable as random, the dummy is chosen with no draw.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn random_ai_falls_back_to_the_dummy_without_a_draw() {
         let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let s = services();
@@ -873,6 +897,10 @@ mod tests {
     /// Test 7: a reset empties both lists before the first script goes and destroys the
     /// scripts in registration order; a new dummy is stored before the old one goes.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn reset_and_dummy_destroy_in_the_original_order() {
         let s = services();
         let mut registry = Registry::new(ScriptInfoKind::AI_INFO);
@@ -918,6 +946,10 @@ mod tests {
     /// Test 8: `FindInfo` returns nothing for an empty list or an empty name, and otherwise
     /// finds the latest, the exact key and the highest loadable version.
     #[test]
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn find_info_lookups() {
         let s = services();
         let mut registry = Registry::new(ScriptInfoKind::AI_INFO);
@@ -949,6 +981,10 @@ mod tests {
         registry.reset(&s);
     }
 
+    #[allow(
+        unsafe_code,
+        reason = "the test builds and frees the records and states it passes"
+    )]
     fn shell_of(info: *mut Info) -> Option<*mut ScriptInfo> {
         // SAFETY: A non-null result is a live record.
         (!info.is_null()).then(|| unsafe { (*info).shell })
