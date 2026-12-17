@@ -1,4 +1,4 @@
-/* OpenTTD-Rust migration evidence, licensed under GPLv2. */
+﻿/* OpenTTD-Rust migration evidence, licensed under GPLv2. */
 class WideInfo extends AIInfo {
 	function GetAuthor() { return "OpenTTD-Rust"; }
 	function GetName() { return "中文AI"; }

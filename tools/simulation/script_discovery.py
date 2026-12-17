@@ -105,7 +105,10 @@ DISCOVERY = Evidence(
     console_order=("     alpha (v1)", "      Beta (v1)", " NotRandom (v1)"),
 )
 RELOAD = Evidence(
-    log=("DISC reload v3",), console=(), absent_console=(), console_order=()
+    log=("DISC reload v3", "A random other AI will be loaded in its place."),
+    console=(),
+    absent_console=(),
+    console_order=(),
 )
 
 
@@ -121,7 +124,7 @@ def scenarios(soak: bool) -> list[Scenario]:
         "kind": "generate",
         "script_discovery": "run",
         "discovery_sets": ["main"],
-        "ticks": 600,
+        "ticks": 3000,
         "seed": 1194,
         "map_log2": 6,
         "land_generator": 1,
@@ -133,7 +136,8 @@ def scenarios(soak: bool) -> list[Scenario]:
         "name": "script-discovery-reload",
         "script_discovery": "reload",
         "discovery_sets": ["after"],
-        "ticks": 600,
+        # Two 32-day snapshots follow the load.
+        "ticks": 5000,
         "console": ["unpause"],
     }
     return [base, reload]

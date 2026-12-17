@@ -109,6 +109,11 @@ public:
 	bool GetSettings();
 
 	/**
+	 * Call a method of the info that returns a string, and cache its result in a field of the record once the call succeeds.
+	 */
+	bool CallStringMethod(std::string_view method_name, RustVector<uint8_t> &field, int suspend);
+
+	/**
 	 * Get the config list for this Script.
 	 */
 	const ScriptConfigItemList *GetConfigList() const { return &this->record->config_list; }

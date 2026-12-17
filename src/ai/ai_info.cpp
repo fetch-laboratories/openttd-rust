@@ -79,9 +79,7 @@ template <> SQInteger PushClassName<AIInfo, ScriptType::AI>(HSQUIRRELVM vm) { sq
 	}
 	/* Try to get the API version the AI is written for. */
 	if (info->engine->MethodExists(info->SQ_instance, "GetAPIVersion")) {
-		std::string api_version;
-		if (!info->engine->CallStringMethod(info->SQ_instance, "GetAPIVersion", &api_version, MAX_GET_OPS)) return SQ_ERROR;
-		RustBytesAssign(record.api_version, api_version);
+		if (!info->CallStringMethod("GetAPIVersion", record.api_version, MAX_GET_OPS)) return SQ_ERROR;
 		if (!CheckAPIVersion(info->GetAPIVersion())) {
 			sq_throwerror(vm, fmt::format("Loading info.nut from ({}.{}): GetAPIVersion returned invalid version", info->GetName(), info->GetVersion()));
 			return SQ_ERROR;
@@ -140,11 +138,9 @@ AIInfo::AIInfo() : ScriptInfo(ScriptInfoKind::AIInfo)
 	}
 
 	/* Cache the category */
-	std::string category;
-	if (!library->CheckMethod("GetCategory") || !library->engine->CallStringMethod(library->SQ_instance, "GetCategory", &category, MAX_GET_OPS)) {
+	if (!library->CheckMethod("GetCategory") || !library->CallStringMethod("GetCategory", library->Record().category, MAX_GET_OPS)) {
 		return SQ_ERROR;
 	}
-	RustBytesAssign(library->Record().category, category);
 
 	/* Register the Library to the base system */
 	ScriptScanner *scanner = library->GetScanner();

@@ -128,15 +128,16 @@ struct ScriptFileChecksumCreator : FileScanner {
 
 /**
  * The checksum IsSameScript compares: of the script's files in its tar, or of the `.nut` files beside its main script.
- * @param dir The directory to look in.
+ * @param subdir The directory to look in.
  * @param tar_file The tar file the script was in, if any.
- * @param main_script The full path of the script.
+ * @param main_script_span The full path of the script.
  * @param[out] md5sum The checksum.
  */
-static void ScriptChecksum(Subdirectory dir, std::string_view tar_file, std::string_view main_script, MD5Hash &md5sum)
+static void ScriptChecksum(uint8_t subdir, OpenTTDByteSpan tar_file, OpenTTDByteSpan main_script_span, uint8_t (*md5sum)[16]) noexcept
 {
+	Subdirectory dir = static_cast<Subdirectory>(subdir);
 	ScriptFileChecksumCreator checksum(dir);
-	const std::string tar_filename{tar_file};
+	const std::string tar_filename(reinterpret_cast<const char *>(tar_file.data), tar_file.size);
 	TarList::iterator iter;
 	if (!tar_filename.empty() && (iter = _tar_list[dir].find(tar_filename)) != _tar_list[dir].end()) {
 		/* The main script is in a tar file, so find all files that
@@ -155,11 +156,12 @@ static void ScriptChecksum(Subdirectory dir, std::string_view tar_file, std::str
 		/* There'll always be at least 1 path separator character in a script
 		 * main script name as the search algorithm requires the main script to
 		 * be in a subdirectory of the script directory; so <dir>/<path>/main.nut. */
+		std::string_view main_script(reinterpret_cast<const char *>(main_script_span.data), main_script_span.size);
 		std::string path{main_script.substr(0, main_script.find_last_of(PATHSEPCHAR))};
 		checksum.Scan(".nut", path);
 	}
 
-	md5sum = checksum.md5sum;
+	std::ranges::copy(checksum.md5sum, *md5sum);
 }
 
 const OpenTTDScriptScannerServices &GetRustScriptScannerServices()
@@ -168,11 +170,7 @@ const OpenTTDScriptScannerServices &GetRustScriptScannerServices()
 		.shared = &GetRustSharedServices(),
 
 		.info_delete = [](ScriptInfo *info) noexcept { delete info; },
-		.script_checksum = [](uint8_t dir, OpenTTDByteSpan tar_file, OpenTTDByteSpan main_script, uint8_t (*md5sum)[16]) noexcept {
-			MD5Hash result;
-			ScriptChecksum(static_cast<Subdirectory>(dir), {reinterpret_cast<const char *>(tar_file.data), tar_file.size}, {reinterpret_cast<const char *>(main_script.data), main_script.size}, result);
-			std::copy(result.begin(), result.end(), *md5sum);
-		},
+		.script_checksum = ScriptChecksum,
 	};
 	return services;
 }
