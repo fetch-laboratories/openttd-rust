@@ -683,7 +683,7 @@ pub(crate) fn get_cargo_acceptance(
         return -1;
     }
 
-    let c = Ctx::from_shared(w.shared);
+    let c = Ctx::from_world(w);
     let acceptance = acceptance_around_tiles(
         tile,
         width as i32,
@@ -724,7 +724,7 @@ pub(crate) fn get_cargo_production(
         return -1;
     }
 
-    let c = Ctx::from_shared(w.shared);
+    let c = Ctx::from_world(w);
     let produced = production_around_tiles(
         tile,
         width as i32,
@@ -758,8 +758,8 @@ pub(crate) fn get_town_authority(w: &World<'_>, tile: TileIndex) -> TownID {
         return TownID::Invalid;
     }
 
-    let town = crate::town::spatial::closest_town_from_tile(
-        w.shared,
+    let town = crate::town::spatial::closest_town_from_tile_in(
+        w,
         tile,
         u32::from(crate::town::authority_distance(w.shared)),
     );
@@ -772,7 +772,7 @@ pub(crate) fn get_closest_town(w: &World<'_>, tile: TileIndex) -> TownID {
         return TownID::Invalid;
     }
 
-    let town = crate::town::spatial::closest_town_from_tile(w.shared, tile, u32::MAX);
+    let town = crate::town::spatial::closest_town_from_tile_in(w, tile, u32::MAX);
     town_index(w.shared, town)
 }
 

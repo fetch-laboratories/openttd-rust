@@ -158,6 +158,8 @@ REQUIRED = (
     "{who}.exec bridge-road-approach-before ",
     "{who}.exec bridge-road-approach ",
     "{who}.exec cmd.grf-default ",
+    "{who}.exec grf-default-site ",
+    "{who}.exec bridge-road-site ",
 )
 COMMAND = re.compile(r"(\S+) cmd\.(\S+) (\d+) err=(\S+) cost=\S+ ticks=(\d+)$")
 
@@ -173,16 +175,15 @@ def missing(records: list[str]) -> list[str]:
     problems += [
         problem for who in ("ai", "gs.company") for problem in company(records, who)
     ]
-    shown = [built(records, who) for who in ("ai", "gs.company")]
-    return problems + [
-        f"company-mode {name}" for name in shown[0] if not any(b[name] for b in shown)
-    ]
+    return problems
 
 
 def company(records: list[str], who: str) -> list[str]:
     """What a company-mode role must show: an executed command that resumed after its own
     suspension beside its successful estimate, which returns at once; a refused command with its
-    error."""
+    error; the road bridge's two continuations building and connecting the road on the
+    open tile beyond each head; and the default station BuildNewGRFRailStation builds
+    with no NewGRF answering."""
     commands = [m.groups() for r in records if (m := COMMAND.match(r))]
     estimates = {
         name
@@ -200,21 +201,22 @@ def company(records: list[str], who: str) -> list[str]:
         for role, _, result, error, _ in commands
     ):
         problems.append(f"{who} refused command with its error")
+    open_ = "end-road=0 start-road=0 end-connected=0 start-connected=0"
+    built = "end-road=1 start-road=1 end-connected=1 start-connected=1"
+    if (
+        f"{who}.exec bridge-road-approach-before {open_}" not in records
+        or f"{who}.exec bridge-road-approach {built}" not in records
+    ):
+        problems.append(f"{who} road bridge with both approaches open, then built")
+    if (
+        not any(
+            role == f"{who}.exec" and name == "grf-default" and result == "1"
+            for role, name, result, _, _ in commands
+        )
+        or f"{who}.exec grf-default-tile 1" not in records
+    ):
+        problems.append(f"{who} default NewGRF rail station built")
     return problems
-
-
-def built(records: list[str], who: str) -> dict[str, bool]:
-    """Whether a company-mode role built the road bridge with both approaches, open before
-    and built and connected after, and the default station BuildNewGRFRailStation builds
-    with no NewGRF answering. Each role probes its own free block, so a block a climate
-    leaves too rough can fail one role's builds."""
-    before = f"{who}.exec bridge-road-approach-before end-road=0 start-road=0 end-connected=0 start-connected=0"
-    approach = f"{who}.exec bridge-road-approach end-road=1 start-road=1 end-connected=1 start-connected=1"
-    return {
-        "road bridge with both approaches built and connected": before in records
-        and approach in records,
-        "default NewGRF rail station": f"{who}.exec grf-default-tile 1" in records,
-    }
 
 
 def check(

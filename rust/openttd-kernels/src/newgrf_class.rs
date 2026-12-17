@@ -413,8 +413,7 @@ impl<T: ClassSpec> NewGRFClass<T> {
     }
 
     /// `NewGRFClass::GetByGrf`: retrieve a spec by GRF location. The spec comes with the
-    /// class and slot the walk found it at, which `Insert` stored as its `class_index` and
-    /// `index`.
+    /// slot the walk found it at in its class, which `Insert` stored as its `index`.
     #[allow(unsafe_code)]
     #[allow(
         clippy::cast_possible_truncation,
@@ -448,7 +447,6 @@ impl<T: ClassSpec> NewGRFClass<T> {
                 if (leaves.grfid)(spec) == grfid {
                     return GrfSpec {
                         spec,
-                        class: T::Index::from_index(class as u16),
                         index: i as u16,
                     };
                 }
@@ -457,17 +455,16 @@ impl<T: ClassSpec> NewGRFClass<T> {
 
         GrfSpec {
             spec: ptr::null(),
-            class: T::Index::from_index(0),
             index: 0,
         }
     }
 }
 
-/// What `NewGRFClass::GetByGrf` found: the spec, or null, and for a spec its class and its
-/// slot in that class, which `Insert` stored as `spec->class_index` and `spec->index`.
-pub(crate) struct GrfSpec<T: ClassSpec> {
+/// What `NewGRFClass::GetByGrf` found: the spec, or null, and for a spec its slot in the
+/// class it was inserted into, which `Insert` stored as `spec->index`. A later Action 0 can
+/// change `spec->class_index` without moving the spec, so the class is read from the spec.
+pub(crate) struct GrfSpec<T> {
     pub(crate) spec: *const T,
-    pub(crate) class: T::Index,
     pub(crate) index: u16,
 }
 

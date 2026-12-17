@@ -473,6 +473,18 @@ impl<'a> Ctx<'a> {
             size_y: crate::map_func::World::new(s).size_y(),
         }
     }
+    /// The catchment table reachable from the entry's map view, with the view's dimensions.
+    #[must_use]
+    pub(crate) fn from_world(world: &crate::map_func::World<'a>) -> Self {
+        // SAFETY: The shared table returns the live immutable catchment table.
+        let c = unsafe { &*(world.shared.station_catchment)() };
+        Self {
+            c,
+            s: world.shared,
+            map: world.dimensions,
+            size_y: world.size_y(),
+        }
+    }
     /// The catchment table reachable from the shared services.
     #[must_use]
     pub fn from_shared(s: &'a Services) -> Self {
@@ -1213,8 +1225,14 @@ pub unsafe extern "C" fn openttd_rust_station_production_around(
     out: *mut [u32; CargoType::NUM_CARGO.base() as usize],
     c: *const CatchmentServices,
 ) {
-    let c = unsafe { Ctx::new(c) };
-    let world = crate::map_func::World::new(c.s);
+    let c = unsafe { &*c };
+    let world = crate::map_func::World::new(unsafe { &*c.shared });
+    let c = Ctx {
+        c,
+        s: world.shared,
+        map: world.dimensions,
+        size_y: world.size_y(),
+    };
     let produced = production_around_tiles(TileIndex::from_base(tile), w, h, rad, &c, &world);
     unsafe { *out = produced };
 }
@@ -1231,8 +1249,14 @@ pub unsafe extern "C" fn openttd_rust_station_acceptance_around(
     always: *mut u64,
     c: *const CatchmentServices,
 ) {
-    let c = unsafe { Ctx::new(c) };
-    let world = crate::map_func::World::new(c.s);
+    let c = unsafe { &*c };
+    let world = crate::map_func::World::new(unsafe { &*c.shared });
+    let c = Ctx {
+        c,
+        s: world.shared,
+        map: world.dimensions,
+        size_y: world.size_y(),
+    };
     let acceptance = acceptance_around_tiles(
         TileIndex::from_base(tile),
         w,

@@ -475,8 +475,8 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/script_rail.rs | fn build_new_grf_rail_station | allow unsafe_code",
   "operation": "script_rail::build_new_grf_rail_station",
-  "source_contract": "get_ai_purchase_callback_result's contract: the answering GRF file is used before the loader's next reset; the class table lives until the next reset.",
-  "reason": "Reads the answering file and the station spec's class and index through their native leaves, as the original reads `res.first->grfid` and `spec->class_index`, `spec->index` (#1200's Decision 5).",
+  "source_contract": "get_ai_purchase_callback_result's contract: the answering GRF file is used before the loader's next reset; GetByGrf returns a live spec of the class registry, whose class table lives until the next reset.",
+  "reason": "Calls GetAiPurchaseCallbackResult under its file-lifetime contract and reads the found spec's live `class_index` through the class table's leaf, as ScriptRail::BuildNewGRFRailStation reads `res.first->grfid` and `spec->class_index` (#1200's Decision 5).",
   "retiring_owner": "F2, with the NewGRF station specification's storage port",
   "retirement_condition": "When the GRF file and station specs are Rust records read in place."
  },

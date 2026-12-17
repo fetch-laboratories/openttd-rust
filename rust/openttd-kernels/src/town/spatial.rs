@@ -95,7 +95,15 @@ pub(crate) fn closest_town_from_tile(
     tile: TileIndex,
     threshold: u32,
 ) -> *const crate::town_type::TownHandle {
-    let world = crate::map_func::World::new(s);
+    closest_town_from_tile_in(&crate::map_func::World::new(s), tile, threshold)
+}
+/// [`closest_town_from_tile`] over the entry's map view, for a caller that has one.
+pub(crate) fn closest_town_from_tile_in(
+    world: &crate::map_func::World<'_>,
+    tile: TileIndex,
+    threshold: u32,
+) -> *const crate::town_type::TownHandle {
+    let s = world.shared;
     match world.kind(tile) {
         TileType::MP_ROAD => {
             if world.is_road_depot(tile) {

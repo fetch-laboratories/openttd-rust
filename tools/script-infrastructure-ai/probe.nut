@@ -430,11 +430,7 @@ function ProbeWater(who, b) {
 	Command(who, "bridge-skew", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b, b + 3 + 3 * sx); });
 	Command(who, "bridge-vehicle", function() : (b, sx) { return ApiBridge.BuildBridge(3, 0, b + sx, b + 5 * sx); });
 	Command(who, "bridge-type", function() : (b, sx) { return ApiBridge.BuildBridge(1, 13, b + 1, b + 1 + 5 * sx); });
-	/* The bridge's heads lie inside the free block, so the tile beyond each is open land
-	 * before the build; only the two road continuations build and connect the road there. */
-	Record(who, "bridge-road-approach-before", "end-road=" + Num(ApiRoad.IsRoadTile(b + 1 + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b + 1)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 7 * sx, b + 1 + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1, b + 1 + sx)));
 	Command(who, "bridge-road", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + 1 + sx, b + 1 + 6 * sx); });
-	Record(who, "bridge-road-approach", "end-road=" + Num(ApiRoad.IsRoadTile(b + 1 + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b + 1)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1 + 7 * sx, b + 1 + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 1, b + 1 + sx)));
 	Command(who, "bridge-rail", function() : (b, sx) { return ApiBridge.BuildBridge(0, 0, b + 3 + 5 * sx, b + 3); });
 	Command(who, "bridge-water", function() : (b, sx) { return ApiBridge.BuildBridge(2, 0, b + 5, b + 5 + 5 * sx); });
 	Record(who, "bridge-ends", ApiBridge.GetOtherBridgeEnd(b + 1 + sx) + " " + ApiBridge.GetOtherBridgeEnd(b + 3) + " " + ApiBridge.GetBridgeType(b + 1 + sx));
@@ -510,13 +506,42 @@ function ProbeTownTiles(who) {
 	Record(who, "rail.maintenance", text);
 }
 
-/* The default station BuildNewGRFRailStation builds when no NewGRF answers, on a levelled site. */
-function ProbeDefaultStation(who, start) {
+/* The first tile at or after start that begins a column of length open tiles: buildable,
+ * flat and without trees, outside every town's authority so no rating refuses a build, or
+ * -1. Each company-mode role searches after the other's builds, so each finds its own. */
+function OpenColumn(start, length) {
 	local sx = ApiMap.GetMapSizeX();
-	local site = FreeBlock(start);
-	Command(who, "grf-default-level", function() : (site, sx) { return ApiTile.LevelTiles(site, site + 3 + 3 * sx); });
-	Command(who, "grf-default", function() : (site, sx) { return ApiRail.BuildNewGRFRailStation(site + 1 + sx, ApiRail.RAILTRACK_NW_SE, 1, 1, ApiStation.STATION_NEW, 0, 0xFE, 0xFE, 10, true); });
-	Record(who, "grf-default-tile", Num(ApiRail.IsRailStationTile(site + 1 + sx)));
+	for (local tile = start; tile < ApiMap.GetMapSize(); tile++) {
+		local ok = true;
+		for (local i = 0; i < length && ok; i++) {
+			local t = tile + i * sx;
+			ok = ApiTile.IsBuildable(t) && ApiTile.GetSlope(t) == ApiTile.SLOPE_FLAT && !ApiTile.HasTreeOnTile(t) && !ApiTown.IsValidTown(ApiTile.GetTownAuthority(t));
+		}
+		if (ok) return tile;
+	}
+	return -1;
+}
+
+/* A road bridge whose heads stand on open land with an open tile beyond each: only the two
+ * road continuations build and connect the road on those tiles. */
+function ProbeRoadBridge(who) {
+	local sx = ApiMap.GetMapSizeX();
+	local b = OpenColumn(ApiMap.GetTileIndex(1, 1), 8);
+	Record(who, "bridge-road-site", b);
+	local approach = function() : (b, sx) {
+		return "end-road=" + Num(ApiRoad.IsRoadTile(b + 7 * sx)) + " start-road=" + Num(ApiRoad.IsRoadTile(b)) + " end-connected=" + Num(ApiRoad.AreRoadTilesConnected(b + 7 * sx, b + 6 * sx)) + " start-connected=" + Num(ApiRoad.AreRoadTilesConnected(b, b + sx));
+	};
+	Record(who, "bridge-road-approach-before", approach());
+	Command(who, "bridge-road-open", function() : (b, sx) { return ApiBridge.BuildBridge(1, 0, b + sx, b + 6 * sx); });
+	Record(who, "bridge-road-approach", approach());
+}
+
+/* The default station BuildNewGRFRailStation builds when no NewGRF answers, on an open tile. */
+function ProbeDefaultStation(who) {
+	local site = OpenColumn(ApiMap.GetTileIndex(1, 1), 1);
+	Record(who, "grf-default-site", site);
+	Command(who, "grf-default", function() : (site) { return ApiRail.BuildNewGRFRailStation(site, ApiRail.RAILTRACK_NW_SE, 1, 1, ApiStation.STATION_NEW, 0, 0xFE, 0xFE, 10, true); });
+	Record(who, "grf-default-tile", Num(ApiRail.IsRailStationTile(site)));
 }
 
 function ProbeAll(who, free) {
@@ -548,7 +573,8 @@ function ProbeAll(who, free) {
 	ProbeRoad(who + ".exec", road);
 	Command(who + ".exec", "water-level", function() : (water) { return ApiTile.LevelTiles(water, water + 8 + 7 * ApiMap.GetMapSizeX()); });
 	ProbeWater(who + ".exec", water);
-	ProbeDefaultStation(who + ".exec", water + 10);
+	ProbeRoadBridge(who + ".exec");
+	ProbeDefaultStation(who + ".exec");
 	ProbeLists(who + ".after");
 	ProbeInfrastructure(who + ".after");
 	ProbeTiles(who + ".after");
