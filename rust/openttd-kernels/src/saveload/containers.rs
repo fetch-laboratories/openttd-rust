@@ -4,7 +4,8 @@
 //!
 //! The containers stay native: one typed record per container type (`src/rust/
 //! saveload_table.h`) reaches its size, clear, reserve and append. A vector is walked in
-//! place over its contiguous elements; a list through its native iterator. Nothing a member
+//! place over its contiguous elements; a list through its native iterator, which native code
+//! keeps and Rust holds only as an address. Nothing a member
 //! conversion calls changes the container it walks, as in the original's range loops.
 //! Growing a container can throw on a corrupt length, so `reserve` and `emplace_back` are
 //! native frames.
@@ -25,9 +26,11 @@ pub struct List {
     pub clear: extern "C" fn(list: *mut c_void),
     /// `&emplace_back()`; false when it threw.
     pub emplace_back: extern "C" fn(list: *mut c_void, item: *mut *mut c_void) -> bool,
-    /// The element after the iterator in `cursor` (the first when `cursor` is null), which
-    /// `cursor` then holds; null at the end.
-    pub next: extern "C" fn(list: *mut c_void, cursor: *mut *mut c_void) -> *mut c_void,
+    /// `begin()`: the first element, or null for an empty list; `cursor` then holds the
+    /// address of the native iterator.
+    pub first: extern "C" fn(list: *mut c_void, cursor: *mut *mut c_void) -> *mut c_void,
+    /// `++it` on the iterator at `cursor`: the next element, or null at `end()`.
+    pub next: extern "C" fn(list: *mut c_void, cursor: *mut c_void) -> *mut c_void,
     /// `size()`.
     pub size: extern "C" fn(list: *const c_void) -> usize,
 }
@@ -91,7 +94,13 @@ crate::abi::layouts! {
         vector_u64,
         vector_u8,
     };
-    "OpenTTDSaveLoadList" ["probe"] => List { clear, emplace_back, next, size };
+    "OpenTTDSaveLoadList" ["probe"] => List {
+        clear,
+        emplace_back,
+        first,
+        next,
+        size,
+    };
     "OpenTTDSaveLoadVector" ["probe"] => Vector {
         clear,
         data,
@@ -145,13 +154,12 @@ impl Storage<'_> {
         match self {
             Self::List(list) => {
                 let mut cursor = std::ptr::null_mut();
-                loop {
-                    let item = (list.next)(storage, &raw mut cursor);
-                    if item.is_null() {
-                        return Ok(());
-                    }
+                let mut item = (list.first)(storage, &raw mut cursor);
+                while !item.is_null() {
                     f(item)?;
+                    item = (list.next)(storage, cursor);
                 }
+                Ok(())
             }
             Self::Vector(vector) => {
                 let data = (vector.data)(storage);

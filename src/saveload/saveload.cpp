@@ -56,7 +56,6 @@
 #include "../rust/services_saveload.h"
 
 #include <atomic>
-#include <bit>
 #ifdef __EMSCRIPTEN__
 #	include <emscripten.h>
 #endif
@@ -196,20 +195,23 @@ static constexpr OpenTTDSaveLoadVector SlVectorOperations()
 	};
 }
 
-/** The codec walks a list through its iterator, stored in place of a pointer. */
 using SlRefListType = std::list<void *>;
-static_assert(sizeof(SlRefListType::iterator) == sizeof(void *) && std::is_trivially_copyable_v<SlRefListType::iterator>);
+/** The iterator of the list the codec walks; no list walk nests in another. */
+static SlRefListType::iterator _sl_ref_list_cursor;
 
 static const OpenTTDSaveLoadContainers _sl_containers = {
 	.ref_list = {
 		.clear = [](void *list) noexcept { static_cast<SlRefListType *>(list)->clear(); },
 		.emplace_back = [](void *list, void **item) noexcept { return SlNativeFrame([&] { *item = &static_cast<SlRefListType *>(list)->emplace_back(); }); },
-		.next = [](void *list, void **cursor) noexcept -> void * {
+		.first = [](void *list, void **cursor) noexcept -> void * {
 			SlRefListType &l = *static_cast<SlRefListType *>(list);
-			auto it = *cursor == nullptr ? l.begin() : std::next(std::bit_cast<SlRefListType::iterator>(*cursor));
-			if (it == l.end()) return nullptr;
-			*cursor = std::bit_cast<void *>(it);
-			return &*it;
+			_sl_ref_list_cursor = l.begin();
+			*cursor = &_sl_ref_list_cursor;
+			return _sl_ref_list_cursor == l.end() ? nullptr : &*_sl_ref_list_cursor;
+		},
+		.next = [](void *list, void *cursor) noexcept -> void * {
+			SlRefListType::iterator &it = *static_cast<SlRefListType::iterator *>(cursor);
+			return ++it == static_cast<SlRefListType *>(list)->end() ? nullptr : &*it;
 		},
 		.size = [](const void *list) noexcept { return static_cast<const SlRefListType *>(list)->size(); },
 	},
@@ -330,15 +332,15 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			static_cast<std::vector<SaveLoad> *>(saveloads)->emplace_back(std::move(*static_cast<std::string *>(key)), cmd, conv, 1, SL_MIN_VERSION, SL_MAX_VERSION, nullptr, 0, std::move(handler));
 		});
 	},
-	.header_free = [](void *saveloads) noexcept { delete static_cast<std::vector<SaveLoad> *>(saveloads); },
 	.header_items = [](void *saveloads, OpenTTDSaveLoadTable *table) noexcept {
 		std::vector<SaveLoad> &items = *static_cast<std::vector<SaveLoad> *>(saveloads);
 		*table = {items.data(), items.size()};
 	},
-	.header_new = [](void **saveloads) noexcept { return SlNativeFrame([&] { *saveloads = new std::vector<SaveLoad>(); }); },
-	.header_store = [](const OpenTTDSaveLoadDescriptor *sld, void *saveloads) noexcept {
-		std::unique_ptr<std::vector<SaveLoad>> table(static_cast<std::vector<SaveLoad> *>(saveloads));
-		SlDescriptor(sld).handler->load_description = std::move(*table);
+	.header_sub_table = [](const OpenTTDSaveLoadDescriptor *sld, OpenTTDRustSaveLoadStatus (*build)(void *, void *), void *context) noexcept {
+		std::vector<SaveLoad> saveloads;
+		OpenTTDRustSaveLoadStatus status = build(context, &saveloads);
+		if (status == OPENTTD_RUST_SL_OK) SlDescriptor(sld).handler->load_description = std::move(saveloads);
+		return status;
 	},
 };
 

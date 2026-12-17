@@ -13,7 +13,6 @@
 
 enum ChunkType : uint8_t;
 struct ChunkHandler;
-struct OpenTTDSaveLoadContainers;
 
 #ifdef __cplusplus
 extern "C" {
@@ -64,70 +63,8 @@ typedef struct OpenTTDSaveLoadChunk {
 	const struct ChunkHandler *handler;
 } OpenTTDSaveLoadChunk;
 
-/** Native leaves; filter, handler and append frames catch exceptions, keep them and return false. */
-typedef struct OpenTTDSaveLoadServices {
-	const OpenTTDSharedServices *shared; ///< not_reached is the native NOT_REACHED.
-	bool (*read)(void *filter, uint8_t *buf, size_t len, size_t *read);
-	bool (*write)(void *filter, const uint8_t *buf, size_t len);
-	bool (*finish)(void *filter);
-	uint32_t (*remap_old_string)(uint32_t id);
-	bool (*copy_from_old_name)(void *ptr, uint32_t id);
-	/* Pool references: index returns obj->index; get returns T::Get(index) if T::IsValidID(index), else null. */
-	void *(*cargo_packet_get)(size_t index);
-	uint32_t (*cargo_packet_index)(const void *obj);
-	void *(*engine_renew_get)(size_t index);
-	uint32_t (*engine_renew_index)(const void *obj);
-	void *(*link_graph_get)(size_t index);
-	uint32_t (*link_graph_index)(const void *obj);
-	void *(*link_graph_job_get)(size_t index);
-	uint32_t (*link_graph_job_index)(const void *obj);
-	void *(*order_list_get)(size_t index);
-	uint32_t (*order_list_index)(const void *obj);
-	void *(*persistent_storage_get)(size_t index);
-	uint32_t (*persistent_storage_index)(const void *obj);
-	void *(*road_stop_get)(size_t index);
-	uint32_t (*road_stop_index)(const void *obj);
-	void *(*station_get)(size_t index);
-	uint32_t (*station_index)(const void *obj);
-	void *(*town_get)(size_t index);
-	uint32_t (*town_index)(const void *obj);
-	void *(*vehicle_get)(size_t index);
-	uint32_t (*vehicle_index)(const void *obj);
-	void *(*vehicle_record_get)(size_t index);
-	bool (*string_resize)(void *ptr, size_t length, uint8_t **data);
-	bool (*apply_encoded)(void *ptr, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics);
-	bool (*autolength)(const void *proc, int32_t arg);
-
-	/* Chunk frames: each calls the ChunkHandler virtual. */
-	bool (*chunk_fix_pointers)(const struct ChunkHandler *ch);
-	bool (*chunk_load)(const struct ChunkHandler *ch);
-	bool (*chunk_load_check)(const struct ChunkHandler *ch, size_t len);
-	bool (*chunk_save)(const struct ChunkHandler *ch);
-
-	/* The containers SlStorageHelper reaches, and the descriptor tables' strides and name offsets. */
-	size_t compat_name;
-	size_t compat_stride;
-	const struct OpenTTDSaveLoadContainers *containers;
-	size_t descriptor_name;
-	size_t descriptor_stride;
-
-	/* SaveLoadHandler frames on sld->handler. */
-	bool (*handler_compat_description)(const struct OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadCompatTable *table);
-	bool (*handler_description)(const struct OpenTTDSaveLoadDescriptor *sld, OpenTTDSaveLoadTable *table);
-	bool (*handler_fix_pointers)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
-	bool (*handler_load)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
-	bool (*handler_load_check)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
-	bool (*handler_save)(const struct OpenTTDSaveLoadDescriptor *sld, void *object);
-
-	/* A table header's result, a std::vector<SaveLoad>: appends are frames. */
-	bool (*header_append)(void *saveloads, const struct OpenTTDSaveLoadDescriptor *sld);
-	bool (*header_append_null)(void *saveloads, VarType conv, uint16_t length, SaveLoadVersion version_from, SaveLoadVersion version_to);
-	bool (*header_append_unknown)(void *saveloads, void *key, SaveLoadType cmd, VarType conv, uint8_t skip_handler);
-	void (*header_free)(void *saveloads);
-	void (*header_items)(void *saveloads, OpenTTDSaveLoadTable *table);
-	bool (*header_new)(void **saveloads);
-	void (*header_store)(const struct OpenTTDSaveLoadDescriptor *sld, void *saveloads);
-} OpenTTDSaveLoadServices;
+/** Native leaves the codec calls, defined in saveload_table.h. */
+typedef struct OpenTTDSaveLoadServices OpenTTDSaveLoadServices;
 
 OpenTTDRustSaveLoadCodec *openttd_rust_saveload_codec(void);
 const uint8_t *openttd_rust_saveload_error_message(size_t *length);

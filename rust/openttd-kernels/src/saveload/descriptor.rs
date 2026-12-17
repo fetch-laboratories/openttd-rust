@@ -5,8 +5,8 @@
 //! A table is a native array of `SaveLoad` (or `SaveLoadCompat`) whose base sits at offset 0
 //! of each element; the native code publishes the element stride and the offset of `name`.
 //! The tables are static descriptor arrays or load descriptions that no codec operation
-//! changes while it walks them, as in the original. Each element is read by value, so no
-//! borrow of native memory outlives the read.
+//! changes while it walks them, as in the original. Each member is a field-sized load where
+//! its caller uses it, so no borrow of native memory outlives the load.
 
 use super::{
     OpenTTDSaveLoadServices, SaveLoadType, SaveLoadVersion, VarType, VarTypes, mem_type, version,
@@ -91,94 +91,162 @@ crate::abi::layouts! {
 }
 
 impl Table {
-    /// The elements of the table in order, as addresses of their bases.
-    pub(super) fn entries(
-        self,
-        services: &OpenTTDSaveLoadServices,
-    ) -> impl Iterator<Item = *const Descriptor> {
+    /// The elements of the table in order.
+    pub(super) fn entries(self, services: &OpenTTDSaveLoadServices) -> impl Iterator<Item = Sld> {
         let stride = services.descriptor_stride;
-        (0..self.count).map(move |i| self.data.wrapping_byte_add(i * stride))
+        (0..self.count).map(move |i| Sld(self.data.wrapping_byte_add(i * stride)))
     }
 }
 
 impl CompatTable {
-    /// The elements of the table in order, as addresses of their bases.
-    pub(super) fn entries(
-        self,
-        services: &OpenTTDSaveLoadServices,
-    ) -> impl Iterator<Item = *const CompatDescriptor> {
+    /// The elements of the table in order.
+    pub(super) fn entries(self, services: &OpenTTDSaveLoadServices) -> impl Iterator<Item = Slc> {
         let stride = services.compat_stride;
-        (0..self.count).map(move |i| self.data.wrapping_byte_add(i * stride))
+        (0..self.count).map(move |i| Slc(self.data.wrapping_byte_add(i * stride)))
     }
 }
 
-/// The scalar members of the `SaveLoad` at `sld`, an element of a live table.
-#[allow(unsafe_code, reason = "reads a native descriptor in place")]
-pub(super) fn read(sld: *const Descriptor) -> Descriptor {
-    // SAFETY: `sld` is an element of a live table (module documentation).
-    unsafe { sld.read() }
+/// A `SaveLoad` element of a live table, whose members are loaded where they are used.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub(super) struct Sld(pub(super) *const Descriptor);
+
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads of a native descriptor in place"
+)]
+impl Sld {
+    /// `sld.cmd`.
+    pub(super) fn cmd(self) -> SaveLoadType {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).cmd).read() }
+    }
+
+    /// `sld.conv`.
+    pub(super) fn conv(self) -> VarType {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).conv).read() }
+    }
+
+    /// `sld.length`.
+    pub(super) fn length(self) -> u16 {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).length).read() }
+    }
+
+    /// `sld.version_from`.
+    fn version_from(self) -> SaveLoadVersion {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).version_from).read() }
+    }
+
+    /// `sld.version_to`.
+    fn version_to(self) -> SaveLoadVersion {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).version_to).read() }
+    }
+
+    /// `sld.address_proc`.
+    fn address_proc(self) -> Option<SaveLoadAddrProc> {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).address_proc).read() }
+    }
+
+    /// `sld.extra_data`.
+    fn extra_data(self) -> usize {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).extra_data).read() }
+    }
+
+    /// The `std::string name` of the descriptor.
+    pub(super) fn name(self, services: &OpenTTDSaveLoadServices) -> *mut c_void {
+        self.0
+            .wrapping_byte_add(services.descriptor_name)
+            .cast::<c_void>()
+            .cast_mut()
+    }
 }
 
-/// The scalar members of the `SaveLoadCompat` at `slc`, an element of a live table.
-#[allow(unsafe_code, reason = "reads a native descriptor in place")]
-pub(super) fn read_compat(slc: *const CompatDescriptor) -> CompatDescriptor {
-    // SAFETY: `slc` is an element of a live table (module documentation).
-    unsafe { slc.read() }
-}
+/// A `SaveLoadCompat` element of a live table, whose members are loaded where they are
+/// used.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub(super) struct Slc(*const CompatDescriptor);
 
-/// The `std::string name` of the `SaveLoad` at `sld`.
-pub(super) fn name(services: &OpenTTDSaveLoadServices, sld: *const Descriptor) -> *mut c_void {
-    sld.wrapping_byte_add(services.descriptor_name)
-        .cast::<c_void>()
-        .cast_mut()
-}
+#[allow(
+    unsafe_code,
+    reason = "field-sized loads of a native compat descriptor in place"
+)]
+impl Slc {
+    /// `slc.null_type`.
+    pub(super) fn null_type(self) -> VarTypes {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).null_type).read() }
+    }
 
-/// The `std::string name` of the `SaveLoadCompat` at `slc`.
-pub(super) fn compat_name(
-    services: &OpenTTDSaveLoadServices,
-    slc: *const CompatDescriptor,
-) -> *mut c_void {
-    slc.wrapping_byte_add(services.compat_name)
-        .cast::<c_void>()
-        .cast_mut()
+    /// `slc.null_length`.
+    pub(super) fn null_length(self) -> u16 {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).null_length).read() }
+    }
+
+    /// `slc.version_from`.
+    pub(super) fn version_from(self) -> SaveLoadVersion {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).version_from).read() }
+    }
+
+    /// `slc.version_to`.
+    pub(super) fn version_to(self) -> SaveLoadVersion {
+        // SAFETY: An element of a live table (module documentation).
+        unsafe { (&raw const (*self.0).version_to).read() }
+    }
+
+    /// The `std::string name` of the compat descriptor.
+    pub(super) fn name(self, services: &OpenTTDSaveLoadServices) -> *mut c_void {
+        self.0
+            .wrapping_byte_add(services.compat_name)
+            .cast::<c_void>()
+            .cast_mut()
+    }
 }
 
 /// `SlIsObjectValidInSavegame`: are we going to save this object or not?
-pub(super) fn is_object_valid_in_savegame(sld: &Descriptor) -> bool {
-    version() >= sld.version_from && version() < sld.version_to
+pub(super) fn is_object_valid_in_savegame(sld: Sld) -> bool {
+    version() >= sld.version_from() && version() < sld.version_to()
 }
 
 /// `GetVariableAddress`: get the address of the variable. Null-variables don't have an
 /// address, everything else has a callback function that returns the address based on the
 /// saveload data and the current object for non-globals.
-pub(super) fn variable_address(object: *mut c_void, sld: &Descriptor) -> *mut c_void {
+pub(super) fn variable_address(object: *mut c_void, sld: Sld) -> *mut c_void {
     // Entry is a null-variable, mostly used to read old savegames etc.
-    if mem_type(sld.conv) == VarTypes::SLE_VAR_NULL {
-        native_assert!(sld.address_proc.is_none());
+    if mem_type(sld.conv()) == VarTypes::SLE_VAR_NULL {
+        native_assert!(sld.address_proc().is_none());
         return std::ptr::null_mut();
     }
 
     // Everything else should be a non-null pointer.
-    native_assert!(sld.address_proc.is_some());
+    native_assert!(sld.address_proc().is_some());
     // Without the assertion the original calls through the null pointer and faults; the null
     // address faults at its first use instead.
-    sld.address_proc
+    sld.address_proc()
         .map_or(std::ptr::null_mut(), |address_proc| {
-            address_proc(object, sld.extra_data)
+            address_proc(object, sld.extra_data())
         })
 }
 
 /// `GetSavegameFileType`: return the type as saved/loaded inside the savegame.
-pub(super) fn savegame_file_type(services: &OpenTTDSaveLoadServices, sld: &Descriptor) -> u8 {
+pub(super) fn savegame_file_type(services: &OpenTTDSaveLoadServices, sld: Sld) -> u8 {
     let file = |t: VarTypes| t.0 as u8;
-    match sld.cmd {
-        SaveLoadType::SL_VAR => super::file_type(sld.conv).0 as u8,
+    match sld.cmd() {
+        SaveLoadType::SL_VAR => super::file_type(sld.conv()).0 as u8,
 
         SaveLoadType::SL_STDSTR
         | SaveLoadType::SL_ARR
         | SaveLoadType::SL_VECTOR
         | SaveLoadType::SL_DEQUE => {
-            (super::file_type(sld.conv).0 | VarTypes::SLE_FILE_HAS_LENGTH_FIELD.0) as u8
+            (super::file_type(sld.conv()).0 | VarTypes::SLE_FILE_HAS_LENGTH_FIELD.0) as u8
         }
 
         SaveLoadType::SL_REF => file(reference_file_type()),

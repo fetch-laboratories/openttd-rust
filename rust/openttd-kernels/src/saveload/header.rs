@@ -6,16 +6,17 @@
 //! `std::vector<SaveLoad>` that native leaves append to, since its entries own a `std::string`
 //! and a `std::shared_ptr`. Each append can throw, so each is a native frame, and what was
 //! appended or stored before a throw stays, as in the original. A sub-table is built in a
-//! vector of its own and stored in its handler's `load_description` only once complete, as
-//! the original assigns the vector the recursive call returns. The caller's `key` is a native
+//! native vector scoped to the build, as the original's recursive call builds its local
+//! vector, and moved into its handler's `load_description` only once complete, as the
+//! original assigns the vector the recursive call returns. The caller's `key` is a native
 //! `std::string` the header's field names are read into.
 
-use super::descriptor::{self, CompatTable, Descriptor, Table};
+use super::descriptor::{self, CompatTable, Sld, Table};
 use super::{
     NeedLength, OpenTTDRustSaveLoadStatus, OpenTTDSaveLoadServices, SaveLoadAction, SaveLoadType,
     Status, VarType, VarTypes, action, block_mode, calc_conv_file_len, calc_std_string_len,
     corrupt, file_type, native, need_length, not_reached, save_load_conv, set_length, shared,
-    std_string, string_bytes,
+    status, std_string, string_bytes, string_len, string_view,
 };
 use crate::debug::{Bytes, debug};
 use crate::services_assert::native_assert;
@@ -25,26 +26,26 @@ use std::ffi::c_void;
 /// `sld.handler->GetDescription()`, in its native frame.
 fn description(
     services: &OpenTTDSaveLoadServices,
-    sld: *const Descriptor,
+    sld: Sld,
 ) -> Result<Table, OpenTTDRustSaveLoadStatus> {
     let mut table = Table {
         data: std::ptr::null(),
         count: 0,
     };
-    native((services.handler_description)(sld, &raw mut table))?;
+    native((services.handler_description)(sld.0, &raw mut table))?;
     Ok(table)
 }
 
 /// `sld.handler->GetCompatDescription()`, in its native frame.
 fn compat_description(
     services: &OpenTTDSaveLoadServices,
-    sld: *const Descriptor,
+    sld: Sld,
 ) -> Result<CompatTable, OpenTTDRustSaveLoadStatus> {
     let mut table = CompatTable {
         data: std::ptr::null(),
         count: 0,
     };
-    native((services.handler_compat_description)(sld, &raw mut table))?;
+    native((services.handler_compat_description)(sld.0, &raw mut table))?;
     Ok(table)
 }
 
@@ -59,21 +60,29 @@ fn items(services: &OpenTTDSaveLoadServices, saveloads: *mut c_void) -> Table {
     table
 }
 
-/// `sld.handler->load_description = <the vector build fills>`: the vector is assigned only
-/// when `build` returns normally.
-fn store_sub_table(
+/// `sld.handler->load_description = <the vector build fills>`: `build` fills a native
+/// vector scoped to the call, which is assigned only when `build` returns normally.
+#[allow(
+    unsafe_code,
+    reason = "a native frame calls back into the build closure it is given"
+)]
+fn store_sub_table<F: FnMut(*mut c_void) -> Status>(
     services: &OpenTTDSaveLoadServices,
-    sld: *const Descriptor,
-    build: impl FnOnce(*mut c_void) -> Status,
+    sld: Sld,
+    mut build: F,
 ) -> Status {
-    let mut saveloads = std::ptr::null_mut();
-    native((services.header_new)(&raw mut saveloads))?;
-    if let Err(status) = build(saveloads) {
-        (services.header_free)(saveloads);
-        return Err(status);
+    extern "C" fn trampoline<F: FnMut(*mut c_void) -> Status>(
+        context: *mut c_void,
+        saveloads: *mut c_void,
+    ) -> OpenTTDRustSaveLoadStatus {
+        // SAFETY: `context` is the `build` closure below, live and unaliased for the call.
+        status(unsafe { &mut *context.cast::<F>() }(saveloads))
     }
-    (services.header_store)(sld, saveloads);
-    Ok(())
+    let result = (services.header_sub_table)(sld.0, trampoline::<F>, (&raw mut build).cast());
+    match result {
+        super::SL_STATUS_OK => Ok(()),
+        failure => Err(failure),
+    }
 }
 
 /// Write the type byte of a header entry, as `SlSaveLoadConv(&type, SLE_UINT8)`.
@@ -93,7 +102,7 @@ fn calc_table_header(
     let mut length: usize = 0;
 
     for sld in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(&descriptor::read(sld)) {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
 
@@ -101,10 +110,7 @@ fn calc_table_header(
             services,
             VarType::from(VarTypes::SLE_UINT8),
         )?));
-        length = length.wrapping_add(calc_std_string_len(
-            services,
-            descriptor::name(services, sld),
-        ));
+        length = length.wrapping_add(calc_std_string_len(services, sld.name(services)));
     }
 
     // End-of-list entry.
@@ -114,11 +120,10 @@ fn calc_table_header(
     )?));
 
     for sld in slt.entries(services) {
-        let entry = descriptor::read(sld);
-        if !descriptor::is_object_valid_in_savegame(&entry) {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
-        if entry.cmd.is_struct() {
+        if sld.cmd().is_struct() {
             let sub = description(services, sld)?;
             length = length.wrapping_add(calc_table_header(services, sub)?);
         }
@@ -157,11 +162,11 @@ fn load_table_header(
     // Build a key lookup mapping based on the available fields.
     let mut key_lookup = BTreeMap::new();
     for sld in slt.entries(services) {
-        if !descriptor::is_object_valid_in_savegame(&descriptor::read(sld)) {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
 
-        let name = string_bytes(services, descriptor::name(services, sld));
+        let name = string_bytes(services, sld.name(services));
         // Check that there is only one active SaveLoad for a given name.
         native_assert!(!key_lookup.contains_key(&name));
         key_lookup.insert(name, sld);
@@ -179,9 +184,10 @@ fn load_table_header(
         }
 
         std_string(services, key, VarType::from(VarTypes::SLE_STR))?;
-        let name = string_bytes(services, key);
+        // The key's bytes, used only before the append that moves the key.
+        let name = string_view(services, key);
 
-        let Some(&sld) = key_lookup.get(&name) else {
+        let Some(&sld) = key_lookup.get(name) else {
             // SLA_LOADCHECK triggers this debug statement a lot and is perfectly
             // normal.
             let level = if action() == SaveLoadAction::SLA_LOAD {
@@ -193,7 +199,7 @@ fn load_table_header(
                 sl,
                 level,
                 "Field '{}' of type 0x{:02x} not found, skipping",
-                Bytes(&name),
+                Bytes(name),
                 file_type
             );
 
@@ -235,23 +241,23 @@ fn load_table_header(
         // been bumped so we know how to do the conversion. If this error triggers,
         // that clearly didn't happen and this is a friendly poke to the developer to
         // bump the savegame version and add conversion code.
-        let correct_type = descriptor::savegame_file_type(services, &descriptor::read(sld));
+        let correct_type = descriptor::savegame_file_type(services, sld);
         if correct_type != file_type {
             debug!(
                 sl,
                 1,
                 "Field type for '{}' was expected to be 0x{:02x} but 0x{:02x} was found",
-                Bytes(&name),
+                Bytes(name),
                 correct_type,
                 file_type
             );
             return Err(corrupt("Field type is different than expected"));
         }
-        native((services.header_append)(saveloads, sld))?;
+        native((services.header_append)(saveloads, sld.0))?;
     }
 
     for sld in items(services, saveloads).entries(services) {
-        if descriptor::read(sld).cmd.is_struct() {
+        if sld.cmd().is_struct() {
             let sub = description(services, sld)?;
             store_sub_table(services, sld, |sub_saveloads| {
                 table_header(services, sub, sub_saveloads, key)
@@ -279,15 +285,14 @@ fn save_table_header(
     }
 
     for sld in slt.entries(services) {
-        let entry = descriptor::read(sld);
-        if !descriptor::is_object_valid_in_savegame(&entry) {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
-        let name = descriptor::name(services, sld);
+        let name = sld.name(services);
         // Make sure we are not storing empty keys.
-        native_assert!(!string_bytes(services, name).is_empty());
+        native_assert!(string_len(services, name) != 0);
 
-        let file_type = descriptor::savegame_file_type(services, &entry);
+        let file_type = descriptor::savegame_file_type(services, sld);
         native_assert!(VarTypes(u16::from(file_type)) != VarTypes::SLE_FILE_END);
 
         save_type(services, file_type)?;
@@ -299,11 +304,10 @@ fn save_table_header(
 
     // After the table, write down any sub-tables we might have.
     for sld in slt.entries(services) {
-        let entry = descriptor::read(sld);
-        if !descriptor::is_object_valid_in_savegame(&entry) {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
-        if entry.cmd.is_struct() {
+        if sld.cmd().is_struct() {
             // SlCalcTableHeader already looks in sub-lists, so avoid the length being
             // added twice.
             let old_need_length =
@@ -341,9 +345,9 @@ pub(super) fn compat_table_header(
     }
 
     // Build a key lookup mapping based on the available fields.
-    let mut key_lookup: BTreeMap<Vec<u8>, Vec<*const Descriptor>> = BTreeMap::new();
+    let mut key_lookup: BTreeMap<Vec<u8>, Vec<Sld>> = BTreeMap::new();
     for sld in slt.entries(services) {
-        let name = string_bytes(services, descriptor::name(services, sld));
+        let name = string_bytes(services, sld.name(services));
         // All entries should have a name; otherwise the entry should just be removed.
         native_assert!(!name.is_empty());
 
@@ -351,46 +355,45 @@ pub(super) fn compat_table_header(
     }
 
     for slc in compat.entries(services) {
-        let entry = descriptor::read_compat(slc);
-        let name = string_bytes(services, descriptor::compat_name(services, slc));
+        // The name's bytes, used only before the appends, which leave the table unchanged.
+        let name = string_view(services, slc.name(services));
         if name.is_empty() {
             // In old savegames there can be data we no longer care for. We skip this by
             // simply reading the amount of bytes indicated and send those to /dev/null.
-            let conv = file_type(VarType::from(entry.null_type)).or(VarTypes::SLE_VAR_NULL);
+            let conv = file_type(VarType::from(slc.null_type())).or(VarTypes::SLE_VAR_NULL);
             native((services.header_append_null)(
                 saveloads,
                 VarType::from(conv),
-                entry.null_length,
-                entry.version_from,
-                entry.version_to,
+                slc.null_length(),
+                slc.version_from(),
+                slc.version_to(),
             ))?;
         } else {
             // If this branch triggers, it means that an entry in the SaveLoadCompat list is
             // not mentioned in the SaveLoad list. Did you rename a field in one and not in
             // the other?
-            let Some(entries) = key_lookup.get(&name) else {
+            let Some(entries) = key_lookup.get(name) else {
                 // This isn't an assert, as that leaves no information what field was to
                 // blame. This way at least we have breadcrumbs.
                 debug!(
                     sl,
                     0,
                     "internal error: saveload compatibility field '{}' not found",
-                    Bytes(&name)
+                    Bytes(name)
                 );
                 return Err(corrupt("Internal error with savegame compatibility"));
             };
             for &sld in entries {
-                native((services.header_append)(saveloads, sld))?;
+                native((services.header_append)(saveloads, sld.0))?;
             }
         }
     }
 
     for sld in items(services, saveloads).entries(services) {
-        let entry = descriptor::read(sld);
-        if !descriptor::is_object_valid_in_savegame(&entry) {
+        if !descriptor::is_object_valid_in_savegame(sld) {
             continue;
         }
-        if entry.cmd.is_struct() {
+        if sld.cmd().is_struct() {
             let sub = description(services, sld)?;
             let sub_compat = compat_description(services, sld)?;
             store_sub_table(services, sld, |sub_saveloads| {
