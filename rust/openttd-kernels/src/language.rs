@@ -26,7 +26,7 @@ pub(crate) struct LanguageMetadataRef<'a> {
 
 impl LanguageMetadataRef<'_> {
     /// `GetGenderIndex`: get the index for the given gender.
-    /// @param gender_str The string representation of the gender.
+    /// @param `gender_str` The string representation of the gender.
     /// @return The index of the gender, or `MAX_NUM_GENDERS` when the gender is unknown.
     pub(crate) fn get_gender_index(self, gender_str: &[u8]) -> u8 {
         (self.shared.language_metadata_get_gender_index)(
@@ -37,7 +37,7 @@ impl LanguageMetadataRef<'_> {
     }
 
     /// `GetCaseIndex`: get the index for the given case.
-    /// @param case_str The string representation of the case.
+    /// @param `case_str` The string representation of the case.
     /// @return The index of the case, or `MAX_NUM_CASES` when the case is unknown.
     pub(crate) fn get_case_index(self, case_str: &[u8]) -> u8 {
         (self.shared.language_metadata_get_case_index)(self.lang, case_str.as_ptr(), case_str.len())

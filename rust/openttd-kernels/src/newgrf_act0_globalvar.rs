@@ -46,7 +46,7 @@ fn load_badge_translation_table(
     last: u32,
     buf: &mut ByteReader,
     name: &[u8],
-) -> Result<ChangeInfoResult, OTTDByteReaderSignal> {
+) -> ChangeInfoResult {
     if first != 0 && first as usize != grffile.badge_list_size() {
         grf_msg!(
             1,
@@ -54,7 +54,7 @@ fn load_badge_translation_table(
             Bytes(name),
             grffile.badge_list_size()
         );
-        return Ok(ChangeInfoResult::CIR_INVALID_ID);
+        return ChangeInfoResult::CIR_INVALID_ID;
     }
 
     if first == 0 {
@@ -67,7 +67,7 @@ fn load_badge_translation_table(
         grffile.badge_list_push_back(index);
     }
 
-    Ok(ChangeInfoResult::CIR_SUCCESS)
+    ChangeInfoResult::CIR_SUCCESS
 }
 
 /// `ReadDWordAsString`: read four bytes as a string, made valid.
@@ -125,7 +125,7 @@ pub(crate) fn global_var_change_info(
             /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
             grffile.set_cargo_list_is_fallback(false);
             return load_translation_table(
-                &tables.cargo_list,
+                &tables.cargo,
                 s.engine(),
                 buf,
                 grffile,
@@ -138,7 +138,7 @@ pub(crate) fn global_var_change_info(
         // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
         0x12 => {
             return load_translation_table(
-                &tables.railtype_list,
+                &tables.railtype,
                 s.engine(),
                 buf,
                 grffile,
@@ -151,7 +151,7 @@ pub(crate) fn global_var_change_info(
         // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
         0x16 => {
             return load_translation_table(
-                &tables.roadtype_list,
+                &tables.roadtype,
                 s.engine(),
                 buf,
                 grffile,
@@ -164,7 +164,7 @@ pub(crate) fn global_var_change_info(
         // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
         0x17 => {
             return load_translation_table(
-                &tables.tramtype_list,
+                &tables.tramtype,
                 s.engine(),
                 buf,
                 grffile,
@@ -175,7 +175,11 @@ pub(crate) fn global_var_change_info(
         }
 
         // Badge translation table
-        0x18 => return load_badge_translation_table(grffile, first, last, buf, b"Badge"),
+        0x18 => {
+            return Ok(load_badge_translation_table(
+                grffile, first, last, buf, b"Badge",
+            ));
+        }
 
         _ => {}
     }
@@ -319,10 +323,10 @@ pub(crate) fn global_var_change_info(
                 buf.skip(8)?;
             }
 
-            0x13 // Gender translation table
-            | 0x14 // Case translation table
-            | 0x15 // Plural form translation
-            => language_property(grffile, id, prop, buf)?,
+            // 0x13: Gender translation table
+            // 0x14: Case translation table
+            // 0x15: Plural form translation
+            0x13..=0x15 => language_property(grffile, id, prop, buf)?,
 
             _ => ret = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -338,7 +342,8 @@ pub(crate) fn global_var_change_info(
 )]
 #[allow(
     clippy::cast_possible_truncation,
-    reason = "each level's uint8_t store of the int product"
+    clippy::cast_sign_loss,
+    reason = "each level's uint8_t store of the int product (newgrf/newgrf_act0_globalvar.cpp)"
 )]
 fn snow_line_table(
     grffile: GRFFileRef<'_>,
@@ -441,7 +446,7 @@ fn language_property(
                 plural_form
             );
         } else {
-            grffile.set_language_map_plural_form(curidx as u8, plural_form as i32);
+            grffile.set_language_map_plural_form(curidx as u8, plural_form.cast_signed());
         }
         return Ok(());
     }
@@ -506,7 +511,7 @@ pub(crate) fn global_var_reserve_info(
             /* Explicitly defined cargo translation table means it's no longer a fallback list. LoadTranslationTable erases any existing list. */
             grffile.set_cargo_list_is_fallback(false);
             return load_translation_table(
-                &tables.cargo_list,
+                &tables.cargo,
                 s.engine(),
                 buf,
                 grffile,
@@ -519,7 +524,7 @@ pub(crate) fn global_var_reserve_info(
         // Rail type translation table; loading during both reservation and activation stage (in case it is selected depending on defined railtypes)
         0x12 => {
             return load_translation_table(
-                &tables.railtype_list,
+                &tables.railtype,
                 s.engine(),
                 buf,
                 grffile,
@@ -532,7 +537,7 @@ pub(crate) fn global_var_reserve_info(
         // Road type translation table; loading during both reservation and activation stage (in case it is selected depending on defined roadtypes)
         0x16 => {
             return load_translation_table(
-                &tables.roadtype_list,
+                &tables.roadtype,
                 s.engine(),
                 buf,
                 grffile,
@@ -545,7 +550,7 @@ pub(crate) fn global_var_reserve_info(
         // Tram type translation table; loading during both reservation and activation stage (in case it is selected depending on defined tramtypes)
         0x17 => {
             return load_translation_table(
-                &tables.tramtype_list,
+                &tables.tramtype,
                 s.engine(),
                 buf,
                 grffile,
@@ -556,7 +561,11 @@ pub(crate) fn global_var_reserve_info(
         }
 
         // Badge translation table
-        0x18 => return load_badge_translation_table(grffile, first, last, buf, b"Badge"),
+        0x18 => {
+            return Ok(load_badge_translation_table(
+                grffile, first, last, buf, b"Badge",
+            ));
+        }
 
         _ => {}
     }

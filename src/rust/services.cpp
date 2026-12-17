@@ -602,10 +602,10 @@ static constexpr OpenTTDTranslationServices RustTranslationTable()
 	};
 }
 static constexpr OpenTTDTranslationTables _rust_translation_tables{
-	.cargo_list = RustTranslationTable<&GRFFile::cargo_list>(),
-	.railtype_list = RustTranslationTable<&GRFFile::railtype_list>(),
-	.roadtype_list = RustTranslationTable<&GRFFile::roadtype_list>(),
-	.tramtype_list = RustTranslationTable<&GRFFile::tramtype_list>(),
+	.cargo = RustTranslationTable<&GRFFile::cargo_list>(),
+	.railtype = RustTranslationTable<&GRFFile::railtype_list>(),
+	.roadtype = RustTranslationTable<&GRFFile::roadtype_list>(),
+	.tramtype = RustTranslationTable<&GRFFile::tramtype_list>(),
 };
 
 /* Action 3's handlers pass these bounds and keys to the slots below as integers. */
@@ -979,8 +979,8 @@ bool CheckAbi_services()
 		AbiServicesComplete(GetRustCommandCostServices()) &&
 		AbiServicesComplete(GetRustSharedServices()) &&
 		AbiServicesComplete(GetRustSharedServices().snow_line_support) &&
-		AbiServicesComplete(_rust_translation_tables.cargo_list) && AbiServicesComplete(_rust_translation_tables.railtype_list) &&
-		AbiServicesComplete(_rust_translation_tables.roadtype_list) && AbiServicesComplete(_rust_translation_tables.tramtype_list) &&
+		AbiServicesComplete(_rust_translation_tables.cargo) && AbiServicesComplete(_rust_translation_tables.railtype) &&
+		AbiServicesComplete(_rust_translation_tables.roadtype) && AbiServicesComplete(_rust_translation_tables.tramtype) &&
 		AbiServicesComplete(GetRustWaterRestorationServices()) &&
 		GetRustSharedServices().newgrf_specs == &_rust_newgrf_specs && NewGRFSpecsComplete();
 }

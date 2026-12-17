@@ -88,7 +88,7 @@ const TTDPATCH_TO_OTTD_INDEX: [Currencies; 19] = [
 /// `GetNewgrfCurrencyIdConverted`: will return the ottd's index correspondence to the
 /// ttdpatch's id. If the id is bigger than the array, it is a grf written for ottd, thus
 /// returning the same id.
-/// @param grfcurr_id currency id coming from newgrf
+/// @param `grfcurr_id` currency id coming from newgrf
 /// @return the corrected index
 pub(crate) fn get_newgrf_currency_id_converted(grfcurr_id: u8) -> u8 {
     if usize::from(grfcurr_id) >= TTDPATCH_TO_OTTD_INDEX.len() {

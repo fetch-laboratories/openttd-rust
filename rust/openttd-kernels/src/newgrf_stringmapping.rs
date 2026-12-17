@@ -329,15 +329,12 @@ pub extern "C" fn openttd_rust_grf_text_map(grfid: u32, str: u32) -> u32 {
 #[allow(unsafe_code, reason = "the loader's process-wide static")]
 pub(crate) fn finalise_string_mapping(shared: &Shared) {
     let mut index = 0;
-    loop {
-        // SAFETY: The module's contract; each borrow ends with its statement, before the
-        // mapping's function runs.
-        let Some(it) = (unsafe { &*STRING_TO_GRF_MAPPING.get() })
-            .get(index)
-            .copied()
-        else {
-            break;
-        };
+    // SAFETY: The module's contract; each borrow ends with its statement, before the
+    // mapping's function runs.
+    while let Some(it) = (unsafe { &*STRING_TO_GRF_MAPPING.get() })
+        .get(index)
+        .copied()
+    {
         (it.func.call)(
             shared,
             it.func.capture,

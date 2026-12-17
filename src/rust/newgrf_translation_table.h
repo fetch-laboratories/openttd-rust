@@ -13,9 +13,9 @@ struct OpenTTDTranslationServices {
 	void (*assign)(OpenTTDTranslationTable *, const OpenTTDTranslationTable *) noexcept OPENTTD_SERVICE_DEFAULT(assign);
 };
 struct OpenTTDTranslationTables {
-	OpenTTDTranslationServices cargo_list;
-	OpenTTDTranslationServices railtype_list;
-	OpenTTDTranslationServices roadtype_list;
-	OpenTTDTranslationServices tramtype_list;
+	OpenTTDTranslationServices cargo;
+	OpenTTDTranslationServices railtype;
+	OpenTTDTranslationServices roadtype;
+	OpenTTDTranslationServices tramtype;
 };
 #endif

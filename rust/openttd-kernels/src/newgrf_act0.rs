@@ -610,6 +610,17 @@ mod tests {
     use crate::services::Services as Shared;
     use std::cell::RefCell;
 
+    /// One badge list: its bytes; the list read, or none where the read fails, and the bytes
+    /// it leaves; the badges marked; whether the skip succeeds, and the bytes it leaves.
+    type Case<'a> = (
+        &'a [u8],
+        Option<&'a [u32]>,
+        usize,
+        &'a [(u32, u8)],
+        bool,
+        usize,
+    );
+
     thread_local! {
         /// The badges `MarkBadgeSeen` marked, with their features.
         static SEEN: RefCell<Vec<(u32, u8)>> = const { RefCell::new(Vec::new()) };
@@ -646,7 +657,7 @@ mod tests {
         let file = unsafe { GRFFileRef::of(shared, std::ptr::dangling::<GRFFile>()) };
         let feature = GrfSpecFeature::GSF_INDUSTRIES;
         let industries = feature.to_underlying();
-        let cases: [(&[u8], Option<&[u32]>, usize, &[(u32, u8)], bool, usize); 5] = [
+        let cases: [Case<'_>; 5] = [
             (&[], None, 0, &[], false, 0),
             (&[0, 0], Some(&[]), 0, &[], true, 0),
             (

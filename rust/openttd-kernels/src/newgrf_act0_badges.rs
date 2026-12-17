@@ -47,10 +47,10 @@ pub(crate) fn badge_change_info(
             return Ok(ChangeInfoResult::CIR_INVALID_ID);
         }
 
-        let badge = if prop != 0x08 {
-            it.map(|index| get_badge(shared, index))
-        } else {
+        let badge = if prop == 0x08 {
             None
+        } else {
+            it.map(|index| get_badge(shared, index))
         };
 
         match prop {

@@ -36,18 +36,18 @@ pub struct Services {
 #[repr(C)]
 pub struct Tables {
     /// `GRFFile::cargo_list`'s.
-    pub(crate) cargo_list: Services,
+    pub(crate) cargo: Services,
     /// `GRFFile::railtype_list`'s.
-    pub(crate) railtype_list: Services,
+    pub(crate) railtype: Services,
     /// `GRFFile::roadtype_list`'s.
-    pub(crate) roadtype_list: Services,
+    pub(crate) roadtype: Services,
     /// `GRFFile::tramtype_list`'s.
-    pub(crate) tramtype_list: Services,
+    pub(crate) tramtype: Services,
 }
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDTranslationServices" ["engine"] => Services { gettable, clear, reserve, push_back, assign };
-    "OpenTTDTranslationTables" ["engine"] => Tables { cargo_list, railtype_list, roadtype_list, tramtype_list };
+    "OpenTTDTranslationTables" ["engine"] => Tables { cargo, railtype, roadtype, tramtype };
 }
 
 /// Load a cargo- or railtype-translation table.
