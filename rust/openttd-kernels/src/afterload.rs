@@ -204,7 +204,7 @@ fn move_height_level(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_move_height_level(s: &Services) {
-    move_height_level(s)
+    move_height_level(s);
 }
 
 /// `ConvertTownOwner` (`SLV_2`, minor 1): in version 2.1 of the savegame, town owner was
@@ -233,7 +233,7 @@ fn convert_town_owner(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_convert_town_owner(s: &Services) {
-    convert_town_owner(s)
+    convert_town_owner(s);
 }
 
 /// `SLV_4`, minor 3: in old version there seems to be a problem that water is owned by
@@ -252,7 +252,7 @@ fn water_owner(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_water_owner(s: &Services) {
-    water_owner(s)
+    water_owner(s);
 }
 
 /// `UpdateVoidTiles` (`SLV_87`): up to revision 1413 the invisible tiles at the southern
@@ -276,7 +276,7 @@ fn update_void_tiles(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_update_void_tiles(s: &Services) {
-    update_void_tiles(s)
+    update_void_tiles(s);
 }
 
 /// `SLV_WATER_TILE_TYPE`: prior to `SLV_WATER_TILE_TYPE`, the water tile type was stored
@@ -314,7 +314,7 @@ fn water_tile_type(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_water_tile_type(s: &Services) {
-    water_tile_type(s)
+    water_tile_type(s);
 }
 
 /// `SLV_72`: locks in very old savegames had `OWNER_WATER` as owner, and the station types
@@ -428,7 +428,7 @@ fn station_type_field_size(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_station_type_field_size(s: &Services) {
-    station_type_field_size(s)
+    station_type_field_size(s);
 }
 
 /// `SLV_48`: swap the rail ground and signal type bits, and road `m3` and `m4`.
@@ -481,7 +481,7 @@ fn rail_ground_bits(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_rail_ground_bits(s: &Services) {
-    rail_ground_bits(s)
+    rail_ground_bits(s);
 }
 
 /// `SLV_61`: added the `RoadType`. `old_bridge` is `IsSavegameVersionBefore(SLV_42)`.
@@ -595,7 +595,7 @@ fn rail_type_to_m8(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_rail_type_to_m8(s: &Services) {
-    rail_type_to_m8(s)
+    rail_type_to_m8(s);
 }
 
 /// `SLV_ROAD_TYPES`: add road subtypes.
@@ -637,7 +637,7 @@ fn road_subtypes(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_road_subtypes(s: &Services) {
-    road_subtypes(s)
+    road_subtypes(s);
 }
 
 /// `SLV_21` from `SLV_15`: from version 15, we moved a semaphore bit from bit 2 to bit 3 in
@@ -707,7 +707,7 @@ fn semaphore_bit(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_semaphore_bit(s: &Services) {
-    semaphore_bit(s)
+    semaphore_bit(s);
 }
 
 /// `SLV_53`: from version 53, the map array was changed for house tiles to allow space for
@@ -764,7 +764,7 @@ fn house_construction_bits(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_construction_bits(s: &Services) {
-    house_construction_bits(s)
+    house_construction_bits(s);
 }
 
 /// `SLV_INCREASE_HOUSE_LIMIT`: house type is moved from `m4` + `m3[6]` to `m8`.
@@ -791,7 +791,7 @@ fn house_type_to_m8(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_type_to_m8(s: &Services) {
-    house_type_to_m8(s)
+    house_type_to_m8(s);
 }
 
 /// `SLV_PROTECT_PLACED_HOUSES`: we now store house protection status in the map. Set this
@@ -860,7 +860,7 @@ fn industry_animation_state(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_industry_animation_state(s: &Services) {
-    industry_animation_state(s)
+    industry_animation_state(s);
 }
 
 /// `SLV_64`: since now we allow different signal types and variants on a single tile. Move
@@ -888,7 +888,7 @@ fn signal_states(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_signal_states(s: &Services) {
-    signal_states(s)
+    signal_states(s);
 }
 
 /// `SLV_82`: old style canals (above sealevel (0), WATER owner) are no longer supported.
@@ -910,7 +910,7 @@ fn canal_owner(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_canal_owner(s: &Services) {
-    canal_owner(s)
+    canal_owner(s);
 }
 
 /// `SLV_83`: add the 'previous' owner to the ship depots so we can reset it with the correct
@@ -934,7 +934,7 @@ fn ship_depot_owner(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_ship_depot_owner(s: &Services) {
-    ship_depot_owner(s)
+    ship_depot_owner(s);
 }
 
 /// `SLV_81`: grassy/rough land trees used to have zero density, now they have full density.
@@ -958,7 +958,7 @@ fn tree_density(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_tree_density(s: &Services) {
-    tree_density(s)
+    tree_density(s);
 }
 
 /// `SLV_146`: the water class was moved/unified.
@@ -994,7 +994,7 @@ fn water_class(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_water_class(s: &Services) {
-    water_class(s)
+    water_class(s);
 }
 
 /// `SLV_86`: move the river flag and update canals to use the water class, then give locks,
@@ -1077,7 +1077,7 @@ fn house_animation_frame(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_house_animation_frame(s: &Services) {
-    house_animation_frame(s)
+    house_animation_frame(s);
 }
 
 /// `SLV_100`: move the signal variant back up one bit for PBS. We don't convert the old PBS
@@ -1146,7 +1146,7 @@ fn pbs_signal_variant(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_pbs_signal_variant(s: &Services) {
-    pbs_signal_variant(s)
+    pbs_signal_variant(s);
 }
 
 /// `SLV_112`: move size and part identification of HQ out of the `m5` attribute, on new
@@ -1174,7 +1174,7 @@ fn hq_bits(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_hq_bits(s: &Services) {
-    hq_bits(s)
+    hq_bits(s);
 }
 
 /// `SLV_144`: reordering/generalisation of the object bits.
@@ -1221,7 +1221,7 @@ fn object_bits(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_object_bits(s: &Services) {
-    object_bits(s)
+    object_bits(s);
 }
 
 /// `SLV_NONFLOODING_WATER_TILES`: water tiles start flooding.
@@ -1239,7 +1239,7 @@ fn non_flooding_water(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_non_flooding_water(s: &Services) {
-    non_flooding_water(s)
+    non_flooding_water(s);
 }
 
 /// `SLV_135`: the bits for the tree ground and tree density have been swapped (`m2` bits
@@ -1283,7 +1283,7 @@ fn snow_and_tree_bits(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_snow_and_tree_bits(s: &Services) {
-    snow_and_tree_bits(s)
+    snow_and_tree_bits(s);
 }
 
 /// `SLV_137`: airport tile animation uses animation frame instead of other graphics id.
@@ -1371,7 +1371,7 @@ fn airport_animation_frame(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_airport_animation_frame(s: &Services) {
-    airport_animation_frame(s)
+    airport_animation_frame(s);
 }
 
 /// `SLV_147`: move the animation frame to the same location (`m7`) for all objects.
@@ -1421,7 +1421,7 @@ fn animation_frame_to_m7(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_animation_frame_to_m7(s: &Services) {
-    animation_frame_to_m7(s)
+    animation_frame_to_m7(s);
 }
 
 /// `SLV_164` from `SLV_32`: we store 4 fences in the field tiles instead of only SE and SW.
@@ -1462,7 +1462,7 @@ fn field_fences(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_field_fences(s: &Services) {
-    field_fences(s)
+    field_fences(s);
 }
 
 /// `SLV_172`: the road owner of standard road stops was not properly accounted for.
@@ -1482,7 +1482,7 @@ fn road_stop_owner(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_road_stop_owner(s: &Services) {
-    road_stop_owner(s)
+    road_stop_owner(s);
 }
 
 /// `SLV_TREES_WATER_CLASS`: update water class for trees.
@@ -1508,7 +1508,7 @@ fn tree_water_class(s: &Services) {
 #[allow(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_afterload_tree_water_class(s: &Services) {
-    tree_water_class(s)
+    tree_water_class(s);
 }
 
 #[cfg(test)]
