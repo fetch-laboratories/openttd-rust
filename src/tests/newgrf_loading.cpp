@@ -6,6 +6,11 @@
 #include "../rust/newgrf_text_table.h"
 #include "../rust/newgrf_act2_table.h"
 #include "../rust/newgrf_loading_table.h"
+#include "../rust/newgrf_loading_ffi.h"
+#include "../core/backup_type.hpp"
+#include "../newgrf.h"
+#include "../newgrf_badge.h"
+#include "../newgrf_object.h"
 #include "abi_layout.hpp"
 #include <thread>
 
@@ -39,4 +44,31 @@ TEST_CASE("Rust NewGRF loading - canonical aliases cross serialized threads")
 	*state = saved;
 	CHECK(aliases);
 	CHECK(observed);
+}
+
+TEST_CASE("Rust NewGRF loading - an empty badge list replaces a nonempty one", "[newgrf][badges]")
+{
+	const BadgeID id = GetOrCreateBadge("test/empty-badge-list").index;
+	Backup features(GetBadge(id)->features);
+	static GRFFile file;
+	file.grfid = 0x42474C45;
+	file.badge_list = {id};
+	AutoRestoreBackup current(_cur_gps.grffile, &file);
+	auto change = [](int prop, std::initializer_list<uint8_t> bytes) {
+		const std::vector<uint8_t> data(bytes);
+		ChangeInfoResult result{};
+		size_t left = SIZE_MAX;
+		CHECK(openttd_rust_grf_change_info_activation(&GetRustGrfLoadingServices(), GSF_OBJECTS, 0, 1, prop, data.data(), data.size(), &result, &left) != 0);
+		CHECK(result == CIR_SUCCESS);
+		CHECK(left == 0);
+	};
+	change(0x08, {'T', 'E', 'S', 'T'});
+	REQUIRE(file.objectspec.size() == 1);
+	REQUIRE(file.objectspec[0] != nullptr);
+	change(0x19, {1, 0, 0, 0});
+	CHECK(file.objectspec[0]->badges == std::vector<BadgeID>{id});
+	change(0x19, {0, 0});
+	CHECK(file.objectspec[0]->badges.empty());
+	file.objectspec.clear();
+	features.Restore();
 }

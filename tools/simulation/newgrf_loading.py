@@ -471,6 +471,11 @@ def act0_files(version: int) -> list[Act0File]:
         if version == 1
         else [bytes((0x11,)) + word(1), *reals(1, 190)]
     )
+    two_sounds: list[Sprite] = (
+        [bytes((0x11,)) + word(2), b"\xffRIFF9", b"\xffRIFF9"]
+        if version == 1
+        else [bytes((0x11,)) + word(2), *reals(2, 190)]
+    )
     cargo = 63
     return [
         Act0File(
@@ -524,11 +529,9 @@ def act0_files(version: int) -> list[Act0File]:
                         (0x0B, bytes((3, 4))),
                         (0x0C, word(0) + word(100)),
                         (0x0E, bytes((1, 0))),
-                        (0x0F, dword(0xFFFFFFFF) + dword(6000000)),
                         (0x10, word(0x000E) + word(0x006D)),
                         (0x11, word(0x002D) + word(0x4830)),
                         (0x12, word(0x004E) + word(0x1234)),
-                        (0x13, word(300) + word(400)),
                         (
                             0x15,
                             bytes((8,))
@@ -538,6 +541,10 @@ def act0_files(version: int) -> list[Act0File]:
                         ),
                     ],
                 ),
+                # The long year and the word price overwrite bridge 0's byte forms; bridge 1
+                # keeps them.
+                change(0x06, 0, 1, [(0x0F, dword(0xFFFFFFFF)), (0x13, word(300))]),
+                change(0x06, 2, 1, [(0x0F, dword(6000000)), (0x13, word(400))]),
                 # Property 0x0D after 0x15 keeps the custom pillar flags; alone it sets the
                 # invalid flag.
                 change(0x06, 1, 2, [(0x0D, bridge_tables(2, 1) + bridge_tables(6, 1))]),
@@ -550,7 +557,13 @@ def act0_files(version: int) -> list[Act0File]:
         Act0File(
             "act0-canals",
             b"A0CA",
-            (change(0x05, 0, 2, [(0x08, bytes((1, 2))), (0x09, bytes((3, 4)))]),),
+            (
+                change(0x05, 2, 2, [(0x08, bytes((1, 2))), (0x09, bytes((3, 4)))]),
+                # Features 2 and 3 bound, which no other fixture binds, so FinaliseCanals
+                # publishes their properties.
+                action2(0x05, 0, []),
+                bytes((3, 0x05, 2, 2, 3, 0)) + word(0),
+            ),
         ),
         Act0File("act0-canal-last", b"A0CL", (change(0x05, 8, 2, [(0x08, b"\0\0")]),)),
         Act0File(
@@ -560,6 +573,9 @@ def act0_files(version: int) -> list[Act0File]:
             "act0-cargo",
             b"A0CR",
             (
+                # The callback and persistent texts the cargo strings reference.
+                bytes((4, 0x0B, 0xFF, 1)) + word(0xD000) + b"callback\0",
+                bytes((4, 0x0B, 0xFF, 1)) + word(0xD800) + b"persistent\0",
                 change(
                     0x0B,
                     cargo - 2,
@@ -584,13 +600,14 @@ def act0_files(version: int) -> list[Act0File]:
                         (0x18, bytes((0x05, 0xFF, 0x07))),
                         (0x19, word(1) * 3),
                         (0x1A, bytes((1, 2, 0xFF))),
-                        # Units and amount strings mapped twice: the later one stays.
-                        (0x1B, word(0x0006) + word(0x0051) + word(0x00D1)),
-                        (0x1C, word(0x0007) + word(0x0052) + word(0x00E0)),
                         (0x1D, word(0) + word(5) + word(1)),
                         (0x1E, bytes((0x02, 0xFF, 0x09))),
                         (0x1F, word(0) + word(3) + word(1)),
                     ],
+                ),
+                # Units and amount strings mapped twice on cargo 61: the later one stays.
+                change(
+                    0x0B, cargo - 2, 1, [(0x1B, word(0x0051)), (0x1C, word(0x00D1))]
                 ),
             ),
         ),
@@ -655,7 +672,14 @@ def act0_files(version: int) -> list[Act0File]:
             ),
         ),
         Act0File(
-            "act0-global-table-start", b"A0GS", (change(0x08, 1, 1, [(0x09, b"ABCD")]),)
+            "act0-global-table-start",
+            b"A0GS",
+            (
+                # A label installs the fallback list, which the rejected table keeps while
+                # clearing its flag. Cargo 60's label is A0CB's.
+                change(0x0B, 60, 1, [(0x17, b"TSTD")]),
+                change(0x08, 1, 1, [(0x09, b"ABCD")]),
+            ),
         ),
         Act0File(
             "act0-global-truncated", b"A0GT", (change(0x08, 70, 2, [(0x08, b"\x0a")]),)
@@ -686,7 +710,6 @@ def act0_files(version: int) -> list[Act0File]:
                         (0x11, bytes((3, 1, 4, 0))),
                         (0x12, bytes((2, 3))),
                         (0x13, word(5) + word(6)),
-                        (0x14, bytes((7, 8))),
                         (0x15, word(0x1FF) + word(1)),
                         (0x16, bytes((9, 10))),
                         (0x17, bytes((2, 3))),
@@ -694,6 +717,8 @@ def act0_files(version: int) -> list[Act0File]:
                         (0x19, word(3) + word(0) * 2 + word(5) + word(0)),
                     ],
                 ),
+                # The removal cost overwrites object 0's; object 1 keeps 0x0D's.
+                change(0x0F, 0, 1, [(0x14, b"\x07")]),
                 action2(0x0F, 0, []),
                 bytes((3, 0x0F, 2, 0, 1, 0)) + word(0),
             ),
@@ -716,6 +741,12 @@ def act0_files(version: int) -> list[Act0File]:
             "act0-sound-last",
             b"A0SL",
             (*one_sound, change(0x0C, 73, 3, [(0x08, b"\x01\x02\x03")])),
+        ),
+        # The first sound's volume survives the second's truncated read.
+        Act0File(
+            "act0-sound-truncated",
+            b"A0ST",
+            (*two_sounds, change(0x0C, 73, 2, [(0x08, b"\x20")])),
         ),
     ]
 
@@ -1126,10 +1157,11 @@ def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[st
 
 # Lines of each kind Action0Records prints per phase: a config and a file line per fixture
 # file, bridges 0 to 4, cargoes 58 to 63, two currencies, two objects, five badges, the
-# overwritten original sound and the last price, whose multiplier A0GL sets.
+# overwritten original sound, the last price, whose multiplier A0GL sets, A0CA's two
+# published canal features and A0ST's two sounds.
 ACT0_KINDS = {
-    "config": 25,
-    "file": 25,
+    "config": 26,
+    "file": 26,
     "bridge": 5,
     "cargo": 6,
     "currency": 2,
@@ -1137,6 +1169,8 @@ ACT0_KINDS = {
     "badge": 5,
     "sound": 1,
     "price": 1,
+    "water": 2,
+    "sound-entry": 2,
 }
 
 

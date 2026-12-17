@@ -385,18 +385,18 @@ static void ChangeInfoCases(const char *phase)
 	}
 }
 /** The Action 0 fixture files, in loading order. */
-static const std::array<const char *, 25> ACT0_FILES = {
+static const std::array<const char *, 26> ACT0_FILES = {
 	"act0-badges", "act0-badge-undefined", "act0-badge-unknown", "act0-badge-last", "act0-badge-truncated", "act0-badge-table-start",
 	"act0-bridges", "act0-bridge-last", "act0-bridge-truncated",
 	"act0-canals", "act0-canal-last", "act0-canal-truncated",
 	"act0-cargo", "act0-cargo-table", "act0-cargo-last", "act0-cargo-truncated",
 	"act0-override-target", "act0-global", "act0-global-table-start", "act0-global-truncated",
 	"act0-objects", "act0-object-unknown", "act0-object-last",
-	"act0-sound-none", "act0-sound-last",
+	"act0-sound-none", "act0-sound-last", "act0-sound-truncated",
 };
-static const std::array<const char *, 25> ACT0_IDS = {
+static const std::array<const char *, 26> ACT0_IDS = {
 	"A0BD", "A0BU", "A0BK", "A0BL", "A0BT", "A0BW", "A0BR", "A0BX", "A0BY", "A0CA", "A0CL", "A0CT", "A0CR",
-	"A0CB", "A0CX", "A0CZ", "A0OT", "A0GL", "A0GS", "A0GT", "A0OJ", "A0OU", "A0OL", "A0SN", "A0SL",
+	"A0CB", "A0CX", "A0CZ", "A0OT", "A0GL", "A0GS", "A0GT", "A0OJ", "A0OU", "A0OL", "A0SN", "A0SL", "A0ST",
 };
 static std::string BadgeIDs(const std::vector<BadgeID> &badges)
 {
@@ -478,6 +478,17 @@ static void Action0Records(const char *phase)
 	}
 	/* A file that defines no object leaves its multiplier of an object price to every file. */
 	fmt::print(stderr, "LOADING act0 {} price {}\n", phase, static_cast<int64_t>(_price[static_cast<Price>(PR_END - 1)]));
+	/* A0CA's canal features 2 and 3, published by FinaliseCanals. */
+	for (uint i : {2, 3}) {
+		const WaterFeature &feature = _water_feature[i];
+		fmt::print(stderr, "LOADING act0 {} water {} {:08X} {} {}\n", phase, i, feature.grffile == nullptr ? 0 : feature.grffile->grfid, feature.callback_mask.base(), feature.flags);
+	}
+	/* A0ST's two sounds after its truncated read disabled it. */
+	const GRFFile *truncated = GetFileByGRFID(ID("A0ST"));
+	for (uint i = 0; i < truncated->num_sounds; i++) {
+		const SoundEntry *entry = GetSound(truncated->sound_offset + i);
+		fmt::print(stderr, "LOADING act0 {} sound-entry {} {} {}\n", phase, i, entry->volume, entry->priority);
+	}
 	const SoundEntry *original = GetSound(5);
 	fmt::print(stderr, "LOADING act0 {} sound 5 {} {} {} {} {}\n", phase, original->volume, original->priority, original->file_offset, to_underlying(original->source), original->grf_container_ver);
 }

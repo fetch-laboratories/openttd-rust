@@ -702,7 +702,7 @@ constinit const OpenTTDSharedServices _rust_shared_services{
 	.vehicle_next = RustNextVehicle,
 	/* NewGRF files and callbacks. */
 	.allocate_sound = [](uint32_t num) noexcept { return AllocateSound(num); },
-	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { *badges = std::vector<BadgeID>(ids, ids + count); },
+	.badge_list_assign = [](std::vector<BadgeID> *badges, const BadgeID *ids, size_t count) noexcept { /* An empty Rust list hands over a dangling pointer: form no range from it. */ if (count == 0) { badges->clear(); } else { badges->assign(ids, ids + count); } },
 	.badge_set_flags = [](Badge *badge, uint32_t flags) noexcept { badge->flags = static_cast<BadgeFlags>(flags); },
 	.badge_set_grf_file = [](Badge *badge, const GRFFile *grffile) noexcept { badge->grf_prop.SetGRFFile(grffile); },
 	.badge_set_local_id = [](Badge *badge, uint16_t local_id) noexcept { badge->grf_prop.local_id = local_id; },
