@@ -47,6 +47,7 @@ fn collect(dir: &Path, module: &str, found: &mut Vec<String>) -> io::Result<()> 
 fn write_strings(out_dir: &Path) -> io::Result<()> {
     const MASTER_LANG_FILE: &str = "../../src/lang/english.txt";
     println!("cargo:rerun-if-changed={MASTER_LANG_FILE}");
+    println!("cargo:rerun-if-changed=../openttd-core/src");
     println!("cargo:rerun-if-changed=../openttd-strgen/src");
     let ids = openttd_strgen::strgen_base::master_string_ids(&fs::read(MASTER_LANG_FILE)?)
         .map_err(|error| io::Error::other(format!("{MASTER_LANG_FILE}: {error}")))?;

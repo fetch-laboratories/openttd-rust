@@ -157,31 +157,11 @@ fn convert_hex_to_bytes(
     true
 }
 
-/// Offsets for the C++ source substring; zero length selects a default null view.
-#[repr(C)]
-pub struct TrimResult {
-    /// First byte retained; zero when all bytes are trimmed.
-    pub offset: usize,
-    /// Retained length; zero means all trimmed or empty input.
-    pub length: usize,
-}
+pub use openttd_core::byte_strings::TrimResult;
 
 /// `StrTrimView`: return the retained substring or a default null view.
 fn str_trim_view(bytes: &[u8], set: &[u8]) -> TrimResult {
-    let Some(first) = bytes.iter().position(|byte| !set.contains(byte)) else {
-        return TrimResult {
-            offset: 0,
-            length: 0,
-        };
-    };
-    let last = bytes
-        .iter()
-        .rposition(|byte| !set.contains(byte))
-        .expect("non-trimmed byte exists because `first` was found");
-    TrimResult {
-        offset: first,
-        length: last - first + 1,
-    }
+    openttd_core::byte_strings::trim_view_offsets(bytes, set)
 }
 
 /// `ConvertHexNibbleToByte`: a hex digit, or no value for the original -1.
