@@ -2002,8 +2002,8 @@ pub(crate) fn update_acceleration(this: Handle) {
     native_assert!(this.is_front_engine() || this.is_free_wagon());
 
     let gcache = this.vehicle().gcache();
-    let power: u32 = gcache.cached_power();
-    let weight: u32 = gcache.cached_weight();
+    let power = gcache.cached_power();
+    let weight = gcache.cached_weight();
     native_assert!(weight != 0);
     // Clamp(int, int, int): the uint product converts to int first.
     let acceleration = crate::math::clamp((power / weight).wrapping_mul(4) as i32, 1, 255);

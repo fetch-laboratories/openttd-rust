@@ -916,7 +916,7 @@ unsafe fn vehicle_get_variable(
 ) -> u32 {
     use crate::newgrf_callbacks::CallbackID as C;
     let shared = s.shared;
-    // SAFETY: The module's contract: the vehicle's cache lives as long as its shell.
+    // The module's contract: the vehicle's cache lives as long as its shell.
     let grf_cache = v.grf_cache();
     /* Calculated vehicle parameters */
     match variable {

@@ -1027,11 +1027,11 @@ pub(crate) struct RoadStopAnimationFrameAnimationHelper;
 impl crate::newgrf_animation_base::AnimationFrameHelper<BaseStation>
     for RoadStopAnimationFrameAnimationHelper
 {
-    fn get(st: *mut BaseStation, tile: TileIndex) -> u8 {
-        (services().get_road_stop_animation_frame)(st, tile.base())
+    fn get(obj: *mut BaseStation, tile: TileIndex) -> u8 {
+        (services().get_road_stop_animation_frame)(obj, tile.base())
     }
-    fn set(st: *mut BaseStation, tile: TileIndex, frame: u8) -> bool {
-        (services().set_road_stop_animation_frame)(st, tile.base(), frame)
+    fn set(obj: *mut BaseStation, tile: TileIndex, frame: u8) -> bool {
+        (services().set_road_stop_animation_frame)(obj, tile.base(), frame)
     }
 }
 
@@ -1056,8 +1056,8 @@ impl AnimationBase for RoadStopAnimationBase {
         callback: CallbackID,
         param1: u32,
         param2: u32,
-        roadstopspec: *const RoadSpec,
-        st: *mut BaseStation,
+        spec: *const RoadSpec,
+        obj: *mut BaseStation,
         tile: TileIndex,
         _: i32,
     ) -> u16 {
@@ -1067,8 +1067,8 @@ impl AnimationBase for RoadStopAnimationBase {
                 callback,
                 param1,
                 param2,
-                roadstopspec,
-                st,
+                roadstopspec: spec,
+                st: obj,
                 tile,
                 roadtype: RoadType::INVALID_ROADTYPE,
                 r#type: world.asserted(move |m| crate::station_map::get_station_type(m, tile)),

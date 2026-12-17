@@ -108,8 +108,8 @@ impl EndSegmentReasons {
 impl std::ops::BitAnd for EndSegmentReasons {
     type Output = Self;
     #[inline]
-    fn bitand(self, other: Self) -> Self {
-        Self(self.0 & other.0)
+    fn bitand(self, rhs: Self) -> Self {
+        Self(self.0 & rhs.0)
     }
 }
 

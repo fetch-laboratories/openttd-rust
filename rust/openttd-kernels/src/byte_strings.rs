@@ -174,7 +174,10 @@ fn str_trim_view(bytes: &[u8], set: &[u8]) -> TrimResult {
             length: 0,
         };
     };
-    let last = bytes.iter().rposition(|byte| !set.contains(byte)).unwrap();
+    let last = bytes
+        .iter()
+        .rposition(|byte| !set.contains(byte))
+        .expect("non-trimmed byte exists because `first` was found");
     TrimResult {
         offset: first,
         length: last - first + 1,

@@ -5,10 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The service tables C++ fills for Rust (`shared_services_table.h`, `services_ffi.h`,
-//! `command_services_ffi.h` and `command_cost_ffi.h`) and the carriers they pass. C++
-//! wrappers are noexcept: environmental failures terminate there. No world reference or
-//! borrow crosses a leaf call.
+//! Service tables C++ fills for Rust and the carriers they pass.
+//!
+//! Covers `shared_services_table.h`, `services_ffi.h`, `command_services_ffi.h` and
+//! `command_cost_ffi.h`. C++ wrappers are noexcept: environmental failures terminate
+//! there. No world reference or borrow crosses a leaf call.
 //!
 //! Safety contract: a table and the statics it points at outlive every entry; the
 //! game-state mutex is held for the entry; and a pointer a slot takes or returns names a
@@ -43,9 +44,11 @@ pub struct CommandCostStorage {
     /// Uninterpreted, uninitialized capacity lent to native lifetime operations.
     pub storage: [std::mem::MaybeUninit<u8>; 128],
 }
-/// Copied immutable command-result operations. Every input/output denotes a live
-/// native object for this call; C++ owns construction, storage and destruction.
-/// Moves and additions use the original native implementation without snapshots.
+/// Copied immutable command-result operations.
+///
+/// Every input/output denotes a live native object for this call; C++ owns construction,
+/// storage and destruction. Moves and additions use the original native implementation
+/// without snapshots.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandCostServices {
@@ -90,10 +93,11 @@ pub struct CommandCostServices {
     pub zero: extern "C" fn(*mut CommandCost),
 }
 
-/// Ordinary direct commands. Native result storage retains complete errors and
-/// parameters; owner accesses must end before a command can reenter Rust.
-/// Pointer callbacks require live caller-owned costs and, when nonnull, a live
-/// native train. They neither retain nor free those pointers.
+/// Ordinary direct commands.
+///
+/// Native result storage retains complete errors and parameters; owner accesses must end
+/// before a command can reenter Rust. Pointer callbacks require live caller-owned costs
+/// and, when nonnull, a live native train. They neither retain nor free those pointers.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CommandServices {
@@ -214,12 +218,13 @@ pub struct EnvironmentServices {
     pub freeform_edges: extern "C" fn() -> bool,
 }
 
-/// Immutable call table supplied by the game (or isolated test world). No global
-/// registration or game symbol imports are needed by standalone Cargo binaries.
-/// The context and function addresses outlive the component invocation; callbacks
-/// do not throw; world operations may reenter after owner accesses end. Output
-/// pointers are borrowed for that call only.
-/// Map predicates take a `TileIndex` value and return the accessor's underlying type.
+/// Immutable call table supplied by the game (or isolated test world).
+///
+/// No global registration or game symbol imports are needed by standalone Cargo binaries.
+/// The context and function addresses outlive the component invocation; callbacks do not
+/// throw; world operations may reenter after owner accesses end. Output pointers are
+/// borrowed for that call only. Map predicates take a `TileIndex` value and return the
+/// accessor's underlying type.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Services {

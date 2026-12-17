@@ -1305,7 +1305,7 @@ fn stop_status(shared: &Shared, st: *mut BaseStation, truck: bool) -> u32 {
     if stop.is_null() {
         0
     } else {
-        // SAFETY: A live stop's state; one byte-sized load.
+        // A live stop's state; one byte-sized load.
         u32::from(crate::road_stop::status((stops.state)(stop)).base())
     }
 }
@@ -1820,8 +1820,8 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
         callback: CallbackID,
         param1: u32,
         param2: u32,
-        statspec: *const RailSpec,
-        st: *mut BaseStation,
+        spec: *const RailSpec,
+        obj: *mut BaseStation,
         tile: TileIndex,
         _: i32,
     ) -> u16 {
@@ -1829,8 +1829,8 @@ impl crate::newgrf_animation_base::AnimationBase for StationAnimationBase {
             callback,
             param1,
             param2,
-            statspec,
-            st,
+            spec,
+            obj,
             tile,
             RegisterSpan::EMPTY,
         )

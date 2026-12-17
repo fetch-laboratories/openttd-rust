@@ -7,11 +7,12 @@
 
 //! Shared definitions from `slope_type.h`.
 
-/// Slope corners use N/E/S/W, with north at the top of the tile. Four corner
-/// bits and one steep bit describe a continuous slope. Halftile slopes use
-/// another flag and two corner bits for the leveled side. Only one side of a
-/// steep slope can be leveled: halftile slopes span only one height level.
-/// Every underlying byte remains representable.
+/// Slope corners use N/E/S/W, with north at the top of the tile.
+///
+/// Four corner bits and one steep bit describe a continuous slope. Halftile
+/// slopes use another flag and two corner bits for the leveled side. Only one
+/// side of a steep slope can be leveled: halftile slopes span only one height
+/// level. Every underlying byte remains representable.
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Slope(u8);
@@ -23,8 +24,9 @@ crate::enum_type::impl_underlying!(Slope, u8);
 pub struct Foundation(u8);
 crate::enum_type::impl_underlying!(Foundation, u8);
 
-/// `VALID_LEVEL_CROSSING_SLOPES`: constant bitset with safe slopes for building a level
-/// crossing. Each term is the original's `M(x)`, `1U << (x)` (`slope_type.h:84`), a bit the
+/// `VALID_LEVEL_CROSSING_SLOPES`: safe slopes for building a level crossing.
+///
+/// Each term is the original's `M(x)`, `1U << (x)` (`slope_type.h:84`), a bit the
 /// original writes by hand rather than through a `BaseBitSet`.
 pub const VALID_LEVEL_CROSSING_SLOPES: u32 = (1 << Slope::SLOPE_SEN.0)
     | (1 << Slope::SLOPE_ENW.0)

@@ -424,7 +424,10 @@ pub(crate) fn clean_up_road_bits(
 }
 
 pub(crate) mod availability;
-pub(crate) use availability::*;
+pub(crate) use availability::{
+    get_mask_for_road_tram_type, get_road_tram_type, road_type_is_road, road_type_is_tram,
+    val_param_road_type,
+};
 
 /// `RoadDriveEntry`: one position of a road vehicle on a tile in `_road_drive_data`, or a
 /// `RDE_NEXT_TILE` or `RDE_TURNED` marker in `x`.

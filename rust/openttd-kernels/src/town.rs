@@ -342,7 +342,9 @@ pub struct State {
     stations_near: crate::station::StationList,
 }
 /// `t->received[effect].new_act += amount` (`economy.cpp`'s `DeliverGoods`).
-/// SAFETY: Live serialized town owner and original cargo acceptance effect.
+///
+/// # Safety
+/// Live serialized town owner and original cargo acceptance effect.
 pub(crate) unsafe fn add_received(owner: *mut State, effect: TownAcceptanceEffect, amount: u32) {
     unsafe {
         let count = &mut (*owner).simulation.received[usize::from(effect.to_underlying())].new_act;
@@ -364,7 +366,9 @@ pub unsafe extern "C" fn openttd_rust_town_stations_near(
     stations_near(state)
 }
 /// `Town::GetCargoSupplied` followed by the original history-period lookup.
-/// SAFETY: Live serialized canonical owner; the returned value is a copy.
+///
+/// # Safety
+/// Live serialized canonical owner; the returned value is a copy.
 unsafe fn supplied_history(
     state: *const State,
     cargo: CargoType,
@@ -380,25 +384,33 @@ unsafe fn supplied_history(
     }
 }
 /// Read only the canonical `Town::xy` at the original observation point.
-/// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
+///
+/// # Safety
+/// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn position(state: *const State) -> TileIndex {
     // SAFETY: Caller establishes owner lifetime and serialized access.
     TileIndex::from_base(unsafe { (*state).simulation.xy })
 }
 /// Read only `Town::cache.squared_town_zone_radius[zone]` at the original observation point.
-/// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
+///
+/// # Safety
+/// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn squared_town_zone_radius(state: *const State, zone: HouseZone) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
     unsafe { (*state).simulation.radius[usize::from(zone.to_underlying())] }
 }
 /// Read only the canonical population at the original observation point.
-/// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
+///
+/// # Safety
+/// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn population(state: *const State) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
     unsafe { (*state).simulation.population }
 }
 /// Read only the canonical house count at the original observation point.
-/// SAFETY: The caller supplies a live owner; this immediate copied read retains no borrow.
+///
+/// # Safety
+/// The caller supplies a live owner; this immediate copied read retains no borrow.
 pub(crate) unsafe fn num_houses(state: *const State) -> u32 {
     // SAFETY: Caller establishes owner lifetime and serialized access.
     unsafe { (*state).simulation.num_houses }
@@ -687,7 +699,9 @@ pub unsafe extern "C" fn openttd_rust_town_supplied_entry(
 }
 /// `Town::GetCargoSupplied`'s lookup: the index of the cargo's supplied row, or the
 /// row count when the town supplies none of it.
-/// SAFETY: Live serialized owner; no callback or mutation during the read.
+///
+/// # Safety
+/// Live serialized owner; no callback or mutation during the read.
 pub(crate) unsafe fn find_supplied(state: *const State, cargo: CargoType) -> usize {
     // SAFETY: Immediate shared owner access, with no callbacks or mutation.
     let rows = unsafe { &(*state).supplied };
@@ -822,7 +836,7 @@ fn take_house_candidate(mut random: u32) -> (HouseID, u32) {
                 false
             }
         })
-        .unwrap();
+        .expect("random draw is below total candidate weight");
     // SAFETY: Selected and final slots are occupied. Match source swap/pop order.
     let selected = unsafe { candidates.slots[index].assume_init() };
     candidates.len -= 1;
@@ -3503,7 +3517,9 @@ pub unsafe extern "C" fn openttd_rust_town_change_rating(
 }
 
 /// `Town::GetPercentTransported`: the last-month transported percentage of a cargo.
-/// SAFETY: Serialized live owner; no callback or owner borrow survives this call.
+///
+/// # Safety
+/// Serialized live owner; no callback or owner borrow survives this call.
 pub(crate) unsafe fn get_percent_transported(state: *const State, cargo_type: CargoType) -> u8 {
     if !is_valid_cargo_type(cargo_type) {
         return 0;
@@ -4079,8 +4095,8 @@ mod policy_tests {
             for value in self.town.simulation.ratings {
                 write!(row, " {value}").unwrap();
             }
-            // SAFETY: Only the original fixture's two valid companies read ratings.
             let rating = if company == 0 || company == 4 {
+                // SAFETY: Only the original fixture's two valid companies read ratings.
                 unsafe {
                     get_rating(
                         &raw const *self.town,

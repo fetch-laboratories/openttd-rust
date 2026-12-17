@@ -594,7 +594,6 @@ pub(crate) fn road_type_reserve_info(
 mod tests {
     use super::*;
     use crate::newgrf::GRFFile;
-    use crate::newgrf_bytereader::ByteReader;
     use crate::rail::RailTypeInfo;
     use crate::road::RoadTypeInfo;
     use crate::services::Services as Shared;

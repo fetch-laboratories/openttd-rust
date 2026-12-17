@@ -456,8 +456,8 @@ fn find_grf_id_override(grfid: u32) -> Option<u32> {
 /// overridden.
 #[allow(unsafe_code, reason = "the serialized loader's static")]
 pub(crate) fn set_new_grf_override(source_grfid: u32, target_grfid: u32) {
-    // SAFETY: The module's contract; each borrow ends with its statement.
     if target_grfid == 0 {
+        // SAFETY: The module's contract; the borrow ends with this statement.
         unsafe { &mut *GRF_ID_OVERRIDES.get() }.remove(&source_grfid);
         grf_msg!(
             5,
@@ -465,6 +465,7 @@ pub(crate) fn set_new_grf_override(source_grfid: u32, target_grfid: u32) {
             source_grfid.swap_bytes()
         );
     } else {
+        // SAFETY: The module's contract; the borrow ends with this statement.
         unsafe { &mut *GRF_ID_OVERRIDES.get() }.insert(source_grfid, target_grfid);
         grf_msg!(
             5,

@@ -20,8 +20,8 @@ impl GRFStringID {
 /// `StrongType::Integer`'s `TType + TBaseType`, wrapping as `uint32_t` does.
 impl std::ops::Add<u32> for GRFStringID {
     type Output = Self;
-    fn add(self, other: u32) -> Self {
-        Self(self.0.wrapping_add(other))
+    fn add(self, rhs: u32) -> Self {
+        Self(self.0.wrapping_add(rhs))
     }
 }
 /// `GRFTextWrapper`: a reference-counted `GRFTextList`, a C++ `std::shared_ptr` opaque to

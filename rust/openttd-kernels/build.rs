@@ -58,14 +58,15 @@ fn write_strings(out_dir: &Path) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     println!("cargo:rerun-if-changed=src");
-    let out_dir = env::var("OUT_DIR").unwrap();
+    let out_dir = env::var("OUT_DIR").expect("Cargo sets OUT_DIR for build scripts");
     write_strings(Path::new(&out_dir))?;
     let mut found = Vec::new();
     collect(Path::new("src"), "", &mut found)?;
     found.sort();
     let mut list = String::from("[\n");
     for name in &found {
-        writeln!(list, "    {name} as fn(&str, usize) -> usize,").unwrap();
+        writeln!(list, "    {name} as fn(&str, usize) -> usize,")
+            .expect("writing to a String is infallible");
     }
     list.push(']');
     fs::write(Path::new(&out_dir).join("abi_layouts.rs"), list)

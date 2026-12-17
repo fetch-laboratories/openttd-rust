@@ -490,7 +490,7 @@ pub unsafe fn reset_airport_tiles(s: *const Services) {
     }
 }
 macro_rules! publisher {
-    ($(#[$doc:meta])* $entry:ident, $spec:ty, $add_entity_id:path, $specs:ident, $publish:ident, $base:ident, $full:literal) => {
+    ($(#[$doc:meta])* $entry:ident, $spec:ty, $add_entity_id:path, $specs:ident, $publish:ident, $base:ident($base_arg:ident => $base_index:expr), $full:literal) => {
         $(#[$doc])*
         unsafe fn $entry(manager: *mut OverrideManagerBase, spec: *mut $spec, s: *const Services) {
             let s = unsafe { &*s };
@@ -511,12 +511,12 @@ macro_rules! publisher {
             }
 
             /* Now add the overrides. */
-            for i in 0..offset {
+            for $base_arg in 0..offset {
                 // Resolve the original slot before inspecting its override entry.
-                let overridden = unsafe { (s.$base)(i as _) };
+                let overridden = unsafe { (s.$base)($base_index) };
                 let matched = unsafe {
-                    (*manager).entity_overrides(i) == local_id
-                        && (*manager).grfid_overrides(i) == grfid
+                    (*manager).entity_overrides($base_arg) == local_id
+                        && (*manager).grfid_overrides($base_arg) == grfid
                 };
                 if !matched {
                     continue;
@@ -524,8 +524,8 @@ macro_rules! publisher {
                 unsafe {
                     (substitute.set_override_id)(overridden, u16::from(id));
                     (substitute.set_enabled)(overridden, false);
-                    (*manager).set_entity_overrides(i, invalid);
-                    (*manager).set_grfid_overrides(i, 0);
+                    (*manager).set_entity_overrides($base_arg, invalid);
+                    (*manager).set_grfid_overrides($base_arg, 0);
                 }
             }
         }
@@ -539,7 +539,7 @@ publisher!(
     override_manager::airport_add_entity_id,
     airport,
     airport_publish,
-    airport_base,
+    airport_base(i => i),
     "Airport.SetEntitySpec: Too many airports allocated. Ignoring."
 );
 publisher!(
@@ -550,7 +550,7 @@ publisher!(
     override_manager::airport_tile_add_entity_id,
     airport_tile,
     tile_publish,
-    tile_base,
+    tile_base(i => i as u8),
     "AirportTile.SetEntitySpec: Too many airport tiles allocated. Ignoring."
 );
 

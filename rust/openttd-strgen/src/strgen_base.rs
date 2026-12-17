@@ -5,9 +5,11 @@
  * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
  */
 
-//! The master language file's string-ID assignment: `StringReader::ParseFile` and
-//! `StringReader::HandleString` (`strgen_base.cpp`), the `##id` pragma of
-//! `FileStringReader::HandlePragma` (`strgen.cpp`) and `HeaderWriter::WriteHeader`.
+//! String-ID assignment for the master language file.
+//!
+//! Mirrors `StringReader::ParseFile` and `StringReader::HandleString` (`strgen_base.cpp`), the
+//! `##id` pragma of `FileStringReader::HandlePragma` (`strgen.cpp`), and
+//! `HeaderWriter::WriteHeader`.
 //!
 //! Only the IDs are derived. Every other pragma is ignored, and strings are neither compiled nor
 //! checked against the command table, so the language pack and `LANGUAGE_PACK_VERSION` stay with
@@ -46,6 +48,8 @@ impl fmt::Display for Error {
         write!(f, "line {}: {}", self.line, self.message)
     }
 }
+
+impl std::error::Error for Error {}
 
 /// The parts of `StringData` the master file's IDs depend on.
 #[derive(Default)]
@@ -86,11 +90,11 @@ pub fn master_string_ids(text: &[u8]) -> Result<Vec<(String, u32)>, Error> {
     let mut header = Vec::with_capacity(data.strings.len() + 1);
     let mut last = 0;
     for (&id, name) in &data.strings {
-        let name = String::from_utf8(name.clone()).map_err(|_| Error {
+        let name = String::from_utf8(name.clone()).map_err(|err| Error {
             line: cur_line,
             message: format!(
                 "String name '{}' at 0x{id:X} is not UTF-8",
-                String::from_utf8_lossy(name)
+                String::from_utf8_lossy(err.as_bytes())
             ),
         })?;
         header.push((name, id));
@@ -118,10 +122,11 @@ const fn is_utf8_part(c: u8) -> bool {
     c & 0xC0 == 0x80
 }
 
-/// `DecodeUtf8` (`core/utf8.cpp`): the length and character at the start of `buf`, or `None` for
-/// invalid data. It accepts encoded surrogates, as the original does. A copy of `openttd-kernels`'
-/// `utf8::decode` until #998's shared crate; a kernels test holds the two equal on the UTF-8
-/// oracle's inputs.
+/// Decodes the UTF-8 character at the start of `buf` (`DecodeUtf8`).
+///
+/// Returns the length and character, or `None` for invalid data. It accepts encoded surrogates, as
+/// the original (`core/utf8.cpp`) does. A copy of `openttd-kernels`' `utf8::decode` until #998's
+/// shared crate; a kernels test holds the two equal on the UTF-8 oracle's inputs.
 #[must_use]
 pub fn decode_utf8(buf: &[u8]) -> Option<(usize, u32)> {
     match *buf {
@@ -266,11 +271,13 @@ pub enum IntegerError {
     OutOfRange,
 }
 
-/// `StringConsumer::ParseIntegerBase<uint32_t>(src, 0, false, ...)` (`core/string_consumer.hpp`):
-/// a `0x` or `0X` prefix selects hexadecimal, otherwise decimal, and the longest digit prefix is
-/// parsed; the consumed length and the value. A copy of `openttd-kernels`'
-/// `integer::parse(src, 0, 32, false, false)` until #998's shared crate; a kernels test holds the
-/// two equal on the integer oracle's inputs.
+/// Parses an unsigned base-0 integer prefix (`StringConsumer::ParseIntegerBase`).
+///
+/// Mirrors `StringConsumer::ParseIntegerBase<uint32_t>(src, 0, false, ...)`
+/// (`core/string_consumer.hpp`): a `0x` or `0X` prefix selects hexadecimal, otherwise decimal, and
+/// the longest digit prefix is parsed, returning the consumed length and value. A copy of
+/// `openttd-kernels`' `integer::parse(src, 0, 32, false, false)` until #998's shared crate; a
+/// kernels test holds the two equal on the integer oracle's inputs.
 ///
 /// # Errors
 /// No digits, or a value out of range.
@@ -289,7 +296,9 @@ pub fn parse_integer_base(src: &[u8]) -> Result<(usize, u32), IntegerError> {
     }
     // The digits are ASCII.
     let text = std::str::from_utf8(&digits[..end]).unwrap_or_default();
-    let value = u32::from_str_radix(text, radix).map_err(|_| IntegerError::OutOfRange)?;
+    let Ok(value) = u32::from_str_radix(text, radix) else {
+        return Err(IntegerError::OutOfRange);
+    };
     Ok((prefix + end, value))
 }
 

@@ -264,7 +264,7 @@ mod tests {
         // SAFETY: `data` outlives each reader and is not written.
         let mut reader = unsafe { ByteReader::new(data.as_ptr(), data.len()) };
         assert_eq!(reader.read_extended_byte().ok(), Some(0x1234));
-        assert!(reader.read_extended_byte().is_err());
+        assert_eq!(reader.read_extended_byte().ok(), None);
         // The byte `0xFF` was read; the word that should follow it was not.
         assert_eq!(reader.remaining(), 1);
         for size in [1, 2, 4] {

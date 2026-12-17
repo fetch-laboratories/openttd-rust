@@ -3,7 +3,6 @@
 //! distinguishes. The tests share the process-wide `_engine_mngr.mappings`, `_gted` and
 //! `_list_order_changes`, so each takes [`lock`] and resets what it reads.
 use super::*;
-use crate::engine::Lifecycle;
 use crate::engine::records::RailVehicleInfo;
 use crate::engine_type::{EngineClass, EngineMiscFlag, EngineMiscFlags};
 use crate::rail_type::RailTypes;

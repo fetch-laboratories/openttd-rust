@@ -684,7 +684,7 @@ pub(crate) fn receive_client(
     p: *mut crate::packet::State,
     work: crate::network_action::Actions,
 ) -> NetworkRecvStatus {
-    use crate::company_type::{CompanyCtrlAction, CompanyID};
+    use crate::company_type::CompanyCtrlAction;
     use crate::network_type::{ClientID, DestType, NetworkAction};
     let send_error = |error| {
         crate::network_connection::send_error(

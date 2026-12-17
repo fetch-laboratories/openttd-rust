@@ -27,7 +27,10 @@ pub struct NameServices {
     ) -> ByteSpan,
     pub shared: *const crate::services::Services,
 }
-/// SAFETY: Input bytes live for the synchronous call; empty native spans may be null.
+/// Read a `ByteSpan` as a byte slice.
+///
+/// # Safety
+/// Input bytes live for the synchronous call; empty native spans may be null.
 pub(super) unsafe fn bytes<'a>(value: ByteSpan) -> &'a [u8] {
     if value.size == 0 {
         &[]

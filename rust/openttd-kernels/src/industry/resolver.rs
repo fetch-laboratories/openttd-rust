@@ -686,8 +686,7 @@ pub(crate) fn industries_get_variable(
             )
         }
         0x69..=0x6D | 0x70 | 0x71 => {
-            let cargo: CargoType =
-                get_cargo_translation(parameter as u8, s.resolver_grffile(ro), false);
+            let cargo = get_cargo_translation(parameter as u8, s.resolver_grffile(ro), false);
             let Some(it) = (unsafe { super::get_cargo_produced(i, cargo) }) else {
                 return 0; // invalid cargo
             };
@@ -703,8 +702,7 @@ pub(crate) fn industries_get_variable(
             }
         }
         0x6E | 0x6F => {
-            let cargo: CargoType =
-                get_cargo_translation(parameter as u8, s.resolver_grffile(ro), false);
+            let cargo = get_cargo_translation(parameter as u8, s.resolver_grffile(ro), false);
             let Some(it) = (unsafe { super::get_cargo_accepted(i, cargo) }) else {
                 return 0; // invalid cargo
             };
@@ -1767,15 +1765,15 @@ impl crate::newgrf_animation_base::AnimationBase for IndustryAnimationBase {
         param1: u32,
         param2: u32,
         spec: *const crate::industrytype::IndustryTileSpec,
-        ind: *mut ShellHandle,
+        obj: *mut ShellHandle,
         tile: TileIndex,
         _: i32,
     ) -> u16 {
         // SAFETY: The animation table's industry production table lives for the process.
         let s = unsafe { &*(*crate::animated_tile::services().industries).resolver };
         // SAFETY: The animation module's contract: `spec` is an element of the spec table, and
-        // `ind` a live industry.
-        unsafe { get_simple_industry_callback(s, callback, param1, param2, spec, ind, tile) }
+        // `obj` a live industry.
+        unsafe { get_simple_industry_callback(s, callback, param1, param2, spec, obj, tile) }
     }
     fn animation_speed(spec: *const crate::industrytype::IndustryTileSpec) -> u8 {
         // SAFETY: The animation module's contract: a live spec.
@@ -1887,7 +1885,8 @@ pub unsafe extern "C" fn openttd_rust_industry_refuses_abi(
 /// `IndustryTemporarilyRefusesCargo`: check whether an industry temporarily refuses to accept
 /// a certain cargo. Precondition: `cargo_type` is in the industry's accepted cargo.
 ///
-/// SAFETY: live owner/shell, caller has established an accepted cargo slot.
+/// # Safety
+/// Live owner/shell, caller has established an accepted cargo slot.
 /// Action2 may reenter; owner observations end before every native call.
 pub(crate) unsafe fn industry_temporarily_refuses_cargo(
     industry: *mut ShellHandle,
@@ -2092,7 +2091,7 @@ mod tests {
         let house_table = Box::leak(Box::new(crate::town::resolver::town_scope_table(
             towns, shared,
         )));
-        // SAFETY: The leaked table lives for the child's process.
+        // The leaked table lives for the child's process.
         crate::town::resolver::exchange(house_table);
         let s: &'static ResolverServices = Box::leak(Box::new(ResolverServices {
             shared,

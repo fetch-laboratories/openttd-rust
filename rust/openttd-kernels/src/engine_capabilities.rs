@@ -1183,7 +1183,6 @@ pub(crate) const fn test_table_with_shared(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::Lifecycle;
     use crate::engine::records::{
         AircraftVehicleInfo, RailVehicleInfo, RoadVehicleInfo, ShipVehicleInfo, VehicleInfo,
     };

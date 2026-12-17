@@ -132,12 +132,16 @@ pub(crate) unsafe fn catchment(state: *mut Service) -> *mut crate::station::Catc
     unsafe { &raw mut (*state).catchment }
 }
 /// `HasBit(st->always_accepted, cargo)`.
-/// SAFETY: Live serialized station owner; no callback occurs during these accesses.
+///
+/// # Safety
+/// Live serialized station owner; no callback occurs during these accesses.
 pub(crate) unsafe fn always_accepts(state: *const Service, cargo: CargoType) -> bool {
     has_bit64(unsafe { (*state).fields.always_accepted }, cargo.base())
 }
 /// `DeliverGoods`'s `status.Set({EverAccepted, CurrentMonth, AcceptedBigtick})`.
-/// SAFETY: Live serialized station owner and valid cargo slot.
+///
+/// # Safety
+/// Live serialized station owner and valid cargo slot.
 pub(crate) unsafe fn record_delivery(state: *mut Service, cargo: CargoType) {
     let ge = unsafe { cp(state, cargo) };
     let mut status = GoodsStates::from_base(unsafe { (*ge).status });
@@ -264,12 +268,16 @@ unsafe fn queue_relink(state: *mut Service) {
     }
 }
 /// `st->loading_vehicles.size()`.
-/// SAFETY: `state` is a live owner.
+///
+/// # Safety
+/// `state` is a live owner.
 pub(crate) unsafe fn loading_vehicles_size(state: *const Service) -> usize {
     unsafe { (*state).queue.len() }
 }
 /// `st->loading_vehicles.push_back(vehicle)`.
-/// SAFETY: `state` is a live owner and no queue node is borrowed.
+///
+/// # Safety
+/// `state` is a live owner and no queue node is borrowed.
 unsafe fn loading_vehicles_push_back(state: *mut Service, vehicle: *mut OpenTTDVehicleShell) {
     let entry = Box::into_raw(Box::new(QueueEntry {
         vehicle,
@@ -283,7 +291,9 @@ unsafe fn loading_vehicles_push_back(state: *mut Service, vehicle: *mut OpenTTDV
     }
 }
 /// `st->loading_vehicles.remove(vehicle)`.
-/// SAFETY: `state` is a live owner; no removed node is used afterwards.
+///
+/// # Safety
+/// `state` is a live owner; no removed node is used afterwards.
 pub(crate) unsafe fn loading_vehicles_remove(
     state: *mut Service,
     vehicle: *mut OpenTTDVehicleShell,
@@ -301,7 +311,9 @@ pub(crate) unsafe fn loading_vehicles_remove(
     }
 }
 /// `st->loading_vehicles.clear()`.
-/// SAFETY: `state` is a live owner; no node is used afterwards.
+///
+/// # Safety
+/// `state` is a live owner; no node is used afterwards.
 pub(crate) unsafe fn loading_vehicles_clear(state: *mut Service) {
     for entry in unsafe { (*state).queue.drain(..) } {
         unsafe {
@@ -310,7 +322,9 @@ pub(crate) unsafe fn loading_vehicles_clear(state: *mut Service) {
     }
 }
 /// `st->loading_vehicles.begin()`; null at the end.
-/// SAFETY: `state` is a live owner.
+///
+/// # Safety
+/// `state` is a live owner.
 pub(crate) unsafe fn loading_vehicles_begin(state: *const Service) -> *mut QueueEntry {
     unsafe {
         (*state)
@@ -321,17 +335,23 @@ pub(crate) unsafe fn loading_vehicles_begin(state: *const Service) -> *mut Queue
     }
 }
 /// `++it` over `st->loading_vehicles`; null at the end.
-/// SAFETY: `entry` is a live node.
+///
+/// # Safety
+/// `entry` is a live node.
 pub(crate) unsafe fn loading_vehicles_next(entry: *const QueueEntry) -> *mut QueueEntry {
     unsafe { (&raw const (*entry).next).read() }
 }
 /// `*it` over `st->loading_vehicles`: the vehicle shell.
-/// SAFETY: `entry` is a live node.
+///
+/// # Safety
+/// `entry` is a live node.
 pub(crate) unsafe fn loading_vehicles_value(entry: *const QueueEntry) -> *mut OpenTTDVehicleShell {
     unsafe { (&raw const (*entry).vehicle).read() }
 }
 /// `st->loading_vehicles.erase(it)`, returning the successor.
-/// SAFETY: `entry` is a live node of this owner.
+///
+/// # Safety
+/// `entry` is a live node of this owner.
 unsafe fn loading_vehicles_erase(state: *mut Service, entry: *mut QueueEntry) -> *mut QueueEntry {
     let successor = unsafe { (&raw const (*entry).next).read() };
     let index = unsafe {
@@ -730,8 +750,8 @@ unsafe fn trigger_watched_cargo_callbacks(st: *mut BaseStation, w: &World) {
     let shared = unsafe { &*w.shared };
     let c = crate::station::Ctx::from_shared(shared);
     /* Loop over all houses in the catchment. */
-    // SAFETY: Live owner; house animation triggers cannot reset its catchment.
     let world = crate::map_func::World::new(shared);
+    // SAFETY: Live owner; house animation triggers cannot reset its catchment.
     unsafe {
         crate::station::for_each_catchment_tile(state, &c, |tile| {
             if world.kind(tile) == crate::tile_type::TileType::MP_HOUSE {
@@ -950,8 +970,8 @@ unsafe fn update_station_rating(st: *mut BaseStation, w: &World, l: &Links) {
             }
             /* We can't truncate cargo that's already reserved for loading.
              * Thus StoredCount() here. */
-            // SAFETY: Null or the station's live list, looked up once the guard needs it.
             let list = if waiting_changed {
+                // SAFETY: Null or the station's live list, looked up once the guard needs it.
                 unsafe { l.station_cargo(st, cargo).as_ref() }
             } else {
                 None
@@ -1711,7 +1731,10 @@ fn iterate_vehicle_parts(v: VehicleRef, mut action: impl FnMut(VehicleRef) -> bo
         }
         if part.r#type() == VehicleType::VEH_TRAIN
             && crate::ground_vehicle::is_multiheaded(part.subtype())
-            && !action(part.other_multiheaded_part().unwrap())
+            && !action(
+                part.other_multiheaded_part()
+                    .expect("multiheaded train part has a paired head"),
+            )
         {
             return false;
         }
@@ -2249,11 +2272,7 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
             st,
             front,
             &control,
-            if use_autorefit && control.ticks != 0 {
-                Some(&mut consist_capleft)
-            } else {
-                None
-            },
+            (use_autorefit && control.ticks != 0).then_some(&mut consist_capleft),
             next_station,
             c,
         );
@@ -2290,7 +2309,12 @@ unsafe fn load_unload_vehicle(front: VehicleRef, c: &LoadingContext<'_>) {
     let mut artic_part = 0_u32; // Articulated part we are currently trying to load. (not counting parts without capacity)
     let mut current = Some(front);
     while let Some(v) = current {
-        if v == front || !v.previous().unwrap().has_articulated_part() {
+        if v == front
+            || !v
+                .previous()
+                .expect("non-front consist vehicle has a previous part")
+                .has_articulated_part()
+        {
             artic_part = 0;
         }
         if v.cargo_cap() == 0 {

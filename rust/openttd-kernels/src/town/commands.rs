@@ -504,7 +504,7 @@ impl<'a> Commands<'a> {
                         bulldozer: ((*(*self.f.growth).houses)
                             .authority
                             .as_ref()
-                            .unwrap()
+                            .expect("house authority services are initialized")
                             .bulldozer)(),
                     },
                 );

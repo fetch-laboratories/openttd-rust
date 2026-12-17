@@ -23,13 +23,6 @@ fn company_event(
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod financial_command_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, OpenTTDCompany, Owner};
-    use crate::economy_type::{ExpensesType, MAX_LOAN_LIMIT};
-    use crate::services::{CommandCost, CommandCostServices};
-    use crate::table::strings::{
-        STR_ERROR_CURRENCY_REQUIRED, STR_ERROR_INSUFFICIENT_FUNDS, STR_ERROR_LOAN_ALREADY_REPAID,
-        STR_ERROR_MAXIMUM_PERMITTED_LOAN,
-    };
     use std::cell::{Cell, RefCell};
 
     const MONEY: [i64; 7] = [i64::MIN, -1, 0, 9_999, 10_000, 30_000_000, i64::MAX];
@@ -531,10 +524,8 @@ mod road_price_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod control_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, CompanyMask, MAX_COMPANIES, OpenTTDCompany, Owner};
     use crate::settings_table::VehicleDefaults;
     use crate::test_tables::{COMMAND_COSTS, COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
-    use crate::tile_type::TileIndex;
     use std::cell::{Cell, RefCell};
 
     /// Per company slot: `None` free, else whether it is an AI.
@@ -911,8 +902,6 @@ mod control_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod competitor_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, OpenTTDCompany};
-    use crate::openttd::GameMode;
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
     use std::cell::{Cell, RefCell};
 
@@ -1035,12 +1024,10 @@ mod competitor_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod startup_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyCtrlAction, CompanyID, CompanyManagerFace, OpenTTDCompany};
+    use crate::company_type::CompanyManagerFace;
     use crate::gfx_type::Colours;
     use crate::livery::{Livery, LiveryScheme};
-    use crate::network_type::ClientID;
     use crate::news_func::testing::Effect;
-    use crate::strings_type::StringID;
     use crate::test_tables::{
         COMMAND_COSTS, COMMAND_POST, COMPANY, COMPANY_IDENTITY, ENGINE, FACES, FINANCE,
         FLEET_GROUPS, MOVEMENT, NETWORK_CLIENT, NETWORK_COMMAND, NETWORK_FRAME, OBJECTIVES, SHARED,
@@ -1086,7 +1073,6 @@ mod startup_tests {
     /// current company, `classes` for a class invalidation, `windows` for the others.
     fn window_call(effect: &crate::window_func::testing::Effect) {
         use crate::window_func::testing::Effect;
-        use crate::window_type::{WindowClass, WindowNumber};
         let entry = match *effect {
             Effect::InvalidateWindowData(WindowClass::WC_SEND_NETWORK_MSG, number, data, false)
                 if number == WindowNumber::from(crate::network_type::DestType::DESTTYPE_TEAM)
@@ -1668,7 +1654,6 @@ mod startup_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod bankruptcy_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, OpenTTDCompany};
     use crate::test_tables::{COMPANY, COMPANY_IDENTITY, FINANCE, SHARED};
     use std::cell::RefCell;
 
@@ -1777,8 +1762,6 @@ mod bankruptcy_tests {
 #[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 mod evidence_tests {
     use crate::company::*;
-    use crate::company_type::{CompanyID, CompanyMask, OpenTTDCompany, Owner};
-    use crate::economy_type::{ExpensesType, Price, PriceCategory};
     use crate::news_func::testing::{Effect, Param, company_news_name, encoded};
     use crate::test_tables::{
         COMMANDS, COMPANY, COMPANY_IDENTITY, FINANCE, FLEET_GROUPS, MOVEMENT, OBJECTIVES, SETTINGS,
