@@ -21,6 +21,8 @@
 /** Each parser catches exactly the DecodeSpecialSprite domain, retaining partial effects. */
 static_assert(GLS_FILESCAN == 0 && GLS_SAFETYSCAN == 1 && GLS_LABELSCAN == 2 && GLS_INIT == 3 && GLS_RESERVE == 4 && GLS_ACTIVATION == 5);
 static_assert(BASESET_DIR == 7 && NEWGRF_DIR == 8);
+/** newgrf_actb.rs's ERROR_PARAMS bounds the set_param_value writes of GRFLoadError. */
+static_assert(std::tuple_size_v<decltype(GRFError::param_value)> == 2);
 static_assert(GCS_UNKNOWN == 0 && GCS_DISABLED == 1 && GCS_NOT_FOUND == 2 && GCS_INITIALISED == 3 && GCS_ACTIVATED == 4);
 template <void (*Parser)(ByteReader &)>
 static bool ParseGrfAction(const uint8_t *data, size_t size) noexcept

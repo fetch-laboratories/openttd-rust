@@ -43,6 +43,7 @@ const SEVSTR: [StringID; 4] = [
 ];
 
 /// `GRFError::param_value.size()`: only two parameter numbers can be used in the string.
+/// `newgrf_loading_services.inc` asserts the native array's size against this value.
 const ERROR_PARAMS: usize = 2;
 
 /// `GRFLoadError`: Action 0x0B.
@@ -73,8 +74,11 @@ pub(crate) fn grf_load_error(
     let lang = buf.read_byte()?;
     let message_id = buf.read_byte()?;
 
+    // The current file, which no call of this body replaces.
+    let grffile = cur_grffile(s);
+
     // Skip the error if it isn't valid for the current language.
-    if !check_grf_lang_id(lang, cur_grffile(s).grf_version()) {
+    if !check_grf_lang_id(lang, grffile.grf_version()) {
         return Ok(());
     }
 
@@ -116,13 +120,13 @@ pub(crate) fn grf_load_error(
     }
 
     // An error may be emitted multiple times in different loading stages. Re-use if so.
+    // SAFETY: The module's contract; the access ends with its statement.
     let (config, nfo_line) = unsafe { ((*gps).grfconfig, (*gps).nfo_line) };
     let mut error = (s.errors_find)(config, nfo_line);
     if error.is_null() {
         error = (s.errors_emplace_back)(config, SEVSTR[usize::from(severity)], nfo_line, STR_NULL);
     }
 
-    let grffile = cur_grffile(s);
     if message_id == 0xFF {
         // This is a custom error message.
         if buf.has_data(1) {
