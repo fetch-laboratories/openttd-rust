@@ -16,12 +16,11 @@
       "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_append": 1,
       "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_append_null": 1,
       "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_append_unknown": 1,
-      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_free": 1,
       "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_items": 1,
-      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_new": 1,
-      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_store": 1,
+      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.header_sub_table": 1,
       "rust/expanded.rs | saveload::containers::List.clear": 1,
       "rust/expanded.rs | saveload::containers::List.emplace_back": 1,
+      "rust/expanded.rs | saveload::containers::List.first": 1,
       "rust/expanded.rs | saveload::containers::List.next": 1,
       "rust/expanded.rs | saveload::containers::List.size": 1,
       "rust/expanded.rs | saveload::containers::Vector.clear": 1,
@@ -31,7 +30,7 @@
       "rust/expanded.rs | saveload::containers::Vector.size": 1,
       "rust/expanded.rs | saveload::descriptor::Descriptor.address_proc": 1
     },
-    "reason": "#573's plan (Decisions 1-5): Rust runs every codec loop, and each native operation it reaches is one typed slot. The ChunkHandler virtuals (Save, Load, LoadCheck, FixPointers) and the SaveLoadHandler virtuals (Save, Load, LoadCheck, FixPointers, GetDescription, GetCompatDescription) are frames because handlers reenter the codec and throw through SlError; the seven header_* slots are the std::vector<SaveLoad> operations SlTableHeader and SlCompatTableHeader perform (push_back, emplace_back of an unknown field or a compat null, the sub-table vector and its assignment to load_description); the List and Vector records are the std::list and std::vector operations of SlStorageHelper; address_proc is the descriptor's own SaveLoadAddrProc member, now read in place. 15 exports and the codec's C++ wrapper bodies retire beside them.",
+    "reason": "#573's plan (Decisions 1-5): Rust runs every codec loop, and each native operation it reaches is one typed slot. The ChunkHandler virtuals (Save, Load, LoadCheck, FixPointers) and the SaveLoadHandler virtuals (Save, Load, LoadCheck, FixPointers, GetDescription, GetCompatDescription) are frames because handlers reenter the codec and throw through SlError; the header_* slots are the std::vector<SaveLoad> operations SlTableHeader and SlCompatTableHeader perform (push_back, emplace_back of an unknown field or a compat null, the element span, and the sub-table vector local to one frame with its assignment to load_description); the List and Vector records are the std::list and std::vector operations of SlStorageHelper; address_proc is the descriptor's own SaveLoadAddrProc member, now read in place. 15 exports and the codec's C++ wrapper bodies retire beside them.",
     "existing_alternatives": "None: the handlers, the descriptors' name/handler and the containers stay native until their owners move them; a leaf call per registry index or per element was rejected by the plan.",
     "retiring_owner": "#1201 (S2) and #669's chunk-handler line for the handler, chunk and header slots; the phase-2 pool owners for the container records (#634, #635, #656/#598/#599, #907); address_proc with the descriptor macros.",
     "retirement_condition": "Each slot goes when no native handler, descriptor table or container of its kind is left for Rust to reach."
@@ -41,8 +40,8 @@
     "counter": "outside_cpp",
     "added": {
       "generated/abi-layout-probe.inc": 8,
-      "generated/abi-visit-OpenTTDSaveLoadList.hpp": 8,
-      "generated/abi-visit-OpenTTDSaveLoadServices.hpp": 22,
+      "generated/abi-visit-OpenTTDSaveLoadList.hpp": 9,
+      "generated/abi-visit-OpenTTDSaveLoadServices.hpp": 20,
       "generated/abi-visit-OpenTTDSaveLoadVector.hpp": 10
     },
     "reason": "Generated ABI probe lines and visitors for the new Rust-defined records (descriptor bases, chunk record, container records) and the grown codec service table; generate-abi.py emits them from the Rust layouts.",
@@ -75,30 +74,6 @@
     "retirement_condition": "Retires when the containers' records move to Rust storage and the native records go."
   },
   {
-    "kind": "suppression",
-    "tool": "rust",
-    "before": 0,
-    "after": 1,
-    "retiring_owner": "#1201 and the phase-2 pool owners",
-    "site": "rust/openttd-kernels/src/saveload/descriptor.rs | fn read | allow unsafe_code",
-    "operation": "saveload::descriptor::read",
-    "source_contract": "The pointer is an element of a live SaveLoadTable at the published stride, whose base sits at offset 0 (asserted in saveload.cpp), as the original's range loops over the span",
-    "reason": "Copies a descriptor's scalar members by value, so no borrow of native memory survives the read or crosses a native frame.",
-    "retirement_condition": "Retires when the descriptor tables are defined in Rust."
-  },
-  {
-    "kind": "suppression",
-    "tool": "rust",
-    "before": 0,
-    "after": 1,
-    "retiring_owner": "#1201 and the phase-2 pool owners",
-    "site": "rust/openttd-kernels/src/saveload/descriptor.rs | fn read_compat | allow unsafe_code",
-    "operation": "saveload::descriptor::read_compat",
-    "source_contract": "The pointer is an element of a live SaveLoadCompatTable at the published stride, whose base sits at offset 0 (asserted in saveload.cpp)",
-    "reason": "Copies a compat descriptor's scalar members by value, so no borrow of native memory survives the read.",
-    "retirement_condition": "Retires when the compat tables are defined in Rust."
-  },
-  {
     "kind": "lint",
     "tool": "ruff",
     "site": "tools/simulation/load_errors.py | prepare | PLR0913",
@@ -111,5 +86,41 @@
     "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (session.py, signs.py, script_infrastructure.py among them).",
     "retiring_owner": "#573",
     "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/descriptor.rs | impl Sld | allow unsafe_code",
+    "operation": "saveload::descriptor::Sld",
+    "source_contract": "The pointer is an element of a live SaveLoadTable at the published stride, whose base sits at offset 0 (asserted in saveload.cpp), as the original's range loops over the span",
+    "reason": "Each accessor is one field-sized load of a descriptor member where its caller uses it, so no reference to native memory is created or outlives the load.",
+    "retiring_owner": "#1201 and the phase-2 pool owners",
+    "retirement_condition": "Retires when the descriptor tables are defined in Rust."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/descriptor.rs | impl Slc | allow unsafe_code",
+    "operation": "saveload::descriptor::Slc",
+    "source_contract": "The pointer is an element of a live SaveLoadCompatTable at the published stride, whose base sits at offset 0 (asserted in saveload.cpp)",
+    "reason": "Each accessor is one field-sized load of a compat descriptor member where its caller uses it.",
+    "retiring_owner": "#1201 and the phase-2 pool owners",
+    "retirement_condition": "Retires when the compat tables are defined in Rust."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/saveload/header.rs | fn store_sub_table | allow unsafe_code",
+    "operation": "saveload::header::store_sub_table",
+    "source_contract": "The native header_sub_table frame calls the build callback once, synchronously, with the context it was given and its own local std::vector<SaveLoad>",
+    "reason": "The trampoline turns the context back into the build closure, which lives on this frame and is borrowed only for that call; the native vector is scoped to the frame as the original's recursive call scopes its local vector.",
+    "retiring_owner": "#1201",
+    "retirement_condition": "Retires when the table-header results are Rust-owned descriptor tables."
   }
 ]
