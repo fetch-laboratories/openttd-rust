@@ -4,7 +4,6 @@
 //! mapping's calls. The loading scenarios reach about 30 sources.
 use super::*;
 use crate::newgrf::GRFFile;
-use std::cell::RefCell;
 
 /// Empty the mapping list: the source and target of each `AddStringForMapping(source,
 /// target)` it held, in order. Other mappings are dropped.
@@ -14,7 +13,7 @@ use std::cell::RefCell;
 )]
 pub(crate) fn take_targets() -> Vec<(GRFStringID, *mut StringID)> {
     // SAFETY: The caller holds the test lock, and the borrow ends with the statement.
-    let list = std::mem::take(unsafe { &mut *STRING_TO_GRF_MAPPING.get() });
+    let list = std::mem::take(&mut unsafe { &mut *STRING_TO_GRF_MAPPING.get() }.0);
     list.into_iter()
         .filter(|mapping| std::ptr::fn_addr_eq(mapping.func.call, store_target as fn(_, _, _)))
         .map(|mapping| (mapping.source, mapping.func.capture.cast()))
@@ -127,14 +126,17 @@ fn ttdp_string_ids_map_as_the_original_lists_them() {
     assert_eq!(lines[lines.len() - 1], ("grf".to_owned(), 0, line(0xFFFF)));
 }
 
-thread_local! {
-    /// The calls of the recording mappings: capture and string.
-    static CALLS: RefCell<Vec<(usize, StringID)>> = const { RefCell::new(Vec::new()) };
+/// The calls of the recording mappings: capture and string, under the test lock.
+static CALLS: std::sync::Mutex<Vec<(usize, StringID)>> = std::sync::Mutex::new(Vec::new());
+
+/// The calls recorded so far.
+fn calls() -> Vec<(usize, StringID)> {
+    CALLS.lock().unwrap().clone()
 }
 
 /// A mapping that records its calls.
 fn record_call(_: &Shared, capture: *mut c_void, str: StringID) {
-    CALLS.with(|calls| calls.borrow_mut().push((capture.addr(), str)));
+    CALLS.lock().unwrap().push((capture.addr(), str));
 }
 
 extern "C" fn grf_file_id(_: *const c_void) -> u32 {
@@ -158,17 +160,14 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
     // SAFETY: The file is stand-in storage only `grf_file_id` receives.
     let file = unsafe { GRFFileRef::of(shared, std::ptr::dangling::<GRFFile>()) };
     take_targets();
-    CALLS.with(|calls| calls.borrow_mut().clear());
+    CALLS.lock().unwrap().clear();
 
     let recording = |capture: usize| MappingFunc {
         call: record_call,
         capture: std::ptr::without_provenance_mut(capture),
     };
     add_string_for_mapping_func(file, GRFStringID::from_base(0x000E), recording(1));
-    assert_eq!(
-        CALLS.with(|calls| calls.borrow().clone()),
-        [(1, STR_UNDEFINED)]
-    );
+    assert_eq!(calls(), [(1, STR_UNDEFINED)]);
     add_string_for_mapping_func(file, GRFStringID::from_base(0x4830), recording(2));
     let mut member = StringID::from_base(7);
     add_string_for_mapping(file, GRFStringID::from_base(0x004F), &raw mut member);
@@ -177,15 +176,16 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
     add_string_for_mapping_func(file, GRFStringID::from_base(0), recording(3));
     // SAFETY: The lock serialises the list; the borrow ends with the statement.
     let grfids: Vec<u32> = unsafe { &*STRING_TO_GRF_MAPPING.get() }
+        .0
         .iter()
         .map(|mapping| mapping.grfid)
         .collect();
     assert_eq!(grfids, [0x1234_5678; 5]);
 
-    CALLS.with(|calls| calls.borrow_mut().clear());
+    CALLS.lock().unwrap().clear();
     finalise_string_mapping(shared);
     assert_eq!(
-        CALLS.with(|calls| calls.borrow().clone()),
+        calls(),
         [
             (1, STR_CARGO_PLURAL_NOTHING),
             (2, STR_ERROR_CAN_T_CONSTRUCT_THIS_INDUSTRY),
@@ -194,5 +194,5 @@ fn mappings_call_at_once_and_finalise_in_insertion_order() {
     );
     assert_eq!(member, STR_TONS);
     // SAFETY: As above.
-    assert!(unsafe { &*STRING_TO_GRF_MAPPING.get() }.is_empty());
+    assert!(unsafe { &*STRING_TO_GRF_MAPPING.get() }.0.is_empty());
 }

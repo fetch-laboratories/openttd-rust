@@ -55,8 +55,13 @@ struct StringIDMapping {
     func: MappingFunc,
 }
 
+/// `_string_to_grf_mapping`: the original's own process-wide vector, which lives from one
+/// load's properties to its `FinaliseStringMapping`; not a scratch container of one call.
+struct StringToGrfMapping(Vec<StringIDMapping>);
+
 /// `_string_to_grf_mapping`.
-static STRING_TO_GRF_MAPPING: GameState<Vec<StringIDMapping>> = GameState::new(Vec::new());
+static STRING_TO_GRF_MAPPING: GameState<StringToGrfMapping> =
+    GameState::new(StringToGrfMapping(Vec::new()));
 
 /// `AddStringForMapping(source, func)`: record a static `StringID` for getting translated
 /// later. `func` is called with `STR_UNDEFINED` at once, then with the mapped string in
@@ -75,11 +80,13 @@ pub(crate) fn add_string_for_mapping_func(
     let grfid = grffile.grfid();
     // SAFETY: The module's contract: the game-state mutex serialises the static, and the
     // borrow ends with the statement.
-    unsafe { &mut *STRING_TO_GRF_MAPPING.get() }.push(StringIDMapping {
-        grfid,
-        source,
-        func,
-    });
+    unsafe { &mut *STRING_TO_GRF_MAPPING.get() }
+        .0
+        .push(StringIDMapping {
+            grfid,
+            source,
+            func,
+        });
 }
 
 /// The lambda of `AddStringForMapping(source, target)`: `*target = str`.
@@ -108,16 +115,17 @@ pub(crate) fn add_string_for_mapping(
     );
 }
 
-/// `TEXTID_TO_STRINGID(begin, end, stringid, stringend)`'s `static_assert`: the range of
-/// `TextIDs` and the range of strings it maps to have the same length.
-const fn same_length(begin: u32, end: u32, stringid: StringID, stringend: StringID) -> bool {
-    stringend.base() - stringid.base() == end - begin
+/// `TEXTID_TO_STRINGID(begin, end, stringid, stringend)`'s `static_assert`: zero exactly when
+/// the range of `TextIDs` and the range of strings it maps to have the same length, which a
+/// zero-length array type requires at build time.
+const fn length_difference(begin: u32, end: u32, stringid: StringID, stringend: StringID) -> usize {
+    ((stringend.base() - stringid.base()) ^ (end - begin)) as usize
 }
 
 /// One `TEXTID_TO_STRINGID` row: `(begin, end, stringid)`, each checked at build time.
 macro_rules! textid_to_stringid {
     ($begin:expr, $end:expr, $stringid:expr, $stringend:expr) => {{
-        const _: () = assert!(same_length($begin, $end, $stringid, $stringend));
+        const _: [(); 0] = [(); length_difference($begin, $end, $stringid, $stringend)];
         ($begin, $end, $stringid)
     }};
 }
@@ -332,6 +340,7 @@ pub(crate) fn finalise_string_mapping(shared: &Shared) {
     // SAFETY: The module's contract; each borrow ends with its statement, before the
     // mapping's function runs.
     while let Some(it) = (unsafe { &*STRING_TO_GRF_MAPPING.get() })
+        .0
         .get(index)
         .copied()
     {
@@ -343,7 +352,7 @@ pub(crate) fn finalise_string_mapping(shared: &Shared) {
         index += 1;
     }
     // SAFETY: As above.
-    unsafe { &mut *STRING_TO_GRF_MAPPING.get() }.clear();
+    unsafe { &mut *STRING_TO_GRF_MAPPING.get() }.0.clear();
 }
 
 #[cfg(test)]
