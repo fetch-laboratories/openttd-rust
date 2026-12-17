@@ -289,6 +289,7 @@ mod tests {
                 f"{INVENTORY.RUST}/a.rs",
                 f"{INVENTORY.RUST}/deep/b.rs",
                 f"{INVENTORY.RUST}/notes.txt",
+                "rust/openttd-core/src/c.rs",
                 "rust/openttd-kernels/build.rs",
                 "rust/openttd-strgen/src/main.rs",
             ):
@@ -310,7 +311,11 @@ mod tests {
             with patch.object(INVENTORY, "ROOT", root):
                 self.assertEqual(
                     INVENTORY.crate_files("HEAD"),
-                    [f"{INVENTORY.RUST}/a.rs", f"{INVENTORY.RUST}/deep/b.rs"],
+                    [
+                        "rust/openttd-core/src/c.rs",
+                        f"{INVENTORY.RUST}/a.rs",
+                        f"{INVENTORY.RUST}/deep/b.rs",
+                    ],
                 )
 
     def kept_gate(
@@ -786,8 +791,10 @@ class TestCodeTests(unittest.TestCase):
             run(["git", "add", "-A"])
             run([*commit, "--quiet", "-m", "Move: test"])
             with patch.object(INVENTORY, "ROOT", root):
-                self.assertEqual(INVENTORY.renamed_from("HEAD~1", "HEAD"), {})
-                renames = INVENTORY.renamed_from("HEAD~1", "HEAD", "rust")
+                self.assertEqual(
+                    INVENTORY.renamed_from("HEAD~1", "HEAD", INVENTORY.RUST), {}
+                )
+                renames = INVENTORY.renamed_from("HEAD~1", "HEAD")
             self.assertEqual(
                 renames, {"rust/demo/src/t\u00e9st.rs": "rust/demo/src/lib.rs"}
             )

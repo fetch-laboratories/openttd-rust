@@ -246,7 +246,7 @@ def record_build(build: Path, source: Path, role: str, env: Mapping[str, str]) -
         files = ("rust-build-configuration.txt", "rust-toolchain.txt")
         settings += "".join((build / f).read_text() for f in files)
         verify_debug(migration.rust_archive(build))
-    inputs = [source / "Cargo.toml", source / "rust/openttd-kernels/Cargo.toml"]
+    inputs = [source / "Cargo.toml", *sorted((source / "rust").glob("*/Cargo.toml"))]
     configs = [p / ".cargo" for p in (source, *source.parents)]
     configs.append(Path(env.get("CARGO_HOME", Path.home() / ".cargo")))
     inputs += [p / name for p in configs for name in ("config", "config.toml")]

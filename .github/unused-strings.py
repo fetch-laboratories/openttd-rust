@@ -174,8 +174,11 @@ def main():
     errors = []
 
     scan_source_files("src", strings_found)
-    # Rust names its string IDs through the generated table::strings.
-    scan_source_files("rust/openttd-kernels/src", strings_found)
+    # Rust game crates name their string IDs through the generated table::strings;
+    # openttd-strgen is a host build tool whose unit tests define synthetic STR_* fixtures.
+    for crate_src in sorted(glob.glob("rust/*/src")):
+        if crate_src != "rust/openttd-strgen/src":
+            scan_source_files(crate_src, strings_found)
     strings_defined = read_language_file("src/lang/english.txt", strings_found, errors)
 
     # STR_LAST_STRINGID is special, and not really a string.

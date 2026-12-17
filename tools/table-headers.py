@@ -415,7 +415,7 @@ def sort_hits(root: Path, base_ref: str) -> list[str]:
     # NUL-delimited bytes, so Git quotes no path and no newline is translated;
     # decoded as the file system decodes the names on disk (review of #1229).
     listed = subprocess.run(
-        ["git", "ls-tree", "-r", "-z", "--name-only", base, CRATE],
+        ["git", "ls-tree", "-r", "-z", "--name-only", base, "rust"],
         cwd=root,
         capture_output=True,
         check=True,
@@ -423,7 +423,9 @@ def sort_hits(root: Path, base_ref: str) -> list[str]:
     known = {os.fsdecode(name) for name in listed.split(b"\0")}
     added = {
         name: path.read_text(errors="replace")
-        for path in sorted((root / CRATE).rglob("*.rs"))
+        for src in sorted((root / "rust").glob("*/src"))
+        if src.is_dir()
+        for path in sorted(src.rglob("*.rs"))
         if path.is_file()
         and str(name := PurePosixPath(path.relative_to(root).as_posix())) not in known
     }
