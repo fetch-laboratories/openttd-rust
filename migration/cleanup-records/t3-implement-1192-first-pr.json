@@ -141,7 +141,7 @@
     "source_contract": "The loader runs each action under the game-state mutex with `_cur_gps` naming a live sprite file, file and config; a file GetFileByGRFID returns is a live record of `_grf_files`, which no call of the body clears",
     "reason": "#1192 PR 1: the body reads `_cur_gps.file` by a field-sized load and forms the GRFFileRef of the file GetFileByGRFID returns, which the original dereferences after its null test.",
     "retiring_owner": "#1192",
-    "retirement_condition": "Retires when #1192's PR 3 moves `GRFFile` and `_grf_files` into a shared Rust record."
+    "retirement_condition": "Retires when #1192's PR 3 moves `GRFFile` and `_grf_files` into a shared Rust record and the loader's process-wide state is held by a Rust owner that hands out typed borrows."
   },
   {
     "kind": "suppression",
@@ -153,7 +153,7 @@
     "source_contract": "The loader runs each action under the game-state mutex with `_cur_gps` naming a live sprite file, file and config; the reader's strings are bytes of the pseudo sprite, which outlives the action",
     "reason": "#1192 PR 1: the body reads `_cur_gps` by field-sized loads, and borrows each string the reader returns from the live pseudo sprite only for its translation.",
     "retiring_owner": "#734",
-    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out borrows checked by its type rather than a GameState cell."
+    "retirement_condition": "Retires when the loader's process-wide state is held by a Rust owner that hands out typed borrows and the reader returns borrowed slices of its pseudo sprite."
   },
   {
     "kind": "suppression",
@@ -172,10 +172,10 @@
     "tool": "rust",
     "before": 0,
     "after": 1,
-    "site": "rust/openttd-kernels/src/newgrf_act5.rs | impl Action5Type > fn name | allow unsafe_code",
-    "operation": "newgrf_act5::Action5Type::name",
-    "source_contract": "Every name of the static table is a static string literal",
-    "reason": "#1192 PR 1: the name is a ByteSpan so that C++ shares the record's layout; reading it back as a slice relies on the table's literals.",
+    "site": "rust/openttd-kernels/src/newgrf_act5.rs | fn action5_name | allow unsafe_code",
+    "operation": "newgrf_act5::action5_name",
+    "source_contract": "Every name of the static Action 5 table is a static string literal, and the function reads only rows of that table",
+    "reason": "#1192 PR 1: the name is a ByteSpan so that C++ shares the record's layout; reading a row of the immutable static table back as a slice relies on its literals.",
     "retiring_owner": "phase 5",
     "retirement_condition": "Retires when no C++ reads the Action 5 table and its name becomes a Rust string slice."
   },
@@ -201,7 +201,7 @@
     "source_contract": "GraphicsNew (newgrf/newgrf_act5.cpp) is one original body",
     "reason": "#1192 PR 1: the port keeps the original body whole, as the other loader actions do; splitting it would add functions the original lacks.",
     "retiring_owner": "#734",
-    "retirement_condition": "Retires when function length is no longer force-warned or the body is split along a boundary the original has."
+    "retirement_condition": "Retires when the crate's too_many_lines configuration no longer reaches the body, or the body is split along a boundary the original has."
   },
   {
     "kind": "growth",
