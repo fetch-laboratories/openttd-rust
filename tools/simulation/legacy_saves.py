@@ -147,8 +147,8 @@ def edit(data: bytes, writes: list[Write]) -> bytes:
         width = field_width(write.chunk, version)
         # Chunk id, type and 24-bit length, then one field per tile.
         offset = chunk["span"][0] + 8 + write.tile * width
-        if write.tile * width + width > len(chunk["raw"]):
-            raise RuntimeError(f"tile {write.tile} is past {write.chunk}")
+        if write.tile < 0 or write.tile * width + width > len(chunk["raw"]):
+            raise RuntimeError(f"tile {write.tile} is outside {write.chunk}")
         work[offset : offset + width] = write.value.to_bytes(width, "big")
     return bytes(work)
 
@@ -195,11 +195,15 @@ LABELS: dict[int, Callable[[int, int, int], str]] = {
 
 
 def extra_labels(
-    kind: int, version: int, m3: int, m4: int, m7: int | None
+    kind: int, version: int, m3: int, m4: int, m5: int, m7: int | None
 ) -> list[str]:
-    """Labels a tile adds beside its class: field fences, the old water class (moved
-    into the water class by `SLV_146`) and the pre-NRT road type bits in `m7`."""
+    """Labels a tile adds beside its class: field fences, a signal tile's whole `m4`
+    (before `SLV_48` its signal type, PBS and semaphore bits and the reservation bits
+    `SLV_21` clears), the old water class (moved into the water class by `SLV_146`) and
+    the pre-NRT road type bits in `m7`."""
     labels = []
+    if kind == 1 and m5 >> 6 == 1:
+        labels.append(f"rail:signals-m4-{m4:02x}")
     if kind in (0, 4) and m4 & 0xFC:
         labels.append(f"{'clear' if kind == 0 else 'trees'}:fences")
     if kind == 6 and version < 146:
@@ -225,7 +229,12 @@ def inventory(data: bytes) -> dict[str, int]:
         counts[label(m3[tile], m4[tile], m5[tile]) if label else f"type:{kind}"] += 1
         counts.update(
             extra_labels(
-                kind, version, m3[tile], m4[tile], None if m7 is None else m7[tile]
+                kind,
+                version,
+                m3[tile],
+                m4[tile],
+                m5[tile],
+                None if m7 is None else m7[tile],
             )
         )
     return dict(sorted(counts.items()))

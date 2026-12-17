@@ -62,7 +62,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_airport_animation_frame | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_airport_animation_frame",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -74,7 +74,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_animation_frame_to_m7 | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_animation_frame_to_m7",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -86,7 +86,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_canal_owner | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_canal_owner",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -98,7 +98,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_canal_water_class | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_canal_water_class",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -110,7 +110,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_convert_town_owner | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_convert_town_owner",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -122,7 +122,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_field_fences | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_field_fences",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -134,7 +134,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_house_animation_frame | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_house_animation_frame",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -146,7 +146,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_house_construction_bits | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_house_construction_bits",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -158,7 +158,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_house_protection | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_house_protection",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate, and the export dereferences the town table's pointer to its process-lifetime house table; the body reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -170,7 +170,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_house_type_to_m8 | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_house_type_to_m8",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -182,7 +182,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_hq_bits | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_hq_bits",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -194,7 +194,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_industry_animation_state | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_industry_animation_state",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -206,7 +206,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_move_height_level | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_move_height_level",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -218,7 +218,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_non_flooding_water | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_non_flooding_water",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -230,7 +230,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_object_bits | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_object_bits",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -242,7 +242,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_pbs_signal_variant | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_pbs_signal_variant",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -254,7 +254,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_rail_ground_bits | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_rail_ground_bits",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -266,7 +266,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_rail_type_to_m8 | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_rail_type_to_m8",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -278,7 +278,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_road_stop_owner | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_road_stop_owner",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -290,7 +290,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_road_subtypes | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_road_subtypes",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -302,7 +302,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_road_type_bits | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_road_type_bits",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -314,7 +314,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_semaphore_bit | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_semaphore_bit",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -325,8 +325,8 @@
     "after": 1,
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_set_water_class_depending_on_surroundings | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_set_water_class_depending_on_surroundings",
-    "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "source_contract": "AfterLoadGame's SLV_99 conversion calls the export for each oil rig and water-built industry tile, after the map is allocated and before the game loop, with the process-lifetime shared table",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -338,7 +338,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_ship_depot_owner | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_ship_depot_owner",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -350,7 +350,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_signal_states | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_signal_states",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -362,7 +362,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_snow_and_tree_bits | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_snow_and_tree_bits",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -374,7 +374,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_station_type_field_size | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_station_type_field_size",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -386,7 +386,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_station_types | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_station_types",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -398,7 +398,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_tree_density | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_tree_density",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -410,7 +410,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_tree_water_class | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_tree_water_class",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -422,7 +422,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_update_void_tiles | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_update_void_tiles",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -434,7 +434,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_water_class | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_water_class",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -446,7 +446,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_water_owner | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_water_owner",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },
@@ -458,7 +458,7 @@
     "site": "rust/openttd-kernels/src/afterload.rs | fn openttd_rust_afterload_water_tile_type | allow unsafe_code",
     "operation": "afterload::openttd_rust_afterload_water_tile_type",
     "source_contract": "AfterLoadGame calls the export once per load, after the map is allocated and before the game loop, with the process-lifetime shared table",
-    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the body has no unsafe block and reaches the map through map_func::World.",
+    "reason": "#1242 PR 1: `#[unsafe(no_mangle)]` exports the conversion that AfterLoadGame calls behind its version gate; the export only calls the Rust body, which has no unsafe block and reaches the map through map_func::World.",
     "retiring_owner": "#1242",
     "retirement_condition": "Retires when AfterLoadGame's sequence, which the last pool owner ports, calls the conversion from Rust."
   },

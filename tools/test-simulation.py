@@ -3910,7 +3910,8 @@ class InputViewportTests(unittest.TestCase):
         self.assertEqual(savegame.parse_save(old)["MAP2"]["raw"][6:9], b"\x06\x34\x08")
         for write, cause in (
             (legacy_saves.Write("MAPE", 0, 1), "MAPE is not editable"),
-            (legacy_saves.Write("MAPT", tiles, 1), "past MAPT"),
+            (legacy_saves.Write("MAPT", tiles, 1), "outside MAPT"),
+            (legacy_saves.Write("MAPT", -1, 1), "outside MAPT"),
         ):
             with self.subTest(write=write), self.assertRaisesRegex(RuntimeError, cause):
                 legacy_saves.edit(data, [write])
