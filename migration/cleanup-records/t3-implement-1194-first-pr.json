@@ -52,5 +52,19 @@
     "existing_alternatives": "None: every shared record and service table is layout-checked this way.",
     "retiring_owner": "With the records and table above.",
     "retirement_condition": "The generated checks go when their records and table go."
+  },
+  {
+    "kind": "lint",
+    "tool": "ruff",
+    "site": "tools/simulation/script_discovery.py | prepare | PLR0913",
+    "before": [],
+    "after": [
+      7
+    ],
+    "operation": "script_discovery.prepare",
+    "source_contract": "The scenario runner's `prepare` hook (`models.Prepare`, called by `game.prepare_scenario`) passes seven positional arguments: scenario, binaries, builds, out, timeout, env and result.",
+    "reason": "A scenario family's `prepare` takes the hook's fixed signature; every family that defines one carries the same row in migration/ruff-debt.json (script_host.py, content_protocol.py, admin_protocol.py among them).",
+    "retiring_owner": "#1199",
+    "retirement_condition": "When the runner passes a family's preparation inputs as one record, or the scenario is retired with the C++ build."
   }
 ]
