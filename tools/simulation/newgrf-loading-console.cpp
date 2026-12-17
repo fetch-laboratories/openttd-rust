@@ -68,6 +68,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "bridge.h"
 #include "cargotype.h"
 #include "currency.h"
+#include "economy_func.h"
 
 static uint32_t ID(const char *text)
 {
@@ -407,7 +408,13 @@ template <typename T>
 static std::string Labels(const std::vector<T> &labels)
 {
 	std::string result = "[";
-	for (const T &label : labels) result += fmt::format(" {:08X}", static_cast<uint32_t>(label));
+	for (const T &label : labels) {
+		if constexpr (std::is_integral_v<T>) {
+			result += fmt::format(" {:08X}", label);
+		} else {
+			result += fmt::format(" {:08X}", label.base());
+		}
+	}
 	return result + " ]";
 }
 /** Action 0's records, which saves omit or which outlive a disabled file: each file's status and error, its own tables, and the bridges, cargoes, currencies, objects, badges and sounds the fixtures write. */
@@ -469,6 +476,8 @@ static void Action0Records(const char *phase)
 		const Badge *badge = GetBadgeByLabel(label);
 		fmt::print(stderr, "LOADING act0 {} badge {} {} {} {}\n", phase, label, badge == nullptr ? -1 : static_cast<int>(badge->index.base()), badge == nullptr ? 0 : badge->flags.base(), badge == nullptr ? 0 : badge->features.base());
 	}
+	/* A file that defines no object leaves its multiplier of an object price to every file. */
+	fmt::print(stderr, "LOADING act0 {} price {}\n", phase, static_cast<int64_t>(_price[static_cast<Price>(PR_END - 1)]));
 	const SoundEntry *original = GetSound(5);
 	fmt::print(stderr, "LOADING act0 {} sound 5 {} {} {} {} {}\n", phase, original->volume, original->priority, original->file_offset, to_underlying(original->source), original->grf_container_ver);
 }

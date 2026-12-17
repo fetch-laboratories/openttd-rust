@@ -705,8 +705,11 @@ def act0_files(version: int) -> list[Act0File]:
             b"A0OU",
             (change(0x0F, 0, 1, [(0x0B, b"\x01"), (0x1A, b"\0")]),),
         ),
+        # Objects 63999 and 64000 pass the 64000 a file may define.
         Act0File(
-            "act0-object-last", b"A0OL", (change(0x0F, 63, 2, [(0x08, b"ABCDEFGH")]),)
+            "act0-object-last",
+            b"A0OL",
+            (change(0x0F, 63999, 2, [(0x08, b"ABCDEFGH")]),),
         ),
         Act0File("act0-sound-none", b"A0SN", (change(0x0C, 73, 1, [(0x08, b"\x01")]),)),
         Act0File(
@@ -1122,8 +1125,8 @@ def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[st
 
 
 # Lines of each kind Action0Records prints per phase: a config and a file line per fixture
-# file, bridges 0 to 4, cargoes 58 to 63, two currencies, two objects, five badges and the
-# overwritten original sound.
+# file, bridges 0 to 4, cargoes 58 to 63, two currencies, two objects, five badges, the
+# overwritten original sound and the last price, whose multiplier A0GL sets.
 ACT0_KINDS = {
     "config": 25,
     "file": 25,
@@ -1133,6 +1136,7 @@ ACT0_KINDS = {
     "object": 2,
     "badge": 5,
     "sound": 1,
+    "price": 1,
 }
 
 

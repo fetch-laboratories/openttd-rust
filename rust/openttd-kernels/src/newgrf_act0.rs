@@ -485,6 +485,17 @@ pub(crate) fn assign_badge_list(
     Ok(())
 }
 
+/// The member a fixture calls: `GrfChangeInfoHandler<feature>::Reserve` or `Activation`, by
+/// `stage`, with its arguments.
+#[derive(Clone, Copy)]
+struct ChangeInfoCall {
+    feature: GrfSpecFeature,
+    first: u32,
+    last: u32,
+    prop: i32,
+    stage: GrfLoadingStage,
+}
+
 /// `GrfChangeInfoHandler<feature>::Reserve` or `Activation`, by `stage`, for the fixtures
 /// that call a handler with their own bytes: 1 after writing the result and the bytes left,
 /// or 0 where a read failed, which the member throws, with the bytes left written.
@@ -495,17 +506,21 @@ pub(crate) fn assign_badge_list(
 #[allow(unsafe_code, reason = "export")]
 unsafe fn change_info_export(
     s: &Services,
-    feature: GrfSpecFeature,
-    first: u32,
-    last: u32,
-    prop: i32,
+    call: ChangeInfoCall,
     (data, len): (*const u8, usize),
-    stage: GrfLoadingStage,
     (result, left): (*mut ChangeInfoResult, *mut usize),
 ) -> u8 {
     // SAFETY: The caller's contract for the bytes.
     let mut buf = unsafe { ByteReader::new(data, len) };
-    let cir = invoke_grf_change_info_handler(s, feature, first, last, prop, &mut buf, stage);
+    let cir = invoke_grf_change_info_handler(
+        s,
+        call.feature,
+        call.first,
+        call.last,
+        call.prop,
+        &mut buf,
+        call.stage,
+    );
     // SAFETY: The caller's contract: `left` is writable.
     unsafe { left.write(buf.remaining()) };
     match cir {
@@ -539,12 +554,14 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_reserve(
     unsafe {
         change_info_export(
             s,
-            feature,
-            first,
-            last,
-            prop,
+            ChangeInfoCall {
+                feature,
+                first,
+                last,
+                prop,
+                stage: GrfLoadingStage::GLS_RESERVE,
+            },
             (data, len),
-            GrfLoadingStage::GLS_RESERVE,
             (result, left),
         )
     }
@@ -571,12 +588,14 @@ pub unsafe extern "C" fn openttd_rust_grf_change_info_activation(
     unsafe {
         change_info_export(
             s,
-            feature,
-            first,
-            last,
-            prop,
+            ChangeInfoCall {
+                feature,
+                first,
+                last,
+                prop,
+                stage: GrfLoadingStage::GLS_ACTIVATION,
+            },
             (data, len),
-            GrfLoadingStage::GLS_ACTIVATION,
             (result, left),
         )
     }

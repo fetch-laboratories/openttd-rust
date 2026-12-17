@@ -10,7 +10,7 @@ use crate::bridge::{
 use crate::bridge_type::{BridgePieces, NUM_BRIDGE_MIDDLE_PIECES};
 use crate::debug::grf_msg;
 use crate::direction_type::Axis;
-use crate::gfx_type::SpriteID;
+use crate::gfx_type::{PaletteID, SpriteID};
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_internal::ChangeInfoResult;
@@ -190,7 +190,7 @@ fn bridge_sprite_tables(
 
         for sprite in 0..SPRITES_PER_BRIDGE_PIECE {
             let image = SpriteID::from(buf.read_word()?);
-            let pal = u32::from(buf.read_word()?);
+            let pal = PaletteID::from(buf.read_word()?);
 
             let entry = bridge.sprite_table_entry(piece, usize::from(sprite));
             store_sprite(s, entry, image, pal);
@@ -215,7 +215,7 @@ fn store_sprite(
     s: &Services,
     entry: *mut crate::newgrf_layout::PalSpriteID,
     image: SpriteID,
-    pal: u32,
+    pal: PaletteID,
 ) {
     // SAFETY: The module's contract: `entry` is a live entry of the table, which nothing
     // resizes before the stores below, each a field-sized store.
