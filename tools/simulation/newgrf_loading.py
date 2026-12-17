@@ -83,7 +83,14 @@ class Inline:
     pixel: int = 0
 
 
-Sprite = bytes | Real | Inline
+@dataclass(frozen=True)
+class Raw:
+    """A data-section sprite written as given, header included."""
+
+    data: bytes
+
+
+Sprite = bytes | Real | Inline | Raw
 
 
 def inline_sprite(pixel: int, length: Callable[[int], bytes]) -> bytes:
@@ -102,6 +109,8 @@ def grf(actions: Sequence[Sprite], version: int) -> bytes:
     for action in actions:
         if isinstance(action, bytes):
             body += length(len(action)) + b"\xff" + action
+        elif isinstance(action, Raw):
+            body += action.data
         elif isinstance(action, Inline) or version == 1:
             body += inline_sprite(action.pixel, length)
         else:
@@ -419,7 +428,7 @@ def reals(count: int, first: int = 1) -> list[Sprite]:
 
 
 # Each fixture GRF of the sprite, error and sound actions, by its config's GRFID.
-SPRITE_FILES = ("SP52", "ER52", "EF52", "SA52", "SB52")
+SPRITE_FILES = ("SP52", "ER52", "EF52", "EV52", "SA52", "SB52", "BG52", "BE52")
 
 
 def sprite_fixtures(folder: Path, version: int) -> None:
@@ -495,10 +504,12 @@ def sprite_fixtures(folder: Path, version: int) -> None:
     ]
     errors = [
         info(b"ER52"),
-        # A built-in message with data and two parameters; non-fatal, so from reserve.
-        bytes((0x0B, 0, 0x7F, 0)) + b"D0\x00" + bytes((0, 1)),
-        # A custom message with bit 7, from init.
-        bytes((0x0B, 0x81, 0x7F, 0xFF)) + b"Custom\x00x\x00",
+        param(0, 0x11),
+        param(1, 0x22),
+        # A built-in message with data and two parameters; without bit 7, from reserve.
+        bytes((0x0B, 0, 0x7F, 0)) + b"D\x800\x00" + bytes((0, 1)),
+        # A custom message with bit 7, from init; byte 0x80 maps by the call's byte80.
+        bytes((0x0B, 0x81, 0x7F, 0xFF)) + b"Cus\x80tom\x00x\x80\x00",
         # An invalid message ID.
         bytes((0x0B, 0x82, 0x7F, 9)) + b"z\x00",
         # An invalid severity becomes 2; no message data follows.
@@ -506,8 +517,10 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         # A language CheckGrfLangID rejects.
         bytes((0x0B, 0x81, 0x7E, 1)) + b"L\x00",
         # A built-in message without data, and one parameter number.
-        bytes((0x0B, 0x82, 0x7F, 3, 0)) + bytes((0,)),
+        bytes((0x0B, 0x82, 0x7F, 3, 0)) + bytes((1,)),
         bytes((0x0B, 1, 0x7F, 6)) + b"\x00" + bytes((1,)),
+        # Severity 2 without bit 7, from reserve.
+        bytes((0x0B, 2, 0x7F, 4)) + b"S\x00",
         # A custom message and no data.
         bytes((0x0B, 0x80, 0x7F, 0xFF)) + b"Only\x00",
     ]
@@ -518,6 +531,13 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         bytes((0x0B, 0x83, 0x7F, 0x10)) + b"F\x00",
         param(0, 9),
     ]
+    fatal_valid = [
+        info(b"EV52"),
+        # Severity 3 with a valid message: the error survives the disable.
+        bytes((0x0B, 0x83, 0x7F, 2)) + b"V\x00",
+    ]
+    # Action 0 sets SA52's local sound 1 (ID 73 + 1) apart from the import's defaults.
+    sound_properties = bytes((0, 0x0C, 2, 1, 74, 0x08, 50, 0x09, 7))
     sounds_a: list[Sprite] = [info(b"SA52")]
     if version == 1:
         sounds_a += [
@@ -527,16 +547,25 @@ def sprite_fixtures(folder: Path, version: int) -> None:
             # An unexpected real sprite and an unknown inner action are skipped.
             Inline(1),
             b"\x42xyz",
+            sound_properties,
         ]
     else:
         sounds_a += [
-            bytes((0x11,)) + word(4),
+            bytes((0x11,)) + word(8),
             *reals(2, 170),
             Inline(1),
             b"\x42xyz",
-            # A second Action 0x11 with more entries: the fifth is out of range.
-            bytes((0x11,)) + word(5),
-            *reals(5, 180),
+            # A reference of the wrong length, then one the sprite section lacks.
+            Raw(dword(5) + b"\xfd" + dword(999) + b"\x00"),
+            Raw(dword(4) + b"\xfd" + dword(999)),
+            Real(175),
+            # An inline sound, which version 2 rejects.
+            b"\xffRIFF2",
+            sound_properties,
+            # A second Action 0x11 with more entries: the ninth is out of range.
+            bytes((0x11,)) + word(9),
+            *[b"\x42z"] * 8,
+            Real(180),
         ]
     sounds_b = [
         info(b"SB52"),
@@ -546,12 +575,26 @@ def sprite_fixtures(folder: Path, version: int) -> None:
         b"\xfe\x00" + b"R471" + word(0),
         b"\xfe\x01" + b"SA52" + word(9),
     ]
+    # Reads past the end: of each skip body in the file scan, and of GraphicsNew's offset
+    # and GRFLoadError's message ID in loading.
+    bounds = {
+        "bounds-act1": bytes((1, 5, 0)),
+        "bounds-act5": bytes((5,)),
+        "bounds-acta": bytes((0x0A, 2, 1)) + word(5000) + bytes((1,)),
+        "bounds-act11": bytes((0x11, 1)),
+        "bounds-act12": bytes((0x12, 1, 0, 2)),
+    }
+    for name, action in bounds.items():
+        (folder / f"{name}.grf").write_bytes(grf([info(b"BS52"), action], version))
     for name, actions in (
         ("sprites-precedence" if precedence else "sprites-fallback", sprites),
         ("errors", errors),
         ("error-fatal", fatal),
+        ("error-fatal-valid", fatal_valid),
         ("sounds-a", sounds_a),
         ("sounds-b", sounds_b),
+        ("bounds-graphics", [info(b"BG52"), bytes((5, 0x89, 3))]),
+        ("bounds-error", [info(b"BE52"), bytes((0x0B, 0x80, 0x7F))]),
     ):
         (folder / f"{name}.grf").write_bytes(grf(actions, version))
 
@@ -625,6 +668,8 @@ def prepare(
         seasonal_observations(
             run["log"], ("first", "reset", "reconstructed", "reload"), 8
         )
+        sprite_action_observations(run["log"], ("first", "reload"), 2, True)
+        comment_observations(run["log"])
         if (
             run["exit"]
             or not saves[role].is_file()
@@ -747,8 +792,55 @@ def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[st
     return lines
 
 
+# U+E03B and U+E05B in UTF-8: Action 0x0B's byte 0x80 as SCC_RAW_STRING_POINTER in a custom
+# message, and as SCC_NEWGRF_PRINT_WORD_STRING_ID in its data.
+RAW_STRING_POINTER = "EE80BB"
+PRINT_WORD_STRING_ID = "EE819B"
+BOUNDS_FILES = (
+    "bounds-act1",
+    "bounds-act5",
+    "bounds-acta",
+    "bounds-act11",
+    "bounds-act12",
+)
+
+
+def sprite_error_checks(configs: dict[str, list[str]], errors: list[list[str]]) -> bool:
+    """ER52's six errors in creation order: the init stage's three with bit 7, then the
+    reserve stage's three; the fatal files are disabled (GCS_DISABLED, 1), with the error of
+    a valid message kept; the bounds files are disabled with one error."""
+    rows = [row[2:] for row in errors if row[1] == "ER52"]
+    # Each row: nfo_line, severity, message, custom_message, data, param_value[0..1].
+    return (
+        configs.keys() == set(SPRITE_FILES)
+        and configs["EF52"] == ["1", "false", "0"]
+        and configs["EV52"] == ["1", "false", "1"]
+        and configs["BG52"][0::2] == ["1", "1"]
+        and configs["BE52"][0::2] == ["1", "1"]
+        and configs["ER52"][2] == "6"
+        and len(rows) == 6
+        and RAW_STRING_POINTER in rows[0][3]
+        and PRINT_WORD_STRING_ID in rows[0][4]
+        and rows[1][5:] == ["34", "0"]
+        and rows[2][3:5] == ["4F6E6C79", "-"]
+        and PRINT_WORD_STRING_ID in rows[3][4]
+        and rows[3][5:] == ["17", "34"]
+        and rows[4][5:] == ["34", "0"]
+    )
+
+
+def comment_observations(log: list[str]) -> list[str]:
+    """Action 0x0C's messages after StrMakeValid, from the grf=8 log; the roles compare them."""
+    comments = [
+        line.split("GRFComment: ", 1)[1] for line in log if "GRFComment: " in line
+    ]
+    if not any(comment.startswith("Fixture ") for comment in comments):
+        raise RuntimeError("file-loaded GRF Action 0x0C comment missing")
+    return comments
+
+
 def sprite_action_observations(
-    log: list[str], phases: tuple[str, ...], fallback: bool
+    log: list[str], phases: tuple[str, ...], version: int, loaded: bool
 ) -> list[str]:
     """Require each phase's sprite, set, sound, glyph and error lines, and check what the
     fixtures decide before the roles are compared."""
@@ -763,9 +855,12 @@ def sprite_action_observations(
                 "LOADING sound ",
                 "LOADING glyph ",
                 "LOADING error ",
+                "LOADING bounds ",
             )
         )
     ]
+    # Sounds: SA52's entries per container version, then SB52's three.
+    count = 4 if version == 1 else 8
     for phase in phases:
 
         def fields(kind: str, phase: str = phase) -> list[list[str]]:
@@ -776,28 +871,42 @@ def sprite_action_observations(
 
         # Shore: SHORE_REPLACE_ACTION_A (2) or _ACTION_5 (1); tram: depot with track (1)
         # or without (2).
-        expected = ["2", "1"] if fallback else ["1", "2"]
+        expected = ["2", "1"] if version == 1 else ["1", "2"]
         if fields("features") != [expected]:
             raise RuntimeError(
                 "file-loaded GRF shore or tram replacement differs: " + phase
             )
-        if not any(row[1].startswith("sprites-") for row in fields("sprite")):
-            raise RuntimeError("file-loaded GRF sprite origins missing: " + phase)
+        # Each sprite row: ID, origin file, file-local ID. The shore and tram depot rows,
+        # then every sprite of the fixture file, the duplicated one-way sprites included.
+        sprites = fields("sprite")
+        origin = {row[0]: row[2] for row in sprites if row[1].startswith("sprites-")}
+        if (len(sprites), sum(row[1].startswith("sprites-") for row in sprites)) != (
+            (58, 31) if version == 1 else (73, 61)
+        ):
+            raise RuntimeError("file-loaded GRF sprite origins differ: " + phase)
         sets = fields("sprite-set")
+        # Set 3 follows set 1's two sprites, the skipping Action 1 at line 7, its three
+        # skipped sprites and the extended Action 1: seven lines later.
         if (
             [row[0] for row in sets] != ["5", "6"]
             or [row[2] for row in sets] != ["2", "2"]
             or int(sets[1][1]) - int(sets[0][1]) != 2
+            or int(origin.get(sets[1][1], "0")) - int(origin.get(sets[0][1], "0")) != 7
         ):
             raise RuntimeError("file-loaded GRF Action 1 sets differ: " + phase)
         sounds = fields("sound")
         files = {row[1]: int(row[3]) for row in sounds if row[0] == "file"}
-        entries = [row for row in sounds if row[0] == "entry"]
+        entries = [row[1:] for row in sounds if row[0] == "entry"]
+        # Each entry: file, index, volume, priority, source file, offset, source, version.
         if (
             sum(row[0] == "count" for row in sounds) != 1
-            or files != {"SA52": 4, "SB52": 3}
-            or len(entries) != 7
-            or entries[4][3:6] != ["128", "0", "sounds-a"]
+            or files != {"SA52": count, "SB52": 3}
+            or len(entries) != count + 3
+            or entries[1][2:5] != ["50", "7", "sounds-a"]
+            or entries[count][2:5] != ["128", "0", "sounds-a"]
+            or entries[count][5] != entries[1][5]
+            or (version == 2 and entries[5][2:5] != ["128", "0", "-"])
+            or (version == 2 and entries[6][4] != "sounds-a")
         ):
             raise RuntimeError("file-loaded GRF sounds differ: " + phase)
         glyphs = fields("glyph")
@@ -807,14 +916,34 @@ def sprite_action_observations(
             or glyphs[2][1] != "0"
         ):
             raise RuntimeError("file-loaded GRF glyphs differ: " + phase)
-        configs = {row[1]: row[2:] for row in fields("error") if row[0] == "config"}
-        # GCS_DISABLED is 1; the fatal file keeps no error, ER52 keeps five.
-        if (
-            configs.keys() != {"SP52", "ER52", "EF52", "SA52", "SB52"}
-            or configs["EF52"] != ["1", "false", "0"]
-            or configs["ER52"][2] != "5"
+        errors = fields("error")
+        configs = {row[1]: row[2:] for row in errors if row[0] == "config"}
+        if not sprite_error_checks(
+            configs, [row for row in errors if row[0] == "entry"]
         ):
             raise RuntimeError("file-loaded GRF errors differ: " + phase)
+    if loaded:
+        # The base set alone: openttd.grf's ten shore sprites give SHORE_REPLACE_ONLY_NEW
+        # (3), and its tramway block covers the no-track depot (2). A read past the end in
+        # a skip body's safety scan disables the static file (1) with one error, and Action
+        # 0x11's scan marks its file unsafe without reading.
+        base = [
+            line.split()[3:]
+            for line in lines
+            if line.startswith("LOADING features base ")
+        ]
+        bounds = {
+            line.split()[2]: line.split()[3:7]
+            for line in lines
+            if line.startswith("LOADING bounds ")
+        }
+        if base != [["3", "2"]] or bounds != {
+            name: ["false", "1", "false", "1"]
+            if name != "bounds-act11"
+            else ["false", "0", "true", "0"]
+            for name in BOUNDS_FILES
+        }:
+            raise RuntimeError("file-loaded GRF base shore or read bounds differ")
     return lines
 
 
@@ -875,18 +1004,13 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         else []
     )
     sprite_actions = sprite_action_observations(
-        run["log"], phases, scenario["newgrf_loading"] == "v1"
+        run["log"],
+        phases,
+        1 if scenario["newgrf_loading"] == "v1" else 2,
+        scenario["newgrf_loading"] != "reload",
     )
     if scenario["newgrf_loading"] != "reload":
-        # Action 0x0C's message after StrMakeValid, in the grf=8 log; the roles compare it.
-        comments = [
-            line.split("GRFComment: ", 1)[1]
-            for line in run["log"]
-            if "GRFComment: " in line
-        ]
-        if not any(comment.startswith("Fixture ") for comment in comments):
-            raise RuntimeError("file-loaded GRF Action 0x0C comment missing")
-        sprite_actions += comments
+        sprite_actions += comment_observations(run["log"])
     names = (
         townname_observations(run["log"], phases)
         + snow
