@@ -1,0 +1,17 @@
+[
+  {
+    "retires": [
+      "ctest:FixSCCEncoded",
+      "ctest:FixSCCEncodedNegative"
+    ],
+    "oracle": "Upstream cases of src/tests/string_func.cpp in the pinned original 14ec60f248547d4d062a1160f0fc26d742319888. They called the saveload.cpp wrappers FixSCCEncoded and FixSCCEncodedNegative, which #573 deletes with their last production caller; the codec calls the Rust fixes directly. Each upstream input, fix_code argument and expected string moves unchanged to a Rust test of the fix, which applies the result only when the fix reports it applies, as the wrappers did. The comparison oracle encoded.rs already replays covers the fixes' wider input set.",
+    "observations": {
+      "FixSCCEncoded converts each upstream input to its upstream expectation": [
+        "rust:lib:encoded::tests::fix_scc_encoded_matches_upstream_cases"
+      ],
+      "FixSCCEncodedNegative leaves empty and positive strings and reencodes the negative parameter": [
+        "rust:lib:encoded::tests::fix_scc_encoded_negative_matches_upstream_cases"
+      ]
+    }
+  }
+]

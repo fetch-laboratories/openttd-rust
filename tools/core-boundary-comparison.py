@@ -52,6 +52,8 @@ ENCODED_FUNCTIONS = {
         "void FixSCCEncodedNegative(std::string &str)",
     ),
 }
+# The candidate's saveload.cpp keeps neither body; its fixture calls their adapter directly.
+ENCODED_REFERENCE_ONLY = frozenset({"src/saveload/saveload.cpp"})
 ENCODED_MODES = {
     "debug": [],
     "debug-with-assert": ["-DWITH_ASSERT"],
@@ -105,6 +107,7 @@ def scoped(out: Path, label: str, source: Path) -> Path:
     parts = [
         probe.body((source / filename).read_text(), signature + "\n{") + "\n"
         for filename, signatures in ENCODED_FUNCTIONS.items()
+        if label == "reference" or filename not in ENCODED_REFERENCE_ONLY
         for signature in signatures
     ]
     path = out / f"{label}-encoded-scoped.cpp"

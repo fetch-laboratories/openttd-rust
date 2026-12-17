@@ -63,6 +63,87 @@ pub const TWOCCMAP_SPRITE_COUNT: u16 = 256;
 
 /// Shore tiles - action 05-0D (`SPR_SHORE_BASE`).
 pub const SPR_SHORE_BASE: SpriteID = SPR_2CCMAP_BASE + TWOCCMAP_SPRITE_COUNT as SpriteID;
+/// `SHORE_SPRITE_COUNT`.
+pub const SHORE_SPRITE_COUNT: u16 = 18;
+/// `SPR_ORIGINALSHORE_START`.
+pub const SPR_ORIGINALSHORE_START: SpriteID = 4062;
+/// `SPR_ORIGINALSHORE_END`.
+pub const SPR_ORIGINALSHORE_END: SpriteID = 4069;
+
+/// The sprites used for other airport angles (`SPR_AIRPORTX_BASE`).
+pub const SPR_AIRPORTX_BASE: SpriteID = SPR_SHORE_BASE + SHORE_SPRITE_COUNT as SpriteID;
+/// `AIRPORTX_SPRITE_COUNT`.
+pub const AIRPORTX_SPRITE_COUNT: u16 = 15;
+
+/// Airport preview sprites (`SPR_AIRPORT_PREVIEW_BASE`).
+pub const SPR_AIRPORT_PREVIEW_BASE: SpriteID =
+    SPR_AIRPORTX_BASE + AIRPORTX_SPRITE_COUNT as SpriteID;
+/// `AIRPORT_PREVIEW_SPRITE_COUNT`.
+pub const AIRPORT_PREVIEW_SPRITE_COUNT: u16 = 9;
+
+/// The sprites used for drive-through road stops (`SPR_ROADSTOP_BASE`).
+pub const SPR_ROADSTOP_BASE: SpriteID =
+    SPR_AIRPORT_PREVIEW_BASE + AIRPORT_PREVIEW_SPRITE_COUNT as SpriteID;
+/// `ROADSTOP_SPRITE_COUNT`.
+pub const ROADSTOP_SPRITE_COUNT: u16 = 8;
+
+/// Tramway sprites (`SPR_TRAMWAY_BASE`).
+pub const SPR_TRAMWAY_BASE: SpriteID = SPR_ROADSTOP_BASE + ROADSTOP_SPRITE_COUNT as SpriteID;
+/// `SPR_TRAMWAY_DEPOT_WITH_TRACK`.
+pub const SPR_TRAMWAY_DEPOT_WITH_TRACK: SpriteID = SPR_TRAMWAY_BASE + 49;
+/// `SPR_TRAMWAY_DEPOT_NO_TRACK`.
+pub const SPR_TRAMWAY_DEPOT_NO_TRACK: SpriteID = SPR_TRAMWAY_BASE + 113;
+/// `TRAMWAY_SPRITE_COUNT`.
+pub const TRAMWAY_SPRITE_COUNT: u16 = 119;
+
+/// One way road sprites (`SPR_ONEWAY_BASE`).
+pub const SPR_ONEWAY_BASE: SpriteID = SPR_TRAMWAY_BASE + TRAMWAY_SPRITE_COUNT as SpriteID;
+/// `ONEWAY_SLOPE_N_OFFSET`.
+pub const ONEWAY_SLOPE_N_OFFSET: u16 = 6;
+/// `ONEWAY_SLOPE_S_OFFSET`.
+pub const ONEWAY_SLOPE_S_OFFSET: u16 = 12;
+/// `ONEWAY_SPRITE_COUNT`.
+pub const ONEWAY_SPRITE_COUNT: u16 = 18;
+
+/// Tunnel sprites with grass only for custom railtype tunnel (`SPR_RAILTYPE_TUNNEL_BASE`).
+pub const SPR_RAILTYPE_TUNNEL_BASE: SpriteID = SPR_ONEWAY_BASE + ONEWAY_SPRITE_COUNT as SpriteID;
+/// `RAILTYPE_TUNNEL_BASE_COUNT`.
+pub const RAILTYPE_TUNNEL_BASE_COUNT: u16 = 16;
+
+/// Empty bounding box (`SPR_EMPTY_BOUNDING_BOX`).
+pub const SPR_EMPTY_BOUNDING_BOX: SpriteID =
+    SPR_RAILTYPE_TUNNEL_BASE + RAILTYPE_TUNNEL_BASE_COUNT as SpriteID;
+/// `EMPTY_BOUNDING_BOX_SPRITE_COUNT`.
+pub const EMPTY_BOUNDING_BOX_SPRITE_COUNT: u16 = 1;
+
+/// Black palette sprite, needed for painting (`SPR_PALETTE_BASE`).
+pub const SPR_PALETTE_BASE: SpriteID =
+    SPR_EMPTY_BOUNDING_BOX + EMPTY_BOUNDING_BOX_SPRITE_COUNT as SpriteID;
+/// `PALETTE_SPRITE_COUNT`.
+pub const PALETTE_SPRITE_COUNT: u16 = 1;
+
+/// Road waypoint sprites (`SPR_ROAD_WAYPOINTS_BASE`).
+pub const SPR_ROAD_WAYPOINTS_BASE: SpriteID = SPR_PALETTE_BASE + PALETTE_SPRITE_COUNT as SpriteID;
+/// `ROAD_WAYPOINTS_SPRITE_COUNT`.
+pub const ROAD_WAYPOINTS_SPRITE_COUNT: u16 = 4;
+
+/// Overlay rocks sprites (`SPR_OVERLAY_ROCKS_BASE`).
+pub const SPR_OVERLAY_ROCKS_BASE: SpriteID =
+    SPR_ROAD_WAYPOINTS_BASE + ROAD_WAYPOINTS_SPRITE_COUNT as SpriteID;
+/// Rock overlays: plain, snow 1, snow 2, snow 3 and full snow (`OVERLAY_ROCKS_SPRITE_COUNT`).
+pub const OVERLAY_ROCKS_SPRITE_COUNT: u16 = 19 * 5;
+
+/// Bridge deck sprites (`SPR_BRIDGE_DECKS_BASE`).
+pub const SPR_BRIDGE_DECKS_BASE: SpriteID =
+    SPR_OVERLAY_ROCKS_BASE + OVERLAY_ROCKS_SPRITE_COUNT as SpriteID;
+/// Bridge deck sprites: 6 directions * (3 track types + 1 road type)
+/// (`BRIDGE_DECKS_SPRITE_COUNT`).
+pub const BRIDGE_DECKS_SPRITE_COUNT: u16 = 6 * 4;
+
+/// `SPR_ROAD_DEPOT`.
+pub const SPR_ROAD_DEPOT: SpriteID = 1408;
+/// `SPR_FLAT_GRASS_TILE`.
+pub const SPR_FLAT_GRASS_TILE: SpriteID = 3981;
 /// `PAL_NONE`.
 pub const PAL_NONE: PaletteID = 0;
 /// Number of bits for the sprite number (`SPRITE_WIDTH`).

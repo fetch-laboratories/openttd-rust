@@ -6,11 +6,11 @@
 - The roadmap sizes these overlapping phases with exit criteria:
   1. Port simulation logic: map generation, landscape and tile loops, towns, industries, vehicles, cargo, economy, link graph, pathfinding and commands that change them.
   2. Move simulation storage: every pool, then the map.
-  3. Port readers of simulation data: save/load, script API, network and NewGRF.
+  3. Port readers of simulation data: save/load, script API and NewGRF.
   4. Port support code: core, strings, settings, viewport and graphics.
-  5. Port the GUI, simulation drawing and platform backends.
+  5. Port the GUI, simulation drawing, networking and platform backends.
   6. Replace or port vendored libraries in `src/3rdparty`.
-- Execution order: the cleanup stage, then phase 3, then phase 2, then phases 4, 5 and 6 ([ADR 0003](adr/0003-work-order-cleanup-readers-storage.md)). Phase 1 has exited. A pool's save/load chunks move with that pool in phase 2.
+- Execution order: the cleanup stage, then phase 3, then phase 2, then phases 4, 5 and 6 ([ADR 0057](adr/0057-networking-moves-to-phase-5.md)). Phase 1 has exited. A pool's save/load chunks move with that pool in phase 2.
 - The cleanup stage pays down the existing code before porting resumes ([ADR 0004](adr/0004-cleanup-before-porting.md)). It exits when every stream reaches the end state the roadmap's "Phases" names.
 - Phase 3 is planned in full on [#669](https://github.com/fetch-laboratories/openttd-rust/issues/669#issuecomment-7590355952), from [#890's evidence inputs and limits](https://github.com/fetch-laboratories/openttd-rust/issues/890#evidence-inputs-for-the-phase-3-planner); on 2026-12-17 the user let its first dispatch start before #893's report is read. Once the current phase's last wave of owners is dispatched (for phase 3, its first-wave owners), root plans the newly adjacent phase in full from current base so it is ready before the ready queue runs dry without planning prematurely at the phase's start.
 - Plan only the next phase in the execution order ([ADR 0005](adr/0005-plan-only-the-next-phase.md)).

@@ -7,21 +7,14 @@ add_files(
     newgrf_act0_objects.cpp
     newgrf_act0_sounds.cpp
     newgrf_act0.cpp
-    newgrf_act1.cpp
     newgrf_act2.cpp
-    newgrf_act5.cpp
     newgrf_act6.cpp
     newgrf_act7_9.cpp
     newgrf_act8.cpp
-    newgrf_acta.cpp
-    newgrf_actb.cpp
-    newgrf_actc.cpp
     newgrf_actd.cpp
     newgrf_acte.cpp
     newgrf_actf.cpp
     newgrf_act10.cpp
-    newgrf_act11.cpp
-    newgrf_act12.cpp
     newgrf_act14.cpp
     newgrf_bytereader.cpp
     newgrf_bytereader.h

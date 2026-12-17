@@ -398,7 +398,7 @@ int main()
 #if defined(CORE_BOUNDARY_ENCODED)
 /*
  * From encoded-comparison.cpp; build -O0 with the scoped original GetEncodedStringWithArgs,
- * EncodedString::ReplaceParam, FixSCCEncoded and FixSCCEncodedNegative bodies and
+ * EncodedString::ReplaceParam bodies, the original's FixSCCEncoded and FixSCCEncodedNegative, and
  * src/core/{string_builder,string_consumer,utf8}.cpp, once per assertion mode (none,
  * -DWITH_ASSERT, -DNDEBUG, -DNDEBUG -DWITH_ASSERT). The driver compares each mode's exit,
  * stdout and normalized stderr between the original and the candidate.
@@ -420,7 +420,18 @@ int main()
 #include <stdexcept>
 #include <utility>
 
+#ifdef WITH_RUST
+/* The candidate retired FixSCCEncodedNegative with its last production caller; the check
+ * calls the adapter it called, as --copy-throw does. */
+static void FixSCCEncodedNegative(std::string &str)
+{
+	auto result = OwnRustEncoded(openttd_rust_encoded_negatives(reinterpret_cast<const uint8_t *>(str.data()), str.size()));
+	if (openttd_rust_encoded_view(result.get()).apply == 0) return;
+	str = CopyRustEncoded(result, str);
+}
+#else
 extern void FixSCCEncodedNegative(std::string &str);
+#endif
 static bool throw_on_log = false;
 static bool fail_next_allocation = false;
 static std::string logged;

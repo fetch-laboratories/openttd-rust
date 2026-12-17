@@ -107,7 +107,6 @@ void MapSpriteMappingRecolour(PalSpriteID *grf_sprite);
 
 GRFFile *GetFileByGRFID(uint32_t grfid);
 GRFError *DisableGrf(StringID message = {}, GRFConfig *config = nullptr);
-void GRFUnsafe(ByteReader &);
 
 
 #endif /* NEWGRF_INTERNAL_H */

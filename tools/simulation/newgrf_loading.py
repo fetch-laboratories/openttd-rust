@@ -3,6 +3,7 @@
 import calendar
 import struct
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
@@ -66,18 +67,72 @@ def param(target: int, value: int, operation: int = 0, source: int = 255) -> byt
     return bytes((13, target, operation, source, 255)) + dword(value)
 
 
-def grf(actions: Sequence[bytes], version: int) -> bytes:
-    """Construct both documented container encodings with an empty sprite section."""
+@dataclass(frozen=True)
+class Real:
+    """A real sprite: inline in container version 1, and in version 2 a reference from the
+    data section (length 4, type 0xFD, an ID) to a record of the sprite section."""
+
+    pixel: int = 0
+
+
+@dataclass(frozen=True)
+class Inline:
+    """A real sprite inline in the data section in either container version, which version
+    2's LoadNextSprite rejects and Action 0x11 skips as an unexpected real sprite."""
+
+    pixel: int = 0
+
+
+@dataclass(frozen=True)
+class Raw:
+    """A data-section sprite written as given, header included."""
+
+    data: bytes
+
+
+Sprite = bytes | Real | Inline | Raw
+
+
+def inline_sprite(pixel: int, length: Callable[[int], bytes]) -> bytes:
+    """A 1x1 palette sprite: type, the 7-byte header and one LZ-coded pixel."""
+    return length(9) + bytes((1, 1)) + struct.pack("<Hhh", 1, 0, 0) + bytes((1, pixel))
+
+
+def grf(actions: Sequence[Sprite], version: int) -> bytes:
+    """Construct both documented container encodings; version 2's sprite section holds a
+    record per Real, numbered from 1 in order."""
     length: Callable[[int], bytes] = (
         dword if version == 2 else lambda n: struct.pack("<H", n)
     )
     body = length(4) + b"\xff" + dword(len(actions))
-    body += b"".join(length(len(action)) + b"\xff" + action for action in actions)
+    section = b""
+    for action in actions:
+        if isinstance(action, bytes):
+            body += length(len(action)) + b"\xff" + action
+        elif isinstance(action, Raw):
+            body += action.data
+        elif isinstance(action, Inline) or version == 1:
+            body += inline_sprite(action.pixel, length)
+        else:
+            ident = len(section) // 20 + 1
+            body += dword(4) + b"\xfd" + dword(ident)
+            section += (
+                dword(ident)
+                + dword(12)
+                + bytes((0x04, 0))
+                + struct.pack("<HHhh", 1, 1, 0, 0)
+                + bytes((1, action.pixel))
+            )
     body += length(0)
     if version == 1:
         return body
     return (
-        b"\x00\x00GRF\x82\r\n\x1a\n" + dword(len(body) + 1) + b"\x00" + body + dword(0)
+        b"\x00\x00GRF\x82\r\n\x1a\n"
+        + dword(len(body) + 1)
+        + b"\x00"
+        + body
+        + section
+        + dword(0)
     )
 
 
@@ -364,6 +419,205 @@ def fixtures(folder: Path, version: int) -> None:
         (folder / f"{name}.grf").write_bytes(grf([info(identifier), *changes], version))
 
 
+def word(value: int) -> bytes:
+    return struct.pack("<H", value)
+
+
+def reals(count: int, first: int = 1) -> list[Sprite]:
+    return [Real(first + n) for n in range(count)]
+
+
+# Each fixture GRF of the sprite, error and sound actions, by its config's GRFID.
+SPRITE_FILES = (
+    "SP52",
+    "ER52",
+    "EF52",
+    "EV52",
+    "EL52",
+    "SA52",
+    "SB52",
+    "XG52",
+    "XE52",
+    "XA52",
+)
+
+
+def sprite_fixtures(folder: Path, version: int) -> None:
+    """Actions 1, 5, 0A, 0B, 0C, 11 and 12 over real sprites in both containers.
+
+    Version 1 loads the fallback set: Action 0A over the original shore sprites without an
+    Action 5 shore block, and a tramway block that covers only the with-track depot.
+    Version 2 loads the precedence set: the same Action 0A after a full Action 5 shore block,
+    and a tramway block that also covers the no-track depot.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    precedence = version == 2
+    sprites: list[Sprite] = [
+        info(b"SP52"),
+        # Action 1, basic: two canal sets of two views.
+        bytes((1, 5, 2, 2)),
+        *reals(4, 10),
+        # A feature past GSF_END skips its sets' sprites.
+        bytes((1, 0x40, 1, 3)),
+        *reals(3, 20),
+        # Action 1, extended: set 3, one set of two views.
+        bytes((1, 5, 0, 3, 1, 2)),
+        *reals(2, 30),
+        # Action 2 over sets 1 and 3, bound by Action 3 to canal features 5 and 6.
+        bytes((2, 5, 0x41, 1, 0)) + word(1),
+        bytes((2, 5, 0x43, 1, 0)) + word(3),
+        bytes((3, 5, 1, 5, 0)) + word(0x41),
+        bytes((3, 5, 1, 6, 0)) + word(0x43),
+        # Action 5: a one-way block at offset 2 ending below ONEWAY_SLOPE_N_OFFSET.
+        bytes((5, 0x89, 3, 2)),
+        *reals(3, 40),
+        # An invalid type skips its sprites.
+        bytes((5, 0x0E, 2)),
+        *reals(2, 50),
+        # Fewer than 16 shore sprites skip the block.
+        bytes((5, 0x0D, 4)),
+        *reals(4, 60),
+        # A count past max_sprites truncates and skips the rest.
+        bytes((5, 0x92, 4, 6)),
+        *reals(4, 70),
+        # An offset at max_sprites skips the block.
+        bytes((5, 0x92, 2, 8)),
+        *reals(2, 80),
+        # The tramway's with-track depot.
+        bytes((5, 0x8B, 1, 49)),
+        Real(90),
+    ]
+    if precedence:
+        sprites += [
+            # A full shore block; its offset is ignored. The no-track depot follows.
+            bytes((5, 0x8D, 16, 3)),
+            *reals(16, 100),
+            bytes((5, 0x8B, 1, 113)),
+            Real(120),
+        ]
+    sprites += [
+        # Action 0A below SPR_OPENTTD_BASE, over the original shore sprites.
+        bytes((0x0A, 1, 2)) + word(4062),
+        *reals(2, 130),
+        # Above it without a reservation: loaded at the current sprite.
+        bytes((0x0A, 1, 1)) + word(5000),
+        Real(140),
+        # Above it inside a GRM reservation that Action 6 patches in.
+        bytes((13, 0, 0, 0, 254)) + dword((2 << 16) | (8 << 8) | 255),
+        bytes((6, 0, 2, 3, 255)),
+        bytes((0x0A, 1, 2)) + word(0),
+        *reals(2, 150),
+        # Action 0x12: two glyphs of the normal font, and one of an unsupported size.
+        bytes((0x12, 2, 0, 2)) + word(0x2600) + bytes((5, 1)) + word(0x2602),
+        *reals(3, 160),
+        # Action 0x0C with a byte StrMakeValid replaces.
+        b"\x0cFixture \xff comment\x00",
+    ]
+    errors = [
+        info(b"ER52"),
+        param(0, 0x11),
+        param(1, 0x22),
+        # A built-in message with data and two parameters; without bit 7, from reserve.
+        bytes((0x0B, 0, 0x7F, 0)) + b"D\x800\x00" + bytes((0, 1)),
+        # A custom message with bit 7, from init; byte 0x80 maps by the call's byte80.
+        bytes((0x0B, 0x81, 0x7F, 0xFF)) + b"Cus\x80tom\x00x\x80\x00",
+        # An invalid message ID.
+        bytes((0x0B, 0x82, 0x7F, 9)) + b"z\x00",
+        # An invalid severity becomes 2; no message data follows.
+        bytes((0x0B, 0x87, 0x7F, 1, 0)),
+        # A language CheckGrfLangID rejects.
+        bytes((0x0B, 0x81, 0x7E, 1)) + b"L\x00",
+        # A built-in message without data, and one parameter number.
+        bytes((0x0B, 0x82, 0x7F, 3, 0)) + bytes((1,)),
+        bytes((0x0B, 1, 0x7F, 6)) + b"\x00" + bytes((1,)),
+        # Severity 2 without bit 7, from reserve.
+        bytes((0x0B, 2, 0x7F, 4)) + b"S\x00",
+        # A custom message and no data.
+        bytes((0x0B, 0x80, 0x7F, 0xFF)) + b"Only\x00",
+    ]
+    fatal = [
+        info(b"EF52"),
+        param(0, 7),
+        # Severity 3 disables the file before its message ID is checked.
+        bytes((0x0B, 0x83, 0x7F, 0x10)) + b"F\x00",
+        param(0, 9),
+    ]
+    fatal_valid = [
+        info(b"EV52"),
+        # Severity 3 with a valid message: the error survives the disable.
+        bytes((0x0B, 0x83, 0x7F, 2)) + b"V\x00",
+    ]
+    fatal_late = [
+        info(b"EL52"),
+        # Severity 3 without bit 7: the init stage defers it, the reserve stage disables.
+        bytes((0x0B, 3, 0x7F, 2)) + b"L\x00",
+    ]
+    # Action 0 sets SA52's local sound 1 (ID 73 + 1) apart from the import's defaults.
+    sound_properties = bytes((0, 0x0C, 2, 1, 74, 0x08, 50, 0x09, 7))
+    sounds_a: list[Sprite] = [info(b"SA52")]
+    if version == 1:
+        sounds_a += [
+            bytes((0x11,)) + word(4),
+            b"\xffRIFF0",
+            b"\xffRIFF1",
+            # An unexpected real sprite and an unknown inner action are skipped.
+            Inline(1),
+            b"\x42xyz",
+            sound_properties,
+        ]
+    else:
+        sounds_a += [
+            bytes((0x11,)) + word(8),
+            *reals(2, 170),
+            Inline(1),
+            b"\x42xyz",
+            # A reference of the wrong length, then one the sprite section lacks.
+            Raw(dword(5) + b"\xfd" + dword(999) + b"\x00"),
+            Raw(dword(4) + b"\xfd" + dword(999)),
+            Real(175),
+            # An inline sound, which version 2 rejects.
+            b"\xffRIFF2",
+            sound_properties,
+            # A second Action 0x11 with more entries: the ninth is out of range.
+            bytes((0x11,)) + word(9),
+            *[b"\x42z"] * 8,
+            Real(180),
+        ]
+    sounds_b = [
+        info(b"SB52"),
+        bytes((0x11,)) + word(3),
+        # An import from SA52, one from a file without sounds and an invalid sound ID.
+        b"\xfe\x00" + b"SA52" + word(1),
+        b"\xfe\x00" + b"R471" + word(0),
+        b"\xfe\x01" + b"SA52" + word(9),
+    ]
+    # Reads past the end: of each skip body in the file scan, and of GraphicsNew's offset
+    # and GRFLoadError's message ID in loading.
+    bounds = {
+        "bounds-act1": bytes((1, 5, 0)),
+        "bounds-act5": bytes((5,)),
+        "bounds-acta": bytes((0x0A, 2, 1)) + word(5000) + bytes((1,)),
+        "bounds-act11": bytes((0x11, 1)),
+        "bounds-act12": bytes((0x12, 1, 0, 2)),
+    }
+    for name, action in bounds.items():
+        (folder / f"{name}.grf").write_bytes(grf([info(b"XS52"), action], version))
+    for name, actions in (
+        ("sprites-precedence" if precedence else "sprites-fallback", sprites),
+        ("errors", errors),
+        ("error-fatal", fatal),
+        ("error-fatal-valid", fatal_valid),
+        ("error-fatal-late", fatal_late),
+        ("sounds-a", sounds_a),
+        ("sounds-b", sounds_b),
+        ("bounds-graphics", [info(b"XG52"), bytes((5, 0x89, 3))]),
+        ("bounds-error", [info(b"XE52"), bytes((0x0B, 0x80, 0x7F))]),
+        # SkipAct11's word, read in the label scan.
+        ("bounds-sound", [info(b"XA52"), bytes((0x11, 1))]),
+    ):
+        (folder / f"{name}.grf").write_bytes(grf(actions, version))
+
+
 def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
     return console_adapter(
         build,
@@ -392,6 +646,7 @@ def prepare(
     result["loading_input"] = record
     mode = scenario["newgrf_loading"]
     fixtures(folder / "grfs", 1 if mode == "v1" else 2)
+    sprite_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     if mode in ("bindings", "reload"):
         text_fixtures(folder / "grfs")
         binding_fixtures(folder / "grfs")
@@ -432,6 +687,8 @@ def prepare(
         seasonal_observations(
             run["log"], ("first", "reset", "reconstructed", "reload"), 8
         )
+        sprite_action_observations(run["log"], ("first", "reload"), 2, True)
+        comment_observations(run["log"])
         if (
             run["exit"]
             or not saves[role].is_file()
@@ -530,7 +787,7 @@ def townname_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
 
 
 CHANGE_INFO_FILES = ("A0U5", "A0I5", "A0E5", "A0S5", "A0C5", "A0N5", "A0B5")
-SAFETY_FILES = ("safety-bridge", "safety-source", "safety-property")
+SAFETY_FILES = ("safety-bridge", "safety-source", "safety-property", "sounds-a")
 
 
 def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
@@ -551,6 +808,246 @@ def change_info_observations(log: list[str], phases: tuple[str, ...]) -> list[st
     scans = [line.split()[2] for line in lines if line.startswith("LOADING safety ")]
     if sorted(scans) != sorted(SAFETY_FILES):
         raise RuntimeError("file-loaded Action 0 safety scan missing")
+    return lines
+
+
+# U+E03B and U+E05B in UTF-8: Action 0x0B's byte 0x80 as SCC_RAW_STRING_POINTER in a custom
+# message, and as SCC_NEWGRF_PRINT_WORD_STRING_ID in its data.
+RAW_STRING_POINTER = "EE80BB"
+PRINT_WORD_STRING_ID = "EE819B"
+BOUNDS_FILES = (
+    "bounds-act1",
+    "bounds-act5",
+    "bounds-acta",
+    "bounds-act11",
+    "bounds-act12",
+)
+
+
+def sprite_error_checks(configs: dict[str, list[str]], errors: list[list[str]]) -> bool:
+    """ER52's six errors in creation order: the init stage's three with bit 7, then the
+    reserve stage's three; the fatal files are disabled (GCS_DISABLED, 1), with the error of
+    a valid message kept; the bounds files are disabled with one error."""
+    # Each row: nfo_line, severity, message, custom_message, data, param_value[0..1], and
+    # whether the severity is STR_NEWGRF_ERROR_MSG_FATAL and the message
+    # STR_NEWGRF_ERROR_READ_BOUNDS, which the console compares by name.
+    rows = [row[2:] for row in errors if row[1] == "ER52"]
+    keyed = {row[1]: row[2:] for row in errors if row[1] != "ER52"}
+    return (
+        configs.keys() == set(SPRITE_FILES)
+        and configs["EF52"] == ["1", "false", "0"]
+        and configs["EV52"] == ["1", "false", "1"]
+        and configs["EL52"] == ["1", "false", "1"]
+        and all(configs[x][0::2] == ["1", "1"] for x in ("XG52", "XE52", "XA52"))
+        and keyed.keys() == {"EV52", "EL52", "XG52", "XE52", "XA52"}
+        and all(keyed[x][7:] == ["true", "true"] for x in ("XG52", "XE52", "XA52"))
+        # The valid fatal messages keep their data: "V" and "L".
+        and keyed["EV52"][4:] == ["56", "0", "0", "true", "false"]
+        and keyed["EL52"][4:] == ["4C", "0", "0", "true", "false"]
+        and keyed["EV52"][2] == keyed["EL52"][2] != "0"
+        and configs["ER52"][2] == "6"
+        and len(rows) == 6
+        and RAW_STRING_POINTER in rows[0][3]
+        and PRINT_WORD_STRING_ID in rows[0][4]
+        and rows[1][5:7] == ["34", "0"]
+        and rows[2][3:5] == ["4F6E6C79", "-"]
+        and PRINT_WORD_STRING_ID in rows[3][4]
+        and rows[3][5:7] == ["17", "34"]
+        and rows[4][5:7] == ["34", "0"]
+    )
+
+
+def comment_observations(log: list[str]) -> list[str]:
+    """Action 0x0C's messages after StrMakeValid, from the grf=8 log; the roles compare them."""
+    comments = [
+        line.split("GRFComment: ", 1)[1] for line in log if "GRFComment: " in line
+    ]
+    if not any(comment.startswith("Fixture ") for comment in comments):
+        raise RuntimeError("file-loaded GRF Action 0x0C comment missing")
+    # EL52's severity 3 without bit 7: the init stage (3) defers it before the reserve
+    # stage disables the file.
+    deferred = [
+        "GRFLoadError: " + line.split("GRFLoadError: ", 1)[1]
+        for line in log
+        if "error-fatal-late.grf:" in line and "GRFLoadError: Skipping" in line
+    ]
+    if not deferred or any(
+        line != "GRFLoadError: Skipping non-fatal GRFLoadError in stage 3"
+        for line in deferred
+    ):
+        raise RuntimeError("file-loaded GRF deferred fatal error missing")
+    return comments + deferred
+
+
+SpriteFields = Callable[[str], list[list[str]]]
+# table/sprites.h: SPR_SHORE_BASE, SPR_AQUEDUCT_BASE and the tramway base (5986)'s depots and
+# one-way block.
+SPR_SHORE_BASE = 5936
+SPR_AQUEDUCT_BASE = 5393
+SPR_TRAMWAY_DEPOT_WITH_TRACK = 5986 + 49
+SPR_TRAMWAY_DEPOT_NO_TRACK = 5986 + 113
+SPR_ONEWAY_BASE = 5986 + 119
+
+
+def fixture_sprites(version: int) -> set[int]:
+    """The sprite IDs the fixture's Action 5 and 0A blocks load at fixed places: the one-way
+    block at offset 2 with its duplicates at +6 and +12, the aqueduct block's first two,
+    the original shore sprites, the with-track depot and, in version 2, the shore block and
+    the no-track depot."""
+    oneway = {SPR_ONEWAY_BASE + 2 + n + slope for n in range(3) for slope in (0, 6, 12)}
+    fixed = oneway | {SPR_AQUEDUCT_BASE + 6, SPR_AQUEDUCT_BASE + 7, 4062, 4063}
+    fixed |= {SPR_TRAMWAY_DEPOT_WITH_TRACK}
+    if version == 2:
+        fixed |= set(range(SPR_SHORE_BASE, SPR_SHORE_BASE + 16))
+        fixed |= {SPR_TRAMWAY_DEPOT_NO_TRACK}
+    return fixed
+
+
+def sprite_rows_differ(fields: SpriteFields, version: int) -> bool:
+    """The sprite rows (ID, origin file, file-local ID): the shore and tram depot rows, then
+    every sprite of the fixture file, the duplicated one-way sprites included; and the
+    Action 1 sets through their canal binding. Set 3 follows set 1's two sprites, the
+    skipping Action 1 at line 7, its three skipped sprites and the extended Action 1:
+    seven lines later."""
+    sprites = fields("sprite")
+    origin = {row[0]: row[2] for row in sprites if row[1].startswith("sprites-")}
+    ids = [int(row[0]) for row in sprites]
+    sets = fields("sprite-set")
+    return (
+        (len(sprites), sum(row[1].startswith("sprites-") for row in sprites))
+        != ((58, 31) if version == 1 else (73, 61))
+        # SPR_SHORE_BASE's eighteen, then the two tram depots' six each, interleaved, then
+        # the fixture's sprites in ascending order.
+        or ids[:18] != list(range(SPR_SHORE_BASE, SPR_SHORE_BASE + 18))
+        or ids[18:30:2]
+        != list(range(SPR_TRAMWAY_DEPOT_WITH_TRACK, SPR_TRAMWAY_DEPOT_WITH_TRACK + 6))
+        or ids[19:30:2]
+        != list(range(SPR_TRAMWAY_DEPOT_NO_TRACK, SPR_TRAMWAY_DEPOT_NO_TRACK + 6))
+        or ids[30:] != sorted(set(ids[30:]))
+        or not fixture_sprites(version)
+        <= {int(row[0]) for row in sprites if row[1].startswith("sprites-")}
+        or [row[0] for row in sets] != ["5", "6"]
+        or [row[2] for row in sets] != ["2", "2"]
+        or int(sets[1][1]) - int(sets[0][1]) != 2
+        or int(origin.get(sets[1][1], "0")) - int(origin.get(sets[0][1], "0")) != 7
+    )
+
+
+def sound_rows_differ(fields: SpriteFields, version: int) -> bool:
+    """SA52's entries per container version, then SB52's three. Each entry: file, index,
+    volume, priority, source file, offset, source, container version."""
+    count = 4 if version == 1 else 8
+    sounds = fields("sound")
+    files = {row[1]: int(row[3]) for row in sounds if row[0] == "file"}
+    entries = [row[1:] for row in sounds if row[0] == "entry"]
+    return (
+        sum(row[0] == "count" for row in sounds) != 1
+        or files != {"SA52": count, "SB52": 3}
+        or len(entries) != count + 3
+        or entries[1][2:5] != ["50", "7", "sounds-a"]
+        or entries[count][2:5] != ["128", "0", "sounds-a"]
+        or entries[count][5] != entries[1][5]
+        or (version == 2 and entries[5][2:5] != ["128", "0", "-"])
+        or (
+            version == 2
+            and [entries[4], entries[7]]
+            != [["SA52", n, "0", "0", "-", "0", "0", "0"] for n in ("4", "7")]
+        )
+        or (version == 2 and entries[6][4] != "sounds-a")
+    )
+
+
+def glyph_rows_differ(fields: SpriteFields) -> bool:
+    """The two normal-font glyphs map to sprites; the unsupported size maps none."""
+    glyphs = fields("glyph")
+    return (
+        [row[0] for row in glyphs] != ["2600", "2601", "2602"]
+        or "0" in (glyphs[0][1], glyphs[1][1])
+        or glyphs[2][1] != "0"
+    )
+
+
+def error_rows_differ(fields: SpriteFields) -> bool:
+    errors = fields("error")
+    configs = {row[1]: row[2:] for row in errors if row[0] == "config"}
+    return not sprite_error_checks(
+        configs, [row for row in errors if row[0] == "entry"]
+    )
+
+
+def base_and_bounds_differ(lines: list[str]) -> bool:
+    """The base set alone: openttd.grf's ten shore sprites give SHORE_REPLACE_ONLY_NEW (3),
+    and its tramway block covers the no-track depot (2). A read past the end in a skip
+    body's safety scan disables the static file (1) with one error, which FillGRFDetails
+    still reports as filled, and Action 0x11's scan marks its file unsafe without reading."""
+    base = [
+        line.split()[3:] for line in lines if line.startswith("LOADING features base ")
+    ]
+    base_ids = [
+        int(line.split()[3])
+        for line in lines
+        if line.startswith("LOADING sprite base ")
+    ]
+    bounds = {
+        line.split()[2]: line.split()[3:8]
+        for line in lines
+        if line.startswith("LOADING bounds ")
+    }
+    return (
+        base != [["3", "2"]]
+        or base_ids != list(range(base_ids[0], base_ids[0] + 18) if base_ids else [1])
+        or bounds
+        != {
+            name: ["true", "1", "false", "1", "true"]
+            if name != "bounds-act11"
+            else ["false", "0", "true", "0", "false"]
+            for name in BOUNDS_FILES
+        }
+    )
+
+
+def sprite_action_observations(
+    log: list[str], phases: tuple[str, ...], version: int, loaded: bool
+) -> list[str]:
+    """Require each phase's sprite, set, sound, glyph and error lines, and check what the
+    fixtures decide before the roles are compared."""
+    lines = [
+        line
+        for line in log
+        if line.startswith(
+            (
+                "LOADING features ",
+                "LOADING sprite ",
+                "LOADING sprite-set ",
+                "LOADING sound ",
+                "LOADING glyph ",
+                "LOADING error ",
+                "LOADING bounds ",
+            )
+        )
+    ]
+    for phase in phases:
+
+        def fields(kind: str, phase: str = phase) -> list[list[str]]:
+            prefix = f"LOADING {kind} {phase} "
+            return [
+                line[len(prefix) :].split() for line in lines if line.startswith(prefix)
+            ]
+
+        # Shore: SHORE_REPLACE_ACTION_A (2) or _ACTION_5 (1); tram: depot with track (1)
+        # or without (2).
+        features = ["2", "1"] if version == 1 else ["1", "2"]
+        for name, differs in (
+            ("shore or tram replacement", fields("features") != [features]),
+            ("sprites and Action 1 sets", sprite_rows_differ(fields, version)),
+            ("sounds", sound_rows_differ(fields, version)),
+            ("glyphs", glyph_rows_differ(fields)),
+            ("errors", error_rows_differ(fields)),
+        ):
+            if differs:
+                raise RuntimeError(f"file-loaded GRF {name} differ: {phase}")
+    if loaded and base_and_bounds_differ(lines):
+        raise RuntimeError("file-loaded GRF base shore or read bounds differ")
     return lines
 
 
@@ -610,8 +1107,21 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         if scenario["newgrf_loading"] != "reload"
         else []
     )
+    sprite_actions = sprite_action_observations(
+        run["log"],
+        phases,
+        1 if scenario["newgrf_loading"] == "v1" else 2,
+        scenario["newgrf_loading"] != "reload",
+    )
+    if scenario["newgrf_loading"] != "reload":
+        sprite_actions += comment_observations(run["log"])
     names = (
-        townname_observations(run["log"], phases) + snow + text + bindings + change_info
+        townname_observations(run["log"], phases)
+        + snow
+        + text
+        + bindings
+        + change_info
+        + sprite_actions
     )
     # Generated name bytes and style lookups are not saved; compare them across roles.
     key = (scenario["name"], mode)
