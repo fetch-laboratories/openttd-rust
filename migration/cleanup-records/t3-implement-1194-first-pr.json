@@ -48,9 +48,9 @@
       "generated/abi-layout-script_info.inc": 6,
       "generated/abi-visit-OpenTTDScriptScannerServices.hpp": 7
     },
-    "reason": "The generated ABI layout checks of the new shared records and the script scanner leaf table, and its typed visitor, which the build generates for every service table and shared record group.",
+    "reason": "The generated ABI layout checks of the new shared records and of the script scanner leaf table, and the table's typed visitor, which the build generates for every service table and shared record group. The table's script_checksum leaf is the original ScriptFileChecksumCreator with IsSameScript's tar and directory branches, kept native as Decision 9 plans and root ruled (PR #1247 comment 7804566331).",
     "existing_alternatives": "None: every shared record and service table is layout-checked this way.",
-    "retiring_owner": "With the records and table above.",
+    "retiring_owner": "With the records and table above; the script_checksum entry with phase 4's file I/O owner (held on #3).",
     "retirement_condition": "The generated checks go when their records and table go."
   },
   {
