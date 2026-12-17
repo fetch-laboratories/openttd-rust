@@ -107,7 +107,7 @@ impl TestCodec {
         handler: &'static dyn RustChunkHandler,
         bytes: &[u8],
     ) -> Loaded {
-        self.read_with(services, SaveLoadAction::SLA_LOAD, bytes, |services| {
+        Self::read_with(services, SaveLoadAction::SLA_LOAD, bytes, |services| {
             chunks::load_chunk(services, Registered::Rust(handler))
         })
     }
@@ -119,12 +119,11 @@ impl TestCodec {
         bytes: &[u8],
         f: impl FnOnce(&OpenTTDSaveLoadServices) -> Status,
     ) -> Loaded {
-        self.read_with(&self.services(), action, bytes, f)
+        Self::read_with(&self.services(), action, bytes, f)
     }
 
     /// Run `f` with `services` reading `bytes` from memory with `action`.
     pub(super) fn read_with(
-        &self,
         services: &OpenTTDSaveLoadServices,
         action: SaveLoadAction,
         bytes: &[u8],

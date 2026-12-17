@@ -177,5 +177,29 @@
     "reason": "Writes the zero count of the test reader's end of input.",
     "retiring_owner": "#669's last chunk-handler owner",
     "retirement_condition": "Retires when the codec's reader takes a Rust filter."
+  },
+  {
+    "kind": "growth",
+    "counter": "callback_slots",
+    "added": {
+      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.handler_load_description": 1,
+      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.string_length_check": 1,
+      "rust/expanded.rs | saveload::OpenTTDSaveLoadServices.vector_length_check": 1
+    },
+    "reason": "handler_load_description is Decision 4's one leaf: SaveLoadHandler::GetLoadDescription of a native skip handler's stored description. string_length_check and vector_length_check are the capacity throws of std::string::resize and std::vector<T>::reserve, which a Rust header key and a Rust table's vector keep so that a length past max_size() fails the load as the original does. The PR removes remap_old_string and copy_from_old_name, so the slots rise by one net.",
+    "existing_alternatives": "No existing leaf returns a native handler's load description; string_resize and the native vector records resize native containers, not the Rust ones these checks guard.",
+    "retiring_owner": "#669's last chunk-handler owner",
+    "retirement_condition": "Retires with the native skip handler and when the codec's strings and vectors are Rust's alone."
+  },
+  {
+    "kind": "growth",
+    "counter": "outside_cpp",
+    "added": {
+      "generated/abi-visit-OpenTTDSaveLoadServices.hpp": 1
+    },
+    "reason": "The generated ABI visit of OpenTTDSaveLoadServices follows the table's net one more slot.",
+    "existing_alternatives": "The visit is generated from the layout; it has no hand-written alternative.",
+    "retiring_owner": "#669's last chunk-handler owner",
+    "retirement_condition": "Retires with the callback slots it lists."
   }
 ]
