@@ -494,6 +494,8 @@ pub struct OpenTTDSaveLoadServices {
     pub vehicle_record_get: extern "C" fn(index: usize) -> *mut c_void,
     /// `std::string` at `ptr`: `resize(length)`, then `data()`.
     pub string_resize: extern "C" fn(ptr: *mut c_void, length: usize, data: *mut *mut u8) -> bool,
+    /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
+    pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
     /// Replay the native diagnostic logs and assertions of an encoded fix against the
     /// `length` bytes of its input at `input`.
     pub replay_encoded: extern "C" fn(
@@ -502,8 +504,6 @@ pub struct OpenTTDSaveLoadServices {
         view: *const crate::encoded::View,
         diagnostics: *const crate::encoded::Diagnostic,
     ) -> bool,
-    /// `proc(arg)` for `SlAutolength`, where `proc` is an `AutolengthProc *`; false when it threw.
-    pub autolength: extern "C" fn(proc_: *const c_void, arg: i32) -> bool,
     /// `std::string::resize(length)`'s `std::length_error` when `length` exceeds `max_size()`;
     /// false when it threw.
     pub string_length_check: extern "C" fn(length: usize) -> bool,
@@ -2386,8 +2386,8 @@ crate::abi::layouts! {
         vehicle_index,
         vehicle_record_get,
         string_resize,
-        replay_encoded,
         autolength,
+        replay_encoded,
         string_length_check,
         vector_length_check,
         chunk_fix_pointers,

@@ -296,6 +296,7 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			*data = reinterpret_cast<uint8_t *>(str.data());
 		});
 	},
+	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
 	.replay_encoded = [](const uint8_t *input, size_t length, const OpenTTDRustEncodedView *view, const OpenTTDRustEncodedDiagnostic *diagnostics) noexcept {
 		return SlNativeFrame([&] {
 			std::string_view str(reinterpret_cast<const char *>(input), length);
@@ -303,7 +304,6 @@ static const OpenTTDSaveLoadServices _sl_services = {
 			AssertRustEncoded(*view, str);
 		});
 	},
-	.autolength = [](const void *proc, int32_t arg) noexcept { return SlNativeFrame([&] { reinterpret_cast<AutolengthProc *>(const_cast<void *>(proc))(arg); }); },
 	.string_length_check = [](size_t length) noexcept { return SlNativeFrame([&] { if (length > std::string().max_size()) std::string().resize(length); }); },
 	.vector_length_check = [](size_t element_size, size_t length) noexcept {
 		return SlNativeFrame([&] {
