@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import NotRequired, cast
 
 from . import core, landscape, legacy_saves
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter, link_target, prepared_console
 
 STATES = (
     "normal",
@@ -124,7 +124,12 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         core.ROOT / "tools/simulation/session-console.cpp",
         "session",
-        wraps=("_ZN4Game8GameLoopEv",),
+        # Game::GameLoop is Rust's in the candidate: its instance frame raises there.
+        wraps=(
+            ("_ZN14ScriptInstance8GameLoopEv",)
+            if link_target(build) == "openttd-rust"
+            else ("_ZN4Game8GameLoopEv",)
+        ),
     )
 
 

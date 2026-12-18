@@ -46,7 +46,7 @@ crate::abi::shared_records! {
         pub scanner_library: *mut ScriptScanner => class,
         /// The host of the current active Game's instance, or null.
         pub instance: *mut Host,
-        /// Current selected GameInfo.
+        /// Current selected `GameInfo`.
         pub info: *mut Info,
     }
 }
@@ -111,7 +111,8 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 
     /* Occasionally collect garbage */
     // SAFETY: As above.
-    if (unsafe { (*core).frame_counter } & 255) == 0 {
+    // `(Game::frame_counter & 255) == 0`.
+    if unsafe { (*core).frame_counter }.trailing_zeros() >= 8 {
         crate::script_instance::collect_garbage(l, unwind, instance())?;
     }
     Ok(())
@@ -150,7 +151,7 @@ pub extern "C" fn openttd_rust_game_initialize(unwind: *mut ScriptUnwind) {
     let _ = initialize(unwind);
 }
 
-/// `Game::StartNew`: start up a new GameScript.
+/// `Game::StartNew`: start up a new Game Script.
 #[expect(unsafe_code, reason = "the process-wide core and the configuration")]
 pub(crate) fn start_new(unwind: *mut ScriptUnwind) -> Unwound {
     if !instance().is_null() {
@@ -390,7 +391,7 @@ pub extern "C" fn openttd_rust_game_rescan(unwind: *mut ScriptUnwind) {
     let _ = rescan(unwind);
 }
 
-/// `Game::Save`: save data from a GameScript to a savegame.
+/// `Game::Save`: save data from a Game Script to a savegame.
 pub(crate) fn save(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
     let s = l.companies();

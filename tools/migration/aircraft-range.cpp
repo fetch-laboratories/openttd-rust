@@ -106,8 +106,8 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	/* The reference counts AI::NewEvent; the candidate creates the event once for it, and its
 	 * AI core then returns before any queue, as for a network client. */
 	static const OpenTTDScriptEventServices events{
-		.event_new = [](const OpenTTDScriptEvent *) noexcept { fixture->messages[1]++; return reinterpret_cast<ScriptEvent *>(&fixture->record); },
-		.event_release = [](ScriptEvent *) noexcept {},
+		.create_event = [](const OpenTTDScriptEvent *) noexcept { fixture->messages[1]++; return reinterpret_cast<ScriptEvent *>(&fixture->record); },
+		.release_event = [](ScriptEvent *) noexcept {},
 	};
 	static const OpenTTDCompanyFinanceServices client_finance{.networking = []() noexcept { return true; }};
 	static const OpenTTDCompanyServices client{.finance = &client_finance, .network_server = []() noexcept { return false; }};

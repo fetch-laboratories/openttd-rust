@@ -98,24 +98,6 @@ pub(crate) fn log(level: ScriptLogType, message: &[u8]) {
     );
 }
 
-/// `ScriptLog::Info`: print an Info message to the logs.
-#[expect(dead_code, reason = "the script API bodies of #1243 call it")]
-pub(crate) fn info(message: &[u8]) {
-    log(ScriptLogType::LOG_INFO, message);
-}
-
-/// `ScriptLog::Warning`: print a Warning message to the logs.
-#[expect(dead_code, reason = "the script API bodies of #1243 call it")]
-pub(crate) fn warning(message: &[u8]) {
-    log(ScriptLogType::LOG_WARNING, message);
-}
-
-/// `ScriptLog::Error`: print an Error message to the logs.
-#[expect(dead_code, reason = "the script API bodies of #1243 call it")]
-pub(crate) fn error(message: &[u8]) {
-    log(ScriptLogType::LOG_ERROR, message);
-}
-
 /// [`log`] for the native facades and frames.
 ///
 /// # Safety

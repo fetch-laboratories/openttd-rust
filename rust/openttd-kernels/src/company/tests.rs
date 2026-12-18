@@ -1092,20 +1092,17 @@ mod startup_tests {
         trace(entry);
     }
     fn news_call(effect: &Effect) {
-        match effect {
-            Effect::ScriptEventNew(event) => {
-                assert_eq!(
-                    *event,
-                    super::company_event(
-                        crate::script_event::ScriptEventType::ET_COMPANY_NEW,
-                        ID,
-                        0,
-                        0
-                    )
-                );
-                trace("event");
-            }
-            _ => {}
+        if let Effect::ScriptEventNew(event) = effect {
+            assert_eq!(
+                *event,
+                super::company_event(
+                    crate::script_event::ScriptEventType::ET_COMPANY_NEW,
+                    ID,
+                    0,
+                    0
+                )
+            );
+            trace("event");
         }
     }
     fn handle() -> *mut OpenTTDCompany {

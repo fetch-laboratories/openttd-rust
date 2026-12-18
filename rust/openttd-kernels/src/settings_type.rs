@@ -162,6 +162,7 @@ crate::abi::shared_records! {
         pub road_stop_penalty: *const u32,
         pub roadveh_acceleration_model: *const u8,
         pub roadveh_queue: *const bool,
+        pub script_max_opcode_till_suspend: *const u32,
         pub se_flat_world_height: *const u8,
         pub selectgoods: *const bool,
         pub server_admin_port: *const u16,
@@ -583,6 +584,12 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.ai_in_multiplayer.read() }
     }
+    /// `_settings_game.script.script_max_opcode_till_suspend`: max opcode calls till scripts
+    /// will suspend. One field-sized load.
+    pub(crate) fn script_max_opcode_till_suspend(&self) -> u32 {
+        // SAFETY: As `road_side`.
+        unsafe { self.script_max_opcode_till_suspend.read() }
+    }
     /// `_settings_game.difficulty.competitor_speed`: the speed at which the AI builds. One
     /// field-sized load.
     pub(crate) fn competitor_speed(&self) -> u8 {
@@ -834,6 +841,7 @@ impl SettingAddresses {
         road_stop_penalty: std::ptr::null(),
         roadveh_acceleration_model: std::ptr::null(),
         roadveh_queue: std::ptr::null(),
+        script_max_opcode_till_suspend: std::ptr::null(),
         se_flat_world_height: std::ptr::null(),
         selectgoods: std::ptr::null(),
         server_admin_port: std::ptr::null(),

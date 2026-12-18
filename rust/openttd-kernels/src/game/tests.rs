@@ -25,13 +25,13 @@ fn running() -> *mut Host {
 fn game_loop_runs_as_deity_and_collects_every_256_ticks() {
     let _fixture = Fixture::new();
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-    assert!(take().is_empty(), "no instance");
+    assert_eq!(take(), [""; 0], "no instance");
     let host = running();
     // SAFETY: The test's live host.
     unsafe { (*host).is_started = true };
     NETWORKING.set(true);
     assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
-    assert!(take().is_empty(), "a client");
+    assert_eq!(take(), [""; 0], "a client");
     SERVER.set(true);
     for _ in 0..256 {
         assert_eq!(game_loop(std::ptr::null_mut()), Ok(()));
@@ -60,7 +60,7 @@ fn save_and_pause_follow_the_instance() {
     assert_eq!(take(), ["save_empty"]);
     assert!(!is_paused());
     pause();
-    assert!(take().is_empty(), "no instance to pause");
+    assert_eq!(take(), [""; 0], "no instance to pause");
     running();
     NETWORKING.set(true);
     assert_eq!(save(std::ptr::null_mut()), Ok(()));

@@ -971,7 +971,6 @@ pub(crate) const COMPANY: crate::company::Services = crate::company::Services {
     close_construction_windows: unreachable0,
     company_admin_remove: unreachable2,
     company_count: unreachable0,
-    company_pool_size: unreachable0,
     delete_company: unreachable1,
     delete_goal: unreachable1,
     delete_story_page: unreachable1,

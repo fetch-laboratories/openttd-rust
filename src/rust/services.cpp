@@ -408,6 +408,7 @@ static const OpenTTDSettingAddresses _rust_setting_addresses{
 	.road_stop_penalty = &_settings_game.pf.yapf.road_stop_penalty,
 	.roadveh_acceleration_model = &_settings_game.vehicle.roadveh_acceleration_model,
 	.roadveh_queue = &_settings_game.pf.roadveh_queue,
+	.script_max_opcode_till_suspend = &_settings_game.script.script_max_opcode_till_suspend,
 	.se_flat_world_height = &_settings_game.game_creation.se_flat_world_height,
 	.selectgoods = &_settings_game.order.selectgoods,
 	.server_admin_port = &_settings_client.network.server_admin_port,
@@ -1076,9 +1077,9 @@ static ScriptEvent *RustScriptEvent(const OpenTTDScriptEvent &e) noexcept
 }
 
 static const OpenTTDScriptEventServices _rust_script_event_services{
-	.event_add_ref = [](ScriptEvent *event) noexcept { event->AddRef(); },
-	.event_new = [](const OpenTTDScriptEvent *event) noexcept { ScriptEvent *e = RustScriptEvent(*event); e->AddRef(); return e; },
-	.event_release = [](ScriptEvent *event) noexcept { event->Release(); },
+	.add_ref = [](ScriptEvent *event) noexcept { event->AddRef(); },
+	.create_event = [](const OpenTTDScriptEvent *event) noexcept { ScriptEvent *e = RustScriptEvent(*event); e->AddRef(); return e; },
+	.release_event = [](ScriptEvent *event) noexcept { event->Release(); },
 };
 [[maybe_unused]] static const bool _rust_script_event_bound = (openttd_rust_script_event_bind(&_rust_script_event_services), true);
 #include "abi-visit-OpenTTDScriptEventServices.hpp"

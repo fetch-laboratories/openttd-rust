@@ -153,7 +153,6 @@ const OpenTTDCompanyServices &GetRustCompanyServices() noexcept
 		.close_construction_windows = []() noexcept { CloseConstructionWindows(); },
 		.company_admin_remove = [](uint8_t company, uint8_t reason) noexcept { CompanyAdminRemove(CompanyID(company), static_cast<CompanyRemoveReason>(reason)); },
 		.company_count = []() noexcept { return Company::GetNumItems(); },
-		.company_pool_size = []() noexcept { return Company::GetPoolSize(); },
 		.delete_company = [](Company *c) noexcept { delete c; },
 		.delete_goal = [](Goal *g) noexcept { delete g; },
 		.delete_story_page = [](StoryPage *sp) noexcept { delete sp; },

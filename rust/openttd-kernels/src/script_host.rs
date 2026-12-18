@@ -307,7 +307,7 @@ pub(crate) fn set_last_error(last_error: ScriptErrorType) {
 
 /// `ScriptObject::GetLogData` of the active instance, edited by `edit`, then published:
 /// the root company and what `edit` returned. The borrow ends before the return.
-#[allow(unsafe_code, reason = "the active instance's host owner")]
+#[expect(unsafe_code, reason = "the active instance's host owner")]
 pub(crate) fn with_log_data<R>(
     edit: impl FnOnce(&mut Vec<crate::script_log::LogLine>) -> R,
 ) -> (CompanyID, R) {
@@ -320,7 +320,7 @@ pub(crate) fn with_log_data<R>(
 }
 
 /// `ScriptObject::GetLastError`: get the latest stored result of a command.
-#[allow(unsafe_code, reason = "the active instance's host")]
+#[expect(unsafe_code, reason = "the active instance's host")]
 pub(crate) fn get_last_error() -> ScriptErrorType {
     // SAFETY: the module's active-instance contract.
     unsafe { (*get_storage()).last_error }

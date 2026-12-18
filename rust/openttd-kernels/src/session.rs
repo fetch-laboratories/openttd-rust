@@ -665,7 +665,7 @@ impl<'a> Session<'a> {
         &self,
         entry: fn(*mut crate::script_instance::ScriptUnwind) -> crate::script_instance::Unwound,
     ) -> Outcome {
-        entry((self.s.script_unwind)(self.frame)).map_err(|_| ())
+        entry((self.s.script_unwind)(self.frame)).map_err(|crate::script_instance::Raised| ())
     }
     /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, CompanyID::Invalid(), CRR_NONE,
     /// INVALID_CLIENT_ID)` of `OnTick_Companies`, which can unwind.
@@ -807,7 +807,7 @@ impl<'a> Session<'a> {
             false,
             CompanyID::Invalid,
         )
-        .map_err(|_| ())?;
+        .map_err(|crate::script_instance::Raised| ())?;
 
         (s.set_company_settings)();
 

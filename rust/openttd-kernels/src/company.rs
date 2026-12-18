@@ -227,8 +227,6 @@ pub struct Services {
     pub company_admin_remove: extern "C" fn(CompanyID, CompanyRemoveReason),
     /// `Company::GetNumItems()`.
     pub company_count: extern "C" fn() -> usize,
-    /// `Company::GetPoolSize()`: the pool's first unused index.
-    pub company_pool_size: extern "C" fn() -> usize,
     /// `delete c`.
     pub delete_company: extern "C" fn(*mut OpenTTDCompany),
     /// `delete g`.
@@ -3921,7 +3919,6 @@ crate::abi::layouts! {
         close_construction_windows,
         company_admin_remove,
         company_count,
-        company_pool_size,
         delete_company,
         delete_goal,
         delete_story_page,

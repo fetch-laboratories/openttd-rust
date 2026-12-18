@@ -84,26 +84,26 @@ impl ScriptEventType {
 #[repr(C)]
 pub struct Services {
     /// `event->AddRef()`.
-    event_add_ref: extern "C" fn(*mut NativeEvent),
+    add_ref: extern "C" fn(*mut NativeEvent),
     /// `new ScriptEvent...(...)` of the record, with the reference that the original's
     /// `ScriptObjectRef counter(event)` takes.
-    event_new: extern "C" fn(*const ScriptEvent) -> *mut NativeEvent,
+    create_event: extern "C" fn(*const ScriptEvent) -> *mut NativeEvent,
     /// `event->Release()`.
-    event_release: extern "C" fn(*mut NativeEvent),
+    release_event: extern "C" fn(*mut NativeEvent),
 }
 
 #[cfg(test)]
 impl Services {
     /// A table over the given leaves, for the test recorders.
     pub(crate) const fn new(
-        event_add_ref: extern "C" fn(*mut NativeEvent),
-        event_new: extern "C" fn(*const ScriptEvent) -> *mut NativeEvent,
-        event_release: extern "C" fn(*mut NativeEvent),
+        add_ref: extern "C" fn(*mut NativeEvent),
+        create_event: extern "C" fn(*const ScriptEvent) -> *mut NativeEvent,
+        release_event: extern "C" fn(*mut NativeEvent),
     ) -> Self {
         Self {
-            event_add_ref,
-            event_new,
-            event_release,
+            add_ref,
+            create_event,
+            release_event,
         }
     }
 }
@@ -111,26 +111,26 @@ impl Services {
 crate::abi::layouts! {
     fn abi_layout;
     "OpenTTDScriptEventServices" ["script_event"] => Services {
-        event_add_ref,
-        event_new,
-        event_release,
+        add_ref,
+        create_event,
+        release_event,
     };
 }
 
-extern "C" fn unbound_event_add_ref(_: *mut NativeEvent) {
+extern "C" fn unbound_add_ref(_: *mut NativeEvent) {
     std::process::abort()
 }
-extern "C" fn unbound_event_new(_: *const ScriptEvent) -> *mut NativeEvent {
+extern "C" fn unbound_create_event(_: *const ScriptEvent) -> *mut NativeEvent {
     std::process::abort()
 }
-extern "C" fn unbound_event_release(_: *mut NativeEvent) {
+extern "C" fn unbound_release_event(_: *mut NativeEvent) {
     std::process::abort()
 }
 /// Services before the native table binds; each call aborts.
 static UNBOUND: Services = Services {
-    event_add_ref: unbound_event_add_ref,
-    event_new: unbound_event_new,
-    event_release: unbound_event_release,
+    add_ref: unbound_add_ref,
+    create_event: unbound_create_event,
+    release_event: unbound_release_event,
 };
 static SERVICES: OnceLock<&'static Services> = OnceLock::new();
 
@@ -160,25 +160,25 @@ fn services() -> &'static Services {
 
 /// The native event of a record without a name, holding one reference.
 pub(crate) fn create(event: &ScriptEvent) -> *mut NativeEvent {
-    (services().event_new)(&event.without_text())
+    (services().create_event)(&event.without_text())
 }
 
 /// The native event of a record with a name, holding one reference: the factory copies the
 /// bytes during the call.
 pub(crate) fn create_text(event: &ScriptTextEvent<'_>) -> *mut NativeEvent {
-    (services().event_new)(&event.record())
+    (services().create_event)(&event.record())
 }
 
 /// `ScriptObjectRef counter`'s release of the reference [`create`] took.
 pub(crate) fn release(event: *mut NativeEvent) {
-    (services().event_release)(event);
+    (services().release_event)(event);
 }
 
 /// `ScriptInstance::InsertEvent` of the instance of `host`: `ScriptEventController`'s
 /// `ScriptObjectRef(event).release()`, then the push on the host's queue, which holds that
 /// reference.
 pub(crate) fn insert_event(host: *mut crate::script_host::Host, event: *mut NativeEvent) {
-    (services().event_add_ref)(event);
+    (services().add_ref)(event);
     crate::script_host::insert_event(host, event);
 }
 

@@ -837,6 +837,7 @@ mod tests {
     }
 
     fn services() -> Services {
+        use crate::test_tables::{unreachable1, unreachable2};
         let shared = Box::leak(Box::new(crate::services::Services {
             settings: Box::leak(Box::new(crate::settings_type::SettingAddresses {
                 ai_developer_tools: DEVELOPER_TOOLS.with(Cell::as_ptr).cast_const(),
@@ -844,7 +845,6 @@ mod tests {
             })),
             ..crate::test_tables::SHARED
         }));
-        use crate::test_tables::{unreachable1, unreachable2};
         Services {
             shared,
             ai_scanner_info_new: unreachable2,

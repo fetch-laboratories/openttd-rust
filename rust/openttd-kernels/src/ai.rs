@@ -50,9 +50,9 @@ crate::abi::shared_records! {
     "OpenTTDAICore" ["script_core"] => pub struct AiCore {
         /// Tick counter for the AI code.
         pub frame_counter: u32,
-        /// ScriptScanner instance that is used to find AIs.
+        /// `ScriptScanner` instance that is used to find AIs.
         pub scanner_info: *mut ScriptScanner => class,
-        /// ScriptScanner instance that is used to find AI Libraries.
+        /// `ScriptScanner` instance that is used to find AI Libraries.
         pub scanner_library: *mut ScriptScanner => class,
         /// Each company's running AI.
         pub companies: [AiCompany; MAX_COMPANIES as usize] => "OpenTTDAICompany[MAX_COMPANIES]",
@@ -82,12 +82,12 @@ pub extern "C" fn openttd_rust_ai_core() -> *mut AiCore {
     CORE.get()
 }
 
-/// The slot of `company`.
+/// The slot of `company`; the index is below `MAX_COMPANIES` for every company the
+/// original names here.
+#[expect(unsafe_code, reason = "a place projection of the process-wide core")]
 fn slot(company: CompanyID) -> *mut AiCompany {
-    // The index is below `MAX_COMPANIES` for every company the original names here.
-    CORE.get()
-        .cast::<u8>()
-        .wrapping_add(std::mem::offset_of!(AiCore, companies))
+    // SAFETY: The module's contract; the projection forms no reference.
+    unsafe { &raw mut (*CORE.get()).companies }
         .cast::<AiCompany>()
         .wrapping_add(usize::from(company.base()))
 }
@@ -99,13 +99,6 @@ pub(crate) fn instance(company: CompanyID) -> *mut Host {
     unsafe { (*slot(company)).instance }
 }
 
-/// The info of `company`'s running AI, or null.
-#[expect(unsafe_code, reason = "reads the process-wide core")]
-pub(crate) fn info(company: CompanyID) -> *mut Info {
-    // SAFETY: The module's contract; one field-sized read.
-    unsafe { (*slot(company)).info }
-}
-
 /// `Company::IsValidAiID(company)`.
 fn is_valid_ai_id(s: &crate::company::Services, company: CompanyID) -> bool {
     let c = (s.identity.company_if_valid)(company);
@@ -114,7 +107,7 @@ fn is_valid_ai_id(s: &crate::company::Services, company: CompanyID) -> bool {
 
 /// `Company::Get(company)`'s assertion: `index < first_unused`.
 fn assert_company_get(s: &crate::company::Services, company: CompanyID) {
-    native_assert!(usize::from(company.base()) < (s.company_pool_size)());
+    native_assert!(usize::from(company.base()) < (services().company_pool_size)());
 }
 
 /// `_networking && !_network_server`: the game is a network client.
@@ -203,6 +196,10 @@ pub extern "C" fn openttd_rust_ai_start_new(unwind: *mut ScriptUnwind, company: 
 
 /// `AI::GameLoop`: called every game-tick to let AIs do something.
 #[expect(unsafe_code, reason = "the process-wide core and the framerate guard")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "`(CompanyID)GB(AI::frame_counter, 8, 4)` is four bits"
+)]
 pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
     let l = services();
     let s = l.companies();
@@ -244,12 +241,9 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
              * Effectively collecting garbage once every two months per AI. */
             // SAFETY: The module's contract; one field-sized read.
             let frame_counter = unsafe { (*core).frame_counter };
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "`(CompanyID)GB(AI::frame_counter, 8, 4)` is four bits"
-            )]
             let collected = CompanyID::from_base(gb(frame_counter, 8, 4) as u8);
-            if (frame_counter & 255) == 0 && collected == index {
+            // `(AI::frame_counter & 255) == 0`.
+            if frame_counter.trailing_zeros() >= 8 && collected == index {
                 result = crate::script_instance::collect_garbage(l, unwind, instance(index));
                 if result.is_err() {
                     return false;
@@ -267,6 +261,7 @@ pub(crate) fn game_loop(unwind: *mut ScriptUnwind) -> Unwound {
 }
 
 /// `AI::Stop`: stop a company to be controlled by an AI.
+#[expect(unsafe_code, reason = "the framerate call's contract")]
 pub(crate) fn stop(company: CompanyID) {
     let l = services();
     let s = l.companies();
@@ -274,10 +269,7 @@ pub(crate) fn stop(company: CompanyID) {
         return;
     }
     // SAFETY: Under the game-state mutex, on the thread that runs the original's statement.
-    #[expect(unsafe_code, reason = "the framerate call's contract")]
-    unsafe {
-        PerformanceMeasurer::set_inactive(PerformanceElement::ai(company));
-    }
+    unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::ai(company)) };
 
     let cur_company = CompanyBackup::with(s, company);
     assert_company_get(s, company);
@@ -373,7 +365,7 @@ pub extern "C" fn openttd_rust_ai_is_paused(company: CompanyID) -> u8 {
 pub(crate) fn kill_all() {
     let s = services().companies();
     /* It might happen there are no companies .. than we have nothing to loop */
-    if (s.company_pool_size)() == 0 {
+    if (services().company_pool_size)() == 0 {
         return;
     }
 
@@ -455,7 +447,7 @@ pub extern "C" fn openttd_rust_ai_uninitialize(unwind: *mut ScriptUnwind, keep_c
     let _ = uninitialize(unwind, keep_config);
 }
 
-/// `AI::ResetConfig`: reset all AIConfigs, and make them reload their AIInfo.
+/// `AI::ResetConfig`: reset all `AIConfig`s, and make them reload their `AIInfo`.
 #[expect(unsafe_code, reason = "the running configuration")]
 pub(crate) fn reset_config(unwind: *mut ScriptUnwind) -> Unwound {
     let s = services().companies();

@@ -45,9 +45,9 @@ struct OpenTTDNewsServices {
 extern "C" void openttd_rust_news_bind(const OpenTTDNewsServices *services);
 
 struct OpenTTDScriptEventServices {
-	void (*event_add_ref)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(event_add_ref);
-	ScriptEvent *(*event_new)(const OpenTTDScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(event_new);
-	void (*event_release)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(event_release);
+	void (*add_ref)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(add_ref);
+	ScriptEvent *(*create_event)(const OpenTTDScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(create_event);
+	void (*release_event)(ScriptEvent *event) noexcept OPENTTD_SERVICE_DEFAULT(release_event);
 };
 extern "C" void openttd_rust_script_event_bind(const OpenTTDScriptEventServices *services);
 #endif /* RUST_NEWS_FFI_H */

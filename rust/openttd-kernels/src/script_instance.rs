@@ -54,11 +54,11 @@ pub(crate) fn completed(success: bool) -> Unwound {
 #[repr(C)]
 pub struct Services {
     /// The company table, resolved at the call.
-    pub companies: extern "C" fn() -> *const crate::company::Services,
+    pub companies: extern "C" fn() -> &'static crate::company::Services,
     /// The script scanner table, resolved at the call.
-    pub scanner: extern "C" fn() -> *const crate::script_scanner::Services,
+    pub scanner: extern "C" fn() -> &'static crate::script_scanner::Services,
     /// The world generation table, resolved at the call: its `_network_dedicated`.
-    pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
+    pub world: extern "C" fn() -> &'static crate::genworld::WorldServices,
 
     /// `AIInstance::Initialize(info)` of the instance of `host`, for the info's shell.
     pub ai_initialize: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut Info) -> bool,
@@ -66,8 +66,11 @@ pub struct Services {
     pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
     /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
     pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
-    /// `Squirrel::DecreaseOps(vm, script_max_opcode_till_suspend)`, `Pause`'s suspension.
-    pub decrease_ops: extern "C" fn(*mut Host),
+    /// `Company::GetPoolSize()`: the company pool's first unused index.
+    pub company_pool_size: extern "C" fn() -> usize,
+    /// `Squirrel::DecreaseOps(vm, ops)`, `Pause`'s suspension by
+    /// `script_max_opcode_till_suspend`.
+    pub decrease_ops: extern "C" fn(*mut Host, u32),
     /// `GameInstance::Initialize(info)` of the instance of `host`, for the info's shell.
     pub game_initialize: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut Info) -> bool,
     /// `ScriptInstance::GameLoop` of the instance of `host`.
@@ -93,6 +96,7 @@ crate::abi::layouts! {
         ai_initialize,
         ai_new,
         collect_garbage,
+        company_pool_size,
         decrease_ops,
         game_initialize,
         game_loop,
@@ -111,7 +115,7 @@ static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 ///
 /// # Safety
 /// `services` lives for the process.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the binding export and its process-lifetime pointer contract"
 )]
@@ -121,7 +125,7 @@ pub unsafe extern "C" fn openttd_rust_script_instance_bind(services: *const Serv
 }
 
 /// The bound table.
-#[allow(unsafe_code, reason = "the process-lifetime table")]
+#[expect(unsafe_code, reason = "the process-lifetime table")]
 pub(crate) fn services() -> &'static Services {
     // SAFETY: The native table binds during static initialization, before any entry, and
     // lives for the process; a test installs its table for the test's duration.
@@ -136,29 +140,23 @@ pub(crate) const fn slot() -> &'static ServiceSlot<Services> {
 
 impl Services {
     /// The company table.
-    #[allow(unsafe_code, reason = "the process-lifetime table")]
     pub(crate) fn companies(&self) -> &'static crate::company::Services {
-        // SAFETY: The leaf returns the process-lifetime company table.
-        unsafe { &*(self.companies)() }
+        (self.companies)()
     }
 
     /// The script scanner table.
-    #[allow(unsafe_code, reason = "the process-lifetime table")]
     pub(crate) fn scanner(&self) -> &'static crate::script_scanner::Services {
-        // SAFETY: The leaf returns the process-lifetime scanner table.
-        unsafe { &*(self.scanner)() }
+        (self.scanner)()
     }
 
     /// The world generation table.
-    #[allow(unsafe_code, reason = "the process-lifetime table")]
     pub(crate) fn world(&self) -> &'static crate::genworld::WorldServices {
-        // SAFETY: The leaf returns the process-lifetime world generation table.
-        unsafe { &*(self.world)() }
+        (self.world)()
     }
 }
 
 /// `ScriptInstance::CollectGarbage` of the instance of `host`.
-#[allow(unsafe_code, reason = "reads the live host's fields")]
+#[expect(unsafe_code, reason = "reads the live host's fields")]
 pub(crate) fn collect_garbage(l: &Services, unwind: *mut ScriptUnwind, host: *mut Host) -> Unwound {
     // SAFETY: `host` is a running instance's live host; field-sized reads.
     if unsafe { (*host).is_started && !(*host).is_dead } {
@@ -169,31 +167,37 @@ pub(crate) fn collect_garbage(l: &Services, unwind: *mut ScriptUnwind, host: *mu
 }
 
 /// `ScriptInstance::Pause` of the instance of `host`: suspend the script, then pause it.
-#[allow(unsafe_code, reason = "writes the live host's field")]
+#[expect(unsafe_code, reason = "writes the live host's field")]
 pub(crate) fn pause(l: &Services, host: *mut Host) {
     /* Suspend script. */
-    (l.decrease_ops)(host);
+    (l.decrease_ops)(
+        host,
+        l.companies()
+            .shared
+            .settings()
+            .script_max_opcode_till_suspend(),
+    );
 
     // SAFETY: `host` is a running instance's live host; a field-sized write.
     unsafe { (*host).is_paused = true };
 }
 
 /// `ScriptInstance::Unpause` of the instance of `host`.
-#[allow(unsafe_code, reason = "writes the live host's field")]
+#[expect(unsafe_code, reason = "writes the live host's field")]
 pub(crate) fn unpause(host: *mut Host) {
     // SAFETY: `host` is a running instance's live host; a field-sized write.
     unsafe { (*host).is_paused = false };
 }
 
 /// `ScriptInstance::IsPaused` of the instance of `host`.
-#[allow(unsafe_code, reason = "reads the live host's field")]
+#[expect(unsafe_code, reason = "reads the live host's field")]
 pub(crate) fn is_paused(host: *mut Host) -> bool {
     // SAFETY: `host` is a running instance's live host; a field-sized read.
     unsafe { (*host).is_paused }
 }
 
 /// `ScriptInstance::IsSleeping` of the instance of `host`.
-#[allow(unsafe_code, reason = "reads the live host's field")]
+#[expect(unsafe_code, reason = "reads the live host's field")]
 pub(crate) fn is_sleeping(host: *mut Host) -> bool {
     // SAFETY: `host` is a running instance's live host; a field-sized read.
     unsafe { (*host).suspend != 0 }
@@ -308,40 +312,57 @@ pub(crate) mod tests {
         host
     }
 
-    extern "C" fn zero() -> usize {
-        0
+    thread_local! {
+        /// `Company::GetPoolSize()` of the test's company pool.
+        pub(crate) static POOL_SIZE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+    /// Every company is valid: a handle `AI::StartNew`'s assertion reads and nothing
+    /// dereferences.
+    extern "C" fn valid_company(
+        _: crate::company_type::CompanyID,
+    ) -> *mut crate::company_type::OpenTTDCompany {
+        std::ptr::NonNull::dangling().as_ptr()
+    }
+    extern "C" fn company_pool_size() -> usize {
+        POOL_SIZE.get()
     }
     thread_local! {
         /// The company table of a test that sets none: a network client with an empty
-        /// company pool, so the cores' event entries and `AI::KillAll` return before any
-        /// leaf.
-        static CLIENT: crate::company::Services = const { crate::company::Services {
+        /// company pool, so the cores' entries and `AI::KillAll` return before any leaf.
+        static CLIENT: &'static crate::company::Services = Box::leak(Box::new(crate::company::Services {
             finance: &crate::company::FinanceServices {
                 networking: crate::test_tables::const_true0,
                 ..crate::test_tables::FINANCE
             },
-            company_pool_size: zero,
+            identity: &crate::company_identity::Services {
+                company_if_valid: valid_company,
+                ..crate::test_tables::COMPANY_IDENTITY
+            },
             network_server: crate::test_tables::const_false0,
             ..crate::test_tables::COMPANY
-        } };
+        }));
     }
-    extern "C" fn companies() -> *const crate::company::Services {
+    #[expect(unsafe_code, reason = "the test's leaked table")]
+    extern "C" fn companies() -> &'static crate::company::Services {
         let table = COMPANIES.with(|c| *c.borrow());
         if table.is_null() {
-            CLIENT.with(std::ptr::from_ref)
+            CLIENT.with(|c| *c)
         } else {
-            table
+            // SAFETY: The tests install leaked tables only.
+            unsafe { &*table }
         }
     }
-    extern "C" fn scanner() -> *const crate::script_scanner::Services {
-        std::ptr::null()
+    extern "C" fn scanner() -> &'static crate::script_scanner::Services {
+        unreachable!("no test reaches the scanners")
     }
     thread_local! {
         /// The world generation table a test sets: `_network_dedicated`.
         pub(crate) static WORLD: RefCell<*const crate::genworld::WorldServices> = const { RefCell::new(std::ptr::null()) };
     }
-    extern "C" fn world() -> *const crate::genworld::WorldServices {
-        WORLD.with(|w| *w.borrow())
+    #[expect(unsafe_code, reason = "the test's leaked table")]
+    extern "C" fn world() -> &'static crate::genworld::WorldServices {
+        // SAFETY: The tests install leaked tables only, before a body reads it.
+        WORLD.with(|w| unsafe { &**w.borrow() })
     }
     extern "C" fn ai_initialize(_: *mut ScriptUnwind, host: *mut Host, _: *mut Info) -> bool {
         record("ai_initialize", host)
@@ -352,7 +373,7 @@ pub(crate) mod tests {
     extern "C" fn collect_garbage(_: *mut ScriptUnwind, host: *mut Host) -> bool {
         record("collect_garbage", host)
     }
-    extern "C" fn decrease_ops(host: *mut Host) {
+    extern "C" fn decrease_ops(host: *mut Host, _: u32) {
         record("decrease_ops", host);
     }
     extern "C" fn game_initialize(_: *mut ScriptUnwind, host: *mut Host, _: *mut Info) -> bool {
@@ -372,7 +393,7 @@ pub(crate) mod tests {
     pub(crate) fn on_delete(observe: Option<fn()>) {
         ON_DELETE.set(observe);
     }
-    #[allow(unsafe_code, reason = "frees the host `new_host` allocated")]
+    #[expect(unsafe_code, reason = "frees the host `new_host` allocated")]
     extern "C" fn instance_delete(host: *mut Host) {
         record("instance_delete", host);
         if let Some(observe) = ON_DELETE.get() {
@@ -403,6 +424,7 @@ pub(crate) mod tests {
         ai_initialize,
         ai_new,
         collect_garbage,
+        company_pool_size,
         decrease_ops,
         game_initialize,
         game_loop,

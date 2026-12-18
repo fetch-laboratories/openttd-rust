@@ -12,6 +12,7 @@ use super::*;
 use crate::company_type::OpenTTDCompany;
 use crate::script_instance::tests::{COMPANIES, WORLD, bind, raise, take};
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     pub(crate) static NETWORKING: Cell<bool> = const { Cell::new(false) };
     pub(crate) static SERVER: Cell<bool> = const { Cell::new(false) };
@@ -88,6 +89,13 @@ extern "C" fn pool_size() -> usize {
     })
 }
 
+/// The info of `company`'s running AI, or null.
+#[expect(unsafe_code, reason = "reads the process-wide core")]
+fn info(company: CompanyID) -> *mut Info {
+    // SAFETY: The module's contract, serialized by the fixture's lock.
+    unsafe { (*slot(company)).info }
+}
+
 /// A leaked value for the fixture's tables.
 fn leak<T>(value: T) -> &'static T {
     Box::leak(Box::new(value))
@@ -109,6 +117,7 @@ impl Fixture {
         let settings = leak(crate::settings_type::SettingAddresses {
             ai_in_multiplayer: MULTIPLAYER.with(Cell::as_ptr).cast_const(),
             competitor_speed: SPEED.with(Cell::as_ptr).cast_const(),
+            script_max_opcode_till_suspend: &10_000,
             ..crate::settings_type::SettingAddresses::NULL
         });
         let companies = leak(crate::company::Services {
@@ -125,11 +134,10 @@ impl Fixture {
                 ..crate::test_tables::COMPANY_IDENTITY
             }),
             shared: leak(crate::services::Services {
-                current_company,
                 settings,
+                current_company,
                 ..crate::test_tables::SHARED
             }),
-            company_pool_size: pool_size,
             network_server,
             ..crate::test_tables::COMPANY
         });
@@ -146,6 +154,7 @@ impl Fixture {
         VALID.with(|v| *v.borrow_mut() = [None; 15]);
         MULTIPLAYER.set(false);
         SPEED.set(4);
+        crate::script_instance::tests::POOL_SIZE.set(15);
         take();
         Self { _lock: lock }
     }
@@ -161,6 +170,7 @@ impl Drop for Fixture {
         // SAFETY: The module's contract, serialized by the lock.
         unsafe { (*CORE.get()).frame_counter = 0 };
         COMPANIES.with(|c| *c.borrow_mut() = std::ptr::null());
+        crate::script_instance::tests::POOL_SIZE.set(0);
         WORLD.with(|w| *w.borrow_mut() = std::ptr::null());
         take();
     }
@@ -265,7 +275,7 @@ fn a_raised_frame_returns_at_once_and_keeps_the_state() {
     assert_eq!(take(), ["ai_new", "ai_initialize"]);
     assert_eq!(CURRENT.get(), 7, "the backup restores on the raise");
     assert!(!instance(CompanyID::from_base(4)).is_null());
-    assert_eq!(super::info(CompanyID::from_base(4)), info);
+    assert_eq!(self::info(CompanyID::from_base(4)), info);
     // SAFETY: As above.
     assert_eq!(unsafe { (*config).info }, info);
 
@@ -306,7 +316,7 @@ fn pause_unpause_and_the_paused_read() {
     let c = CompanyID::from_base(6);
     DEDICATED.set(true);
     pause(c);
-    assert!(take().is_empty());
+    assert_eq!(take(), [""; 0]);
     assert!(!is_paused(c));
     DEDICATED.set(false);
     pause(c);
@@ -317,6 +327,7 @@ fn pause_unpause_and_the_paused_read() {
     assert_eq!(CURRENT.get(), 0x10, "each restores the current company");
 }
 
+#[cfg(test)] // `tools/test-kernel-state.py` reads this file without its parent.
 thread_local! {
     static SEEN: Cell<(bool, bool)> = const { Cell::new((false, false)) };
 }

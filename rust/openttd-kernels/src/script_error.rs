@@ -37,14 +37,14 @@ impl ScriptErrorType {
     pub const ERR_PRECONDITION_FAILED: Self = Self::from_base(2);
     /// The company you use is invalid.
     pub const ERR_PRECONDITION_INVALID_COMPANY: Self = Self::from_base(4);
-    /// An error returned by a NewGRF. No possibility to get the exact error in an script
+    /// An error returned by a `NewGRF`. No possibility to get the exact error in an script
     /// readable format.
     pub const ERR_NEWGRF_SUPPLIED_ERROR: Self = Self::from_base(5);
 }
 
 /// `ScriptError`'s maps.
 struct Maps {
-    /// `error_map`: the mapping between error (internal OpenTTD) `StringID` to the script
+    /// `error_map`: the mapping between error (internal `OpenTTD`) `StringID` to the script
     /// error type.
     error_map: BTreeMap<u32, ScriptErrorType>,
     /// `error_map_string`: the mapping between error type and textual representation.
@@ -93,7 +93,7 @@ pub(crate) fn string_to_error(internal_string_id: StringID) -> ScriptErrorType {
         .unwrap_or(ScriptErrorType::ERR_UNKNOWN)
 }
 
-/// `ScriptError::RegisterErrorMap`: map an internal OpenTTD error message to its script
+/// `ScriptError::RegisterErrorMap`: map an internal `OpenTTD` error message to its script
 /// error type.
 #[expect(unsafe_code, reason = "the exported symbol and the process-wide maps")]
 #[unsafe(no_mangle)]
@@ -183,7 +183,7 @@ mod tests {
         StringID::from_base((u32::from(tab.to_underlying()) << TAB_SIZE_BITS) + index)
     }
 
-    /// Test 1: NewGRF and Game Script strings are the NewGRF error; a player name (the special
+    /// Test 1: `NewGRF` and Game Script strings are the `NewGRF` error; a player name (the special
     /// tab from 0xE4) and a town name (the town tab from 0xC0) are unknown; below the bounds
     /// and elsewhere the map decides, unknown when unmapped.
     #[test]

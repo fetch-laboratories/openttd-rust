@@ -187,7 +187,7 @@ static bool NewScanner(ScriptUnwind *unwind, ScriptScanner **slot) noexcept
 	return true;
 }
 
-const OpenTTDScriptScannerServices &GetRustScriptScannerServices()
+const OpenTTDScriptScannerServices &GetRustScriptScannerServices() noexcept
 {
 	static const OpenTTDScriptScannerServices services{
 		.shared = &GetRustSharedServices(),
