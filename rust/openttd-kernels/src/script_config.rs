@@ -1016,13 +1016,13 @@ pub(crate) mod tests {
     /// both flag reads, and the original erases the setting with the others.
     #[test]
     fn reset_editable_settings_erases_a_dropped_setting_without_assertions() {
+        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
+            std::process::abort();
+        }
         if crate::services_assert::isolate_test_record(
             "script_config::tests::reset_editable_settings_erases_a_dropped_setting_without_assertions",
         ) {
             return;
-        }
-        extern "C" fn not_reached(_: *const u8, _: usize, _: u32) {
-            std::process::abort();
         }
         crate::services_assert::bind_test_table(not_reached, false);
         let script = info(
