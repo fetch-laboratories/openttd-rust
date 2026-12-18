@@ -1,29 +1,5 @@
 [
  {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_release | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/ai_config.rs | fn release | expect unsafe_code"
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_reset_all | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/ai_config.rs | fn reset_all | expect unsafe_code"
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_reset_settings | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/ai_config.rs | fn reset_settings | expect unsafe_code"
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_start | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/ai_config.rs | fn start | expect unsafe_code"
- },
- {
   "kind": "suppression",
   "tool": "rust",
   "before": 0,
@@ -316,30 +292,6 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/ai.rs | module | expect clippy::cast_possible_truncation",
-  "operation": "ai::module",
-  "source_contract": "The AI and Game cores' contract (`ai.rs`, `game.rs`): each core is one process-wide static that native code reads in place; every entry runs under the game-state mutex, and no borrow of a core spans a leaf of `script_instance.rs`, which can reenter.",
-  "reason": "`module` reads or writes the process-wide core, or a running configuration, in place, as the original's statics and `Company` members were (#1194's PR 3 plan, Decision 1).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells; the exports with their last native callers (phases 4 and 5, #1201's third PR)",
-  "retirement_condition": "When the instances and scanners are Rust-owned values and C++ no longer reads the core in place."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/ai.rs | module | expect unsafe_code",
-  "operation": "ai::module",
-  "source_contract": "The AI and Game cores' contract (`ai.rs`, `game.rs`): each core is one process-wide static that native code reads in place; every entry runs under the game-state mutex, and no borrow of a core spans a leaf of `script_instance.rs`, which can reenter.",
-  "reason": "`module` reads or writes the process-wide core, or a running configuration, in place, as the original's statics and `Company` members were (#1194's PR 3 plan, Decision 1).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells; the exports with their last native callers (phases 4 and 5, #1201's third PR)",
-  "retirement_condition": "When the instances and scanners are Rust-owned values and C++ no longer reads the core in place."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
   "site": "rust/openttd-kernels/src/ai/tests.rs | fn a_raised_frame_returns_at_once_and_keeps_the_state | expect unsafe_code",
   "operation": "ai::tests::a_raised_frame_returns_at_once_and_keeps_the_state",
   "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
@@ -406,30 +358,6 @@
   "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
   "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
   "retirement_condition": "When the cores' state is owned values the tests build directly."
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_control_abi | allow unsafe_code",
-  "to": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_control | allow unsafe_code"
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_startup_abi | allow unsafe_code",
-  "to": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_startup | allow unsafe_code"
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_reset_all | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/game_config.rs | fn reset_all | expect unsafe_code"
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_reset_settings | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/game_config.rs | fn reset_settings | expect unsafe_code"
  },
  {
   "kind": "suppression",
@@ -684,12 +612,6 @@
   "retirement_condition": "When the cores' state is owned values the tests build directly."
  },
  {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/script_config.rs | mod tests > fn free_info | expect unsafe_code",
-  "to": "rust/openttd-kernels/src/script_config.rs | mod tests > fn free_info_record | expect unsafe_code"
- },
- {
   "kind": "suppression",
   "tool": "rust",
   "before": 0,
@@ -760,12 +682,6 @@
   "reason": "`get_last_error` reads or edits the active instance's host owner: the last error and the log lines (#1194's PR 3 plan, Decisions 7 and 8).",
   "retiring_owner": "Phase 6 (G6), with the instance shells",
   "retirement_condition": "When the hosts are owned values of Rust instances."
- },
- {
-  "kind": "carry",
-  "tool": "rust",
-  "from": "rust/openttd-kernels/src/script_host.rs | fn openttd_rust_script_event_push | allow unsafe_code",
-  "to": "rust/openttd-kernels/src/script_host.rs | fn insert_event | allow unsafe_code"
  },
  {
   "kind": "suppression",
@@ -868,36 +784,12 @@
   "tool": "rust",
   "before": 0,
   "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn companies | expect unsafe_code",
+  "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn companies | expect unsafe_code",
   "operation": "script_instance::companies",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`companies` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn scanner | expect unsafe_code",
-  "operation": "script_instance::scanner",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`scanner` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
- },
- {
-  "kind": "suppression",
-  "tool": "rust",
-  "before": 0,
-  "after": 1,
-  "site": "rust/openttd-kernels/src/script_instance.rs | impl Services > fn world | expect unsafe_code",
-  "operation": "script_instance::world",
-  "source_contract": "`script_instance.rs`'s contract: the leaf table binds once for the process before any entry; a host passed to a helper is a running instance's live host, whose fields are read and written by field-sized accesses under the game-state mutex.",
-  "reason": "`world` reads the process-lifetime leaf table or a live host's fields, which the native instance shell owns (#1194's PR 3 plan, Decisions 2 and 3).",
-  "retiring_owner": "Phase 6 (G6), with the Squirrel VM and the instance shells",
-  "retirement_condition": "When the instances are Rust-owned values and the table is gone."
+  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
+  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
+  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
+  "retirement_condition": "When the cores' state is owned values the tests build directly."
  },
  {
   "kind": "suppression",
@@ -906,6 +798,18 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn instance_delete | expect unsafe_code",
   "operation": "script_instance::instance_delete",
+  "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
+  "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
+  "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
+  "retirement_condition": "When the cores' state is owned values the tests build directly."
+ },
+ {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_instance.rs | mod tests > fn world | expect unsafe_code",
+  "operation": "script_instance::world",
   "source_contract": "The test's fixture: the recording leaves, the fixture's company table and the cores, serialized by `town::tests::GLOBAL_LOCK`.",
   "reason": "The test sets or reads the process-wide core or a test host as the original's statics and members would hold them.",
   "retiring_owner": "The module under test's owner: phase 6 (G6), when the cores own their instances",
@@ -934,5 +838,183 @@
   "reason": "`registry` reads the process-wide slot of `AI::scanner_info`'s registry for `SelectRandomAI` (#1194's PR 3 plan, Decision 4).",
   "retiring_owner": "Phase 6 (G6), with the scanner shells",
   "retirement_condition": "When the registries are owned values of Rust scanners."
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_release | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/ai_config.rs | fn release | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_reset_all | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/ai_config.rs | fn reset_all | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_reset_settings | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/ai_config.rs | fn reset_settings | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/ai_config.rs | fn openttd_rust_ai_config_start | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/ai_config.rs | fn start | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_control_abi | allow unsafe_code",
+  "to": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_control | allow unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_startup_abi | allow unsafe_code",
+  "to": "rust/openttd-kernels/src/company.rs | fn openttd_rust_company_startup | allow unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_reset_all | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/game_config.rs | fn reset_all | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/game_config.rs | fn openttd_rust_game_config_reset_settings | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/game_config.rs | fn reset_settings | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/script_config.rs | mod tests > fn free_info | expect unsafe_code",
+  "to": "rust/openttd-kernels/src/script_config.rs | mod tests > fn free_info_record | expect unsafe_code"
+ },
+ {
+  "kind": "carry",
+  "tool": "rust",
+  "from": "rust/openttd-kernels/src/script_host.rs | fn openttd_rust_script_event_push | allow unsafe_code",
+  "to": "rust/openttd-kernels/src/script_host.rs | fn insert_event | allow unsafe_code"
+ },
+ {
+  "kind": "growth",
+  "counter": "callback_slots",
+  "added": {
+   "rust/expanded.rs | genworld::WorldServices.script_unwind": 1,
+   "rust/expanded.rs | script_event::Services.add_ref": 1,
+   "rust/expanded.rs | script_event::Services.create_event": 1,
+   "rust/expanded.rs | script_event::Services.release_event": 1,
+   "rust/expanded.rs | script_instance::Services.ai_initialize": 1,
+   "rust/expanded.rs | script_instance::Services.ai_new": 1,
+   "rust/expanded.rs | script_instance::Services.collect_garbage": 1,
+   "rust/expanded.rs | script_instance::Services.companies": 1,
+   "rust/expanded.rs | script_instance::Services.company_pool_size": 1,
+   "rust/expanded.rs | script_instance::Services.decrease_ops": 1,
+   "rust/expanded.rs | script_instance::Services.game_initialize": 1,
+   "rust/expanded.rs | script_instance::Services.game_loop": 1,
+   "rust/expanded.rs | script_instance::Services.game_new": 1,
+   "rust/expanded.rs | script_instance::Services.instance_delete": 1,
+   "rust/expanded.rs | script_instance::Services.load_on_stack": 1,
+   "rust/expanded.rs | script_instance::Services.save": 1,
+   "rust/expanded.rs | script_instance::Services.save_empty": 1,
+   "rust/expanded.rs | script_instance::Services.scanner": 1,
+   "rust/expanded.rs | script_instance::Services.world": 1,
+   "rust/expanded.rs | script_scanner::Services.ai_scanner_info_new": 1,
+   "rust/expanded.rs | script_scanner::Services.ai_scanner_library_new": 1,
+   "rust/expanded.rs | script_scanner::Services.game_scanner_info_new": 1,
+   "rust/expanded.rs | script_scanner::Services.game_scanner_library_new": 1,
+   "rust/expanded.rs | script_scanner::Services.rescan_dir": 1,
+   "rust/expanded.rs | script_scanner::Services.scanner_delete": 1,
+   "rust/expanded.rs | script_scanner::Services.tar_scan": 1,
+   "rust/expanded.rs | session::Services.script_unwind": 1
+  },
+  "reason": "#1194's PR 3 plan (Decisions 2, 3, 4 and 6): the instance table (script_instance::Services) is the native frames the Rust AI and Game cores call over the Squirrel VM and the save stream, each the original's own statement; the scanner leaves construct and rescan the four scanner shells and run TarScanner::DoScan; the three event leaves create, reference and release the native events that replace the AI/Game delivery slots; the session and world generation tables each gain the exception slot accessor script_unwind. The PR deletes the slots ai_script, game_script, kill_ai, script_exists, script_sleeping, script_loop, script_start, ai_can_start_new, ai_stop, ai_broadcast, ai_new, game_new and string_to_error.",
+  "existing_alternatives": "None: the VM, the scanner shells and the native event classes have no Rust port; the cores call no other existing table that reaches them.",
+  "retiring_owner": "Phase 6 (G6) for the VM frames, scanner shells and events; #1201's third PR for save_empty; phase 4 for tar_scan",
+  "retirement_condition": "Each slot goes when its original operation is Rust's."
+ },
+ {
+  "kind": "growth",
+  "counter": "exports",
+  "added": {
+   "rust/expanded.rs | openttd_rust_ai_can_start_new": 1,
+   "rust/expanded.rs | openttd_rust_ai_core": 1,
+   "rust/expanded.rs | openttd_rust_ai_initialize": 1,
+   "rust/expanded.rs | openttd_rust_ai_instance_release": 1,
+   "rust/expanded.rs | openttd_rust_ai_is_paused": 1,
+   "rust/expanded.rs | openttd_rust_ai_new_event": 1,
+   "rust/expanded.rs | openttd_rust_ai_pause": 1,
+   "rust/expanded.rs | openttd_rust_ai_release": 1,
+   "rust/expanded.rs | openttd_rust_ai_rescan": 1,
+   "rust/expanded.rs | openttd_rust_ai_save": 1,
+   "rust/expanded.rs | openttd_rust_ai_start_new": 1,
+   "rust/expanded.rs | openttd_rust_ai_uninitialize": 1,
+   "rust/expanded.rs | openttd_rust_ai_unpause": 1,
+   "rust/expanded.rs | openttd_rust_company_control": 1,
+   "rust/expanded.rs | openttd_rust_company_startup": 1,
+   "rust/expanded.rs | openttd_rust_game_core": 1,
+   "rust/expanded.rs | openttd_rust_game_initialize": 1,
+   "rust/expanded.rs | openttd_rust_game_is_paused": 1,
+   "rust/expanded.rs | openttd_rust_game_new_event": 1,
+   "rust/expanded.rs | openttd_rust_game_pause": 1,
+   "rust/expanded.rs | openttd_rust_game_rescan": 1,
+   "rust/expanded.rs | openttd_rust_game_reset_instance": 1,
+   "rust/expanded.rs | openttd_rust_game_save": 1,
+   "rust/expanded.rs | openttd_rust_game_start_new": 1,
+   "rust/expanded.rs | openttd_rust_game_uninitialize": 1,
+   "rust/expanded.rs | openttd_rust_game_unpause": 1,
+   "rust/expanded.rs | openttd_rust_script_error_last_string": 1,
+   "rust/expanded.rs | openttd_rust_script_error_register_map": 1,
+   "rust/expanded.rs | openttd_rust_script_error_register_map_string": 1,
+   "rust/expanded.rs | openttd_rust_script_instance_bind": 1,
+   "rust/expanded.rs | openttd_rust_script_log": 1
+  },
+  "reason": "#1194's PR 3 plan (Decisions 1, 5, 7 and 8): the AI and Game cores and ScriptError's maps and ScriptLog::Log are Rust's while the console, GUIs, content, savegame, startup and registration callers stay C++; each facade calls one export. The PR removes the PR 2 loop exports (ai_config start/running/release/reset_settings/reset_all, game_config reset_settings/reset_all), select_random_ai, script_event_push and the two staged company exports.",
+  "existing_alternatives": "None: no existing export reaches the cores' bodies, which no C++ object owns any more.",
+  "retiring_owner": "The native callers' owners: phase 4 (console, openttd.cpp, misc.cpp), phase 5 (GUIs, tcp_content.cpp), #1201's third PR (ai_sl.cpp, game_sl.cpp), phase 6 (the registration glue and VM frames)",
+  "retirement_condition": "Each export goes when its last native caller is Rust."
+ },
+ {
+  "kind": "growth",
+  "counter": "generated_records",
+  "added": {
+   "abi-record-script.h": 8,
+   "abi-record-script_core.h": 23,
+   "abi-record-setting_addresses.h": 3
+  },
+  "reason": "#1194's PR 3 plan (Decisions 1 and 8): OpenTTDAICore with OpenTTDAICompany and OpenTTDGameCore, which the AI::/Game:: readers read in place; OpenTTDScriptLogLine and the host's log_data publication, which the debug window reads in place; and the settings catalog's ai_in_multiplayer, competitor_speed and script_max_opcode_till_suspend addresses, the cores' typed setting reads.",
+  "existing_alternatives": "None: the members they replace (Company::ai_instance/ai_info, Game's statics, ScriptInstance::log_data) leave C++, and the settings had no typed reader.",
+  "retiring_owner": "Phase 5 (the GUIs) and phase 6 (the instance shells)",
+  "retirement_condition": "When no native code reads the cores or the log lines."
+ },
+ {
+  "kind": "growth",
+  "counter": "outside_cpp",
+  "added": {
+   "generated/abi-layout-script.inc": 1,
+   "generated/abi-layout-script_core.inc": 3,
+   "generated/abi-layout-script_instance.inc": 1,
+   "generated/abi-visit-OpenTTDScriptInstanceServices.hpp": 19,
+   "generated/abi-visit-OpenTTDScriptScannerServices.hpp": 7
+  },
+  "reason": "Generated layout checks and service visitors of the new script_core records and the instance table, and the scanner table's new leaves (#1194's PR 3 plan, Decisions 1, 2 and 4).",
+  "existing_alternatives": "None: the generator emits them for each record and table.",
+  "retiring_owner": "Phase 6 (G6), with the instance table and the scanner shells",
+  "retirement_condition": "When the tables and records go."
+ },
+ {
+  "kind": "growth",
+  "counter": "tools_cpp",
+  "added": {
+   "tools/migration/aircraft-range.cpp": 5,
+   "tools/simulation/session-console.cpp": 10
+  },
+  "reason": "The aircraft range probe binds the new event leaves and a network-client company table for the instance table (the reference counts AI::NewEvent, the candidate counts the event's creation); the session probe raises its script exception from ScriptInstance::GameLoop under a stand-in Game Script host, since Game::GameLoop is Rust's.",
+  "existing_alternatives": "None: both probes observe native boundaries the moved bodies now cross.",
+  "retiring_owner": "The probes' retirement with the native session and aircraft glue (#736's classification)",
+  "retirement_condition": "When the probes retire."
  }
 ]

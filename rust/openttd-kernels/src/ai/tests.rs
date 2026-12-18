@@ -80,14 +80,6 @@ extern "C" fn next_company(from: u32) -> *mut OpenTTDCompany {
             .map_or(std::ptr::null_mut(), |(i, _)| handle(i as u8))
     })
 }
-extern "C" fn pool_size() -> usize {
-    VALID.with(|v| {
-        v.borrow()
-            .iter()
-            .rposition(Option::is_some)
-            .map_or(0, |i| i + 1)
-    })
-}
 
 /// The info of `company`'s running AI, or null.
 #[expect(unsafe_code, reason = "reads the process-wide core")]

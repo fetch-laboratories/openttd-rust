@@ -106,7 +106,7 @@ fn is_valid_ai_id(s: &crate::company::Services, company: CompanyID) -> bool {
 }
 
 /// `Company::Get(company)`'s assertion: `index < first_unused`.
-fn assert_company_get(s: &crate::company::Services, company: CompanyID) {
+fn assert_company_get(company: CompanyID) {
     native_assert!(usize::from(company.base()) < (services().company_pool_size)());
 }
 
@@ -144,7 +144,7 @@ pub(crate) fn start_new(unwind: *mut ScriptUnwind, company: CompanyID) -> Unwoun
     }
 
     let cur_company = CompanyBackup::with(s, company);
-    assert_company_get(s, company);
+    assert_company_get(company);
 
     let config = crate::ai_config::start(company);
 
@@ -272,7 +272,7 @@ pub(crate) fn stop(company: CompanyID) {
     unsafe { PerformanceMeasurer::set_inactive(PerformanceElement::ai(company)) };
 
     let cur_company = CompanyBackup::with(s, company);
-    assert_company_get(s, company);
+    assert_company_get(company);
 
     release_instance(l, company);
     set_info(company, std::ptr::null_mut());
@@ -312,7 +312,7 @@ pub(crate) fn pause(company: CompanyID) {
     }
 
     let cur_company = CompanyBackup::with(s, company);
-    assert_company_get(s, company);
+    assert_company_get(company);
     crate::script_instance::pause(l, instance(company));
 
     cur_company.restore();
@@ -329,7 +329,7 @@ pub extern "C" fn openttd_rust_ai_pause(company: CompanyID) {
 pub(crate) fn unpause(company: CompanyID) {
     let s = services().companies();
     let cur_company = CompanyBackup::with(s, company);
-    assert_company_get(s, company);
+    assert_company_get(company);
     crate::script_instance::unpause(instance(company));
 
     cur_company.restore();
@@ -346,7 +346,7 @@ pub extern "C" fn openttd_rust_ai_unpause(company: CompanyID) {
 pub(crate) fn is_paused(company: CompanyID) -> bool {
     let s = services().companies();
     let cur_company = CompanyBackup::with(s, company);
-    assert_company_get(s, company);
+    assert_company_get(company);
     let paused = crate::script_instance::is_paused(instance(company));
 
     cur_company.restore();
@@ -531,7 +531,7 @@ pub(crate) fn new_native_event(company: CompanyID, event: *mut crate::script_hos
 
     /* Queue the event */
     let cur_company = CompanyBackup::with(s, company);
-    assert_company_get(s, company);
+    assert_company_get(company);
     crate::script_event::insert_event(instance(company), event);
     cur_company.restore();
 }

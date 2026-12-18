@@ -111,7 +111,7 @@ static OpenTTDAircraftLeaves RangeLeaves()
 	};
 	static const OpenTTDCompanyFinanceServices client_finance{.networking = []() noexcept { return true; }};
 	static const OpenTTDCompanyServices client{.finance = &client_finance, .network_server = []() noexcept { return false; }};
-	static const OpenTTDScriptInstanceServices instances{.companies = []() noexcept { return &client; }};
+	static const OpenTTDScriptInstanceServices instances{.companies = []() noexcept -> const OpenTTDCompanyServices & { return client; }};
 	openttd_rust_news_bind(&news);
 	openttd_rust_script_event_bind(&events);
 	openttd_rust_script_instance_bind(&instances);
