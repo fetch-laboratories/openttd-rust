@@ -5,7 +5,7 @@
 //! store that creates no reference and ends before the next call.
 use crate::cheat_type::Cheats;
 use crate::game_state::GameState;
-use crate::raw_field::read_field;
+use std::mem::offset_of;
 
 /// `_cheats`: all the cheats.
 static CHEATS: GameState<Cheats> = GameState::new(Cheats::NONE);
@@ -15,40 +15,34 @@ pub(crate) fn cheats() -> *mut Cheats {
     CHEATS.get()
 }
 
-/// `_cheats.magic_bulldozer.value`.
+/// The `value` of the cheat at `offset` in `_cheats`: one field-sized load.
 #[expect(
     unsafe_code,
     reason = "a field-sized load of the serialized static, under the module contract"
 )]
+fn value(offset: usize) -> bool {
+    // SAFETY: The module's contract; `offset` names a `bool` member of `Cheats`.
+    unsafe { cheats().wrapping_byte_add(offset).cast::<bool>().read() }
+}
+
+/// `_cheats.magic_bulldozer.value`.
 pub(crate) fn magic_bulldozer() -> bool {
-    read_field!(cheats(), magic_bulldozer.value)
+    value(offset_of!(Cheats, magic_bulldozer.value))
 }
 
 /// `_cheats.crossing_tunnels.value`.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of the serialized static, under the module contract"
-)]
 pub(crate) fn crossing_tunnels() -> bool {
-    read_field!(cheats(), crossing_tunnels.value)
+    value(offset_of!(Cheats, crossing_tunnels.value))
 }
 
 /// `_cheats.no_jetcrash.value`.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of the serialized static, under the module contract"
-)]
 pub(crate) fn no_jetcrash() -> bool {
-    read_field!(cheats(), no_jetcrash.value)
+    value(offset_of!(Cheats, no_jetcrash.value))
 }
 
 /// `_cheats.station_rating.value`.
-#[expect(
-    unsafe_code,
-    reason = "a field-sized load of the serialized static, under the module contract"
-)]
 pub(crate) fn station_rating() -> bool {
-    read_field!(cheats(), station_rating.value)
+    value(offset_of!(Cheats, station_rating.value))
 }
 
 /// `_cheats`, which C++ aliases in place.

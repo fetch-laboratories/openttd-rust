@@ -1680,10 +1680,9 @@ fn fix_encoded(
     if !(services.string_resize)(ptr, bytes.as_slice().len(), &raw mut data) {
         return Err(SL_STATUS_NATIVE);
     }
+    let output = bytes.as_slice();
     // SAFETY: The resized string holds the output's length; the output is Rust-owned.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_slice().as_ptr(), data, bytes.as_slice().len());
-    }
+    unsafe { std::ptr::copy_nonoverlapping(output.as_ptr(), data, output.len()) };
     Ok(())
 }
 

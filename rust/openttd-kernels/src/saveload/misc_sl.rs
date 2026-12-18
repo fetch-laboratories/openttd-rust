@@ -681,14 +681,17 @@ mod tests {
         assert_eq!(crate::timer_game_common::calendar_date().base(), 0x1234);
         assert_eq!(crate::timer_game_common::calendar_date_fract(), 0x56);
         assert_eq!(native.tick_counter, 0x78);
-        // SAFETY: The test lock serializes the globals.
-        unsafe {
-            assert_eq!(AGE_CARGO_SKIP_COUNTER.get().read(), 9);
-            assert_eq!(crate::tile_loop::cur_tileloop_tile_storage().read(), 0x123);
-            assert_eq!(crate::disaster::disaster_delay_storage().read(), 0x45);
-            assert_eq!(crate::company::cur_company_tick_index_storage().read(), 7);
-            assert_eq!(crate::trees::trees_tick_ctr_storage().read(), 0x0B);
-        }
+        // SAFETY: The test lock serializes the globals; each read copies one.
+        let loaded = unsafe {
+            (
+                AGE_CARGO_SKIP_COUNTER.get().read(),
+                crate::tile_loop::cur_tileloop_tile_storage().read(),
+                crate::disaster::disaster_delay_storage().read(),
+                crate::company::cur_company_tick_index_storage().read(),
+                crate::trees::trees_tick_ctr_storage().read(),
+            )
+        };
+        assert_eq!(loaded, (9, 0x123, 0x45, 7, 0x0B));
         assert_eq!(native.random.state, [0x0102_0304, 0x0506_0708]);
         assert_eq!(native.competitor_period, 0x200);
 
@@ -803,11 +806,11 @@ mod tests {
         // SAFETY: As above.
         unsafe { *crate::session::savegame_id() = b"0123456789".to_vec() };
         // SAFETY: The test's own locals.
-        unsafe {
-            *addresses.competitor_period = 0x0102_0304;
-            *addresses.competitor_elapsed = 0x0506_0708;
-            *addresses.competitor_fired = true;
-        }
+        unsafe { *addresses.competitor_period = 0x0102_0304 };
+        // SAFETY: As above.
+        unsafe { *addresses.competitor_elapsed = 0x0506_0708 };
+        // SAFETY: As above.
+        unsafe { *addresses.competitor_fired = true };
         let (status, bytes) = TestCodec::save_with(&services, &DATE);
         assert_eq!(status, Ok(()));
         let tail = [

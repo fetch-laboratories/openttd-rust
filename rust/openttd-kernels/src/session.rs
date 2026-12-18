@@ -373,12 +373,22 @@ static REQUEST_NEWGRF_SCAN_CALLBACK: GameState<*mut ScanCallback> =
     GameState::new(std::ptr::null_mut());
 /// `asked_once` of `SwitchToMode`'s `SM_MENU`.
 static ASKED_ONCE: GameState<bool> = GameState::new(false);
-/// `_game_session_stats.savegame_id`: unique ID of the savegame.
-static SAVEGAME_ID: GameState<Vec<u8>> = GameState::new(Vec::new());
+/// The members of `GameSessionStats` that Rust stores.
+struct GameSessionStats {
+    /// Unique ID of the savegame.
+    savegame_id: Vec<u8>,
+}
+/// `_game_session_stats`: statistics about the current session.
+static GAME_SESSION_STATS: GameState<GameSessionStats> = GameState::new(GameSessionStats {
+    savegame_id: Vec::new(),
+});
 
 /// The address of `_game_session_stats.savegame_id`, which the `DATE` table addresses.
 pub(crate) fn savegame_id() -> *mut Vec<u8> {
-    SAVEGAME_ID.get()
+    GAME_SESSION_STATS
+        .get()
+        .wrapping_byte_add(std::mem::offset_of!(GameSessionStats, savegame_id))
+        .cast()
 }
 
 /// `_game_session_stats.savegame_id`: its bytes and their count, live until the ID is next
@@ -394,7 +404,7 @@ pub(crate) fn savegame_id() -> *mut Vec<u8> {
 pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const u8 {
     // SAFETY: The module's contract serializes the static; the caller's output is writable.
     unsafe {
-        let id = &*SAVEGAME_ID.get();
+        let id = &*savegame_id();
         *length = id.len();
         id.as_ptr()
     }
@@ -412,7 +422,7 @@ pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const 
 pub unsafe extern "C" fn openttd_rust_set_savegame_id(data: *const u8, length: usize) {
     // SAFETY: The module's contract serializes the static; the caller's bytes are readable.
     unsafe {
-        let id = &mut *SAVEGAME_ID.get();
+        let id = &mut *savegame_id();
         id.clear();
         id.extend_from_slice(crate::game_state::ffi_slice(data, length));
     }
