@@ -577,6 +577,8 @@ def house_definition_fixtures(folder: Path) -> None:
         ]
 
     main = [info(b"H477")]
+    # The file's own badge, which FinaliseBadges adds to every house the file defines.
+    main += [bytes((0, 8, 1, 1, 0, 0x18)) + b"newgrf/48343737\0"]
     # The text property 12 names local 2's house with; the mapping is finalised after the
     # file loads, into the spec before its publication.
     main += [bytes((4, 7, 0xFF, 1)) + word(0xD077) + b"Definition house\0"]

@@ -18,7 +18,9 @@ extern void RebuildTownCaches();
 /* One scheduler batch from `tile` with every tile but the house's four `parts` void in
  * both games: TileLoopNorth recurses to the other three parts, where the original asserts a
  * house tile. Void tiles flood no neighbour above sea level and draw no random bits. */
-static void HouseResolverTileLoop(TileIndex tile, const std::array<TileIndex, 4> &parts)
+/* Run the tile loop over `tile` with only the four parts on the map; `standing`, where given,
+ * is whether `tile` is still a house before the other tiles' types come back. */
+static void HouseResolverTileLoop(TileIndex tile, const std::array<TileIndex, 4> &parts, bool *standing = nullptr)
 {
 	std::vector<uint8_t> types;
 	for (const TileIndex at : Map::Iterate()) {
@@ -42,6 +44,7 @@ static void HouseResolverTileLoop(TileIndex tile, const std::array<TileIndex, 4>
 	RunTileLoop();
 #endif
 	cursor = saved_cursor;
+	if (standing != nullptr) *standing = IsTileType(tile, MP_HOUSE);
 	uint i = 0;
 	for (const TileIndex at : Map::Iterate()) Tile(at).type() = types[i++];
 }
@@ -240,6 +243,55 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	TownResolverObject null_town(&grf, nullptr, true); bool available = true;
 	require(null_town.GetScope()->GetVariable(0x41, 0, available) == UINT32_MAX && !available);
 	fmt::print(stderr, "HOUSE_RESOLVER parent-readonly-null true\n");
+	/* Variable 0x7A reads the house's badges against the resolving file's badge list: list
+	 * entry 1 is the house's badge, entry 0 is not, and entry 2 is past the list. */
+	FixtureAssign(GetHouseSpec(first)->badges, {BadgeID{5}});
+	FixtureAssign(grf.badge_list, {BadgeID{9}, BadgeID{5}});
+	for (bool prospective : {false, true}) {
+		const TileIndex where = prospective ? INVALID_TILE : tile;
+		const CallbackID callback = prospective ? CBID_HOUSE_ALLOW_CONSTRUCTION : CBID_HOUSE_PRODUCE_CARGO;
+		require(run("badge-listed", callback, 0x7A, 1, prospective, where) == 1);
+		require(run("badge-absent", callback, 0x7A, 0, prospective, where) == 0);
+		require(run("badge-past-list", callback, 0x7A, 2, prospective, where) == UINT32_MAX);
+	}
+	/* Callback 21 through TileLoop_Town's NewHouseTileLoop, from a version-8 file: a false
+	 * answer continues to the processing-time write, a true one clears the house. The four
+	 * tiles, the town's flags and its nearby stations come back afterwards. */
+	{
+		AutoRestoreBackup<uint16_t> rebuild(town->time_until_rebuild, UINT16_MAX);
+		struct SavedPart { uint8_t type, height, m1, m3, m4, m5, m6, m7; uint16_t m2, m8; };
+		std::array<SavedPart, 4> kept;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			Tile raw(parts[i]);
+			kept[i] = {raw.type(), raw.height(), raw.m1(), raw.m3(), raw.m4(), raw.m5(), raw.m6(), raw.m7(), raw.m2(), raw.m8()};
+		}
+		const TownFlags old_flags = town->flags;
+		HouseSpec *spec = GetHouseSpec(first);
+		const HouseCallbackMasks old_mask = spec->callback_mask;
+		const uint8_t old_processing = spec->processing_time;
+		spec->callback_mask.Set(HouseCallbackMask::Destruction);
+		spec->processing_time = 5;
+		for (uint16_t answer : {0, 1}) {
+			CallbackResultSpriteGroup destroy(answer);
+			spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &destroy);
+			SetHouseProcessingTime(tile, 0);
+			bool standing = false;
+			HouseResolverTileLoop(tile, parts, &standing);
+			fmt::print(stderr, "HOUSE_RESOLVER destruction {} {} {}\n", answer, standing, standing ? GetHouseProcessingTime(tile) : 0);
+			require(standing == (answer == 0) && (!standing || GetHouseProcessingTime(tile) == 5));
+		}
+		for (size_t i = 0; i < parts.size(); ++i) {
+			Tile raw(parts[i]);
+			const SavedPart &t = kept[i];
+			raw.type() = t.type; raw.height() = t.height; raw.m1() = t.m1; raw.m2() = t.m2; raw.m3() = t.m3; raw.m4() = t.m4; raw.m5() = t.m5; raw.m6() = t.m6; raw.m7() = t.m7; raw.m8() = t.m8;
+		}
+		town->flags = old_flags;
+		spec->callback_mask = old_mask;
+		spec->processing_time = old_processing;
+		spec->grf_prop.SetSpriteGroup(StandardSpriteGroup::Default, &program);
+		Station::RecomputeCatchmentForAll();
+		fmt::print(stderr, "HOUSE_RESOLVER destruction-callback true\n");
+	}
 	for (size_t i = 0; i < parts.size(); ++i) { SetHouseType(parts[i], old_ids[i]); _house_mngr.mappings[first + i] = old_mappings[i]; }
 	ResizeHouseSpecs(old_size); reset_classes(); RebuildTownCaches();
 	fmt::print(stderr, "HOUSE_RESOLVER construction-production-var44-var64-var65 true\n");
