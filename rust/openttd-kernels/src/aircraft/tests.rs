@@ -282,10 +282,9 @@ fn aircraft_handle_dest_too_far_raises_the_original_event_and_advice() {
         w.aircraft_handle_dest_too_far(v, true);
         w.aircraft_handle_dest_too_far(v, false);
         w.aircraft_handle_dest_too_far(v, false);
-        let mut expected = vec![Effect::AiNewEvent(
-            owner,
-            ScriptEvent::aircraft_dest_too_far(VehicleID::from_base(17)),
-        )];
+        let mut expected = vec![Effect::ScriptEventNew(ScriptEvent::aircraft_dest_too_far(
+            VehicleID::from_base(17),
+        ))];
         if owner == 3 {
             expected.push(Effect::News {
                 headline: encoded(STR_NEWS_AIRCRAFT_DEST_TOO_FAR.base(), &[Param::N(17)]),

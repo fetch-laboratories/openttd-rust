@@ -99,26 +99,17 @@ pub extern "C" fn openttd_rust_ai_config_get(company: CompanyID, source: u8) -> 
     get_config(company, ScriptSettingSource::from_base(source))
 }
 
-/// `Company::Get(company)->ai_config.get()`: the configuration of the company's running
-/// AI, or null.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_running(company: CompanyID) -> *mut ScriptConfig {
-    running(company)
-}
-
 /// `Company::Get(company)->ai_config.get()`: the running AI's configuration, or null.
 #[expect(unsafe_code, reason = "the process-wide slots")]
-fn running(company: CompanyID) -> *mut ScriptConfig {
+pub(crate) fn running(company: CompanyID) -> *mut ScriptConfig {
     // SAFETY: The module's contract; the borrow ends with the read.
     unsafe { configs() }.running.0[usize::from(company.base())].get()
 }
 
 /// `AI::StartNew`'s configuration: the running one, or else a new one copied from the
 /// current game's, which `GetConfig` creates if there is none.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_start(company: CompanyID) -> *mut ScriptConfig {
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn start(company: CompanyID) -> *mut ScriptConfig {
     let config = running(company);
     if !config.is_null() {
         return config;
@@ -134,9 +125,8 @@ pub extern "C" fn openttd_rust_ai_config_start(company: CompanyID) -> *mut Scrip
 
 /// `c->ai_config.reset()`: release the running configuration, from `AI::Stop` and
 /// `Company::~Company`.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_release(company: CompanyID) {
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn release(company: CompanyID) {
     // SAFETY: The module's contract; the release frees load data through a callback that
     // reaches no configuration.
     unsafe { configs() }.running.0[usize::from(company.base())].reset();
@@ -147,7 +137,7 @@ pub extern "C" fn openttd_rust_ai_config_release(company: CompanyID) {
 #[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_ai_config_load_running(company: CompanyID) -> *mut ScriptConfig {
-    // SAFETY: As `openttd_rust_ai_config_release`.
+    // SAFETY: As `release`.
     unsafe { configs() }.running.0[usize::from(company.base())]
         .set(ScriptConfig::new(ScriptInfoKind::AI_INFO))
 }
@@ -176,12 +166,8 @@ fn swap(a: CompanyID, b: CompanyID) {
 
 /// The settings slots of `AI::ResetConfig` for `company`: the current game's, forced to the
 /// exact version, then the new game's.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_reset_settings(company: CompanyID) {
-    /* Check for both newgame as current game if we can reload the AIInfo inside
-     *  the AIConfig. If not, remove the AI from the list (which will assign
-     *  a random new AI on reload). */
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn reset_settings(company: CompanyID) {
     // SAFETY: The module's contract; each borrow ends with its slot's reset, which calls
     // only the scanner lookup, `Debug` and a load-data release.
     let game = unsafe { &configs().game.0[usize::from(company.base())] };
@@ -193,12 +179,11 @@ pub extern "C" fn openttd_rust_ai_config_reset_settings(company: CompanyID) {
 
 /// The configuration part of `AI::Uninitialize(false)`: reset both settings' slots of each
 /// company.
-#[expect(unsafe_code, reason = "the exported symbol and the process-wide slots")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_ai_config_reset_all() {
+#[expect(unsafe_code, reason = "the process-wide slots")]
+pub(crate) fn reset_all() {
     let mut c = CompanyID::Begin;
     while c < MAX_COMPANIES {
-        // SAFETY: As `openttd_rust_ai_config_release`.
+        // SAFETY: As `release`.
         let configs = unsafe { configs() };
         configs.game.0[usize::from(c.base())].reset();
         configs.newgame.0[usize::from(c.base())].reset();
@@ -220,7 +205,7 @@ pub(crate) fn publish_newgame() {
 /// `_settings_game.script_config.ai[c].reset()` of `MakeNewgameSettingsLive`.
 #[expect(unsafe_code, reason = "the process-wide slots")]
 pub(crate) fn reset_game(company: CompanyID) {
-    // SAFETY: As `openttd_rust_ai_config_release`.
+    // SAFETY: As `release`.
     unsafe { configs() }.game.0[usize::from(company.base())].reset();
 }
 
@@ -230,10 +215,10 @@ mod tests {
 
     /// Empty every AI slot.
     fn clear() {
-        openttd_rust_ai_config_reset_all();
+        reset_all();
         let mut c = CompanyID::Begin;
         while c < MAX_COMPANIES {
-            openttd_rust_ai_config_release(c);
+            release(c);
             c.increment();
         }
     }
@@ -292,11 +277,11 @@ mod tests {
         assert_ne!(game, newgame);
         assert_eq!(get_in(GameMode::GM_MENU, c(3), GAME), game);
 
-        let running = openttd_rust_ai_config_load_running(c(3));
-        assert_eq!(openttd_rust_ai_config_running(c(3)), running);
+        let loaded = openttd_rust_ai_config_load_running(c(3));
+        assert_eq!(running(c(3)), loaded);
         assert_eq!(
             get_in(GameMode::GM_NORMAL, c(3), DEFAULT),
-            running,
+            loaded,
             "the running AI's"
         );
         assert_eq!(
@@ -309,17 +294,13 @@ mod tests {
             game,
             "not when forced"
         );
-        assert!(openttd_rust_ai_config_running(c(4)).is_null());
-        assert_eq!(
-            openttd_rust_ai_config_start(c(3)),
-            running,
-            "a running config is kept"
-        );
-        openttd_rust_ai_config_release(c(3));
-        assert!(openttd_rust_ai_config_running(c(3)).is_null());
+        assert!(running(c(4)).is_null());
+        assert_eq!(start(c(3)), loaded, "a running config is kept");
+        release(c(3));
+        assert!(running(c(3)).is_null());
         assert_eq!(get_in(GameMode::GM_NORMAL, c(3), DEFAULT), game);
 
-        let started = openttd_rust_ai_config_start(c(5));
+        let started = start(c(5));
         assert_ne!(
             started,
             get_in(GameMode::GM_NORMAL, c(5), GAME),

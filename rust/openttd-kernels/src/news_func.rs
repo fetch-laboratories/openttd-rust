@@ -454,18 +454,13 @@ pub(crate) mod testing {
             *const crate::company_type::OpenTTDCompany,
             *const crate::company_type::OpenTTDCompany,
         ),
-        AiNewEvent(u8, ScriptEvent),
-        AiBroadcastNewEvent(ScriptEvent, u8),
-        GameNewEvent(ScriptEvent),
-        /// `AI::BroadcastNewEvent` of an event with a name: the event without its borrowed
-        /// text, the text's bytes and the skipped company.
-        AiBroadcastNewTextEvent(ScriptEvent, Vec<u8>, u8),
-        /// `Game::NewEvent` of an event with a name: the event without its borrowed text
-        /// and the text's bytes.
-        GameNewTextEvent(ScriptEvent, Vec<u8>),
-        /// `AI::NewEvent` of an event with a name: the company, the event without its
+        /// `new ScriptEvent...(...)` of an `AI::NewEvent`, `AI::BroadcastNewEvent` or
+        /// `Game::NewEvent` argument. The recording table is a network client's, so the AI and
+        /// Game cores release each event unqueued; their own tests observe the routing.
+        ScriptEventNew(ScriptEvent),
+        /// `new ScriptEvent...(..., name)` of an event with a name: the event without its
         /// borrowed text and the text's bytes.
-        AiNewTextEvent(u8, ScriptEvent, Vec<u8>),
+        ScriptEventNewText(ScriptEvent, Vec<u8>),
     }
 
     thread_local! {
@@ -749,26 +744,22 @@ pub(crate) mod testing {
         event.text_length = 0;
         (event, Some(text))
     }
-    extern "C" fn ai_broadcast(event: *const ScriptEvent, skip_company: u8) {
-        push(match text_event(event) {
-            (event, None) => Effect::AiBroadcastNewEvent(event, skip_company),
-            (event, Some(text)) => Effect::AiBroadcastNewTextEvent(event, text, skip_company),
-        });
+    /// The address of the `n`th recorded event: distinct, and never dereferenced.
+    fn native_event(n: usize) -> *mut crate::script_host::ScriptEvent {
+        std::ptr::without_provenance_mut(n * 16 + 16)
     }
-    extern "C" fn ai_new(company: u8, event: *const ScriptEvent) {
+    extern "C" fn event_new(event: *const ScriptEvent) -> *mut crate::script_host::ScriptEvent {
         push(match text_event(event) {
-            (event, None) => Effect::AiNewEvent(company, event),
-            (event, Some(text)) => Effect::AiNewTextEvent(company, event, text),
+            (event, None) => Effect::ScriptEventNew(event),
+            (event, Some(text)) => Effect::ScriptEventNewText(event, text),
         });
+        native_event(EFFECTS.with(|e| e.borrow().len()))
     }
-    extern "C" fn game_new(event: *const ScriptEvent) {
-        push(match text_event(event) {
-            (event, None) => Effect::GameNewEvent(event),
-            (event, Some(text)) => Effect::GameNewTextEvent(event, text),
-        });
-    }
-    static EVENTS: crate::script_event::Services =
-        crate::script_event::Services::new(ai_broadcast, ai_new, game_new);
+    static EVENTS: crate::script_event::Services = crate::script_event::Services::new(
+        crate::test_tables::noop1,
+        event_new,
+        crate::test_tables::noop1,
+    );
 
     /// Bind the recording tables once for the process; return and clear this thread's
     /// recorded effects.
@@ -777,6 +768,7 @@ pub(crate) mod testing {
         BIND.call_once(|| {
             super::bind(&NEWS);
             crate::script_event::bind(&EVENTS);
+            crate::script_instance::tests::bind();
         });
         EFFECTS.with(|e| std::mem::take(&mut *e.borrow_mut()))
     }

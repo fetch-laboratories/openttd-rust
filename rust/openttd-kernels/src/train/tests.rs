@@ -500,8 +500,8 @@ mod bodies {
                     data: None,
                     advice_type: AdviceType::Invalid,
                 },
-                Effect::AiNewEvent(owner.base(), FIRST_VEHICLE),
-                Effect::GameNewEvent(FIRST_VEHICLE),
+                Effect::ScriptEventNew(FIRST_VEHICLE),
+                Effect::ScriptEventNew(FIRST_VEHICLE),
             ]
         } else {
             Vec::new()
@@ -619,8 +619,8 @@ mod bodies {
                     TILE,
                     Track::TRACK_X,
                     vec![
-                        Effect::AiNewEvent(owner.base(), crashed),
-                        Effect::GameNewEvent(crashed)
+                        Effect::ScriptEventNew(crashed),
+                        Effect::ScriptEventNew(crashed)
                     ]
                 )]
             );

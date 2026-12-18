@@ -1,0 +1,422 @@
+/*
+ * This file is part of OpenTTD.
+ * OpenTTD is free software; you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 2.
+ * OpenTTD is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details. You should have received a copy of the GNU General Public License along with OpenTTD. If not, see <https://www.gnu.org/licenses/old-licenses/gpl-2.0>.
+ */
+
+//! `script_instance.cpp`'s native frames, as the AI and Game cores (`ai.rs`, `game.rs`)
+//! call them.
+//!
+//! The instance shells stay native: `AIInstance` and `GameInstance` own their
+//! [`Host`], and each running instance's slot holds that host, whose `instance` names the
+//! shell. Each leaf is the original's own statement over the Squirrel VM or the script save
+//! stream, which no Rust port has; the VM's leaves retire with the VM in phase 6, and
+//! `save_empty` with the script save stream in #1201's third PR.
+//!
+//! A leaf that runs or allocates in a VM catches what it raises into the caller's
+//! [`ScriptUnwind`] slot and reports it. Rust then returns at once with [`Raised`], as the
+//! original's unwinding does: the statements after the frame do not run, a company backup
+//! restores, and a measurer drops. The frame that owns the slot rethrows.
+//!
+//! The table is bound once for the process. Every entry runs under the game-state mutex; no
+//! Rust borrow of a core, a configuration or a registry is live across a leaf, since the
+//! VM and the shells' destructors reenter Rust.
+
+use std::panic::Location;
+
+use crate::company::FinanceServices;
+use crate::company_type::CompanyID;
+use crate::debug::debug;
+use crate::game_state::ServiceSlot;
+use crate::script_config::OpenTTDScriptData;
+use crate::script_host::Host;
+use crate::script_info::Info;
+
+/// Opaque native `std::exception_ptr`: the exception slot of the frame that called Rust.
+pub struct ScriptUnwind {
+    _private: [u8; 0],
+}
+
+/// A VM frame raised; its exception is in the caller's [`ScriptUnwind`] slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Raised;
+
+/// The result of a body that reaches a VM frame.
+pub(crate) type Unwound<T = ()> = Result<T, Raised>;
+
+/// A leaf's success as an [`Unwound`].
+pub(crate) fn completed(success: bool) -> Unwound {
+    if success { Ok(()) } else { Err(Raised) }
+}
+
+/// The native frames of the instances.
+#[repr(C)]
+pub struct Services {
+    /// The company table, resolved at the call.
+    pub companies: extern "C" fn() -> *const crate::company::Services,
+    /// The script scanner table, resolved at the call.
+    pub scanner: extern "C" fn() -> *const crate::script_scanner::Services,
+    /// The world generation table, resolved at the call: its `_network_dedicated`.
+    pub world: extern "C" fn() -> *const crate::genworld::WorldServices,
+
+    /// `AIInstance::Initialize(info)` of the instance of `host`, for the info's shell.
+    pub ai_initialize: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut Info) -> bool,
+    /// `std::make_unique<AIInstance>()`: the new instance's host, or null when it raised.
+    pub ai_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
+    /// `ScriptInstance::CollectGarbage`'s collection: the VM's, under `ActiveInstance`.
+    pub collect_garbage: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
+    /// `Squirrel::DecreaseOps(vm, script_max_opcode_till_suspend)`, `Pause`'s suspension.
+    pub decrease_ops: extern "C" fn(*mut Host),
+    /// `GameInstance::Initialize(info)` of the instance of `host`, for the info's shell.
+    pub game_initialize: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut Info) -> bool,
+    /// `ScriptInstance::GameLoop` of the instance of `host`.
+    pub game_loop: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
+    /// `std::make_unique<GameInstance>()`: the new instance's host, or null when it raised.
+    pub game_new: extern "C" fn(*mut ScriptUnwind) -> *mut Host,
+    /// `delete` of the instance of `host`, the owning pointer's reset.
+    pub instance_delete: extern "C" fn(*mut Host),
+    /// `ScriptInstance::LoadOnStack(data)` of the instance of `host`.
+    pub load_on_stack: extern "C" fn(*mut ScriptUnwind, *mut Host, *mut OpenTTDScriptData) -> bool,
+    /// `ScriptInstance::Save` of the instance of `host`.
+    pub save: extern "C" fn(*mut ScriptUnwind, *mut Host) -> bool,
+    /// `ScriptInstance::SaveEmpty`.
+    pub save_empty: extern "C" fn(*mut ScriptUnwind) -> bool,
+}
+
+crate::abi::layouts! {
+    fn abi_layout;
+    "OpenTTDScriptInstanceServices" ["script_instance"] => Services {
+        companies,
+        scanner,
+        world,
+        ai_initialize,
+        ai_new,
+        collect_garbage,
+        decrease_ops,
+        game_initialize,
+        game_loop,
+        game_new,
+        instance_delete,
+        load_on_stack,
+        save,
+        save_empty,
+    };
+}
+
+/// The bound table.
+static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
+
+/// Bind the native table during static initialization.
+///
+/// # Safety
+/// `services` lives for the process.
+#[allow(
+    unsafe_code,
+    reason = "the binding export and its process-lifetime pointer contract"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_script_instance_bind(services: *const Services) {
+    SERVICES.exchange(services);
+}
+
+/// The bound table.
+#[allow(unsafe_code, reason = "the process-lifetime table")]
+pub(crate) fn services() -> &'static Services {
+    // SAFETY: The native table binds during static initialization, before any entry, and
+    // lives for the process; a test installs its table for the test's duration.
+    unsafe { SERVICES.table() }
+}
+
+#[cfg(test)]
+/// The slot, for the tests' recording tables.
+pub(crate) const fn slot() -> &'static ServiceSlot<Services> {
+    &SERVICES
+}
+
+impl Services {
+    /// The company table.
+    #[allow(unsafe_code, reason = "the process-lifetime table")]
+    pub(crate) fn companies(&self) -> &'static crate::company::Services {
+        // SAFETY: The leaf returns the process-lifetime company table.
+        unsafe { &*(self.companies)() }
+    }
+
+    /// The script scanner table.
+    #[allow(unsafe_code, reason = "the process-lifetime table")]
+    pub(crate) fn scanner(&self) -> &'static crate::script_scanner::Services {
+        // SAFETY: The leaf returns the process-lifetime scanner table.
+        unsafe { &*(self.scanner)() }
+    }
+
+    /// The world generation table.
+    #[allow(unsafe_code, reason = "the process-lifetime table")]
+    pub(crate) fn world(&self) -> &'static crate::genworld::WorldServices {
+        // SAFETY: The leaf returns the process-lifetime world generation table.
+        unsafe { &*(self.world)() }
+    }
+}
+
+/// `ScriptInstance::CollectGarbage` of the instance of `host`.
+#[allow(unsafe_code, reason = "reads the live host's fields")]
+pub(crate) fn collect_garbage(l: &Services, unwind: *mut ScriptUnwind, host: *mut Host) -> Unwound {
+    // SAFETY: `host` is a running instance's live host; field-sized reads.
+    if unsafe { (*host).is_started && !(*host).is_dead } {
+        completed((l.collect_garbage)(unwind, host))
+    } else {
+        Ok(())
+    }
+}
+
+/// `ScriptInstance::Pause` of the instance of `host`: suspend the script, then pause it.
+#[allow(unsafe_code, reason = "writes the live host's field")]
+pub(crate) fn pause(l: &Services, host: *mut Host) {
+    /* Suspend script. */
+    (l.decrease_ops)(host);
+
+    // SAFETY: `host` is a running instance's live host; a field-sized write.
+    unsafe { (*host).is_paused = true };
+}
+
+/// `ScriptInstance::Unpause` of the instance of `host`.
+#[allow(unsafe_code, reason = "writes the live host's field")]
+pub(crate) fn unpause(host: *mut Host) {
+    // SAFETY: `host` is a running instance's live host; a field-sized write.
+    unsafe { (*host).is_paused = false };
+}
+
+/// `ScriptInstance::IsPaused` of the instance of `host`.
+#[allow(unsafe_code, reason = "reads the live host's field")]
+pub(crate) fn is_paused(host: *mut Host) -> bool {
+    // SAFETY: `host` is a running instance's live host; a field-sized read.
+    unsafe { (*host).is_paused }
+}
+
+/// `ScriptInstance::IsSleeping` of the instance of `host`.
+#[allow(unsafe_code, reason = "reads the live host's field")]
+pub(crate) fn is_sleeping(host: *mut Host) -> bool {
+    // SAFETY: `host` is a running instance's live host; a field-sized read.
+    unsafe { (*host).suspend != 0 }
+}
+
+/// `Backup<CompanyID> cur_company(_current_company, ...)` (`core/backup_type.hpp`) at the
+/// cores' sites. Dropped while still valid, as on a raise, it prints the original's line at
+/// `Debug(misc, 0)` with its own site, then restores.
+pub(crate) struct CompanyBackup {
+    /// The table that writes `_current_company`.
+    finance: &'static FinanceServices,
+    /// The backed-up value.
+    original_value: CompanyID,
+    /// The construction's source location.
+    location: &'static Location<'static>,
+    /// Whether the backup still restores.
+    valid: bool,
+}
+
+impl CompanyBackup {
+    /// `Backup(original)`: backup variable.
+    #[track_caller]
+    pub(crate) fn new(s: &'static crate::company::Services) -> Self {
+        Self {
+            finance: s.finance,
+            original_value: CompanyID::from_base((s.shared.current_company)()),
+            location: Location::caller(),
+            valid: true,
+        }
+    }
+
+    /// `Backup(original, new_value)`: backup variable and switch to new value.
+    #[track_caller]
+    pub(crate) fn with(s: &'static crate::company::Services, new_value: CompanyID) -> Self {
+        let backup = Self::new(s);
+        (backup.finance.set_current_company)(new_value.base());
+        backup
+    }
+
+    /// `Change`: change the value of the variable while it is backed up.
+    pub(crate) fn change(&self, new_value: CompanyID) {
+        (self.finance.set_current_company)(new_value.base());
+    }
+
+    /// `Restore`: restore the variable.
+    pub(crate) fn restore(mut self) {
+        (self.finance.set_current_company)(self.original_value.base());
+        self.valid = false;
+    }
+}
+
+impl Drop for CompanyBackup {
+    /// `~Backup`: check whether the variable was restored on object destruction.
+    fn drop(&mut self) {
+        /* Check whether restoration was done */
+        if self.valid {
+            /* We cannot assert here, as missing restoration is 'normal' when exceptions are
+             * thrown. Exceptions are especially used to abort world generation. */
+            debug!(
+                misc,
+                0,
+                "{}:{}: Backed-up value was not restored!",
+                self.location.file(),
+                self.location.line()
+            );
+            (self.finance.set_current_company)(self.original_value.base());
+            self.valid = false;
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    //! Recording leaves for the cores' tests: each instance is a boxed host the table
+    //! creates and deletes, and each leaf records its call. A leaf raises when the test arms
+    //! it.
+
+    use super::*;
+    use std::cell::RefCell;
+
+    /// One recorded leaf call: its name and the host or company it named.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) struct Call(pub(crate) &'static str, pub(crate) usize);
+
+    thread_local! {
+        /// The calls of this test's leaves, in order.
+        pub(crate) static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
+        /// The leaf that raises next, by name.
+        pub(crate) static RAISE: RefCell<Option<&'static str>> = const { RefCell::new(None) };
+        /// The company table the leaves resolve.
+        pub(crate) static COMPANIES: RefCell<*const crate::company::Services> = const { RefCell::new(std::ptr::null()) };
+    }
+
+    /// Record `name` for `host`, and whether it is armed to raise.
+    fn record(name: &'static str, host: *mut Host) -> bool {
+        CALLS.with(|c| c.borrow_mut().push(Call(name, host as usize)));
+        RAISE.with(|r| {
+            let mut armed = r.borrow_mut();
+            if *armed == Some(name) {
+                *armed = None;
+                false
+            } else {
+                true
+            }
+        })
+    }
+
+    /// The host of a new boxed instance, as `make_unique` and `GetStorage` give it.
+    fn new_host(name: &'static str) -> *mut Host {
+        let host = crate::script_host::openttd_rust_script_host_new(std::ptr::null_mut());
+        record(name, host);
+        host
+    }
+
+    extern "C" fn zero() -> usize {
+        0
+    }
+    thread_local! {
+        /// The company table of a test that sets none: a network client with an empty
+        /// company pool, so the cores' event entries and `AI::KillAll` return before any
+        /// leaf.
+        static CLIENT: crate::company::Services = const { crate::company::Services {
+            finance: &crate::company::FinanceServices {
+                networking: crate::test_tables::const_true0,
+                ..crate::test_tables::FINANCE
+            },
+            company_pool_size: zero,
+            network_server: crate::test_tables::const_false0,
+            ..crate::test_tables::COMPANY
+        } };
+    }
+    extern "C" fn companies() -> *const crate::company::Services {
+        let table = COMPANIES.with(|c| *c.borrow());
+        if table.is_null() {
+            CLIENT.with(std::ptr::from_ref)
+        } else {
+            table
+        }
+    }
+    extern "C" fn scanner() -> *const crate::script_scanner::Services {
+        std::ptr::null()
+    }
+    thread_local! {
+        /// The world generation table a test sets: `_network_dedicated`.
+        pub(crate) static WORLD: RefCell<*const crate::genworld::WorldServices> = const { RefCell::new(std::ptr::null()) };
+    }
+    extern "C" fn world() -> *const crate::genworld::WorldServices {
+        WORLD.with(|w| *w.borrow())
+    }
+    extern "C" fn ai_initialize(_: *mut ScriptUnwind, host: *mut Host, _: *mut Info) -> bool {
+        record("ai_initialize", host)
+    }
+    extern "C" fn ai_new(_: *mut ScriptUnwind) -> *mut Host {
+        new_host("ai_new")
+    }
+    extern "C" fn collect_garbage(_: *mut ScriptUnwind, host: *mut Host) -> bool {
+        record("collect_garbage", host)
+    }
+    extern "C" fn decrease_ops(host: *mut Host) {
+        record("decrease_ops", host);
+    }
+    extern "C" fn game_initialize(_: *mut ScriptUnwind, host: *mut Host, _: *mut Info) -> bool {
+        record("game_initialize", host)
+    }
+    extern "C" fn game_loop(_: *mut ScriptUnwind, host: *mut Host) -> bool {
+        record("game_loop", host)
+    }
+    extern "C" fn game_new(_: *mut ScriptUnwind) -> *mut Host {
+        new_host("game_new")
+    }
+    #[allow(unsafe_code, reason = "frees the host `new_host` allocated")]
+    extern "C" fn instance_delete(host: *mut Host) {
+        record("instance_delete", host);
+        // SAFETY: `new_host` allocated it and nothing else frees it.
+        unsafe { crate::script_host::openttd_rust_script_host_free(host) };
+    }
+    extern "C" fn load_on_stack(
+        _: *mut ScriptUnwind,
+        host: *mut Host,
+        _: *mut OpenTTDScriptData,
+    ) -> bool {
+        record("load_on_stack", host)
+    }
+    extern "C" fn save(_: *mut ScriptUnwind, host: *mut Host) -> bool {
+        record("save", host)
+    }
+    extern "C" fn save_empty(_: *mut ScriptUnwind) -> bool {
+        record("save_empty", std::ptr::null_mut())
+    }
+
+    /// The recording table.
+    pub(crate) static RECORDING: Services = Services {
+        companies,
+        scanner,
+        world,
+        ai_initialize,
+        ai_new,
+        collect_garbage,
+        decrease_ops,
+        game_initialize,
+        game_loop,
+        game_new,
+        instance_delete,
+        load_on_stack,
+        save,
+        save_empty,
+    };
+
+    /// Install the recording table for the process, once; each test configures its thread.
+    pub(crate) fn bind() {
+        static BIND: std::sync::Once = std::sync::Once::new();
+        BIND.call_once(|| {
+            slot().exchange(&raw const RECORDING);
+        });
+    }
+
+    /// The names of the calls recorded since the last take.
+    pub(crate) fn take() -> Vec<&'static str> {
+        CALLS.with(|c| c.borrow_mut().drain(..).map(|call| call.0).collect())
+    }
+
+    /// Arm `name` to raise at its next call.
+    pub(crate) fn raise(name: &'static str) {
+        RAISE.with(|r| *r.borrow_mut() = Some(name));
+    }
+}

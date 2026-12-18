@@ -252,7 +252,6 @@ fn failed_switch_loads_and_saves_show_the_save_load_error() {
     let services = Services {
         shared,
         world,
-        kill_ai: nothing,
         autosave_frequency: nothing_bool,
         reset_session_stats: nothing,
         reset_grf: nothing_bool,

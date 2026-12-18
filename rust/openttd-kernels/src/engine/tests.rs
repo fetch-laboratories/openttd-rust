@@ -336,13 +336,10 @@ fn new_vehicle_available_orders_its_windows_event_and_news() {
     let id = EngineID::from_base(2);
     let preview_news = pack_engine_name_d_param(id, EngineNameContext::PreviewNews, 0);
     let refresh = Call::AddRemoveEngineFromAutoreplaceAndBuildWindows(VehicleType::VEH_ROAD);
-    let event = Call::News(News::AiBroadcastNewEvent(
-        ScriptEvent {
-            engine: 2,
-            ..ScriptEvent::of(ScriptEventType::ET_ENGINE_AVAILABLE)
-        },
-        CompanyID::Invalid.base(),
-    ));
+    let event = Call::News(News::ScriptEventNew(ScriptEvent {
+        engine: 2,
+        ..ScriptEvent::of(ScriptEventType::ET_ENGINE_AVAILABLE)
+    }));
     let toolbar = Call::Window(Window::InvalidateWindowData(
         WindowClass::WC_BUILD_TOOLBAR,
         WindowNumber::from_base(i32::from(TransportType::TRANSPORT_ROAD.to_underlying())),
@@ -524,13 +521,10 @@ fn calendar_engines_daily_offers_by_the_ai_setting_and_the_local_company() {
         );
         calls()
     };
-    let event = Call::News(News::AiNewEvent(
-        1,
-        ScriptEvent {
-            engine: 1,
-            ..ScriptEvent::of(ScriptEventType::ET_ENGINE_PREVIEW)
-        },
-    ));
+    let event = Call::News(News::ScriptEventNew(ScriptEvent {
+        engine: 1,
+        ..ScriptEvent::of(ScriptEventType::ET_ENGINE_PREVIEW)
+    }));
     let window = Call::ShowEnginePreviewWindow(EngineID::from_base(1));
 
     assert_eq!(offer(), [event.clone(), window.clone()]);

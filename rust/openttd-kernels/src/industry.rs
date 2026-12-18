@@ -3476,8 +3476,8 @@ mod production_policy_tests {
                         data: None,
                         advice_type: AdviceType::Invalid,
                     },
-                    Effect::AiBroadcastNewEvent(event, CompanyID::Invalid.base()),
-                    Effect::GameNewEvent(event),
+                    Effect::ScriptEventNew(event),
+                    Effect::ScriptEventNew(event),
                 ]
             );
             restore_spec(IndustryType::from_base(201), saved);
@@ -3525,8 +3525,8 @@ mod production_policy_tests {
         assert_eq!(
             take(),
             [
-                Effect::AiBroadcastNewEvent(close, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(close),
+                Effect::ScriptEventNew(close),
+                Effect::ScriptEventNew(close),
                 item(
                     encoded(
                         0x0900,
@@ -3545,8 +3545,8 @@ mod production_policy_tests {
         assert_eq!(
             take(),
             [
-                Effect::AiBroadcastNewEvent(close, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(close),
+                Effect::ScriptEventNew(close),
+                Effect::ScriptEventNew(close),
                 item(
                     encoded(
                         custom_text(),
@@ -3661,8 +3661,8 @@ mod production_policy_tests {
         assert_eq!(
             BEFORE_DESTROY.with(|b| b.borrow_mut().take()),
             Some(vec![
-                Effect::AiBroadcastNewEvent(close, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(close),
+                Effect::ScriptEventNew(close),
+                Effect::ScriptEventNew(close),
             ])
         );
         assert_eq!(take(), []);

@@ -229,6 +229,12 @@ impl ScriptConfig {
         }
     }
 
+    /// `SetToLoadData(nullptr)`: free the data held.
+    pub(crate) fn clear_load_data(&mut self) {
+        let delete = self.delete_to_load_data;
+        self.reset_load_data(std::ptr::null_mut(), delete);
+    }
+
     /// `ClearConfigList`: routine that clears the config list.
     fn clear_config_list(&mut self) {
         self.settings.edit(Vec::clear);

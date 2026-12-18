@@ -962,8 +962,8 @@ mod tests {
                         Param::N(2)
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(offer, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(offer),
+                Effect::ScriptEventNew(offer),
+                Effect::ScriptEventNew(offer),
             ]
         );
     }
@@ -1001,8 +1001,8 @@ mod tests {
                         Param::N(2),
                     ]
                 )),
-                Effect::AiBroadcastNewEvent(awarded, CompanyID::Invalid.base()),
-                Effect::GameNewEvent(awarded),
+                Effect::ScriptEventNew(awarded),
+                Effect::ScriptEventNew(awarded),
             ]
         );
         assert_eq!(

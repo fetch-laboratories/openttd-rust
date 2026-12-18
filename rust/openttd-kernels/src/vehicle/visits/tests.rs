@@ -562,13 +562,10 @@ fn depot_halt_announces_the_wait_to_the_local_company_and_the_owners_ai() {
         }
         // `ET_VEHICLE_WAITING_IN_DEPOT` is 14 in `script_event.hpp`'s enumeration; the
         // event carries only the vehicle.
-        expected.push(Effect::AiNewEvent(
-            owner,
-            ScriptEvent {
-                r#type: crate::script_event::ScriptEventType::from_underlying(14),
-                ..ScriptEvent::aircraft_dest_too_far(VehicleID::from_base(INDEX))
-            },
-        ));
+        expected.push(Effect::ScriptEventNew(ScriptEvent {
+            r#type: crate::script_event::ScriptEventType::from_underlying(14),
+            ..ScriptEvent::aircraft_dest_too_far(VehicleID::from_base(INDEX))
+        }));
         assert_eq!(take(), expected, "owner {owner}");
     }
     assert_eq!(FAILED_CHECKS.load(Ordering::Relaxed), 0);

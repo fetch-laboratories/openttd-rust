@@ -160,8 +160,16 @@ fn control_cost(s: &CommandServices, out: Cost<'_>, flags: DoCommandFlags, args:
                         error: error.0,
                         road: &raw const road,
                     };
-                    let mut frame = crate::company::Control::new(flags, args);
-                    crate::company::cmd_company_ctrl(&*(s.company)(), &context, out, &mut frame);
+                    // Human creation and deletion never reach `AI::StartNew`, so no exception
+                    // slot is needed.
+                    let _ = crate::company::cmd_company_ctrl(
+                        &*(s.company)(),
+                        &context,
+                        out,
+                        std::ptr::null_mut(),
+                        flags,
+                        args,
+                    );
                 });
             });
         });
@@ -172,7 +180,7 @@ impl PostedCommand for CmdCompanyCtrl {
     type Context = CommandServices;
     const CMD: Commands = Commands::CMD_COMPANY_CTRL;
     /// `CmdCompanyCtrl` executed for a `Post`; human creation and deletion never request the
-    /// AI startup action, so the frame needs no continuation.
+    /// AI startup action, so the call needs no exception slot.
     fn proc(&self, context: &Self::Context, out: Cost<'_>, flags: DoCommandFlags) {
         control_cost(context, out, flags, *self);
     }

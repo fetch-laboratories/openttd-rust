@@ -148,8 +148,6 @@ pub struct Services {
     pub has_gui: extern "C" fn() -> bool,
     /// `SocialIntegration::EventJoiningMultiplayer()`.
     pub joining_social: extern "C" fn(),
-    /// `AI::KillAll()`.
-    pub kill_ai: extern "C" fn(),
     /// `_survey.Transmit(NetworkSurveyHandler::Reason::LEAVE)`.
     pub leave_survey: extern "C" fn(),
     /// The arguments of a `SafeLoad`: those of the native argument object, or of
@@ -211,8 +209,6 @@ pub struct Services {
     /// `CallWindowGameTickEvent()`.
     pub window_tick: extern "C" fn(),
 
-    /// `AI::GameLoop()` in the frame.
-    pub ai_script: extern "C" fn(*mut Frame) -> bool,
     /// `Backup<CompanyID> cur_company(_current_company, OWNER_NONE)` in the frame.
     pub company_begin: extern "C" fn(*mut Frame),
     /// `cur_company.Restore()`.
@@ -224,8 +220,6 @@ pub struct Services {
     pub desync_save: extern "C" fn(*mut Frame) -> bool,
     /// Whether the frame holds an exception.
     pub failed: extern "C" fn(*mut Frame) -> bool,
-    /// `Game::GameLoop()` in the frame.
-    pub game_script: extern "C" fn(*mut Frame) -> bool,
     /// `MakeHeightmapScreenshot(_file_to_saveload.name)` in the frame.
     pub heightmap_screenshot: extern "C" fn(*mut Frame) -> bool,
     /// `IConsoleCmdExec(command)` in the frame.
@@ -248,6 +242,8 @@ pub struct Services {
     pub save: extern "C" fn(*mut Frame) -> SaveOrLoadResult,
     /// `ScanNewGRFFiles(callback)` in the frame.
     pub scan: extern "C" fn(*mut Frame, *mut ScanCallback) -> bool,
+    /// The frame's exception slot, for the script cores' frames.
+    pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
     /// Construct the state loop's nested frame in the storage.
     pub state_frame_begin: extern "C" fn(*mut FrameStorage) -> *mut Frame,
     /// Move the nested frame's exception to its parent and destroy it.
@@ -664,6 +660,13 @@ impl<'a> Session<'a> {
     pub(crate) fn road_end(&self) {
         (self.s.road_end)(self.frame);
     }
+    /// A script core's entry with the frame's exception slot, which its VM frames fill.
+    pub(crate) fn script(
+        &self,
+        entry: fn(*mut crate::script_instance::ScriptUnwind) -> crate::script_instance::Unwound,
+    ) -> Outcome {
+        entry((self.s.script_unwind)(self.frame)).map_err(|_| ())
+    }
     /// `Command<CMD_COMPANY_CTRL>::Post(CCA_NEW_AI, CompanyID::Invalid(), CRR_NONE,
     /// INVALID_CLIENT_ID)` of `OnTick_Companies`, which can unwind.
     pub(crate) fn post_ai(&self) -> Outcome {
@@ -800,8 +803,11 @@ impl<'a> Session<'a> {
         /* Create a single company */
         crate::company::do_startup_new_company(
             s.company(),
-            &mut crate::company::Startup::new(false, CompanyID::Invalid),
-        );
+            (s.script_unwind)(self.frame),
+            false,
+            CompanyID::Invalid,
+        )
+        .map_err(|_| ())?;
 
         (s.set_company_settings)();
 
@@ -1068,7 +1074,7 @@ impl<'a> Session<'a> {
         let s = self.s;
         /* Make sure all AI controllers are gone at quitting game */
         if new_mode != SwitchMode::SM_SAVE_GAME {
-            (s.kill_ai)();
+            crate::ai::kill_all();
         }
 
         /* When we change mode, reset the autosave. */
@@ -1355,7 +1361,7 @@ impl<'a> Session<'a> {
                 crate::company::update_landscaping_limits(s.company());
             }
             if (s.scripts_enabled)() && game_mode() == GameMode::GM_NORMAL {
-                complete((s.game_script)(self.frame))?;
+                self.script(crate::game::game_loop)?;
             }
             return Ok(());
         }
@@ -1428,8 +1434,8 @@ impl<'a> Session<'a> {
                 let _script_framerate = unsafe {
                     PerformanceMeasurer::new(&mut storage, PerformanceElement::PFE_ALLSCRIPTS)
                 };
-                complete((s.ai_script)(self.frame))?;
-                complete((s.game_script)(self.frame))?;
+                self.script(crate::ai::game_loop)?;
+                self.script(crate::game::game_loop)?;
             }
             crate::company::update_landscaping_limits(s.company());
 
@@ -1667,7 +1673,6 @@ crate::abi::layouts! {
         get_save_load_error_type,
         has_gui,
         joining_social,
-        kill_ai,
         leave_survey,
         load_arguments,
         load_config,
@@ -1698,13 +1703,11 @@ crate::abi::layouts! {
         vehicle_calendar_tables,
         window_tick,
 
-        ai_script,
         company_begin,
         company_restore,
         console_exception,
         desync_save,
         failed,
-        game_script,
         heightmap_screenshot,
         iconsole_cmd_exec,
         intro_load,
@@ -1716,6 +1719,7 @@ crate::abi::layouts! {
         road_end,
         save,
         scan,
+        script_unwind,
         state_frame_begin,
         state_frame_end,
         tick_timer,

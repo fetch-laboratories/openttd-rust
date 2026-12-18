@@ -404,8 +404,8 @@ mod controller {
                         data: None,
                         advice_type: AdviceType::Invalid,
                     },
-                    Effect::AiNewEvent(owner.base(), FIRST_VEHICLE),
-                    Effect::GameNewEvent(FIRST_VEHICLE),
+                    Effect::ScriptEventNew(FIRST_VEHICLE),
+                    Effect::ScriptEventNew(FIRST_VEHICLE),
                 ];
                 assert_eq!(
                     take(),
@@ -525,8 +525,8 @@ mod controller {
             )
         };
         let expected = Box::leak(Box::new(vec![
-            Effect::AiNewEvent(owner.base(), crashed),
-            Effect::GameNewEvent(crashed),
+            Effect::ScriptEventNew(crashed),
+            Effect::ScriptEventNew(crashed),
             Effect::News {
                 headline,
                 r#type: if owner == LOCAL {

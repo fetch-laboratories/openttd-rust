@@ -690,11 +690,6 @@ fn do_command_callback(
     true
 }
 
-/// `ScriptEventController::InsertEvent`: insert an event to the queue for the company.
-fn insert_event(o: &mut Owner, event: *mut ScriptEvent) {
-    o.event_queue.push_back(event);
-}
-
 /// `ScriptEventController::GetNextEvent`: get the next event, or null.
 fn get_next_event(o: &mut Owner) -> *mut ScriptEvent {
     o.event_queue.pop_front().unwrap_or(std::ptr::null_mut())
@@ -859,14 +854,13 @@ pub unsafe extern "C" fn openttd_rust_script_command_done(
     u8::from(do_command_callback(s, result, data, result_data, args.cmd))
 }
 
-/// `ScriptEventController::InsertEvent`; the caller added the reference the queue holds.
-/// # Safety
-/// `host` is live; `event` holds one native reference transferred to the queue.
-#[allow(unsafe_code, reason = "the native facade's export")]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_script_event_push(host: *mut Host, event: *mut ScriptEvent) {
-    // SAFETY: caller contract.
-    insert_event(unsafe { owner(host) }, event);
+/// `ScriptEventController::InsertEvent`'s push on the queue of `host`; the caller added the
+/// reference the queue holds. `ScriptInstance::InsertEvent`'s `ActiveInstance` scope is not
+/// needed: the push names its host and allocates nothing in the VM.
+#[allow(unsafe_code, reason = "the live host's owner")]
+pub(crate) fn insert_event(host: *mut Host, event: *mut ScriptEvent) {
+    // SAFETY: `host` is a running instance's live host; the borrow ends with the push.
+    unsafe { owner(host) }.event_queue.push_back(event);
 }
 
 /// `ScriptEventController::GetNextEvent`, with the queue's reference.

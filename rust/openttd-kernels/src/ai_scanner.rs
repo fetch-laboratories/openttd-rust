@@ -11,7 +11,7 @@
 use crate::company_type::Owner;
 use crate::debug::debug;
 use crate::openttd::GameMode;
-use crate::script_info::{Info, ScriptInfo};
+use crate::script_info::Info;
 use crate::script_scanner::{Registry, Services, with_version};
 use crate::services_assert::native_assert;
 
@@ -32,24 +32,26 @@ pub(crate) fn library_script_name(category: &[u8], instance_name: &[u8]) -> Vec<
 /// as the `unique_ptr` assignment does. Null destroys the dummy, as `~AIScannerInfo` does.
 ///
 /// # Safety
-/// `registry` is the AI info scanner's live registry and `info` a shell no registry holds,
-/// or null.
+/// `registry` is the AI info scanner's live registry and `info` the record of a shell no
+/// registry holds, or null.
 #[allow(unsafe_code, reason = "stores to the shell's registry")]
-pub(crate) unsafe fn set_dummy_ai(registry: *mut Registry, s: &Services, info: *mut ScriptInfo) {
+pub(crate) unsafe fn set_dummy_ai(registry: *mut Registry, s: &Services, info: *mut Info) {
     // SAFETY: The caller's contract; the borrow ends with the store, before the leaf.
     let old = unsafe { std::mem::replace(&mut (*registry).info_dummy, info) };
     if !old.is_null() {
-        (s.info_delete)(old);
+        // SAFETY: The replaced dummy's record lives until its shell's deletion.
+        (s.info_delete)(unsafe { (*old).shell });
     }
 }
 
-/// `AIScannerInfo::SelectRandomAI`: select a random AI from the unique list.
+/// `AIScannerInfo::SelectRandomAI` of the AI info scanner: select a random AI from the
+/// unique list; the record of the AI, or of the dummy.
 #[allow(unsafe_code, reason = "reads the records the registry owns")]
 #[allow(
     clippy::cast_possible_truncation,
     reason = "`uint num_random_ais = std::ranges::distance(random_ais)` (ai_scanner.cpp)"
 )]
-pub(crate) fn select_random_ai(registry: &Registry) -> *mut ScriptInfo {
+pub(crate) fn select_random_ai(registry: &Registry) -> *mut Info {
     if crate::session::game_mode() == GameMode::GM_MENU {
         debug!(
             script,
@@ -78,8 +80,7 @@ pub(crate) fn select_random_ai(registry: &Registry) -> *mut ScriptInfo {
     let it = random_ais().nth(pos as usize);
     native_assert!(it.is_some());
 
-    // SAFETY: Each entry points at a live record the registry owns.
-    it.map_or(std::ptr::null_mut(), |item| unsafe { (*item.info).shell })
+    it.map_or(std::ptr::null_mut(), |item| item.info)
 }
 
 /// `AIScannerInfo::FindInfo`: check if we have an AI by name and version available in

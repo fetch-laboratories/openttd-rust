@@ -36,6 +36,7 @@ crate::abi::shared_records! {
         pub ai_disable_veh_roadveh: *const bool,
         pub ai_disable_veh_ship: *const bool,
         pub ai_disable_veh_train: *const bool,
+        pub ai_in_multiplayer: *const bool,
         pub allow_town_level_crossings: *const bool,
         pub allow_town_roads: *const bool,
         pub ambient: *const bool,
@@ -45,6 +46,7 @@ crate::abi::shared_records! {
         pub command_pause_level: *const u8,
         pub commands_per_frame: *const u16,
         pub commands_per_frame_server: *const u16,
+        pub competitor_speed: *const u8,
         pub competitors_interval: *const u16,
         pub construction_cost: *const u8,
         pub custom_industry_number: *const u16,
@@ -575,6 +577,18 @@ impl SettingAddresses {
         // SAFETY: As `road_side`.
         unsafe { self.sync_freq.read() }
     }
+    /// `_settings_game.ai.ai_in_multiplayer`: so we allow AIs in multiplayer. One field-sized
+    /// load.
+    pub(crate) fn ai_in_multiplayer(&self) -> bool {
+        // SAFETY: As `road_side`.
+        unsafe { self.ai_in_multiplayer.read() }
+    }
+    /// `_settings_game.difficulty.competitor_speed`: the speed at which the AI builds. One
+    /// field-sized load.
+    pub(crate) fn competitor_speed(&self) -> u8 {
+        // SAFETY: As `road_side`.
+        unsafe { self.competitor_speed.read() }
+    }
     /// `_settings_client.network.max_companies`: maximum amount of companies. One field-sized
     /// load.
     pub(crate) fn max_companies(&self) -> u8 {
@@ -694,6 +708,7 @@ impl SettingAddresses {
         ai_disable_veh_roadveh: std::ptr::null(),
         ai_disable_veh_ship: std::ptr::null(),
         ai_disable_veh_train: std::ptr::null(),
+        ai_in_multiplayer: std::ptr::null(),
         allow_town_level_crossings: std::ptr::null(),
         allow_town_roads: std::ptr::null(),
         ambient: std::ptr::null(),
@@ -703,6 +718,7 @@ impl SettingAddresses {
         command_pause_level: std::ptr::null(),
         commands_per_frame: std::ptr::null(),
         commands_per_frame_server: std::ptr::null(),
+        competitor_speed: std::ptr::null(),
         competitors_interval: std::ptr::null(),
         construction_cost: std::ptr::null(),
         custom_industry_number: std::ptr::null(),

@@ -261,10 +261,6 @@ pub struct WorldServices {
     pub reset_object: extern "C" fn(),
     /// `ResetWindowSystem`.
     pub reset_windows: extern "C" fn(),
-    /// `Game::GetInstance() != nullptr`.
-    pub script_exists: extern "C" fn() -> bool,
-    /// `Game::GetInstance()->IsSleeping()`.
-    pub script_sleeping: extern "C" fn() -> bool,
     /// `ScrollMainWindowToTile(tile, true)`.
     pub scroll: extern "C" fn(TileIndex),
     /// `_exit_game = true`.
@@ -316,10 +312,8 @@ pub struct WorldServices {
     pub restore_company: extern "C" fn(*mut Frame),
     /// `SaveOrLoad` of the desync dump, in the frame.
     pub save: extern "C" fn(*mut Frame) -> bool,
-    /// `Game::GameLoop`, in the frame.
-    pub script_loop: extern "C" fn(*mut Frame) -> bool,
-    /// `Game::StartNew`, in the frame.
-    pub script_start: extern "C" fn(*mut Frame) -> bool,
+    /// The frame's exception slot, for the Game Script core's frames.
+    pub script_unwind: extern "C" fn(*mut Frame) -> *mut crate::script_instance::ScriptUnwind,
     /// Release the session frame, moving its exception to the frame.
     pub session_end: extern "C" fn(*mut Frame) -> bool,
     /// Build a session frame in the frame, for a Rust `GWDoneProc` or `SwitchToMode`.
@@ -593,7 +587,7 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
         unsafe { crate::disaster::startup_disasters(s.disasters) };
         set_generating(false);
 
-        native((s.script_start)(frame))?;
+        native(crate::game::start_new((s.script_unwind)(frame)).is_ok())?;
 
         /* No need to run the tile loop in the scenario editor. */
         if info.mode.get() != GenWorldMode::GWM_EMPTY {
@@ -604,13 +598,15 @@ pub(crate) fn _generate_world(session: &crate::session::Session<'_>) -> crate::s
                 world.increase_generating_world_progress(GenWorldProgress::GWP_RUNTILELOOP)?;
             }
 
-            if crate::session::game_mode() != GameMode::GM_EDITOR && (s.script_exists)() {
+            if crate::session::game_mode() != GameMode::GM_EDITOR
+                && !crate::game::instance().is_null()
+            {
                 world.set_generating_world_progress(GenWorldProgress::GWP_RUNSCRIPT, 2500)?;
                 set_generating(true);
                 for _ in 0..2500 {
-                    native((s.script_loop)(frame))?;
+                    native(crate::game::game_loop((s.script_unwind)(frame)).is_ok())?;
                     world.increase_generating_world_progress(GenWorldProgress::GWP_RUNSCRIPT)?;
-                    if (s.script_sleeping)() {
+                    if crate::script_instance::is_sleeping(crate::game::instance()) {
                         break;
                     }
                 }
@@ -1031,8 +1027,6 @@ crate::abi::layouts! {
         random_seed,
         reset_object,
         reset_windows,
-        script_exists,
-        script_sleeping,
         scroll,
         set_exit,
         set_modal,
@@ -1059,8 +1053,7 @@ crate::abi::layouts! {
         object_end,
         restore_company,
         save,
-        script_loop,
-        script_start,
+        script_unwind,
         session_end,
         session_frame,
         set_progress,
