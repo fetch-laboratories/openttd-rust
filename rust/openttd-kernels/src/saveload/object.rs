@@ -356,3 +356,159 @@ pub(super) fn sl_object(
 ) -> Status {
     self::object(services, object, View::Rust(slt))
 }
+
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "the tests' strings, which the test codec serializes"
+)]
+mod tests {
+    use super::super::chunks::RustChunkHandler;
+    use super::super::descriptor::{SaveLoad, sleg_condsstr};
+    use super::super::header::sl_table_header;
+    use super::super::test_codec::{TestCodec, gamma};
+    use super::super::{
+        ChunkType, OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadAction, SaveLoadVersion,
+        Status, VarTypes, corrupt, iterate_array, set_array_index,
+    };
+    use super::sl_object;
+    use crate::game_state::GameState;
+    use std::sync::Mutex;
+
+    /// The string the probe chunk saves and loads.
+    static STRING: GameState<Vec<u8>> = GameState::new(Vec::new());
+
+    /// The inputs the encoded-fix replay saw.
+    static REPLAYED: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
+
+    /// One string field, `SLE_STR` with `flags`, at `string`.
+    fn table(string: *mut Vec<u8>, flags: VarTypes) -> [SaveLoad; 1] {
+        [sleg_condsstr(
+            b"s",
+            string,
+            VarTypes::SLE_STR.or(flags),
+            SaveLoadVersion::SL_MIN_VERSION,
+            SaveLoadVersion::SL_MAX_VERSION,
+        )]
+    }
+
+    /// A table chunk of one row holding [`STRING`].
+    struct Probe;
+    static PROBE: Probe = Probe;
+    impl RustChunkHandler for Probe {
+        fn id(&self) -> u32 {
+            u32::from_be_bytes(*b"TEST")
+        }
+        fn r#type(&self) -> ChunkType {
+            ChunkType::CH_TABLE
+        }
+        fn save(&self, services: &OpenTTDSaveLoadServices) -> Status {
+            let slt = table(STRING.get(), VarTypes(0));
+            sl_table_header(services, &slt)?;
+            set_array_index(0);
+            sl_object(services, std::ptr::null_mut(), &slt)
+        }
+        fn load(&self, services: &OpenTTDSaveLoadServices) -> Status {
+            let slt = sl_table_header(services, &table(STRING.get(), VarTypes(0)))?;
+            if iterate_array(services)? == -1 {
+                return Ok(());
+            }
+            sl_object(services, std::ptr::null_mut(), &slt)?;
+            if iterate_array(services)? != -1 {
+                return Err(corrupt("Too many TEST entries"));
+            }
+            Ok(())
+        }
+    }
+
+    /// Load one string field from `bytes` into `string` with `flags`.
+    fn load(codec: &TestCodec, string: &mut Vec<u8>, flags: VarTypes, bytes: &[u8]) -> Status {
+        let services = OpenTTDSaveLoadServices {
+            replay_encoded: record_replay,
+            ..codec.services()
+        };
+        TestCodec::read_with(&services, SaveLoadAction::SLA_LOAD, bytes, |services| {
+            sl_object(services, std::ptr::null_mut(), &table(string, flags))
+        })
+        .status
+    }
+
+    extern "C" fn record_replay(
+        input: *const u8,
+        length: usize,
+        _: *const crate::encoded::View,
+        _: *const crate::encoded::Diagnostic,
+    ) -> bool {
+        // SAFETY: The codec passes the input's live bytes.
+        let input = unsafe { crate::game_state::ffi_slice(input, length) };
+        REPLAYED.lock().unwrap().push(input.to_vec());
+        true
+    }
+
+    /// A saved string is its gamma length and its bytes, and loads back unchanged.
+    #[test]
+    fn rust_string_saves_and_loads() {
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        // SAFETY: The test codec's lock serializes the probe's string.
+        unsafe { *STRING.get() = b"Hello".to_vec() };
+        let (status, bytes) = codec.save(&PROBE);
+        assert_eq!(status, Ok(()));
+        let row = [gamma(5), b"Hello".to_vec()].concat();
+        assert_eq!(bytes[bytes.len() - row.len() - 1..bytes.len() - 1], row);
+        // SAFETY: As above.
+        unsafe { STRING.get().write(Vec::new()) };
+        let loaded = codec.load(&PROBE, &bytes[4..]);
+        assert_eq!(loaded.status, Ok(()));
+        // SAFETY: As above.
+        assert_eq!(unsafe { &*STRING.get() }, b"Hello");
+    }
+
+    /// The string is resized before it is read, so a stream that ends inside it leaves the
+    /// new length. `StrMakeValidInPlace` replaces an unprintable character with a question
+    /// mark and drops a byte that is no UTF-8 encoding.
+    #[test]
+    fn rust_string_resizes_before_reading_and_is_made_valid() {
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let mut string = b"x".to_vec();
+        let status = load(
+            &codec,
+            &mut string,
+            VarTypes(0),
+            &[&gamma(5)[..], b"ab"].concat(),
+        );
+        assert_eq!(status, Err(SL_STATUS_CORRUPT));
+        assert_eq!(string.len(), 5);
+        assert_eq!(&string[..2], b"ab");
+
+        let status = load(
+            &codec,
+            &mut string,
+            VarTypes(0),
+            &[&gamma(4)[..], b"a\x01b\xFF"].concat(),
+        );
+        assert_eq!(status, Ok(()));
+        assert_eq!(string, b"a?b");
+    }
+
+    /// An `SLF_ALLOW_CONTROL` string before `SLV_169` gets the old encoded fix: the old
+    /// string code becomes `SCC_ENCODED`, after the native replay saw the bytes as read.
+    #[test]
+    fn rust_string_gets_the_encoded_fix() {
+        let codec = TestCodec::new(SaveLoadVersion(168));
+        REPLAYED.lock().unwrap().clear();
+        let input = "\u{E028}777".as_bytes();
+        let mut string = Vec::new();
+        let status = load(
+            &codec,
+            &mut string,
+            VarTypes::SLF_ALLOW_CONTROL,
+            &[&gamma(input.len())[..], input].concat(),
+        );
+        assert_eq!(status, Ok(()));
+        assert_eq!(string, "\u{E000}777".as_bytes());
+        assert_eq!(
+            REPLAYED.lock().unwrap().first().map(Vec::as_slice),
+            Some(input)
+        );
+    }
+}

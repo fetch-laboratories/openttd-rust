@@ -431,7 +431,10 @@ pub(super) fn load_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'
 }
 
 /// `SlLoadCheckChunk`: load a chunk of data for checking savegames.
-fn load_check_chunk(services: &OpenTTDSaveLoadServices, chunk: Registered<'_>) -> Status {
+pub(super) fn load_check_chunk(
+    services: &OpenTTDSaveLoadServices,
+    chunk: Registered<'_>,
+) -> Status {
     let m = read_byte(services)?;
     match begin_load(services, m)? {
         ChunkType::CH_TABLE | ChunkType::CH_ARRAY => {

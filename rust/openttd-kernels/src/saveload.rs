@@ -1832,16 +1832,17 @@ unsafe fn calc_rust_string_len(ptr: *const Vec<u8>) -> usize {
 /// `SLE_FILE_STRING`.
 ///
 /// # Safety
-/// `ptr` addresses a live `Vec<u8>` that nothing else borrows for the call.
+/// `ptr` addresses a live `Vec<u8>` that nothing else borrows for the call, or is null for
+/// a null-variable that is skipped.
 unsafe fn rust_string(
     services: &OpenTTDSaveLoadServices,
     ptr: *mut Vec<u8>,
     conv: VarType,
 ) -> Status {
-    // SAFETY: The caller's contract; no native call reaches the string.
-    let string = unsafe { &mut *ptr };
     match action() {
         SaveLoadAction::SLA_SAVE => {
+            // SAFETY: The caller's contract; no native call reaches the string.
+            let string = unsafe { &mut *ptr };
             let len = string.len();
             write_simple_gamma(len);
             copy_bytes(services, string.as_mut_ptr(), len)?;
@@ -1851,6 +1852,8 @@ unsafe fn rust_string(
             if mem_type(conv) == VarTypes::SLE_VAR_NULL {
                 return skip_bytes(services, len);
             }
+            // SAFETY: The caller's contract; no native call reaches the string.
+            let string = unsafe { &mut *ptr };
 
             // `SlReadString`: the capacity check of `std::string::resize`, then the resize
             // before the read. Where the `Vec` cannot hold a length the native check allows,

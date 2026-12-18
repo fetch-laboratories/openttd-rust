@@ -530,3 +530,276 @@ impl RustChunkHandler for ViewChunkHandler {
         load_common(services, &view_desc(), &VIEW_SL_COMPAT)
     }
 }
+
+#[cfg(test)]
+#[expect(
+    unsafe_code,
+    reason = "the tests read and restore the globals the test lock serializes"
+)]
+mod tests {
+    use super::super::test_codec::{
+        CH_TABLE, FILE_STRING, FILE_U8, FILE_U16, TestCodec, array, field, gamma, riff,
+    };
+    use super::super::{OpenTTDSaveLoadServices, SL_STATUS_CORRUPT, SaveLoadVersion};
+    use super::{
+        AGE_CARGO_SKIP_COUNTER, DATE, DateAddresses, SAVED_SCROLLPOS, SavedScrollPosition, VIEW,
+    };
+    use crate::random_func::Randomizer;
+    use crate::timer_game_common::{ClockState, clock_storage};
+
+    /// The globals C++ stores, as the test's own locals.
+    #[derive(Default)]
+    struct NativeGlobals {
+        competitor_elapsed: u32,
+        competitor_fired: bool,
+        competitor_period: u32,
+        load_check_current_date: i32,
+        random: Randomizer,
+        tick_counter: u64,
+    }
+
+    impl NativeGlobals {
+        fn addresses(&mut self) -> DateAddresses {
+            DateAddresses {
+                competitor_elapsed: &raw mut self.competitor_elapsed,
+                competitor_fired: &raw mut self.competitor_fired,
+                competitor_period: &raw mut self.competitor_period,
+                load_check_current_date: &raw mut self.load_check_current_date,
+                random: &raw mut self.random,
+                tick_counter: &raw mut self.tick_counter,
+            }
+        }
+    }
+
+    /// The Rust globals the two chunks address, copied and restored when the test ends.
+    struct RustGlobals {
+        clock: [u8; size_of::<ClockState>()],
+        tile: u32,
+        disaster: u16,
+        company: u32,
+        trees: u8,
+        pause: u8,
+        id: Vec<u8>,
+        age: u8,
+        view: (i32, i32, i8),
+    }
+
+    impl RustGlobals {
+        fn take() -> Self {
+            // SAFETY: Each test holds `town::GLOBAL_LOCK`; the reads copy the storage.
+            unsafe {
+                let view = SAVED_SCROLLPOS.get();
+                Self {
+                    clock: clock_storage()
+                        .cast::<[u8; size_of::<ClockState>()]>()
+                        .read(),
+                    tile: crate::tile_loop::cur_tileloop_tile_storage().read(),
+                    disaster: crate::disaster::disaster_delay_storage().read(),
+                    company: crate::company::cur_company_tick_index_storage().read(),
+                    trees: crate::trees::trees_tick_ctr_storage().read(),
+                    pause: crate::session::pause_mode_storage().cast::<u8>().read(),
+                    id: (*crate::session::savegame_id()).clone(),
+                    age: AGE_CARGO_SKIP_COUNTER.get().read(),
+                    view: ((*view).x, (*view).y, (*view).zoom.to_underlying()),
+                }
+            }
+        }
+    }
+
+    impl Drop for RustGlobals {
+        fn drop(&mut self) {
+            // SAFETY: As `take`.
+            unsafe {
+                clock_storage()
+                    .cast::<[u8; size_of::<ClockState>()]>()
+                    .write(self.clock);
+                crate::tile_loop::cur_tileloop_tile_storage().write(self.tile);
+                crate::disaster::disaster_delay_storage().write(self.disaster);
+                crate::company::cur_company_tick_index_storage().write(self.company);
+                crate::trees::trees_tick_ctr_storage().write(self.trees);
+                crate::session::pause_mode_storage()
+                    .cast::<u8>()
+                    .write(self.pause);
+                *crate::session::savegame_id() = std::mem::take(&mut self.id);
+                AGE_CARGO_SKIP_COUNTER.get().write(self.age);
+                SAVED_SCROLLPOS.get().write(SavedScrollPosition {
+                    x: self.view.0,
+                    y: self.view.1,
+                    zoom: crate::zoom_type::ZoomLevel::from_underlying(self.view.2),
+                });
+            }
+        }
+    }
+
+    fn services(codec: &TestCodec, addresses: &DateAddresses) -> OpenTTDSaveLoadServices {
+        OpenTTDSaveLoadServices {
+            date_addresses: addresses,
+            ..codec.services()
+        }
+    }
+
+    /// Before `SLV_4` the chunks are `CH_RIFF` blocks in the compat order: every field the
+    /// order holds at that version lands in its owner, the cargo age counter and the
+    /// competitor's period included, the nulls are skipped and the block is consumed.
+    #[test]
+    fn old_chunks_load_in_the_compat_order() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let _restore = RustGlobals::take();
+        let mut native = NativeGlobals::default();
+        let addresses = native.addresses();
+        let codec = TestCodec::new(SaveLoadVersion(3));
+        let services = services(&codec, &addresses);
+        let date = [
+            &[0x12, 0x34][..],         // date
+            &[0x00, 0x56],             // date_fract
+            &[0x00, 0x78],             // tick_counter
+            &[0xEE, 0xEE],             // null before SLV_157
+            &[0x09],                   // age_cargo_skip_counter
+            &[0xEE],                   // null before SLV_46
+            &[0x01, 0x23],             // cur_tileloop_tile
+            &[0x00, 0x45],             // next_disaster_start
+            &[0xEE, 0xEE],             // null before SLV_120
+            &[0x01, 0x02, 0x03, 0x04], // random_state[0]
+            &[0x05, 0x06, 0x07, 0x08], // random_state[1]
+            &[0xEE],                   // null before SLV_10
+            &[0x07],                   // company_tick_counter
+            &[0x02, 0x00],             // next_competitor_start
+            &[0x0B],                   // trees_tick_counter
+        ]
+        .concat();
+        let loaded = TestCodec::load_with(&services, &DATE, &riff(&date));
+        assert_eq!(loaded.status, Ok(()));
+        assert_eq!(loaded.unread, 1);
+        assert_eq!(crate::timer_game_common::calendar_date().base(), 0x1234);
+        assert_eq!(crate::timer_game_common::calendar_date_fract(), 0x56);
+        assert_eq!(native.tick_counter, 0x78);
+        // SAFETY: The test lock serializes the globals.
+        unsafe {
+            assert_eq!(AGE_CARGO_SKIP_COUNTER.get().read(), 9);
+            assert_eq!(crate::tile_loop::cur_tileloop_tile_storage().read(), 0x123);
+            assert_eq!(crate::disaster::disaster_delay_storage().read(), 0x45);
+            assert_eq!(crate::company::cur_company_tick_index_storage().read(), 7);
+            assert_eq!(crate::trees::trees_tick_ctr_storage().read(), 0x0B);
+        }
+        assert_eq!(native.random.state, [0x0102_0304, 0x0506_0708]);
+        assert_eq!(native.competitor_period, 0x200);
+
+        let view = [&[0xFF, 0xFE][..], &[0x00, 0x10], &[0x02]].concat();
+        let loaded = TestCodec::load_with(&services, &VIEW, &riff(&view));
+        assert_eq!(loaded.status, Ok(()));
+        assert_eq!(loaded.unread, 1);
+        // SAFETY: The test lock serializes the global.
+        let saved = unsafe { SAVED_SCROLLPOS.get().read() };
+        assert_eq!((saved.x, saved.y), (-2, 0x10));
+        assert_eq!(saved.zoom.to_underlying(), 2);
+    }
+
+    /// From `SLV_RIFF_TO_ARRAY` each chunk holds one row; a second row is corrupt with the
+    /// same message for both chunks.
+    #[test]
+    fn second_row_is_too_many_date_entries() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let _restore = RustGlobals::take();
+        let mut native = NativeGlobals::default();
+        let addresses = native.addresses();
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = services(&codec, &addresses);
+        let header = [field(FILE_U16, b"date_fract"), vec![0]].concat();
+        let loaded = TestCodec::load_with(
+            &services,
+            &DATE,
+            &array(CH_TABLE, Some(&header), &[&[0, 1], &[0, 2]]),
+        );
+        assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
+        assert_eq!(loaded.error, b"Too many DATE entries");
+        let header = [field(FILE_U8, b"zoom"), vec![0]].concat();
+        let loaded = TestCodec::load_with(
+            &services,
+            &VIEW,
+            &array(CH_TABLE, Some(&header), &[&[1], &[2]]),
+        );
+        assert_eq!(loaded.status, Err(SL_STATUS_CORRUPT));
+        assert_eq!(loaded.error, b"Too many DATE entries");
+    }
+
+    /// `LoadCheck` reads only the previewed date: before `SLV_31` it is two bytes and gets
+    /// the days before the original base year added, from `SLV_31` four bytes as they are.
+    /// No other global changes.
+    #[test]
+    fn load_check_previews_the_date() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let _restore = RustGlobals::take();
+        let mut native = NativeGlobals::default();
+        let addresses = native.addresses();
+        let mut codec = TestCodec::new(SaveLoadVersion(30));
+        // The compat order's nulls at version 30, after the date.
+        let rest = vec![0xEE; 37];
+        for (version, date, expected) in [
+            (30, vec![0x12, 0x34], 0x1234 + 701_265),
+            (31, vec![0x00, 0x0B, 0x12, 0x34], 0x000B_1234),
+        ] {
+            codec.set_version(SaveLoadVersion(version));
+            let before = RustGlobals::take();
+            let services = services(&codec, &addresses);
+            let loaded = TestCodec::load_check_with(
+                &services,
+                &DATE,
+                &riff(&[date.as_slice(), &rest].concat()),
+            );
+            assert_eq!(loaded.status, Ok(()), "version {version}");
+            assert_eq!(loaded.unread, 1, "version {version}");
+            assert_eq!(
+                native.load_check_current_date, expected,
+                "version {version}"
+            );
+            let after = RustGlobals::take();
+            assert_eq!(before.clock, after.clock);
+            assert_eq!(
+                (before.tile, before.disaster, before.company, before.trees),
+                (after.tile, after.disaster, after.company, after.trees)
+            );
+            assert_eq!((native.tick_counter, native.random.state), (0, [0, 0]));
+            std::mem::forget(after);
+            std::mem::forget(before);
+        }
+    }
+
+    /// At the current version the row's `id` is the session's savegame ID: a load leaves
+    /// the file's bytes in the static, and a save writes the static's bytes in the row,
+    /// before the three competitor fields.
+    #[test]
+    fn id_is_the_sessions_savegame_id() {
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
+        let _restore = RustGlobals::take();
+        let mut native = NativeGlobals::default();
+        let addresses = native.addresses();
+        let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
+        let services = services(&codec, &addresses);
+        let header = [field(FILE_STRING, b"id"), vec![0]].concat();
+        let row = [gamma(4), b"abcd".to_vec()].concat();
+        let loaded =
+            TestCodec::load_with(&services, &DATE, &array(CH_TABLE, Some(&header), &[&row]));
+        assert_eq!(loaded.status, Ok(()));
+        // SAFETY: The test lock serializes the static.
+        assert_eq!(unsafe { &*crate::session::savegame_id() }, b"abcd");
+
+        // SAFETY: As above.
+        unsafe { *crate::session::savegame_id() = b"0123456789".to_vec() };
+        // SAFETY: The test's own locals.
+        unsafe {
+            *addresses.competitor_period = 0x0102_0304;
+            *addresses.competitor_elapsed = 0x0506_0708;
+            *addresses.competitor_fired = true;
+        }
+        let (status, bytes) = TestCodec::save_with(&services, &DATE);
+        assert_eq!(status, Ok(()));
+        let tail = [
+            gamma(10),
+            b"0123456789".to_vec(),
+            vec![1, 2, 3, 4, 5, 6, 7, 8, 1],
+            vec![0],
+        ]
+        .concat();
+        assert_eq!(bytes[bytes.len() - tail.len()..], tail);
+    }
+}
