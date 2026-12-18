@@ -782,6 +782,7 @@
   "tools/simulation/engines-console.cpp",
   "tools/simulation/fleet-console.cpp",
   "tools/simulation/generation-console.hpp",
+  "tools/simulation/grf-config-fixture.hpp",
   "tools/simulation/grf-file-fixture.hpp",
   "tools/simulation/house-resolver-console.inc",
   "tools/simulation/industries-console.cpp",

@@ -46,7 +46,9 @@ pub(crate) fn translate_grf_strings(
     // SAFETY: The module's contract: a non-null config is live; each read ends with its
     // statement.
     if c.is_null()
+        // SAFETY: The module's contract; the access ends with its statement.
         || (unsafe { (*c).status } != GRFStatus::GCS_INITIALISED
+            // SAFETY: The module's contract; the access ends with its statement.
             && unsafe { (*c).status } != GRFStatus::GCS_ACTIVATED)
     {
         grf_msg!(

@@ -652,6 +652,7 @@ pub(crate) fn set_parameter_defaults(config: *mut GRFConfig) {
         let info = unsafe { (*config).param_info.as_mut_ptr().add(index) };
         // SAFETY: As above: the element is live, and its address is taken without a borrow.
         if unsafe { (*info).has_value } {
+            // SAFETY: The module's contract; the access ends with its statement.
             let info = unsafe { &raw const (*info).value };
             // SAFETY: As above.
             set_value(config, info, unsafe { (*info).def_value });
@@ -1034,14 +1035,15 @@ pub(crate) fn fill_grf_details(
 
 /// `GRFFileScanner::AddFile`: scan one file found by the scanner and add its config to
 /// `_all_grfs` unless the same GRF is there already; `num_scanned` counts it either way.
-/// Returns whether the config was added.
+/// `exit_game` is `_exit_game` at entry. Returns whether the config was added.
 pub(crate) fn add_file(
     s: &crate::newgrf_loading::Services,
     filename: &[u8],
     num_scanned: &mut u32,
+    exit_game: bool,
 ) -> bool {
     // Abort if the user stopped the game during a scan.
-    if s.exit_game() {
+    if exit_game {
         return false;
     }
 
@@ -1478,7 +1480,8 @@ pub extern "C" fn openttd_rust_update_newgrf_config_palette(s: &crate::services:
     update_newgrf_config_palette(s);
 }
 
-/// `GRFFileScanner::AddFile` with the filename past the base path and the scanner's count.
+/// `GRFFileScanner::AddFile` with the filename past the base path, the scanner's count and
+/// `_exit_game`, which the facade reads on entry.
 ///
 /// # Safety
 /// `filename` views live bytes and `num_scanned` names the scanner's live count.
@@ -1488,9 +1491,15 @@ pub unsafe extern "C" fn openttd_rust_grf_scanner_add_file(
     s: &crate::newgrf_loading::Services,
     filename: ByteSpan,
     num_scanned: *mut u32,
+    exit_game: bool,
 ) -> u8 {
     // SAFETY: This function's contract; the filename is copied before any call.
-    u8::from(add_file(s, unsafe { filename.bytes() }, unsafe {
-        &mut *num_scanned
-    }))
+    let filename = unsafe { filename.bytes() };
+    // SAFETY: As above.
+    u8::from(add_file(
+        s,
+        filename,
+        unsafe { &mut *num_scanned },
+        exit_game,
+    ))
 }

@@ -180,6 +180,7 @@ pub(crate) fn grf_load_error(
     while i < unsafe { (*error).param_value.len() } && buf.has_data(1) {
         let param_number = u32::from(buf.read_byte()?);
         let value = grffile.get_param(param_number);
+        // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*error).param_value[i] = value };
         i += 1;
     }

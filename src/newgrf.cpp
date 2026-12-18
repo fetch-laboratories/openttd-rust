@@ -140,19 +140,6 @@ void ResetPersistentNewGRFData()
 }
 
 
-/**
- * Load a particular NewGRF.
- * @param config     The configuration of the to be loaded NewGRF.
- * @param stage      The loading stage of the NewGRF.
- * @param subdir     The sub directory to find the NewGRF in.
- * @param temporary  The NewGRF/sprite file is to be loaded temporarily and should be closed immediately,
- *                   contrary to loading the SpriteFile and having it cached by the SpriteCache.
- */
-void LoadNewGRFFile(GRFConfig &config, GrfLoadingStage stage, Subdirectory subdir, bool temporary)
-{
-	openttd_rust_grf_load_file(&GetRustGrfLoadingServices(), &config, stage, subdir, temporary);
-}
-
 template <typename T>
 void AddBadgeToSpecs(T &specs, GrfSpecFeature feature, Badge &badge)
 {

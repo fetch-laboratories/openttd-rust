@@ -65,7 +65,6 @@ const OpenTTDGrfLoadingServices &GetRustGrfLoadingServices() noexcept
 		.calc_grf_md5sum = [](const uint8_t *filename, size_t size, Subdirectory subdir, MD5Hash *md5sum) noexcept { return CalcGRFMD5Sum({reinterpret_cast<const char *>(filename), size}, subdir, *md5sum); },
 		.close_temporary = [](TemporarySpriteFile *storage) noexcept { std::destroy_at(reinterpret_cast<std::optional<SpriteFile> *>(storage)); },
 		.exists = [](const uint8_t *filename, size_t size, Subdirectory subdir) noexcept { return FioCheckFileExists({reinterpret_cast<const char *>(filename), size}, subdir); },
-		.exit_game = RustExitGame,
 		.game_loop_pause = []() noexcept { VideoDriver::GetInstance()->GameLoopPause(); },
 		.open_cached = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap) noexcept { return &OpenCachedSpriteFile({reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },
 		.open_temporary = [](const uint8_t *filename, size_t size, Subdirectory subdir, bool palette_remap, TemporarySpriteFile *storage) noexcept { return &**std::construct_at(reinterpret_cast<std::optional<SpriteFile> *>(storage), std::in_place, std::string_view{reinterpret_cast<const char *>(filename), size}, subdir, palette_remap); },

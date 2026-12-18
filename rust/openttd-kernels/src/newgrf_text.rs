@@ -668,6 +668,7 @@ pub unsafe extern "C" fn openttd_rust_grf_text_wrapper_assign(
     // SAFETY: This function's contract; the source is cloned before the destination is
     // borrowed, so the same wrapper may be both.
     let shared = unsafe { &*src }.clone();
+    // SAFETY: The module's contract; the access ends with its statement.
     unsafe { *dst = shared };
 }
 

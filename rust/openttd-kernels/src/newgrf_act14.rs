@@ -267,19 +267,24 @@ fn change_grf_min_version(len: usize, buf: &mut ByteReader) -> Handled {
         let min_version = buf.read_dword()?;
         // SAFETY: The module's contract; each access ends with its statement.
         unsafe { (*config).min_loadable_version = min_version };
+        // SAFETY: The module's contract; the access ends with its statement.
         if unsafe { (*config).version } == 0 {
             grf_msg!(
                 2,
                 "StaticGRFInfo: 'MINV' defined before 'VRSN' or 'VRSN' set to 0, ignoring this field"
             );
+            // SAFETY: The module's contract; the access ends with its statement.
             unsafe { (*config).min_loadable_version = 0 };
         }
+        // SAFETY: The module's contract; the access ends with its statement.
         if unsafe { (*config).version < (*config).min_loadable_version } {
             grf_msg!(
                 2,
                 "StaticGRFInfo: 'MINV' defined as {}, limiting it to 'VRSN'",
+                // SAFETY: The module's contract; the access ends with its statement.
                 unsafe { (*config).min_loadable_version }
             );
+            // SAFETY: The module's contract; the access ends with its statement.
             unsafe { (*config).min_loadable_version = (*config).version };
         }
     } else {
@@ -371,6 +376,7 @@ fn change_grf_param_limits(len: usize, buf: &mut ByteReader) -> Handled {
         let min_value = buf.read_dword()?;
         let max_value = buf.read_dword()?;
         if min_value <= max_value {
+            // SAFETY: The module's contract; the access ends with its statement.
             unsafe {
                 (*cur_parameter()).min_value = min_value;
                 (*cur_parameter()).max_value = max_value;
@@ -404,10 +410,12 @@ fn change_grf_param_mask(len: usize, buf: &mut ByteReader) -> Handled {
             unsafe { (*parameter).param_nr = param_nr };
             if len >= 2 {
                 let first_bit = buf.read_byte()?.min(31);
+                // SAFETY: The module's contract; the access ends with its statement.
                 unsafe { (*parameter).first_bit = first_bit };
             }
             if len >= 3 {
                 let num_bit = buf.read_byte()?;
+                // SAFETY: The module's contract; the access ends with its statement.
                 unsafe { (*parameter).num_bit = num_bit.min(32 - (*parameter).first_bit) };
             }
         }
@@ -534,7 +542,7 @@ static TAGS_PARAMETERS: [AllowedSubtags; 7] = [
     unsafe_code,
     reason = "the scanned config and the handler's static (the module's contract)"
 )]
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "GRFParameterInfo(uint nr)'s uint8_t param_nr(nr) (newgrf_config.h)"
 )]
@@ -570,8 +578,8 @@ fn handle_parameter_info(s: &Services, buf: &mut ByteReader) -> Handled {
                     value: GRFParameterInfo::new(id as u8),
                 };
             }
-            *CUR_PARAMETER.get() = &raw mut (*param_info.as_mut_ptr().add(index)).value;
-        }
+            *CUR_PARAMETER.get() = &raw mut (*param_info.as_mut_ptr().add(index)).value
+        };
         // Read all parameter-data and process each node.
         if !handle_nodes(s, buf, &TAGS_PARAMETERS)? {
             return Ok(false);

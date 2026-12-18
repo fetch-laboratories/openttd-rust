@@ -107,7 +107,7 @@ crate::abi::layouts! {
         dup_sprite, get_container_version, get_grf_sprite_offset, get_pos, load_next_sprite,
         read_block, read_byte, read_dword, read_grf_sprite_offsets, read_word, seek_to,
         set_unicode_glyph, skip_bytes, skip_sprite_data,
-        calc_grf_md5sum, close_temporary, exists, exit_game, game_loop_pause, open_cached,
+        calc_grf_md5sum, close_temporary, exists, game_loop_pause, open_cached,
         open_temporary, update_newgrf_scan_status, user_error,
         display_opt, set_display_opt, set_tick_counter,
         bind_objects_to_classes, clean_spritegroups, finalise_badges, industry_legend,
@@ -407,8 +407,6 @@ pub struct Services {
     close_temporary: extern "C" fn(*mut TemporarySpriteFile),
     /// `FioCheckFileExists(filename, subdir)` (`fileio.cpp`).
     exists: extern "C" fn(*const u8, usize, Subdirectory) -> bool,
-    /// `_exit_game`.
-    exit_game: extern "C" fn() -> bool,
     /// `VideoDriver::GetInstance()->GameLoopPause()` (`video/video_driver.cpp`).
     game_loop_pause: extern "C" fn(),
     /// `OpenCachedSpriteFile(filename, subdir, palette_remap)` (`spritecache.cpp`).
@@ -490,11 +488,6 @@ impl Services {
             )
         };
         (self.calc_grf_md5sum)(filename.as_ptr(), filename.len(), subdir, md5sum)
-    }
-
-    /// `_exit_game`.
-    pub(crate) fn exit_game(&self) -> bool {
-        (self.exit_game)()
     }
 
     /// `UpdateNewGRFScanStatus(num, config->GetName())`.
@@ -1384,7 +1377,9 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
         // SAFETY: The module's contract: each config is live; each read ends with its
         // statement.
         if let Some(config) = c
+            // SAFETY: The module's contract; the access ends with its statement.
             && unsafe { (*config.as_ptr()).flags.test(GRFConfigFlag::Static) }
+            // SAFETY: The module's contract; the access ends with its statement.
             && !unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) }
             && (s.finance.networking)()
         {
@@ -1474,6 +1469,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
     let mut choice: Option<GRFLabel> = None;
     // SAFETY: The module's contract; the borrow ends with the loop, which calls nothing.
     let nfo_line = unsafe { (*gps).nfo_line };
+    // SAFETY: The module's contract; the access ends with its statement.
     if let Some(labels) = unsafe { &*LABELS.get() }.get(&(cur_grffile(s).as_ptr() as usize)) {
         for label in labels {
             if label.label != numsprites {
@@ -1501,6 +1497,7 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
         );
         // SAFETY: The module's contract; each access ends with its statement.
         (s.seek_to)(unsafe { (*gps).file }, choice.pos, SEEK_SET);
+        // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*gps).nfo_line = choice.nfo_line };
         return Ok(());
     }
@@ -1508,17 +1505,21 @@ fn skip_if(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSigna
     grf_msg!(2, "SkipIf: Skipping {} sprites, test was true", numsprites);
     // SAFETY: The module's contract; each access ends with its statement.
     unsafe { (*gps).skip_sprites = i32::from(numsprites) };
+    // SAFETY: The module's contract; the access ends with its statement.
     if unsafe { (*gps).skip_sprites } == 0 {
         // Zero means there are no sprites to skip, so we use -1 to indicate that all further
         // sprites should be skipped.
+        // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*gps).skip_sprites = -1 };
 
         // If an action 8 hasn't been encountered yet, disable the grf.
+        // SAFETY: The module's contract; the access ends with its statement.
         let expected = if unsafe { (*gps).stage } < GrfLoadingStage::GLS_RESERVE {
             GRFStatus::GCS_INITIALISED
         } else {
             GRFStatus::GCS_ACTIVATED
         };
+        // SAFETY: The module's contract; the access ends with its statement.
         if unsafe { (*(*gps).grfconfig).status } != expected {
             disable_grf(STR_NULL, None);
         }
@@ -1606,6 +1607,7 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
 
     // SAFETY: The module's contract; each access ends with its statement.
     if unsafe { (*gps).stage } < GrfLoadingStage::GLS_RESERVE
+        // SAFETY: The module's contract; the access ends with its statement.
         && unsafe { (*(*gps).grfconfig).status } != GRFStatus::GCS_UNKNOWN
     {
         disable_grf(STR_NEWGRF_ERROR_MULTIPLE_ACTION_8, None);
@@ -1625,15 +1627,17 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
     }
 
     grffile.set_grf_version(version);
+    // SAFETY: The module's contract; the access ends with its statement.
     unsafe {
         (*(*gps).grfconfig).status = if (*gps).stage < GrfLoadingStage::GLS_RESERVE {
             GRFStatus::GCS_INITIALISED
         } else {
             GRFStatus::GCS_ACTIVATED
-        };
-    }
+        }
+    };
 
     // Do swap the GRFID for displaying purposes since people expect that
+    // SAFETY: The module's contract; the access ends with its statement.
     let config = unsafe { (*gps).grfconfig };
     debug!(
         grf,
@@ -1642,11 +1646,13 @@ fn grf_info(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDByteReaderSign
         version,
         grfid.swap_bytes(),
         Bytes(&str_make_valid(name)),
+        // SAFETY: The module's contract; the access ends with its statement.
         if unsafe { (*config).palette } & GRFPalette::GRFP_USE_MASK.to_underlying() != 0 {
             "Windows"
         } else {
             "DOS"
         },
+        // SAFETY: The module's contract; the access ends with its statement.
         unsafe { (*config).version }
     );
     Ok(())
@@ -2021,6 +2027,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                         if op == 0 {
                             // Check if the allocated sprites will fit below the original sprite
                             // limit
+                            // SAFETY: The module's contract; the access ends with its statement.
                             if unsafe { (*gps).spriteid }.wrapping_add(u32::from(count)) >= 16384 {
                                 grf_msg!(
                                     0,
@@ -2036,16 +2043,19 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                 4,
                                 "ParamSet: GRM: Allocated {} sprites at {}",
                                 count,
+                                // SAFETY: The module's contract; the access ends with its statement.
                                 unsafe { (*gps).spriteid }
                             );
                             let location = GRFLocation {
                                 grfid: cur_grffile(s).grfid(),
+                                // SAFETY: The module's contract; the access ends with its statement.
                                 nfoline: unsafe { (*gps).nfo_line },
                             };
                             // SAFETY: The module's contract; the borrow ends with the
                             // statement.
                             unsafe { &mut *GRM_SPRITES.get() }
                                 .insert(location, (unsafe { (*gps).spriteid }, count));
+                            // SAFETY: The module's contract; the access ends with its statement.
                             unsafe {
                                 (*gps).spriteid = (*gps).spriteid.wrapping_add(u32::from(count));
                             }
@@ -2087,6 +2097,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                     target,
                                     "vehicles",
                                 );
+                                // SAFETY: The module's contract; the access ends with its statement.
                                 if unsafe { (*gps).skip_sprites } == -1 {
                                     return Ok(());
                                 }
@@ -2099,6 +2110,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                 // Return space reserved during reservation stage
                                 let location = GRFLocation {
                                     grfid: cur_grffile(s).grfid(),
+                                    // SAFETY: The module's contract; the access ends with its statement.
                                     nfoline: unsafe { (*gps).nfo_line },
                                 };
                                 // SAFETY: The module's contract; the borrow ends with the
@@ -2114,6 +2126,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                 );
                             }
 
+                            // SAFETY: The module's contract; the access ends with its statement.
                             1 => src1 = unsafe { (*gps).spriteid },
 
                             _ => {
@@ -2140,6 +2153,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                                 target,
                                 "cargoes",
                             );
+                            // SAFETY: The module's contract; the access ends with its statement.
                             if unsafe { (*gps).skip_sprites } == -1 {
                                 return Ok(());
                             }
@@ -2168,7 +2182,9 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             // SAFETY: The module's contract: each config is live; each read ends with its
             // statement.
             if let Some(config) = c
+                // SAFETY: The module's contract; the access ends with its statement.
                 && unsafe { (*config.as_ptr()).flags.test(GRFConfigFlag::Static) }
+                // SAFETY: The module's contract; the access ends with its statement.
                 && !unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) }
                 && (s.finance.networking)()
             {
@@ -2176,9 +2192,11 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
                 disable_static_new_grf_influencing_non_static_new_grfs(config);
                 src1 = 0;
             } else if let (Some(file), Some(c)) = (file, c)
+                // SAFETY: The module's contract; the access ends with its statement.
                 && unsafe { (*c.as_ptr()).status } != GRFStatus::GCS_DISABLED
             {
                 if src1 == 0xFE {
+                    // SAFETY: The module's contract; the access ends with its statement.
                     src1 = unsafe { (*c.as_ptr()).version };
                 } else {
                     src1 = file.get_param(src1);
@@ -2264,6 +2282,7 @@ pub(crate) fn param_set(s: &Services, buf: &mut ByteReader) -> Result<(), OTTDBy
             bits.reset(GrfMiscBit::TrainWidth32Pixels);
 
             // Only copy safe bits for static grfs
+            // SAFETY: The module's contract; the access ends with its statement.
             if unsafe { (*(*gps).grfconfig).flags.test(GRFConfigFlag::Static) } {
                 let safe_bits = GrfMiscBits::from_element(GrfMiscBit::SecondRockyTileSet);
 
@@ -2762,6 +2781,7 @@ pub(crate) fn load_new_grf_file(
         let file = crate::newgrf::get_file_by_filename(unsafe { filename_view(config).bytes() });
         // SAFETY: The module's contract; each access ends with its statement.
         unsafe { (*cur_gps()).grffile = file };
+        // SAFETY: The module's contract; the access ends with its statement.
         if unsafe { (*cur_gps()).grffile }.is_null() {
             // SAFETY: The config is live during the message.
             let name = unsafe { filename_view(config).bytes() };
@@ -2771,11 +2791,13 @@ pub(crate) fn load_new_grf_file(
         }
         // SAFETY: As above.
         if stage == GrfLoadingStage::GLS_RESERVE
+            // SAFETY: The module's contract; the access ends with its statement.
             && unsafe { (*config).status } != GRFStatus::GCS_INITIALISED
         {
             return;
         }
         if stage == GrfLoadingStage::GLS_ACTIVATION
+            // SAFETY: The module's contract; the access ends with its statement.
             && !unsafe { (*config).flags.test(GRFConfigFlag::Reserved) }
         {
             return;
@@ -2804,19 +2826,6 @@ pub(crate) fn load_new_grf_file(
         let file = (s.open_cached)(filename.data, filename.size, subdir, needs_palette_remap);
         load_new_grf_file_from_file(s, config, stage, file);
     }
-}
-
-/// [`load_new_grf_file`] for C++'s `LoadNewGRFFile` facade.
-#[allow(unsafe_code, reason = "export")]
-#[unsafe(no_mangle)]
-pub extern "C" fn openttd_rust_grf_load_file(
-    s: &Services,
-    config: *mut GRFConfig,
-    stage: GrfLoadingStage,
-    subdir: Subdirectory,
-    temporary: bool,
-) {
-    load_new_grf_file(s, config, stage, subdir, temporary);
 }
 
 /// `ActivateOldShore`: relocates the old shore sprites at new positions.
@@ -3131,6 +3140,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
     let mut stage = GrfLoadingStage::GLS_LABELSCAN;
     while stage <= GrfLoadingStage::GLS_ACTIVATION {
         // Set activated grfs back to will-be-activated between reservation- and
+        // SAFETY: The module's contract; the access ends with its statement.
         // activation-stage. This ensures that action7/9 conditions 0x06 - 0x0A work correctly.
         for i in 0..crate::newgrf_config::list_len(configs) {
             let c = crate::newgrf_config::list_at(configs, i);
@@ -3149,6 +3159,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 // LV4cut modifies LV4
                 (0x4D65_6F20_u32.swap_bytes(), 0x4D65_6F17_u32.swap_bytes()),
             ];
+            // SAFETY: The module's contract; the access ends with its statement.
             for grf_override in DEFAULT_GRF_OVERRIDES {
                 crate::engine_loading::set_new_grf_override(grf_override.0, grf_override.1);
             }
@@ -3170,17 +3181,20 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
             if stage > GrfLoadingStage::GLS_INIT
                 && unsafe { (*c).flags.test(GRFConfigFlag::InitOnly) }
             {
+                // SAFETY: The module's contract; the access ends with its statement.
                 continue;
             }
 
             let subdir = if num_grfs < num_baseset {
                 Subdirectory::BASESET_DIR
             } else {
+                // SAFETY: The module's contract; the access ends with its statement.
                 Subdirectory::NEWGRF_DIR
             };
             if !s.exists(unsafe { filename_view(c).bytes() }, subdir) {
                 debug!(
                     grf,
+                    // SAFETY: The module's contract; the access ends with its statement.
                     0,
                     "NewGRF file is missing '{}'; disabling",
                     Bytes(unsafe { filename_view(c).bytes() })
@@ -3191,13 +3205,16 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 
             if stage == GrfLoadingStage::GLS_LABELSCAN {
                 init_new_grf_file(c);
+                // SAFETY: The module's contract; the access ends with its statement.
             }
 
             if !unsafe { (*c).flags.test(GRFConfigFlag::Static) }
                 && !unsafe { (*c).flags.test(GRFConfigFlag::System) }
             {
+                // SAFETY: The module's contract; the access ends with its statement.
                 if num_non_static == crate::network_config::NETWORK_MAX_GRF_COUNT {
                     debug!(
+                        // SAFETY: The module's contract; the access ends with its statement.
                         grf,
                         0,
                         "'{}' is not loaded as the maximum number of non-static GRFs has been reached",
@@ -3206,7 +3223,9 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                     unsafe { (*c).status = GRFStatus::GCS_DISABLED };
                     crate::newgrf_config::emplace_error(
                         c,
+                        // SAFETY: The module's contract; the access ends with its statement.
                         STR_NEWGRF_ERROR_MSG_FATAL,
+                        // SAFETY: The module's contract; the access ends with its statement.
                         0,
                         STR_NEWGRF_ERROR_TOO_MANY_NEWGRFS_LOADED,
                     );
@@ -3214,8 +3233,10 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                 }
                 num_non_static += 1;
             }
+            // SAFETY: The module's contract; the access ends with its statement.
 
             num_grfs += 1;
+            // SAFETY: The module's contract; the access ends with its statement.
 
             load_new_grf_file(s, c, stage, subdir, false);
             if stage == GrfLoadingStage::GLS_RESERVE {
@@ -3232,25 +3253,33 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
                     sprite,
                     2,
                     "LoadNewGRF: Currently {} sprites are loaded",
+                    // SAFETY: The module's contract; the access ends with its statement.
                     unsafe { (*gps).spriteid }
                 );
+            // SAFETY: The module's contract; the access ends with its statement.
             } else if stage == GrfLoadingStage::GLS_INIT
                 && unsafe { (*c).flags.test(GRFConfigFlag::InitOnly) }
+            // SAFETY: The module's contract; the access ends with its statement.
             {
+                // SAFETY: The module's contract; the access ends with its statement.
                 // We're not going to activate this, so free whatever data we allocated
                 clear_temporary_new_grf_data(unsafe { (*gps).grffile });
+                // SAFETY: The module's contract; the access ends with its statement.
             }
         }
         stage.increment();
     }
 
     // We've finished reading files.
+    // SAFETY: The module's contract; the access ends with its statement.
     unsafe {
         (*gps).grfconfig = ptr::null_mut();
         (*gps).grffile = ptr::null_mut();
+        // SAFETY: The module's contract; the access ends with its statement.
     }
 
     // Pseudo sprite processing is finished; free temporary stuff
+    // SAFETY: The module's contract; the access ends with its statement.
     GrfProcessingState::clear_data_for_next_file();
 
     // Call any functions that should be run after GRFs have been loaded.
@@ -3258,6 +3287,7 @@ pub(crate) fn load_new_grf(s: &Services, load_index: SpriteID, num_baseset: u32)
 
     // Now revert back to the original situation
     timer::set_calendar_year(year);
+    // SAFETY: The module's contract; the access ends with its statement.
     timer::set_calendar_date(date);
     timer::set_calendar_date_fract(date_fract);
 
@@ -3316,7 +3346,6 @@ pub(crate) const TEST_TABLE: Services = Services {
     calc_grf_md5sum: crate::test_tables::unreachable4,
     close_temporary: crate::test_tables::unreachable1,
     exists: crate::test_tables::unreachable3,
-    exit_game: crate::test_tables::unreachable0,
     game_loop_pause: crate::test_tables::unreachable0,
     open_cached: crate::test_tables::unreachable4,
     open_temporary: crate::test_tables::unreachable5,

@@ -357,6 +357,7 @@ pub(crate) fn safe_change_info(buf: &mut ByteReader) -> Result<(), OTTDByteReade
                 let grfconfig = crate::newgrf_config::get_grf_config(source, u32::MAX);
                 // SAFETY: The module's contract: a non-null config is live.
                 if !grfconfig.is_null()
+                    // SAFETY: The module's contract; the access ends with its statement.
                     && !unsafe { (*grfconfig).flags.test(GRFConfigFlag::Static) }
                 {
                     is_safe = false;

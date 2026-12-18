@@ -164,7 +164,7 @@ public:
 bool GRFFileScanner::AddFile(const std::string &filename, size_t basepath_length, const std::string &)
 {
 	std::string_view name = std::string_view{filename}.substr(basepath_length);
-	return openttd_rust_grf_scanner_add_file(&GetRustGrfLoadingServices(), {reinterpret_cast<const uint8_t *>(name.data()), name.size()}, &this->num_scanned) != 0;
+	return openttd_rust_grf_scanner_add_file(&GetRustGrfLoadingServices(), {reinterpret_cast<const uint8_t *>(name.data()), name.size()}, &this->num_scanned, _exit_game) != 0;
 }
 
 /**
