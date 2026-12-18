@@ -355,10 +355,6 @@ pub(super) fn sl_object(
 }
 
 #[cfg(test)]
-#[expect(
-    unsafe_code,
-    reason = "the tests' strings, which the test codec serializes"
-)]
 mod tests {
     use super::super::chunks::RustChunkHandler;
     use super::super::descriptor::{SaveLoad, sleg_condsstr};
@@ -430,6 +426,7 @@ mod tests {
         .status
     }
 
+    #[expect(unsafe_code, reason = "the test codec serializes the probe's statics")]
     extern "C" fn record_replay(
         input: *const u8,
         length: usize,
@@ -444,6 +441,7 @@ mod tests {
 
     /// A saved string is its gamma length and its bytes, and loads back unchanged.
     #[test]
+    #[expect(unsafe_code, reason = "the test codec serializes the probe's statics")]
     fn rust_string_saves_and_loads() {
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         // SAFETY: The test codec's lock serializes the probe's string.
