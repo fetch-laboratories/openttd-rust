@@ -705,7 +705,7 @@ mod tests {
 
     /// Install the recording registry, then run `body` over `bytes` for one property of type
     /// 1 at file ID 0, returning the result, the stores and whether every byte was read.
-    #[allow(unsafe_code, reason = "the test's reader and file")]
+    #[expect(unsafe_code, reason = "the test's reader and file")]
     fn run(
         version: u8,
         bytes: &[u8],

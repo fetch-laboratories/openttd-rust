@@ -42,7 +42,7 @@ impl Label for crate::road_type::RoadTypeLabel {
 ///
 /// `file` is `_cur_gps.grffile`, `gettable` the function to get storage for the translation
 /// table and `engine_loading` the table of the GRF overrides.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "edits of the live files' tables, each ending before the next call"
 )]

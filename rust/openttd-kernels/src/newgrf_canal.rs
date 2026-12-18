@@ -41,7 +41,7 @@ const EMPTY: WaterFeature = WaterFeature {
 static WATER_FEATURE: GameState<[WaterFeature; CF_END]> = GameState::new([EMPTY; CF_END]);
 
 /// The storage C++ aliases as `_water_feature`.
-#[allow(unsafe_code, reason = "exports the storage under its C name")]
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_water_feature() -> *mut WaterFeature {
     WATER_FEATURE.get().cast()
@@ -68,7 +68,7 @@ pub(crate) fn water_feature(feature: CanalFeature) -> WaterFeatureRef {
     }
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "stores to the process-wide array's live element"
 )]
@@ -85,14 +85,14 @@ impl WaterFeatureRef {
 }
 
 /// `_water_feature.fill({})`: reset canal sprite groups and flags.
-#[allow(unsafe_code, reason = "a store of the process-wide array")]
+#[expect(unsafe_code, reason = "a store of the process-wide array")]
 pub(crate) fn reset_water_features() {
     // SAFETY: The game-state mutex is held; the store forms no reference.
     unsafe { WATER_FEATURE.get().write([EMPTY; CF_END]) };
 }
 
 /// `FinaliseCanals`: set to use the correct action0 properties for each canal feature.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "loads and stores of the process-wide array's members"
 )]

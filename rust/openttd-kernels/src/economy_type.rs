@@ -346,7 +346,7 @@ pub const MIN_PRICE_MODIFIER: i32 = -8;
 /// See `MIN_PRICE_MODIFIER`.
 pub const MAX_PRICE_MODIFIER: i32 = 16;
 /// `INVALID_PRICE_MODIFIER`.
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     reason = "`static const int INVALID_PRICE_MODIFIER = MIN_PRICE_MODIFIER - 1` (economy_type.h), stored and compared as the `int8_t` of `PriceMultipliers`"
 )]

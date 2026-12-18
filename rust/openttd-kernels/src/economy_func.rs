@@ -124,7 +124,7 @@ pub(crate) mod tests {
 
     /// `get_price` with a file whose every multiplier is -3; the handle stays inside this
     /// call.
-    #[allow(unsafe_code)] // A live record the test owns.
+    #[expect(unsafe_code, reason = "a live record the test owns")]
     fn get_price_with_file(index: Price, cost_factor: u32, shift: i32) -> i64 {
         let mut record = crate::newgrf::GRFFile::new();
         record.price_base_multipliers.fill(-3);

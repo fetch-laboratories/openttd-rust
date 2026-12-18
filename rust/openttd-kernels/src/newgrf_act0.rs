@@ -634,7 +634,7 @@ mod tests {
     /// out-of-range index. A read that fails part way leaves the badges it read marked, and
     /// each case leaves the bytes the original leaves.
     #[test]
-    #[allow(unsafe_code, reason = "readers over local arrays and the test's file")]
+    #[expect(unsafe_code, reason = "readers over local arrays and the test's file")]
     fn badge_lists_read_and_skip_as_the_original() {
         let shared: &'static Shared = Box::leak(Box::new(Shared {
             mark_badge_seen,

@@ -394,7 +394,7 @@ crate::abi::shared_records! {
     /// `GRFLoadedFeatures`.
     "GRFLoadedFeatures" ["newgrf_file"] => pub struct GRFLoadedFeatures {
         /// Set if any vehicle is loaded which uses 2cc (two company colours).
-        #[allow(non_snake_case, reason = "the member `has_2CC` of GRFLoadedFeatures (newgrf.h)")]
+        #[expect(non_snake_case, reason = "the member `has_2CC` of GRFLoadedFeatures (newgrf.h)")]
         pub has_2CC: bool,
         /// Bitmask of `LiveryScheme` used by the defined engines.
         pub used_liveries: u64,
@@ -491,7 +491,7 @@ impl Default for GRFFile {
 static GRF_FILES: GameState<Vec<GRFFile>> = GameState::new(Vec::new());
 
 /// The base and length of `_grf_files`.
-#[allow(unsafe_code, reason = "reads the serialized vector's base and length")]
+#[expect(unsafe_code, reason = "reads the serialized vector's base and length")]
 fn grf_files() -> (*mut GRFFile, usize) {
     // SAFETY: The game-state mutex is held; the borrow ends with this statement.
     let files = unsafe { &mut *GRF_FILES.get() };
@@ -509,7 +509,7 @@ pub(crate) fn grf_file_at(index: usize) -> *mut GRFFile {
 }
 
 /// `GetFileByGRFID`: obtain a `NewGRF` file by its grfID, or null.
-#[allow(unsafe_code, reason = "a load of each live file's grfid")]
+#[expect(unsafe_code, reason = "a load of each live file's grfid")]
 pub(crate) fn get_file_by_grfid(grfid: u32) -> *mut GRFFile {
     let (files, len) = grf_files();
     for index in 0..len {
@@ -524,7 +524,7 @@ pub(crate) fn get_file_by_grfid(grfid: u32) -> *mut GRFFile {
 /// `LanguageMap::GetLanguageMap`: get the language map associated with a given `NewGRF` and
 /// language, or null. The map is live until the loader next resets or adds to its file's
 /// `language_map`.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a borrow of a live file's language map for one lookup"
 )]
@@ -545,7 +545,7 @@ pub(crate) fn get_language_map(grfid: u32, language_id: u8) -> *const LanguageMa
 }
 
 /// `GetFileByFilename`: obtain a `NewGRF` file by its filename, or null.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a borrow of each live file's name for one comparison"
 )]
@@ -563,7 +563,7 @@ pub(crate) fn get_file_by_filename(filename: &[u8]) -> *mut GRFFile {
 }
 
 /// `_grf_files.emplace_back(file)`, within the reserved capacity, and the new file's address.
-#[allow(unsafe_code, reason = "the serialized vector")]
+#[expect(unsafe_code, reason = "the serialized vector")]
 pub(crate) fn grf_files_emplace_back(file: GRFFile) -> *mut GRFFile {
     // SAFETY: The game-state mutex is held, and the borrow ends with this body, which makes no
     // call.
@@ -576,7 +576,7 @@ pub(crate) fn grf_files_emplace_back(file: GRFFile) -> *mut GRFFile {
 
 /// `_grf_files.size() < _grf_files.capacity()`: whether a file can be added without moving the
 /// others.
-#[allow(unsafe_code, reason = "the serialized vector")]
+#[expect(unsafe_code, reason = "the serialized vector")]
 pub(crate) fn grf_files_have_room() -> bool {
     // SAFETY: As `grf_files`.
     let files = unsafe { &*GRF_FILES.get() };
@@ -584,7 +584,7 @@ pub(crate) fn grf_files_have_room() -> bool {
 }
 
 /// `_grf_files.reserve(size)`.
-#[allow(unsafe_code, reason = "the serialized vector")]
+#[expect(unsafe_code, reason = "the serialized vector")]
 pub(crate) fn grf_files_reserve(size: usize) {
     // SAFETY: As `grf_files`.
     let files = unsafe { &mut *GRF_FILES.get() };
@@ -593,7 +593,7 @@ pub(crate) fn grf_files_reserve(size: usize) {
 
 /// `_grf_files.clear()`: each file's `std::unique_ptr` specs are deleted through the shared
 /// table before the files are dropped.
-#[allow(unsafe_code, reason = "the serialized vector")]
+#[expect(unsafe_code, reason = "the serialized vector")]
 pub(crate) fn grf_files_clear(shared: &Shared) {
     let (files, len) = grf_files();
     for index in 0..len {
@@ -611,7 +611,7 @@ pub(crate) fn grf_files_clear(shared: &Shared) {
 }
 
 /// `GetAllGRFFiles` for C++, valid until the loader next resets or adds a file.
-#[allow(unsafe_code, reason = "export")]
+#[expect(unsafe_code, reason = "export")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_grf_files() -> GRFFiles {
     let (data, size) = grf_files();
@@ -627,7 +627,7 @@ static LOADED_NEWGRF_FEATURES: GameState<GRFLoadedFeatures> = GameState::new(GRF
 });
 
 /// The storage C++ aliases as `_loaded_newgrf_features`.
-#[allow(unsafe_code, reason = "exports the storage under its C name")]
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_loaded_newgrf_features() -> *mut GRFLoadedFeatures {
     LOADED_NEWGRF_FEATURES.get()
@@ -637,70 +637,70 @@ pub extern "C" fn openttd_rust_loaded_newgrf_features() -> *mut GRFLoadedFeature
 static MISC_GRF_FEATURES: GameState<GrfMiscBits> = GameState::new(GrfMiscBits(0));
 
 /// The storage C++ aliases as `_misc_grf_features`.
-#[allow(unsafe_code, reason = "exports the storage under its C name")]
+#[expect(unsafe_code, reason = "exports the storage under its C name")]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_misc_grf_features() -> *mut GrfMiscBits {
     MISC_GRF_FEATURES.get()
 }
 
 /// `_misc_grf_features`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn misc_grf_features() -> GrfMiscBits {
     // SAFETY: The game-state mutex is held.
     unsafe { MISC_GRF_FEATURES.get().read() }
 }
 
 /// `_misc_grf_features = bits`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_misc_grf_features(bits: GrfMiscBits) {
     // SAFETY: The game-state mutex is held.
     unsafe { MISC_GRF_FEATURES.get().write(bits) }
 }
 
 /// `_loaded_newgrf_features.has_2CC`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn has_2cc() -> bool {
     crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), has_2CC)
 }
 
 /// `_loaded_newgrf_features.has_2CC = value`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_has_2cc(value: bool) {
     crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), has_2CC, value);
 }
 
 /// `_loaded_newgrf_features.used_liveries`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn used_liveries() -> u64 {
     crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), used_liveries)
 }
 
 /// `_loaded_newgrf_features.used_liveries = value`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_used_liveries(value: u64) {
     crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), used_liveries, value);
 }
 
 /// `_loaded_newgrf_features.shore`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn shore() -> ShoreReplacement {
     crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), shore)
 }
 
 /// `_loaded_newgrf_features.shore = shore`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_shore(shore: ShoreReplacement) {
     crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), shore, shore);
 }
 
 /// `_loaded_newgrf_features.tram`; one field-sized load.
-#[allow(unsafe_code, reason = "a load of the serialized global")]
+#[expect(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn tram() -> TramReplacement {
     crate::raw_field::read_field!(LOADED_NEWGRF_FEATURES.get(), tram)
 }
 
 /// `_loaded_newgrf_features.tram = tram`; one field-sized store.
-#[allow(unsafe_code, reason = "a store of the serialized global")]
+#[expect(unsafe_code, reason = "a store of the serialized global")]
 pub(crate) fn set_tram(tram: TramReplacement) {
     crate::raw_field::write_field!(LOADED_NEWGRF_FEATURES.get(), tram, tram);
 }
@@ -743,7 +743,7 @@ macro_rules! member {
     };
 }
 
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the members of the live record the handle names, loaded, stored or borrowed in place"
 )]
@@ -1181,7 +1181,7 @@ macro_rules! spec_vector {
      $shrink:ident, $replace:ident, $delete:ident) => {
         spec_vector!($field, $spec, $name, $size, $resize, $get, $clear, $replace, $delete);
 
-        #[allow(
+        #[expect(
             unsafe_code,
             reason = "the spec vector of the live record the handle names, borrowed in place for one operation"
         )]
@@ -1194,7 +1194,7 @@ macro_rules! spec_vector {
     };
     ($field:ident, $spec:ty, $name:literal, $size:ident, $resize:ident, $get:ident, $clear:ident,
      $replace:ident, $delete:ident) => {
-        #[allow(
+        #[expect(
             unsafe_code,
             reason = "the spec vector of the live record the handle names, borrowed in place for one operation"
         )]
@@ -1384,7 +1384,7 @@ pub(crate) struct PriceBaseSpec {
 ///
 /// Source and target of an override may be one file (the third pass), so each member is
 /// loaded or stored through a handle and never borrowed across two of them.
-#[allow(unsafe_code, reason = "the handles of the loaded files")]
+#[expect(unsafe_code, reason = "the handles of the loaded files")]
 pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
     // SAFETY: Every index below `grf_files_size()` is a live file, and the loader adds or
     // removes none while this runs.
@@ -1883,7 +1883,7 @@ pub(crate) mod testing {
     }
 
     /// Install `files` as `_grf_files`, with room for `capacity` files in all.
-    #[allow(unsafe_code, reason = "the serialized test vector")]
+    #[expect(unsafe_code, reason = "the serialized test vector")]
     pub(crate) fn install(files: Vec<GRFFile>, capacity: usize) -> Files {
         let lock = LOCK
             .lock()
@@ -1900,7 +1900,7 @@ pub(crate) mod testing {
     }
 
     impl Drop for Files {
-        #[allow(unsafe_code, reason = "the serialized test vector")]
+        #[expect(unsafe_code, reason = "the serialized test vector")]
         fn drop(&mut self) {
             // SAFETY: As `install`; the test's files hold no spec.
             drop(std::mem::replace(
@@ -1928,7 +1928,7 @@ mod tests {
     /// `newgrf/newgrf_act0_globalvar.cpp`'s variable `0x1E` asserts that the stored bits lack
     /// `TrainWidth32Pixels` and then sets it only for a file of the full width, 32.
     #[test]
-    #[allow(unsafe_code)] // A live record the test owns.
+    #[expect(unsafe_code, reason = "a live record the test owns")]
     fn misc_grf_features_assert_the_local_bit_and_add_the_file_width() {
         if crate::services_assert::isolate_test_check(
             "newgrf::tests::misc_grf_features_assert_the_local_bit_and_add_the_file_width",

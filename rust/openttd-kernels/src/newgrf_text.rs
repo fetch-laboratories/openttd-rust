@@ -54,7 +54,7 @@ impl Services {
 
 /// `LanguageMap::GetLanguageMap(grfid, language_id)`, borrowed for one translation: the
 /// translator neither loads nor changes a file.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "a live file's language map, which no translation changes"
 )]

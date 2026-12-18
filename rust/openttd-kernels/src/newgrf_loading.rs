@@ -723,7 +723,7 @@ crate::abi::shared_records! {
 
 /// `InitNewGRFFile`: prepare loading a `NewGRF` file with its config, which names it and gives
 /// its grfID and parameters.
-#[allow(
+#[expect(
     unsafe_code,
     reason = "the config's live name and parameters, and the loader's static (the module's contract)"
 )]
@@ -756,7 +756,7 @@ fn init_new_grf_file(s: &Services, config: *const GRFConfig) {
 ///
 /// File by file, every eligible spec is published in index order, then all of the file's specs
 /// are deleted, published or not, and the vector's storage released.
-#[allow(unsafe_code, reason = "the handles of the loaded files")]
+#[expect(unsafe_code, reason = "the handles of the loaded files")]
 fn finalise_objects_array(s: &Services) {
     for index in 0..crate::newgrf::grf_files_size() {
         // SAFETY: A loaded file is live while the loader runs, and none is added or removed
