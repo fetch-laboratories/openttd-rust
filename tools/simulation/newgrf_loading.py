@@ -786,12 +786,13 @@ TRAINS = change(0x00, 0, 1, [])
 @dataclass(frozen=True)
 class PriceFile:
     """A FinalisePriceBaseMultipliers fixture: its name, GRFID, GRF version, whether it uses
-    trains, the GRFID it overrides and its (price, multiplier) settings."""
+    trains or road vehicles, the GRFID it overrides and its (price, multiplier) settings."""
 
     name: str
     grfid: bytes
     version: int = 8
     trains: bool = True
+    road: bool = False
     target: bytes | None = None
     settings: tuple[tuple[int, int], ...] = ()
     objects: bool = False
@@ -806,8 +807,15 @@ TRAIN, WAGON, STEAM = (
 # #1192's PR 3 plan):
 PRICE_FILES = (
     # 1: a target, then a later source that overrides it; one price only in the source, one
-    # only in the target, one in both.
-    PriceFile("price-1-target", b"PT11", settings=((WAGON, 2), (STEAM, 4))),
+    # only in the target, one in both. The target uses road vehicles, not trains: both files
+    # gain the union of their vehicle features.
+    PriceFile(
+        "price-1-target",
+        b"PT11",
+        trains=False,
+        road=True,
+        settings=((WAGON, 2), (STEAM, 4)),
+    ),
     PriceFile(
         "price-1-source", b"PS11", target=b"PT11", settings=((TRAIN, 3), (STEAM, 1))
     ),
@@ -868,6 +876,8 @@ def price_fixtures(folder: Path, version: int) -> None:
             actions.append(change(0x08, 0, 1, [(0x11, fixture.grfid + fixture.target)]))
         if fixture.trains:
             actions.append(TRAINS)
+        if fixture.road:
+            actions.append(change(0x01, 0, 1, []))
         if fixture.objects:
             actions.append(change(0x0F, 0, 1, []))
         actions += prices(*fixture.settings)

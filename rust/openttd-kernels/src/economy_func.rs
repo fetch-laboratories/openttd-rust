@@ -122,12 +122,13 @@ pub(crate) mod tests {
     use super::*;
     use crate::test_tables::SHARED;
 
-    /// `get_price` with a file whose every multiplier is -3; the handle stays inside this
-    /// call.
+    /// `get_price` with a file whose `PR_BUILD_OBJECT` multiplier is -3 and every other 5; the
+    /// handle stays inside this call.
     #[expect(unsafe_code, reason = "a live record the test owns")]
     fn get_price_with_file(index: Price, cost_factor: u32, shift: i32) -> i64 {
         let mut record = crate::newgrf::GRFFile::new();
-        record.price_base_multipliers.fill(-3);
+        record.price_base_multipliers.fill(5);
+        record.price_base_multipliers[usize::from(Price::PR_BUILD_OBJECT.to_underlying())] = -3;
         // SAFETY: `record` is live for the call, and only the handle reaches it.
         let file = unsafe { GRFFileRef::of(&SHARED, &raw const record) };
         get_price(&SHARED, index, cost_factor, Some(file), shift)

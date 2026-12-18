@@ -743,8 +743,9 @@ fn init_new_grf_file(s: &Services, config: *const GRFConfig) {
     let filename = unsafe { filename_view(s, config).bytes() }.to_vec();
     let grfid = (s.grfid)(config);
     let params = (s.param)(config);
-    // SAFETY: The span borrows the config's live parameters until the record copies them.
-    let params = unsafe { std::slice::from_raw_parts(params.data, params.len) };
+    // SAFETY: The span borrows the config's live parameters until the record copies them; an
+    // empty `std::vector`'s data may be null.
+    let params = unsafe { crate::game_state::ffi_slice(params.data, params.len) };
     let file = GRFFile::from_config(&filename, grfid, params);
     // SAFETY: The module's contract.
     unsafe { (*cur_gps()).grffile = crate::newgrf::grf_files_emplace_back(file) };

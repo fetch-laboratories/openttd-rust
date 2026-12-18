@@ -1386,23 +1386,37 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
     // SAFETY: Every index below `grf_files_size()` is a live file, and the loader adds or
     // removes none while this runs.
     let file = |index: usize| unsafe { GRFFileRef::of(shared, grf_file_at(index)) };
-    let num_grfs = grf_files_size();
+    // `int num_grfs = (uint)_grf_files.size();`
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        reason = "`int num_grfs = (uint)_grf_files.size()` (newgrf.cpp FinalisePriceBaseMultipliers)"
+    )]
+    let num_grfs = grf_files_size() as u32 as i32;
+    let at = |i: i32| file(i.cast_unsigned() as usize);
 
     // Evaluate grf overrides
-    let grf_overrides: Vec<Option<usize>> = (0..num_grfs)
-        .map(|i| {
-            let override_grfid = crate::engine_loading::find_grf_id_override(file(i).grfid())?;
-            (0..num_grfs).find(|&dest| file(dest).grfid() == override_grfid)
-        })
-        .collect();
+    let mut grf_overrides: Vec<i32> = vec![-1; num_grfs.max(0).cast_unsigned() as usize];
+    for i in 0..num_grfs {
+        let Some(override_grfid) = crate::engine_loading::find_grf_id_override(at(i).grfid())
+        else {
+            continue;
+        };
+        let Some(dest) = (0..num_grfs).find(|&dest| at(dest).grfid() == override_grfid) else {
+            continue;
+        };
+        let slot = i.cast_unsigned() as usize;
+        grf_overrides[slot] = dest;
+        native_assert!(grf_overrides[slot] >= 0);
+    }
+    let target = |i: i32| grf_overrides[i.cast_unsigned() as usize];
 
     // Override features and price base multipliers of earlier loaded grfs
-    for (i, &target) in grf_overrides.iter().enumerate() {
-        let Some(target) = target else { continue };
-        if target >= i {
+    for i in 0..num_grfs {
+        if target(i) < 0 || target(i) >= i {
             continue;
         }
-        let (source, dest) = (file(i), file(target));
+        let (source, dest) = (at(i), at(target(i)));
         let features = join_override_features(source, dest);
         for p in prices() {
             // No price defined -> nothing to do
@@ -1425,12 +1439,11 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
 
     // Propagate features and price base multipliers of afterwards loaded grfs, if none is
     // present yet
-    for (i, &target) in grf_overrides.iter().enumerate().rev() {
-        let Some(target) = target else { continue };
-        if target <= i {
+    for i in (0..num_grfs).rev() {
+        if target(i) < 0 || target(i) <= i {
             continue;
         }
-        let (source, dest) = (file(i), file(target));
+        let (source, dest) = (at(i), at(target(i)));
         let features = join_override_features(source, dest);
         for p in prices() {
             // Already a price defined -> nothing to do
@@ -1453,9 +1466,11 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
 
     // The 'master grf' now have the correct multipliers. Assign them to the 'addon grfs' to
     // make everything consistent.
-    for (i, &target) in grf_overrides.iter().enumerate() {
-        let Some(target) = target else { continue };
-        let (source, dest) = (file(i), file(target));
+    for i in 0..num_grfs {
+        if target(i) < 0 {
+            continue;
+        }
+        let (source, dest) = (at(i), at(target(i)));
         let features = join_override_features(source, dest);
         for p in prices() {
             if !features.test(price_base_spec(p).grf_feature) {
@@ -1476,12 +1491,12 @@ pub(crate) fn finalise_price_base_multipliers(shared: &Shared) {
     }
 
     // Apply fallback prices for grf version < 8
-    for i in 0..num_grfs {
+    for i in 0..grf_files_size() {
         apply_fallback_prices(file(i));
     }
 
     // Decide local/global scope of price base multipliers
-    for i in 0..num_grfs {
+    for i in 0..grf_files_size() {
         decide_price_scope(file(i));
     }
 }
