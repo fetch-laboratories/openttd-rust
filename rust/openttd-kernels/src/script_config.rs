@@ -49,7 +49,7 @@ impl ScriptConfigFlag {
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScriptSettingSource(u8);
-crate::strong_typedef_type::impl_base!(ScriptSettingSource, u8; from_base);
+crate::strong_typedef_type::impl_base!(ScriptSettingSource, u8; from_base, #[cfg(test)] base);
 impl ScriptSettingSource {
     /// Get the Script config from the current game mode.
     pub const SSS_DEFAULT: Self = Self(0);
@@ -158,6 +158,7 @@ impl ScriptConfigItem {
 /// A native `ScriptInstance::ScriptData` (`script_instance.hpp`), the list of a script's saved
 /// data, which Rust holds and hands back without reading; opaque.
 #[repr(C)]
+#[derive(Debug)]
 pub struct OpenTTDScriptData {
     _private: [u8; 0],
 }
@@ -457,9 +458,9 @@ impl ScriptConfig {
             // An `i32` in decimal is at most 11 bytes.
             let mut digits = [0_u8; 11];
             let mut free = &mut digits[..];
-            let written = write!(free, "{}", item.value).is_ok();
+            // Every `i32` fits, so the write cannot fail.
+            let _ = write!(free, "{}", item.value);
             let length = 11 - free.len();
-            native_assert!(written);
             append(&digits[..length]);
         }
     }
@@ -535,20 +536,21 @@ impl Slot {
 /// The settings-slot part of `AI::ResetConfig` and `Game::ResetConfig`: check whether the
 /// configuration can reload its script inside the slot. If not, remove the script from the
 /// slot (which, for an AI, will assign a random new AI on reload). `force_exact_match` is
-/// set for the current game and not for the new game.
+/// set for the current game and not for the new game. Returns how the slot was left and,
+/// when the script was found, the info it is linked to now (`GetInfo()`), else null.
 #[expect(unsafe_code, reason = "changes a slot's live record")]
-pub(crate) fn reset_slot(slot: &Slot, force_exact_match: bool) -> ScriptConfigReset {
+pub(crate) fn reset_slot(slot: &Slot, force_exact_match: bool) -> (ScriptConfigReset, *mut Info) {
     let config = slot.get();
     // SAFETY: A non-null slot holds a live record, which nothing else borrows during the
     // entry.
     let Some(config) = (unsafe { config.as_mut() }) else {
-        return ScriptConfigReset::NO_SCRIPT;
+        return (ScriptConfigReset::NO_SCRIPT, std::ptr::null_mut());
     };
     if !config.has_script() {
-        return ScriptConfigReset::NO_SCRIPT;
+        return (ScriptConfigReset::NO_SCRIPT, std::ptr::null_mut());
     }
     if config.reset_info(force_exact_match) {
-        return ScriptConfigReset::FOUND;
+        return (ScriptConfigReset::FOUND, config.info);
     }
     if config.kind == ScriptInfoKind::GAME_INFO {
         debug!(
@@ -566,7 +568,7 @@ pub(crate) fn reset_slot(slot: &Slot, force_exact_match: bool) -> ScriptConfigRe
         );
     }
     config.change(None, -1, false);
-    ScriptConfigReset::LOST
+    (ScriptConfigReset::LOST, std::ptr::null_mut())
 }
 
 /// [`ScriptConfig::change`] for `ScriptConfig::Change`; without `has_name` the name is
@@ -780,7 +782,12 @@ pub(crate) mod tests {
 
     /// The `Settings` script of `tools/script-discovery-ai`: a ranged setting, a medium-valued
     /// one, a boolean flag and one with a long name.
-    fn settings_script(n: usize, kind: ScriptInfoKind, name: &[u8], version: i32) -> *mut Info {
+    pub(crate) fn settings_script(
+        n: usize,
+        kind: ScriptInfoKind,
+        name: &[u8],
+        version: i32,
+    ) -> *mut Info {
         info(
             n,
             kind,
@@ -1070,19 +1077,22 @@ pub(crate) mod tests {
         let game = registry(ScriptInfoKind::GAME_INFO, &[story]);
         crate::debug::tests::take();
 
-        assert_eq!(reset_slot(&Slot::EMPTY, true), ScriptConfigReset::NO_SCRIPT);
+        assert_eq!(
+            reset_slot(&Slot::EMPTY, true).0,
+            ScriptConfigReset::NO_SCRIPT
+        );
         let mut slot = Slot::EMPTY;
         slot.get_or_create(ScriptInfoKind::AI_INFO);
-        assert_eq!(reset_slot(&slot, true), ScriptConfigReset::NO_SCRIPT);
+        assert_eq!(reset_slot(&slot, true).0, ScriptConfigReset::NO_SCRIPT);
 
         // SAFETY: The slot's live record; each borrow ends before the next entry.
         let config = || unsafe { &mut *slot.get() };
         config().change(Some(b"Here".to_vec()), 1, true);
         config().set_setting(b"medium", 9);
         assert_eq!(config().info, old);
-        assert_eq!(reset_slot(&slot, true), ScriptConfigReset::FOUND);
+        assert_eq!(reset_slot(&slot, true).0, ScriptConfigReset::FOUND);
         assert_eq!(config().info, old, "forced: the exact version");
-        assert_eq!(reset_slot(&slot, false), ScriptConfigReset::FOUND);
+        assert_eq!(reset_slot(&slot, false).0, ScriptConfigReset::FOUND);
         assert_eq!(config().info, new, "not forced: the latest version");
         assert_eq!(config().version, 1, "ResetInfo keeps the version");
         assert_eq!(values(config()), [(b"medium".to_vec(), 9)]);
@@ -1091,7 +1101,7 @@ pub(crate) mod tests {
         config().name = NativeVec::from_vec(b"Gone".to_vec());
         config().info = gone;
         config().version = 3;
-        assert_eq!(reset_slot(&slot, true), ScriptConfigReset::LOST);
+        assert_eq!(reset_slot(&slot, true).0, ScriptConfigReset::LOST);
         assert!(config().info.is_null());
         assert_eq!(config().version, -1);
         assert!(config().settings.is_empty());
@@ -1104,7 +1114,7 @@ pub(crate) mod tests {
         game_config.change(Some(b"Story".to_vec()), -1, false);
         assert_eq!(game_config.info, story);
         game_config.name = NativeVec::from_vec(b"Lost".to_vec());
-        assert_eq!(reset_slot(&game_slot, false), ScriptConfigReset::LOST);
+        assert_eq!(reset_slot(&game_slot, false).0, ScriptConfigReset::LOST);
         let script = |text: &str| ("script".to_owned(), 0, text.as_bytes().to_vec());
         assert_eq!(
             crate::debug::tests::take(),

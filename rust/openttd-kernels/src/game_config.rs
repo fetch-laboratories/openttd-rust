@@ -90,11 +90,10 @@ pub unsafe extern "C" fn openttd_rust_game_config_reset_settings(
     // SAFETY: The module's contract; the borrow ends with the reset, which calls only the
     // scanner lookup, `Debug` and a load-data release.
     let slot = settings_slot(unsafe { configs() }, source);
-    let reset = reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME);
+    let (reset, info) = reset_slot(slot, source == ScriptSettingSource::SSS_FORCE_GAME);
     if reset == ScriptConfigReset::FOUND && !found.is_null() {
-        // SAFETY: A found slot holds a live record linked to a live info record; `found` is
-        // the caller's.
-        unsafe { *found = (*(*slot.get()).info).shell };
+        // SAFETY: A found slot links a live info record; `found` is the caller's.
+        unsafe { *found = (*info).shell };
     }
     reset.base()
 }
@@ -124,4 +123,60 @@ pub(crate) fn publish_newgame() {
 pub(crate) fn reset_game() {
     // SAFETY: As `openttd_rust_game_config_reset_all`.
     unsafe { configs() }.game.reset();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script_config::tests::{free, registry, settings_script, statics};
+
+    /// `Game::ResetConfig`'s slots after a rescan replaced the script's info record: both
+    /// slots link the new record, and the current game's reset hands it back for
+    /// `Game::info`; the new game's passes no output.
+    #[test]
+    #[expect(
+        unsafe_code,
+        reason = "reads the slots' live records and the test's info records"
+    )]
+    fn reset_settings_relinks_both_slots_to_the_rescanned_info() {
+        let _statics = statics();
+        openttd_rust_game_config_reset_all();
+        let old = settings_script(7, ScriptInfoKind::GAME_INFO, b"Story", 1);
+        let before = registry(ScriptInfoKind::GAME_INFO, &[old]);
+        for source in [
+            ScriptSettingSource::SSS_FORCE_NEWGAME,
+            ScriptSettingSource::SSS_FORCE_GAME,
+        ] {
+            // SAFETY: The slot's live record.
+            let config = unsafe { &mut *get_config(source) };
+            config.change(Some(b"Story".to_vec()), 1, true);
+            assert_eq!(config.info, old);
+        }
+        // The rescan frees the old records and registers new ones.
+        free(before, &[old]);
+        let new = settings_script(8, ScriptInfoKind::GAME_INFO, b"Story", 1);
+        let after = registry(ScriptInfoKind::GAME_INFO, &[new]);
+
+        let mut found: *mut ScriptInfo = std::ptr::null_mut();
+        let game = ScriptSettingSource::SSS_FORCE_GAME;
+        // SAFETY: `found` is writable.
+        let reset = unsafe { openttd_rust_game_config_reset_settings(game.base(), &raw mut found) };
+        assert_eq!(reset, ScriptConfigReset::FOUND.base());
+        // SAFETY: The test's live info record.
+        let shell = unsafe { (*new).shell };
+        assert_eq!(found, shell, "Game::info receives the new record's shell");
+        // SAFETY: The slot's live record.
+        assert_eq!(unsafe { (*get_config(game)).info }, new);
+        let newgame = ScriptSettingSource::SSS_FORCE_NEWGAME;
+        // SAFETY: A null `found`.
+        let reset = unsafe {
+            openttd_rust_game_config_reset_settings(newgame.base(), std::ptr::null_mut())
+        };
+        assert_eq!(reset, ScriptConfigReset::FOUND.base());
+        // SAFETY: The slot's live record.
+        assert_eq!(unsafe { (*get_config(newgame)).info }, new);
+
+        openttd_rust_game_config_reset_all();
+        free(after, &[new]);
+    }
 }

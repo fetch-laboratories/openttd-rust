@@ -145,8 +145,10 @@ RELOAD = Evidence(
         # Saved as 60 and 70 by version 2; version 3 clamps them as it loads them.
         "DISC reload ingame=50",
         "DISC reload fixed=40",
-        # `rescan_game` after the load found the running script in both slots: the stored
-        # value, and an in-game setting's default read through the info the rescan linked.
+        # `rescan_game` after the load found the running script in the current game's slot:
+        # the stored value, and an in-game setting's default read through the info the
+        # rescan linked there. The new game's slot and `Game::info` are held by the
+        # `game_config` Rust test.
         "DISC reloadgs level=7",
         "DISC reloadgs bonus=4",
     ),

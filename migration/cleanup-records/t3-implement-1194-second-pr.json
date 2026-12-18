@@ -603,5 +603,17 @@
     "reason": "The slots are process-wide boxed records because C++ views and the settings windows keep the record's address, as they kept the original's `unique_ptr` target (#1194's PR 2 plan, Decisions 1 and 2).",
     "retiring_owner": "The native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
     "retirement_condition": "When no native code holds a record pointer, so the slots become owned values of the game state."
+  },
+  {
+    "kind": "suppression",
+    "tool": "rust",
+    "before": 0,
+    "after": 1,
+    "site": "rust/openttd-kernels/src/game_config.rs | mod tests > fn reset_settings_relinks_both_slots_to_the_rescanned_info | expect unsafe_code",
+    "operation": "game_config::reset_settings_relinks_both_slots_to_the_rescanned_info",
+    "source_contract": "The configuration slots' contract (`script_config.rs`): each slot holds a boxed `ScriptConfig` record or null, the record's address lasts until the slot releases or replaces it, and every entry runs under the game-state mutex or at startup. The tests build records and registries by hand and free them themselves.",
+    "reason": "The test drives the bodies through the raw records and slots the production contract holds, and frees what it built.",
+    "retiring_owner": "With the production suppression the test covers: the native callers' owners: phase 4 (`settings.cpp`'s `IniFile` walks), phase 5 (the GUIs), #1194's PR 3 (`ai_core.cpp`, `game_core.cpp`) and #1201's third PR (`ai_sl.cpp`, `game_sl.cpp`)",
+    "retirement_condition": "When the records it builds are owned values with no raw pointer."
   }
 ]
