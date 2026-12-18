@@ -1044,6 +1044,18 @@
   "to": "rust/openttd-kernels/src/script_host.rs | fn insert_event | allow unsafe_code"
  },
  {
+  "kind": "suppression",
+  "tool": "rust",
+  "before": 0,
+  "after": 1,
+  "site": "rust/openttd-kernels/src/script_event.rs | fn services | expect unsafe_code",
+  "operation": "script_event::services",
+  "source_contract": "`script_event.rs`'s contract: the slot holds null or a native event table that lives for the process; C++ binds it at startup, and a probe rebinds it only under the game-state mutex.",
+  "reason": "`services` reads the rebindable process-wide slot of the native event table, so the CI probes can observe the candidate's event creation where the reference wraps AI::NewEvent and Game::NewEvent (#1194's PR 3 plan, Decision 6; the instance table's slot is the same).",
+  "retiring_owner": "Phase 6 (G6), with the native ScriptEvent classes",
+  "retirement_condition": "When the script events are Rust values and the table is gone."
+ },
+ {
   "kind": "growth",
   "counter": "callback_slots",
   "added": {
