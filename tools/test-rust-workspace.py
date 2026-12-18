@@ -2,10 +2,12 @@
 """Unit tests for tools/check-rust-workspace.py."""
 
 import importlib.util
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -133,10 +135,186 @@ class CheckRustWorkspaceTests(unittest.TestCase):
                 {
                     "Cargo.toml": BASE_WORKSPACE,
                     "rust/demo/Cargo.toml": BASE_MEMBER,
-                    "rust/demo/src/lib.rs": "// pub use inner::*;\npub fn f() { let _ = foo::bar(); }\n",
+                    "rust/demo/src/lib.rs": (
+                        "// pub use inner::*;\n"
+                        'const S: &str = "pub use inner::*;";\n'
+                        "pub fn f() { let _ = (S, foo::bar()); }\n"
+                    ),
                 },
             )
             self.assertEqual(MODULE.check_all(root), [])
+
+    def test_commented_dependency_and_obscured_glob_reexport_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(
+                root,
+                {
+                    "Cargo.toml": BASE_WORKSPACE,
+                    "rust/demo/Cargo.toml": BASE_MEMBER,
+                    "rust/demo/src/lib.rs": (
+                        "// foo::bar();\n"
+                        "mod inner { pub struct A; }\n"
+                        "pub /* comment */ (crate) use inner::*;\n"
+                    ),
+                },
+            )
+            errors = MODULE.check_all(root)
+            self.assertTrue(any("unused dependency 'foo'" in e for e in errors), errors)
+            self.assertTrue(
+                any("glob re-export is forbidden" in e for e in errors), errors
+            )
+
+    def test_additive_feature_sets_bounds_growth(self) -> None:
+        self.assertEqual(MODULE.additive_feature_sets([]), [])
+        self.assertEqual(MODULE.additive_feature_sets(["a"]), [(), ("a",)])
+        self.assertEqual(
+            MODULE.additive_feature_sets(["b", "a"]),
+            [(), ("a",), ("b",), ("a", "b")],
+        )
+        self.assertEqual(
+            MODULE.additive_feature_sets(["c", "a", "b"]),
+            [(), ("a",), ("b",), ("c",), ("a", "b", "c")],
+        )
+        self.assertEqual(
+            len(MODULE.additive_feature_sets(["d", "c", "b", "a"])),
+            6,
+        )
+
+    def test_effective_base_ref_respects_ci_and_preflight_env(self) -> None:
+        self.assertIsNone(MODULE.effective_base_ref(None, {}))
+        self.assertEqual(
+            MODULE.effective_base_ref(None, {MODULE.PREFLIGHT_BASE_ENV: "abc123"}),
+            "abc123",
+        )
+        self.assertIsNone(
+            MODULE.effective_base_ref(
+                None, {MODULE.PREFLIGHT_BASE_ENV: "abc123", "CI": "true"}
+            )
+        )
+        self.assertIsNone(
+            MODULE.effective_base_ref(
+                None, {MODULE.PREFLIGHT_BASE_ENV: "abc123", "GITHUB_ACTIONS": "true"}
+            )
+        )
+        self.assertEqual(
+            MODULE.effective_base_ref(
+                "explicit", {MODULE.PREFLIGHT_BASE_ENV: "abc123", "CI": "true"}
+            ),
+            "explicit",
+        )
+
+    def test_feature_powerset_skips_locally_unless_feature_surface_changes(
+        self,
+    ) -> None:
+        member_with_features = (
+            BASE_MEMBER + "\n[features]\nalpha = []\nbeta = []\ngamma = []\n"
+        )
+        expected_combos = [
+            (),
+            ("alpha",),
+            ("beta",),
+            ("gamma",),
+            ("alpha", "beta", "gamma"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_tree(
+                root,
+                {
+                    "Cargo.toml": BASE_WORKSPACE,
+                    "rust/demo/Cargo.toml": member_with_features,
+                    "rust/demo/build.rs": "fn main() {}\n",
+                    "rust/demo/src/lib.rs": "pub fn f() { let _ = foo::bar(); }\n",
+                },
+            )
+            env = MODULE.clean_git_env()
+            subprocess.run(["git", "init", "-q"], cwd=root, env=env, check=True)
+            subprocess.run(["git", "add", "-A"], cwd=root, env=env, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "commit",
+                    "-qm",
+                    "Add: base",
+                ],
+                cwd=root,
+                env=env,
+                check=True,
+            )
+            base = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=root, env=env, text=True
+            ).strip()
+
+            def record_checks(base_ref: str | None) -> list[list[tuple[str, ...]]]:
+                recorded: list[list[tuple[str, ...]]] = []
+
+                def fake_cargo(
+                    _root: Path,
+                    _crate: object,
+                    combos: list[tuple[str, ...]],
+                    _env: dict[str, str],
+                ) -> list[str]:
+                    recorded.append(list(combos))
+                    return []
+
+                with (
+                    patch.object(
+                        MODULE, "cargo_check_features", side_effect=fake_cargo
+                    ),
+                    patch("builtins.print"),
+                ):
+                    self.assertEqual(
+                        MODULE.check_all(
+                            root, feature_powerset=True, base_ref=base_ref
+                        ),
+                        [],
+                    )
+                return recorded
+
+            # Ordinary non-feature edit: skipped locally, always checked without base_ref (CI).
+            lib_rs = root / "rust/demo/src/lib.rs"
+            lib_rs.write_text(
+                "pub fn f() { let _ = foo::bar(); }\npub fn g() {}\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(record_checks(base), [])
+            self.assertEqual(record_checks(None), [expected_combos])
+
+            # Adding a cfg(feature = "...") gate triggers the additive check locally.
+            lib_rs.write_text(
+                'pub fn f() { let _ = foo::bar(); }\n#[cfg(feature = "alpha")]\npub fn g() {}\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(record_checks(base), [expected_combos])
+
+            # Untracked file with a feature gate triggers locally.
+            lib_rs.write_text("pub fn f() { let _ = foo::bar(); }\n", encoding="utf-8")
+            extra_rs = root / "rust/demo/src/extra.rs"
+            extra_rs.write_text(
+                '#[cfg(feature = "beta")]\npub fn h() {}\n', encoding="utf-8"
+            )
+            self.assertEqual(record_checks(base), [expected_combos])
+            extra_rs.unlink()
+
+            # Manifest edit triggers locally.
+            manifest = root / "rust/demo/Cargo.toml"
+            manifest.write_text(member_with_features + "# comment\n", encoding="utf-8")
+            self.assertEqual(record_checks(base), [expected_combos])
+            manifest.write_text(member_with_features, encoding="utf-8")
+
+            # build.rs edit triggers locally.
+            build_rs = root / "rust/demo/build.rs"
+            build_rs.write_text("fn main() { /* edited */ }\n", encoding="utf-8")
+            self.assertEqual(record_checks(base), [expected_combos])
+            build_rs.write_text("fn main() {}\n", encoding="utf-8")
+
+            # Unresolvable base ref fails closed and runs the checks.
+            self.assertEqual(record_checks("nonexistent-ref"), [expected_combos])
 
 
 if __name__ == "__main__":
