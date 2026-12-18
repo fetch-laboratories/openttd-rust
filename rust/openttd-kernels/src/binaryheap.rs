@@ -114,3 +114,45 @@ impl BinaryHeap {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::BinaryHeap;
+
+    /// `ShipYapfProbe::Run`'s 2,000 commands, which include, remove or
+    /// re-estimate one of 64 nodes, against `CBinaryHeapT`'s minimum after
+    /// each: ties, middle removal and strict improvement, which no saved state
+    /// records.
+    #[test]
+    fn heap_minima_follow_the_original_over_include_remove_and_update() {
+        let oracle = crate::oracle::parse(include_str!("yapf_base/oracle.txt"));
+        let mut estimates = [0_i32; 64];
+        let mut included = [false; 64];
+        let mut heap = BinaryHeap::new(2048);
+        let mut random = 17_u32;
+        let mut minima = Vec::new();
+        for step in 0..2000 {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let id = (random >> 16) as usize % estimates.len();
+            let cost = ((random >> 8) % 7) as i32;
+            if !included[id] {
+                let e = estimates;
+                heap.include(id, |a, b| e[a] < e[b]);
+                included[id] = true;
+            } else if random & 1 != 0 {
+                let e = estimates;
+                heap.remove(id, |a, b| e[a] < e[b]);
+                included[id] = false;
+            } else {
+                let e = estimates;
+                heap.remove(id, |a, b| e[a] < e[b]);
+                estimates[id] = cost;
+                let e = estimates;
+                heap.include(id, |a, b| e[a] < e[b]);
+            }
+            let minimum = heap.first().map_or(-1, |i| i as i64);
+            minima.push((format!("step {step}"), minimum.to_string()));
+        }
+        assert_eq!(crate::oracle::check(&oracle, "heap", minima), 2000);
+    }
+}

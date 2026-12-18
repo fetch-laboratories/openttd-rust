@@ -219,6 +219,18 @@ def sea_set(lines: Sequence[str]) -> list[str]:
     ]
 
 
+def yapf_base(lines: Sequence[str]) -> list[str]:
+    """Each stream's printed rows, the dump streams' text lines among them, in print order."""
+    s = streams(lines)
+    return [
+        *(
+            row
+            for name in ("chain", "slot", "heap", "names", "dump1", "dump2")
+            for row in section(name, s[name])
+        )
+    ]
+
+
 @dataclass(frozen=True)
 class Recipe:
     oracle: str
@@ -453,6 +465,27 @@ RECIPE: dict[str, Recipe] = {
             "-Wl,--gc-sections",
         ),
         driver="24c0fc242b:tools/auth-comparison.py",
+    ),
+    "yapf_base": Recipe(
+        oracle="yapf_base/oracle.txt",
+        fixture=None,
+        convert=yapf_base,
+        extract=(
+            (
+                "yapf-base-original.inc",
+                "src/pathfinder/yapf/yapf_base.hpp",
+                "template <class Types>\nclass CYapfBaseT {",
+                "",
+            ),
+            (
+                "yapf-node-rail-original.inc",
+                "src/pathfinder/yapf/yapf_node_rail.hpp",
+                "/** key for cached segment cost for rail YAPF */",
+                "\n#endif /* YAPF_NODE_RAIL_HPP */",
+            ),
+        ),
+        sources=("src/misc/dbg_helpers.cpp",),
+        flags=("-DUNIX", "-DFMT_HEADER_ONLY"),
     ),
     "tunnel": Recipe(
         oracle="town/tunnel-oracle.txt",

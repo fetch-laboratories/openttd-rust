@@ -301,3 +301,54 @@ impl DumpTarget {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ValueStr, tile_str};
+    use crate::direction_type::DiagDirection;
+    use crate::map_func::Map;
+    use crate::signal_type::SignalType;
+    use crate::tile_type::TileIndex;
+    use crate::track_type::Trackdir;
+    use crate::yapf_type::EndSegmentReasons;
+
+    /// Each `ValueStr` at a named value, at its invalid value where it has
+    /// one, past its names, and for the reasons empty and with unnamed bits;
+    /// then `TileStr` on the 64 by 64 map, the invalid tile included.
+    #[test]
+    fn value_str_and_tile_str_write_the_original_names() {
+        let oracle = crate::oracle::parse(include_str!("yapf_base/oracle.txt"));
+        let mut names = Vec::new();
+        for td in [0_u8, 7, 8, 15, 16, 254, 255] {
+            names.push((
+                format!("trackdir {td}"),
+                Trackdir::from_underlying(td).value_str(),
+            ));
+        }
+        for dd in [0_u8, 3, 4, 255] {
+            names.push((
+                format!("diagdir {dd}"),
+                DiagDirection::from_underlying(dd).value_str(),
+            ));
+        }
+        for t in [0_u8, 5, 6, 255] {
+            names.push((
+                format!("signal {t}"),
+                SignalType::from_underlying(t).value_str(),
+            ));
+        }
+        for reasons in [0x0000_u16, 0x0001, 0x0180, 0x1FFF, 0x2000, 0x8021, 0xFFFF] {
+            names.push((
+                format!("reasons {reasons:#06x}"),
+                EndSegmentReasons::from_base(reasons).value_str(),
+            ));
+        }
+        for tile in [0_u32, 65, 4095, u32::MAX] {
+            names.push((
+                format!("tile {tile}"),
+                tile_str(Map::from_log_x(6), TileIndex::from_base(tile)),
+            ));
+        }
+        crate::oracle::check(&oracle, "names", names);
+    }
+}

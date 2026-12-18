@@ -61,7 +61,7 @@ impl EndSegmentReason {
 #[repr(transparent)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct EndSegmentReasons(u16);
-crate::strong_typedef_type::impl_base!(EndSegmentReasons, u16; base);
+crate::strong_typedef_type::impl_base!(EndSegmentReasons, u16; base, #[cfg(test)] from_base);
 
 impl EndSegmentReasons {
     /// The set of the given reasons.

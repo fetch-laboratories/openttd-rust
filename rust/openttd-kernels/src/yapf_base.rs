@@ -308,3 +308,138 @@ fn cache_hit_ratio(stats_cache_hits: i32, stats_cost_calcs: i32) -> f32 {
             * 100.0_f32
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CYapfBaseT, Yapf};
+    use crate::dbg_helpers::DumpTarget;
+    use crate::map_func::Map;
+    use crate::nodelist::NodeList;
+    use crate::yapf_node::{DumpKey, Node, NodeKey};
+    use std::hash::{Hash, Hasher};
+
+    /// `ShipYapfLimitReference`'s key: the node's place on the chain.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    struct Key(u32);
+    impl Hash for Key {
+        fn hash<H: Hasher>(&self, state: &mut H) {
+            state.write_u32(self.0);
+        }
+    }
+    impl NodeKey for Key {}
+    impl DumpKey for Key {
+        fn dump(&self, dmp: &mut DumpTarget) {
+            dmp.write_value("index", self.0);
+        }
+    }
+
+    /// `ShipYapfLimitReference::Search`: node i follows to i + 1 at cost 100 a
+    /// node, up to a cost cap when one is set.
+    struct Chain {
+        base: CYapfBaseT<Node<Key>>,
+        follows: u32,
+        goal: u32,
+        max_cost: i32,
+    }
+    impl Chain {
+        fn new(limit: i32, goal: u32, max_cost: i32) -> Self {
+            let mut search = Self {
+                base: CYapfBaseT::new(NodeList::new(), limit),
+                follows: 0,
+                goal,
+                max_cost,
+            };
+            search.add_startup_node(Node::set(None, Key(0)));
+            search
+        }
+    }
+    impl Yapf for Chain {
+        type Node = Node<Key>;
+        type TrackFollower = ();
+        fn base(&self) -> &CYapfBaseT<Node<Key>> {
+            &self.base
+        }
+        fn base_mut(&mut self) -> &mut CYapfBaseT<Node<Key>> {
+            &mut self.base
+        }
+        fn pf_detect_destination(&self, n: &Node<Key>) -> bool {
+            n.key.0 == self.goal
+        }
+        fn pf_follow_node(&mut self, old_node: usize) {
+            self.follows += 1;
+            let index = self.base.nodes.items[old_node].key.0;
+            self.add_new_node(Node::set(Some(old_node), Key(index + 1)), &());
+        }
+        fn pf_calc_cost(&mut self, n: &mut Node<Key>, (): &()) -> bool {
+            n.cost = self.base.nodes.items[n.parent.unwrap()].cost + 100;
+            self.max_cost == 0 || n.cost <= self.max_cost
+        }
+        fn pf_calc_estimate(&self, n: &mut Node<Key>) -> bool {
+            n.estimate = n.cost;
+            true
+        }
+        fn transport_type_char(&self) -> char {
+            'w'
+        }
+        fn unit_number(&self) -> u16 {
+            0
+        }
+    }
+    fn index(n: Option<usize>, chain: &Chain) -> i64 {
+        n.map_or(-1, |i| i64::from(chain.base.nodes.items[i].key.0))
+    }
+
+    /// The shared loop against the original's over `ShipYapfLimitReference`'s
+    /// chain: the follow comes before the limit check, the destination check
+    /// before the follow, and a node the cost callback rejects stays in the
+    /// list's new node, which only a dump observes.
+    #[test]
+    fn find_path_follows_the_original_loop_and_leaves_a_rejected_node_in_the_new_node() {
+        let oracle = crate::oracle::parse(include_str!("yapf_base/oracle.txt"));
+        let runs = [
+            (5120, 6000, 0),
+            (256, 258, 0),
+            (65536, 65538, 0),
+            (5120, 5120, 0),
+            (0, 6000, 400),
+        ];
+        let mut slot = String::new();
+        crate::oracle::check(
+            &oracle,
+            "chain",
+            runs.map(|(limit, goal, max_cost)| {
+                let mut chain = Chain::new(limit, goal, max_cost);
+                let found = chain.find_path();
+                let best = chain.get_best_node();
+                let row = format!(
+                    "{} {} {} {} {} {} {} {} {}",
+                    u8::from(found),
+                    chain.follows,
+                    chain.base.num_steps,
+                    chain.base.nodes.open_count(),
+                    chain.base.nodes.closed_count(),
+                    index(chain.base.nodes.get_best_open_node(), &chain),
+                    index(best, &chain),
+                    best.map_or(-1, |i| chain.base.nodes.items[i].cost),
+                    chain.base.stats_cost_calcs,
+                );
+                if max_cost != 0 {
+                    let mut dmp = DumpTarget::new(Map::from_log_x(6));
+                    chain.base.dump_base(&mut dmp, &());
+                    slot = dmp.out;
+                }
+                (
+                    format!("limit {limit} goal {goal} max_cost {max_cost}"),
+                    row,
+                )
+            }),
+        );
+        crate::oracle::check(
+            &oracle,
+            "slot",
+            slot.lines()
+                .enumerate()
+                .map(|(i, line)| (format!("line {i}"), line.to_owned())),
+        );
+    }
+}

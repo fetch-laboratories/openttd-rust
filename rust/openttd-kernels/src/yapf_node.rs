@@ -83,6 +83,13 @@ pub(crate) fn dump_node_base<C: ?Sized, N: DumpNode<C>>(
     dmp.write_value("estimate", n.estimate());
 }
 
+/// `CYapfNodeT::Dump` of a node with no members beyond `CYapfNodeT`'s.
+impl<C: ?Sized, K: NodeKey + DumpKey> DumpNode<C> for Node<K> {
+    fn dump(&self, item: usize, dmp: &mut DumpTarget, items: &[Self], ctx: &C) {
+        dump_node_base(self, item, dmp, items, ctx);
+    }
+}
+
 /// A key of [`Node`], with the retained scratch of its node list.
 pub(crate) trait NodeKey: Copy + Eq + Hash + 'static {
     /// The retained scratch of `Node<Self>`'s `NodeList`, if it keeps one.
