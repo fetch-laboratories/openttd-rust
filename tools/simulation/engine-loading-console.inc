@@ -18,6 +18,7 @@
 #include "core/random_func.hpp"
 #include "economy_func.h"
 #include "newgrf_spritegroup.h"
+#include "grf-file-fixture.hpp"
 static void LoadingRequire(bool value, const char *name)
 {
 	fmt::print(stderr, "ENGINE loading-case {} {}\n", name, value);
@@ -115,7 +116,7 @@ static void RuntimeInspect()
 		Engine *e = LoadingEngine(1, type, 500);
 		Backup<EngineInfo> info(EngineFields(e).info);
 		FixtureEngineBackup<FixtureEngineGRFProps> props(EngineBindings(e).grf_prop);
-		GRFFile file; file.grfid = 0x613A0003; file.grf_version = 8;
+		FixtureGRFFile file; file.grfid = 0x613A0003; file.grf_version = 8;
 		EngineBindings(e).grf_prop.grffile = nullptr;
 		LoadingRequire(e->GetGRFID() == 0, "runtime-null-grf");
 		EngineBindings(e).grf_prop.grffile = &file; EngineBindings(e).grf_prop.grfid = 0xBAD;
@@ -228,7 +229,7 @@ static void PropertiesReadFailures()
 		return read.remaining;
 	};
 	const BadgeID old_badge = GetOrCreateBadge("vehicle/old").index, new_badge = GetOrCreateBadge("vehicle/new").index;
-	const auto old_list = file->badge_list; file->badge_list = {new_badge};
+	const std::vector<BadgeID> old_list(file->badge_list.begin(), file->badge_list.end()); FixtureAssign(file->badge_list, {new_badge});
 	for (VehicleType type = VEH_BEGIN; type != VEH_COMPANY_END; type++) {
 		Engine *e = LoadingEngine(1, type, 500), *next = LoadingEngine(1, type, 501);
 		const auto old_mask = EngineFields(e).info.callback_mask, next_mask = EngineFields(next).info.callback_mask;
@@ -249,7 +250,7 @@ static void PropertiesReadFailures()
 	const std::array<uint8_t, 2> sentinel{0xff, 0xff};
 	const ChangeInfoFixtureResult speed = call(VEH_TRAIN, 500, 501, 0x09, sentinel);
 	LoadingRequire(loaded && speed.result == CIR_SUCCESS && speed.remaining == 0 && train.max_speed == 0, "properties-train-speed-sentinel");
-	file->badge_list = old_list;
+	FixtureAssign(file->badge_list, old_list);
 	current.Restore();
 	ReloadNewGRFData();
 }

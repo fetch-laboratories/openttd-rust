@@ -10,6 +10,7 @@
 extern TileIndex _cur_tileloop_tile;
 #endif
 #include "newgrf_house.h"
+#include "grf-file-fixture.hpp"
 #include "newgrf_town.h"
 #include "station_map.h"
 extern void RebuildTownCaches();
@@ -67,7 +68,7 @@ static void HouseResolverScenario(const std::vector<std::pair<TileIndex, HouseID
 	std::array<EntityIDMapping, 4> old_mappings;
 	GRFFile grf, foreign; grf.grfid = 0x40912345; grf.grf_version = 8; foreign.grfid = 0x40954321; foreign.grf_version = 7;
 	const CargoType cargo = GetCargoTypeByLabel(CT_PASSENGERS);
-	require(IsValidCargoType(cargo)); grf.cargo_list = {CT_PASSENGERS};
+	require(IsValidCargoType(cargo)); FixtureAssign(grf.cargo_list, {CT_PASSENGERS});
 	reset_classes();
 	require(allocate_class(42, grf.grfid) == 1 && allocate_class(42, foreign.grfid) == 2 && allocate_class(42, grf.grfid) == 1);
 	reset_classes();

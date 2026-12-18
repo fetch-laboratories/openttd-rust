@@ -17,6 +17,7 @@
 #else
 extern std::vector<TileIndex> _animated_tiles;
 #endif
+#include "grf-file-fixture.hpp"
 static std::vector<TileIndex> AnimationQueue()
 {
 #ifdef WITH_RUST
@@ -178,7 +179,7 @@ static void AnimationBindingProbe(const char *name, TileIndex tile, Spec *spec, 
 	const auto state = GetAnimatedTileState(tile);
 	const auto old_frame = GetAnimationFrame(tile);
 	Backup<uint64_t> ticks(TimerGameTick::counter, 0);
-	GRFFile file; file.grf_version = 7; file.grfid = 0x385;
+	FixtureGRFFile file; file.grf_version = 7; file.grfid = 0x385;
 	SpriteGroup::CanAllocateItem(); auto group = std::make_unique<AnimationGroup>();
 	spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid;
 	if constexpr (std::is_base_of_v<CargoGRFFileProps, std::remove_cvref_t<decltype(spec->grf_prop)>>) {

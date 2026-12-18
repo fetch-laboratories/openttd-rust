@@ -44,6 +44,7 @@ static HiddenObjectArea HideObjectForTunnel(TileIndex t) {
 static void RestoreObjectFirstTile(HiddenObjectArea h) { _cleared_object_areas[h.index].first_tile = TileIndex(h.first_tile); }
 static bool IsObjectIndirectlyCleared(TileIndex t) { auto *p = FindClearedObject(t); return p != nullptr && p->first_tile != t; }
 #endif
+#include "grf-file-fixture.hpp"
 static int cancellation = -1;
 void ObjectProbeSetProgress(GenWorldProgress kind, uint total)
 {
@@ -102,7 +103,7 @@ struct ObjectClearOrderGroup : SpriteGroup {
 static void ObjectPolicyProbe(Object *o, ObjectSpec *spec)
 {
 	Backup<ObjectSpec> backup(*spec); Backup<TileArea> location(o->location);
-	GRFFile file; file.grf_version = 8; file.grfid = 0x12345678;
+	FixtureGRFFile file; file.grf_version = 8; file.grfid = 0x12345678;
 	spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid; spec->grf_prop.local_id = 17;
 	ObjectResolverObject live(spec, o, o->location.tile), empty(spec, nullptr, o->location.tile, 3), invalid(spec, nullptr, INVALID_TILE, 2);
 	for (auto *r : {&live, &empty, &invalid}) for (bool incoming : {false, true}) {
@@ -179,7 +180,7 @@ static void ObjectInvocationProbe(TileIndex tile, bool reloaded)
 	ObjectSpec *spec = &_object_specs.back();
 	std::array<uint8_t, 4> heights{}; uint corner = 0;
 	for (TileIndex t : TileArea(tile, 2, 2)) { heights[corner++] = TileHeight(t); SetTileHeight(t, 4); }
-	GRFFile file; file.grfid = 0x43004300; file.grf_version = 8;
+	FixtureGRFFile file; file.grfid = 0x43004300; file.grf_version = 8;
 	spec->grf_prop.grffile = &file; spec->grf_prop.grfid = file.grfid; spec->grf_prop.local_id = 23;
 	spec->flags = {}; spec->views = 4; spec->size = OBJECT_SIZE_1X1; spec->climate = LandscapeTypes{0x0F};
 	spec->introduction_date = TimerGameCalendar::date - 400; spec->end_of_life_date = TimerGameCalendar::date + 400;
@@ -340,7 +341,7 @@ static bool ObjectsScenario(std::span<std::string_view> args)
 		RestoreObjectFirstTile(hidden); auto first = HideObjectForTunnel(tile + 1); RestoreObjectFirstTile(first);
 		fmt::print(stderr, "OBJECT scratch-growth {} {}\n", !IsObjectIndirectlyCleared(tile), first.index == hidden.index && first.first_tile == tile.base());
 		Result("scratch-remove", Command<CMD_LANDSCAPE_CLEAR>::Do(DoCommandFlag::Execute, tile));
-		GRFFile file; file.grf_version = 8;
+		FixtureGRFFile file; file.grf_version = 8;
 		ObjectSpec *spec = const_cast<ObjectSpec *>(ObjectSpec::Get(OBJECT_TRANSMITTER));
 		Backup<ObjectSpec> backup(*spec);
 		spec->flags = {}; spec->callback_mask = {ObjectCallbackMask::SlopeCheck, ObjectCallbackMask::Colour}; spec->grf_prop.grffile = &file;

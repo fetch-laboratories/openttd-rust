@@ -9,6 +9,7 @@ enum TriggerArea : uint8_t;
 TileArea GetRailTileArea(const BaseStation *, TileIndex, TriggerArea);
 #endif
 #include "vehicle-record-fixture.hpp"
+#include "grf-file-fixture.hpp"
 static void Station602Rebuild()
 {
 #ifdef WITH_RUST
@@ -106,7 +107,7 @@ static void Station602Stops(TileIndex tile, DoCommandFlags exec)
 #include "animated_tile_func.h"
 static void Station602Triggers(Station *st, Axis axis)
 {
-	GRFFile file; file.grfid = 0x602; file.grf_version = 8;
+	FixtureGRFFile file; file.grfid = 0x602; file.grf_version = 8;
 	StationSpec spec; spec.grf_prop.grffile = &file; spec.cargo_triggers = 1;
 	StationNeed(SpriteGroup::CanAllocateItem(3), __LINE__);
 	auto *result = new CallbackResultSpriteGroup(0);

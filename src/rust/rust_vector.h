@@ -7,6 +7,7 @@
 /** Rust allocates and frees the items; native tables build borrowed views with zero capacity. */
 template <typename T>
 struct RustVector {
+	using value_type = T;
 	const T *items;
 	size_t count;
 	size_t capacity;

@@ -69,6 +69,7 @@ struct OpenTTDByteSpan { const uint8_t *data; size_t size; };
 #include "cargotype.h"
 #include "currency.h"
 #include "economy_func.h"
+#include "grf-file-fixture.hpp"
 
 static uint32_t ID(const char *text)
 {
@@ -162,7 +163,7 @@ static void GrfBindings(const char *phase)
 		Require(p.grfid == file->grfid && def == 145 && purchase == 146 && na == 146, "binding-station-first");
 		fmt::print(stderr, "LOADING binding {} station {} {:08X} {} {} {} {}\n", phase, feature, p.grfid, BindingResult(p.GetSpriteGroup(passengers)), def, purchase, na);
 	};
-	cargo_groups(4, file->stations[0].get()); cargo_groups(20, file->roadstops[0].get());
+	cargo_groups(4, &*file->stations[0]); cargo_groups(20, &*file->roadstops[0]);
 	for (uint16_t local : {0, 1, 2, 3, 27}) {
 		const Engine *engine = Engine::Get(GetNewEngineID(file, VEH_TRAIN, local));
 		const auto &p = EngineBindings(engine).grf_prop;
@@ -192,7 +193,7 @@ static void GrfBindings(const char *phase)
 		const RoadTypeInfo *road = GetRoadTypeInfo(feature == 18 ? file->roadtype_map[0] : file->tramtype_map[0]);
 		leaf(feature, road->grffile[0], road->group[0]);
 	}
-	const auto &badge = GetBadge(file->badge_map.at(0))->grf_prop;
+	const auto &badge = GetBadge(FixtureBadgeMap(*file, 0).value())->grf_prop;
 	Require(badge.grfid == file->grfid && BindingResult(badge.GetSpriteGroup(GSF_TRAINS)) == 146 && BindingResult(badge.GetSpriteGroup(GSF_DEFAULT)) == 145, "binding-badge");
 	fmt::print(stderr, "LOADING binding {} badge {} {}\n", phase, BindingResult(badge.GetSpriteGroup(GSF_TRAINS)), BindingResult(badge.GetSpriteGroup(GSF_DEFAULT)));
 	auto generic = GetAiPurchaseCallbackResult(GSF_ROADVEHICLES, passengers, 0, IT_AI_UNKNOWN, IT_AI_TOWN, 1, AICE_ROAD_CHECK_ENGINE, 1, 1);
@@ -250,16 +251,16 @@ static void Inspect(bool reload)
 	GRFConfig *main = GetGRFConfig(ID("R471"));
 	GRFFile *file = GetFileByGRFID(ID("R471"));
 	Require(main != nullptr && file != nullptr && main->status == GCS_ACTIVATED, "active");
-	Require(file->GetParam(0) == 77 && file->GetParam(1) == 123 && file->GetParam(2) == 2, "d6-jumps");
-	Require(file->GetParam(31) == 66 && file->GetParam(32) == 55 && file->GetParam(35) == 0x201, "patch-flags-stages");
-	Require(file->GetParam(40) == 1 && file->GetParam(41) == 0xC0000000 && file->GetParam(42) == 0xFFFFFFFC && file->GetParam(43) == 17, "arithmetic");
-	fmt::print(stderr, "LOADING patch-map {}\n", file->GetParam(30));
-	Require(file->GetParam(22) == 0xFFFFFFFE, "action6-carry-reuse");
-	Require(file->GetParam(3) != 0 && file->GetParam(4) == UINT32_MAX, "grm");
+	Require(FixtureGetParam(*file, 0) == 77 && FixtureGetParam(*file, 1) == 123 && FixtureGetParam(*file, 2) == 2, "d6-jumps");
+	Require(FixtureGetParam(*file, 31) == 66 && FixtureGetParam(*file, 32) == 55 && FixtureGetParam(*file, 35) == 0x201, "patch-flags-stages");
+	Require(FixtureGetParam(*file, 40) == 1 && FixtureGetParam(*file, 41) == 0xC0000000 && FixtureGetParam(*file, 42) == 0xFFFFFFFC && FixtureGetParam(*file, 43) == 17, "arithmetic");
+	fmt::print(stderr, "LOADING patch-map {}\n", FixtureGetParam(*file, 30));
+	Require(FixtureGetParam(*file, 22) == 0xFFFFFFFE, "action6-carry-reuse");
+	Require(FixtureGetParam(*file, 3) != 0 && FixtureGetParam(*file, 4) == UINT32_MAX, "grm");
 	GRFConfig *broken = GetGRFConfig(ID("B471"));
 	Require(broken != nullptr && broken->status == GCS_DISABLED && broken->errors.size() == 1 && broken->errors.front().message == STR_NEWGRF_ERROR_READ_BOUNDS, "bounds");
 	const GRFFile *partial = GetFileByGRFID(ID("B471"));
-	Require(partial != nullptr && partial->GetParam(0) == 21, "partial-parameter");
+	Require(partial != nullptr && FixtureGetParam(*partial, 0) == 21, "partial-parameter");
 	EngineID id = GetNewEngineID(file, VEH_ROAD, 0);
 	Require(id != EngineID::Invalid() && Engine::Get(id)->VehInfo<RoadVehicleInfo>().max_speed == 124 && Engine::Get(id)->VehInfo<RoadVehicleInfo>().capacity == 33, "engine");
 	EngineID partial_id = GetNewEngineID(partial, VEH_ROAD, 1);
@@ -310,7 +311,7 @@ static void Inspect(bool reload)
 		}
 	}
 	if (!reload) Require(GetGRFConfig(ID("MISS"))->status == GCS_NOT_FOUND, "missing");
-	fmt::print(stderr, "LOADING state {} {} {} {} {}\n", id.base(), partial_id.base(), file->GetParam(3), broken->errors.front().nfo_line, broken->errors.front().param_value[0]);
+	fmt::print(stderr, "LOADING state {} {} {} {} {}\n", id.base(), partial_id.base(), FixtureGetParam(*file, 3), broken->errors.front().nfo_line, broken->errors.front().param_value[0]);
 	fmt::print(stderr, "LOADING {} true\n", reload ? "reload" : "complete");
 }
 static std::string HexOrDash(std::string_view text)
@@ -398,15 +399,17 @@ static const std::array<const char *, 26> ACT0_IDS = {
 	"A0BD", "A0BU", "A0BK", "A0BL", "A0BT", "A0BW", "A0BR", "A0BX", "A0BY", "A0CA", "A0CL", "A0CT", "A0CR",
 	"A0CB", "A0CX", "A0CZ", "A0OT", "A0GL", "A0GS", "A0GT", "A0OJ", "A0OU", "A0OL", "A0SN", "A0SL", "A0ST",
 };
-static std::string BadgeIDs(const std::vector<BadgeID> &badges)
+template <typename R>
+static std::string BadgeIDs(const R &badges)
 {
 	std::string result = "[";
 	for (BadgeID badge : badges) result += fmt::format(" {}", badge.base());
 	return result + " ]";
 }
-template <typename T>
-static std::string Labels(const std::vector<T> &labels)
+template <typename R>
+static std::string Labels(const R &labels)
 {
+	using T = typename R::value_type;
 	std::string result = "[";
 	for (const T &label : labels) {
 		if constexpr (std::is_integral_v<T>) {
@@ -416,6 +419,39 @@ static std::string Labels(const std::vector<T> &labels)
 		}
 	}
 	return result + " ]";
+}
+/** FinalisePriceBaseMultipliers' fixture files (newgrf_loading.py's PRICE_FILES), in loading order, and their GRF IDs. */
+static const std::array<const char *, 22> PRICE_FILES = {
+	"price-1-target", "price-1-source", "price-2-source", "price-2-target", "price-3-orphan", "price-3-self",
+	"price-4-a", "price-4-b", "price-4-c", "price-4-d", "price-4-e", "price-4-f",
+	"price-5-a", "price-5-b", "price-5-c", "price-5-g", "price-5-h", "price-5-j",
+	"price-6-v7", "price-6-v8", "price-7-global", "price-none",
+};
+static const std::array<const char *, 22> PRICE_IDS = {
+	"PT11", "PS11", "PS22", "PT22", "PS33", "PF33", "P4A4", "P4B4", "P4C4", "P4D4", "P4E4", "P4F4",
+	"P5A5", "P5B5", "P5C5", "P5G5", "P5H5", "P5J5", "P6V7", "P6V8", "P7G7", "PZN0",
+};
+/** Each price file's features and multipliers, every price, and the constructor's defaults of a file that sets nothing. */
+static void PriceRecords(const char *phase)
+{
+	for (const char *id : PRICE_IDS) {
+		const GRFFile *file = GetFileByGRFID(ID(id));
+		Require(file != nullptr, "price-file");
+		std::string multipliers;
+		for (int8_t multiplier : file->price_base_multipliers) multipliers += fmt::format(" {}", multiplier);
+		fmt::print(stderr, "LOADING price {} file {} {:X}{}\n", phase, id, file->grf_features.base(), multipliers);
+	}
+	std::string prices;
+	for (Price p = PR_BEGIN; p < PR_END; p++) prices += fmt::format(" {}", static_cast<int64_t>(_price[p]));
+	fmt::print(stderr, "LOADING price {} prices{}\n", phase, prices);
+	const GRFFile *none = GetFileByGRFID(ID("PZN0"));
+	std::string maps;
+	for (RailType rt : none->railtype_map) maps += fmt::format(" {}", to_underlying(rt));
+	maps += " |";
+	for (RoadType rt : none->roadtype_map) maps += fmt::format(" {}", to_underlying(rt));
+	maps += " |";
+	for (RoadType rt : none->tramtype_map) maps += fmt::format(" {}", to_underlying(rt));
+	fmt::print(stderr, "LOADING price {} defaults {} {}{}\n", phase, none->traininfo_vehicle_pitch, none->traininfo_vehicle_width, maps);
 }
 /** Action 0's records, which saves omit or which outlive a disabled file: each file's status and error, its own tables, and the bridges, cargoes, currencies, objects, badges and sounds the fixtures write. */
 static void Action0Records(const char *phase)
@@ -430,16 +466,16 @@ static void Action0Records(const char *phase)
 		for (const CanalProperties &cp : file->canal_local_properties) canals += fmt::format(" {}:{}", cp.callback_mask.base(), cp.flags);
 		std::string languages;
 		for (uint8_t lang = 0; lang < MAX_LANG; lang++) {
-			auto it = file->language_map.find(lang);
-			if (it == file->language_map.end()) continue;
-			languages += fmt::format(" {}:{}", lang, it->second.plural_form);
-			for (const auto &map : it->second.gender_map) languages += fmt::format(" g{}/{}", map.newgrf_id, map.openttd_id);
-			for (const auto &map : it->second.case_map) languages += fmt::format(" c{}/{}", map.newgrf_id, map.openttd_id);
+			const LanguageMap *lm = FixtureLanguageMap(*file, lang);
+			if (lm == nullptr) continue;
+			languages += fmt::format(" {}:{}", lang, lm->plural_form);
+			for (const auto &map : lm->gender_map) languages += fmt::format(" g{}/{}", map.newgrf_id, map.openttd_id);
+			for (const auto &map : lm->case_map) languages += fmt::format(" c{}/{}", map.newgrf_id, map.openttd_id);
 		}
 		std::string badge_map;
 		for (uint16_t tag = 0; tag < 8; tag++) {
-			auto it = file->badge_map.find(tag);
-			if (it != file->badge_map.end()) badge_map += fmt::format(" {}:{}", tag, it->second.base());
+			auto badge = FixtureBadgeMap(*file, tag);
+			if (badge.has_value()) badge_map += fmt::format(" {}:{}", tag, badge->base());
 		}
 		fmt::print(stderr, "LOADING act0 {} file {} {} {} {} {} {} {} {} {} {} canals{} languages{} badges{}\n", phase, id, file->price_base_multipliers[70], BadgeIDs(file->badge_list), Labels(file->cargo_list), file->cargo_list_is_fallback, Labels(file->railtype_list), Labels(file->roadtype_list), Labels(file->tramtype_list), file->sound_offset, file->num_sounds, canals, languages, badge_map);
 	}
@@ -527,7 +563,7 @@ static void Action2Consumers()
 {
 	const GRFFile *file = GetFileByGRFID(ID("R471"));
 	AutoRestoreBackup company(_current_company, CompanyID(0));
-	const StationSpec *station = file->stations[0].get();
+	const StationSpec *station = &*file->stations[0];
 	Require(GetStationCallback(CBID_STATION_AVAILABILITY, 0, 0, station, nullptr, INVALID_TILE) == 1, "action2-station-availability");
 	bool station_built = false;
 	for (uint32_t n = 1; n < Map::Size() && !station_built; ++n) {
@@ -590,7 +626,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 		/* Interactive RNG is unsaved; observe it from a deterministic reload command seed. */
 		_interactive_random.SetSeed(0x61700001);
 		if (GetGRFConfig(ID("TX52")) != nullptr) { Require(ReadLanguagePack(GetLanguage(7)), "text-language-pack"); ReloadNewGRFData(); }
-		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); SeasonalSnow("inspect", true); return true;
+		Inspect(true); GrfTownStyles("inspect", false); GrfStrings("inspect"); GrfBindings("inspect"); GrfSpriteActions("inspect"); Action0Records("inspect"); PriceRecords("inspect"); SeasonalSnow("inspect", true); return true;
 	}
 	if (args.size() < 3) return false;
 	BaseSetShore();
@@ -604,6 +640,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	bool fallback = std::filesystem::exists(std::filesystem::path(args[2]) / "sprites-fallback.grf");
 	files.insert(files.end(), {fallback ? "sprites-fallback" : "sprites-precedence", "errors", "error-fatal", "error-fatal-valid", "error-fatal-late", "sounds-a", "sounds-b", "bounds-graphics", "bounds-error", "bounds-sound"});
 	files.insert(files.end(), ACT0_FILES.begin(), ACT0_FILES.end());
+	files.insert(files.end(), PRICE_FILES.begin(), PRICE_FILES.end());
 	for (const char *name : files) {
 		auto c = std::make_unique<GRFConfig>(std::string(args[2]) + "/" + name + ".grf");
 		Require(FillGRFDetails(*c, false, NO_DIRECTORY), "file-scan");
@@ -631,6 +668,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfBindings("first");
 	GrfSpriteActions("first");
 	Action0Records("first");
+	PriceRecords("first");
 	ReloadNewGRFData();
 	Inspect(false);
 	ChangeInfoCases("reload");
@@ -639,6 +677,7 @@ static bool LoadingScenario(std::span<std::string_view> args)
 	GrfBindings("reload");
 	GrfSpriteActions("reload");
 	Action0Records("reload");
+	PriceRecords("reload");
 	SeasonalSnow("reload", true);
 	GrfTownNameTowns();
 	EngineID id = GetNewEngineID(GetFileByGRFID(ID("R471")), VEH_ROAD, 0);

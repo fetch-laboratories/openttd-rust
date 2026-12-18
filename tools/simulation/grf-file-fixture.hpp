@@ -9,6 +9,8 @@
 #ifndef GRF_FILE_FIXTURE_HPP
 #define GRF_FILE_FIXTURE_HPP
 #include "newgrf.h"
+#include <algorithm>
+#include <optional>
 #ifdef WITH_RUST
 #include "rust/services_ffi.h"
 extern "C" {
@@ -47,6 +49,27 @@ inline void FixtureAssign(V &member, const R &values) { member.assign(std::begin
 template <typename V, typename T>
 inline void FixtureAssign(V &member, std::initializer_list<T> values) { member.assign(values.begin(), values.end()); }
 #endif
+/** `file.language_map.find(lang)`: the file's map of the language, or nullptr. */
+inline const LanguageMap *FixtureLanguageMap(const GRFFile &file, uint8_t lang)
+{
+#ifdef WITH_RUST
+	auto it = std::ranges::find(file.language_map, lang, &GRFFileLanguageMapping::first);
+#else
+	auto it = file.language_map.find(lang);
+#endif
+	return it == std::end(file.language_map) ? nullptr : &it->second;
+}
+/** `file.badge_map.find(id)`: the global badge of the file's local badge, if any. */
+inline std::optional<BadgeID> FixtureBadgeMap(const GRFFile &file, uint16_t id)
+{
+#ifdef WITH_RUST
+	auto it = std::ranges::find(file.badge_map, id, &GRFFileBadgeMapping::first);
+#else
+	auto it = file.badge_map.find(id);
+#endif
+	if (it == std::end(file.badge_map)) return std::nullopt;
+	return it->second;
+}
 /** GRFFile::GetParam: parameter `number` of the file, or 0 past its parameters. */
 inline uint32_t FixtureGetParam(const GRFFile &file, uint number) { return number < std::size(file.param) ? file.param[number] : 0; }
 #endif /* GRF_FILE_FIXTURE_HPP */

@@ -761,6 +761,117 @@ def act0_fixtures(folder: Path, version: int) -> None:
         (folder / f"{fixture.name}.grf").write_bytes(grf(actions, version))
 
 
+# Prices of table/pricebase.h: three train prices (GSF_TRAINS), and the version 7 fallback
+# chains PR_BUILD_OBJECT <- PR_CLEAR_ROUGH and PR_INFRASTRUCTURE_WATER <- PR_BUILD_CANAL <-
+# PR_CLEAR_WATER.
+PR_BUILD_VEHICLE_TRAIN = 15
+PR_BUILD_VEHICLE_WAGON = 16
+PR_RUNNING_TRAIN_STEAM = 42
+PR_CLEAR_ROUGH = 23
+PR_CLEAR_WATER = 34
+
+
+def prices(*values: tuple[int, int]) -> list[Sprite]:
+    """Global variable property 0x08 for each (price, multiplier): one Action 0 each, its
+    byte the multiplier plus 8."""
+    return [
+        change(0x08, price, 1, [(0x08, bytes((multiplier + 8,)))])
+        for price, multiplier in values
+    ]
+
+
+TRAINS = change(0x00, 0, 1, [])
+
+
+@dataclass(frozen=True)
+class PriceFile:
+    """A FinalisePriceBaseMultipliers fixture: its name, GRFID, GRF version, whether it uses
+    trains, the GRFID it overrides and its (price, multiplier) settings."""
+
+    name: str
+    grfid: bytes
+    version: int = 8
+    trains: bool = True
+    target: bytes | None = None
+    settings: tuple[tuple[int, int], ...] = ()
+    objects: bool = False
+
+
+TRAIN, WAGON, STEAM = PR_BUILD_VEHICLE_TRAIN, PR_BUILD_VEHICLE_WAGON, PR_RUNNING_TRAIN_STEAM
+# In loading order. Each case gives a different result from its neighbour (Decision 11 of
+# #1192's PR 3 plan):
+PRICE_FILES = (
+    # 1: a target, then a later source that overrides it; one price only in the source, one
+    # only in the target, one in both.
+    PriceFile("price-1-target", b"PT11", settings=((WAGON, 2), (STEAM, 4))),
+    PriceFile(
+        "price-1-source", b"PS11", target=b"PT11", settings=((TRAIN, 3), (STEAM, 1))
+    ),
+    # 2: a source, then a later target, with the same three prices.
+    PriceFile(
+        "price-2-source", b"PS22", target=b"PT22", settings=((TRAIN, 3), (STEAM, 1))
+    ),
+    PriceFile("price-2-target", b"PT22", settings=((WAGON, 2), (STEAM, 4))),
+    # 3: a source whose target is not loaded, and a file that overrides itself.
+    PriceFile("price-3-orphan", b"PS33", target=b"NONE", settings=((TRAIN, 3),)),
+    PriceFile("price-3-self", b"PF33", target=b"PF33", settings=((TRAIN, 2),)),
+    # 4: walk order upward: B overrides A, C overrides B, the price set only in C; then two
+    # later files that override one earlier target with different values.
+    PriceFile("price-4-a", b"P4A4"),
+    PriceFile("price-4-b", b"P4B4", target=b"P4A4"),
+    PriceFile("price-4-c", b"P4C4", target=b"P4B4", settings=((TRAIN, 5),)),
+    PriceFile("price-4-d", b"P4D4"),
+    PriceFile("price-4-e", b"P4E4", target=b"P4D4", settings=((WAGON, 1),)),
+    PriceFile("price-4-f", b"P4F4", target=b"P4D4", settings=((WAGON, 6),)),
+    # 5: walk order downward: A overrides B, B overrides C, the price set only in A; then two
+    # earlier files that override one later target with different values.
+    PriceFile("price-5-a", b"P5A5", target=b"P5B5", settings=((TRAIN, 5),)),
+    PriceFile("price-5-b", b"P5B5", target=b"P5C5"),
+    PriceFile("price-5-c", b"P5C5"),
+    PriceFile("price-5-g", b"P5G5", target=b"P5J5", settings=((WAGON, 1),)),
+    PriceFile("price-5-h", b"P5H5", target=b"P5J5", settings=((WAGON, 6),)),
+    PriceFile("price-5-j", b"P5J5"),
+    # 6: a version 7 file that defines an object and sets PR_CLEAR_WATER and PR_CLEAR_ROUGH,
+    # then a version 8 file that sets both to other values and passes neither on.
+    PriceFile(
+        "price-6-v7",
+        b"P6V7",
+        version=7,
+        trains=False,
+        objects=True,
+        settings=((PR_CLEAR_WATER, 2), (PR_CLEAR_ROUGH, 1)),
+    ),
+    PriceFile(
+        "price-6-v8",
+        b"P6V8",
+        trains=False,
+        objects=True,
+        settings=((PR_CLEAR_WATER, 3), (PR_CLEAR_ROUGH, 0)),
+    ),
+    # 7: a file with no vehicle that sets a train price, which then applies globally.
+    PriceFile("price-7-global", b"P7G7", trains=False, settings=((STEAM, 2),)),
+    # A file that sets nothing: the constructor's defaults.
+    PriceFile("price-none", b"PZN0", trains=False),
+)
+
+
+def price_fixtures(folder: Path, version: int) -> None:
+    for fixture in PRICE_FILES:
+        actions: list[Sprite] = [
+            bytes((8, fixture.version)) + fixture.grfid + b"Price fixture\x00\x00"
+        ]
+        if fixture.target is not None:
+            actions.append(
+                change(0x08, 0, 1, [(0x11, fixture.grfid + fixture.target)])
+            )
+        if fixture.trains:
+            actions.append(TRAINS)
+        if fixture.objects:
+            actions.append(change(0x0F, 0, 1, []))
+        actions += prices(*fixture.settings)
+        (folder / f"{fixture.name}.grf").write_bytes(grf(actions, version))
+
+
 def reals(count: int, first: int = 1) -> list[Sprite]:
     return [Real(first + n) for n in range(count)]
 
@@ -995,6 +1106,7 @@ def prepare(
     fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     sprite_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     act0_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
+    price_fixtures(folder / "grfs", 1 if mode == "v1" else 2)
     if mode in ("bindings", "reload"):
         text_fixtures(folder / "grfs")
         binding_fixtures(folder / "grfs")
@@ -1176,6 +1288,20 @@ ACT0_KINDS = {
     "water": 2,
     "sound-entry": 2,
 }
+
+
+def price_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
+    """Require each phase's price lines: each price file's features and multipliers, every
+    price, and a file's defaults; the roles' comparison then holds candidate to reference."""
+    lines = [line for line in log if line.startswith("LOADING price ")]
+    for phase in phases:
+        for kind, count in (("file", len(PRICE_FILES)), ("prices", 1), ("defaults", 1)):
+            found = [
+                line for line in lines if line.startswith(f"LOADING price {phase} {kind}")
+            ]
+            if len(found) != count:
+                raise RuntimeError(f"file-loaded price observation missing: {phase} {kind}")
+    return lines
 
 
 def act0_observations(log: list[str], phases: tuple[str, ...]) -> list[str]:
@@ -1492,7 +1618,7 @@ def check(scenario: Scenario, run: Run, mode: str, role: str, result: Result) ->
         if scenario["newgrf_loading"] != "reload"
         else []
     )
-    act0 = act0_observations(run["log"], phases)
+    act0 = act0_observations(run["log"], phases) + price_observations(run["log"], phases)
     sprite_actions = sprite_action_observations(
         run["log"],
         phases,
@@ -1613,6 +1739,9 @@ def text_fixtures(folder: Path) -> None:
                 case,
                 b"\x9a\x0e\x07\x9a\x0f\x09",
                 b"\xc3\x9e\xee\x82\x80\xff\xed\xa0\x80",
+                # Gender 5, which the language-7 map does not hold: the set-gender code
+                # writes nothing, and the gender list falls back to its default.
+                b"\x9a\x0e\x05\x9a\x13\x80\x9a\x11default\x9a\x10\x05five\x9a\x12",
             ),
         ),
         name_action(0x48, 96, 0xD005, (choice,)),
@@ -1663,7 +1792,7 @@ def text_observations(
         (modern, 0xD002, 127),
         (modern, 0xD00B, 1),
     }
-    expected |= {(modern, local, 7) for local in range(0xD001, 0xD005)}
+    expected |= {(modern, local, 7) for local in range(0xD001, 0xD006)}
     expected |= {(modern, local, 7) for local in (0xD006, 0xD007)}
     expected |= {(old, 0xD000, language) for language in (2, 3, 4)} | {(old, 0xD001, 1)}
     for phase in phases:

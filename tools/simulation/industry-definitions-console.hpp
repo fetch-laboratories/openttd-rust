@@ -10,6 +10,7 @@
 #ifdef WITH_RUST
 #include "rust/industry_definition_ffi.h"
 #endif
+#include "grf-file-fixture.hpp"
 
 static uint32_t DefinitionGRFID(const char *text)
 {

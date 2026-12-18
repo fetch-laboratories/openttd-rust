@@ -18,6 +18,7 @@
 #ifdef WITH_RUST
 #include "rust/newgrf_global_ffi.h"
 #endif
+#include "grf-file-fixture.hpp"
 /** `GetGlobalVariable`: the reference's own body, the candidate's through its Rust export. */
 static bool StorageGlobalVariable(uint8_t param, uint32_t *value, const GRFFile *grffile)
 {
@@ -160,7 +161,7 @@ static void CommonAction2(Industry *industry, GRFFile &grf)
 	non_callback.subroutine = nullptr; arithmetic->adjusts = {non_callback}; Require(base.ResolveCallback({}) == 0x7FFF);
 	base.root_spritegroup = Keep(new CallbackResultSpriteGroup(CALLBACK_FAILED)); regs[0] = -77;
 	Require(base.ResolveCallback(regs) == CALLBACK_FAILED && regs[0] == 0);
-	grf.param = {0xFEDCBA98}; arithmetic->adjusts = {Adjust(0x7F)}; base.root_spritegroup = arithmetic;
+	FixtureAssign(grf.param, {uint32_t{0xFEDCBA98}}); arithmetic->adjusts = {Adjust(0x7F)}; base.root_spritegroup = arithmetic;
 	Require(base.ResolveCallback({}) == 0x3A98 && base.last_value == 0xFEDCBA98);
 	ResolverObject no_file(nullptr); no_file.root_spritegroup = arithmetic; Require(no_file.ResolveCallback({}) == 0);
 	/* Complete globals, including Action7/9's public shared entry, all dates,
@@ -233,7 +234,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 	Station *station = nullptr;
 	for (Station *st : Station::Iterate()) if (st->facilities.Test(StationFacility::Airport)) { station = st; break; }
 	Require(station != nullptr);
-	GRFFile grf; grf.grfid = 0x39312345;
+	FixtureGRFFile grf; grf.grfid = 0x39312345;
 	ResolverObject ro(&grf);
 	TownScopeResolver writable(ro, town, false);
 	IndustriesScopeResolver ind(ro, industry->location.tile, industry, industry->type);
@@ -271,7 +272,7 @@ static bool StorageScenario(std::span<std::string_view> args)
 		invalid.Restore();
 	}
 	/* A second file's array, which the reload check counts. */
-	GRFFile other; other.grfid = 0x39354321;
+	FixtureGRFFile other; other.grfid = 0x39354321;
 	TownResolverObject second(&other, town, false); second.SetRegister(0x100, -1); second.town_scope.StorePSA(0, 99);
 	BasePersistentStorageArray::SwitchMode(PSM_LEAVE_COMMAND);
 	/* Destroy a registered array and require native pool ID reuse. */
