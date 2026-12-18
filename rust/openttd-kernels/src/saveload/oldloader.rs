@@ -125,8 +125,8 @@ pub struct OldLoaderServices {
     pub load_ttd_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
     /// `LoadTTOMain` in its frame.
     pub load_tto_main: extern "C" fn(ls: *mut LoadgameState) -> OldChunkStatus,
-    /// `Map::Allocate`.
-    pub map_allocate: extern "C" fn(size_x: u32, size_y: u32),
+    /// `Map::Allocate` in a frame that catches: false when it threw.
+    pub map_allocate: extern "C" fn(size_x: u32, size_y: u32) -> bool,
     /// `&_savegame_type`.
     pub savegame_type: *mut SavegameType,
     /// The shared services.
@@ -601,12 +601,7 @@ fn verify_old_name_checksum(title: &[c_char], len: usize) -> bool {
 fn title_name(prefix: &[u8], title: &[c_char]) -> Vec<u8> {
     let bytes: Vec<u8> = title.iter().map(|&c| c.to_ne_bytes()[0]).collect();
     let mut name = prefix.to_vec();
-    name.extend(crate::string_validation::make_valid(
-        &bytes,
-        crate::string_type::StringValidationSettings::from_element(
-            crate::string_type::StringValidationSetting::ReplaceWithQuestionMark,
-        ),
-    ));
+    name.extend(crate::string_validation::str_make_valid(&bytes));
     name
 }
 
@@ -708,8 +703,8 @@ fn load_old_save_game(services: &OldLoaderServices, file: *mut c_void, name: &[u
 /// facade passes to `SetSaveLoadError`, or `STR_NULL` when the game loaded.
 ///
 /// # Safety
-/// `file` is null or an open `FILE *` and `name` holds `name_length` bytes; the call holds
-/// the game-state mutex.
+/// `file` is null or an open `FILE *`; `name` holds `name_length` bytes, and may be null
+/// when `name_length` is 0; the call holds the game-state mutex.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn openttd_rust_oldloader_load(
@@ -719,7 +714,7 @@ pub unsafe extern "C" fn openttd_rust_oldloader_load(
     name_length: usize,
 ) -> u32 {
     // SAFETY: The caller's contract.
-    let name = unsafe { std::slice::from_raw_parts(name, name_length) };
+    let name = unsafe { crate::services::ffi_slice(name, name_length) };
     load_old_save_game(services, file, name).base()
 }
 
@@ -738,20 +733,28 @@ pub unsafe extern "C" fn openttd_rust_oldloader_save_game_name(
     sink(target, name.as_ptr(), name.len());
 }
 
-/// The native `ReadByte` facade: 1 with the byte in `byte`, or 0 where the original throws.
+/// The native `ReadByte`, `ReadUint16` and `ReadUint32` facades, by `size` (1, 2, or 4
+/// otherwise): 1 with the value in `value`, or 0 where the original throws.
 ///
 /// # Safety
-/// `ls` is the live state of the running load and `byte` is writable.
+/// `ls` is the live state of the running load and `value` is writable.
 #[expect(unsafe_code, reason = "a C ABI export")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn openttd_rust_oldloader_read_byte(
+pub unsafe extern "C" fn openttd_rust_oldloader_read(
     ls: *mut LoadgameState,
-    byte: *mut u8,
+    size: u8,
+    value: *mut u32,
 ) -> u8 {
-    match State(ls).read_byte() {
-        Ok(value) => {
+    let ls = State(ls);
+    let read = match size {
+        1 => ls.read_byte().map(u32::from),
+        2 => read_uint16(ls).map(u32::from),
+        _ => read_uint32(ls),
+    };
+    match read {
+        Ok(read) => {
             // SAFETY: The caller's contract.
-            unsafe { byte.write(value) };
+            unsafe { value.write(read) };
             1
         }
         Err(Threw) => 0,
@@ -785,7 +788,7 @@ mod tests {
     extern "C" fn unused_main(_: *mut LoadgameState) -> OldChunkStatus {
         std::process::abort()
     }
-    extern "C" fn unused_allocate(_: u32, _: u32) {
+    extern "C" fn unused_allocate(_: u32, _: u32) -> bool {
         std::process::abort()
     }
     extern "C" fn failing_proc(_: *mut LoadgameState, _: i32) -> OldChunkStatus {

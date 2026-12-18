@@ -17,10 +17,9 @@ advanced where the game is not paused. The session probe loads the TTO save
 
 import re
 import shutil
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 from . import core
 from .game import log_lines
@@ -316,6 +315,8 @@ def industry(save: OldSave, number: int, xy: int, kind: int) -> None:
 
 
 UPGRADED = "oldloader-upgraded"
+# `PauseMode::Error`'s bit in the saved `PauseModes`.
+PAUSE_MODE_ERROR = 1 << 3
 TICKS = 300
 # The console log of `list_saves`, in the run folder.
 TITLES = "oldloader-titles.txt"
@@ -335,6 +336,13 @@ def ttd() -> OldSave:
     # Plain track with PBS bits in m4.
     save.tiles[tile_index(100, 111)] = Tile(kind=MP_RAILWAY, m4=0x30, m5=0x01)
     save.tiles[tile_index(120, 120)] = Tile(kind=MP_WATER, m1=OWNER_WATER, m3=3)
+    # A raised plateau, read from the type byte's low nibble, and one packed m6 byte
+    # with four distinct two-bit values.
+    for x in (130, 131):
+        for y in (130, 131):
+            save.tiles[tile_index(x, y)] = Tile(height=1)
+    for bit in range(4):
+        save.tiles[tile_index(140 + bit, 140)] = Tile(m6=bit)
     return save
 
 
@@ -470,6 +478,73 @@ REJECTED: dict[str, Callable[[], OldSave]] = {
         tto=True, title="Tile", tiles={tile_index(10, 10): Tile(kind=12)}
     ),
 }
+
+
+# What each rejection shows in the session probe: the error it reports and the one
+# `oldloader:0` line it prints, or none where `SlErrorCorrupt` leaves a native frame.
+REJECTED_WITNESSES: dict[str, tuple[str, str | None]] = {
+    "legacy-rejected-oldloader-checksum": (
+        "Data integrity check failed",
+        "dbg: [oldloader:0] Unknown savegame type; cannot be loaded",
+    ),
+    "legacy-rejected-oldloader-cut": (
+        "Data integrity check failed",
+        "dbg: [oldloader:0] Read past end of file, loading failed",
+    ),
+    "legacy-rejected-oldloader-ttd-vehicle": ("Data integrity check failed", None),
+    "legacy-rejected-oldloader-tto-vehicle": (
+        "Data integrity check failed",
+        "dbg: [oldloader:0] Loading failed",
+    ),
+    "legacy-rejected-oldloader-tto-tile": (
+        "Data integrity check failed",
+        "dbg: [oldloader:0] Conversion failed",
+    ),
+    "old-missing-load": (
+        "File not readable",
+        "dbg: [oldloader:0] Cannot open file 'session-missing.sv1'",
+    ),
+}
+SESSION_TITLE = "(TTO) Synthetic TTO"
+SESSION_CONVERTED = "dbg: [oldloader:1] TTO savegame successfully converted"
+
+
+def session_segments(lines: list[str]) -> tuple[dict[str, list[str]], dict[str, str]]:
+    """Each checked load's `oldloader` lines, and each reported error, by label."""
+    segments: dict[str, list[str]] = {}
+    errors: dict[str, str] = {}
+    current: list[str] = []
+    for line in lines:
+        if line.startswith("dbg: [oldloader:"):
+            current.append(line)
+        elif line.startswith("SESSION check "):
+            segments[line.split()[2]] = current
+            current = []
+        elif line.startswith("SESSION error "):
+            label, _, message = line.removeprefix("SESSION error ").partition(" ")
+            errors[label] = message
+    return segments, errors
+
+
+def session_problems(lines: list[str]) -> list[str]:
+    """What the session probe's old loads must show in one game's capture."""
+    segments, errors = session_segments(lines)
+    problems = []
+    for label, (error, failure) in REJECTED_WITNESSES.items():
+        if errors.get(label) != error:
+            problems.append(f"{label}: error {errors.get(label)!r}, not {error!r}")
+        segment = segments.get(label, [])
+        failures = [line for line in segment if line.startswith("dbg: [oldloader:0]")]
+        if not segment or failures != ([failure] if failure else []):
+            problems.append(f"{label}: oldloader failure lines {failures}")
+    segment = segments.get(SESSION_LOAD, [])
+    if SESSION_CONVERTED not in segment or any(
+        line.startswith("dbg: [oldloader:0]") for line in segment
+    ):
+        problems.append(f"{SESSION_LOAD}: not converted")
+    if f"SESSION title {SESSION_LOAD} {SESSION_TITLE}" not in lines:
+        problems.append(f"{SESSION_LOAD}: listed no {SESSION_TITLE!r} title")
+    return problems
 
 
 class Scenario(core.Scenario):
@@ -667,7 +742,6 @@ DEFAULT_TTO_ENGINES = frozenset(
 )
 UNSET_ENGINE_INDEX_FIELDS = frozenset(
     {
-        "reliability",
         "reliability_start",
         "reliability_max",
         "reliability_final",
@@ -676,18 +750,34 @@ UNSET_ENGINE_INDEX_FIELDS = frozenset(
         "duration_phase_3",
     }
 )
+# `FixTTOEngines` calls `CalcEngineReliability` straight after `StartupOneEngine`, so
+# `reliability` derives from those six and the age: it is left out only for an engine
+# whose own six differ (root's amended ruling on #1252).
+DERIVED_ENGINE_FIELD = "reliability"
 
 
 def without_unset_engine_index(
     differences: list[core.Difference],
 ) -> list[core.Difference]:
     """The TTO load's differences but those the unset engine index decides (#1252)."""
+
+    def unset(difference: core.Difference) -> bool:
+        return (
+            difference["chunk"] == "ENGN"
+            and difference["field"] in UNSET_ENGINE_INDEX_FIELDS
+            and int(difference["element"]) in DEFAULT_TTO_ENGINES
+        )
+
+    drawn = {difference["element"] for difference in differences if unset(difference)}
     return [
         difference
         for difference in differences
-        if difference["chunk"] != "ENGN"
-        or difference["field"] not in UNSET_ENGINE_INDEX_FIELDS
-        or int(difference["element"]) not in DEFAULT_TTO_ENGINES
+        if not unset(difference)
+        and not (
+            difference["chunk"] == "ENGN"
+            and difference["field"] == DERIVED_ENGINE_FIELD
+            and difference["element"] in drawn
+        )
     ]
 
 
@@ -718,21 +808,21 @@ def scenarios(soak: bool) -> list[Scenario]:
 
 
 def prepare(
-    scenario: Mapping[str, Any],
+    scenario: Scenario,
     binaries: dict[str, Path],
     builds: dict[str, Path],
     out: Path,
     timeout: int,
     env: dict[str, str],
-    result: dict[str, Any],
-) -> Mapping[str, Any]:
+    result: core.Result,
+) -> Scenario:
     del binaries, builds, timeout, env, result
     entry = by_name()[scenario["oldloader"]]
     path = write(entry.name, entry.build(), out / scenario["name"] / "input")
-    return dict(scenario, save=str(path))
+    return {**scenario, "save": str(path)}
 
 
-def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
+def install(scenario: Scenario, run_dir: Path) -> None:
     """The input in the save folder, for `list_saves`, and the script that logs it."""
     source = Path(scenario["save"])
     (run_dir / "save").mkdir(parents=True, exist_ok=True)
@@ -742,7 +832,7 @@ def install(scenario: Mapping[str, Any], run_dir: Path) -> None:
     )
 
 
-def game_args(scenario: Mapping[str, Any]) -> list[str]:
+def game_args(scenario: Scenario) -> list[str]:
     """Level 4 prints the reader's position at every assertion point. An old save has
     no settings: `StartupOneEngine`, which TTO's engine conversion calls, seeds from
     the new game's generation seed."""
@@ -773,26 +863,36 @@ def own_problems(entry: Input, run_dir: Path) -> list[str]:
     if not upgraded.is_file():
         return [f"wrote no {UPGRADED}.sav"]
     problems = []
-    if not oldloader_lines(run_dir):
-        problems.append("printed no oldloader lines")
+    if not any("Assert point: " in line for line in oldloader_lines(run_dir)):
+        problems.append("printed no oldloader assertion positions")
     if not any(entry.title in row for row in title_rows(run_dir)):
         problems.append(f"listed no {entry.title!r} save")
     exit_save = run_dir / "save/autosave/exit.sav"
-    if not entry.paused and (
+    date = core.rows(upgraded, "DATE")[0]
+    error_paused = int(date["pause_mode"]) & PAUSE_MODE_ERROR != 0
+    if entry.paused:
+        # The missing active GRF pauses the game on an error, and no tick runs.
+        if not error_paused:
+            problems.append("not paused on the missing GRF's error")
+        if (
+            exit_save.is_file()
+            and core.rows(exit_save, "DATE")[0]["date"] != date["date"]
+        ):
+            problems.append("date advanced while paused")
+    elif error_paused or (
         not exit_save.is_file()
-        or core.rows(exit_save, "DATE")[0]["date"]
-        <= core.rows(upgraded, "DATE")[0]["date"]
+        or core.rows(exit_save, "DATE")[0]["date"] <= date["date"]
     ):
         problems.append("date did not advance")
     return problems
 
 
 def check(
-    scenario: Mapping[str, Any],
+    scenario: Scenario,
     run: core.Run,
     mode: str,
     role: str,
-    result: dict[str, Any],
+    result: core.Result,
 ) -> None:
     """Both games' upgraded saves, reader positions and title rows; a running date."""
     run_dir = run["dir"]

@@ -830,9 +830,9 @@ static uint16_t _old_next_ptr;
 static typename VehicleID::BaseType _current_vehicle_id;
 
 static const OldChunks vehicle_train_chunk[] = {
-	{ OC_UINT8, 1, nullptr, [] (void *obj) -> void * { return &static_cast<Train *>(obj)->GetRustState()->track; }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *obj) -> void * { return &static_cast<Train *>(obj)->GetRustState()->force_proceed; }, nullptr },
-	{ OC_UINT16, 1, nullptr, [] (void *obj) -> void * { return &static_cast<Train *>(obj)->GetRustState()->crash_anim_pos; }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *obj) noexcept -> void * { return &static_cast<Train *>(obj)->GetRustState()->track; }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *obj) noexcept -> void * { return &static_cast<Train *>(obj)->GetRustState()->force_proceed; }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *obj) noexcept -> void * { return &static_cast<Train *>(obj)->GetRustState()->crash_anim_pos; }, nullptr },
 	OCL_NULL( 1 ), // railtype
 
 	OCL_NULL( 5 ), ///< Junk
@@ -841,13 +841,13 @@ static const OldChunks vehicle_train_chunk[] = {
 };
 
 static const OldChunks vehicle_road_chunk[] = {
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::State(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::Frame(); }, nullptr },
-	{ OC_UINT16, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::BlockedCounter(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::Overtaking(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::OvertakingCounter(); }, nullptr },
-	{ OC_UINT16, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::CrashedCounter(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &RoadVehicleStateScope::ReverseCounter(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::State(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::Frame(); }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::BlockedCounter(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::Overtaking(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::OvertakingCounter(); }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::CrashedCounter(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &RoadVehicleStateScope::ReverseCounter(); }, nullptr },
 
 	OCL_NULL( 1 ), ///< Junk
 
@@ -855,7 +855,7 @@ static const OldChunks vehicle_road_chunk[] = {
 };
 
 static const OldChunks vehicle_ship_chunk[] = {
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &ShipStateScope::State(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &ShipStateScope::State(); }, nullptr },
 
 	OCL_NULL( 9 ), ///< Junk
 
@@ -874,8 +874,8 @@ static const OldChunks vehicle_air_chunk[] = {
 };
 
 static const OldChunks vehicle_effect_chunk[] = {
-	{ OC_UINT16, 1, nullptr, [] (void *) -> void * { return &EffectVehicleAnimationScope::State(); }, nullptr },
-	{ OC_UINT8, 1, nullptr, [] (void *) -> void * { return &EffectVehicleAnimationScope::Substate(); }, nullptr },
+	{ OC_UINT16, 1, nullptr, [] (void *) noexcept -> void * { return &EffectVehicleAnimationScope::State(); }, nullptr },
+	{ OC_UINT8, 1, nullptr, [] (void *) noexcept -> void * { return &EffectVehicleAnimationScope::Substate(); }, nullptr },
 
 	OCL_NULL( 7 ), // Junk
 

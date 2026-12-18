@@ -253,6 +253,7 @@ def prepare(
                 *(f"legacy-rejected-{path.stem}" for path in rejected),
                 "old-missing-load",
                 old_saves.SESSION_LOAD,
+                f"{old_saves.SESSION_LOAD}-runs",
                 "landscaping-live-rates",
                 "configured-dimensions-differ",
                 "configured-dimensions-generated",
@@ -271,6 +272,8 @@ def prepare(
                 raise RuntimeError(
                     f"{mode}: {role} incomplete session evidence: exit {capture['exit']}, missing {required - observed}"
                 )
+            if problems := old_saves.session_problems(lines):
+                raise RuntimeError(f"{mode}: {role} old loads: {problems}")
             entry_observations(lines)
             if witness_environment(scenario, role):
                 core.branch_witnesses(

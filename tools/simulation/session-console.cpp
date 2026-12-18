@@ -37,6 +37,7 @@
 extern void MakeNewgameSettingsLive();
 extern bool SafeLoad(const std::string &, SaveLoadOperation, DetailedFileType, GameMode, Subdirectory, std::shared_ptr<LoadFilter>);
 extern bool _in_modal_progress;
+extern std::string GetOldSaveGameName(std::string_view file);
 static bool session_active = false;
 static int session_failure = 0, session_scans = 0;
 static PersistentStorageArray<int32_t, 16> *session_storage;
@@ -357,8 +358,16 @@ static bool SessionScenario(std::span<std::string_view> args)
 	SessionSave(folder, "old-missing-load");
 	/* A TTO load seeds its engines from the generation seed it keeps from the world before it, which the game draws from the clock (old_saves.py). */
 	_settings_game.game_creation.generation_seed = 1;
-	SessionCheck("oldloader-tto", SafeLoad(std::string(std::getenv("HOME")) + "/oldloader-tto.sv1", SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
+	const std::string tto = std::string(std::getenv("HOME")) + "/oldloader-tto.sv1";
+	SessionCheck("oldloader-tto", SafeLoad(tto, SLO_LOAD, DFT_OLD_GAME_FILE, GM_NORMAL, NO_DIRECTORY, nullptr));
+	fmt::print(stderr, "SESSION title oldloader-tto {}\n", GetOldSaveGameName(tto));
 	SessionSave(folder, "oldloader-tto");
+	/* The loaded TTO world runs: a day of ticks advances its economy date (the calendar may be frozen by the settings it keeps). */
+	const TimerGameEconomy::Date tto_date = TimerGameEconomy::date;
+	_pause_mode = {};
+	for (int i = 0; i < Ticks::DAY_TICKS; i++) StateGameLoop();
+	SessionCheck("oldloader-tto-runs", TimerGameEconomy::date > tto_date);
+	SessionObserve("oldloader-tto-ticked");
 	_file_to_saveload.SetMode(FIOS_TYPE_SCENARIO, SLO_LOAD); _file_to_saveload.name = folder + "/normal.sav";
 	SwitchToMode(SM_LOAD_GAME); SessionSave(folder, "play-scenario");
 	_file_to_saveload.SetMode(FIOS_TYPE_FILE, SLO_LOAD);

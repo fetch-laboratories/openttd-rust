@@ -3952,6 +3952,72 @@ class InputViewportTests(unittest.TestCase):
             decode(old_saves.encode(cut)[49:]), old_saves.stream(cut)[:1000]
         )
 
+    def test_tto_engine_exclusion_is_only_the_unset_index_draw(self) -> None:
+        """The TTO load leaves out the six drawn fields of the default engines alone, and
+        their derived reliability only where a drawn field differs (#1252)."""
+
+        def diff(element: int, field: str, chunk: str = "ENGN") -> simulate.Difference:
+            return simulate.Difference(
+                snapshot="s",
+                chunk=chunk,
+                element=str(element),
+                field=field,
+                reference="1",
+                candidate="2",
+            )
+
+        default = min(old_saves.DEFAULT_TTO_ENGINES)
+        read = next(n for n in range(256) if n not in old_saves.DEFAULT_TTO_ENGINES)
+        kept = [
+            diff(read, "reliability_start"),
+            diff(read, "reliability"),
+            diff(default, "intro_date"),
+            diff(default, "reliability_start", "MAPT"),
+        ]
+        dropped = [diff(default, "duration_phase_1"), diff(default, "reliability")]
+        self.assertEqual(old_saves.without_unset_engine_index(kept + dropped), kept)
+        alone = [diff(default, "reliability")]
+        self.assertEqual(old_saves.without_unset_engine_index(alone), alone)
+
+    def test_session_old_loads_need_their_witnesses(self) -> None:
+        """Each old load in the session capture needs its error, its one failure line
+        (none for the native `SlErrorCorrupt`) and, for TTO, its conversion and title (#1242)."""
+        lines: list[str] = []
+        for label, (error, failure) in old_saves.REJECTED_WITNESSES.items():
+            lines += ["dbg: [oldloader:3] Trying to load a TTD(Patch) savegame"]
+            lines += [failure] if failure else []
+            lines += [f"SESSION check {label} true", f"SESSION error {label} {error}"]
+        lines += [
+            old_saves.SESSION_CONVERTED,
+            f"SESSION check {old_saves.SESSION_LOAD} true",
+            f"SESSION title {old_saves.SESSION_LOAD} {old_saves.SESSION_TITLE}",
+        ]
+        self.assertEqual(old_saves.session_problems(lines), [])
+        for drop in (
+            "SESSION error old-missing-load File not readable",
+            "dbg: [oldloader:0] Conversion failed",
+            old_saves.SESSION_CONVERTED,
+            f"SESSION title {old_saves.SESSION_LOAD} {old_saves.SESSION_TITLE}",
+        ):
+            self.assertNotEqual(
+                old_saves.session_problems([line for line in lines if line != drop]),
+                [],
+                drop,
+            )
+        vehicle = lines.index(
+            "SESSION check legacy-rejected-oldloader-ttd-vehicle true"
+        )
+        self.assertNotEqual(
+            old_saves.session_problems(
+                [
+                    *lines[:vehicle],
+                    "dbg: [oldloader:0] Loading failed",
+                    *lines[vehicle:],
+                ]
+            ),
+            [],
+        )
+
     def test_legacy_edits_change_only_their_listed_fields(self) -> None:
         """A legacy variant overwrites listed tiles of the raw map arrays, 16-bit MAP2
         from `SLV_5`, and keeps every other byte and every length (#1242)."""

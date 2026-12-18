@@ -397,8 +397,11 @@ fn read_ttdpatch_flags(ls: State) {
 
 /// `LoadOldMapPart1`.
 fn load_old_map_part1(ls: State) -> Result<(), Threw> {
-    if ls.savegame_type() == SavegameType::SGT_TTO {
-        (ls.services().map_allocate)(OLD_MAP_SIZE, OLD_MAP_SIZE);
+    // `Map::Allocate` for TTO; where it throws, the exception reaches `LoadOldSaveGame`.
+    if ls.savegame_type() == SavegameType::SGT_TTO
+        && !(ls.services().map_allocate)(OLD_MAP_SIZE, OLD_MAP_SIZE)
+    {
+        return Err(Threw);
     }
 
     let w = World::new(ls.shared());

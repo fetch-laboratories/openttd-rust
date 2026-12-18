@@ -62,7 +62,8 @@ DECLARE_ENUM_AS_BIT_SET(OldChunkType)
 
 /** An OC_CHUNK procedure: a native one in its OldChunkFrame, or a Rust export; returns an OPENTTD_RUST_OLD_CHUNK_* status. */
 typedef uint8_t (OPENTTD_RUST_CALL OldChunkProc)(LoadgameState *ls, int num);
-typedef void *(OPENTTD_RUST_CALL OffsetProc)(void *base);
+/** An OCL_SVAR entry's member address in its base record; Rust's LoadChunk calls it directly, so it may not throw. */
+typedef void *(OPENTTD_RUST_CALL OffsetProc)(void *base) noexcept;
 
 /* LoadgameState (the state of one load, which Rust owns) and OldChunks. */
 #include "abi-record-oldloader.h"
@@ -82,22 +83,12 @@ uint8_t OPENTTD_RUST_CALL OldChunkFrame(LoadgameState *ls, int num) noexcept
 }
 
 uint8_t ReadByte(LoadgameState &ls);
+uint16_t ReadUint16(LoadgameState &ls);
+uint32_t ReadUint32(LoadgameState &ls);
 bool LoadChunk(LoadgameState &ls, void *base, const OldChunks *chunks);
 
 bool LoadTTDMain(LoadgameState &ls);
 bool LoadTTOMain(LoadgameState &ls);
-
-inline uint16_t ReadUint16(LoadgameState &ls)
-{
-	uint8_t x = ReadByte(ls);
-	return x | ReadByte(ls) << 8;
-}
-
-inline uint32_t ReadUint32(LoadgameState &ls)
-{
-	uint16_t x = ReadUint16(ls);
-	return x | ReadUint16(ls) << 16;
-}
 
 /* Help:
  *  - OCL_SVAR: load 'type' to offset 'offset' in a struct of type 'base', which must also
