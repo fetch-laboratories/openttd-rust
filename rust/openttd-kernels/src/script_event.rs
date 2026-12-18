@@ -8,9 +8,9 @@
 //! Everything to handle events from the game (`script/api/script_event.hpp`).
 
 use crate::company_type::CompanyID;
+use crate::game_state::ServiceSlot;
 use crate::script_event_types::ScriptEvent;
 use crate::script_host::ScriptEvent as NativeEvent;
-use std::sync::OnceLock;
 
 /// The type of an event (`ScriptEvent::ScriptEventType`).
 #[repr(transparent)]
@@ -132,7 +132,8 @@ static UNBOUND: Services = Services {
     create_event: unbound_create_event,
     release_event: unbound_release_event,
 };
-static SERVICES: OnceLock<&'static Services> = OnceLock::new();
+/// The bound table; the native table binds at startup, and a probe may rebind it.
+static SERVICES: ServiceSlot<Services> = ServiceSlot::null();
 
 /// Bind the native table during static initialization.
 ///
@@ -148,14 +149,23 @@ pub unsafe extern "C" fn openttd_rust_script_event_bind(services: *const Service
     bind(unsafe { &*services });
 }
 
-/// Bind `services` for the process; the first binding stays.
+/// Bind `services` for the process, in place of any earlier binding.
 pub(crate) fn bind(services: &'static Services) {
-    let _ = SERVICES.set(services);
+    SERVICES.exchange(services);
 }
 
 /// The bound table, or the aborting services before the native table binds.
+#[expect(unsafe_code, reason = "reads the process-wide slot")]
 fn services() -> &'static Services {
-    SERVICES.get().copied().unwrap_or(&UNBOUND)
+    // SAFETY: The slot holds null or a table that lives for the process; bindings run at
+    // startup or under the game-state mutex.
+    let table = unsafe { *SERVICES.get() };
+    if table.is_null() {
+        &UNBOUND
+    } else {
+        // SAFETY: As above.
+        unsafe { &*table }
+    }
 }
 
 /// The native event of a record without a name, holding one reference.

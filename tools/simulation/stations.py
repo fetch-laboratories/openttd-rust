@@ -1435,7 +1435,7 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
 
     import migration
 
-    from .console_adapter import console_adapter
+    from .console_adapter import console_adapter, link_target
 
     folder.mkdir(parents=True, exist_ok=True)
     migration.ensure_reference()
@@ -1487,11 +1487,14 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         source,
         "stations",
         wraps=(
-            "_ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent",
-            "_ZN4Game8NewEventEP11ScriptEvent",
-            "_Z16SndPlayVehicleFxtPK7Vehicle",
-            news[0],
-        ),
+            ()
+            if link_target(build) == "openttd-rust"
+            else (
+                "_ZN2AI8NewEventE6PoolIDIh12CompanyIDTagLh15ELh255EEP11ScriptEvent",
+                "_ZN4Game8NewEventEP11ScriptEvent",
+            )
+        )
+        + ("_Z16SndPlayVehicleFxtPK7Vehicle", news[0]),
         replace_objects=("/src/station_cmd.cpp.o",),
         native_test_support=True,
     )

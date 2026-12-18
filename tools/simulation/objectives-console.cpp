@@ -27,8 +27,7 @@ extern Company *DoStartupNewCompany(bool, CompanyID);
 
 static bool capture_events = false;
 static unsigned event_count = 0;
-extern "C" void __real__ZN4Game8NewEventEP11ScriptEvent(ScriptEvent *);
-extern "C" void __wrap__ZN4Game8NewEventEP11ScriptEvent(ScriptEvent *event)
+static void ObjectivesEvent(ScriptEvent *event)
 {
 	if (capture_events) {
 		if (auto *e = dynamic_cast<ScriptEventGoalQuestionAnswer *>(event)) fmt::print(stderr, "OBJECTIVES event {} answer {} {} {}\n", event_count++, e->GetUniqueID(), e->GetCompany(), e->GetButton());
@@ -36,8 +35,32 @@ extern "C" void __wrap__ZN4Game8NewEventEP11ScriptEvent(ScriptEvent *event)
 		if (auto *e = dynamic_cast<ScriptEventStoryPageTileSelect *>(event)) fmt::print(stderr, "OBJECTIVES event {} tile {} {} {} {}\n", event_count++, e->GetCompanyID(), e->GetStoryPageID(), e->GetElementID(), e->GetTile());
 		if (auto *e = dynamic_cast<ScriptEventStoryPageVehicleSelect *>(event)) fmt::print(stderr, "OBJECTIVES event {} vehicle {} {} {} {}\n", event_count++, e->GetCompanyID(), e->GetStoryPageID(), e->GetElementID(), e->GetVehicleID());
 	}
+}
+#ifdef WITH_RUST
+#include "rust/news_ffi.h"
+/* Game::NewEvent is Rust's: it creates its event through the native event table just before
+ * its dispatch, so the objectives' Game Script events are observed at their creation. */
+static const OpenTTDScriptEventServices &ObjectivesEvents()
+{
+	static OpenTTDScriptEventServices services = [] {
+		OpenTTDScriptEventServices table = GetRustScriptEventServices();
+		table.create_event = [](const OpenTTDScriptEvent *record) noexcept {
+			ScriptEvent *event = GetRustScriptEventServices().create_event(record);
+			ObjectivesEvent(event);
+			return event;
+		};
+		return table;
+	}();
+	return services;
+}
+#else
+extern "C" void __real__ZN4Game8NewEventEP11ScriptEvent(ScriptEvent *);
+extern "C" void __wrap__ZN4Game8NewEventEP11ScriptEvent(ScriptEvent *event)
+{
+	ObjectivesEvent(event);
 	__real__ZN4Game8NewEventEP11ScriptEvent(event);
 }
+#endif
 static void Outcome(std::string_view name, const CommandCost &cost, uint32_t id = UINT32_MAX)
 {
 	fmt::print(stderr, "OBJECTIVES result {} {} {} {} {}\n", name, cost.Succeeded(), cost.GetCost(), cost.GetErrorMessage(), id);
@@ -162,6 +185,9 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 	Observe<CMD_SET_STORY_PAGE_DATE>("page-date", run, page, TimerGameCalendar::Date(-123));
 	Observe<CMD_SHOW_STORY_PAGE>("page-show-test", {}, page);
 	capture_events = true;
+#ifdef WITH_RUST
+	openttd_rust_script_event_bind(&ObjectivesEvents());
+#endif
 	{
 		Backup<CompanyID> player(_current_company, company);
 		Observe<CMD_CREATE_GOAL>("company-refusal", run, global, GT_NONE, 0, text);
@@ -198,6 +224,9 @@ static bool ObjectivesScenario(std::span<std::string_view> args)
 		server.Restore();
 	}
 	capture_events = false;
+#ifdef WITH_RUST
+	openttd_rust_script_event_bind(&GetRustScriptEventServices());
+#endif
 	fmt::print(stderr, "OBJECTIVES events-complete {}\n", event_count);
 	const auto table = Created(Observe<CMD_CREATE_LEAGUE_TABLE>("table", run, text, text, empty));
 	Observe<CMD_CREATE_LEAGUE_TABLE>("table-test", {}, text, empty, text);

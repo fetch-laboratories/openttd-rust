@@ -1094,6 +1094,7 @@ static const OpenTTDScriptEventServices _rust_script_event_services{
 	.release_event = [](ScriptEvent *event) noexcept { event->Release(); },
 };
 [[maybe_unused]] static const bool _rust_script_event_bound = (openttd_rust_script_event_bind(&_rust_script_event_services), true);
+const OpenTTDScriptEventServices &GetRustScriptEventServices() noexcept { return _rust_script_event_services; }
 #include "abi-visit-OpenTTDScriptEventServices.hpp"
 
 static_assert(WC_GOAL_QUESTION == 13 && WC_TOWN_AUTHORITY == 22 && WC_VEHICLE_DETAILS == 23 && WC_VEHICLE_REFIT == 24 && WC_VEHICLE_ORDERS == 25 && WC_VEHICLE_TIMETABLE == 27);

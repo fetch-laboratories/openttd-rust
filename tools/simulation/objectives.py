@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from . import core
-from .console_adapter import console_adapter, prepared_console
+from .console_adapter import console_adapter, link_target, prepared_console
 
 
 class Scenario(core.Scenario):
@@ -34,7 +34,9 @@ def adapter(build: Path, folder: Path, env: dict[str, str]) -> Path:
         env,
         core.ROOT / "tools/simulation/objectives-console.cpp",
         "objectives",
-        wraps=("_ZN4Game8NewEventEP11ScriptEvent",),
+        wraps=()
+        if link_target(build) == "openttd-rust"
+        else ("_ZN4Game8NewEventEP11ScriptEvent",),
     )
 
 
