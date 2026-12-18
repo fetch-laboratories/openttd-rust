@@ -8,7 +8,7 @@
 //! grows, is reset or is cleared; each body takes it again after any of those. Fields are
 //! read and written in place, and no reference spans a callback. A failed read returns
 //! through Action 0's dispatch.
-use crate::bitmath_func::{gb, has_bit, set_bit64};
+use crate::bitmath_func::{gb, has_bit};
 use crate::cargo_registry::{get_cargo_translation, get_cargo_type_by_label};
 use crate::cargo_type::{CargoLabel, CargoType, is_valid_cargo_type};
 use crate::debug::{Bytes, debug, grf_msg};
@@ -22,6 +22,7 @@ use crate::industrytype::NativeVec;
 use crate::landscape_type::LandscapeType;
 use crate::newgrf::GRFFileRef;
 use crate::newgrf_animation_type::AnimationStatus;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_bytereader::{ByteReader, OTTDByteReaderSignal};
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::newgrf_internal::ChangeInfoResult;
@@ -285,12 +286,10 @@ pub(crate) fn town_house_change_info(
             // House callback mask.
             0x14 => {
                 // SAFETY: The module's contract: a live spec, read or written one field at a time.
-                let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
-                crate::bitmath_func::sb(&mut mask, 0, 8, u32::from(reader.read_byte()?));
+                let mut mask = unsafe { (*housespec).callback_mask }.base();
+                crate::bitmath_func::sb_u16(&mut mask, 0, 8, u16::from(reader.read_byte()?));
                 // SAFETY: The module's contract: a live spec, read or written one field at a time.
-                unsafe {
-                    (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
-                }
+                unsafe { (*housespec).callback_mask = HouseCallbackMasks::from_base(mask) };
             }
             // House override byte.
             0x15 => {
@@ -365,12 +364,10 @@ pub(crate) fn town_house_change_info(
             // Callback mask part 2.
             0x1d => {
                 // SAFETY: The module's contract: a live spec, read or written one field at a time.
-                let mut mask = u32::from(unsafe { (*housespec).callback_mask }.base());
-                crate::bitmath_func::sb(&mut mask, 8, 8, u32::from(reader.read_byte()?));
+                let mut mask = unsafe { (*housespec).callback_mask }.base();
+                crate::bitmath_func::sb_u16(&mut mask, 8, 8, u16::from(reader.read_byte()?));
                 // SAFETY: The module's contract: a live spec, read or written one field at a time.
-                unsafe {
-                    (*housespec).callback_mask = HouseCallbackMasks::from_base(mask as u16);
-                }
+                unsafe { (*housespec).callback_mask = HouseCallbackMasks::from_base(mask) };
             }
             // Accepted cargo types.
             0x1e => {
@@ -406,12 +403,7 @@ pub(crate) fn town_house_change_info(
                     let cargo = get_cargo_translation(reader.read_byte()?, grffile, false);
                     if is_valid_cargo_type(cargo) {
                         // SAFETY: The module's contract: a live spec, read or written one field at a time.
-                        unsafe {
-                            let mut watched = (*housespec).watched_cargoes.base();
-                            set_bit64(&mut watched, cargo.base());
-                            (*housespec).watched_cargoes =
-                                crate::cargo_type::CargoTypes::from_base(watched);
-                        }
+                        unsafe { (*housespec).watched_cargoes.set_bit(cargo) };
                     }
                 }
             }
@@ -473,13 +465,7 @@ pub(crate) fn town_house_change_info(
                     crate::newgrf::GrfSpecFeature::GSF_HOUSES,
                 )?;
                 // SAFETY: The module's contract: a live spec, read or written one field at a time.
-                unsafe {
-                    (*housespec).badges = NativeVec::from_vec(
-                        ids.into_iter()
-                            .map(crate::newgrf_badge_type::BadgeID::base)
-                            .collect(),
-                    );
-                }
+                unsafe { (*housespec).badges = NativeVec::from_vec(ids) };
             }
             _ => result = ChangeInfoResult::CIR_UNKNOWN,
         }
@@ -598,32 +584,53 @@ fn is_house_spec_valid(hs: *mut HouseSpec, next: [*const HouseSpec; 3], filename
     reason = "reads and writes the canonical specs under the module's contract"
 )]
 fn ensure_early_house(bitmask: HouseZones) {
-    // SAFETY: Serialized storage; the loops make no call that can reach it.
-    let specs = unsafe { crate::house::house_specs() };
+    // SAFETY: Serialized storage; the borrow ends at once, and neither loop makes a call
+    // that can reach the vector.
+    let count = unsafe { crate::house::house_specs() }.len();
     let mut min_year = CalendarTime::MAX_YEAR;
-    for hs in specs.iter() {
-        if !hs.enabled {
+    for id in 0..count {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a vector index below NUM_HOUSES"
+        )]
+        let hs = HouseSpec::get(id as HouseID);
+        // SAFETY (each load and store of `hs`): The module's contract: a live spec, read or
+        // written one field at a time.
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        if !unsafe { (*hs).enabled } {
             continue;
         }
-        if !hs.building_availability.all(bitmask) {
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        if !unsafe { (*hs).building_availability }.all(bitmask) {
             continue;
         }
-        if hs.min_year < min_year {
-            min_year = hs.min_year;
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        let year = unsafe { (*hs).min_year };
+        if year < min_year {
+            min_year = year;
         }
     }
     if min_year == CalendarYear::from_base(0) {
         return;
     }
-    for hs in specs.iter_mut() {
-        if !hs.enabled {
+    for id in 0..count {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a vector index below NUM_HOUSES"
+        )]
+        let hs = HouseSpec::get(id as HouseID);
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        if !unsafe { (*hs).enabled } {
             continue;
         }
-        if !hs.building_availability.all(bitmask) {
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        if !unsafe { (*hs).building_availability }.all(bitmask) {
             continue;
         }
-        if hs.min_year == min_year {
-            hs.min_year = CalendarTime::MIN_YEAR;
+        // SAFETY: The module's contract: a live spec, read or written one field at a time.
+        if unsafe { (*hs).min_year } == min_year {
+            // SAFETY: The module's contract: a live spec, read or written one field at a time.
+            unsafe { (*hs).min_year = CalendarTime::MIN_YEAR };
         }
     }
 }
@@ -691,7 +698,8 @@ pub fn set_entity_spec(hs: *mut HouseSpec) {
         (spec.grf_prop.local_id, spec.grf_prop.grfid)
     };
     // Now add the overrides.
-    for i in 0..NEW_HOUSE_OFFSET {
+    // SAFETY: The process-wide manager; no reference to it is live.
+    for i in 0..unsafe { (*manager).max_offset() } {
         let overridden_hs = HouseSpec::get(i);
         // SAFETY: The manager is process-wide, and no reference to it is live.
         unsafe {
@@ -803,7 +811,24 @@ pub fn finalise(s: &Services) {
 }
 
 /// `AddBadgeToSpecs(file.housespec, GSF_HOUSES, badge)`: add `badge` to each house spec the
-/// file defines; whether there is any, so that C++ sets `GSF_HOUSES` on the badge.
+/// file defines; whether there is any, for which the original sets `GSF_HOUSES` on the badge.
+#[expect(unsafe_code, reason = "pushes onto the file's house specs in place")]
+fn add_badge_to_house_specs(file: GRFFileRef<'_>, badge: BadgeID) -> bool {
+    let mut any = false;
+    for id in 0..file.housespec_size() {
+        let spec = file.housespec_get(id);
+        if spec.is_null() {
+            continue;
+        }
+        // SAFETY: The file's live box, which no other reference reaches.
+        unsafe { (*spec).badges.push(badge) };
+        any = true;
+    }
+    any
+}
+
+/// [`add_badge_to_house_specs`] for `FinaliseBadges`, which sets `GSF_HOUSES` on the badge
+/// where this answers 1.
 ///
 /// # Safety
 /// `file` is a loaded file; serialized by the game-state mutex.
@@ -816,15 +841,5 @@ pub unsafe extern "C" fn openttd_rust_house_file_badge(
 ) -> u8 {
     // SAFETY: The caller's contract.
     let file = unsafe { GRFFileRef::of(s.shared(), file) };
-    let mut any = false;
-    for id in 0..file.housespec_size() {
-        let spec = file.housespec_get(id);
-        if spec.is_null() {
-            continue;
-        }
-        // SAFETY: The file's live box, which no other reference reaches.
-        unsafe { (*spec).badges.push(badge) };
-        any = true;
-    }
-    u8::from(any)
+    u8::from(add_badge_to_house_specs(file, BadgeID::from_base(badge)))
 }

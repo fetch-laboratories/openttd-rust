@@ -14,6 +14,7 @@ use crate::house_type::{HouseClassID, HouseID};
 use crate::industrytype::{NativeVec, SubstituteProps};
 use crate::landscape_type::LandscapeType;
 use crate::newgrf_animation_type::AnimationInfo;
+use crate::newgrf_badge_type::BadgeID;
 use crate::newgrf_callbacks::HouseCallbackMasks;
 use crate::services_assert::native_assert;
 use crate::strings_type::StringID;
@@ -103,7 +104,7 @@ crate::abi::shared_records! {
         /// Cargo types watched for acceptance.
         pub watched_cargoes: CargoTypes => "CargoTypes",
         /// The house's badges.
-        pub badges: NativeVec<u32> => "RustVector<BadgeID>",
+        pub badges: NativeVec<BadgeID> => "RustVector<BadgeID>",
         /// input landscape cargo slots
         pub accepts_cargo_label: [CargoLabel; HOUSE_ORIGINAL_NUM_ACCEPTS as usize] => "CargoLabel[HOUSE_ORIGINAL_NUM_ACCEPTS]",
     }

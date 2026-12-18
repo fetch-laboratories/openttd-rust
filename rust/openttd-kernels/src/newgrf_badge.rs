@@ -51,6 +51,21 @@ impl BadgeRef<'_> {
 
 /// `GetBadge`: get a badge if it exists. The result is null for an unknown index, which the
 /// original's callers that found the index in a file's badge map dereference untested.
+/// `GetBadgeVariableResult`: the result of variable 0x7A, whether `badges` holds the badge
+/// `grffile`'s badge list maps `parameter` to, or `UINT_MAX` past the list.
+pub(crate) fn get_badge_variable_result(
+    grffile: crate::newgrf::GRFFileRef<'_>,
+    badges: &[BadgeID],
+    parameter: u32,
+) -> u32 {
+    let parameter = parameter as usize;
+    if parameter >= grffile.badge_list_size() {
+        return u32::MAX;
+    }
+    let index = grffile.badge_list(parameter);
+    u32::from(badges.contains(&index))
+}
+
 pub(crate) fn get_badge(shared: &Shared, index: BadgeID) -> BadgeRef<'_> {
     BadgeRef {
         shared,

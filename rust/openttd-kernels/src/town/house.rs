@@ -29,7 +29,7 @@ use crate::map_type::TileIndexDiff;
 use crate::newgrf::GrfSpecFeature;
 use crate::newgrf_animation_base::AnimationBase;
 use crate::newgrf_callbacks::{
-    CALLBACK_FAILED, CALLBACK_HOUSEPRODCARGO_END, CallbackID, HouseCallbackMask, HouseCallbackMasks,
+    CALLBACK_FAILED, CALLBACK_HOUSEPRODCARGO_END, CallbackID, HouseCallbackMask,
 };
 use crate::newgrf_debug::delete_newgrf_inspect_window;
 use crate::newgrf_spritegroup::ResolverObjectMethods;
@@ -202,14 +202,13 @@ impl<'a> House<'a> {
         self.world
             .get_or_init(|| crate::map_func::World::new(self.s))
     }
-    /// The handle of `HouseSpec::Get(house)->grf_prop.grffile`, a file the original
-    /// dereferences when the house's callback has answered.
-    fn house_grffile(&self, house: HouseID) -> crate::newgrf::GRFFileRef<'_> {
-        // SAFETY: A spec's file is live until the loader's next reset, and a house whose
-        // callback answered has one; one field-sized load of the spec.
-        unsafe {
-            crate::newgrf::GRFFileRef::of(self.s, (*HouseSpec::get(house)).grf_prop.grffile.cast())
-        }
+    /// The handle of `hs->grf_prop.grffile`, a file the original dereferences when the
+    /// house's callback has answered.
+    fn spec_grffile(&self, hs: *const HouseSpec) -> crate::newgrf::GRFFileRef<'_> {
+        // SAFETY: The spec storage's contract (`house.rs`): `hs` is live; one field-sized
+        // load. A spec's file is live until the loader's next reset, and a house whose
+        // callback answered has one.
+        unsafe { crate::newgrf::GRFFileRef::of(self.s, (*hs).grf_prop.grffile.cast()) }
     }
 }
 fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
@@ -229,11 +228,6 @@ fn house<'a>(leaves: *const Leaves, services: *const Services) -> House<'a> {
 pub(super) fn building_flags(house: HouseID) -> BuildingFlags {
     // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
     unsafe { (*HouseSpec::get(house)).building_flags }
-}
-/// `HouseSpec::Get(house)->callback_mask`.
-fn callback_mask(house: HouseID) -> HouseCallbackMasks {
-    // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
-    unsafe { (*HouseSpec::get(house)).callback_mask }
 }
 /// Determines if a given `HouseID` is part of a multitile house (`GetHouseNorthPart`).
 /// The given ID is set to the ID of the north tile and the `TileIndexDiff` to the north
@@ -309,11 +303,15 @@ impl<'a> House<'a> {
         house: HouseID,
         first_call: bool,
     ) {
-        if callback_mask(house).test(HouseCallbackMask::AnimationTriggerConstructionStageChanged) {
+        let hs = HouseSpec::get(house);
+        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+        if unsafe { (*hs).callback_mask }
+            .test(HouseCallbackMask::AnimationTriggerConstructionStageChanged)
+        {
             let random = self.s.random();
             HouseAnimationBase::change_animation_frame(
                 CallbackID::CBID_HOUSE_ANIMATION_TRIGGER_CONSTRUCTION_STAGE_CHANGED,
-                HouseSpec::get(house),
+                hs,
                 town.shell,
                 tile,
                 random,
@@ -324,6 +322,7 @@ impl<'a> House<'a> {
     }
     /// `CanDeleteHouse`.
     fn can_delete_house(&self, town: TownRef, tile: TileIndex, house: HouseID) -> bool {
+        let hs = HouseSpec::get(house);
         let company = CompanyID::from_base((self.s.current_company)());
         // Humans are always allowed to remove buildings, as is water and disasters and
         // anyone using the scenario editor.
@@ -335,17 +334,17 @@ impl<'a> House<'a> {
         {
             return true;
         }
-        if callback_mask(house).test(HouseCallbackMask::DenyDestruction) {
+        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+        if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DenyDestruction) {
             let callback = CallbackID::CBID_HOUSE_DENY_DESTRUCTION;
             // SAFETY: The entry resolved the live town; no owner borrow spans resolution.
             let callback_res = unsafe {
                 super::resolver::get_house_callback(callback, 0, 0, house, town.shell, tile, false)
             };
             callback_res == CALLBACK_FAILED
-                || !(self.s.grf_boolean_callback)(
-                    // SAFETY: One field-sized load of the spec.
-                    unsafe { (*HouseSpec::get(house)).grf_prop.grffile },
-                    callback.to_underlying(),
+                || !crate::newgrf_commons::convert_boolean_callback(
+                    self.spec_grffile(hs),
+                    callback,
                     callback_res,
                 )
         } else {
@@ -397,7 +396,11 @@ impl<'a> House<'a> {
     fn clear_town_house(&self, town: TownRef, tile: TileIndex, mut house: HouseID) {
         // The northernmost tile of the house is the main house.
         let tile = tile + self.get_house_north_part(&mut house);
-        let flags = building_flags(house);
+        let hs = HouseSpec::get(house);
+        // SAFETY (each load of `hs`): The spec storage's contract (`house.rs`); field-sized
+        // loads, before any callback.
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+        let flags = unsafe { (*hs).building_flags };
         // Remove population from the town if the house is finished.
         if (self.h.completed)(tile.base()) {
             // SAFETY: Live owner; presentation callbacks run after the write.
@@ -407,7 +410,7 @@ impl<'a> House<'a> {
                     town.state,
                     || town.shell,
                     town.id,
-                    -i32::from((*HouseSpec::get(house)).population),
+                    -i32::from((*hs).population),
                 );
             }
         }
@@ -816,7 +819,7 @@ impl<'a> House<'a> {
                 }
                 let cargo = crate::cargo_registry::get_cargo_translation(
                     gb(u32::from(callback), 8, 7) as u8,
-                    self.house_grffile(house_id),
+                    self.spec_grffile(hs),
                     false,
                 );
                 if !is_valid_cargo_type(cargo) {
@@ -1076,7 +1079,12 @@ impl<'a> House<'a> {
          * account for this, as other structures should
          * draw the wall of the foundation in this case.
          */
-        if hid >= NEW_HOUSE_OFFSET && callback_mask(hid).test(HouseCallbackMask::DrawFoundations) {
+        let hs = HouseSpec::get(hid);
+        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+        if hid >= NEW_HOUSE_OFFSET
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+            && unsafe { (*hs).callback_mask }.test(HouseCallbackMask::DrawFoundations)
+        {
             let callback = CallbackID::CBID_HOUSE_DRAW_FOUNDATIONS;
             let town = (self.h.town)(tile.base());
             // SAFETY: Live town; no owner borrow spans the callback.
@@ -1084,10 +1092,9 @@ impl<'a> House<'a> {
                 super::resolver::get_house_callback(callback, 0, 0, hid, town.shell, tile, false)
             };
             if callback_res != CALLBACK_FAILED
-                && !(self.s.grf_boolean_callback)(
-                    // SAFETY: One field-sized load of the spec.
-                    unsafe { (*HouseSpec::get(hid)).grf_prop.grffile },
-                    callback.to_underlying(),
+                && !crate::newgrf_commons::convert_boolean_callback(
+                    self.spec_grffile(hs),
+                    callback,
                     callback_res,
                 )
             {
@@ -1109,15 +1116,19 @@ impl<'a> House<'a> {
             let mut house = self.world().get_house_type(tile);
             // Modifies house to the ID of the north tile.
             self.get_house_north_part(&mut house);
+            let hs = HouseSpec::get(house);
             // Here we differ from TTDP by checking BuildingFlag::NotSloped.
-            if !building_flags(house).test(BuildingFlag::NotSloped)
+            // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+            if !unsafe { (*hs).building_flags }.test(BuildingFlag::NotSloped)
                 && !is_steep_slope(tileh_new)
                 && self.world().tile_max_z(tile) == z_new + get_slope_max_z(tileh_new)
             {
                 let mut allow_terraform = true;
                 // Call the autosloping callback per tile, not for the whole building at once.
                 let house = self.world().get_house_type(tile);
-                if callback_mask(house).test(HouseCallbackMask::Autoslope) {
+                let hs = HouseSpec::get(house);
+                // SAFETY: As above.
+                if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::Autoslope) {
                     let callback = CallbackID::CBID_HOUSE_AUTOSLOPE;
                     let town = (self.h.town)(tile.base());
                     // If the callback fails, allow autoslope.
@@ -1128,10 +1139,9 @@ impl<'a> House<'a> {
                         )
                     };
                     if res != CALLBACK_FAILED
-                        && (self.s.grf_boolean_callback)(
-                            // SAFETY: One field-sized load of the spec.
-                            unsafe { (*HouseSpec::get(house)).grf_prop.grffile },
-                            callback.to_underlying(),
+                        && crate::newgrf_commons::convert_boolean_callback(
+                            self.spec_grffile(hs),
+                            callback,
                             res,
                         )
                     {
@@ -1169,18 +1179,24 @@ impl<'a> House<'a> {
             (c.error)(call.result, STR_ERROR_MUST_FOUND_TOWN_FIRST.base());
             return;
         }
-        // SAFETY: The spec storage's contract (`house.rs`); the vector's length, then one
-        // field-sized load of the spec.
-        if usize::from(house) >= unsafe { crate::house::house_specs() }.len()
-            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-            || !unsafe { (*HouseSpec::get(house)).enabled }
-        {
+        // SAFETY: The spec storage's contract (`house.rs`); the vector's length.
+        if usize::from(house) >= unsafe { crate::house::house_specs() }.len() {
+            // CMD_ERROR.
+            crate::command_func::cmd_error(crate::services::Cost(call.result, c));
+            return;
+        }
+        let hs = HouseSpec::get(house);
+        // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`): `hs`
+        // stays live through the command, which loads no GRF; field-sized loads.
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+        if !unsafe { (*hs).enabled } {
             // CMD_ERROR.
             crate::command_func::cmd_error(crate::services::Cost(call.result, c));
             return;
         }
         let maxz = self.world().tile_max_z(tile);
-        let building_flags = building_flags(house);
+        // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+        let building_flags = unsafe { (*hs).building_flags };
         let map = self.map();
         // Check each tile of a multi-tile house.
         let mut ta = crate::tilearea::TileArea::new(tile, 1, 1);
@@ -1268,6 +1284,7 @@ impl<'a> House<'a> {
             self.engine(t).build_town_house(
                 id,
                 tile,
+                hs,
                 house,
                 random_bits,
                 house_completed,
@@ -1301,7 +1318,8 @@ impl<'a> House<'a> {
         always_accepted: &mut CargoTypes,
     ) {
         let hs = HouseSpec::get(house);
-        let callback_mask = callback_mask(house);
+        // SAFETY: The spec storage's contract (`house.rs`); one field-sized load.
+        let callback_mask = unsafe { (*hs).callback_mask };
         let not_yet_constructed = tile == TileIndex::INVALID_TILE;
         // Set the initial accepted cargo types.
         // SAFETY: The spec storage's contract (`house.rs`); a copy of the field.
@@ -1318,17 +1336,17 @@ impl<'a> House<'a> {
                 let callback = u32::from(callback);
                 accepts[0] = crate::cargo_registry::get_cargo_translation(
                     gb(callback, 0, 5) as u8,
-                    self.house_grffile(house),
+                    self.spec_grffile(hs),
                     false,
                 );
                 accepts[1] = crate::cargo_registry::get_cargo_translation(
                     gb(callback, 5, 5) as u8,
-                    self.house_grffile(house),
+                    self.spec_grffile(hs),
                     false,
                 );
                 accepts[2] = crate::cargo_registry::get_cargo_translation(
                     gb(callback, 10, 5) as u8,
-                    self.house_grffile(house),
+                    self.spec_grffile(hs),
                     false,
                 );
             }
@@ -1411,7 +1429,7 @@ impl<'a> House<'a> {
                 }
                 let cargo = crate::cargo_registry::get_cargo_translation(
                     gb(u32::from(callback), 8, 7) as u8,
-                    self.house_grffile(house_id),
+                    self.spec_grffile(hs),
                     false,
                 );
                 if !is_valid_cargo_type(cargo) {
@@ -1452,7 +1470,7 @@ impl<'a> House<'a> {
         let mut id = self.world().get_house_type(tile);
         // SAFETY: One field-sized load of the spec.
         let watched = unsafe { (*HouseSpec::get(id)).watched_cargoes };
-        let trigger_cargoes = CargoTypes::from_base(trigger_cargoes.base() & watched.base());
+        let trigger_cargoes = trigger_cargoes & watched;
         // None of the trigger cargoes is watched?
         if trigger_cargoes.base() == 0 {
             return;

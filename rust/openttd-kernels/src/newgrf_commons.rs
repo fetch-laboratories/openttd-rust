@@ -185,6 +185,25 @@ pub(crate) fn get_company_info(
     (shared.get_company_info)(owner.base(), l)
 }
 
+/// `ConvertBooleanCallback`: converts a callback result into a boolean. For grf version < 8
+/// the result is checked for zero or non-zero. For grf version >= 8 the callback result must
+/// be 0 or 1. True if `cb_res != 0`.
+pub(crate) fn convert_boolean_callback(
+    grffile: crate::newgrf::GRFFileRef<'_>,
+    cbid: crate::newgrf_callbacks::CallbackID,
+    cb_res: u16,
+) -> bool {
+    // We do not know what to return.
+    crate::services_assert::native_assert!(cb_res != crate::newgrf_callbacks::CALLBACK_FAILED);
+    if grffile.grf_version() < 8 {
+        return cb_res != 0;
+    }
+    if cb_res > 1 {
+        (grffile.shared().error_unknown_callback_result)(grffile.grfid(), cbid, cb_res);
+    }
+    cb_res != 0
+}
+
 /// `Convert8bitBooleanCallback`: converts a callback result into a boolean. For grf version
 /// < 8 the first 8 bit of the result are checked for zero or non-zero. For grf version >= 8
 /// the callback result must be 0 or 1. True if `cb_res != 0`.
@@ -279,9 +298,11 @@ mod convert_tests {
     /// `Convert8bitBooleanCallback`: a version-7 file reads only the result's low byte and
     /// reports nothing; a version-8 file takes 0 and 1 silently, and reports a larger result
     /// once, with the file's GRF ID, the callback and the result, before reading it as true.
+    /// `ConvertBooleanCallback` reads the whole result of a version-7 file and reports as the
+    /// 8-bit form does for version 8.
     #[test]
     #[expect(unsafe_code, reason = "a handle over the test's own file record")]
-    fn convert_8bit_boolean_callback_follows_the_grf_version() {
+    fn boolean_callbacks_follow_the_grf_version() {
         let shared: &'static crate::services::Services =
             Box::leak(Box::new(crate::services::Services {
                 error_unknown_callback_result: record,
@@ -296,6 +317,9 @@ mod convert_tests {
         let convert = |cb_res| super::convert_8bit_boolean_callback(file, callback, cb_res);
         assert!(!convert(0x0100));
         assert!(convert(0x0101));
+        // `ConvertBooleanCallback` reads the whole result below version 8.
+        assert!(super::convert_boolean_callback(file, callback, 0x0100));
+        assert!(!super::convert_boolean_callback(file, callback, 0));
         assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
         record.grf_version = 8;
         // SAFETY: As above.
@@ -305,9 +329,15 @@ mod convert_tests {
         assert!(convert(1));
         assert!(REPORTS.with(|reports| reports.borrow().is_empty()));
         assert!(convert(2));
+        assert!(!super::convert_boolean_callback(file, callback, 0));
+        assert!(super::convert_boolean_callback(file, callback, 1));
+        assert!(super::convert_boolean_callback(file, callback, 3));
         assert_eq!(
             REPORTS.with(|reports| reports.borrow().clone()),
-            [(0x1234_5678, callback.to_underlying(), 2)]
+            [
+                (0x1234_5678, callback.to_underlying(), 2),
+                (0x1234_5678, callback.to_underlying(), 3)
+            ]
         );
     }
 }

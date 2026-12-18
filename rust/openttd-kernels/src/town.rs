@@ -2759,6 +2759,7 @@ impl Engine<'_> {
         &self,
         t: TownID,
         tile: TileIndex,
+        hs: *const HouseSpec,
         house: HouseID,
         random_bits: u8,
         house_completed: bool,
@@ -2772,9 +2773,9 @@ impl Engine<'_> {
             let construction_random = self.services.random();
             construction_stage = TOWN_HOUSE_COMPLETED;
             if crate::genworld::generating()
-                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                && !unsafe { (*HouseSpec::get(house)).extra_flags }
-                    .test(HouseExtraFlag::BuildingIsHistorical)
+                // SAFETY: The spec storage's contract (`house.rs`); `hs` is the caller's live
+                // spec, which the construction callbacks do not move; field-sized loads.
+                && !unsafe { (*hs).extra_flags }.test(HouseExtraFlag::BuildingIsHistorical)
                 && chance16(self.services, 1, 7)
             {
                 construction_stage = gb(construction_random, 0, 2) as u8;
@@ -2787,7 +2788,7 @@ impl Engine<'_> {
                         self.owner,
                         || self.town_shell(t),
                         t,
-                        i32::from((*HouseSpec::get(house)).population),
+                        i32::from((*hs).population),
                     );
                 }
             } else {
@@ -2810,7 +2811,8 @@ impl Engine<'_> {
             update_town_radius(self.owner);
         }
         self.update_town_growth_rate(t);
-        let size = house::building_flags(house);
+        // SAFETY: As above.
+        let size = unsafe { (*hs).building_flags };
         // Resolve only the native shell at the first construction trigger; the
         // entry already resolved its owner. House lifecycle callers also supplied
         // their shell. No owner reference spans any construction callback.
@@ -2874,32 +2876,38 @@ impl Engine<'_> {
         // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
         for index in 0..unsafe { crate::house::house_specs() }.len() {
             let house = index as HouseID;
-            // SAFETY: The spec storage's contract (`house.rs`): the loop makes no call that
-            // can reach it; a reference to the one entry, which ends with the iteration.
-            let hs = unsafe { &*HouseSpec::get(house) };
+            let hs = HouseSpec::get(house);
+            // SAFETY (each load of `hs` below): The spec storage's contract (`house.rs`): the
+            // loop makes no call that can reach it; field-sized loads.
             /* Verify that the candidate house spec matches the current tile status */
-            if !hs.building_availability.all(zones)
-                || !hs.enabled
-                || hs.grf_prop.override_id != INVALID_HOUSE_ID
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+            if !unsafe { (*hs).building_availability }.all(zones)
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+                || !unsafe { (*hs).enabled }
+                // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+                || unsafe { (*hs).grf_prop.override_id } != INVALID_HOUSE_ID
             {
                 continue;
             }
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+            let class_id = unsafe { (*hs).class_id };
             /* Don't let these counters overflow. Global counters are 32bit, there will never be that many houses. */
             // SAFETY: Original valid spec/count indices; immediate read ends
             // before the next spec query or any construction callback.
             let count = unsafe {
-                if hs.class_id == HOUSE_NO_CLASS {
+                if class_id == HOUSE_NO_CLASS {
                     /* If the house has no class, check id_count instead */
                     (&(*self.owner).id_counts)[usize::from(house)]
                 } else {
                     /* id_count is always <= class_count, so it doesn't need to be checked */
-                    (&(*self.owner).class_counts)[usize::from(hs.class_id)]
+                    (&(*self.owner).class_counts)[usize::from(class_id)]
                 }
             };
             if count == u16::MAX {
                 continue;
             }
-            let cur_prob = u32::from(hs.probability);
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+            let cur_prob = u32::from(unsafe { (*hs).probability });
             probability_max = probability_max.wrapping_add(cur_prob);
             add_house_candidate(house, cur_prob);
         }
@@ -2953,7 +2961,8 @@ impl Engine<'_> {
                 continue;
             }
             /* Special houses that there can be only one of. */
-            let building_flags = house::building_flags(house);
+            // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
+            let building_flags = unsafe { (*hs).building_flags };
             let mut oneof = TownFlags::EMPTY;
             if building_flags.test(BuildingFlag::IsChurch) {
                 oneof.set(TownFlag::HasChurch);
@@ -2999,7 +3008,7 @@ impl Engine<'_> {
             // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
             if unsafe { (*hs).callback_mask }.test(HouseCallbackMask::AllowConstruction)
                 // SAFETY: The spec storage's contract (`house.rs`); field-sized loads of the spec.
-                && !unsafe { resolver::allow_construction(t, tile, house, random_bits) }
+                && !unsafe { resolver::allow_construction(t, tile, hs, house, random_bits) }
             {
                 continue;
             }
@@ -3008,6 +3017,7 @@ impl Engine<'_> {
             self.build_town_house(
                 t,
                 tile,
+                hs,
                 house,
                 random_bits,
                 false,
