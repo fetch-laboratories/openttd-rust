@@ -120,6 +120,14 @@
 - Limits: Gaps remain in NewGRF callback variants and legacy saves (#156).
 - PRs: #176.
 
+## YAPF search loop, node list and desync dump
+
+- Rust owns: `CYapfBaseT`'s state and loop (`yapf_base.rs`), `NodeList` with the retained scratch of the road and ship nodes (`nodelist.rs`), both origins (`yapf_common.rs`), `CYapfNodeT` (`yapf_node.rs`) and `DumpTarget` (`dbg_helpers.rs`). Road, both ship searches, river and the six rail searches implement the one `Yapf` trait; the rail desync dump writes its text in Rust.
+- C++ keeps: `YapfRailDumpState`, `DumpState`'s file statements (`yapf1.txt`, `yapf2.txt`) until `fileio.cpp`'s port.
+- Checks: `tools/oracle-capture.py yapf_base` and its Rust tests (`yapf_base`, `binaryheap`, `dbg_helpers`, `rail_yapf` dump); native rail and road low-limit rows.
+- Limits: no scenario reaches the cache mismatch that calls the dump, nor the files it writes (#1042).
+- PRs: #1267.
+
 ## Ship YAPF searches and canonical path cache
 
 - Rust owns: region/track searches, search arenas, heap, estimates, corridor, attempts, lost paths, cache extraction and per-ship path; the ship, engine and settings reads, map reads, dock origins and water region calls.
@@ -132,7 +140,7 @@
 
 - Rust owns: four searches, node/segment arenas, heap, costs, lookahead, limits, reconstruction, six cache banks, rail-change invalidation, reservation traversal and signal rollback; controller reservation extension is #130.
 - C++ keeps: world services and station triggers.
-- Checks: default `padhattan` and `rail-reservation` simulations under both 90-degree policies; native unchanged-base/heap probes.
+- Checks: default `padhattan` and `rail-reservation` simulations under both 90-degree policies; native low-limit rows the unchanged base gave.
 - Limits: The checks do not prove full rail-cost semantics for arbitrary maps, NewGRFs, legacy saves or every signal family.
 - PRs: #133.
 
