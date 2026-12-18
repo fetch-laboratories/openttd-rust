@@ -141,7 +141,10 @@ impl HouseSpec {
 
     /// `HouseSpec::Get`: get the spec for a house ID. An ID at or past the vector's size gets
     /// the one empty house; this might happen if `NewGRF`s are changed.
-    #[expect(unsafe_code, reason = "reads the specs vector's length and data in place")]
+    #[expect(
+        unsafe_code,
+        reason = "reads the specs vector's length and data in place"
+    )]
     pub(crate) fn get(house_id: HouseID) -> *mut Self {
         native_assert!(house_id < NUM_HOUSES);
         // SAFETY: The module's contract: serialized storage, and no borrow outlives the read.
