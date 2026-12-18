@@ -202,6 +202,7 @@ pub(crate) fn get_nearby_tile(
 pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: TileContext) -> u32 {
     let shared = world.shared;
     match shared.settings().landscape() {
+        // The tropic zone: 0 normal, 1 desert, 2 rainforest.
         LandscapeType::Tropic => u32::from(
             world
                 .asserted(move |m| crate::tile_map::get_tropic_zone(m, tile))
@@ -209,12 +210,13 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
         ),
         LandscapeType::Arctic => {
             let snow_line = || i32::from(crate::snow_line::get_snow_line(shared));
-            // During map generation the snowstate may not be valid yet, as the tileloop may
-            // not have run yet: the arms that read it go to the height test of `MP_VOID` and
-            // `MP_WATER`, the original's `genworld` label.
+            // The arms that read the snow state go during map generation to the height test of
+            // `MP_VOID` and `MP_WATER`, the original's `genworld` label.
             let genworld = || world.tile_z(tile) > snow_line();
             let has_snow = match world.kind(tile) {
                 TileType::MP_CLEAR => {
+                    // During map generation the snowstate may not be valid yet, as the
+                    // tileloop may not have run yet.
                     if crate::genworld::generating() {
                         genworld()
                     } else {
@@ -224,6 +226,8 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
                 }
 
                 TileType::MP_RAILWAY => {
+                    // During map generation the snowstate may not be valid yet, as the
+                    // tileloop may not have run yet.
                     // We do not care about foundations here.
                     if crate::genworld::generating() {
                         genworld()
@@ -236,6 +240,8 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
                 }
 
                 TileType::MP_ROAD => {
+                    // During map generation the snowstate may not be valid yet, as the
+                    // tileloop may not have run yet.
                     // We do not care about foundations here.
                     if crate::genworld::generating() {
                         genworld()
@@ -245,6 +251,8 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
                 }
 
                 TileType::MP_TREES => {
+                    // During map generation the snowstate may not be valid yet, as the
+                    // tileloop may not have run yet.
                     if crate::genworld::generating() {
                         genworld()
                     } else {
@@ -261,7 +269,9 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
                     if context == TileContext::TCX_ON_BRIDGE {
                         world.get_bridge_height(tile) > snow_line()
                     } else if crate::genworld::generating() {
-                        // We do not care about foundations here.
+                        // During map generation the snowstate may not be valid yet, as the
+                        // tileloop may not have run yet. We do not care about foundations
+                        // here.
                         genworld()
                     } else {
                         world.has_tunnel_bridge_snow_or_desert(tile)
@@ -280,6 +290,7 @@ pub(crate) fn get_terrain_type(world: &World<'_>, tile: TileIndex, context: Tile
             };
             if has_snow { 4 } else { 0 }
         }
+        // Every other landscape has no terrain type.
         _ => 0,
     }
 }
