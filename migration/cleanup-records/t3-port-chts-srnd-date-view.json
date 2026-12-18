@@ -174,7 +174,7 @@
   "after": 1,
   "site": "rust/openttd-kernels/src/saveload/misc_sl.rs | mod tests > impl RustGlobals > fn fill | expect unsafe_code",
   "operation": "saveload::misc_sl::tests::RustGlobals::fill",
-  "source_contract": "Each test holds town::GLOBAL_LOCK (and the codec's CODEC_TEST through TestCodec) for every static it reads or writes, and restores what it changes before it releases the lock.",
+  "source_contract": "The test holds town::GLOBAL_LOCK while it stores the globals; TestCodec takes CODEC_TEST only after the stores.",
   "reason": "Gives each global the test checks a distinct value before the load check.",
   "retiring_owner": "#734",
   "retirement_condition": "Retires with the GameState cells the test copies."

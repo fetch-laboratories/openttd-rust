@@ -491,8 +491,9 @@ mod tests {
     /// is resized or a byte of it read.
     #[test]
     fn rust_string_length_goes_through_the_native_check() {
-        extern "C" fn refuse(_: usize) -> bool {
-            false
+        /// Refuses the fixture's decoded length, 3, alone.
+        extern "C" fn refuse(length: usize) -> bool {
+            length != 3
         }
         let codec = TestCodec::new(SaveLoadVersion::SAVEGAME_VERSION);
         let services = OpenTTDSaveLoadServices {
