@@ -526,11 +526,16 @@ pub extern "C" fn openttd_rust_company_scores() -> *mut i64 {
     (&raw mut SCORE_PART).cast()
 }
 
+/// `_cur_company_tick_index`, for the savegame.
+pub(crate) fn cur_company_tick_index_storage() -> *mut u32 {
+    &raw mut CUR_COMPANY_TICK_INDEX
+}
+
 /// `_cur_company_tick_index`, for the savegame and `InitializeCompanies`.
 #[unsafe(no_mangle)]
 #[allow(unsafe_code)] // The native export and its conversion of the native arguments.
 pub extern "C" fn openttd_rust_company_tick() -> *mut u32 {
-    &raw mut CUR_COMPANY_TICK_INDEX
+    cur_company_tick_index_storage()
 }
 
 /// `Company::Company`'s construction limits: each budget starts at its frame burst.

@@ -48,9 +48,14 @@ static mut CUR_TILELOOP_TILE: TileIndex = TileIndex::from_base(0);
 
 /// Stable canonical storage for DATE, old-loader, reset and afterload repair, as the
 /// base integer of the `#[repr(transparent)]` tile.
+pub(crate) fn cur_tileloop_tile_storage() -> *mut u32 {
+    (&raw mut CUR_TILELOOP_TILE).cast::<u32>()
+}
+
+/// [`cur_tileloop_tile_storage`].
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_tile_loop_cursor() -> *mut u32 {
-    (&raw mut CUR_TILELOOP_TILE).cast::<u32>()
+    cur_tileloop_tile_storage()
 }
 
 /// Existing industry tables consumed by this entry, borrowed for the batch.
@@ -618,6 +623,8 @@ mod comparison_tests {
 
     #[test]
     fn tile_loop_matches_original_scheduler() {
+        // The cursor is process-wide; the save/load tests hold the same lock.
+        let _guard = crate::town::tests::GLOBAL_LOCK.lock().unwrap();
         let oracle = oracle::parse(ORACLE);
         // SAFETY: Serialized test access to the scheduler's cursor.
         let saved = unsafe { *openttd_rust_tile_loop_cursor() };

@@ -290,7 +290,9 @@ pub(crate) struct SkipHandler {
 
 /// A Rust `SaveLoad`: the scalar members, the name and the handler. Its table is a Rust
 /// static or a load description a header returned; its addresses name memory Rust reaches
-/// without a service.
+/// without a service, or a scalar global C++ still stores, from an address record the
+/// handler fetches once per entry. An `SL_VECTOR` address names a `Vec` and an `SL_STDSTR`
+/// address a `Vec<u8>`.
 #[repr(C)]
 pub(crate) struct SaveLoad {
     /// The scalar members, first, so that an [`Sld`] addresses them as in a native table.
@@ -387,6 +389,31 @@ pub(crate) fn sleg_condvar(
         to,
     );
     sld.base.address_proc = Some(global_address);
+    sld
+}
+
+/// `SLEG_VAR`: the global variable at `address`, saved in every version.
+pub(crate) fn sleg_var(name: &'static [u8], address: *mut c_void, conv: VarTypes) -> SaveLoad {
+    sleg_condvar(
+        name,
+        address,
+        conv,
+        SaveLoadVersion::SL_MIN_VERSION,
+        SaveLoadVersion::SL_MAX_VERSION,
+    )
+}
+
+/// `SLEG_CONDSSTR`: the global string at `address`, a `Vec<u8>`, saved between `from` and
+/// `to`.
+pub(crate) fn sleg_condsstr(
+    name: &'static [u8],
+    address: *mut Vec<u8>,
+    conv: VarTypes,
+    from: SaveLoadVersion,
+    to: SaveLoadVersion,
+) -> SaveLoad {
+    let mut sld = sleg_condvar(name, address.cast(), conv, from, to);
+    sld.base.cmd = SaveLoadType::SL_STDSTR;
     sld
 }
 

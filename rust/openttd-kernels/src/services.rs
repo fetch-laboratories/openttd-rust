@@ -290,8 +290,6 @@ pub struct Services {
     pub disaster_sound: extern "C" fn() -> bool,
     /// `_settings_game.pf.forbid_90_deg`.
     pub forbid_90_deg: extern "C" fn() -> bool,
-    /// `_cheats.no_jetcrash.value`.
-    pub no_jetcrash: extern "C" fn() -> bool,
     /// `_settings_game.vehicle.plane_crashes`.
     pub plane_crashes: extern "C" fn() -> u8,
     /// `_settings_game.vehicle.plane_speed`.
@@ -1050,7 +1048,6 @@ crate::abi::layouts! {
         cargo_name,
         disaster_sound,
         forbid_90_deg,
-        no_jetcrash,
         plane_crashes,
         plane_speed,
         recession,
@@ -1390,7 +1387,6 @@ pub fn fixture(context: *mut c_void, random: extern "C" fn(*mut c_void) -> u32) 
         cargo_name,
         disaster_sound: flag0,
         forbid_90_deg: flag0,
-        no_jetcrash: flag0,
         plane_crashes: zero_byte,
         plane_speed: zero_byte,
         recession: flag0,

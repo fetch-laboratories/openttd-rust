@@ -3262,7 +3262,7 @@ pub(crate) fn check_orders(v: VehicleRef, s: &Leaves) {
                                 st, airports,
                             ))
                             .test(crate::airport::AirportFTAClassFlag::ShortStrip)
-                        && !(s.shared().no_jetcrash)()
+                        && !crate::cheat::no_jetcrash()
                         && message == StringID::INVALID_STRING_ID
                     {
                         message = STR_NEWS_PLANE_USES_TOO_SHORT_RUNWAY;

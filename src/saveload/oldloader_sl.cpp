@@ -1361,7 +1361,6 @@ static bool LoadTTDPatchExtraChunks(LoadgameState &ls, int)
 	return true;
 }
 
-extern uint8_t _age_cargo_skip_counter; // From misc_sl.cpp
 extern uint8_t _old_diff_level;
 extern uint8_t _old_units;
 static const OldChunks main_chunk[] = {

@@ -54,11 +54,23 @@ enum DisplayOptions : uint8_t {
 
 struct GameSessionStats {
 	std::chrono::steady_clock::time_point start_time; ///< Time when the current game was started.
-	std::string savegame_id; ///< Unique ID of the savegame.
 	std::optional<size_t> savegame_size; ///< Size of the last saved savegame in bytes, or std::nullopt if not saved yet.
 };
 
 extern GameSessionStats _game_session_stats;
+
+/* The unique ID of the savegame, _game_session_stats.savegame_id; Rust stores it (session.rs). */
+extern "C" const uint8_t *openttd_rust_savegame_id(size_t *length);
+extern "C" void openttd_rust_set_savegame_id(const uint8_t *data, size_t length);
+/** @return The unique ID of the savegame. */
+inline std::string GetSavegameId()
+{
+	size_t length;
+	const uint8_t *data = openttd_rust_savegame_id(&length);
+	return std::string(reinterpret_cast<const char *>(data), length);
+}
+/** @param id The unique ID of the savegame. */
+inline void SetSavegameId(std::string_view id) { openttd_rust_set_savegame_id(reinterpret_cast<const uint8_t *>(id.data()), id.size()); }
 extern std::atomic<bool> _exit_game;
 extern bool _save_config;
 

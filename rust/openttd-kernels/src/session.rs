@@ -373,6 +373,60 @@ static REQUEST_NEWGRF_SCAN_CALLBACK: GameState<*mut ScanCallback> =
     GameState::new(std::ptr::null_mut());
 /// `asked_once` of `SwitchToMode`'s `SM_MENU`.
 static ASKED_ONCE: GameState<bool> = GameState::new(false);
+/// The members of `GameSessionStats` that Rust stores.
+struct GameSessionStats {
+    /// Unique ID of the savegame.
+    savegame_id: Vec<u8>,
+}
+/// `_game_session_stats`: statistics about the current session.
+static GAME_SESSION_STATS: GameState<GameSessionStats> = GameState::new(GameSessionStats {
+    savegame_id: Vec::new(),
+});
+
+/// The address of `_game_session_stats.savegame_id`, which the `DATE` table addresses.
+pub(crate) fn savegame_id() -> *mut Vec<u8> {
+    GAME_SESSION_STATS
+        .get()
+        .wrapping_byte_add(std::mem::offset_of!(GameSessionStats, savegame_id))
+        .cast()
+}
+
+/// `_game_session_stats.savegame_id`: its bytes and their count, live until the ID is next
+/// written.
+///
+/// # Safety
+/// `length` is writable.
+#[expect(
+    unsafe_code,
+    reason = "the serialized savegame ID and the caller's length output"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_savegame_id(length: *mut usize) -> *const u8 {
+    // SAFETY: The module's contract serializes the static; the caller's output is writable.
+    unsafe {
+        let id = &*savegame_id();
+        *length = id.len();
+        id.as_ptr()
+    }
+}
+
+/// `_game_session_stats.savegame_id = id`, the `length` bytes at `data`.
+///
+/// # Safety
+/// `data` holds `length` readable bytes, or is null when `length` is 0.
+#[expect(
+    unsafe_code,
+    reason = "the serialized savegame ID and the caller's bytes"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn openttd_rust_set_savegame_id(data: *const u8, length: usize) {
+    // SAFETY: The module's contract serializes the static; the caller's bytes are readable.
+    unsafe {
+        let id = &mut *savegame_id();
+        id.clear();
+        id.extend_from_slice(crate::game_state::ffi_slice(data, length));
+    }
+}
 
 /// The storage C++ aliases as `_game_mode`, `_switch_mode` and `_pause_mode`.
 #[allow(unsafe_code, reason = "exports the storage under its C name")]
@@ -404,6 +458,13 @@ pub(crate) fn set_switch_mode(value: SwitchMode) {
 #[allow(unsafe_code, reason = "a load of the serialized global")]
 pub(crate) fn pause_mode() -> PauseModes {
     read_field!(STATE.get(), pause_mode)
+}
+/// The address of `_pause_mode`, for the savegame.
+pub(crate) fn pause_mode_storage() -> *mut PauseModes {
+    STATE
+        .get()
+        .wrapping_byte_add(std::mem::offset_of!(State, pause_mode))
+        .cast()
 }
 /// `_pause_mode = value`; one field-sized store.
 #[allow(unsafe_code, reason = "a store of the serialized global")]

@@ -1926,10 +1926,15 @@ pub unsafe extern "C" fn openttd_rust_disaster_state_destroy(state: *mut State) 
     }
 }
 /// The address of `_disaster_delay`, which the modern and legacy save descriptors share.
+pub(crate) fn disaster_delay_storage() -> *mut u16 {
+    &raw mut _disaster_delay
+}
+
+/// [`disaster_delay_storage`].
 #[allow(unsafe_code)]
 #[unsafe(no_mangle)]
 pub extern "C" fn openttd_rust_disaster_delay() -> *mut u16 {
-    &raw mut _disaster_delay
+    disaster_delay_storage()
 }
 
 // The C++ shell's entries. SAFETY for each: every link of the table the call reaches stays

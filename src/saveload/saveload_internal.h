@@ -13,8 +13,13 @@
 #include "../company_manager_face.h"
 #include "../order_base.h"
 #include "../engine_type.h"
+#include "../zoom_type.h"
 #include "saveload.h"
 #include "../rust/saveload_ffi.h"
+#include "abi-record-misc_sl.h"
+
+extern "C" OpenTTDSavedScrollPosition *openttd_rust_saved_scrollpos();
+extern "C" uint8_t *openttd_rust_age_cargo_skip_counter();
 
 /** Initialize the old names table memory. */
 inline void InitializeOldNames() { openttd_rust_old_names_initialize(); }
@@ -72,9 +77,13 @@ void ResetTempEngineData();
 Engine *GetTempDataEngine(EngineID index);
 void CopyTempEngineData();
 
-extern int32_t _saved_scrollpos_x;
-extern int32_t _saved_scrollpos_y;
-extern ZoomLevel _saved_scrollpos_zoom;
+/* Keep track of current game position; Rust stores it (saveload/misc_sl.rs). */
+#define _saved_scrollpos_x (openttd_rust_saved_scrollpos()->x)
+#define _saved_scrollpos_y (openttd_rust_saved_scrollpos()->y)
+#define _saved_scrollpos_zoom (openttd_rust_saved_scrollpos()->zoom)
+
+/** Skip aging of cargo? Used before savegame version 162. Rust stores it (saveload/misc_sl.rs). */
+#define _age_cargo_skip_counter (*openttd_rust_age_cargo_skip_counter())
 
 extern SavegameType _savegame_type;
 extern uint32_t _ttdp_version;

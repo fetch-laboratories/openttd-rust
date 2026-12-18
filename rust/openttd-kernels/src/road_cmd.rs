@@ -517,7 +517,7 @@ impl<'a> Ctx<'a> {
                     add,
                     maximum: max,
                     flags,
-                    bulldozer: (self.authority.bulldozer)(),
+                    bulldozer: crate::cheat::magic_bulldozer(),
                 },
             );
         }
@@ -752,7 +752,7 @@ impl<'a> Ctx<'a> {
             return out.zero();
         }
 
-        if (self.authority.bulldozer)() {
+        if crate::cheat::magic_bulldozer() {
             return out.zero();
         }
 
