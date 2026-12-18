@@ -33,9 +33,9 @@
     "kind": "growth",
     "counter": "generated_records",
     "added": {
-      "abi-record-script_info.h": 15
+      "abi-record-script_info.h": 16
     },
-    "reason": "#1194's PR 2 plan (Decision 1): OpenTTDScriptConfig, the one record of a script configuration, whose layout the member-less C++ views read inline (kind, name, version, info, settings and the load data with its delete function).",
+    "reason": "#1194's PR 2 plan (Decision 1): OpenTTDScriptConfig, the one record of a script configuration, whose layout the member-less C++ views read inline (kind, name, version, info, settings and the load data with its delete function) and the opaque OpenTTDScriptData handle of that load data.",
     "existing_alternatives": "None: ScriptConfig's members leave C++, and the views need the record's layout for their inline reads and static_asserts.",
     "retiring_owner": "The native callers' owners: phase 4 (settings.cpp's IniFile walks), phase 5 (the GUIs), #1194's PR 3 (ai_core.cpp, game_core.cpp) and #1201's third PR (ai_sl.cpp, game_sl.cpp, and ScriptData with them)",
     "retirement_condition": "When no native code reads a configuration's fields and the views are deleted."
